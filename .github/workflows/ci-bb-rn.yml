@@ -1,0 +1,412 @@
+name: CI — bb-rn.js parity (iOS simulator)
+
+# GitHub Actions does NOT allow `paths` and `paths-ignore` together for the
+# same event — they are mutually exclusive. We use `paths` with a trailing
+# negative glob (`!**/*.md`) so README-only edits in scope dirs don't trigger.
+on:
+  push:
+    paths:
+      - "packages/mobile/aztec/bb-rn.js/**"
+      - "packages/mobile/bb-rn-tester/**"
+      - "packages/mobile/aztec/foundation/**"
+      - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
+      - ".github/workflows/ci-bb-rn.yml"
+      - "!**/*.md"
+  pull_request:
+    paths:
+      - "packages/mobile/aztec/bb-rn.js/**"
+      - "packages/mobile/bb-rn-tester/**"
+      - "packages/mobile/aztec/foundation/**"
+      - "packages/contracts/contracts/alpha/alpha_account/Nargo.toml"
+      - ".github/workflows/ci-bb-rn.yml"
+      - "!**/*.md"
+  workflow_dispatch:
+
+jobs:
+  bb-rn-parity:
+    name: bb-rn.js parity tests (iOS simulator)
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      BUNDLE_ID: xyz.obsidion.bbrntester
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Sequencing guard — committed fixtures
+        # If U3 ever lands ahead of U1, fail in seconds rather than burn an
+        # hour on a doomed simulator build. Asserts the exact category set,
+        # not just count — a rename or replace would slip past a count-only
+        # check.
+        run: |
+          set -euo pipefail
+          missing=0
+          for cat in aes blake2s bn254 ecdsa-k1 ecdsa-r1 grumpkin pedersen poseidon2 schnorr secp256k1; do
+            f="packages/mobile/bb-rn-tester/fixtures/${cat}.json"
+            if ! git ls-files --error-unmatch "$f" >/dev/null 2>&1; then
+              echo "::error::Required fixture $f is not committed"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "::error::U1 fixture set incomplete — see missing entries above"
+            git ls-files 'packages/mobile/bb-rn-tester/fixtures/*.json' || true
+            exit 1
+          fi
+
+      - name: Verify fixture version coherence
+        # Cheap PR-time tripwire: catches "bumped scripts/package.json but
+        # forgot to regenerate fixtures." Pure string compare — no bb.js
+        # execution, no WASM, sub-second. Not a substitute for a scheduled
+        # regenerator workflow (deferred), which is the authoritative loop.
+        run: |
+          set -euo pipefail
+          EXPECTED=$(jq -r '.dependencies["@aztec/bb.js"]' packages/mobile/bb-rn-tester/scripts/package.json)
+          if [ -z "$EXPECTED" ] || [ "$EXPECTED" = "null" ]; then
+            echo "::error::Could not read @aztec/bb.js version from packages/mobile/bb-rn-tester/scripts/package.json"
+            exit 1
+          fi
+          bad=0
+          for f in packages/mobile/bb-rn-tester/fixtures/*.json; do
+            ACTUAL=$(jq -r '.version' "$f")
+            if [ "$ACTUAL" != "$EXPECTED" ]; then
+              echo "::error::$f records version=$ACTUAL but scripts/package.json pins @aztec/bb.js=$EXPECTED — regenerate via 'cd packages/mobile/bb-rn-tester && pnpm generate-fixtures'"
+              bad=1
+            fi
+          done
+          [ "$bad" -eq 0 ]
+
+      - name: Diagnostic — runner image versions
+        # Surfaces Xcode, simctl runtimes, pod, jq, cmake, ninja, sccache so
+        # a future runner-image regression is debuggable from the job log.
+        run: |
+          set -x
+          sw_vers
+          xcodebuild -version
+          xcrun simctl list runtimes
+          pod --version
+          jq --version
+          cmake --version || true
+          ninja --version || true
+          command -v sccache || echo "sccache: not installed"
+
+      - name: Select Xcode 26 (fmt patch targets Xcode 26.4+ clang)
+        # macos-15's default Xcode is 16.x; Xcode 26 is preinstalled but not
+        # selected. Pick the highest installed Xcode_26*.app via a python3
+        # numeric-component sort — sidesteps both the `ls`-under-pipefail
+        # pitfall and any portability debate over `sort -V`. python3 is
+        # preinstalled on macos-15.
+        run: |
+          set -euo pipefail
+          XCODE=$(python3 - <<'PY'
+          import glob, os, re
+          cands = glob.glob("/Applications/Xcode_26*.app")
+          def ver(p):
+              return tuple(int(x) for x in re.findall(r"\d+", os.path.basename(p)))
+          cands.sort(key=ver)
+          print(cands[-1] if cands else "")
+          PY
+          )
+          if [ -z "$XCODE" ]; then
+            echo "::warning::No Xcode 26 found; falling back to runner default"
+          else
+            sudo xcode-select -s "$XCODE"
+            echo "Selected: $XCODE"
+            xcodebuild -version
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: pnpm store path
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> "$GITHUB_ENV"
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install root workspace
+        # Root pnpm-workspace.yaml deliberately excludes packages/mobile.
+        run: pnpm install --frozen-lockfile
+
+      - name: Install mobile nested workspace
+        # Mobile is its own workspace with a separate pnpm-lock.yaml.
+        working-directory: packages/mobile
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup Rust 1.89.0 + iOS targets
+        # rust-toolchain.toml at packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml
+        # already pins channel + simulator/device/macOS targets; `rustup show`
+        # installs them. The defensive `target add` ensures a clear error if
+        # the toml ever drops the sim target.
+        working-directory: packages/mobile/aztec/bb-rn.js/native/Rust
+        run: |
+          rustup show
+          rustup target add aarch64-apple-ios-sim
+
+      - name: Resolve BARRETENBERG_VERSION (matches build.sh:65-67 in spirit)
+        id: bbver
+        # Anchors on the `aztec = ` dependency line. Nargo.toml has multiple
+        # `tag = ` entries (sha256, etc.), so a generic `grep 'tag = ' | head -1`
+        # is fragile to dep ordering. Asserts file presence, non-empty parse,
+        # and a strict semver-ish tag shape (allowing -nightly / -rc suffixes).
+        # Empty / malformed = exit 1 before the cache step can collapse to a
+        # wide bucket. Exporting to GITHUB_ENV makes build.sh skip its own
+        # internal parse, keeping a single source of truth.
+        run: |
+          set -euo pipefail
+          NARGO=packages/contracts/contracts/alpha/alpha_account/Nargo.toml
+          if [ ! -f "$NARGO" ]; then
+            echo "::error::$NARGO not found — contracts layout has shifted; update build.sh + workflow"
+            exit 1
+          fi
+          # Anchor on the inline-table form `aztec = { ... tag = "..." ... }`
+          # AND require the tag to appear before the closing brace
+          # (`[^}]*[}]`). A trailing comment like `# was tag = "v3.0.0"`
+          # outside the braces won't match — defends against the greedy
+          # `.*tag` regex picking up a commented-out prior tag. Braces use
+          # `[{]` / `[}]` character classes so the same regex parses under
+          # both BSD sed (macOS default) and GNU sed.
+          BBVER=$(sed -n '/^aztec[[:space:]]*=[[:space:]]*[{]/s/.*tag[[:space:]]*=[[:space:]]*"v\{0,1\}\([^"]*\)"[^}]*[}].*/\1/p' "$NARGO")
+          if [ -z "$BBVER" ] || ! echo "$BBVER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-.][0-9A-Za-z.]+)*$'; then
+            echo "::error::Could not parse strict semver-ish BARRETENBERG_VERSION from $NARGO aztec dep (got '$BBVER')"
+            exit 1
+          fi
+          echo "Resolved BARRETENBERG_VERSION=$BBVER"
+          echo "version=$BBVER" >> "$GITHUB_OUTPUT"
+          echo "BARRETENBERG_VERSION=$BBVER" >> "$GITHUB_ENV"
+
+      - name: Cache cargo registry + target
+        # Key includes lockfile, manifest, toolchain, build script, and the
+        # resolved BARRETENBERG_VERSION so a Nargo bump invalidates correctly.
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            packages/mobile/aztec/bb-rn.js/native/Rust/target
+          key: bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-${{ hashFiles('packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.lock', 'packages/mobile/aztec/bb-rn.js/native/Rust/Cargo.toml', 'packages/mobile/aztec/bb-rn.js/native/Rust/rust-toolchain.toml', 'packages/mobile/aztec/bb-rn.js/native/Scripts/build.sh') }}
+          restore-keys: |
+            bbrn-cargo-${{ runner.os }}-${{ steps.bbver.outputs.version }}-
+            bbrn-cargo-${{ runner.os }}-
+
+      - name: Build bb-rn.js TypeScript layer
+        # MUST run from packages/mobile — root workspace excludes mobile.
+        working-directory: packages/mobile
+        run: pnpm --filter @aztec/bb.js build
+
+      - name: Build BBRN.xcframework (iOS simulator slice only)
+        working-directory: packages/mobile/aztec/bb-rn.js/native
+        run: ./Scripts/build.sh ios_sim
+
+      - name: Cache CocoaPods
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/CocoaPods
+            packages/mobile/bb-rn-tester/ios/Pods
+          key: pods-bb-rn-tester-${{ hashFiles('packages/mobile/bb-rn-tester/ios/Podfile.lock') }}
+          restore-keys: pods-bb-rn-tester-
+
+      - name: pod install
+        working-directory: packages/mobile/bb-rn-tester/ios
+        run: pod install
+
+      - name: Verify fmt patch landed (post-pod-install)
+        # The Podfile post_install patch is silent on no-match (upstream fmt
+        # rename, version bump). Without this assertion, the failure surfaces
+        # 30 minutes later inside xcodebuild as a cryptic consteval error.
+        run: |
+          set -euo pipefail
+          fmt_base=packages/mobile/bb-rn-tester/ios/Pods/fmt/include/fmt/base.h
+          if [ ! -f "$fmt_base" ]; then
+            echo "::warning::Pods/fmt/include/fmt/base.h not present — fmt may have been removed from the pod graph"
+          else
+            if ! grep -q 'Patched by Podfile: force FMT_USE_CONSTEVAL=0' "$fmt_base"; then
+              echo "::error::fmt base.h is present but the FMT_USE_CONSTEVAL=0 patch did not apply — upstream fmt likely renamed the guard line; update the Podfile post_install hook"
+              exit 1
+            fi
+          fi
+
+      - name: Build bbrntester.app (Release, iphonesimulator)
+        working-directory: packages/mobile/bb-rn-tester/ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -workspace bbrntester.xcworkspace \
+            -scheme bbrntester \
+            -configuration Release \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            build
+
+      - name: Verify CRS resources are bundled in the .app
+        run: |
+          set -euo pipefail
+          APP=packages/mobile/bb-rn-tester/ios/build/Build/Products/Release-iphonesimulator/bbrntester.app
+          for f in bn254.local grumpkin.local; do
+            if [ ! -f "$APP/$f" ]; then
+              echo "::error::Missing CRS resource $f in $APP"
+              find "$APP" -maxdepth 2 -type f | head -50
+              exit 1
+            fi
+          done
+
+      - name: Pick simulator UDID dynamically
+        id: pick-sim
+        # Single jq pipeline: iterate iOS-MAJ-MIN runtimes in numeric
+        # descending order, emit available "iPhone *" UDIDs across them, take
+        # the first via `[ ... ] | first // empty`. No `grep -m 1` — that
+        # triggers SIGPIPE under pipefail.
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available --json | jq -r '
+            [
+              .devices
+              | to_entries
+              | map(select(.key | test("iOS-[0-9]+-[0-9]+")))
+              | map(. + { ver:
+                  (.key | capture("iOS-(?<maj>[0-9]+)-(?<min>[0-9]+)")
+                        | (.maj|tonumber) * 1000 + (.min|tonumber)) })
+              | sort_by(.ver) | reverse
+              | .[].value[]
+              | select(.name | test("^iPhone "))
+              | .udid
+            ] | first // empty
+          ')
+          if [ -z "$UDID" ]; then
+            echo "::error::No available iPhone simulator on this runner"
+            xcrun simctl list devices available
+            exit 1
+          fi
+          echo "Selected UDID: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Boot simulator
+        # `bootstatus -b` returns when device state is Booted, but system
+        # services (springboard, runtime daemon) can still be warming up for
+        # a few seconds — install/launch sometimes flakes immediately after.
+        # The 5s wait is a cheap stabilizer.
+        run: |
+          xcrun simctl boot "${{ steps.pick-sim.outputs.udid }}" || true
+          xcrun simctl bootstatus "${{ steps.pick-sim.outputs.udid }}" -b
+          sleep 5
+
+      - name: Install bbrntester.app
+        run: |
+          APP_PATH=packages/mobile/bb-rn-tester/ios/build/Build/Products/Release-iphonesimulator/bbrntester.app
+          xcrun simctl install "${{ steps.pick-sim.outputs.udid }}" "$APP_PATH"
+
+      - name: Launch app + scrape [BBRN_TESTER] markers (dual capture)
+        id: scrape
+        # PRIMARY: filtered os_log stream — well-understood under Actions'
+        # non-interactive shell, no PTY surprises.
+        # SECONDARY: --console-pty — captures Hermes stdout directly when it
+        # behaves; treated as a bonus signal, not the gate.
+        # The app emits [BBRN_TESTER] START at the top of handleRun (added
+        # in U1), so the smoke gate has a heartbeat before SRS init runs.
+        run: |
+          set -euo pipefail
+          UDID="${{ steps.pick-sim.outputs.udid }}"
+          OSLOG=/tmp/bbrn-oslog.log
+          STDOUT=/tmp/bbrn-stdout.log
+          : > "$OSLOG"; : > "$STDOUT"
+
+          # Primary: start os_log stream BEFORE launch and give it ~2s to
+          # attach so the START marker is not lost.
+          xcrun simctl spawn "$UDID" \
+            log stream --level=debug \
+            --predicate 'eventMessage CONTAINS "[BBRN_TESTER]"' \
+            >> "$OSLOG" 2>&1 &
+          OSLOG_PID=$!
+          sleep 2
+
+          # Secondary: --console-pty into a backgrounded redirect. Treat as
+          # best-effort — if PTY semantics misbehave under Actions the os_log
+          # stream alone is sufficient for pass/fail.
+          xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" \
+            >> "$STDOUT" 2>&1 &
+          LAUNCH_PID=$!
+
+          # Single cleanup path for both background processes — covers every
+          # exit (smoke fail, marker fail, parity fail, success, signal).
+          # shellcheck disable=SC2064
+          trap "kill $LAUNCH_PID $OSLOG_PID 2>/dev/null || true" EXIT
+
+          # Smoke gate: the START marker (or any [BBRN_TESTER] line) must
+          # appear in either capture within 90s of launch. Without START,
+          # the next marker is ALL_TESTS_DONE which is many minutes away.
+          for _ in $(seq 1 18); do
+            if grep -q "\[BBRN_TESTER\]" "$OSLOG" "$STDOUT" 2>/dev/null; then break; fi
+            sleep 5
+          done
+          if ! grep -q "\[BBRN_TESTER\]" "$OSLOG" "$STDOUT" 2>/dev/null; then
+            echo "::error::No [BBRN_TESTER] line within 90s — capture pipeline broken or app failed to start"
+            echo "--- oslog (last 100) ---"; tail -100 "$OSLOG" || true
+            echo "--- stdout (last 100) ---"; tail -100 "$STDOUT" || true
+            exit 1
+          fi
+
+          # Main wait: poll both streams up to 25 minutes for the summary
+          # line. Bail early if either background process dies — silently
+          # polling a stale log for 25 minutes is the worst failure mode.
+          for _ in $(seq 1 300); do
+            if grep -q "ALL_TESTS_DONE" "$OSLOG" "$STDOUT" 2>/dev/null; then break; fi
+            if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
+              echo "::error::simctl launch exited before ALL_TESTS_DONE marker"
+              break
+            fi
+            if ! kill -0 "$OSLOG_PID" 2>/dev/null; then
+              echo "::error::simctl spawn log stream exited before ALL_TESTS_DONE marker"
+              break
+            fi
+            sleep 5
+          done
+
+          SUMMARY=$(grep -h "ALL_TESTS_DONE" "$OSLOG" "$STDOUT" | head -n 1 || true)
+          if [ -z "$SUMMARY" ]; then
+            echo "::error::Marker [BBRN_TESTER] ALL_TESTS_DONE never appeared"
+            echo "--- oslog (last 200) ---"; tail -200 "$OSLOG" || true
+            echo "--- stdout (last 200) ---"; tail -200 "$STDOUT" || true
+            exit 1
+          fi
+          echo "$SUMMARY"
+          PASS=$(echo "$SUMMARY" | sed -n 's/.*pass=\([0-9]*\).*/\1/p')
+          FAIL=$(echo "$SUMMARY" | sed -n 's/.*fail=\([0-9]*\).*/\1/p')
+          TOTAL=$(echo "$SUMMARY" | sed -n 's/.*total=\([0-9]*\).*/\1/p')
+          if [ "${TOTAL:-0}" -eq 0 ] || [ "${FAIL:-1}" -ne 0 ]; then
+            echo "::error::bb-rn parity failed (pass=$PASS fail=$FAIL total=$TOTAL)"
+            grep -h "\[BBRN_TESTER\] FAIL" "$OSLOG" "$STDOUT" || true
+            exit 1
+          fi
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        # Logs + Podfile.lock only. Deliberately exclude the built .app
+        # bundle (~200-500MB Release build with linked BBRN.xcframework +
+        # Hermes + 71MB CRS): the os_log + stdout captures already cover
+        # postmortem; re-running the app from the artifact requires a
+        # matching simulator runtime and is not the diagnosis path we use.
+        uses: actions/upload-artifact@v4
+        with:
+          name: bb-rn-tester-failure-${{ github.run_id }}
+          path: |
+            /tmp/bbrn-oslog.log
+            /tmp/bbrn-stdout.log
+            packages/mobile/bb-rn-tester/ios/Podfile.lock
+          if-no-files-found: warn
+          retention-days: 14
