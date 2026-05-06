@@ -996,18 +996,42 @@ export default function ActivityTab() {
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
 
-  // Re-derive the open detail-sheet DTO from `mergedTransactions` on every
-  // render so status writebacks (Pending → Successful, etc.) flip the sheet
-  // live without the user having to close and reopen it. Match keys, in
-  // order of stability: operationId (set once at recordPreSubmitSendRow,
-  // survives both the txHash patch and the completeTransaction queueId
-  // clear), then queueId (cleared by completeTransaction), then id
-  // (txHash-derived for completed rows, queueId-derived for pre-hash
-  // synth rows — flips mid-flight when patchTxHashForQueue runs). If the
-  // row has dropped out of `mergedTransactions` entirely (terminal +
-  // evicted), keep the frozen snapshot so the sheet doesn't go blank.
+  // Re-derive the open detail-sheet DTO on every render so status writebacks
+  // (Pending → Successful, L2 confirmed → Proven, etc.) flip the sheet live
+  // without the user having to close and reopen it.
+  //
+  // Two re-derivation paths, keyed off `selectedTx.kind`:
+  //
+  // - Bridge rows (deposit/withdrawal): look the record back up in
+  //   `deposits`/`withdrawals` and rebuild via `buildBridgeTxDetailDTO` so
+  //   alpha's bridge-specific fields (`infoRows`, `steps`, `bottomAction`,
+  //   `explorerUrl`, phase-driven `state.progress` + `timeRemaining`)
+  //   survive the re-derive. Routing a bridge row through `buildTxDetailDTO`
+  //   below would silently strip those fields and the sheet would render the
+  //   token/faucet default (Created on + Transaction ID only).
+  //
+  // - Token/faucet transfer rows: match by operationId (set once at
+  //   recordPreSubmitSendRow, survives both the txHash patch and the
+  //   completeTransaction queueId clear), then queueId (cleared by
+  //   completeTransaction), then id (txHash-derived for completed rows,
+  //   queueId-derived for pre-hash synth rows — flips mid-flight when
+  //   patchTxHashForQueue runs). If the row has dropped out of
+  //   `mergedTransactions` entirely (terminal + evicted), keep the frozen
+  //   snapshot so the sheet doesn't go blank.
   const liveSelectedTx = useMemo(() => {
     if (!selectedTx) return null
+    if (selectedTx.kind === "deposit") {
+      const d = deposits.find(
+        (record) => record.depositAddress.toLowerCase() === selectedTx.id.toLowerCase(),
+      )
+      return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : selectedTx
+    }
+    if (selectedTx.kind === "withdrawal") {
+      const w = withdrawals.find(
+        (record) => (record.l2TxHash ?? record.localId) === selectedTx.id,
+      )
+      return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : selectedTx
+    }
     const live = mergedTransactions.find((t) => {
       if (selectedTx.operationId && t.operationId === selectedTx.operationId)
         return true
@@ -1017,7 +1041,7 @@ export default function ActivityTab() {
     })
     if (!live) return selectedTx
     return buildTxDetailDTO(live, selectedTx.remediation)
-  }, [selectedTx, mergedTransactions])
+  }, [selectedTx, mergedTransactions, deposits, withdrawals])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
