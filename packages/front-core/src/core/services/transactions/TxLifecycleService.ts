@@ -248,8 +248,9 @@ export class TxLifecycleService {
    * classifier later overrides via `writeTerminalToTransactionStorage`,
    * but the user has already seen a flicker.
    *
-   * Mechanism: `useActivityRowRemediation.requestCancel/requestSpeedUp`
-   * calls `claimRaceInPrep(originalTxHash)` BEFORE the prove starts and
+   * Mechanism: cancel callers (and any future speed-up / auto-retry
+   * caller — the SDK primitive is intentionally kept exercised) call
+   * `claimRaceInPrep(originalTxHash)` BEFORE the prove starts and
    * `releaseRaceInPrep(originalTxHash)` on early-bail paths. The two
    * SUCCESS writers consult `isRaceInPrep(...)` alongside their existing
    * `raceStorage.get(...)` check. Once `startRace` creates the persisted
@@ -866,12 +867,14 @@ export class TxLifecycleService {
    * submit-rejected-other`.
    */
   /**
-   * Mark `originalTxHash` as having a Cancel/Speed-Up prove in progress.
+   * Mark `originalTxHash` as having a Cancel (or future Speed-Up /
+   * auto-retry) prove in progress.
    *
-   * Hook entry point for `useActivityRowRemediation.requestCancel/requestSpeedUp`
-   * before they enter the ~12-15s prove. Closes the SUCCESS-flicker window
-   * documented on the `racesInPrep` field above. Idempotent — repeated
-   * claims for the same hash are harmless.
+   * Hook entry point for cancel callers — and any future replacement
+   * caller using the kept SDK primitive — before they enter the
+   * ~12-15s prove. Closes the SUCCESS-flicker window documented on the
+   * `racesInPrep` field above. Idempotent — repeated claims for the
+   * same hash are harmless.
    */
   claimRaceInPrep(originalTxHash: string): void {
     this.racesInPrep.add(originalTxHash.toLowerCase())

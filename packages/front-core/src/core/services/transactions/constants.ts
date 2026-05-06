@@ -40,21 +40,17 @@ export const QUEUE_STATUS = {
 // Log prefixes
 export const LOG_PREFIX = "[TransactionStorage]" as const
 
-// ─── Activity-row visibility thresholds (U10) ────────────────────────────────
+// ─── Activity-row visibility threshold (U10) ─────────────────────────────────
 //
-// Drive the per-row `canShowCancel` / `canShowSpeedUp` flags from `submittedAt`.
-// Both default values are tuned for the wallet's current product brief; the
-// activity feed reads them at render time.
+// Drives the per-row `canShowCancel` flag from `submittedAt`. The default is
+// tuned for the wallet's current product brief; the activity feed reads it
+// at render time.
 //
 // `canShowCancel = !terminal && pendingTxStore.has(txHash) && now - submittedAt >= CANCEL_VISIBLE_THRESHOLD_MS`
-// `canShowSpeedUp = !terminal && pendingTxStore.has(txHash) && now - submittedAt >= SPEEDUP_VISIBLE_THRESHOLD_MS`
 //
-// The Speed-Up delay (20s) deliberately suppresses the "stuck" affordance for
-// healthy txs that are still mining within the typical L2 inclusion window;
 // Cancel is exposed immediately because a user changing their mind has no
 // floor to wait for.
 export const CANCEL_VISIBLE_THRESHOLD_MS = 0
-export const SPEEDUP_VISIBLE_THRESHOLD_MS = 20_000
 
 // util mtehod to get estimated time for a transaction
 export const getEstTime = async (time?: number) => {

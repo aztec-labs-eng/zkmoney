@@ -43,7 +43,7 @@ export interface PendingTxRecord {
   /** Per-tx expiry anchor (kernel `expirationTimestamp`) — passive eviction hard stop. */
   readonly expiresAtMs: number
 
-  /** Wall-clock at submission. Drives `SPEEDUP_VISIBLE_THRESHOLD_MS` in U10. */
+  /** Wall-clock at submission. Used by U10 visibility-threshold gating. */
   readonly submittedAt: number
 
   /** Discriminator: 'send' | 'cancel' | 'speedup'. */
