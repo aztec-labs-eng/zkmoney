@@ -93,14 +93,17 @@ This is deterministic and matches between Noir and TypeScript.
 
 ## Entrypoints
 
-All 4 entrypoints are preserved with identical flow semantics:
+The 4 standard entrypoints are preserved with identical flow semantics. A 5th
+entrypoint, `entrypoint_cancel`, is added to support the cancel-tx feature
+(see [cancel-retry.md](./cancel-retry.md)):
 
-| Entrypoint                     | Description                                             |
-| ------------------------------ | ------------------------------------------------------- |
-| `entrypoint`                   | Normal tx, validates signature via witness pubkey       |
-| `entrypoint_with_intent`       | Normal tx with authwit (intent hash authorization)      |
-| `entrypoint_setup`             | First tx: initializes account + enables key + validates |
-| `entrypoint_setup_with_intent` | First tx with authwit support                           |
+| Entrypoint                     | Description                                              |
+| ------------------------------ | -------------------------------------------------------- |
+| `entrypoint`                   | Normal tx, validates signature via witness pubkey        |
+| `entrypoint_with_intent`       | Normal tx with authwit (intent hash authorization)       |
+| `entrypoint_setup`             | First tx: initializes account + enables key + validates  |
+| `entrypoint_setup_with_intent` | First tx with authwit support                            |
+| `entrypoint_cancel`            | Cancel an in-flight tx by burning its `tx_nonce` (alpha) |
 
 Additional functions:
 
@@ -109,6 +112,37 @@ Additional functions:
 - `verify_private_authwit(inner_hash)` — authwit verification (unchanged flow)
 - `get_is_account_initialized()` — utility view
 - `get_key_status(key_id)` — utility view
+
+## Cancel
+
+`ObsidionAccountAlpha` ships a dedicated cancel entrypoint that lets a user
+burn a stuck mempool tx's `tx_nonce`, racing the original on a first-to-mine
+nullifier collision:
+
+```noir
+fn entrypoint_cancel(
+    fee_method: u8,
+    fee_call: FunctionCall,
+    tx_nonce: Field,
+    ovsk_m_hi: Field, ovsk_m_lo: Field,    // outgoing viewing secret key
+    tsk_m_hi: Field,  tsk_m_lo: Field,     // tagging secret key
+)
+```
+
+Authentication is master-key knowledge (the same canonical check
+`recover_account` uses), not WebAuthn — the user can cancel from any device
+that holds the master secret keys without needing the original passkey. The
+body has no app payload, no Schnorr verification, and no `execute_calls`
+beyond the FPC fee call, making the cancel proof strictly cheaper than
+re-running the full `entrypoint`.
+
+The collision is load-bearing: the same `tx_nonce` produces a bit-identical
+`poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER)` regardless
+of which entrypoint emits it, so original-vs-cancel and original-vs-speed-up
+are all forced through the same first-to-mine choke point. The full
+end-to-end mechanics — `cancellable=true` plumbing, persistent
+`PendingTxStore`, `proveCancel`, joint-state polling, and the speed-up
+status in alpha — live in [cancel-retry.md](./cancel-retry.md).
 
 ## Recovery
 
