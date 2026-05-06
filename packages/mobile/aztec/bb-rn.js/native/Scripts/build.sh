@@ -121,8 +121,10 @@ else
     echo "🔧 Using Xcode clang: $XCODE_CLANG"
 fi
 
-# AGGRESSIVE parallelism - you have plenty of resources
-CONSERVATIVE_JOBS=24  # Higher than CPU cores for I/O bound tasks
+# AGGRESSIVE parallelism - you have plenty of resources locally.
+# Honor an env override so CI on small (3-vCPU) macos-15 runners can dial
+# this down without thrashing — see .github/workflows/ci-bb-rn.yml.
+CONSERVATIVE_JOBS="${CONSERVATIVE_JOBS:-24}"
 
 echo "🔧 Build Configuration:"
 echo "   Compilation Jobs: $CONSERVATIVE_JOBS (VERY aggressive)"
