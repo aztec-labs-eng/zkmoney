@@ -21,7 +21,6 @@ struct ActivityTransactionDetailSheet: View {
     @State private var isDismissing: Bool = false
     @State private var showQR: Bool = false
     @State private var showCancelSheet: Bool = false
-    @State private var showSpeedUpSheet: Bool = false
 
     private let dismissThreshold: CGFloat = 120
     private let dismissDuration: Double = 0.25
@@ -484,17 +483,6 @@ struct ActivityTransactionDetailSheet: View {
                 )
                 .modifier(RemediationSheetPresentationModifier(height: 420))
             }
-            .sheet(isPresented: $showSpeedUpSheet) {
-                SpeedUpConfirmSheet(
-                    feeEstimates: r.speedUpFeeEstimates,
-                    onConfirm: { multiplier in
-                        showSpeedUpSheet = false
-                        onRequestRowSpeedUp(multiplier)
-                    },
-                    onClose: { showSpeedUpSheet = false }
-                )
-                .modifier(RemediationSheetPresentationModifier(height: 540))
-            }
         }
     }
 
@@ -508,13 +496,6 @@ struct ActivityTransactionDetailSheet: View {
                         action: { showCancelSheet = true }
                     )
                     .accessibilityIdentifier("activity-row-cancel")
-                }
-                if detail.canShowSpeedUp {
-                    PrimaryGradientButton(
-                        title: "Speed up",
-                        action: { showSpeedUpSheet = true }
-                    )
-                    .accessibilityIdentifier("activity-row-speedup")
                 }
             }
             // cancel-ui round-1 SHOULD-FIX 3: gate the eligibility microcopy
@@ -633,9 +614,9 @@ struct ActivityTransactionDetailSheet: View {
     }
 }
 
-/// Presentation modifier shared by `CancelConfirmSheet` and
-/// `SpeedUpConfirmSheet`. Mirrors the `ConfirmSheetPresentationModifier`
-/// pattern from the send-screen ContactAmountFlow.
+/// Presentation modifier for `CancelConfirmSheet`. Mirrors the
+/// `ConfirmSheetPresentationModifier` pattern from the send-screen
+/// ContactAmountFlow.
 private struct RemediationSheetPresentationModifier: ViewModifier {
     let height: CGFloat
 
