@@ -29,12 +29,17 @@ echo "Using version: $VERSION"
 #   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
 #
 # It will:
-#   1) Find each directory containing Nargo.toml under sdk/contracts.
-#   2) Compile the contract with aztec compile
-#   3) Remove codegenCache.json if it exists
-#   4) Run aztec codegen to generate artifacts in .../src/artifacts
-#   5) Transform artifacts to make them injectable (artifact passed as parameter)
-#   6) Copy all target folders to a central target directory within the artifacts folder
+#   1) Find each directory containing Nargo.toml under packages/contracts/contracts
+#      and packages/contracts/circuits.
+#   2) Read [package].type from Nargo.toml and dispatch:
+#        - type = "contract"  → aztec compile + codegen + transform-artifact (existing path)
+#        - any other type     → nargo compile (no codegen, no transform)
+#   3) For contracts: remove codegenCache.json, run aztec codegen into .../src/artifacts,
+#      and run transform-artifact.js so the artifact is injectable.
+#   4) For circuits: skip codegen / transform — circuits don't have multiple functions
+#      to wrap in an injectable artifact format.
+#   5) Copy each package's target/ output to the central target directory in the
+#      artifacts folder (packages/contracts/src/artifacts/target/<name>/).
 # -----------------------------------------------
 
 # Parse command line arguments - more flexible parsing
@@ -100,6 +105,11 @@ should_skip() {
   return 1  # Do not skip
 }
 
+# Read [package].type from a Nargo.toml. Empty string if not present.
+get_nargo_type() {
+  awk -F'=' '/^[[:space:]]*type[[:space:]]*=/ {gsub(/[[:space:]"]/, "", $2); print $2; exit}' "$1"
+}
+
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
@@ -116,9 +126,14 @@ fi
 mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
-# 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
+# 1) Find each folder that has Nargo.toml under contracts/ and circuits/
+SEARCH_ROOTS=()
+[[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
+[[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
+
+for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
+  PKG_TYPE=$(get_nargo_type "$NARGO_FILE")
 
   # Skip if we're targeting a specific contract and this isn't it
   if [[ -n "$TARGET_CONTRACT" && ! "$CONTRACT_DIR" == *"$TARGET_CONTRACT"* ]]; then
@@ -144,59 +159,72 @@ for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml"
   fi
 
   echo "============================================================"
-  echo "Compiling contract in: $CONTRACT_DIR"
+  if [[ "$PKG_TYPE" == "contract" ]]; then
+    echo "Compiling contract in: $CONTRACT_DIR"
+  else
+    echo "Compiling circuit in: $CONTRACT_DIR (type: ${PKG_TYPE:-unknown})"
+  fi
   echo "============================================================"
 
-  # 2) Move into the contract directory
+  # 2) Move into the package directory
   cd "$CONTRACT_DIR"
 
-  # Get contract name from directory path for organizing outputs
+  # Get name from directory path for organizing outputs
   CONTRACT_NAME=$(basename "$CONTRACT_DIR")
 
-  # Calculate the depth from packages/contracts/contracts to this folder
-  DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
+  if [[ "$PKG_TYPE" == "contract" ]]; then
+    # Calculate the depth from packages/contracts/contracts to this folder
+    DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
-  # Compile the Noir contract with VERSION environment variable
-  VERSION=$VERSION aztec compile --silence-warnings
+    # Compile the Noir contract with VERSION environment variable
+    VERSION=$VERSION aztec compile --silence-warnings
 
-  # Postprocess the Noir contract, generates the VKEYS
-  # VERSION=$VERSION aztec-postprocess-contract
+    # Postprocess the Noir contract, generates the VKEYS
+    # VERSION=$VERSION aztec-postprocess-contract
 
-  # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
-  if [ -f codegenCache.json ]; then
-    rm codegenCache.json
-  fi
+    # 3) Remove codegenCache.json if it exists, MIGHT BE BUGGIN
+    if [ -f codegenCache.json ]; then
+      rm codegenCache.json
+    fi
 
-  # 4) Generate artifacts using aztec codegen and transform
-  if should_skip "$CONTRACT_DIR"; then
-    echo "Skipping aztec codegen for: $CONTRACT_DIR"
-  else
-    # Run codegen with error handling - if it fails, log the error but continue
-    echo "Running codegen for: $CONTRACT_DIR"
-    if aztec codegen ./ -o "$ARTIFACTS_DIR"; then
-      # Find the generated TS file and transform it
-      # Extract contract class name from JSON filename in target/
-      # Pattern: package_name-ContractName.json -> ContractName.ts
-      for JSON_FILE in ./target/*.json; do
-        if [[ -f "$JSON_FILE" ]]; then
-          JSON_BASENAME=$(basename "$JSON_FILE")
-          # Extract ContractName from "package_name-ContractName.json"
-          CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
-          CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
-          GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
+    # 4) Generate artifacts using aztec codegen and transform
+    if should_skip "$CONTRACT_DIR"; then
+      echo "Skipping aztec codegen for: $CONTRACT_DIR"
+    else
+      # Run codegen with error handling - if it fails, log the error but continue
+      echo "Running codegen for: $CONTRACT_DIR"
+      if aztec codegen ./ -o "$ARTIFACTS_DIR"; then
+        # Find the generated TS file and transform it
+        # Extract contract class name from JSON filename in target/
+        # Pattern: package_name-ContractName.json -> ContractName.ts
+        for JSON_FILE in ./target/*.json; do
+          if [[ -f "$JSON_FILE" ]]; then
+            JSON_BASENAME=$(basename "$JSON_FILE")
+            # Extract ContractName from "package_name-ContractName.json"
+            CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
+            CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
+            GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
 
-          if [[ -f "$GENERATED_TS" ]]; then
-            echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
-            if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
-              echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
-            else
-              echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+            if [[ -f "$GENERATED_TS" ]]; then
+              echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
+              if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then
+                echo "Successfully transformed: ${CONTRACT_CLASS_NAME}.ts"
+              else
+                echo "WARNING: Transform failed for ${CONTRACT_CLASS_NAME}.ts"
+              fi
             fi
           fi
-        fi
-      done
-    else
-      echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+        done
+      else
+        echo "WARNING: Codegen failed for $CONTRACT_DIR but continuing with other contracts"
+      fi
+    fi
+  else
+    # Circuit path: nargo compile only; no codegen, no transform-artifact.
+    # Circuits are single-entry-point, so the injectable-artifact wrapping
+    # the contract codegen produces doesn't apply.
+    if ! nargo compile; then
+      echo "WARNING: nargo compile failed for $CONTRACT_DIR (continuing)"
     fi
   fi
 
