@@ -463,10 +463,6 @@ function TxDetailWithRemediation(props: {
     txLifecycleService,
     row: {
       canShowCancel: baseDetail.canShowCancel === true,
-      // U2 transitional: speed-up affordance is removed from the UI
-      // (this PR) but U3 still owns the hook's Deps interface change.
-      // Forced to false until U3 drops `canShowSpeedUp` from the hook.
-      canShowSpeedUp: false,
       // `submittedAt` is informational only on the hook side — the U10
       // visibility flag above is the load-bearing input.
       submittedAt: 0,

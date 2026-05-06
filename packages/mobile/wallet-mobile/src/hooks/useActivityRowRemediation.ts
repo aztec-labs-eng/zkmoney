@@ -1,30 +1,38 @@
 /**
- * `useActivityRowRemediation` — hook powering the activity-row Cancel and
- * Speed Up disclosure sheets (U11).
+ * `useActivityRowRemediation` — hook powering the activity-row Cancel
+ * disclosure sheet (U11).
  *
  * Surface:
- *   - `canCancel` / `canSpeedUp`     — gate flags reflecting (a) the row's
- *     `canShowCancel` / `canShowSpeedUp` (already aged-in by U10), (b) no
- *     race-leg already in flight for this nonce, (c) no other prove in
- *     flight (cross-nonce guard, Codex round-1 finding #17), and (d) the
- *     persisted `PendingTxRecord` not TTL-evicted.
+ *   - `canCancel`                    — gate flag reflecting (a) the row's
+ *     `canShowCancel` (already aged-in by U10), (b) no cancel race already
+ *     in flight, (c) no other prove in flight (cross-nonce guard, Codex
+ *     round-1 finding #17), and (d) the persisted `PendingTxRecord` not
+ *     TTL-evicted.
  *   - `disabledReason`               — when (c) is the reason for `false`,
  *     surface `'another-prove-in-progress' | 'draft-held'` so U12 can pick
  *     the appropriate copy.
- *   - `requestCancel()` / `requestSpeedUp(multiplier)` — call wallet.proveCancel
- *     / wallet.proveSpeedUp, then hand off to TxLifecycleService.startRace.
- *     Mutually exclusive — `inFlight !== null` rejects the other path.
- *   - `inFlight`                     — `'cancel' | 'speedup' | null`. Reflects
- *     both the in-progress prove (synthetic local state) and any persisted
- *     race record (cold-launch).
+ *   - `requestCancel()`              — call wallet.proveCancel, then hand
+ *     off to TxLifecycleService.startRace.
+ *   - `inFlight`                     — `'cancel' | null`. Reflects both
+ *     the in-progress cancel prove (synthetic local state) and any
+ *     persisted cancel race record (cold-launch).
  *   - `terminalState` / `transitionalSignal` / `isStillPending`              —
- *     proxied from `useTxRace`.
- *   - `error`                        — last error from `requestCancel` /
- *     `requestSpeedUp`. `'no-pending-record' | 'prove-failed' | 'submit-failed'`.
+ *     proxied from `useTxRace`, filtered to the cancel leg only.
+ *   - `error`                        — last error from `requestCancel`.
+ *     `'no-pending-record' | 'prove-failed' | 'submit-failed'`.
  *
- * The disclosure-sheet UX (confirm prompts, multiplier picker) lives in U12
- * SwiftUI; the hook is the data-and-action half. Disclosure sheet calls
- * `requestCancel()` / `requestSpeedUp(2)` on user confirmation.
+ * Stale-speedup contract: speed-up race records persisted by an earlier
+ * build (front-core's `TxRaceRecord.kind` is intentionally still
+ * `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
+ * exercised by tests for future in-app auto-retry) are filtered at this
+ * hook's boundary. Every UI-facing field and eligibility gate reads from
+ * the local `cancelRecord = record?.kind === 'cancel' ? record : null`,
+ * so a stale speed-up record contributes nothing to the rendered DTO and
+ * does not block cancel eligibility.
+ *
+ * The disclosure-sheet UX (confirm prompt) lives in U12 SwiftUI; the hook
+ * is the data-and-action half. Disclosure sheet calls `requestCancel()` on
+ * user confirmation.
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -73,7 +81,6 @@ export interface ActivityRowRemediationDeps {
   wallet: Pick<
     ObsidionWallet,
     | "proveCancel"
-    | "proveSpeedUp"
     | "pendingTxStore"
     // U4: pre-submit cancel uses the existing wallet escape-hatches.
     | "requestLocalCancel"
@@ -88,7 +95,6 @@ export interface ActivityRowRemediationDeps {
   >
   row: {
     canShowCancel: boolean
-    canShowSpeedUp: boolean
     submittedAt: number
     /**
      * U4+U5: synth-row identifying fields. Present for async-send rows
@@ -117,37 +123,36 @@ export interface ActivityRowRemediationDeps {
 
 export interface ActivityRowRemediation {
   canCancel: boolean
-  canSpeedUp: boolean
   disabledReason: DisabledReason | null
   requestCancel: () => Promise<void>
-  requestSpeedUp: (multiplier: 1.5 | 2 | 3) => Promise<void>
-  inFlight: "cancel" | "speedup" | null
+  inFlight: "cancel" | null
   /**
    * Phase of the in-flight remediation. `'preparing'` while the local prover
    * runs (no on-chain state yet); `'submitting'` after `node.sendTx` is
    * dispatched; `'racing'` once the polling loop is watching both legs.
    * Falls to `undefined` once the race terminates (`inFlight` flips to null).
-   * Drives the SwiftUI button↔spinner toggle in the activity-row remediation
-   * section so the Cancel/Speed Up buttons don't stay tappable mid-prove.
+   * Drives the SwiftUI button↔spinner toggle so the Cancel button doesn't
+   * stay tappable mid-prove.
    */
   provingPhase: "preparing" | "submitting" | "racing" | undefined
   /**
-   * Replacement-leg tx hash from the persisted race record. Surfaced so the
-   * activity-row detail sheet can render a "Cancelled by" / "Replaced by"
-   * row pointing at the cancel/speedup tx that actually mined.
+   * Replacement-leg tx hash from the persisted cancel race record. Surfaced
+   * so the activity-row detail sheet can render a "Cancelled by Tx ID" row
+   * pointing at the cancel tx that actually mined.
    */
   replacementTxHash: string | undefined
   terminalState: TxRaceTerminalState | undefined
   /** Submit-error reason on the underlying race record (FIX-MED1). */
   errorReason: TxRaceErrorReason | undefined
   /**
-   * Persisted race kind — the leg that actually ran. Survives terminalization
-   * (inFlight goes back to null once terminal). FIX-MED2 (cancel-tx review
-   * round-2): the terminal DTO needs this to render replacement-vs-original
-   * copy correctly; without it, falling back to the row's base leg (`send`)
-   * loses context.
+   * Persisted cancel race kind — present once a cancel race has been
+   * persisted; survives terminalization (inFlight goes back to null once
+   * terminal). The terminal DTO uses this so post-terminal copy still
+   * reads "cancel" rather than falling back to the row's base leg.
+   * Speed-up records are filtered out at the hook boundary; this never
+   * surfaces `'speedup'`.
    */
-  terminalLeg: "cancel" | "speedup" | undefined
+  terminalLeg: "cancel" | undefined
   transitionalSignal: TxRaceTransitionalSignal | undefined
   isStillPending: boolean
   error: RemediationError | null
@@ -164,11 +169,26 @@ export function useActivityRowRemediation(
   // ─── Race subscription (U7) ─────────────────────────────────────────────
   const {
     record,
-    terminalState,
-    errorReason,
-    transitionalSignal,
-    isStillPending,
+    terminalState: rawTerminalState,
+    errorReason: rawErrorReason,
+    transitionalSignal: rawTransitionalSignal,
+    isStillPending: rawIsStillPending,
   } = useTxRace(originalTxHash)
+
+  // Stale-speedup filter (round-3 / round-4 plan decision): front-core's
+  // `TxRaceRecord.kind` is intentionally still `'cancel' | 'speedup'` so
+  // the SDK's `proveSpeedUp` primitive remains exercised by tests. At
+  // the mobile-hook boundary we narrow to cancel-only — any non-cancel
+  // record contributes nothing to the rendered DTO and does not block
+  // cancel eligibility. Every UI-facing field and every eligibility gate
+  // in this hook reads from `cancelRecord`, not `record`.
+  const cancelRecord =
+    record !== null && record.kind === "cancel" ? record : null
+  const terminalState = cancelRecord !== null ? rawTerminalState : undefined
+  const errorReason = cancelRecord !== null ? rawErrorReason : undefined
+  const transitionalSignal =
+    cancelRecord !== null ? rawTransitionalSignal : undefined
+  const isStillPending = cancelRecord !== null ? rawIsStillPending : false
 
   // ─── Pending-tx subscription (TTL eviction) ─────────────────────────────
   const pendingRecord = usePendingTx(wallet.pendingTxStore, originalTxHash)
@@ -197,21 +217,20 @@ export function useActivityRowRemediation(
 
   // ─── Local in-flight state ──────────────────────────────────────────────
   //
-  // Local `requestCancel` / `requestSpeedUp` flips this synthetic flag during
-  // the prove → submit window so the buttons disable mutually-exclusively
-  // even before the persisted race record materializes. Cold-launch reads the
-  // persisted record's `kind` to pre-populate.
-  const [localInFlight, setLocalInFlight] = useState<"cancel" | "speedup" | null>(null)
+  // `requestCancel` flips this synthetic flag during the prove → submit
+  // window so the button disables even before the persisted race record
+  // materializes. Cold-launch reads the persisted cancel record (if any)
+  // to pre-populate.
+  const [localInFlight, setLocalInFlight] = useState<"cancel" | null>(null)
   const [error, setError] = useState<RemediationError | null>(null)
 
-  // Combine local + persisted into the public `inFlight`. The persisted race
-  // record (if any) takes precedence on cold-launch — its `kind` mirrors
-  // whichever path was taken.
-  const inFlight: "cancel" | "speedup" | null = useMemo(() => {
+  // Combine local + persisted into the public `inFlight`. The persisted
+  // cancel race record (if any) takes precedence on cold-launch.
+  const inFlight: "cancel" | null = useMemo(() => {
     if (localInFlight !== null) return localInFlight
-    if (record && record.terminalState === undefined) return record.kind
+    if (cancelRecord && cancelRecord.terminalState === undefined) return "cancel"
     return null
-  }, [localInFlight, record])
+  }, [localInFlight, cancelRecord])
 
   // ─── Disabled-reason for the cross-nonce guard ──────────────────────────
   //
@@ -251,16 +270,16 @@ export function useActivityRowRemediation(
   // The local in-flight flag disables both branches while a prove is
   // mid-flight so a stale-tap doesn't stack.
   const postSubmitEligible = useMemo(() => {
-    if (record !== null) return false
+    if (cancelRecord !== null) return false
     if (opContext !== undefined) return false
     if (pendingRecord === undefined) return false
     if (localInFlight !== null) return false
     return true
-  }, [record, opContext, pendingRecord, localInFlight])
+  }, [cancelRecord, opContext, pendingRecord, localInFlight])
 
   const preSubmitEligible = useMemo(() => {
     if (localInFlight !== null) return false
-    if (record !== null) return false
+    if (cancelRecord !== null) return false
     const synth = row.synthRow
     if (!synth || synth.operationId === undefined) return false
     if (!synth.detailedStatus || !PRE_SUBMIT_STATUSES.has(synth.detailedStatus)) {
@@ -268,13 +287,10 @@ export function useActivityRowRemediation(
     }
     if (!opContext || opContext.operationId !== synth.operationId) return false
     return true
-  }, [localInFlight, record, row.synthRow, opContext])
+  }, [localInFlight, cancelRecord, row.synthRow, opContext])
 
   const canCancel =
     (postSubmitEligible || preSubmitEligible) && row.canShowCancel === true
-  // Speed-Up stays post-submit-only — it requires a real txHash to race
-  // against, which the synth row (txHash === "") does not have.
-  const canSpeedUp = postSubmitEligible && row.canShowSpeedUp === true
 
   // ─── Action: requestCancel ──────────────────────────────────────────────
   //
@@ -541,198 +557,11 @@ export function useActivityRowRemediation(
     originalTxHash,
     row.synthRow,
     pendingRecord,
-    record,
+    cancelRecord,
     preSubmitEligible,
     postSubmitEligible,
     row.canShowCancel,
   ])
-
-  // ─── Action: requestSpeedUp ─────────────────────────────────────────────
-  //
-  // Speed-up parity with requestCancel (round-2 cancel-tx review): mirrors
-  // the liveTxHash resolution from synthRow + 5s pending-record wait so the
-  // 1s test-mode threshold doesn't trip the MINING-pre-patch race that
-  // cancel learned about in earlier rounds. Also adds the symmetric
-  // [SpeedUp] log floor so smoke-test traces diff cleanly against [Cancel].
-  const requestSpeedUp = useCallback(
-    async (multiplier: 1.5 | 2 | 3): Promise<void> => {
-      if (localInFlight !== null) {
-        console.warn("[SpeedUp] BAIL: localInFlight is set", { localInFlight })
-        return
-      }
-      // Defensive UI-level guard — U12 hides the button when
-      // `canShowSpeedUp === false`, but a hook-bug or stale-tap could still
-      // land here. Surface a friendly error rather than throwing into the
-      // wallet's prove path.
-      if (row.canShowSpeedUp !== true) {
-        console.warn("[SpeedUp] BAIL: row.canShowSpeedUp is false")
-        setError({
-          reason: "prove-failed",
-          message: "wait a few seconds before speeding up",
-        })
-        return
-      }
-      if (multiplier !== 1.5 && multiplier !== 2 && multiplier !== 3) {
-        console.warn("[SpeedUp] BAIL: invalid multiplier", { multiplier })
-        setError({
-          reason: "prove-failed",
-          message: `invalid multiplier: ${String(multiplier)}`,
-        })
-        return
-      }
-
-      // Resolve the real txHash to race against. Mirror cancel's resolution
-      // so async-send synth rows whose `id` is still the queueId during the
-      // MINING-pre-patch window get the patched real hash. At the 1s test
-      // threshold this race is dramatically more likely than at 20s.
-      const liveTxHash = row.synthRow?.txHash ?? originalTxHash
-      if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
-        console.error("[SpeedUp] BAIL: liveTxHash is empty or equals queueId", {
-          liveTxHash,
-          queueId: row.synthRow?.queueId,
-        })
-        setError({
-          reason: "no-pending-record",
-          message: "tx not yet on-chain — try again in a moment",
-        })
-        return
-      }
-
-      setError(null)
-      setLocalInFlight("speedup")
-
-      // Race-in-prep claim — see requestCancel for full rationale. Closes
-      // the SUCCESS-flicker window during the ~12-15s prove that runs
-      // before `startRace` persists a TxRaceRecord.
-      txLifecycleService.claimRaceInPrep(liveTxHash)
-
-      // 5s MINING-window pending-record wait, mirrored from cancel
-      // (useActivityRowRemediation.ts requestCancel). Subscribe FIRST then
-      // get(): if the record landed between an initial get() and a later
-      // subscribe(), we'd hang for the full timeout. By subscribing first,
-      // any landing during the recheck still triggers `onUpdated` and
-      // resolves immediately.
-      const target = liveTxHash.toLowerCase()
-      const recordExists = await new Promise<PendingTxRecord | undefined>(
-        (resolve) => {
-          let resolved = false
-          const safeResolve = (rec: PendingTxRecord | undefined) => {
-            if (resolved) return
-            resolved = true
-            resolve(rec)
-          }
-          const safeGet = () =>
-            wallet.pendingTxStore.get(liveTxHash).then(
-              (rec) => safeResolve(rec),
-              () => safeResolve(undefined),
-            )
-          const unsubscribe = wallet.pendingTxStore.onUpdated((changedHash) => {
-            if (changedHash.toLowerCase() === target) {
-              clearTimeout(timer)
-              unsubscribe()
-              void safeGet()
-            }
-          })
-          const timer = setTimeout(() => {
-            unsubscribe()
-            void safeGet()
-          }, 5_000)
-          void wallet.pendingTxStore.get(liveTxHash).then(
-            (rec) => {
-              if (rec !== undefined) {
-                clearTimeout(timer)
-                unsubscribe()
-                safeResolve(rec)
-              }
-            },
-            () => {},
-          )
-        },
-      )
-      if (recordExists === undefined) {
-        console.error("[SpeedUp] BAIL: pending record not landed within 5s", { liveTxHash })
-        setError({
-          reason: "no-pending-record",
-          message: "tx submit not yet confirmed — try again in a moment",
-        })
-        setLocalInFlight(null)
-        txLifecycleService.releaseRaceInPrep(liveTxHash)
-        return
-      }
-
-      let proveResult:
-        | { skipped: "already-mined" }
-        | { provenSpeedUpTx: unknown; speedUpTxHash: string }
-      try {
-        proveResult = (await wallet.proveSpeedUp(liveTxHash, multiplier)) as
-          | { skipped: "already-mined" }
-          | { provenSpeedUpTx: unknown; speedUpTxHash: string }
-      } catch (err) {
-        console.error("[SpeedUp] proveSpeedUp THREW", {
-          message: err instanceof Error ? err.message : String(err),
-          name: err instanceof Error ? err.name : undefined,
-        })
-        const isMissing =
-          err instanceof Error && err.message === "NoPendingTxRecord"
-        setError({
-          reason: isMissing ? "no-pending-record" : "prove-failed",
-          message: isMissing
-            ? "this payment is too old to speed up"
-            : err instanceof Error
-              ? err.message
-              : String(err),
-        })
-        setLocalInFlight(null)
-        txLifecycleService.releaseRaceInPrep(liveTxHash)
-        return
-      }
-
-      try {
-        if ("skipped" in proveResult) {
-          await txLifecycleService.startRace(
-            liveTxHash,
-            "speedup",
-            undefined,
-            multiplier,
-          )
-        } else {
-          await txLifecycleService.startRace(
-            liveTxHash,
-            "speedup",
-            proveResult.provenSpeedUpTx as unknown as Parameters<
-              TxLifecycleService["startRace"]
-            >[2],
-            multiplier,
-          )
-        }
-      } catch (err) {
-        console.error("[SpeedUp] startRace THREW", {
-          message: err instanceof Error ? err.message : String(err),
-        })
-        setError({
-          reason: "submit-failed",
-          message: err instanceof Error ? err.message : String(err),
-        })
-      } finally {
-        setLocalInFlight(null)
-        // Release the race-in-prep claim. Same pattern as cancel — once
-        // startRace has either succeeded (persisted record takes over)
-        // or failed, the in-memory claim is no longer load-bearing.
-        txLifecycleService.releaseRaceInPrep(liveTxHash)
-      }
-    },
-    [
-      localInFlight,
-      row.canShowSpeedUp,
-      row.synthRow,
-      wallet,
-      txLifecycleService,
-      originalTxHash,
-      pendingRecord,
-      record,
-      postSubmitEligible,
-    ],
-  )
 
   // Derive proving phase. `preparing` covers the local prove window (the
   // hook flipped `localInFlight` but the race record either hasn't landed
@@ -742,27 +571,27 @@ export function useActivityRowRemediation(
   // activity sheet can swap back to the terminal pill.
   const provingPhase: "preparing" | "submitting" | "racing" | undefined =
     useMemo(() => {
-      if (record?.terminalState !== undefined) return undefined
-      if (record?.status === "racing") return "racing"
-      if (record?.status === "submitting") return "submitting"
+      if (cancelRecord?.terminalState !== undefined) return undefined
+      if (cancelRecord?.status === "racing") return "racing"
+      if (cancelRecord?.status === "submitting") return "submitting"
       if (localInFlight !== null) return "preparing"
       return undefined
-    }, [localInFlight, record])
+    }, [localInFlight, cancelRecord])
 
   return {
     canCancel,
-    canSpeedUp,
     disabledReason,
     requestCancel,
-    requestSpeedUp,
     inFlight,
     provingPhase,
-    replacementTxHash: record?.replacementTxHash,
+    replacementTxHash: cancelRecord?.replacementTxHash,
     terminalState,
     errorReason,
-    // FIX-MED2: surface the persisted race kind so terminal UI keeps context
-    // even after `inFlight` flips to null at terminalization.
-    terminalLeg: record?.kind,
+    // FIX-MED2: surface the persisted cancel race kind so terminal UI
+    // keeps context even after `inFlight` flips to null at
+    // terminalization. Speed-up records are filtered out at the hook
+    // boundary by `cancelRecord`; this only surfaces `'cancel'`.
+    terminalLeg: cancelRecord !== null ? "cancel" : undefined,
     transitionalSignal,
     isStillPending,
     error,

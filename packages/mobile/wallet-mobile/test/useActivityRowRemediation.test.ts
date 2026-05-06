@@ -5,8 +5,10 @@
  *
  * Covers all plan-listed scenarios (lines 1346-1354):
  *  1.  Happy path Cancel immediately.
- *  2.  Happy path Speed Up after 20s.
- *  3.  Speed Up too early (defensive).
+ *  (2.  Speed Up scenarios removed — speed-up UI was deleted; the SDK
+ *      primitive remains exercised by `packages/sdk/test/`.)
+ *  (3.  Speed Up scenarios removed — see scenario 8 for the stale-record
+ *      regression test that replaces the cold-launch case.)
  *  4.  Mutual exclusion.
  *  5.  Missing record at SDK boundary (`NoPendingTxRecord`).
  *  6.  TTL eviction.
@@ -44,13 +46,25 @@ vi.mock("@obsidion/proving-progress", () => ({
 // can drive their return values directly without spinning up the real
 // TxLifecycleService / IPendingTxStore implementations.
 let useTxRaceReturn: {
-  record: { kind: "cancel" | "speedup"; terminalState: string | undefined } | null
+  // Front-core's `TxRaceRecord.kind` is intentionally still
+  // `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
+  // exercised by tests for future in-app auto-retry. Stale speed-up records
+  // are filtered at the mobile-hook boundary; tests can seed
+  // `{ kind: "speedup", ... }` to exercise the filter.
+  record: {
+    kind: "cancel" | "speedup"
+    terminalState: string | undefined
+    status?: "submitting" | "racing" | "terminal"
+    replacementTxHash?: string
+  } | null
   terminalState: string | undefined
+  errorReason: string | undefined
   transitionalSignal: string | undefined
   isStillPending: boolean
 } = {
   record: null,
   terminalState: undefined,
+  errorReason: undefined,
   transitionalSignal: undefined,
   isStillPending: false,
 }
@@ -91,7 +105,6 @@ import {
 
 interface FakeWallet {
   proveCancel: ReturnType<typeof vi.fn>
-  proveSpeedUp: ReturnType<typeof vi.fn>
   pendingTxStore: {
     get: ReturnType<typeof vi.fn>
     onUpdated: ReturnType<typeof vi.fn>
@@ -112,7 +125,6 @@ function makeWallet(): FakeWallet {
   // wait resolves on the initial-get path, and a no-op unsubscribe.
   return {
     proveCancel: vi.fn(),
-    proveSpeedUp: vi.fn(),
     pendingTxStore: {
       get: vi.fn(async () => ({ txHash: "0xOriginal" })),
       onUpdated: vi.fn(() => () => {}),
@@ -130,16 +142,11 @@ function makeService(): FakeTxLifecycleService {
 
 function makeRow({
   canShowCancel = true,
-  canShowSpeedUp = false,
   submittedAt = Date.now(),
   synthRow,
 }: {
   canShowCancel?: boolean
-  canShowSpeedUp?: boolean
   submittedAt?: number
-  // speedup-smoke U4 (round-3 NICE-TO-HAVE 3): optional synthRow so
-  // parity tests can exercise the liveTxHash resolution branch without
-  // refactoring the existing scenario callers.
   synthRow?: {
     queueId: string
     operationId?: string
@@ -147,7 +154,7 @@ function makeRow({
     txHash?: string
   }
 } = {}) {
-  return { canShowCancel, canShowSpeedUp, submittedAt, synthRow }
+  return { canShowCancel, submittedAt, synthRow }
 }
 
 // speedup-smoke U4 (round-3 NICE-TO-HAVE 1): functional pending-store
@@ -161,7 +168,6 @@ function makeWalletWithPendingStore(
   const listeners = new Set<(hash: string) => void>()
   const wallet: FakeWallet = {
     proveCancel: vi.fn(),
-    proveSpeedUp: vi.fn(),
     pendingTxStore: {
       get: vi.fn(async (hash: string) => records[hash.toLowerCase()]),
       onUpdated: vi.fn((cb: (hash: string) => void) => {
@@ -181,14 +187,14 @@ function makeWalletWithPendingStore(
 
 /**
  * Cast the loose test stubs to the typed dep shape. The hook only calls
- * `proveCancel` / `proveSpeedUp` / `pendingTxStore` (and the latter is opaquely
- * threaded into `usePendingTx`, which we mock at module scope), so the
+ * `proveCancel` / `pendingTxStore` (and the latter is opaquely threaded
+ * into `usePendingTx`, which we mock at module scope), so the
  * unimplemented `IPendingTxStore` surface area never runs.
  */
 function asDeps(
   wallet: FakeWallet,
   service: FakeTxLifecycleService,
-  row: { canShowCancel: boolean; canShowSpeedUp: boolean; submittedAt: number },
+  row: { canShowCancel: boolean; submittedAt: number },
 ): ActivityRowRemediationDeps {
   return {
     wallet,
@@ -202,6 +208,7 @@ function resetState() {
   useTxRaceReturn = {
     record: null,
     terminalState: undefined,
+    errorReason: undefined,
     transitionalSignal: undefined,
     isStillPending: false,
   }
@@ -227,14 +234,13 @@ describe("useActivityRowRemediation (U11)", () => {
       cancelTxHash: "0xCancel",
     })
     const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: false })
+    const row = makeRow({ canShowCancel: true })
 
     const { result } = renderHook(() =>
       useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
     )
 
     expect(result.current.canCancel).toBe(true)
-    expect(result.current.canSpeedUp).toBe(false)
     expect(result.current.inFlight).toBe(null)
 
     await act(async () => {
@@ -251,95 +257,6 @@ describe("useActivityRowRemediation (U11)", () => {
     // After settle, inFlight returns to null.
     expect(result.current.inFlight).toBe(null)
     expect(result.current.error).toBe(null)
-  })
-
-  it("scenario 2: happy path Speed Up after 20s calls proveSpeedUp + startRace with kind 'speedup' and chosen multiplier", async () => {
-    const wallet = makeWallet()
-    wallet.proveSpeedUp.mockResolvedValue({
-      provenSpeedUpTx: { tag: "proven-speedup" },
-      speedUpTxHash: "0xSpeedUp",
-    })
-    const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
-
-    const { result } = renderHook(() =>
-      useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-    )
-
-    expect(result.current.canCancel).toBe(true)
-    expect(result.current.canSpeedUp).toBe(true)
-
-    await act(async () => {
-      await result.current.requestSpeedUp(2)
-    })
-
-    expect(wallet.proveSpeedUp).toHaveBeenCalledWith("0xOriginal", 2)
-    expect(service.startRace).toHaveBeenCalledWith(
-      "0xOriginal",
-      "speedup",
-      { tag: "proven-speedup" },
-      2,
-    )
-    expect(result.current.inFlight).toBe(null)
-  })
-
-  it("scenario 3: speed-up too early (canShowSpeedUp=false) — defensive guard rejects without proving", async () => {
-    const wallet = makeWallet()
-    const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: false })
-
-    const { result } = renderHook(() =>
-      useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-    )
-
-    await act(async () => {
-      await result.current.requestSpeedUp(2)
-    })
-
-    expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
-    expect(service.startRace).not.toHaveBeenCalled()
-    expect(result.current.error?.message).toMatch(/wait/i)
-  })
-
-  it("scenario 4: mutual exclusion — while inFlight=cancel, requestSpeedUp is rejected", async () => {
-    const wallet = makeWallet()
-    let resolveCancel!: (v: unknown) => void
-    wallet.proveCancel.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveCancel = resolve
-        }),
-    )
-    const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
-
-    const { result } = renderHook(() =>
-      useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-    )
-
-    // Kick off the cancel request — DON'T await; we want it mid-flight.
-    let cancelPromise!: Promise<void>
-    act(() => {
-      cancelPromise = result.current.requestCancel()
-    })
-    await waitFor(() => expect(result.current.inFlight).toBe("cancel"))
-
-    // Mutual-exclusion: while cancel is mid-prove, requestSpeedUp is a no-op
-    // — proveSpeedUp must not be called.
-    await act(async () => {
-      await result.current.requestSpeedUp(2)
-    })
-    expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
-
-    // Resolve the cancel prove and let everything settle.
-    await act(async () => {
-      resolveCancel({
-        provenCancelTx: { tag: "proven-cancel" },
-        cancelTxHash: "0xCancel",
-      })
-      await cancelPromise
-    })
-    expect(result.current.inFlight).toBe(null)
   })
 
   it("scenario 5: missing record at SDK boundary surfaces 'no-pending-record' and skips startRace", async () => {
@@ -362,18 +279,17 @@ describe("useActivityRowRemediation (U11)", () => {
     expect(result.current.inFlight).toBe(null)
   })
 
-  it("scenario 6: TTL eviction — usePendingTx returns undefined → both flags false", () => {
+  it("scenario 6: TTL eviction — usePendingTx returns undefined → canCancel false", () => {
     usePendingTxReturn = undefined
     const wallet = makeWallet()
     const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
+    const row = makeRow({ canShowCancel: true })
 
     const { result } = renderHook(() =>
       useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
     )
 
     expect(result.current.canCancel).toBe(false)
-    expect(result.current.canSpeedUp).toBe(false)
   })
 
   it("scenario 7: R6 already-mined skip — proveCancel returns skipped → startRace called with undefined replacement", async () => {
@@ -399,262 +315,91 @@ describe("useActivityRowRemediation (U11)", () => {
     expect(result.current.error).toBe(null)
   })
 
-  it("scenario 8: cold-launch — persisted race record sets inFlight to its kind", () => {
+  it("scenario 8: stale speed-up record renders as nothing (cancelRecord filter)", () => {
+    // Front-core's `TxRaceRecord.kind` is intentionally still
+    // `'cancel' | 'speedup'` so the SDK's `proveSpeedUp` primitive remains
+    // exercised by tests for future in-app auto-retry. The mobile hook
+    // narrows to cancel-only at the bridge boundary — a stale persisted
+    // `{ kind: "speedup" }` race record contributes nothing to the
+    // rendered DTO and does not block cancel eligibility.
+    //
+    // Seed every UI-facing field on the raw `useTxRace` return with a
+    // non-empty value so the assertions below distinguish "filter
+    // worked" from "raw values were also undefined".
     useTxRaceReturn = {
-      record: { kind: "speedup", terminalState: undefined },
-      terminalState: undefined,
-      transitionalSignal: undefined,
-      isStillPending: false,
+      record: {
+        kind: "speedup",
+        terminalState: "mined-as-replacement",
+        status: "racing",
+        replacementTxHash: "0xReplacement",
+      },
+      terminalState: "mined-as-replacement",
+      errorReason: "submit-rejected-other",
+      transitionalSignal: "original-reverted",
+      isStillPending: true,
     }
 
     const wallet = makeWallet()
     const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
+    const row = makeRow({ canShowCancel: true })
 
     const { result } = renderHook(() =>
       useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
     )
 
-    expect(result.current.inFlight).toBe("speedup")
-    // Both buttons must remain disabled while a race is in flight.
-    expect(result.current.canCancel).toBe(false)
-    expect(result.current.canSpeedUp).toBe(false)
+    // The hook ignores the speed-up record entirely. Every UI-facing
+    // race field reads through `cancelRecord` and returns the empty
+    // value despite the seeded raw values above.
+    expect(result.current.inFlight).toBe(null)
+    expect(result.current.terminalLeg).toBe(undefined)
+    expect(result.current.replacementTxHash).toBe(undefined)
+    expect(result.current.terminalState).toBe(undefined)
+    expect(result.current.errorReason).toBe(undefined)
+    expect(result.current.transitionalSignal).toBe(undefined)
+    expect(result.current.isStillPending).toBe(false)
+    expect(result.current.provingPhase).toBe(undefined)
+    // Cancel eligibility is NOT blocked by a stale speed-up record. The
+    // pending-record + opContext gates still apply, so canCancel reflects
+    // the row's other inputs (here: pendingRecord present, opContext
+    // undefined → eligible).
+    expect(result.current.canCancel).toBe(true)
   })
 
-  it("scenario 9: cross-nonce guard 'active' state → disabledReason='another-prove-in-progress' and gates close", () => {
+  it("scenario 9: cross-nonce guard 'active' state → disabledReason='another-prove-in-progress' and gate closes", () => {
     currentOpContext = { state: "active", kind: "send" }
 
     const wallet = makeWallet()
     const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
+    const row = makeRow({ canShowCancel: true })
 
     const { result } = renderHook(() =>
       useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
     )
 
     expect(result.current.canCancel).toBe(false)
-    expect(result.current.canSpeedUp).toBe(false)
     expect(result.current.disabledReason).toBe("another-prove-in-progress")
   })
 
-  it("scenario 10: cross-nonce guard 'suspended' state → disabledReason='draft-held' and gates close", () => {
+  it("scenario 10: cross-nonce guard 'suspended' state → disabledReason='draft-held' and gate closes", () => {
     currentOpContext = { state: "suspended", kind: "send" }
 
     const wallet = makeWallet()
     const service = makeService()
-    const row = makeRow({ canShowCancel: true, canShowSpeedUp: true })
+    const row = makeRow({ canShowCancel: true })
 
     const { result } = renderHook(() =>
       useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
     )
 
     expect(result.current.canCancel).toBe(false)
-    expect(result.current.canSpeedUp).toBe(false)
     expect(result.current.disabledReason).toBe("draft-held")
-  })
-
-  // ─── speedup-smoke U4 — speed-up parity coverage ───────────────────────
-  //
-  // Round-3 review found that the existing speed-up suite covered only the
-  // happy path (scenario 2). The parity work added in this branch
-  // (liveTxHash from synthRow, 5s pending-record wait, corrected error copy)
-  // needs explicit coverage. Per round-3 NICE-TO-HAVE: per-test fake
-  // timers (NOT suite-wide) so the `act`/`waitFor` tests above don't break.
-  describe("speed-up parity (U4)", () => {
-    beforeEach(() => {
-      vi.useFakeTimers()
-    })
-    afterEach(() => {
-      vi.useRealTimers()
-    })
-
-    it("U4a: requestSpeedUp uses synthRow.txHash as liveTxHash when present", async () => {
-      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
-      setPendingRecord("0xLive", { txHash: "0xLive" })
-      wallet.proveSpeedUp.mockResolvedValue({
-        provenSpeedUpTx: { tag: "proven-speedup" },
-        speedUpTxHash: "0xSpeedUp",
-      })
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xLive" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      await act(async () => {
-        await result.current.requestSpeedUp(2)
-      })
-
-      // Hook must use the patched live hash, not originalTxHash.
-      expect(wallet.proveSpeedUp).toHaveBeenCalledWith("0xLive", 2)
-      expect(service.startRace).toHaveBeenCalledWith(
-        "0xLive",
-        "speedup",
-        { tag: "proven-speedup" },
-        2,
-      )
-    })
-
-    it("U4a: requestSpeedUp bails when synthRow.txHash equals queueId (not yet patched)", async () => {
-      const { wallet } = makeWalletWithPendingStore()
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "q-1" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      await act(async () => {
-        await result.current.requestSpeedUp(2)
-      })
-
-      expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
-      expect(service.startRace).not.toHaveBeenCalled()
-      expect(result.current.error?.reason).toBe("no-pending-record")
-      expect(result.current.error?.message).toMatch(/not yet on-chain/i)
-    })
-
-    it("U4b: pending wait resolves via onUpdated when record lands after subscribe", async () => {
-      const { wallet, setPendingRecord, emitPendingUpdate } = makeWalletWithPendingStore()
-      // Record absent on first get; lands shortly after subscribe.
-      wallet.proveSpeedUp.mockResolvedValue({
-        provenSpeedUpTx: { tag: "proven-speedup" },
-        speedUpTxHash: "0xSpeedUp",
-      })
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      let speedupPromise!: Promise<void>
-      act(() => {
-        speedupPromise = result.current.requestSpeedUp(2)
-      })
-
-      // Drive the pending-record landing event after the subscription is wired.
-      await act(async () => {
-        setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
-        emitPendingUpdate("0xOriginal")
-        await speedupPromise
-      })
-
-      expect(wallet.proveSpeedUp).toHaveBeenCalledWith("0xOriginal", 2)
-      // Round-impl-review NICE-TO-HAVE 1: assert the full startRace args
-      // here, not just "called" — guards against a regression where prove
-      // uses `liveTxHash` but race tracking uses the wrong hash.
-      expect(service.startRace).toHaveBeenCalledWith(
-        "0xOriginal",
-        "speedup",
-        { tag: "proven-speedup" },
-        2,
-      )
-      expect(result.current.error).toBe(null)
-    })
-
-    it("U4b: pending wait surfaces no-pending-record on 5s timeout", async () => {
-      const { wallet } = makeWalletWithPendingStore()
-      // Never land a record — only the timer can resolve the wait.
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      let speedupPromise!: Promise<void>
-      act(() => {
-        speedupPromise = result.current.requestSpeedUp(2)
-      })
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000)
-        await speedupPromise
-      })
-
-      expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
-      expect(service.startRace).not.toHaveBeenCalled()
-      expect(result.current.error?.reason).toBe("no-pending-record")
-      expect(result.current.error?.message).toMatch(/not yet confirmed/i)
-    })
-
-    it("U4c: NoPendingTxRecord at SDK boundary surfaces 'too old to speed up' (not 'cancel')", async () => {
-      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
-      setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
-      wallet.proveSpeedUp.mockRejectedValue(new Error("NoPendingTxRecord"))
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      await act(async () => {
-        await result.current.requestSpeedUp(2)
-      })
-
-      expect(service.startRace).not.toHaveBeenCalled()
-      expect(result.current.error?.reason).toBe("no-pending-record")
-      expect(result.current.error?.message).toMatch(/speed up/i)
-      expect(result.current.error?.message).not.toMatch(/cancel/i)
-    })
-
-    it("U4d: already-mined skip — proveSpeedUp returns skipped → startRace called with undefined replacement and chosen multiplier", async () => {
-      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
-      setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
-      wallet.proveSpeedUp.mockResolvedValue({ skipped: "already-mined" })
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      await act(async () => {
-        await result.current.requestSpeedUp(3)
-      })
-
-      expect(service.startRace).toHaveBeenCalledWith(
-        "0xOriginal",
-        "speedup",
-        undefined,
-        3,
-      )
-      expect(result.current.error).toBe(null)
-    })
   })
 
   // ─── Race-in-prep claim/release contract (round-impl-review SHOULD-FIX 3) ──
   //
-  // The SUCCESS-flicker fix relies on requestCancel / requestSpeedUp claiming
-  // the race-in-prep slot BEFORE the prove starts and releasing it on every
-  // exit path (success via finally, prove-throw, post-claim no-pending bail).
+  // The SUCCESS-flicker fix relies on requestCancel claiming the race-in-prep
+  // slot BEFORE the prove starts and releasing it on every exit path
+  // (success via finally, prove-throw, post-claim no-pending bail).
   // These tests pin the claim/release contract directly.
   describe("race-in-prep claim/release contract", () => {
     beforeEach(() => {
@@ -688,59 +433,6 @@ describe("useActivityRowRemediation (U11)", () => {
       expect(service.claimRaceInPrep).toHaveBeenCalledWith("0xOriginal")
       expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
       expect(service.releaseRaceInPrep).toHaveBeenCalledWith("0xOriginal")
-    })
-
-    it("requestSpeedUp: releases on prove throw (no leaked claim)", async () => {
-      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
-      setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
-      wallet.proveSpeedUp.mockRejectedValue(new Error("boom"))
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      await act(async () => {
-        await result.current.requestSpeedUp(2)
-      })
-
-      expect(service.claimRaceInPrep).toHaveBeenCalledTimes(1)
-      expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
-      expect(service.startRace).not.toHaveBeenCalled()
-    })
-
-    it("requestSpeedUp: releases on 5s pending-record timeout (no leaked claim)", async () => {
-      const { wallet } = makeWalletWithPendingStore()
-      // Never land a record — only the 5s timer can resolve the wait.
-      const service = makeService()
-      const row = makeRow({
-        canShowCancel: true,
-        canShowSpeedUp: true,
-        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
-      })
-
-      const { result } = renderHook(() =>
-        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
-      )
-
-      let p!: Promise<void>
-      act(() => {
-        p = result.current.requestSpeedUp(2)
-      })
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000)
-        await p
-      })
-
-      expect(service.claimRaceInPrep).toHaveBeenCalledTimes(1)
-      expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
-      expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
     })
 
     it("requestCancel: queueId-only liveTxHash bails BEFORE claiming (no leaked claim under queueId key)", async () => {
