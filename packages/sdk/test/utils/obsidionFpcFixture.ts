@@ -39,6 +39,7 @@ const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const SPONSOR_ZK_SELECTOR = 0x9da5cda3
+const MAX_FEE = 1000000000000000000000n // 1e21
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
@@ -180,6 +181,7 @@ export async function setupObsidionFPC(
     deployerAccount.getAddress(),
     operatorPkX,
     operatorPkY,
+    MAX_FEE,
   )
 
   const fpcContract = await fpcDeployment.send(bootstrapDeployOptions)
