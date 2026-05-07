@@ -146,7 +146,10 @@ function buildStubWallet(opts?: {
   }
 }
 
-const sampleInputs = (overrides: Partial<ParkedProveInputs> = {}): ParkedProveInputs => ({
+const sampleInputs = (
+  overrides: Partial<Extract<ParkedProveInputs, { kind: "send" }>> = {},
+): ParkedProveInputs => ({
+  kind: "send",
   recipient: overrides.recipient ?? AztecAddress.fromBigInt(1n),
   amount: overrides.amount ?? 100n,
   assetAddress: overrides.assetAddress ?? AztecAddress.fromBigInt(2n),

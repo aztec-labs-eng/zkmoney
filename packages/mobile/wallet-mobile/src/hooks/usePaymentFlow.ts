@@ -84,17 +84,18 @@ function buildParkedProveInputsCandidate(args: {
   if (!recipient) return null
   const numericAmount = Number(enteredAmount)
   if (!Number.isFinite(numericAmount) || numericAmount <= 0) return null
-  // Caller constructs `ParkedProveInputs` with already-resolved `AztecAddress`
-  // values; here we have the SDK-friendly string form. We type-assert via
-  // `as unknown as ParkedProveInputs['recipient']` because the wallet only
-  // calls `.toString()` on the address — it never inspects the runtime
-  // class. Tests use the same shape.
+  // Caller constructs `ParkedSendInputs` with already-resolved `AztecAddress`
+  // values; here we have the SDK-friendly string form. The wallet only calls
+  // `.toString()` on the address — it never inspects the runtime class —
+  // so a type assertion is safe. Tests use the same shape.
   const decimals = usdcAsset?.decimals ?? 6
   const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
+  type SendInputs = Extract<ParkedProveInputs, { kind: "send" }>
   return {
-    recipient: recipient as unknown as ParkedProveInputs["recipient"],
+    kind: "send",
+    recipient: recipient as unknown as SendInputs["recipient"],
     amount: amountUnits,
-    assetAddress: usdcAsset.address as unknown as ParkedProveInputs["assetAddress"],
+    assetAddress: usdcAsset.address as unknown as SendInputs["assetAddress"],
     feeMethodKind: "zkapp-attest",
   }
 }

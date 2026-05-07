@@ -37,7 +37,9 @@ import { ClientFeeService } from "../services/ClientFeeService.js"
 import {
   ProvingStage,
   provingProgress,
+  type OriginalFlowKind,
   type ProvingOperationContext,
+  type ReplacementLegKind,
   type TxKind,
 } from "@obsidion/proving-progress"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
@@ -108,12 +110,61 @@ export interface ObsidionWalletOptions {
  * cheaply check whether the user's current input-screen state matches the
  * parked prove on retap. Pure user-facing values — no `feeOptions` /
  * `executionPayload` re-derivation.
+ *
+ * Discriminated union over the three original-flow kinds. The wallet's
+ * `parkedProve` slot is in-memory only (no persistence across app restarts),
+ * so there's no version-skew risk for parked inputs serialized under an older
+ * type shape — every parked slot was minted by the current build.
+ *
+ * Cross-kind matching always returns `false`: a parked withdraw doesn't match
+ * a re-tap on send even with identical numeric inputs. The fingerprint string
+ * starts with the `kind` discriminator so collisions across kinds are
+ * structurally impossible.
  */
-export interface ParkedProveInputs {
+export type ParkedProveInputs =
+  | ParkedSendInputs
+  | ParkedWithdrawInputs
+  | ParkedPaylinkCreateInputs
+
+/** Send-flow parked inputs. The original (single-shape) ParkedProveInputs. */
+export interface ParkedSendInputs {
+  kind: "send"
   recipient: AztecAddress
   amount: bigint
   assetAddress: AztecAddress
   note?: string
+  feeMethodKind: "zkapp-attest" | "sponsored" | "native"
+}
+
+/**
+ * Withdraw-flow parked inputs. Recipient is an L1 EthAddress (lowercased hex
+ * string), not an AztecAddress; the L2 burn → L1 redeem destination address
+ * shape differs from sends.
+ */
+export interface ParkedWithdrawInputs {
+  kind: "withdraw"
+  /** L1 destination as 0x-prefixed lowercased hex string. */
+  recipient: string
+  amount: bigint
+  tokenSymbol: string
+  recipientAlias?: string
+  feeMethodKind: "zkapp-attest" | "sponsored" | "native"
+}
+
+/**
+ * Paylink-create parked inputs. Recipient-less for direct flavor; email
+ * flavor carries the recipient email in `validationValue`. Token defaults to
+ * USDC today; `assetAddress` is omitted to keep the fingerprint stable when
+ * multi-asset paylinks land later (extending this interface remains
+ * back-compat as long as the new field is part of `computeInputFingerprint`).
+ */
+export interface ParkedPaylinkCreateInputs {
+  kind: "paylink-create"
+  flavor: "direct" | "email"
+  amount: bigint
+  expirationDays: number
+  /** Email recipient when `flavor === "email"`; otherwise undefined. */
+  validationValue?: string
   feeMethodKind: "zkapp-attest" | "sponsored" | "native"
 }
 
@@ -142,8 +193,15 @@ export type RequestLocalCancelPhase =
 interface ParkedProveSlot {
   /** sha256 over canonical(executionPayload ‖ feeOptions ‖ txNonce.toString()). */
   key: string
-  /** sha256 over (recipient ‖ amount ‖ asset ‖ note ‖ feeMethodKind). */
+  /** sha256 over (kind ‖ flow-specific input fields ‖ feeMethodKind). */
   inputFingerprint: string
+  /**
+   * Original-flow kind of the parked tx — load-bearing for the parked
+   * fast-path's `persistPendingRecord` write (so a parked withdraw resumes
+   * with `kind: "withdraw"` on the pending record, not `"send"`). Set from
+   * the registered ProvingOperationContext's `kind` at suspend time.
+   */
+  kind: OriginalFlowKind
   /** The in-flight or settled prove. Mirrors what the scope was awaiting. */
   promise: Promise<TxProvingResult>
   payload: ExecutionPayload
@@ -579,7 +637,20 @@ export class ObsidionWallet extends BaseWallet {
    */
   override async sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
-    opts: SendOptions<W> & { operationId?: string },
+    opts: SendOptions<W> & {
+      operationId?: string
+      /**
+       * Original-flow kind that originated this tx. Threaded through:
+       *   - op-id minting (`nextOperationId(kind ?? "send")`)
+       *   - `withProvingScope({ kind, ... })`
+       *   - `persistPendingRecord({ kind, ... })`
+       *   - `cancelled-local` outer-catch emission (`{ kind, ... }`)
+       * Defaults to `"send"` for back-compat with existing call sites that
+       * pre-date this option. Withdraw and paylink-create call sites pass
+       * `kind: "withdraw"` and `kind: "paylink-create"` respectively.
+       */
+      kind?: OriginalFlowKind
+    },
   ): Promise<SendReturn<W>> {
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
     // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
@@ -600,9 +671,15 @@ export class ObsidionWallet extends BaseWallet {
     // Round-7: resolve the op id at the top of sendTx (outside withProvingScope)
     // so the AbortError catch below has it even after withProvingScope's
     // finally has cleared the registry context. The caller-supplied id (from
-    // the React layer's `nextOperationId('send')` mint) takes precedence so
+    // the React layer's `nextOperationId(<kind>)` mint) takes precedence so
     // the synth row's op id matches the wallet's emissions.
-    const opId: string = opts.operationId ?? _nextOperationId("send")
+    //
+    // U3 (parity): default the auto-mint kind from `opts.kind ?? "send"` so
+    // withdraw and paylink-create flows produce kind-prefixed op-ids when
+    // they don't supply their own. Send call sites that omit `opts.kind` keep
+    // the existing `send_*` shape — behaviorally inert for PR1.
+    const flowKind: OriginalFlowKind = opts.kind ?? "send"
+    const opId: string = opts.operationId ?? _nextOperationId(flowKind)
     // Round-7: prelude AbortErrors (before withProvingScope is entered) must
     // NOT emit a terminal-state — there's nothing to cancel. The flag is
     // flipped inside withProvingScope immediately after registerOperationContext.
@@ -704,7 +781,7 @@ export class ObsidionWallet extends BaseWallet {
             this._pendingSuspendMarker = undefined
           }
         }
-      }, "send", {
+      }, flowKind, {
         operationId: opId,
         onScopeEntered: () => {
           provingScopeEntered = true
@@ -777,7 +854,7 @@ export class ObsidionWallet extends BaseWallet {
         from: opts.from,
         executionPayload,
         feeOptions,
-        kind: "send",
+        kind: flowKind,
         kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
       })
 
@@ -811,7 +888,7 @@ export class ObsidionWallet extends BaseWallet {
         if (provingScopeEntered) {
           provingProgress.emitTerminalState({
             state: "cancelled-local",
-            kind: "send",
+            kind: flowKind,
             operationId: opId,
           })
         }
@@ -1313,9 +1390,18 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     const owningOperationId = ctx.operationId
+    // Defense-in-depth: parked-prove slots are only meaningful for original
+    // flow kinds — replacement-leg races (`cancel` / `speedup`) never suspend
+    // for user re-tap. If the registered context is a replacement leg, refuse
+    // to park rather than persisting an ill-formed slot.
+    if (ctx.kind === "cancel" || ctx.kind === "speedup") {
+      return { phase: "no-active-prove" }
+    }
+    const owningKind: OriginalFlowKind = ctx.kind
     this.parkedProve = {
       key: pending.canonicalKey,
       inputFingerprint: opts.inputFingerprint,
+      kind: owningKind,
       promise: pending.promise,
       payload: pending.payload,
       feeOptions: pending.feeOptions,
@@ -1413,18 +1499,40 @@ export class ObsidionWallet extends BaseWallet {
    * the same way the wallet does. Exposed so a consumer can store an
    * `inputFingerprint` on its own state at Confirm time and pass it to
    * `suspendCurrentProve`.
+   *
+   * Per-kind serialization: each variant's tagged object includes the `kind`
+   * discriminator first, so two flows with otherwise-identical numeric inputs
+   * produce distinct fingerprints. Cross-flow false positives (a parked
+   * withdraw matching a re-tap on send) are structurally impossible.
    */
   public static computeInputFingerprint(inputs: ParkedProveInputs): string {
     // Domain-tagged JSON is sufficient — these values are bounded and the
     // SHA-256 cost is negligible. Address `.toString()` is the canonical
     // hex form; bigint serialization via `String(amount)` is stable.
-    const tagged = {
+    const tagged: Record<string, string | number> = {
       _tag: "obsidion.cancel.inputFingerprint.v1",
-      recipient: inputs.recipient.toString(),
-      amount: String(inputs.amount),
-      asset: inputs.assetAddress.toString(),
-      note: inputs.note ?? "",
+      kind: inputs.kind,
       feeMethodKind: inputs.feeMethodKind,
+    }
+    switch (inputs.kind) {
+      case "send":
+        tagged.recipient = inputs.recipient.toString()
+        tagged.amount = String(inputs.amount)
+        tagged.asset = inputs.assetAddress.toString()
+        tagged.note = inputs.note ?? ""
+        break
+      case "withdraw":
+        tagged.recipient = inputs.recipient.toLowerCase()
+        tagged.amount = String(inputs.amount)
+        tagged.tokenSymbol = inputs.tokenSymbol
+        tagged.recipientAlias = inputs.recipientAlias ?? ""
+        break
+      case "paylink-create":
+        tagged.flavor = inputs.flavor
+        tagged.amount = String(inputs.amount)
+        tagged.expirationDays = inputs.expirationDays
+        tagged.validationValue = inputs.validationValue ?? ""
+        break
     }
     return sha256(Buffer.from(JSON.stringify(tagged), "utf8")).toString("hex")
   }
@@ -1554,13 +1662,16 @@ export class ObsidionWallet extends BaseWallet {
 
         // R18: persist after successful submit. C6: keep submitStarted true
         // across persist so the suspend-veto window stays closed.
+        // U3 (parity): persist with the parked slot's stored `kind` so a
+        // resumed withdraw / paylink-create writes the correct flow kind on
+        // the pending record — not a hardcoded "send".
         await this.persistPendingRecord({
           txHash: txHash.toString(),
           txNonce: parked.txNonce,
           from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
           executionPayload: parked.payload,
           feeOptions: parked.feeOptions,
-          kind: "send",
+          kind: parked.kind,
           kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
         })
       } finally {

@@ -17,7 +17,11 @@
  * a slow accumulation under MAX_TX_LIFETIME (~24h) per record.
  */
 
-import type { TxRaceErrorReason, TxRaceTerminalState } from "@obsidion/sdk"
+import type {
+  ReplacementLegKind,
+  TxRaceErrorReason,
+  TxRaceTerminalState,
+} from "@obsidion/sdk"
 
 import { RecordStorage } from "../bridge/RecordStorage"
 import type { IStorageAdapter } from "../../storages/adapter"
@@ -45,7 +49,13 @@ const KEY_TX_RACE = "@obsidion/tx-race/records"
 export interface TxRaceRecord {
   readonly originalTxHash: string
   readonly replacementTxHash?: string
-  readonly kind: "cancel" | "speedup"
+  /**
+   * Replacement-leg kind only — describes which kind of replacement leg the
+   * user initiated. `TxRaceRecord` describes a race, never an original tx,
+   * so flow kinds (`"send" | "withdraw" | "paylink-create"`) are
+   * structurally invalid here and rejected by the type system.
+   */
+  readonly kind: ReplacementLegKind
   readonly feeMultiplier: number
   readonly status: "submitting" | "racing"
   readonly submittedAt: number

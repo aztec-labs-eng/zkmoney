@@ -6,7 +6,39 @@
  * which live on TxRaceStorage. This module is types-only.
  */
 
-export type TxKind = "send" | "cancel" | "speedup"
+/**
+ * Full union of tx-kind discriminators used across proving-progress, wallet,
+ * lifecycle service, and activity feed. Two roles share this enum:
+ *
+ * - **Original-flow kinds** describe the user's source flow: `"send"`,
+ *   `"withdraw"`, `"paylink-create"`. Stored on `BaseTransaction.kind`,
+ *   threaded through `wallet.sendTx`'s `opts.kind`, used by `nextOperationId`
+ *   and the activity-row hook's pre-submit terminal emit.
+ *
+ * - **Replacement-leg kinds** describe a race leg: `"cancel"`, `"speedup"`.
+ *   Stored on `TxRaceRecord.kind` and accepted by `TxLifecycleService.startRace`.
+ *
+ * Consumers should use the narrower aliases below rather than the bare
+ * union — `OriginalFlowKind` for source-flow contexts and `ReplacementLegKind`
+ * for race-leg contexts. The bare `TxKind` is kept for backward-compat and
+ * for the `TerminalStateEvent` union which spans both roles by terminal state.
+ */
+export type TxKind = "send" | "cancel" | "speedup" | "withdraw" | "paylink-create"
+
+/**
+ * Original-flow kinds — describe the user's source flow. Used by
+ * `BaseTransaction.kind`, `wallet.sendTx`'s `opts.kind`, `nextOperationId`,
+ * and the activity-row hook's pre-submit `cancelled-local` emission.
+ */
+export type OriginalFlowKind = Extract<TxKind, "send" | "withdraw" | "paylink-create">
+
+/**
+ * Replacement-leg kinds — describe a race leg, never an original tx.
+ * Used by `TxRaceRecord.kind`, `TxLifecycleService.startRace`, and the
+ * race terminal-state events (mined-as-original, mined-as-replacement,
+ * already-mined-skip, both-failed, submit-error).
+ */
+export type ReplacementLegKind = Extract<TxKind, "cancel" | "speedup">
 
 /**
  * Joint terminal states for a Cancel/Speed Up race.
@@ -48,10 +80,16 @@ export type CancelledLocalPhase = "pre-submit" | "post-submit"
 /**
  * Discriminated union for proving-progress's `terminal-state` event payload.
  *
- * `cancelled-local` is only valid for `kind: 'send'` — the local-prove cancel
- * path doesn't apply to cancel-leg or speedup-leg execution. The Exclude
- * narrowing prevents `{ state: 'cancelled-local', kind: 'speedup' }` at compile
- * time; the runtime guard at the emit boundary catches any caller bypassing TS.
+ * Per-state kind narrowing:
+ *
+ * - `cancelled-local` is the user's local-prove cancel; its `kind` is the
+ *   ORIGINAL flow that was cancelled (`"send" | "withdraw" | "paylink-create"`).
+ *   Replacement-leg execution doesn't fire local-cancel.
+ * - All race terminal states (`mined-as-original`, `mined-as-replacement`,
+ *   `already-mined-skip`, `both-failed`, `submit-error`) describe a
+ *   REPLACEMENT leg's outcome; their `kind` is `"cancel" | "speedup"`. The
+ *   structural form `{ state: "mined-as-replacement", kind: "withdraw" }` is
+ *   nonsensical and is rejected at compile time by this narrowing.
  *
  * `operationId` is REQUIRED for `cancelled-local` so the dedupe inside
  * `provingProgress.emitTerminalState` can correctly suppress the wallet's
@@ -62,13 +100,13 @@ export type CancelledLocalPhase = "pre-submit" | "post-submit"
 export type TerminalStateEvent =
   | {
       state: "cancelled-local"
-      kind: "send"
+      kind: OriginalFlowKind
       operationId: string
       phase?: CancelledLocalPhase
     }
   | {
       state: Exclude<TxRaceTerminalState, "cancelled-local">
-      kind: TxKind
+      kind: ReplacementLegKind
       reason?: TxRaceErrorReason
       operationId?: string
     }
@@ -86,11 +124,40 @@ export type TxRaceTransitionalSignal =
 /**
  * Compile-time guard: a value of this type proves the discriminated union is
  * well-formed. If a future contributor changes `TxRaceTerminalState` and
- * forgets to re-narrow `cancelled-local`, this type alias will break.
+ * forgets to re-narrow the per-state kind, this type alias will break.
+ *
+ * Asserts:
+ * - `cancelled-local` admits exactly the original-flow kinds.
+ * - The race terminal states admit exactly the replacement-leg kinds.
  */
-export type _AssertCancelledLocalSendOnly =
-  TerminalStateEvent extends { state: "cancelled-local"; kind: infer K }
-    ? K extends "send"
+// Project the kind type out of each arm via `Extract` (no distributive
+// conditionals over `infer`), then assert mutual subset with tuple wraps to
+// prevent the inner conditionals from distributing across the union.
+type _CancelledLocalKind = Extract<TerminalStateEvent, { state: "cancelled-local" }>["kind"]
+type _RaceTerminalKind = Extract<
+  TerminalStateEvent,
+  { state: Exclude<TxRaceTerminalState, "cancelled-local"> }
+>["kind"]
+
+export type _AssertCancelledLocalIsOriginalFlowKind =
+  [_CancelledLocalKind] extends [OriginalFlowKind]
+    ? [OriginalFlowKind] extends [_CancelledLocalKind]
       ? true
       : never
     : never
+
+export type _AssertRaceTerminalIsReplacementLegKind =
+  [_RaceTerminalKind] extends [ReplacementLegKind]
+    ? [ReplacementLegKind] extends [_RaceTerminalKind]
+      ? true
+      : never
+    : never
+
+// Force tsc to evaluate the assert types above. A type alias on its own is
+// erased and never checked; binding it to a value at the module scope makes
+// it a real assignment that fails compilation when the conditional collapses
+// to `never` (i.e. when a future contributor breaks the union narrowing).
+const _assertCancelledLocalIsOriginalFlowKind: _AssertCancelledLocalIsOriginalFlowKind = true
+const _assertRaceTerminalIsReplacementLegKind: _AssertRaceTerminalIsReplacementLegKind = true
+void _assertCancelledLocalIsOriginalFlowKind
+void _assertRaceTerminalIsReplacementLegKind

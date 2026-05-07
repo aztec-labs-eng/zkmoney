@@ -1,6 +1,7 @@
 import { EventEmitter } from "eventemitter3"
 
 import type {
+  OriginalFlowKind,
   TerminalStateEvent,
   TxKind,
   TxRaceTerminalState,
@@ -8,12 +9,28 @@ import type {
 
 export {
   type CancelledLocalPhase,
+  type OriginalFlowKind,
+  type ReplacementLegKind,
   type TerminalStateEvent,
   type TxKind,
   type TxRaceErrorReason,
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "./race.js"
+
+const ORIGINAL_FLOW_KINDS: ReadonlySet<OriginalFlowKind> = new Set<OriginalFlowKind>([
+  "send",
+  "withdraw",
+  "paylink-create",
+])
+
+// `ORIGINAL_FLOW_KINDS.has(value)` requires `value: OriginalFlowKind` under
+// strict TS lib settings; the runtime guard receives `string` from the erased
+// event payload. Use a typed predicate so the Set stays the narrow source of
+// truth and the call site narrows correctly without spreading casts.
+function isOriginalFlowKind(value: string): value is OriginalFlowKind {
+  return (ORIGINAL_FLOW_KINDS as ReadonlySet<string>).has(value)
+}
 
 // ─── Stages (existing) ────────────────────────────────────────────────────────
 
@@ -145,7 +162,13 @@ class ProvingProgressEmitter extends EventEmitter {
       if (evictAt <= now) {
         this.stageSnapshots.delete(opId)
         this.terminalSnapshotEvictAt.delete(opId)
-        this.terminalEmissions.delete(opId)
+        // Dedupe keys are compound `cancelled-local:${kind}:${opId}`, so a
+        // bare `delete(opId)` would no-op and leak. Iterate possible
+        // original-flow kinds — the at-most-one entry is removed regardless
+        // of which kind fired the cancelled-local emission.
+        for (const kind of ORIGINAL_FLOW_KINDS) {
+          this.terminalEmissions.delete(`cancelled-local:${kind}:${opId}`)
+        }
       }
     }
   }
@@ -228,9 +251,9 @@ class ProvingProgressEmitter extends EventEmitter {
     // check without UB.
     const erased = event as { state: string; kind: string; operationId?: string }
     if (erased.state === "cancelled-local") {
-      if (erased.kind !== "send") {
+      if (!isOriginalFlowKind(erased.kind)) {
         throw new Error(
-          `terminal-state guard: cancelled-local is only valid for kind 'send', got '${erased.kind}'`,
+          `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create), got '${erased.kind}'`,
         )
       }
       if (erased.operationId === undefined) {
@@ -238,7 +261,11 @@ class ProvingProgressEmitter extends EventEmitter {
           "terminal-state guard: cancelled-local requires operationId",
         )
       }
-      const dedupeKey = `cancelled-local:send:${erased.operationId}`
+      // Dedupe key includes kind so a future emission for the same operationId
+      // under a different kind cannot collide. Today op-ids are minted per
+      // (kind, sequence) so cross-kind collisions are not expected, but the
+      // key is the right shape regardless.
+      const dedupeKey = `cancelled-local:${erased.kind}:${erased.operationId}`
       if (this.terminalEmissions.has(dedupeKey)) {
         // Already emitted for this op id — drop the duplicate so a later
         // wallet-catch emission can't erase the activity-row router's
@@ -292,7 +319,10 @@ class ProvingProgressEmitter extends EventEmitter {
     // could in theory reuse one across retries.
     this.stageSnapshots.delete(ctx.operationId)
     this.terminalSnapshotEvictAt.delete(ctx.operationId)
-    this.terminalEmissions.delete(`cancelled-local:send:${ctx.operationId}`)
+    // Clear any prior dedupe entry for this (kind, opId) — kind comes from
+    // the registered context so withdraw / paylink-create reuses don't
+    // collide with a stale `cancelled-local:send:<id>` entry.
+    this.terminalEmissions.delete(`cancelled-local:${ctx.kind}:${ctx.operationId}`)
     this.emit("operation-context-change", { context: ctx })
   }
 

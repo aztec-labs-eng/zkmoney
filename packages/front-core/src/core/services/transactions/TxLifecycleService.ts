@@ -5,8 +5,8 @@ import {
   TransactionProgress,
   type IPendingTxStore,
   type PendingTxRecord,
+  type ReplacementLegKind,
   type TerminalStateEvent,
-  type TxKind,
   type TxRaceErrorReason,
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
@@ -669,7 +669,7 @@ export class TxLifecycleService {
   private async writeTerminalToTransactionStorage(args: {
     txHash: string
     terminalState: TxRaceTerminalState
-    kind: TxKind
+    kind: ReplacementLegKind
   }): Promise<void> {
     const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
     if (status === undefined) return
@@ -921,7 +921,7 @@ export class TxLifecycleService {
 
   async startRace(
     originalTxHash: string,
-    kind: "cancel" | "speedup",
+    kind: ReplacementLegKind,
     provenReplacementTx?: ProvenReplacementTx,
     feeMultiplier: number = kind === "cancel" ? 2.5 : 2,
     options?: { replacementTxHashOverride?: string },
@@ -993,7 +993,7 @@ export class TxLifecycleService {
   async recordSubmitError(
     originalTxHash: string,
     reason: TxRaceErrorReason,
-    kind: "cancel" | "speedup" = "cancel",
+    kind: ReplacementLegKind = "cancel",
     feeMultiplier: number = 2.5,
   ): Promise<void> {
     this.requireAttached("recordSubmitError")
@@ -1562,10 +1562,10 @@ export class TxLifecycleService {
       record,
     })
     // Forward to proving-progress's terminal-state event for any global
-    // subscriber (mobile UI overlays). The local-cancel state is `'send'`-only;
-    // any race terminal state is `'cancel' | 'speedup'`-only — narrow via the
-    // discriminated union from U1.
-    const kind: TxKind = record.kind
+    // subscriber (mobile UI overlays). `record.kind` is `ReplacementLegKind`
+    // (cancel | speedup) — race terminal states only carry replacement-leg
+    // kinds per the per-state discriminator in TerminalStateEvent.
+    const kind: ReplacementLegKind = record.kind
     const evt: TerminalStateEvent = {
       state: record.terminalState as Exclude<TxRaceTerminalState, "cancelled-local">,
       kind,
@@ -1633,7 +1633,7 @@ function receiptState(
  */
 function mapTerminalToQueueStatus(
   terminal: TxRaceTerminalState,
-  kind: TxKind,
+  kind: ReplacementLegKind,
 ):
   | QueueStatus.SUCCESS
   | QueueStatus.FAILED

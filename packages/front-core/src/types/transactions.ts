@@ -1,5 +1,5 @@
 import { QueueStatus } from "@obsidion/sdk"
-import type { TxKind } from "@obsidion/proving-progress"
+import type { OriginalFlowKind } from "@obsidion/proving-progress"
 import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 
 // TransactionType discriminates the storage shape. This alias is consumed
@@ -40,13 +40,13 @@ export type BaseTransaction = {
   estimatedDuration?: number
   description?: string
   /**
-   * Optional tx kind tag — distinguishes the original `'send'` from
-   * `'cancel'` / `'speedup'` race-leg rows so the activity feed can render
-   * them differently (paired under the original; smaller/indented). Default
-   * `'send'` on read for back-compat with legacy persisted records that
-   * pre-date U10.
+   * Original-flow kind — the user's source flow (`"send"`, `"withdraw"`,
+   * or `"paylink-create"`). NEVER a replacement-leg kind (`"cancel"` /
+   * `"speedup"`) — race-leg rows aren't persisted as Transaction records.
+   * Default `"send"` on read for back-compat with legacy persisted records
+   * that pre-date the kind field.
    */
-  kind?: TxKind
+  kind?: OriginalFlowKind
 }
 
 // Token-related transaction

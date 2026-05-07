@@ -46,7 +46,11 @@ export interface PendingTxRecord {
   /** Wall-clock at submission. Used by U10 visibility-threshold gating. */
   readonly submittedAt: number
 
-  /** Discriminator: 'send' | 'cancel' | 'speedup'. */
+  /**
+   * Discriminator across the full `TxKind` union: original-flow kinds
+   * (`'send'`, `'withdraw'`, `'paylink-create'`) and replacement-leg kinds
+   * (`'cancel'`, `'speedup'`).
+   */
   readonly kind: TxKind
 
   /**

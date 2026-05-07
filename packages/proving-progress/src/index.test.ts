@@ -176,16 +176,58 @@ describe("provingProgress terminal-state event (U2)", () => {
     })
   })
 
-  it("accepts non-cancelled-local terminal states across all kinds", () => {
+  it("accepts non-cancelled-local terminal states across replacement-leg kinds", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
     provingProgress.emitTerminalState({ state: "mined-as-original", kind: "cancel" })
     provingProgress.emitTerminalState({ state: "mined-as-replacement", kind: "speedup" })
-    provingProgress.emitTerminalState({ state: "both-failed", kind: "send" })
+    provingProgress.emitTerminalState({ state: "both-failed", kind: "cancel" })
     expect(events).toHaveLength(3)
   })
 
-  it("runtime guard rejects cancelled-local with non-send kind (defense-in-depth)", () => {
+  it("accepts cancelled-local with each OriginalFlowKind (send | withdraw | paylink-create)", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "send",
+      operationId: "send_orig_1",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "withdraw",
+      operationId: "withdraw_orig_1",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-create",
+      operationId: "paylink_orig_1",
+    })
+    expect(events).toHaveLength(3)
+    expect(events.map((e) => e.kind)).toEqual(["send", "withdraw", "paylink-create"])
+  })
+
+  it("does NOT dedupe cancelled-local across different kinds (compound key includes kind)", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    // Same operationId, different kinds — both must pass through. The
+    // compound dedupe key `cancelled-local:${kind}:${opId}` keeps these
+    // disjoint so a future cross-kind bug can't silently swallow events.
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "send",
+      operationId: "shared_1",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "withdraw",
+      operationId: "shared_1",
+    })
+    expect(events).toHaveLength(2)
+    expect(events.map((e) => e.kind)).toEqual(["send", "withdraw"])
+  })
+
+  it("runtime guard rejects cancelled-local with replacement-leg kind (defense-in-depth)", () => {
     expect(() =>
       // Cast bypasses the TS narrowing — the wallet code can't construct this
       // shape via the typed API, but JS callers / hand-rolled callers might.
@@ -193,7 +235,7 @@ describe("provingProgress terminal-state event (U2)", () => {
         state: "cancelled-local",
         kind: "speedup",
       } as unknown as TerminalStateEvent),
-    ).toThrow(/cancelled-local is only valid for kind 'send'/)
+    ).toThrow(/cancelled-local is only valid for original-flow kinds/)
   })
 })
 

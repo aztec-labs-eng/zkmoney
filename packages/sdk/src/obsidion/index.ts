@@ -14,6 +14,8 @@ export { proveTxWithProgress } from "./proving-progress-helpers.js"
 // Cancel + Speed Up race types (U1) — re-exported from proving-progress
 // where the emit boundary owns them. See packages/proving-progress/src/race.ts.
 export type {
+  OriginalFlowKind,
+  ReplacementLegKind,
   TxKind,
   TxRaceTerminalState,
   TxRaceErrorReason,

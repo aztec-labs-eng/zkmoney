@@ -76,16 +76,24 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 /**
- * Narrow the SDK's `TxKind` ("send" | "cancel" | "speedup") to the bridge
- * DTO's `legKind` ("send" | "cancel"). Stale speed-up leg rows from
- * pre-removal builds are mapped to "send" for display — the speed-up UI
- * surface was removed (see plan 2026-05-06-002), but the SDK primitive
- * remains exercised by tests for future in-app auto-retry. Anything the
- * SDK adds in the future without a paired bridge update gets dev-warned.
+ * Narrow `Transaction["kind"]` (now `OriginalFlowKind | undefined` — `"send"`,
+ * `"withdraw"`, `"paylink-create"`) to the bridge DTO's `legKind`
+ * (`"send" | "cancel"`). `legKind` encodes original-vs-replacement-leg, NOT
+ * flow kind — race-leg rows aren't persisted as Transaction records, so the
+ * mapper sees only original-flow kinds. All of them map to `"send"` legKind;
+ * flow-specific copy (Cancel button text, terminal pill copy) keys on a
+ * separate `flowKind` DTO field, not `legKind`. Anything outside the expected
+ * set (defensive, e.g. legacy data) gets dev-warned and falls back to "send".
  */
 function toNativeLegKind(kind: Transaction["kind"]): "send" | "cancel" {
-  if (kind === "cancel") return "cancel"
-  if (kind === undefined || kind === "send" || kind === "speedup") return "send"
+  if (
+    kind === undefined ||
+    kind === "send" ||
+    kind === "withdraw" ||
+    kind === "paylink-create"
+  ) {
+    return "send"
+  }
   if (__DEV__) {
     console.warn("[activity] unknown tx.kind, defaulting to 'send'", kind)
   }
