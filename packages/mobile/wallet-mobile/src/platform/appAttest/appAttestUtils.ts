@@ -8,12 +8,16 @@ import { Certificate } from "@peculiar/asn1-x509"
 import { decode as cborDecode } from "cbor-x"
 import {
   CLIENT_DATA_MAX_LEN,
+  CLIENT_DATA_ASN1_HEADER_LEN,
+  CLIENT_DATA_CONTENT_LEN,
   AUTH_DATA_MAX_LEN,
   INTERMEDIATE_TBS_MAX_LEN,
   CREDENTIAL_TBS_MAX_LEN,
   CLIENT_DATA_GRUMPKIN_PK_X_OFFSET,
   CLIENT_DATA_GRUMPKIN_PK_Y_OFFSET,
-  CLIENT_DATA_METADATA_OFFSET,
+  CLIENT_DATA_TPK_M_X_OFFSET,
+  CLIENT_DATA_TPK_M_Y_OFFSET,
+  CLIENT_DATA_VERSION_OFFSET,
   CLIENT_DATA_VERSION,
   APPLE_ROOT_CA_P384_X,
   APPLE_ROOT_CA_P384_Y,
@@ -226,7 +230,7 @@ export function getPublicKeyCoordinates(der: Uint8Array): [Uint8Array, Uint8Arra
 }
 
 /**
- * Build the client_data with Grumpkin pubkey embedded, wrapped in ASN.1 SEQUENCE.
+ * Build the client_data with Grumpkin and tagging pubkeys embedded, wrapped in ASN.1 SEQUENCE.
  *
  * The circuit's nonce verification uses unsafe_get_asn1_element_length to parse
  * client_data length, so it MUST be ASN.1 wrapped.
@@ -234,38 +238,79 @@ export function getPublicKeyCoordinates(der: Uint8Array): [Uint8Array, Uint8Arra
  * Inner content layout:
  *   [0..31]  grumpkin_pk_x (32 bytes, big-endian)
  *   [32..63] grumpkin_pk_y (32 bytes, big-endian)
- *   [64..67] version (u32 big-endian)
+ *   [64..95] tpk_m_x (32 bytes, big-endian)
+ *   [96..127] tpk_m_y (32 bytes, big-endian)
+ *   [128..131] version (u32 big-endian)
  *
- * Wrapped as: SEQUENCE tag (0x30) + length + content
- * Circuit extracts Grumpkin key at offset 2 (after 2-byte ASN.1 header).
+ * Wrapped as: SEQUENCE tag (0x30) + long-form length (0x81 0x84) + content.
  *
  * Padded to CLIENT_DATA_MAX_LEN (169 bytes).
  */
-export function buildClientData(grumpkinPkX: Uint8Array, grumpkinPkY: Uint8Array): Uint8Array {
-  if (grumpkinPkX.length !== 32 || grumpkinPkY.length !== 32) {
-    throw new Error("Grumpkin public key coordinates must be 32 bytes each")
+export function buildClientData(
+  grumpkinPkX: Uint8Array,
+  grumpkinPkY: Uint8Array,
+  tpkMX: Uint8Array,
+  tpkMY: Uint8Array,
+): Uint8Array {
+  assertCoordinateLength(grumpkinPkX, "Grumpkin public key X")
+  assertCoordinateLength(grumpkinPkY, "Grumpkin public key Y")
+  assertCoordinateLength(tpkMX, "Tagging public key X")
+  assertCoordinateLength(tpkMY, "Tagging public key Y")
+
+  if (CLIENT_DATA_ASN1_HEADER_LEN + CLIENT_DATA_CONTENT_LEN > CLIENT_DATA_MAX_LEN) {
+    throw new Error("client_data DER length exceeds circuit max")
   }
 
-  // Build inner content: pk_x (32) + pk_y (32) + version (4) = 68 bytes
-  const content = new Uint8Array(68)
-  content.set(grumpkinPkX, 0)
-  content.set(grumpkinPkY, 32)
-  // version = 1 (big-endian u32)
-  content[64] = 0x00
-  content[65] = 0x00
-  content[66] = 0x00
-  content[67] = 0x01
-
-  // Wrap in ASN.1 SEQUENCE: tag (0x30) + length (0x44 = 68) + content
-  const asn1Wrapped = new Uint8Array(2 + content.length)
-  asn1Wrapped[0] = 0x30 // SEQUENCE tag
-  asn1Wrapped[1] = content.length // length (68 < 128, so single byte)
-  asn1Wrapped.set(content, 2)
-
-  // Pad to max length
   const clientData = new Uint8Array(CLIENT_DATA_MAX_LEN)
-  clientData.set(asn1Wrapped, 0)
+  clientData[0] = 0x30
+  clientData[1] = 0x81
+  clientData[2] = CLIENT_DATA_CONTENT_LEN
+  clientData.set(grumpkinPkX, CLIENT_DATA_GRUMPKIN_PK_X_OFFSET)
+  clientData.set(grumpkinPkY, CLIENT_DATA_GRUMPKIN_PK_Y_OFFSET)
+  clientData.set(tpkMX, CLIENT_DATA_TPK_M_X_OFFSET)
+  clientData.set(tpkMY, CLIENT_DATA_TPK_M_Y_OFFSET)
+  clientData[CLIENT_DATA_VERSION_OFFSET] = 0x00
+  clientData[CLIENT_DATA_VERSION_OFFSET + 1] = 0x00
+  clientData[CLIENT_DATA_VERSION_OFFSET + 2] = 0x00
+  clientData[CLIENT_DATA_VERSION_OFFSET + 3] = CLIENT_DATA_VERSION
   return clientData
+}
+
+function assertCoordinateLength(bytes: Uint8Array, label: string) {
+  if (bytes.length !== 32) {
+    throw new Error(`${label} must be 32 bytes`)
+  }
+}
+
+/**
+ * Parse an ASN.1 DER element length and return total TLV length.
+ */
+export function getAsn1ElementLength(data: Uint8Array): number {
+  if (data.length < 2) {
+    throw new Error("ASN.1 element too short")
+  }
+  let offset = 1
+  const lengthByte = data[offset++]!
+
+  let contentLength: number
+  if ((lengthByte & 0x80) === 0) {
+    contentLength = lengthByte
+  } else {
+    const numLengthBytes = lengthByte & 0x7f
+    if (numLengthBytes === 0 || numLengthBytes > 4 || offset + numLengthBytes > data.length) {
+      throw new Error("Invalid ASN.1 length")
+    }
+    contentLength = 0
+    for (let i = 0; i < numLengthBytes; i++) {
+      contentLength = (contentLength << 8) | data[offset++]!
+    }
+  }
+
+  const totalLength = offset + contentLength
+  if (totalLength > data.length) {
+    throw new Error("ASN.1 length exceeds data length")
+  }
+  return totalLength
 }
 
 /**

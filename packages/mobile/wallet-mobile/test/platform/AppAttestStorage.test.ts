@@ -26,13 +26,14 @@ const sampleEnrollment: AppAttestEnrollment = {
   grumpkinPrivKey: "deadbeef",
   grumpkinPkX: "0x01",
   grumpkinPkY: "0x02",
+  tpkMHash: "0x03",
 }
 
 const sampleProof = {
   vkeyHash: "0xdeadbeef",
   vkeyFields: ["0xaaaa", "0xbbbb"],
   proofFields: ["0x01", "0x02", "0x03"],
-  publicInputs: ["0x04"],
+  publicInputs: ["0x04", "0x05", "0x06", "0x07"],
 }
 
 describe("AppAttestStorage singleton", () => {
@@ -81,6 +82,21 @@ describe("AppAttestStorage.enrollment", () => {
     const { adapter, storage } = freshStore()
     await adapter.setItem(KEY_ENROLLMENT, "{not valid json")
     expect(await storage.getEnrollment()).toBeNull()
+  })
+
+  it("getEnrollment returns null for legacy enrollments missing tpkMHash", async () => {
+    const { adapter, storage } = freshStore()
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPrivKey: "deadbeef",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+      }),
+    )
+    expect(await storage.getEnrollment()).toBeNull()
+    expect(await storage.isEnrolled()).toBe(false)
   })
 })
 

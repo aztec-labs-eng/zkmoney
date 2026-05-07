@@ -15,7 +15,7 @@ import React, {
   useState,
   useCallback,
 } from "react"
-import { useAccountContext } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext } from "@obsidion/front-core"
 import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../platform"
 import {
   getAppAttestCircuitManifest,
@@ -39,7 +39,8 @@ export interface EnrollmentContextValue {
 const EnrollmentCtx = createContext<EnrollmentContextValue | null>(null)
 
 export function EnrollmentProvider({ children }: { children: React.ReactNode }) {
-  const { accountExists } = useAccountContext()
+  const { accountExists, obsidionAccount } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
   const service = useMemo(() => (IS_SIMULATOR ? null : new SponsorZkService()), [])
   const [state, setState] = useState<SponsorZkState>("idle")
   const [progress, setProgress] = useState<EnrollmentProgress | null>(null)
@@ -68,23 +69,45 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
       if (!service) return
       setError(null)
       console.log("[EnrollmentContext] Enrolling")
-      service.enrollInBackground(circuitManifest, vk, {
-        onProgress: (p) => {
-          setProgress(p)
-          setState("enrolling")
-        },
-        onError: (err) => {
-          setError(err.message)
+
+      void (async () => {
+        try {
+          if (!obsidionWallet || !obsidionAccount) {
+            throw new Error("EnrollmentContext: account is not ready")
+          }
+
+          const accountAddress = obsidionAccount.getAddress()
+          const registeredAccounts = await obsidionWallet.pxe.getRegisteredAccounts()
+          const accountInfo = registeredAccounts.find((a: any) => a.address.equals(accountAddress))
+          const taggingPublicKey = accountInfo?.publicKeys?.masterTaggingPublicKey
+          if (!taggingPublicKey) {
+            throw new Error("EnrollmentContext: account tagging public key is not registered")
+          }
+
+          service.enrollInBackground(circuitManifest, vk, taggingPublicKey, {
+            onProgress: (p) => {
+              setProgress(p)
+              setState("enrolling")
+            },
+            onError: (err) => {
+              setError(err.message)
+              setState("error")
+              setProgress(null)
+            },
+            onComplete: () => {
+              setState("enrolled")
+              setProgress(null)
+            },
+          })
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err)
+          setError(message)
           setState("error")
           setProgress(null)
-        },
-        onComplete: () => {
-          setState("enrolled")
-          setProgress(null)
-        },
-      })
+        }
+      })()
     },
-    [service],
+    [service, obsidionWallet, obsidionAccount],
   )
 
   // Auto-enroll with exponential backoff retry.

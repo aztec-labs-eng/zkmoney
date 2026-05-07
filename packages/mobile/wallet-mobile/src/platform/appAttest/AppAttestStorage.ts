@@ -24,6 +24,7 @@ export interface AppAttestEnrollment {
   grumpkinPrivKey: string // hex
   grumpkinPkX: string // hex Fr
   grumpkinPkY: string // hex Fr
+  tpkMHash: string // hex Fr
 }
 
 /**
@@ -65,7 +66,17 @@ export class AppAttestStorage {
     const stored = await this.storage.getItem(KEY_ENROLLMENT)
     if (!stored) return null
     try {
-      return JSON.parse(stored) as AppAttestEnrollment
+      const parsed = JSON.parse(stored) as Partial<AppAttestEnrollment>
+      if (
+        typeof parsed?.attestKeyId !== "string" ||
+        typeof parsed.grumpkinPrivKey !== "string" ||
+        typeof parsed.grumpkinPkX !== "string" ||
+        typeof parsed.grumpkinPkY !== "string" ||
+        typeof parsed.tpkMHash !== "string"
+      ) {
+        return null
+      }
+      return parsed as AppAttestEnrollment
     } catch {
       return null
     }
@@ -76,7 +87,7 @@ export class AppAttestStorage {
   }
 
   async isEnrolled(): Promise<boolean> {
-    const data = await this.storage.getItem(KEY_ENROLLMENT)
+    const data = await this.getEnrollment()
     return data !== null
   }
 

@@ -33,12 +33,12 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
       const tpkM = accountInfo.publicKeys.masterTaggingPublicKey
 
       // Compute tpkMHash using foundation's poseidon2Hash
-      const tpkMHash = await poseidon2Hash([
+      const tpkMHash = (await poseidon2Hash([
         tpkM.x as unknown as Fieldable,
         tpkM.y as unknown as Fieldable,
-      ])
+      ])) as unknown as Fr
 
-      const cached = await this.service.loadCachedProof()
+      const cached = await this.service.loadCachedProof(tpkMHash)
       if (!cached) {
         console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
         return null
@@ -51,9 +51,10 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         fpcAddress,
         gasSettings,
         maxFee,
-        tpkMHash: tpkMHash as unknown as Fr,
+        tpkMHash,
         certChainVkey: cached.vkeyFields,
         certChainProof: cached.proofFields,
+        certChainPublicInputs: cached.publicInputs,
       })
     } catch (err) {
       console.warn("[SponsorZkFeeProvider] Failed:", err)

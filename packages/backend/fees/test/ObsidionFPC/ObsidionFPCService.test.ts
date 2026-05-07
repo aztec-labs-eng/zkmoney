@@ -137,6 +137,7 @@ describe("ObsidionFPCService — quote flow", () => {
       fpcAddress,
       new StaticPriceProvider(1n, 1n),
       0,
+      0,
       600,
     )
 

@@ -199,7 +199,7 @@ describe("QuoteFPC Integration Test", () => {
       deployerAccount.getAddress(),
       operatorPubKey.x,
       operatorPubKey.y,
-      Fr.ZERO, // cert_chain_vkey_hash is not exercised by this quote-only test.
+      Fr.ZERO, // App Attest vkey trust is not exercised by this quote-only test.
       {
         network: Network.SANDBOX,
         feeJuiceAmount: FEE_JUICE_AMOUNT,

@@ -13,7 +13,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
  * per-tx Schnorr signature from the derived Grumpkin key.
  *
  * Layer 1 (cached): Recursive proof of Apple App Attest certificate chain,
- *   with public outputs [grumpkin_pk_x, grumpkin_pk_y].
+ *   with public outputs [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash].
  * Layer 2 (per-tx): Schnorr signature over poseidon2(date, tx_index,
  *   tpk_m_hash) using the derived Grumpkin key.
  */
@@ -31,6 +31,10 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     private grumpkinPkX: Fr,
     /** Grumpkin public key Y from cert chain proof output. */
     private grumpkinPkY: Fr,
+    /** Root CA hash (3rd public output of cert chain proof). */
+    private rootCaHash: Fr,
+    /** Tagging public key hash (4th public output of cert chain proof). */
+    private tpkMHash: Fr,
     /** 64-byte Schnorr signature from derived Grumpkin key. */
     private signature: number[],
     /** YYYYMMDD integer for the UTC date. */
@@ -50,10 +54,9 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     } else {
       feeLimit = this.gasSettings.getFeeLimit()
     }
-    const nonce = Fr.random()
 
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_sponsor_zk(u128,Field,[Field;115],[Field;500],Field,Field,[u8;64],u64,u16)",
+      "fee_entrypoint_sponsor_zk(u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
     )
 
     return new ExecutionPayload(
@@ -67,11 +70,12 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
           hideMsgSender: false,
           args: [
             feeLimit,
-            nonce,
             ...this.certChainVkey,
             ...this.certChainProof,
             this.grumpkinPkX,
             this.grumpkinPkY,
+            this.rootCaHash,
+            this.tpkMHash,
             ...this.signature.map((byte) => new Fr(BigInt(byte))),
             new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
