@@ -129,6 +129,61 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
     expect(await service.getSecretKey()).toBeUndefined()
   })
 
+  // U5: Make the test-mode upgrade error deterministic on the boot path.
+  // `useAccount.getAccountContract` calls `getSecretKey` directly, so a
+  // tester upgrading from a Keychain-backed test build (K256 already in
+  // AsyncStorage but vault.load() returning undefined) must hit the same
+  // pinned `TestAccountStateMismatch` string `recoverPasskey` produces —
+  // not a generic "secretKey missing" error. The string is verified
+  // character-identically against `recoverPasskey`'s line 220-222 throw
+  // so any UI / log handler routing on it keeps working.
+  it("getSecretKey throws TestAccountStateMismatch when K256 is in storage but the vault is empty (R10 boot-path)", async () => {
+    const { service, storage } = freshService()
+    await storage.setItem(TEST_K256_KEY, "deadbeef".repeat(8))
+    await expect(service.getSecretKey()).rejects.toThrow(
+      "TestAccountStateMismatch: K256 present but MSK missing — Reset App and re-onboard",
+    )
+  })
+
+  it("getSecretKey returns undefined when BOTH K256 and the vault are empty (fresh install)", async () => {
+    // The partial-state branch must NOT fire for a clean pre-onboarding
+    // install — that's the call that returns `undefined` and lets the UI
+    // route to the create-account flow.
+    const { service } = freshService()
+    expect(await service.getSecretKey()).toBeUndefined()
+  })
+
+  it("getSecretKey concurrent partial-state calls collapse to one storage read pair via in-flight de-dup", async () => {
+    // Two parallel callers in the partial-state condition must collapse
+    // to one vault.load() + one storage.getItem(K256) and one thrown
+    // error — the same in-flight discipline that protects against
+    // duplicate biometric prompts in the working-state path. Without
+    // this, a parallel boot could double-throw and leak the in-flight
+    // slot.
+    const { service, storage, vault } = freshService()
+    await storage.setItem(TEST_K256_KEY, "deadbeef".repeat(8))
+    const loadSpy = vi.spyOn(vault, "load")
+    const k256Spy = vi.spyOn(storage, "getItem")
+
+    const [a, b] = await Promise.allSettled([
+      service.getSecretKey(),
+      service.getSecretKey(),
+    ])
+    expect(a.status).toBe("rejected")
+    expect(b.status).toBe("rejected")
+    expect((a as PromiseRejectedResult).reason.message).toContain(
+      "TestAccountStateMismatch",
+    )
+    expect((b as PromiseRejectedResult).reason.message).toContain(
+      "TestAccountStateMismatch",
+    )
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    // K256 read fires only when vault.load() returns undefined — once
+    // for both callers because they share the in-flight promise.
+    expect(k256Spy).toHaveBeenCalledWith(TEST_K256_KEY)
+    expect(k256Spy).toHaveBeenCalledTimes(1)
+  })
+
   it("two instances backed by the same storage + vault see the same K256 + MSK (F3)", async () => {
     // Plan-promised: "K256 key persists across two TestAlphaAuthService
     // instances backed by the same IStorageAdapter + MasterKeyVault"

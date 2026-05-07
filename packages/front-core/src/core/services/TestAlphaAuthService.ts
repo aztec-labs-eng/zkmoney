@@ -12,11 +12,16 @@ import type { MasterKeyVault } from "./MasterKeyVault"
 const TEST_K256_KEY = "test_k256_private_key"
 
 /**
- * Test-only auth service that uses ECDSA K256 signing instead of WebAuthn/passkeys.
- * No biometric prompts on simulator — K256 signing key stays in plain
- * AsyncStorage; the MSK lives behind the injected `MasterKeyVault` (on
- * mobile, the vault wraps `SecureKeys` / iOS Keychain so the test path
- * matches production for everything except the auth provider).
+ * Test-only auth service that uses ECDSA K256 signing instead of
+ * WebAuthn/passkeys. The K256 signing key stays in plain storage via
+ * the injected `IStorageAdapter`; the MSK lives behind the injected
+ * `MasterKeyVault`. The vault implementation is supplied by the host
+ * platform and decides the storage backend — the wallet-mobile build
+ * currently injects `TestModeAsyncStorageMasterKeyVault` (plain
+ * AsyncStorage, no biometric gating) so on-device automation never
+ * triggers a Face ID prompt; production mode uses
+ * `SecureKeysMasterKeyVault` (iOS Keychain, biometric-gated) and is
+ * not constructed by this class.
  *
  * Use with EXPO_PUBLIC_IS_TEST_ACCOUNT=true for E2E testing with Maestro.
  *
@@ -29,19 +34,23 @@ const TEST_K256_KEY = "test_k256_private_key"
  *
  * MSK cache lifetime: process-lifetime, dropped only on explicit
  * `clear()` or process death. See `MobileAlphaAuthService` for the
- * rationale (avoiding biometric re-prompts on AppState transitions).
- * On simulator there are no biometric prompts in the first place; on
- * physical-device test runs the same cache discipline applies and
- * matches production behavior.
+ * underlying rationale (avoiding biometric re-prompts on AppState
+ * transitions when a Keychain-gated vault is in play). The current
+ * test-mode vault is unprompted, so the cache primarily eliminates
+ * redundant vault reads rather than biometric noise — but the cache
+ * discipline is the same either way.
  */
 export class TestAlphaAuthService implements AlphaAuthService {
   private static instance: TestAlphaAuthService | undefined
   private cachedProvider: AlphaAuthProvider | undefined
 
-  // Process-lifetime MSK + derived-key cache. Without this, every
-  // encrypted-storage write (and every cancel/speedup-prove call)
-  // round-trips to `vault.load()` → SecureKeys → SecItemCopyMatching,
-  // which on a physical device shows a FaceID prompt on each call.
+  // Process-lifetime MSK + derived-key cache. Eliminates redundant
+  // vault reads on every encrypted-storage write, cancel/speedup-prove
+  // call, and similar per-action paths. With a Keychain-backed vault
+  // (production mode via `MobileAlphaAuthService`) each redundant read
+  // would cost a biometric prompt; with the current AsyncStorage-backed
+  // test vault it costs only an I/O round-trip — the cache discipline
+  // is correct in both cases.
   //
   // Stored as bytes (not Fr) so we can defensively copy on read.
   // Upstream `Fr.value` is publicly mutable and `Fr.toBuffer()` returns
@@ -51,11 +60,12 @@ export class TestAlphaAuthService implements AlphaAuthService {
   private cachedDerivedKeys: Map<string, Uint8Array> = new Map()
 
   // In-flight de-duplication. Two parallel consumers racing the cold
-  // cache would otherwise issue two `vault.load()` calls — and on a
-  // real device that's two biometric prompts. Sharing the in-flight
-  // promise collapses them to one round-trip + one prompt. Same for
-  // derived keys: parallel `getDerivedKey('foo')` calls collapse to
-  // one poseidon hash per domain.
+  // cache would otherwise issue two `vault.load()` calls — costly when
+  // a Keychain-gated vault would prompt twice, and still wasteful for
+  // the AsyncStorage-backed test vault. Sharing the in-flight promise
+  // collapses them to one round-trip. Same for derived keys: parallel
+  // `getDerivedKey('foo')` calls collapse to one poseidon hash per
+  // domain.
   private inFlightMSK: Promise<Fr | undefined> | undefined
   private inFlightDerivedKeys: Map<string, Promise<Uint8Array>> = new Map()
 
@@ -100,7 +110,25 @@ export class TestAlphaAuthService implements AlphaAuthService {
     const promise = Promise.resolve().then(async (): Promise<Fr | undefined> => {
       try {
         const mskHex = await this.vault.load()
-        if (!mskHex) return undefined
+        if (!mskHex) {
+          // R10 boot-path partial-state detection: if K256 is present in
+          // storage but the vault has no MSK, the install is in the
+          // upgrade-without-Reset state (old test build wrote MSK to the
+          // Keychain-backed vault; new build reads from a different
+          // backing store). Throw the same character-identical error
+          // string `recoverPasskey` produces so any UI / log handler
+          // that already routes on it keeps working without changes.
+          // `recoverPasskey` is rarely on the cold-boot path; this
+          // branch makes the diagnostic deterministic regardless of
+          // which entry point hits TestAlphaAuthService first.
+          const k256KeyHex = await this.storage.getItem(TEST_K256_KEY)
+          if (k256KeyHex) {
+            throw new Error(
+              "TestAccountStateMismatch: K256 present but MSK missing — Reset App and re-onboard",
+            )
+          }
+          return undefined
+        }
         const fr = Fr.fromHexString(mskHex)
         if (this.inFlightMSK !== promise) return fr
         // Drop stale derivations before installing the new MSK so we never

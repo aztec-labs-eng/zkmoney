@@ -1,16 +1,19 @@
 /**
- * SecureKeysMasterKeyVault — concrete `MasterKeyVault` for mobile.
+ * SecureKeysMasterKeyVault — production-mode `MasterKeyVault` for mobile.
  *
- * Wraps `SecureKeys.*MasterSecret` so test-mode MSK reads/writes go
- * through the same iOS Keychain path production uses. The wrapper is
- * stateless and safe to construct at multiple sites — `SecureKeys`
- * itself is the singleton.
- *
- * Simulator-only: the R9 runtime guard (in `useAuthenticator` and
- * `PXEInitializer`) refuses `IS_TEST_ACCOUNT=true` on physical devices,
- * so this vault never produces a biometric prompt — on simulator,
+ * Wraps `SecureKeys.*MasterSecret`, which routes MSK reads/writes through
+ * the iOS Keychain. On physical devices the read path is gated by
+ * `[.biometryAny]` (`SecureKeysBridge.swift:566-568`), so the first cold
+ * MSK read of every process surfaces a Face ID prompt. On simulator,
  * `SecureKeysBridge.swift` skips biometric flags via
  * `#if targetEnvironment(simulator)`.
+ *
+ * Used only when `IS_TEST_ACCOUNT=false`. Test mode
+ * (`EXPO_PUBLIC_IS_TEST_ACCOUNT=true`) uses
+ * `TestModeAsyncStorageMasterKeyVault` instead, which keeps the MSK in
+ * plain AsyncStorage with no biometric gating — the wallet does not
+ * touch this class in test mode at all. The wrapper itself is stateless
+ * and safe to construct at multiple sites; `SecureKeys` is the singleton.
  */
 
 import { SecureKeys } from "@obsidion/react-native-keys"

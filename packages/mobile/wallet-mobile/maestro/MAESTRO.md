@@ -88,8 +88,8 @@ only the signing mechanism changes.
 | Wallet class     | `ObsidionWallet`                    | `ObsidionAlphaTestWallet`           |
 | Auth service     | `MobileAlphaAuthService` (WebAuthn) | `TestAlphaAuthService` (ECDSA K256) |
 | Contract         | `obsidionAccountAlpha`              | `obsidionAccountAlphaTest`          |
-| Key storage      | iOS Keychain (SecureKeys JSI)       | iOS Keychain (SecureKeys via `SecureKeysMasterKeyVault`); K256 signing key still in AsyncStorage |
-| Biometric prompt | Yes (blocks automation)             | Simulator: no (Maestro-friendly via `#if targetEnvironment(simulator)`). Device: yes — each MSK read prompts. |
+| Key storage      | iOS Keychain (SecureKeys JSI)       | Plain AsyncStorage (`TestModeAsyncStorageMasterKeyVault` for MSK at `test_msk_hex` + the existing `test_k256_private_key` for K256). No biometric gating at any layer. |
+| Biometric prompt | Yes (blocks automation)             | Never — neither simulator nor physical device prompts in test mode. Maestro / on-device automation works without `#if targetEnvironment(simulator)` workarounds. |
 
 ### 4. Install the xcodebuild wrapper (if sccache is installed)
 

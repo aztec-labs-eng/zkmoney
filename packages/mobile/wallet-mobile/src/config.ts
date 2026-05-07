@@ -10,6 +10,27 @@ import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
+// Defense-in-depth: refuse to run a release binary that ships with
+// `EXPO_PUBLIC_IS_TEST_ACCOUNT=true`. `EXPO_PUBLIC_*` vars are inlined
+// at Metro bundle time, so `.env` (which currently hardcodes
+// `=true` for local Maestro / on-device test runs) could be carried
+// into a release bundle if the EAS profile doesn't override it. The
+// test path uses ECDSA K256 (plain AsyncStorage) and
+// `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage) instead of
+// the production WebAuthn + Keychain path — that is appropriate for
+// test mode but unsafe in release. Crash loudly at module load so the
+// failure is visible in TestFlight/App Store crash logs rather than a
+// silently-wrong-behavior shipping. See
+// docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md
+// (R9, U4) for rationale.
+if (IS_TEST_ACCOUNT && !__DEV__) {
+  throw new Error(
+    "EXPO_PUBLIC_IS_TEST_ACCOUNT=true must not ship in a release build. " +
+      "Set the EAS production profile to override it, then rebuild. " +
+      "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md (R9, U4).",
+  )
+}
+
 export const IS_SIMULATOR = !Device.isDevice
 
 /**

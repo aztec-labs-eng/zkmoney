@@ -51,7 +51,7 @@ import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
-import { SecureKeysMasterKeyVault } from "../src/platform/passkey/SecureKeysMasterKeyVault"
+import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -118,18 +118,40 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Construct the encrypted PendingTxStore + TxRaceStorage
           // singletons BEFORE wallet construction so the wallet's
           // `pendingTxStore` write path lands on the same instance the
-          // lifecycle service later observes. Both modes go through the
-          // same path now — TestAlphaAuthService implements
-          // `getDerivedKey` via the SecureKeys-backed vault, so the
-          // encrypted-store wiring works in test mode too.
+          // lifecycle service later observes. Both modes wire derived
+          // keys through the auth service's `getDerivedKey`, so the
+          // encrypted-store wiring works identically.
           //
-          // Test mode is allowed on physical devices as well as the
-          // simulator: SecureKeys uses iOS Keychain in both cases. On
-          // device this DOES surface biometric prompts on first MSK
-          // read (kSecAccessControl with .biometryAny); Maestro flows
-          // run on simulator where biometric flags are skipped.
+          // Test mode (`IS_TEST_ACCOUNT=true`) uses
+          // `TestModeAsyncStorageMasterKeyVault` — plain AsyncStorage,
+          // no biometric prompt on simulator or physical device.
+          // Production mode constructs `MobileAlphaAuthService.get()`
+          // below, which still gates MSK reads behind Face ID via
+          // `SecureKeysMasterKeyVault` (iOS Keychain).
+          // U6: cross-mode Keychain contamination guard. The Keychain MSK
+          // slot is shared across modes; a tester who ran an old test build
+          // (MSK in Keychain) and now switches to a production build can
+          // hit `MobileAlphaAuthService.createPasskey`'s "skip-store-if-
+          // exists" branch (MobileAlphaAuthService.ts:183-187), silently
+          // inheriting the stale test MSK as a production MSK. The probe
+          // uses RAW `AsyncStorage.getItem` (NOT `asyncStorageAdapter`)
+          // because the adapter falls back to an empty in-memory map on
+          // backing-store failure (AsyncStorageAdapter.ts:24-38) — that
+          // would falsely report "no residue" and let production proceed
+          // onto possibly-contaminated Keychain. This guard must fail
+          // closed: rejection here propagates into PXEInitializer's
+          // existing catch, sets `pxeError`, and the loading screen flips
+          // to the Reset App error UI.
+          if (!IS_TEST_ACCOUNT) {
+            const testResidue = await AsyncStorage.getItem("test_k256_private_key")
+            if (testResidue !== null) {
+              throw new Error(
+                "TestModeResidueDetected: Reset App before running production-mode on this install",
+              )
+            }
+          }
           const authService = IS_TEST_ACCOUNT
-            ? TestAlphaAuthService.get(asyncStorageAdapter, new SecureKeysMasterKeyVault())
+            ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
             : MobileAlphaAuthService.get()
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
@@ -280,10 +302,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
  * observes. By the time `TxLifecycleBoot` runs, both singletons already
  * exist — we just re-acquire them via the no-arg getter.
  *
- * After U7 unification, BOTH modes (test + production) construct the
- * encrypted singletons; the test path uses `TestAlphaAuthService` with a
- * SecureKeys-backed vault, the production path uses
- * `MobileAlphaAuthService` directly. Both satisfy the
+ * BOTH modes (test + production) construct the encrypted singletons;
+ * the test path uses `TestAlphaAuthService` with
+ * `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage), and the
+ * production path uses `MobileAlphaAuthService` directly (Keychain via
+ * `SecureKeysMasterKeyVault`). Both satisfy the
  * `Pick<AlphaAuthService, "getDerivedKey" | "getSecretKey">` shapes the
  * crypto + master-key providers expect.
  *
