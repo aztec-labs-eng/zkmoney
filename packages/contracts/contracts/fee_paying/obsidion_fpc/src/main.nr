@@ -3,54 +3,49 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract ObsidionFPC {
     use aztec::{
-        keys::getters::get_public_keys,
+        context::PrivateContext,
         macros::{functions::{allow_phase_change, external, initializer}, storage::storage},
+        oracle::nullifiers::check_nullifier_exists,
         protocol::{
+            abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
+            constants::DOM_SEP__INITIALIZATION_NULLIFIER,
             hash::poseidon2_hash_with_separator,
-            public_keys::TpkM,
-            traits::{Deserialize, Packable, Serialize},
+            traits::{Deserialize, Packable, Serialize, ToField},
         },
-        state_vars::PublicImmutable,
+        state_vars::{Map, PublicImmutable, StateVariable},
+        utils::WithHash,
     };
-    use fpc_lib::{assert_valid_quote, verify_app_attest_approval};
+    use fpc_lib::{assert_fresh_app_attest_approval, assert_valid_quote, verify_app_attest_approval};
     use poseidon::poseidon2::Poseidon2;
     use std::embedded_curve_ops::EmbeddedCurvePoint;
     use std::verify_proof_with_type;
     use token::ObsidionToken;
 
-    // Function selectors used as Poseidon2 domain separators.
-    // and FunctionSelector.fromSignature("fee_entrypoint_quote((Field),Field,u128,u128,u64,[u8;64])")
     global QUOTE_SELECTOR: u32 = 0xa2a04078;
-    // Computed from FunctionSelector.fromSignature("fee_entrypoint_sponsor_zk(u128,Field,[Field;115],[Field;500],Field,Field,[u8;64],u64,u16)")
-    global SPONSOR_ZK_SELECTOR: u32 = 0x5435f662;
 
     global GRUMPKIN_CURVE_B: Field = 17;
 
-    // Recursive proof constants (matching paylink_zkp_name)
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 500;
     global HONK_IDENTIFIER: u32 = 6;
-    // Domain separator for hashing vkey
     global VKEY_HASH_SEP: u32 = 115;
 
-    /// Packed configuration stored as a single PublicImmutable slot.
     #[derive(Deserialize, Eq, Packable, Serialize)]
     pub struct Config {
         operator: AztecAddress,
-        /// Operator signing public key x coordinate.
         operator_pubkey_x: Field,
-        /// Operator signing public key y coordinate.
         operator_pubkey_y: Field,
-        /// Expected verification key hash for the cert chain circuit.
-        /// This is the trust anchor - only proofs from the correct circuit are accepted.
-        cert_chain_vkey_hash: Field,
-        // TODO: Include the root keys here.
     }
 
     #[storage]
     struct Storage<Context> {
         config: PublicImmutable<Config, Context>,
+
+        trusted_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
+        revoked_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
+        trusted_vkeys: Map<Field, PublicImmutable<bool, Context>, Context>,
+        max_fee: PublicImmutable<u128, Context>,
     }
 
     #[external("public")]
@@ -59,43 +54,60 @@ pub contract ObsidionFPC {
         operator: AztecAddress,
         operator_pubkey_x: Field,
         operator_pubkey_y: Field,
-        cert_chain_vkey_hash: Field,
+        max_fee: u128,
     ) {
         assert(!operator.is_zero(), "invalid operator");
-        // Basic on-curve check: y^2 = x^3 - 17 (Grumpkin)
         assert(
             operator_pubkey_y * operator_pubkey_y
                 == operator_pubkey_x * operator_pubkey_x * operator_pubkey_x - GRUMPKIN_CURVE_B,
             "operator pubkey not on curve",
         );
-        self.storage.config.initialize(
-            Config { operator, operator_pubkey_x, operator_pubkey_y, cert_chain_vkey_hash },
-        );
+        self.storage.config.initialize(Config { operator, operator_pubkey_x, operator_pubkey_y });
     }
 
-    /// ZK-based sponsor entrypoint: eliminates backend trust by verifying a
-    /// recursive cert chain proof on-chain.
-    ///
-    /// Layer 1 (cached): The client proves the Apple App Attest certificate chain
-    /// and derives a Grumpkin key from the P-256 credential private key.
-    /// Layer 2 (per-tx): The derived Grumpkin key signs the approval fields.
-    ///
-    /// The contract recursively verifies the cert chain proof, extracts the
-    /// Grumpkin pubkey from its public outputs, and verifies the Schnorr sig.
+    //////////////////////ADMIN FUNCTIONS//////////////////////
+    #[external("public")]
+    fn revoke_root_ca(root_ca_hash: Field) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can revoke roots",
+        );
+        self.storage.revoked_roots.at(root_ca_hash).initialize(true);
+    }
+
+    #[external("public")]
+    fn trust_root_ca(root_ca_hash: Field) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can trust roots",
+        );
+        self.storage.trusted_roots.at(root_ca_hash).initialize(true);
+    }
+
+    #[external("public")]
+    fn trust_vkey(vkey_hash: Field) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can trust vkeys",
+        );
+        self.storage.trusted_vkeys.at(vkey_hash).initialize(true);
+    }
+
+    //////////////////////////Sponsor Functions//////////////////////////
+
+    /// on-chain and checks the root CA and vkey against the trust store.
     #[external("private")]
     #[allow_phase_change]
     fn fee_entrypoint_sponsor_zk(
         max_fee: u128,
-        nonce: Field,
-        // Layer 1: cert chain proof (generated once per enrollment, cached)
         cert_chain_vkey: [Field; VKEY_SIZE],
         cert_chain_proof: [Field; PROOF_SIZE],
-        // Public outputs from the cert chain proof
         grumpkin_pk_x: Field,
         grumpkin_pk_y: Field,
-        // Layer 2: Schnorr sig from derived Grumpkin key (per-tx)
+        root_ca_hash: Field,
+        tpk_m_hash: Field,
         signature: [u8; 64],
-        date: u64, // TODO: remove
+        date: u64,
         tx_index: u16,
     ) {
         let max_fees = self.context.gas_settings().max_fees_per_gas;
@@ -103,23 +115,39 @@ pub contract ObsidionFPC {
         if enforce_setup_phase {
             assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
         }
+        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
 
-        // 1. Verify cert chain vkey matches stored hash
-        let config = self.storage.config.read();
-        let provided_vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
-        assert(provided_vkey_hash == config.cert_chain_vkey_hash, "invalid cert chain vkey");
+        // Assert we're at the top of the stack
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for sponsored calls",
+        );
 
-        // 2. Recursively verify cert chain proof
-        //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y]
+        // 1. Check vkey is trusted
+        let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
+        assert(self.storage.trusted_vkeys.at(vkey_hash).read() == true, "untrusted vkey");
+
+        // 2. Check root CA is trusted and not revoked
+        assert(self.storage.trusted_roots.at(root_ca_hash).read() == true, "untrusted root CA");
+
+        let revoked = read_public_immutable_unsafe(
+            self.context,
+            self.storage.revoked_roots.at(root_ca_hash).get_storage_slot(),
+            self.context.this_address(),
+        );
+        assert(!revoked, "root CA revoked");
+
+        // 3. Recursively verify cert chain proof
+        //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
         verify_proof_with_type(
             cert_chain_vkey,
             cert_chain_proof,
-            [grumpkin_pk_x, grumpkin_pk_y],
-            config.cert_chain_vkey_hash,
+            [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash],
+            vkey_hash,
             HONK_IDENTIFIER,
         );
 
-        // 3. Build EmbeddedCurvePoint from proof outputs and verify on-curve
+        // 4. Verify derived pubkey is on the Grumpkin curve
         assert(
             grumpkin_pk_y * grumpkin_pk_y
                 == grumpkin_pk_x * grumpkin_pk_x * grumpkin_pk_x - GRUMPKIN_CURVE_B,
@@ -127,24 +155,29 @@ pub contract ObsidionFPC {
         );
         let derived_pubkey = EmbeddedCurvePoint { x: grumpkin_pk_x, y: grumpkin_pk_y };
 
-        // 4. Get user tpkM hash
-        let tpk_m: TpkM = get_public_keys(self.msg_sender()).tpk_m;
-        let tpk_m_hash = Poseidon2::hash([tpk_m.inner.x, tpk_m.inner.y], 2);
+        // 5. Verify Schnorr sig from derived Grumpkin key
+        let sponsor_zk_selector = comptime {
+            FunctionSelector::from_signature(
+                "fee_entrypoint_sponsor_zk(u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+            )
+                .to_field()
+        };
 
-        // 5. Verify Schnorr sig (same as current, but key from proof not storage)
+        assert_fresh_app_attest_approval(self.context, date);
+
         verify_app_attest_approval(
             derived_pubkey,
             signature,
             date,
             tx_index,
             tpk_m_hash,
-            SPONSOR_ZK_SELECTOR,
+            sponsor_zk_selector as u32,
         );
 
         // 6. Compute and push nullifier to prevent replay
         let nullifier = poseidon2_hash_with_separator(
             [date as Field, tx_index as Field, tpk_m_hash],
-            SPONSOR_ZK_SELECTOR,
+            sponsor_zk_selector as u32,
         );
         self.context.push_nullifier(nullifier);
 
@@ -153,6 +186,8 @@ pub contract ObsidionFPC {
             self.context.end_setup();
         }
     }
+
+    //////////////////////////Quote Functions//////////////////////////
 
     #[external("private")]
     #[allow_phase_change]
@@ -169,6 +204,7 @@ pub contract ObsidionFPC {
         if enforce_setup_phase {
             assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
         }
+        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
 
         let config = self.storage.config.read();
         let sender = self.msg_sender();
@@ -178,7 +214,6 @@ pub contract ObsidionFPC {
             y: config.operator_pubkey_y,
         };
 
-        // Verify quote signature using the function selector as domain separator
         assert_valid_quote(
             self.context,
             operator_pubkey,
@@ -201,11 +236,57 @@ pub contract ObsidionFPC {
         }
     }
 
-}
+    //////////////////////////Utility Functions//////////////////////////
 
-// TODO: add the expiration timestamp check, we can use this for the date instead of user input.
-// let anchor_ts = context.get_anchor_block_header().global_variables.timestamp;
-//         assert(anchor_ts <= valid_until, "quote expired");
-//         let quote_ttl = valid_until - anchor_ts;
-//         assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
-//         context.set_expiration_timestamp(valid_until);
+    #[external("utility")]
+    unconstrained fn get_root_trusted(root_ca_hash: Field) -> pub bool {
+        self.storage.trusted_roots.at(root_ca_hash).read() == true
+    }
+
+    #[external("utility")]
+    unconstrained fn get_vkey_trusted(vkey_hash: Field) -> pub bool {
+        self.storage.trusted_vkeys.at(vkey_hash).read() == true
+    }
+
+    #[contract_library_method]
+    fn read_public_immutable_unsafe(
+        context: &mut PrivateContext,
+        storage_slot: Field,
+        contract_address: AztecAddress,
+    ) -> bool {
+        let nullifier =
+            poseidon2_hash_with_separator([storage_slot], DOM_SEP__INITIALIZATION_NULLIFIER);
+
+        // Safety: oracle hint only used for branching; the true branch constrains via historical read
+        let nullifier_exists = unsafe { check_nullifier_exists(nullifier) };
+
+        if nullifier_exists {
+            WithHash::historical_public_storage_read(
+                context.get_anchor_block_header(),
+                contract_address,
+                storage_slot,
+            )
+        } else {
+            false
+        }
+    }
+
+    /// Asserts that the transaction's max possible fee is within the FPC's allowance (`max_fee`).
+    ///
+    /// Doing this in private rather than later (like in public teardown) ensures that a sponsored
+    /// transaction's private execution cannot be proven if it would be possible for it to
+    /// exceed the allowance (`max_fee`).
+    ///
+    /// If, instead, the assertion was done in public teardown, a transaction that exceeds the
+    /// FPC's `max_fee` would revert during teardown, but could still have its private portion
+    /// proven, and therefore could still be executed by a sequencer and included in a block.
+    /// In that case, the FPC would be responsible for paying some fee larger than `max_fee`.
+    #[contract_library_method]
+    fn assert_fee_within_max(gas_settings: GasSettings, max_fee: u128) {
+        let total_gas = gas_settings.gas_limits + gas_settings.teardown_gas_limits;
+        let max_possible_fee: u128 = (total_gas.da_gas as u128)
+            * gas_settings.max_fees_per_gas.fee_per_da_gas
+            + (total_gas.l2_gas as u128) * gas_settings.max_fees_per_gas.fee_per_l2_gas;
+        assert(max_possible_fee <= max_fee, "Gas settings exceed subscription max_fee");
+    }
+}
