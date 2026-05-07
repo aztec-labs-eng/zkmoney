@@ -3,20 +3,16 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{
-            functions::{external, initializer},
-            storage::storage,
-        },
+        macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        protocol::{
-            address::AztecAddress,
-            traits::{ToField, FromField},
-        },
+        protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
 
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x09840289c2b2e7e917861b4c11cd67e1a1ff3ef3d876421c2aa8df55829eff3d);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(
+        0x09840289c2b2e7e917861b4c11cd67e1a1ff3ef3d876421c2aa8df55829eff3d,
+    );
     global VKEY_HASH: Field = 0x1fa15a99c71fed2ae4383b24d702ba6084c4e67350b03e0558ba1ec09f5bbabb;
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
@@ -27,13 +23,10 @@ pub contract PaylinkEmail {
 
     use std::verify_proof_with_type;
 
-    use paylink_note::{
-        PaylinkNote, pack_data,
-        execute_claim, execute_refund, transfer,
-    };
     use email_registry::EmailRegistry;
-    use public_checks::utils::privately_check_timestamp;
+    use paylink_note::{execute_claim, execute_refund, pack_data, PaylinkNote, transfer};
     use poseidon::poseidon2::Poseidon2;
+    use public_checks::utils::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
@@ -46,21 +39,12 @@ pub contract PaylinkEmail {
 
     #[external("private")]
     #[initializer]
-    fn deposit(
-        amount: u128,
-        emailhash: Field,
-        from_claimable: u64,
-        until_claimable: u64,
-    ) {
+    fn deposit(amount: u128, emailhash: Field, from_claimable: u64, until_claimable: u64) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
-        let paylink_email_note = PaylinkNote {
-            hash: emailhash,
-            sender_hash,
-            data,
-        };
+        let paylink_email_note = PaylinkNote { hash: emailhash, sender_hash, data };
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
             MessageDelivery.OFFCHAIN,
@@ -135,7 +119,8 @@ pub contract PaylinkEmail {
     #[external("private")]
     fn refund_post_claim() {
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
-        let (_, until_claimable_val) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (_, until_claimable_val) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
@@ -143,7 +128,8 @@ pub contract PaylinkEmail {
     #[external("private")]
     fn refund_pre_claim() {
         let storage_slot = self.storage.paylink_email_note.get_storage_slot();
-        let (from_claimable_val, _) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (from_claimable_val, _) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }

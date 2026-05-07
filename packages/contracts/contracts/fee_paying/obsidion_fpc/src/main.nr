@@ -63,6 +63,7 @@ pub contract ObsidionFPC {
             "operator pubkey not on curve",
         );
         self.storage.config.initialize(Config { operator, operator_pubkey_x, operator_pubkey_y });
+        self.storage.max_fee.initialize(max_fee);
     }
 
     //////////////////////ADMIN FUNCTIONS//////////////////////

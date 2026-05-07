@@ -33,6 +33,9 @@ const TestnetSponsorFPCContractArtifact = loadContractArtifact(
   TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
 )
 
+// TEST
+const PLACEHOLDER_MAX_FEE = 1000000000000000000000n // 1e21
+
 /**
  * Registered FPC contract details
  */
@@ -201,6 +204,7 @@ export class FPCDeployer {
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
+    certChainRootCaHash: Fr | undefined,
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
@@ -216,7 +220,7 @@ export class FPCDeployer {
       operatorAddress,
       operatorPubkeyX,
       operatorPubkeyY,
-      certChainVkeyHash,
+      PLACEHOLDER_MAX_FEE,
     ).send(deployOptions || { from: deployerAddress })
 
     const fpcAddress = deployment.contract.address
@@ -232,6 +236,18 @@ export class FPCDeployer {
 
     await this.wallet.pxe.registerContract({ instance, artifact })
     await this.wallet.pxe.registerContractClass(artifact)
+
+    const fpcContract = ObsidionFPCContract.at(fpcAddress, artifact, this.wallet)
+    const trustOptions: SendInteractionOptions = deployOptions
+      ? {
+          ...deployOptions,
+          additionalScopes: [...(deployOptions.additionalScopes ?? []), fpcAddress],
+        }
+      : { from: deployerAddress, additionalScopes: [fpcAddress] }
+    await fpcContract.methods.trust_vkey(certChainVkeyHash).send(trustOptions)
+    if (certChainRootCaHash) {
+      await fpcContract.methods.trust_root_ca(certChainRootCaHash).send(trustOptions)
+    }
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, fpcAddress)
 

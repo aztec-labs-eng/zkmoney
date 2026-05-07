@@ -34,7 +34,7 @@ export class ObsidionFPCContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, cert_chain_vkey_hash: FieldLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, max_fee: (bigint | number)) {
     return new DeployMethod<ObsidionFPCContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class ObsidionFPCContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, cert_chain_vkey_hash: FieldLike,
+    artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, max_fee: (bigint | number),
   ) {
     return new DeployMethod<ObsidionFPCContract>(
       publicKeys,
@@ -95,26 +95,44 @@ export class ObsidionFPCContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config'> {
+  public static get storage(): ContractStorageLayout<'config' | 'trusted_roots' | 'revoked_roots' | 'trusted_vkeys' | 'max_fee'> {
       return {
         config: {
       slot: new Fr(1n),
+    },
+trusted_roots: {
+      slot: new Fr(5n),
+    },
+revoked_roots: {
+      slot: new Fr(6n),
+    },
+trusted_vkeys: {
+      slot: new Fr(7n),
+    },
+max_fee: {
+      slot: new Fr(8n),
     }
-      } as ContractStorageLayout<'config'>;
+      } as ContractStorageLayout<'config' | 'trusted_roots' | 'revoked_roots' | 'trusted_vkeys' | 'max_fee'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor(operator: struct, operator_pubkey_x: field, operator_pubkey_y: field, cert_chain_vkey_hash: field) */
-    constructor: ((operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, cert_chain_vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(operator: struct, operator_pubkey_x: field, operator_pubkey_y: field, max_fee: integer) */
+    constructor: ((operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fee_entrypoint_quote(accepted_asset: struct, authwit_nonce: field, fj_fee_amount: integer, aa_payment_amount: integer, valid_until: integer, quote_sig: array) */
     fee_entrypoint_quote: ((accepted_asset: AztecAddressLike, authwit_nonce: FieldLike, fj_fee_amount: (bigint | number), aa_payment_amount: (bigint | number), valid_until: (bigint | number), quote_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_sponsor_zk(max_fee: integer, nonce: field, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, signature: array, date: integer, tx_index: integer, credential_id_hash: field) */
-    fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), nonce: FieldLike, cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number), credential_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_sponsor_zk(max_fee: integer, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, root_ca_hash: field, tpk_m_hash: field, signature: array, date: integer, tx_index: integer) */
+    fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_root_trusted(root_ca_hash: field) */
+    get_root_trusted: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_vkey_trusted(vkey_hash: field) */
+    get_vkey_trusted: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -122,8 +140,17 @@ export class ObsidionFPCContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** revoke_root_ca(root_ca_hash: field) */
+    revoke_root_ca: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** trust_root_ca(root_ca_hash: field) */
+    trust_root_ca: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** trust_vkey(vkey_hash: field) */
+    trust_vkey: ((vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

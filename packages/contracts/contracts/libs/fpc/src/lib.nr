@@ -2,17 +2,41 @@ mod tests;
 
 use aztec::{
     context::PrivateContext,
-    protocol::{
-        address::AztecAddress,
-        hash::poseidon2_hash_with_separator,
-        traits::ToField,
-    },
+    protocol::{address::AztecAddress, hash::poseidon2_hash_with_separator, traits::ToField},
 };
 use date::Date;
 use std::embedded_curve_ops::EmbeddedCurvePoint;
 
 // TODO: this needs to be a mutable that the admin can set.
 global MAX_DAILY_TX: u16 = 20;
+global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
+global SECONDS_IN_DAY: u64 = 86400;
+
+// Some fun public immutable helpers
+
+fn pack_date(date: Date) -> u64 {
+    date.year as u64 * 10000 + date.month as u64 * 100 + date.day as u64
+}
+
+pub fn assert_fresh_quote(context: &mut PrivateContext, valid_until: u64) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    assert(anchor_ts < valid_until, "quote expired");
+
+    let quote_ttl = valid_until - anchor_ts;
+    assert(quote_ttl <= MAX_AUTHORIZATION_TTL_SECONDS, "quote ttl too large");
+
+    context.set_expiration_timestamp(valid_until);
+}
+
+pub fn assert_fresh_app_attest_approval(context: &mut PrivateContext, date: u64) {
+    let anchor_ts = context.get_anchor_block_header().timestamp();
+    let anchor_date = Date::from_timestamp(anchor_ts);
+    assert(date == pack_date(anchor_date), "invalid sponsor date");
+
+    let end_of_anchor_day = anchor_date.to_timestamp() + SECONDS_IN_DAY - 1;
+    let ttl_expiration = anchor_ts + MAX_AUTHORIZATION_TTL_SECONDS;
+    context.set_expiration_timestamp(std::cmp::min(ttl_expiration, end_of_anchor_day));
+}
 
 /// Verify an App Attest approval.
 ///
@@ -35,10 +59,8 @@ pub fn verify_app_attest_approval(
 
     assert(tx_index < MAX_DAILY_TX, "tx_index exceeds daily limit");
 
-    let approval_hash = poseidon2_hash_with_separator(
-        [date as Field, tx_index as Field, tpk_m_hash],
-        domain_sep,
-    );
+    let approval_hash =
+        poseidon2_hash_with_separator([date as Field, tx_index as Field, tpk_m_hash], domain_sep);
 
     schnorr::assert_valid_signature(signer_pub_key, signature, approval_hash.to_be_bytes::<32>());
 }
@@ -60,6 +82,8 @@ pub fn assert_valid_quote(
     quote_sig: [u8; 64],
     domain_sep: u32,
 ) {
+    assert_fresh_quote(context, valid_until);
+
     let quote_hash = poseidon2_hash_with_separator(
         [
             context.this_address().to_field(),
