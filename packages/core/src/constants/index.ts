@@ -106,7 +106,12 @@ export enum TokenActionEnum {
   SEND = "send",
 }
 
-export enum EmailPaymentActionEnum {
+// PaylinkActionEnum (formerly EmailPaymentActionEnum) — stored string values
+// kept unchanged for back-compat with persisted activity rows. The literal
+// "Pay To Email" / "Claim With Email" predate the addition of direct paylinks;
+// new direct paylinks use the same PAY value plus a flavor: "direct"
+// discriminator on the row.
+export enum PaylinkActionEnum {
   PAY = "Pay To Email",
   CLAIM = "Claim With Email",
   CLAIM_BACK = "Claim Back",

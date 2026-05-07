@@ -1,5 +1,5 @@
 import {
-  EmailPaymentActionEnum,
+  PaylinkActionEnum,
   QueueStatus,
   TokenActionEnum,
   TransactionProgress,
@@ -16,7 +16,7 @@ import { EventEmitter } from "eventemitter3"
 import {
   type TokenInTxService,
   type Transaction,
-  type EmailPaymentAction,
+  type PaylinkAction,
   type Action,
   type TransactionStatus,
   FaucetActionEnum,
@@ -389,11 +389,11 @@ export class TxLifecycleService {
     const descriptions = {
       [TokenActionEnum.SEND]: "Sending Token",
       [FaucetActionEnum.FAUCET]: "Receiving from Faucet",
-      [EmailPaymentActionEnum.PAY]: "Paying to Email",
-      [EmailPaymentActionEnum.CLAIM]: "Claiming from Email",
-      [EmailPaymentActionEnum.CLAIM_BACK]: "Claiming back from Email",
-      [EmailPaymentActionEnum.REFUNDED]: "Refunded Payment",
-      [EmailPaymentActionEnum.CLAIMED]: "Claimed Payment",
+      [PaylinkActionEnum.PAY]: "Creating Paylink",
+      [PaylinkActionEnum.CLAIM]: "Claiming Paylink",
+      [PaylinkActionEnum.CLAIM_BACK]: "Refunding Paylink",
+      [PaylinkActionEnum.REFUNDED]: "Refunded Paylink",
+      [PaylinkActionEnum.CLAIMED]: "Claimed Paylink",
     }
 
     const description = descriptions[operationType as keyof typeof descriptions] as string
@@ -451,6 +451,14 @@ export class TxLifecycleService {
       paylink?: string
       status?: QueueStatus
       hasUnknownAmount?: boolean
+      /**
+       * Direct vs email-bound paylink discriminator. REQUIRED when
+       * `actionType` is a paylink action; ignored for token/faucet actions.
+       * Omitting it on a paylink write throws — silently defaulting would
+       * write a row with the wrong flavor that the read-time projection
+       * cannot recover (the heuristic only fires when `flavor` is missing).
+       */
+      flavor?: "direct" | "email"
     } = {},
   ): void {
     const {
@@ -463,6 +471,7 @@ export class TxLifecycleService {
       paylink,
       status,
       hasUnknownAmount,
+      flavor,
     } = params
 
     try {
@@ -497,14 +506,20 @@ export class TxLifecycleService {
         return
       }
 
-      if (this.isEmailPaymentAction(actionType)) {
+      if (this.isPaylinkAction(actionType)) {
         if (!txHash) {
-          throw new Error("txHash is required for email payment transactions")
+          throw new Error("txHash is required for paylink transactions")
         }
-        TransactionStorage.get().createEmailPaymentTransaction(
+        if (flavor !== "direct" && flavor !== "email") {
+          throw new Error(
+            "flavor ('direct' | 'email') is required for paylink transactions",
+          )
+        }
+        TransactionStorage.get().createPaylinkTransaction(
           queueId,
           txHash,
-          actionType as EmailPaymentAction,
+          actionType as PaylinkAction,
+          flavor,
           token,
           recipient,
           payToEmailSecret,
@@ -531,13 +546,13 @@ export class TxLifecycleService {
     return action === FaucetActionEnum.FAUCET
   }
 
-  private isEmailPaymentAction(action: Action): boolean {
+  private isPaylinkAction(action: Action): boolean {
     return (
-      action === EmailPaymentActionEnum.PAY ||
-      action === EmailPaymentActionEnum.CLAIM ||
-      action === EmailPaymentActionEnum.CLAIM_BACK ||
-      action === EmailPaymentActionEnum.REFUNDED ||
-      action === EmailPaymentActionEnum.CLAIMED
+      action === PaylinkActionEnum.PAY ||
+      action === PaylinkActionEnum.CLAIM ||
+      action === PaylinkActionEnum.CLAIM_BACK ||
+      action === PaylinkActionEnum.REFUNDED ||
+      action === PaylinkActionEnum.CLAIMED
     )
   }
 

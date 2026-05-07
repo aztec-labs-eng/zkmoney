@@ -136,7 +136,7 @@ describe("TransactionStorage", () => {
       })
     })
 
-    it("createEmailPaymentTransaction pulls queueItem details from the tracker", async () => {
+    it("createPaylinkTransaction pulls queueItem details from the tracker", async () => {
       const { transactions } = setup()
       stubTracker([
         {
@@ -149,10 +149,11 @@ describe("TransactionStorage", () => {
         },
       ])
 
-      await transactions.createEmailPaymentTransaction(
+      await transactions.createPaylinkTransaction(
         "queue123",
         "0xtxhash",
         "Pay To Email" as any,
+        "email",
         sampleToken(),
         "recipient@example.com",
         "secret",
@@ -165,6 +166,7 @@ describe("TransactionStorage", () => {
       const txs = await transactions.getTransactions()
       expect(txs[0]).toMatchObject({
         emailPaymentAction: "Pay To Email",
+        flavor: "email",
         payToEmailSecret: "secret",
         obsidionAccountAddress: "0xobsidion",
         partialAddress: "0xpartial",
@@ -407,7 +409,11 @@ describe("TransactionStorage", () => {
       const transactions = TransactionStorage.get(adapter)
       const txs = await transactions.getTransactions()
 
-      expect(txs).toEqual(legacyTxs)
+      // Projection adds `kind: "send"` to legacy rows lacking the field; the
+      // legacy migration path runs through the same projection helper as the
+      // parsed-rows path so the shape returned on first load matches every
+      // subsequent load.
+      expect(txs).toEqual(legacyTxs.map((tx) => ({ ...tx, kind: "send" })))
       const persistedAccount = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
       expect(persistedAccount.transactions).toBeUndefined()
     })
@@ -481,9 +487,10 @@ describe("TransactionStorage", () => {
 
       // Second load: setItem now succeeds. Migration replays from the
       // still-readable account blob. Legacy rows surface in the new key
-      // and the account blob is stripped.
+      // and the account blob is stripped. The returned shape is projected
+      // (same helper as the parsed-rows path).
       const txs = await transactions.getTransactions()
-      expect(txs).toEqual(legacyTxs)
+      expect(txs).toEqual(legacyTxs.map((tx) => ({ ...tx, kind: "send" })))
       const accountAfterRetry = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
       expect(accountAfterRetry.transactions).toBeUndefined()
       setItemSpy.mockRestore()
@@ -514,9 +521,10 @@ describe("TransactionStorage", () => {
 
       AccountStorage.get(adapter)
       const transactions = TransactionStorage.get(adapter)
-      // Migration must succeed (strip failure is non-blocking).
+      // Migration must succeed (strip failure is non-blocking). Returned
+      // shape is projected, matching the parsed-rows path.
       const txs = await transactions.getTransactions()
-      expect(txs).toEqual(legacyTxs)
+      expect(txs).toEqual(legacyTxs.map((tx) => ({ ...tx, kind: "send" })))
       // New key has the data.
       const persisted = await adapter.getItem(TRANSACTIONS_STORAGE_KEY)
       expect(persisted).not.toBeNull()
@@ -525,6 +533,136 @@ describe("TransactionStorage", () => {
       const accountBlob = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
       expect(accountBlob.transactions).toEqual(legacyTxs)
       setItemSpy.mockRestore()
+    })
+  })
+
+  describe("paylink flavor read-time projection (U1 back-compat)", () => {
+    it("projects flavor='email' onto a legacy paylink row whose `to` looks like an email", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      // Legacy paylink row pre-dates the `flavor` discriminator. Persisted
+      // shape carries `emailPaymentAction` (the legacy field name) and an
+      // email-shaped recipient in `to`.
+      const legacyRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xemail",
+        timestamp: 1,
+        to: "alice@example.com",
+      } as any
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacyRow]))
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: "Pay To Email",
+        to: "alice@example.com",
+        flavor: "email",
+        kind: "send",
+      })
+    })
+
+    it("projects flavor='direct' onto a legacy paylink row with no `to` field", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      // Legacy direct paylinks persisted no recipient; the heuristic must
+      // fall back to "direct" rather than blanket-defaulting to "email".
+      const legacyRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xdirect",
+        timestamp: 1,
+        payToEmailSecret: "secret",
+      } as any
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacyRow]))
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: "Pay To Email",
+        flavor: "direct",
+        kind: "send",
+      })
+    })
+
+    it("does NOT overwrite an existing flavor on already-flavored rows", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      // Row written by post-rename code already carries `flavor`; the
+      // projection must be a no-op for these rows.
+      const flavoredRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xflavored",
+        timestamp: 1,
+        flavor: "direct",
+        to: "looks-like@anEmail.com",
+      } as any
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([flavoredRow]))
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({ flavor: "direct" })
+    })
+
+    it("projects flavor onto paylink rows lifted from legacy AccountState.transactions", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      // The legacy migration path returns the in-memory legacy array on the
+      // very first load (before the new key is read back). That array MUST
+      // be projected too, otherwise the first activity-feed render after
+      // upgrade would see paylink rows missing the required `flavor` field.
+      const legacyEmailRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xlegacy_email",
+        timestamp: 1,
+        to: "alice@example.com",
+      } as any
+      const legacyDirectRow = {
+        action: "Pay To Email",
+        emailPaymentAction: "Pay To Email",
+        status: "pending",
+        txHash: "0xlegacy_direct",
+        timestamp: 2,
+      } as any
+      await adapter.setItem(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({
+          ...seedAccount,
+          transactions: [legacyEmailRow, legacyDirectRow],
+        }),
+      )
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toHaveLength(2)
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: "Pay To Email",
+        to: "alice@example.com",
+        flavor: "email",
+        kind: "send",
+      })
+      expect(txs[1]).toMatchObject({
+        emailPaymentAction: "Pay To Email",
+        flavor: "direct",
+        kind: "send",
+      })
     })
   })
 

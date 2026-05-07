@@ -82,7 +82,7 @@ import { TransactionService, TransactionStorage, TransactionTracker } from "../.
 import {
   QueueStatus,
   TransactionProgress,
-  EmailPaymentActionEnum,
+  PaylinkActionEnum,
   TokenActionEnum,
 } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
@@ -142,7 +142,7 @@ describe("TransactionService", () => {
     mockTransactionService = {
       addTokenTransaction: vi.fn(),
       addFaucetTransaction: vi.fn(),
-      createEmailPaymentTransaction: vi.fn(),
+      createPaylinkTransaction: vi.fn(),
       updateActiveTransactionsFromQueue: vi.fn(),
       updateTransactionCompletion: vi.fn(),
       getTransactions: vi.fn().mockResolvedValue([]),
@@ -212,22 +212,24 @@ describe("TransactionService", () => {
       )
     })
 
-    it("should create email payment transaction", () => {
+    it("should create paylink transaction", () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
-      const action = EmailPaymentActionEnum.PAY
+      const action = PaylinkActionEnum.PAY
       const recipient = "user@example.com"
 
       manager.recordTransaction(queueId, txHash, action, {
+        flavor: "email",
         token: mockToken,
         recipient,
         payToEmailSecret: "secret123",
       })
 
-      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         action,
+        "email",
         mockToken,
         recipient,
         "secret123",
@@ -600,11 +602,23 @@ describe("TransactionService", () => {
       vi.clearAllMocks()
 
       // Email payment transaction with all required params should work
-      manager.recordTransaction(queueId, txHash, EmailPaymentActionEnum.PAY, {
+      manager.recordTransaction(queueId, txHash, PaylinkActionEnum.PAY, {
+        token: mockToken,
+        recipient: "user@example.com",
+        flavor: "email",
+      })
+      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalled()
+
+      vi.clearAllMocks()
+
+      // Paylink action without `flavor` is rejected — silent default would
+      // mislabel direct rows as email and the read-time projection cannot
+      // recover (the heuristic only fires for legacy rows missing `flavor`).
+      manager.recordTransaction(queueId, txHash, PaylinkActionEnum.PAY, {
         token: mockToken,
         recipient: "user@example.com",
       })
-      expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalled()
+      expect(mockTransactionService.createPaylinkTransaction).not.toHaveBeenCalled()
     })
   })
 })

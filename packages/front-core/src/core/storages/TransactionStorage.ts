@@ -7,10 +7,10 @@ import {
   TokenInTxService,
   TransactionStatus,
   TokenAction,
-  EmailPaymentAction,
+  PaylinkAction,
   TokenTransaction,
   FaucetTransaction,
-  EmailPaymentTransaction,
+  PaylinkTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
   ContractCallTransaction,
@@ -49,6 +49,54 @@ import { TRANSACTIONS_STORAGE_KEY } from "./constants"
  * surviving `transactions[]` field off the persisted `AccountState` blob via
  * `AccountStorage.consumeLegacyTransactions` and seed it here.
  */
+/**
+ * Recipient-shape heuristic used to project a `flavor` field onto legacy
+ * paylink rows persisted before the EmailPayment→Paylink rename. Email-bound
+ * paylinks store the recipient as an email string in `to`; direct paylinks
+ * persist no recipient. Anchored, no-whitespace, single-`@` form is enough
+ * to distinguish the two; we are not validating deliverable addresses.
+ */
+const PAYLINK_EMAIL_RECIPIENT_REGEX = /^[^@\s]+@[^@\s]+$/
+
+/**
+ * Type guard for paylink rows. The persisted discriminator is the
+ * `emailPaymentAction` field (kept under its legacy name for stored-row
+ * back-compat), not the `action` value or the type-level union tag.
+ */
+function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
+  return (
+    typeof (tx as { emailPaymentAction?: unknown }).emailPaymentAction === "string"
+  )
+}
+
+/**
+ * Read-time projection applied to every persisted transaction row, regardless
+ * of which load path produced it. Defaults `kind` to `"send"` for legacy rows
+ * pre-dating the field, and back-fills `flavor` for legacy paylink rows
+ * pre-dating the EmailPayment→Paylink rename via the recipient-shape
+ * heuristic. Centralized so the legacy `AccountState.transactions` migration
+ * path and the normal parsed-rows path produce the same in-memory shape.
+ */
+function projectTransaction(tx: Transaction): Transaction {
+  const withKind: Transaction =
+    tx.kind === undefined ? ({ ...tx, kind: "send" } as Transaction) : tx
+  if (
+    isPaylinkRow(withKind) &&
+    (withKind as { flavor?: unknown }).flavor === undefined
+  ) {
+    const recipient = withKind.to
+    const looksLikeEmail =
+      typeof recipient === "string" &&
+      recipient.length > 0 &&
+      PAYLINK_EMAIL_RECIPIENT_REGEX.test(recipient)
+    return {
+      ...withKind,
+      flavor: looksLikeEmail ? ("email" as const) : ("direct" as const),
+    }
+  }
+  return withKind
+}
+
 export class TransactionStorage {
   private static instance: TransactionStorage | null = null
   private storage: IStorageAdapter
@@ -139,7 +187,11 @@ export class TransactionStorage {
       }
       if (this.legacyMigrationPromise) {
         const legacy = await this.legacyMigrationPromise
-        if (legacy.length > 0) return legacy
+        // Legacy `AccountState.transactions` rows pre-date both the `kind`
+        // field (U10) and the `flavor` discriminator (U1). Project them
+        // through the same helper as the parsed-rows path so the first read
+        // after upgrade returns the same shape as every subsequent read.
+        if (legacy.length > 0) return legacy.map(projectTransaction)
       }
       return []
     }
@@ -157,12 +209,7 @@ export class TransactionStorage {
       return []
     }
 
-    // Back-compat (U10): legacy records pre-date the `kind` field. Default
-    // them to `'send'` on read so consumers can switch on `kind` without
-    // first checking for `undefined`.
-    return (parsed as Transaction[]).map((tx) =>
-      tx.kind === undefined ? ({ ...tx, kind: "send" } as Transaction) : tx,
-    )
+    return (parsed as Transaction[]).map(projectTransaction)
   }
 
   private async saveTransactions(
@@ -650,10 +697,17 @@ export class TransactionStorage {
     })
   }
 
-  public async createEmailPaymentTransaction(
+  /**
+   * Create a paylink row (formerly `createEmailPaymentTransaction`). Caller
+   * passes the `flavor` discriminator explicitly — direct paylinks (no
+   * recipient validation) and email paylinks (email-bound) share the same
+   * action enum but render with flavor-specific copy.
+   */
+  public async createPaylinkTransaction(
     queueId: string,
     txHash: string,
-    emailAction: EmailPaymentAction,
+    paylinkAction: PaylinkAction,
+    flavor: "direct" | "email",
     token?: TokenInTxService | null,
     recipient?: string,
     payToEmailSecret?: string,
@@ -669,7 +723,8 @@ export class TransactionStorage {
     }
 
     await this._addTransaction({
-      emailPaymentAction: emailAction,
+      emailPaymentAction: paylinkAction,
+      flavor,
       token: token || undefined,
       timestamp: queueItem.startTime,
       status: TRANSACTION_STATUS.PENDING as TransactionStatus,
@@ -887,7 +942,7 @@ export class TransactionStorage {
     params: Partial<
       | TokenTransaction
       | FaucetTransaction
-      | EmailPaymentTransaction
+      | PaylinkTransaction
       | AccountCreationTransaction
     >,
   ): Promise<void> {

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react"
 import {
   QueueStatus,
-  EmailPaymentActionEnum,
+  PaylinkActionEnum,
   PaylinkService,
   ContractService,
   PaylinkParams,
@@ -16,7 +16,7 @@ import {
   useAztecContext,
   usePaylinkRegistryContext,
 } from "src/contexts"
-import { Asset, EmailPaymentTransaction } from "src/types"
+import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 
@@ -95,7 +95,7 @@ export const usePaylinkEmail = () => {
         return await TransactionStorage.get().updateTransaction(
           matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
           (tx) => {
-            const emailTx = tx as EmailPaymentTransaction
+            const emailTx = tx as PaylinkTransaction
             emailTx.isClaimed = true
             emailTx.paylink = undefined
           },
@@ -114,7 +114,7 @@ export const usePaylinkEmail = () => {
         return await TransactionStorage.get().updateTransaction(
           matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
           (tx) => {
-            const emailTx = tx as EmailPaymentTransaction
+            const emailTx = tx as PaylinkTransaction
             emailTx.isRefunded = true
             emailTx.paylink = undefined
           },
@@ -146,7 +146,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const newQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.PAY,
+          PaylinkActionEnum.PAY,
           240000,
           paylinkService,
         )
@@ -197,7 +197,8 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+        transactionService.recordTransaction(newQueueId, txHash, PaylinkActionEnum.PAY, {
+          flavor: "email",
           token: { ...usedToken },
           recipient: email,
           payToEmailSecret: paylinkParams.secret.toString(),
@@ -263,7 +264,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const claimQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.CLAIM,
+          PaylinkActionEnum.CLAIM,
           300000,
           paylinkService,
         )
@@ -282,7 +283,9 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+        transactionService.recordTransaction(claimQueueId, txHash, PaylinkActionEnum.CLAIM, {
+          flavor: "email",
+        })
 
         const txResult = await result.txPromise
         transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
@@ -337,7 +340,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const claimQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.CLAIM,
+          PaylinkActionEnum.CLAIM,
           300000,
           paylinkService,
         )
@@ -350,7 +353,9 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+        transactionService.recordTransaction(claimQueueId, txHash, PaylinkActionEnum.CLAIM, {
+          flavor: "email",
+        })
 
         const txResult = await result.txPromise
         transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
@@ -401,7 +406,7 @@ export const usePaylinkEmail = () => {
 
       try {
         const refundQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.CLAIM_BACK,
+          PaylinkActionEnum.CLAIM_BACK,
           180000,
           paylinkService,
         )
@@ -420,7 +425,8 @@ export const usePaylinkEmail = () => {
         transactionService.recordTransaction(
           refundQueueId,
           txHash,
-          EmailPaymentActionEnum.CLAIM_BACK,
+          PaylinkActionEnum.CLAIM_BACK,
+          { flavor: "email" },
         )
 
         await result.txPromise

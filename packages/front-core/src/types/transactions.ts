@@ -1,8 +1,13 @@
 import { QueueStatus } from "@obsidion/sdk"
 import type { TxKind } from "@obsidion/proving-progress"
-import { TokenAction, TokenInTxService, EmailPaymentAction } from "./tokens"
+import { TokenAction, TokenInTxService, PaylinkAction } from "./tokens"
 
-export type TransactionType = "emailPayment" | "token"
+// TransactionType discriminates the storage shape. This alias is consumed
+// by the optional `TransactionQueueItem.type` field; it is not a persisted
+// row field, so the rename from "emailPayment" → "paylink" needs no read-time
+// projection. Stored row classification flows through `emailPaymentAction`
+// (legacy field name kept for back-compat) and the new `flavor` discriminator.
+export type TransactionType = "paylink" | "token"
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
@@ -65,11 +70,27 @@ export type FaucetTransaction = BaseTransaction & {
   // We could add additional faucet-specific fields here if needed
 }
 
-// Email payment transaction
-export type EmailPaymentTransaction = BaseTransaction & {
-  action: EmailPaymentAction
+// PaylinkTransaction (formerly EmailPaymentTransaction) — represents a paylink
+// row in either flavor (direct or email). The persisted field name
+// `emailPaymentAction` is kept unchanged for back-compat with stored rows; new
+// rows write `flavor` to distinguish direct vs email-validated paylinks (legacy
+// rows are read-time projected by recipient-shape heuristic in TransactionStorage).
+export type PaylinkTransaction = BaseTransaction & {
+  action: PaylinkAction
   token?: TokenInTxService
-  emailPaymentAction: EmailPaymentAction
+  /**
+   * Persisted action discriminator, kept under its legacy field name
+   * `emailPaymentAction` so stored rows from before the EmailPayment→Paylink
+   * rename continue to decode. New rows still write this field; the rename is
+   * type-level only at this layer.
+   */
+  emailPaymentAction: PaylinkAction
+  /**
+   * Discriminates direct paylinks (no recipient validation) from email
+   * paylinks (email-bound). Required on new writes; legacy rows missing this
+   * field get a recipient-shape heuristic projection at read time.
+   */
+  flavor: "direct" | "email"
   from?: string
   to?: string
   payToEmailSecret?: string
@@ -92,6 +113,6 @@ export type AccountCreationTransaction = BaseTransaction & {
 export type Transaction =
   | TokenTransaction
   | FaucetTransaction
-  | EmailPaymentTransaction
+  | PaylinkTransaction
   | AccountCreationTransaction
   | ContractCallTransaction

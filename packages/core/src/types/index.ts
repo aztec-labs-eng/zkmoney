@@ -84,7 +84,7 @@ export { AUTH_TYPE } from "../constants/index.js"
 
 export {
   TokenActionEnum,
-  EmailPaymentActionEnum,
+  PaylinkActionEnum,
   TransactionStatusEnum,
   QueueStatus,
   TransactionProgress,

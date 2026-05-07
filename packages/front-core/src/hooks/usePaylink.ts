@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react"
 import {
   QueueStatus,
-  EmailPaymentActionEnum,
+  PaylinkActionEnum,
   PaylinkService,
   ContractService,
   PaylinkParams,
@@ -15,7 +15,7 @@ import {
   useAztecContext,
   usePaylinkRegistryContext,
 } from "src/contexts"
-import { Asset, EmailPaymentTransaction } from "src/types"
+import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 
@@ -98,7 +98,7 @@ export const usePaylink = () => {
         return await TransactionStorage.get().updateTransaction(
           matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
           (tx) => {
-            const emailTx = tx as EmailPaymentTransaction
+            const emailTx = tx as PaylinkTransaction
             emailTx.isClaimed = true
             emailTx.paylink = undefined
           },
@@ -117,7 +117,7 @@ export const usePaylink = () => {
         return await TransactionStorage.get().updateTransaction(
           matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
           (tx) => {
-            const emailTx = tx as EmailPaymentTransaction
+            const emailTx = tx as PaylinkTransaction
             emailTx.isRefunded = true
             emailTx.paylink = undefined
           },
@@ -147,7 +147,7 @@ export const usePaylink = () => {
 
       try {
         const newQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.PAY,
+          PaylinkActionEnum.PAY,
           240000,
           paylinkService,
         )
@@ -190,7 +190,8 @@ export const usePaylink = () => {
           hasUnknownAmount: false,
         }
 
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+        transactionService.recordTransaction(newQueueId, txHash, PaylinkActionEnum.PAY, {
+          flavor: "direct",
           token: { ...usedToken },
           payToEmailSecret: paylinkParams.secret.toString(),
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
@@ -242,7 +243,7 @@ export const usePaylink = () => {
 
       try {
         const claimQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.CLAIM,
+          PaylinkActionEnum.CLAIM,
           300000,
           paylinkService,
         )
@@ -255,7 +256,9 @@ export const usePaylink = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+        transactionService.recordTransaction(claimQueueId, txHash, PaylinkActionEnum.CLAIM, {
+          flavor: "direct",
+        })
 
         const txResult = await result.txPromise
         transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
@@ -309,7 +312,7 @@ export const usePaylink = () => {
 
       try {
         const refundQueueId = await transactionService.startTrackingTx(
-          EmailPaymentActionEnum.CLAIM_BACK,
+          PaylinkActionEnum.CLAIM_BACK,
           180000,
           paylinkService,
         )
@@ -329,7 +332,8 @@ export const usePaylink = () => {
         transactionService.recordTransaction(
           refundQueueId,
           txHash,
-          EmailPaymentActionEnum.CLAIM_BACK,
+          PaylinkActionEnum.CLAIM_BACK,
+          { flavor: "direct" },
         )
 
         await result.txPromise
