@@ -38,7 +38,7 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x5435f662
+const SPONSOR_ZK_SELECTOR = 0x9da5cda3
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
@@ -114,6 +114,9 @@ export interface ObsidionFPCFixture {
   certChainProof: Fr[]
   grumpkinPkX: Fr
   grumpkinPkY: Fr
+  rootCaHash: Fr
+  tpkMHash: Fr
+  certChainPublicInputs: Fr[]
   grumpkinPrivKey: GrumpkinScalar
   schnorrInstance: Schnorr
   vkeyHash: Fr
@@ -150,6 +153,14 @@ export async function setupObsidionFPC(
   if (derived.publicKeyY.toString() !== publicInputs.public_inputs[1]) {
     throw new Error("Grumpkin pk_y does not match proof public inputs; regenerate proof/vk")
   }
+  if ((publicInputs.public_inputs as string[]).length !== 4) {
+    throw new Error("Cert-chain proof must expose 4 public inputs; regenerate proof/vk")
+  }
+  const certChainPublicInputs = (publicInputs.public_inputs as string[]).map((input) =>
+    Fr.fromHexString(input),
+  )
+  const rootCaHash = certChainPublicInputs[2]!
+  const tpkMHash = certChainPublicInputs[3]!
 
   // 3. Deploy ObsidionFPC
   const vkeyHash = await computeVkeyHash(certChainVkey)
@@ -169,7 +180,6 @@ export async function setupObsidionFPC(
     deployerAccount.getAddress(),
     operatorPkX,
     operatorPkY,
-    vkeyHash,
   )
 
   const fpcContract = await fpcDeployment.send(bootstrapDeployOptions)
@@ -183,6 +193,15 @@ export async function setupObsidionFPC(
     artifact: fpcArtifact,
   })
   await wallet.pxe.registerContractClass(fpcArtifact)
+
+  const registeredFpc = ObsidionFPCContract.at(fpcAddress, fpcArtifact, wallet)
+  const fpcOptions = {
+    from: deployerAccount.getAddress(),
+    fee: { paymentMethod: sponsoredFeePaymentMethod },
+    additionalScopes: [fpcAddress],
+  }
+  await registeredFpc.methods.trust_vkey(vkeyHash).send(fpcOptions)
+  await registeredFpc.methods.trust_root_ca(rootCaHash).send(fpcOptions)
 
   // 6. Fund ObsidionFPC with fee juice via L1 bridge
   console.log("Bridging fee juice to ObsidionFPC...")
@@ -230,6 +249,9 @@ export async function setupObsidionFPC(
     certChainProof,
     grumpkinPkX: derived.publicKeyX,
     grumpkinPkY: derived.publicKeyY,
+    rootCaHash,
+    tpkMHash,
+    certChainPublicInputs,
     grumpkinPrivKey: derived.privateKey,
     schnorrInstance: derived.schnorr,
     vkeyHash,
@@ -268,6 +290,10 @@ export async function buildZkPaymentMethod(
   txIndexCounter: { value: number },
   gasSettings: GasSettings,
 ): Promise<ZKAppAttestFeePaymentMethod> {
+  if (tpkMHash.toString() !== fixture.tpkMHash.toString()) {
+    throw new Error("buildZkPaymentMethod: tpkMHash does not match cert-chain proof")
+  }
+
   const date = getUtcDateInt()
   const txIndex = txIndexCounter.value++
 
@@ -292,6 +318,8 @@ export async function buildZkPaymentMethod(
     fixture.certChainProof,
     fixture.grumpkinPkX,
     fixture.grumpkinPkY,
+    fixture.rootCaHash,
+    fixture.tpkMHash,
     sigBytes,
     date,
     txIndex,

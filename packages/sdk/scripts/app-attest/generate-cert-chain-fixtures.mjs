@@ -3,8 +3,8 @@
  * Generate App Attest certificate chain test fixtures for the app_attest_chain circuit.
  *
  * Creates synthetic Apple-style cert chains with P-384 root & intermediate CA keys,
- * a P-256 credential key, nonce binding via auth_data + client_data, and Grumpkin
- * key derivation from the P-256 private key.
+ * a P-256 credential key, nonce binding via auth_data + client_data, and
+ * Grumpkin/tagging-key commitments.
  *
  * Produces JSON fixture files in test/cert-chain/
  *
@@ -23,7 +23,7 @@ import { fileURLToPath } from "url"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..", "..")
-const outputDir = join(root, "test", "cert-chain")
+const outputDir = join(root, "test", "fixtures", "cert-chain")
 mkdirSync(outputDir, { recursive: true })
 
 // ============================================================================
@@ -220,6 +220,10 @@ function fieldToBytesBE(field) {
     tmp >>= 8n
   }
   return bytes
+}
+
+function fieldToHex(field) {
+  return "0x" + field.toString(16).padStart(64, "0")
 }
 
 // ============================================================================
@@ -422,37 +426,54 @@ function buildAuthData(credentialKey, aaguid) {
 // ============================================================================
 
 /**
- * Build client data with Grumpkin pubkey embedded at bytes 0..63.
+ * Build client data with Grumpkin and tagging pubkeys embedded.
  *
  * Layout:
- *   [0..31]  grumpkin_pk_x (32 bytes, big-endian Field)
- *   [32..63] grumpkin_pk_y (32 bytes, big-endian Field)
- *   [64..67] version (u32 big-endian, = 1)
- *   [68..]   zero padding
+ *   [0..2]     ASN.1 SEQUENCE header: 0x30 0x81 0x84
+ *   [3..34]    grumpkin_pk_x (32 bytes, big-endian Field)
+ *   [35..66]   grumpkin_pk_y (32 bytes, big-endian Field)
+ *   [67..98]   tpk_m_x (32 bytes, big-endian Field)
+ *   [99..130]  tpk_m_y (32 bytes, big-endian Field)
+ *   [131..134] version (u32 big-endian, = 2)
  *
- * The circuit extracts pk_x and pk_y from these fixed offsets.
- * The nonce binding (SHA256(auth_data || SHA256(client_data))) cryptographically
- * ties the Grumpkin pubkey to the Apple attestation.
+ * The nonce binding cryptographically ties both pubkeys to the Apple attestation.
  *
- * Total padded to 169 bytes. Actual meaningful data = 68 bytes.
+ * Total padded to 169 bytes. Actual DER length = 135 bytes.
  */
-function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
-  if (grumpkinPkXBytes.length !== 32 || grumpkinPkYBytes.length !== 32) {
-    throw new Error("Grumpkin pubkey coords must be 32 bytes each")
+function buildClientDataWithCommittedKeys(
+  grumpkinPkXBytes,
+  grumpkinPkYBytes,
+  tpkMXBytes,
+  tpkMYBytes,
+) {
+  for (const [label, bytes] of [
+    ["Grumpkin pubkey x", grumpkinPkXBytes],
+    ["Grumpkin pubkey y", grumpkinPkYBytes],
+    ["Tagging pubkey x", tpkMXBytes],
+    ["Tagging pubkey y", tpkMYBytes],
+  ]) {
+    if (bytes.length !== 32) {
+      throw new Error(`${label} must be 32 bytes`)
+    }
   }
 
   const CLIENT_DATA_MAX_LEN = 169
-  const clientDataActual = new Uint8Array(68) // 32 + 32 + 4 bytes
+  const clientDataActual = new Uint8Array(132) // 32 + 32 + 32 + 32 + 4 bytes
   clientDataActual.set(grumpkinPkXBytes, 0)
   clientDataActual.set(grumpkinPkYBytes, 32)
-  // version = 1 (big-endian u32)
-  clientDataActual[64] = 0x00
-  clientDataActual[65] = 0x00
-  clientDataActual[66] = 0x00
-  clientDataActual[67] = 0x01
+  clientDataActual.set(tpkMXBytes, 64)
+  clientDataActual.set(tpkMYBytes, 96)
+  // version = 2 (big-endian u32)
+  clientDataActual[128] = 0x00
+  clientDataActual[129] = 0x00
+  clientDataActual[130] = 0x00
+  clientDataActual[131] = 0x02
 
   // Wrap in ASN.1 SEQUENCE so circuit's unsafe_get_asn1_element_length can parse it
   const clientDataAsn1 = buildSequence(Array.from(clientDataActual))
+  if (clientDataAsn1[0] !== 0x30 || clientDataAsn1[1] !== 0x81 || clientDataAsn1[2] !== 0x84) {
+    throw new Error("Unexpected client_data DER header")
+  }
 
   if (clientDataAsn1.length > CLIENT_DATA_MAX_LEN) {
     throw new Error(`Client data too long: ${clientDataAsn1.length} > ${CLIENT_DATA_MAX_LEN}`)
@@ -464,7 +485,7 @@ function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
 }
 
 // ============================================================================
-// Grumpkin key generation (embedded in client_data)
+// Grumpkin/tagging key generation (embedded in client_data)
 // ============================================================================
 
 /**
@@ -494,6 +515,37 @@ async function generateGrumpkinKey() {
     pkY: "0x" + Buffer.from(pkYBytes).toString("hex"),
     pkXBytes: Array.from(pkXBytes),
     pkYBytes: Array.from(pkYBytes),
+  }
+}
+
+/**
+ * Generate a deterministic tagging public key for test fixtures.
+ */
+async function generateTaggingPublicKey() {
+  const TAGGING_KEY_SEED = new Uint8Array([
+    0xba, 0xdc, 0x0f, 0xfe, 0xe0, 0xdd, 0xf0, 0x0d,
+    0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef,
+    0x0f, 0xed, 0xcb, 0xa9, 0x87, 0x65, 0x43, 0x21,
+    0xb0, 0xa0, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a,
+  ])
+
+  const taggingScalar = GrumpkinScalar.fromBufferReduce(Buffer.from(TAGGING_KEY_SEED))
+  const schnorr = new Schnorr()
+  const pk = await schnorr.computePublicKey(taggingScalar)
+  const pkBuf = pk.toBuffer()
+
+  const pkXBytes = pkBuf.subarray(0, 32)
+  const pkYBytes = pkBuf.subarray(32, 64)
+  const pkXField = bytesToFieldBE(pkXBytes)
+  const pkYField = bytesToFieldBE(pkYBytes)
+  const tpkMHash = poseidon2Hash([pkXField, pkYField])
+
+  return {
+    pkX: "0x" + Buffer.from(pkXBytes).toString("hex"),
+    pkY: "0x" + Buffer.from(pkYBytes).toString("hex"),
+    pkXBytes: Array.from(pkXBytes),
+    pkYBytes: Array.from(pkYBytes),
+    hash: fieldToHex(tpkMHash),
   }
 }
 
@@ -567,11 +619,14 @@ async function generateValidFixture(aaguid, environment, description) {
 
   // Generate Grumpkin keypair (embedded in client_data)
   const grumpkin = await generateGrumpkinKey()
+  const taggingKey = await generateTaggingPublicKey()
 
-  // Build client data with Grumpkin pubkey embedded
-  const { clientData, clientDataLen } = buildClientDataWithGrumpkinKey(
+  // Build client data with Grumpkin and tagging pubkeys embedded
+  const { clientData, clientDataLen } = buildClientDataWithCommittedKeys(
     new Uint8Array(grumpkin.pkXBytes),
     new Uint8Array(grumpkin.pkYBytes),
+    new Uint8Array(taggingKey.pkXBytes),
+    new Uint8Array(taggingKey.pkYBytes),
   )
 
   // Compute client data hash (Poseidon2 packed, matching Noir)
@@ -617,6 +672,9 @@ async function generateValidFixture(aaguid, environment, description) {
     client_data: clientData,
     expected_grumpkin_pk_x: grumpkin.pkX,
     expected_grumpkin_pk_y: grumpkin.pkY,
+    expected_tpk_m_x: taggingKey.pkX,
+    expected_tpk_m_y: taggingKey.pkY,
+    expected_tpk_m_hash: taggingKey.hash,
     description,
   }
 }
@@ -670,10 +728,17 @@ async function main() {
   // 6. Wrong Grumpkin key in client_data (tamper pk_x after nonce computation)
   console.log("\n[6] wrong_grumpkin_key")
   const wrongGrumpkinFixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
-  // Flip a byte in the Grumpkin pk_x region of client_data (offset 2..33 after ASN.1 header)
+  // Flip a byte in the Grumpkin pk_x region of client_data (offset 3..34 after ASN.1 header)
   wrongGrumpkinFixture.client_data[4] ^= 0xff
   wrongGrumpkinFixture.description = "Wrong Grumpkin key: client_data modified after nonce, nonce check will fail"
   fixtures["wrong_grumpkin_key"] = wrongGrumpkinFixture
+
+  // 7. Wrong tagging key in client_data (tamper tpk_m_x after nonce computation)
+  console.log("\n[7] wrong_tagging_key")
+  const wrongTaggingFixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
+  wrongTaggingFixture.client_data[70] ^= 0xff
+  wrongTaggingFixture.description = "Wrong tagging key: client_data modified after nonce, nonce check will fail"
+  fixtures["wrong_tagging_key"] = wrongTaggingFixture
 
   // Write all fixtures
   for (const [name, fixture] of Object.entries(fixtures)) {

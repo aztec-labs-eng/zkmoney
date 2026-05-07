@@ -18,7 +18,7 @@ import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..", "..")
-const fixtureDir = join(root, "test", "cert-chain")
+const fixtureDir = join(root, "test", "fixtures", "cert-chain")
 const circuitsDir = join(root, "..", "contracts", "circuits")
 
 /**
