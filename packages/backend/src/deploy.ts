@@ -41,6 +41,7 @@ import {
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
+  getAppAttestRootCaHash,
   Network,
   L1_RPC_URL,
 } from "@obsidion/sdk"
@@ -215,6 +216,22 @@ function saveDeploymentProgress(
   // Write immediately
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
+}
+
+function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+
+  try {
+    if (!existsSync(registryPath)) {
+      return undefined
+    }
+
+    const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
+    const entry = registry[options.version]?.[contractName]
+    return entry?.artifactHash || undefined
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -689,8 +706,8 @@ async function patchAndCompilePaylinks(
       label: "TOKEN_ADDRESS",
       filePath: resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
       pattern:
-        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
-      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`,
+        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*[0-9a-fA-Fx]+,?\s*\);/,
+      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(\n    ${usdcAddress},\n);`,
       newAddress: usdcAddress,
     })
   } else {
@@ -706,8 +723,8 @@ async function patchAndCompilePaylinks(
         "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
       ),
       pattern:
-        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
-      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`,
+        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*[0-9a-fA-Fx]+,?\s*\);/,
+      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(\n        ${emailRegistryAddr},\n    );`,
       newAddress: emailRegistryAddr,
     })
   } else {
@@ -1360,6 +1377,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const existingObsidionFPC = await contractService.getContractAddress(
         DEFAULT_CONTRACTS.obsidionFPC,
       )
+      const obsidionFPCArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionFPC,
+      )
+      const currentObsidionFPCArtifactHash = (
+        await computeArtifactHash(obsidionFPCArtifact)
+      ).toString()
+      const savedObsidionFPCArtifactHash = getSavedArtifactHash(
+        DEFAULT_CONTRACTS.obsidionFPC,
+        options,
+      )
+      const obsidionFPCArtifactMatches =
+        savedObsidionFPCArtifactHash === currentObsidionFPCArtifactHash
 
       let obsidionFpcExistsOnChain = false
       if (existingObsidionFPC) {
@@ -1371,7 +1400,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         }
       }
 
-      if (existingObsidionFPC && obsidionFpcExistsOnChain && !options.forceRedeploy) {
+      if (
+        existingObsidionFPC &&
+        obsidionFpcExistsOnChain &&
+        !options.forceRedeploy &&
+        obsidionFPCArtifactMatches
+      ) {
         console.log(
           `\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`,
         )
@@ -1383,7 +1417,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           reason: "Already deployed",
         })
       } else {
-        if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
+        if (existingObsidionFPC && obsidionFpcExistsOnChain && !obsidionFPCArtifactMatches) {
+          console.log(
+            `\n📦 Step D2: ObsidionFPC artifact changed for ${existingObsidionFPC}; deploying fresh instance...`,
+          )
+        } else if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
           console.log(
             `\n📦 Step D2: ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`,
           )
@@ -1401,6 +1439,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           const { x: operatorPubkeyX, y: operatorPubkeyY } = await operatorSigner.getPublicKeyFr()
 
           const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
+          const certChainRootCaHash = await getAppAttestRootCaHash()
 
           // l1Client + bridgeHandler created in Step B; reuse here.
           if (!fpcManager) {
@@ -1428,6 +1467,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             operatorPubkeyX,
             operatorPubkeyY,
             certChainVkeyHash,
+            certChainRootCaHash,
             {
               network,
               existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
@@ -1435,22 +1475,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             },
           )
 
-          const obsidionFPCArtifact = await contractService.getArtifactForContract(
-            DEFAULT_CONTRACTS.obsidionFPC,
-          )
-          const artifactHash = (await computeArtifactHash(obsidionFPCArtifact)).toString()
-
           saveDeploymentProgress(
             DEFAULT_CONTRACTS.obsidionFPC,
             obsidionFPC.address.toString(),
-            artifactHash,
+            currentObsidionFPCArtifactHash,
             options,
           )
 
           results.push({
             contractName: DEFAULT_CONTRACTS.obsidionFPC,
             address: obsidionFPC.address.toString(),
-            artifactHash,
+            artifactHash: currentObsidionFPCArtifactHash,
             skipped: false,
           })
 

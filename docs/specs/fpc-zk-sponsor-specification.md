@@ -156,7 +156,6 @@ phase — it does not dispatch any user calls.
 
 ```noir
 fn fee_entrypoint_sponsor_zk(
-    user: AztecAddress,              // User whose tpk_m is bound in the proof
     cert_chain_vkey: [Field; 115],   // Verification key for cert chain circuit
     cert_chain_proof: [Field; 500],  // Recursive proof
     grumpkin_pk_x: Field,            // From proof public outputs
@@ -171,38 +170,31 @@ fn fee_entrypoint_sponsor_zk(
 
 ### 3.3 Domain Separator
 
-Computed at compile time from a **manually specified signature string** that
-includes the original `u128` parameter (historical — predates the removal of
-`max_fee` from the function signature):
+Computed at compile time from the function's type signature:
 
 ```noir
 let sponsor_zk_selector = comptime {
     FunctionSelector::from_signature(
-        "fee_entrypoint_sponsor_zk((Field),u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+        "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
     ).to_field()
 };
 ```
 
-This produces `0xfb14f99a`. The value is used for:
+The value is used for:
 
 - The `domain_sep` in `verify_app_attest_approval()`
 - The `domain_sep` in the nullifier hash
 
-**Note**: This is NOT the dispatch selector. The dispatch selector is computed
-by the Aztec compiler from the actual ABI types and equals `0xeb34bc22`. The
-domain separator is a separate constant used for cryptographic domain
-separation.
-
 ### 3.4 Verification Steps (in order)
 
 1. `assert_fee_within_max` — Gas settings within FPC's max_fee
-2. `get_public_keys(user)` → compute `tpk_m_hash` → assert matches input
+2. `get_public_keys(msg_sender())` → compute `tpk_m_hash` → assert matches input
 3. Hash vkey → assert delayed-current `trusted_vkeys[vkey_hash] == true`
 4. Assert delayed-current `trusted_roots[root_ca_hash] == true`
 5. `verify_proof_with_type(vkey, proof, [pk_x, pk_y, root_ca_hash, tpk_m_hash], vkey_hash, HONK)`
 6. Assert Grumpkin pubkey on curve: `y^2 == x^3 - 17`
 7. `assert_fresh_app_attest_approval(context, date)`
-8. `verify_app_attest_approval(derived_pubkey, signature, date, tx_index, tpk_m_hash, 0xfb14f99a)`
+8. `verify_app_attest_approval(derived_pubkey, signature, date, tx_index, tpk_m_hash, sponsor_zk_selector)`
 9. Push nullifier and set FPC as fee payer
 10. `end_setup()`
 
@@ -644,7 +636,63 @@ revocation map: untrusting a root or vkey schedules the flag to become `false`
 after the one-hour delay, and trusting it again schedules the flag back to
 `true`.
 
-## 8. Comparison of the Two Flows
+## 8. Quote Flow (`fee_entrypoint_quote`) — Deprecated
+
+> **Deprecated**: 2026-05-08, branch `ch/fpcImprovements`.
+> The quote flow is not compatible with Oxide and is removed from the alpha
+> release. The contract entrypoint and supporting code are preserved in the
+> codebase for reintroduction once Oxide compatibility is resolved.
+
+### 8.1 Overview
+
+The quote flow allows the FPC to pay fees on behalf of a user in exchange for
+a payment in an accepted token (e.g., USDC). The backend operator signs a
+quote specifying the fee juice amount, the token payment amount, accepted
+asset, validity window, and user address. The user presents this signed quote
+to the FPC, which verifies the operator's signature and executes a token
+transfer from the user to the operator before setting itself as fee payer.
+
+### 8.2 Contract Function Signature
+
+```noir
+fn fee_entrypoint_quote(
+    accepted_asset: AztecAddress,
+    authwit_nonce: Field,
+    fj_fee_amount: u128,
+    aa_payment_amount: u128,
+    valid_until: u64,
+    quote_sig: [u8; 64],
+)
+```
+
+### 8.3 Verification Steps
+
+1. Enforce setup phase (if max fees > 0)
+2. `assert_fee_within_max` — gas settings within FPC's `max_fee`
+3. Read operator config (address + Grumpkin pubkey)
+4. `assert_valid_quote` — verify operator Schnorr signature over
+   `poseidon2_hash_with_separator([fpc_address, accepted_asset, fj_fee_amount,
+   aa_payment_amount, valid_until, user_address], QUOTE_SELECTOR)`, check
+   freshness, push nullifier
+5. `ObsidionToken.transfer_private_to_private(sender, operator, aa_payment_amount, authwit_nonce)`
+6. Set FPC as fee payer, end setup
+
+### 8.4 Why Deprecated
+
+Oxide FPC guarantees make this flow unnecessary for the alpha release.
+
+### 8.5 Related Files (Preserved)
+
+| File | Purpose |
+| ---- | ------- |
+| `packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr` | `fee_entrypoint_quote` entrypoint |
+| `packages/contracts/contracts/libs/fpc/src/lib.nr` | `assert_valid_quote`, `assert_fresh_quote` |
+| `packages/sdk/src/feePaymentMethod/quote_fee_payment_method.ts` | `QuoteFPCFeePaymentMethod` class |
+| `packages/backend/fees/src/ObsidionFPC/ObsidionFPCService.ts` | Quote signing service |
+| `packages/backend/fees/src/ObsidionFPC/ObsidionSigner.ts` | Operator quote hash + signature |
+| `packages/mobile/wallet-mobile/src/platform/fees/QuoteFeeProvider.ts` | Mobile quote provider |
+
+## 9. Comparison of the Two ZK Flows
 
 
 | Aspect                       | `fee_entrypoint_sponsor_zk`                 | `sponsor_call_zk`                                         |
@@ -661,7 +709,7 @@ after the one-hour delay, and trusting it again schedules the flag back to
 | Gas calibration              | Not needed (standard fee estimation)        | `calibrateObsidionFPC()` + overhead constants             |
 
 
-## 9. Key File Reference
+## 10. Key File Reference
 
 
 | File                                                                         | Purpose                                                                        |

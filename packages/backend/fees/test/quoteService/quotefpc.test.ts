@@ -36,6 +36,8 @@ import {
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
   Network,
+  getAppAttestCertChainVkeyHash,
+  getAppAttestRootCaHash,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -46,7 +48,6 @@ import {
   ContractInstanceWithAddress,
   SendInteractionOptions,
 } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
@@ -199,7 +200,8 @@ describe("QuoteFPC Integration Test", () => {
       deployerAccount.getAddress(),
       operatorPubKey.x,
       operatorPubKey.y,
-      Fr.ZERO, // App Attest vkey trust is not exercised by this quote-only test.
+      await getAppAttestCertChainVkeyHash(),
+      await getAppAttestRootCaHash(),
       {
         network: Network.SANDBOX,
         feeJuiceAmount: FEE_JUICE_AMOUNT,
