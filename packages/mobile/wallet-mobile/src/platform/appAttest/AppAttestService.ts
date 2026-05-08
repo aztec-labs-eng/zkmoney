@@ -174,6 +174,7 @@ export class AppAttestService {
    */
   async createFeePaymentMethod(params: {
     fpcAddress: AztecAddress
+    user: AztecAddress
     gasSettings: GasSettings
     tpkMHash: Fr
     date: number
@@ -181,7 +182,6 @@ export class AppAttestService {
     certChainVkey: Fr[]
     certChainProof: Fr[]
     certChainPublicInputs: Fr[]
-    maxFee?: bigint
   }): Promise<ZKAppAttestFeePaymentMethod> {
     const data = await this.loadEnrollmentData()
 
@@ -219,6 +219,7 @@ export class AppAttestService {
 
     return new ZKAppAttestFeePaymentMethod(
       params.fpcAddress,
+      params.user,
       params.gasSettings,
       params.certChainVkey,
       params.certChainProof,
@@ -229,7 +230,6 @@ export class AppAttestService {
       sigBytes,
       params.date,
       params.txIndex,
-      params.maxFee,
     )
   }
 

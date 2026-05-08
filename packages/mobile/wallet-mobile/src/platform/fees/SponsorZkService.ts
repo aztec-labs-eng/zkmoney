@@ -172,12 +172,12 @@ export class SponsorZkService {
    */
   async createFeePaymentMethod(params: {
     fpcAddress: AztecAddress
+    user: AztecAddress
     gasSettings: GasSettings
     tpkMHash: Fr
     certChainVkey: Fr[]
     certChainProof: Fr[]
     certChainPublicInputs: Fr[]
-    maxFee?: bigint
   }): Promise<ZKAppAttestFeePaymentMethod> {
     if (this._state !== "enrolled") {
       const enrolled = await this.isEnrolled()
@@ -283,10 +283,7 @@ export class SponsorZkService {
       return null
     }
 
-    if (
-      expectedTpkMHash &&
-      frToHex(parsed.publicInputs[3]!) !== frToHex(expectedTpkMHash)
-    ) {
+    if (expectedTpkMHash && frToHex(parsed.publicInputs[3]!) !== frToHex(expectedTpkMHash)) {
       console.warn("[SponsorZkService] Cached proof tpk_m_hash mismatch; clearing.")
       await storage.clearAll()
       this._state = "idle"

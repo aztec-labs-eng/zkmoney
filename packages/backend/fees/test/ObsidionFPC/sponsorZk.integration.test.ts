@@ -39,7 +39,7 @@ import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/Obsidio
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
-import { getUtcDateInt, profileInteraction } from "../utils.js"
+import { getChainDateInt, profileInteraction } from "../utils.js"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
@@ -52,8 +52,10 @@ const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x9da5cda3
+const SPONSOR_ZK_SELECTOR = 0xfb14f99a
 const MAX_FEE = 1000000000000000000000n // 1e21 // this is just generic
+
+const DEPLOYER_TPK_M_HASH = 0x0b195525a4994ce9450183069c8df8c590efbb875b15e710a5f5b74b9b25f2a5
 
 // Paths to proof/vk from `node scripts/generate-cert-chain-proof.mjs full --prove` (bb output)
 const PROOF_DIR = join(__dirname, "../../../../contracts/circuits/app_attest_chain/target/proof")
@@ -238,6 +240,8 @@ describe("ZK Sponsor Flow Integration", () => {
     )
 
     deployerAccount = accounts[0]
+    console.log("Deployer account:", deployerAccount.getAddress().toString())
+
     await wallet.registerSender(deployerAccount.getAddress())
 
     // Register sponsored FPC for bootstrapping
@@ -415,10 +419,10 @@ describe("ZK Sponsor Flow Integration", () => {
     const billedGas = simResult.estimatedGas!.gasLimits.add(
       simResult.estimatedGas!.teardownGasLimits,
     )
-    const maxFee = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt() * 200n // large buffer for ZK overhead
 
     const paymentMethod = new ZKAppAttestFeePaymentMethod(
       fpcAddress,
+      deployerAccount.getAddress(),
       gasSettings,
       certChainVkey,
       certChainProof,
@@ -429,7 +433,6 @@ describe("ZK Sponsor Flow Integration", () => {
       sigBytes,
       date,
       txIndex,
-      maxFee,
     )
 
     const sendOptions: SendInteractionOptions = {
@@ -440,8 +443,8 @@ describe("ZK Sponsor Flow Integration", () => {
     return { paymentMethod, sendOptions, interaction }
   }
 
-  it.only("should send a ZK-sponsored transaction (txIndex=0)", async () => {
-    const date = getUtcDateInt()
+  it("should send a ZK-sponsored transaction (txIndex=0)", async () => {
+    const date = await getChainDateInt(wallet.node)
     const { sendOptions, interaction } = await buildZkPaymentMethod(date, 0)
 
     console.log("Sending ZK-sponsored tx (txIndex=0)...")
@@ -460,7 +463,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should send a second ZK-sponsored tx (txIndex=1)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     const { sendOptions, interaction } = await buildZkPaymentMethod(date, 1)
 
     console.log("Sending ZK-sponsored tx (txIndex=1)...")
@@ -472,7 +475,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should reject duplicate nullifier (same date + txIndex)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     // txIndex=0 was already consumed by the first test — replaying should fail
     const { sendOptions } = await buildZkPaymentMethod(date, 0)
 
@@ -485,7 +488,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should reject txIndex >= MAX_DAILY_TX (txIndex=20)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     // The contract asserts tx_index < 20, so txIndex=20 should fail during simulation
     const { sendOptions } = await buildZkPaymentMethod(date, 20)
 
@@ -495,7 +498,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should reject an altered tpk_m_hash public input", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     const alteredTpkMHash = new Fr(tpkMHash.toBigInt() + 1n)
     const { sendOptions } = await buildZkPaymentMethod(date, 7, {
       tpkMHashOverride: alteredTpkMHash,
@@ -507,7 +510,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should succeed then reject after root CA revocation", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
 
     // 1. Happy path — verify a ZK-sponsored tx still works pre-revocation
     const { sendOptions, interaction } = await buildZkPaymentMethod(date, 5)

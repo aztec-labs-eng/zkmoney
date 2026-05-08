@@ -125,8 +125,8 @@ max_fee: {
     /** fee_entrypoint_quote(accepted_asset: struct, authwit_nonce: field, fj_fee_amount: integer, aa_payment_amount: integer, valid_until: integer, quote_sig: array) */
     fee_entrypoint_quote: ((accepted_asset: AztecAddressLike, authwit_nonce: FieldLike, fj_fee_amount: (bigint | number), aa_payment_amount: (bigint | number), valid_until: (bigint | number), quote_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_sponsor_zk(max_fee: integer, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, root_ca_hash: field, tpk_m_hash: field, signature: array, date: integer, tx_index: integer) */
-    fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_sponsor_zk(user: struct, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, root_ca_hash: field, tpk_m_hash: field, signature: array, date: integer, tx_index: integer) */
+    fee_entrypoint_sponsor_zk: ((user: AztecAddressLike, cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, root_ca_hash: FieldLike, tpk_m_hash: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_root_trusted(root_ca_hash: field) */
     get_root_trusted: ((root_ca_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

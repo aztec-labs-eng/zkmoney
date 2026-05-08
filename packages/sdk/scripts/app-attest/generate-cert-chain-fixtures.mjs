@@ -17,6 +17,8 @@ import { sha256 } from "@noble/hashes/sha256"
 import { sha384 } from "@noble/hashes/sha512"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { writeFileSync, mkdirSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -519,25 +521,20 @@ async function generateGrumpkinKey() {
 }
 
 /**
- * Generate a deterministic tagging public key for test fixtures.
+ * Derive the tagging public key from the first sandbox test account.
+ * This ensures the cert chain proof's tpk_m_hash matches the deployer
+ * account used in integration tests.
  */
 async function generateTaggingPublicKey() {
-  const TAGGING_KEY_SEED = new Uint8Array([
-    0xba, 0xdc, 0x0f, 0xfe, 0xe0, 0xdd, 0xf0, 0x0d,
-    0x12, 0x34, 0x56, 0x78, 0x90, 0xab, 0xcd, 0xef,
-    0x0f, 0xed, 0xcb, 0xa9, 0x87, 0x65, 0x43, 0x21,
-    0xb0, 0xa0, 0x0f, 0x0e, 0x0d, 0x0c, 0x0b, 0x0a,
-  ])
+  const accountsData = await getInitialTestAccountsData()
+  const deployerSecret = accountsData[0].secret
+  const keys = await deriveKeys(deployerSecret)
+  const tpkM = keys.publicKeys.masterTaggingPublicKey
 
-  const taggingScalar = GrumpkinScalar.fromBufferReduce(Buffer.from(TAGGING_KEY_SEED))
-  const schnorr = new Schnorr()
-  const pk = await schnorr.computePublicKey(taggingScalar)
-  const pkBuf = pk.toBuffer()
-
-  const pkXBytes = pkBuf.subarray(0, 32)
-  const pkYBytes = pkBuf.subarray(32, 64)
-  const pkXField = bytesToFieldBE(pkXBytes)
-  const pkYField = bytesToFieldBE(pkYBytes)
+  const pkXField = BigInt(tpkM.x.toString())
+  const pkYField = BigInt(tpkM.y.toString())
+  const pkXBytes = fieldToBytesBE(pkXField)
+  const pkYBytes = fieldToBytesBE(pkYField)
   const tpkMHash = poseidon2Hash([pkXField, pkYField])
 
   return {

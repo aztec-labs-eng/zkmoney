@@ -3,9 +3,13 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract ObsidionFPC {
     use aztec::{
+        authwit::{auth::{compute_inner_authwit_hash, IS_VALID_SELECTOR}, entrypoint::FunctionCall},
         context::PrivateContext,
-        macros::{functions::{allow_phase_change, external, initializer}, storage::storage},
-        oracle::nullifiers::check_nullifier_exists,
+        macros::{
+            functions::{allow_phase_change, external, initializer, internal},
+            storage::storage,
+        },
+        oracle::{notes::set_sender_for_tags, nullifiers::check_nullifier_exists},
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
@@ -16,11 +20,14 @@ pub contract ObsidionFPC {
         state_vars::{Map, PublicImmutable, StateVariable},
         utils::WithHash,
     };
+    use aztec::keys::getters::get_public_keys;
     use fpc_lib::{assert_fresh_app_attest_approval, assert_valid_quote, verify_app_attest_approval};
     use poseidon::poseidon2::Poseidon2;
     use std::embedded_curve_ops::EmbeddedCurvePoint;
     use std::verify_proof_with_type;
     use token::ObsidionToken;
+
+    global TPK_M_HASH_SEP: u32 = 2;
 
     global QUOTE_SELECTOR: u32 = 0xa2a04078;
 
@@ -38,6 +45,8 @@ pub contract ObsidionFPC {
         operator_pubkey_y: Field,
     }
 
+    /////////////////UPGRADABLE/////////////
+
     #[storage]
     struct Storage<Context> {
         config: PublicImmutable<Config, Context>,
@@ -45,6 +54,7 @@ pub contract ObsidionFPC {
         trusted_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
         revoked_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
         trusted_vkeys: Map<Field, PublicImmutable<bool, Context>, Context>,
+
         max_fee: PublicImmutable<u128, Context>,
     }
 
@@ -96,11 +106,121 @@ pub contract ObsidionFPC {
 
     //////////////////////////Sponsor Functions//////////////////////////
 
-    /// on-chain and checks the root CA and vkey against the trust store.
     #[external("private")]
     #[allow_phase_change]
     fn fee_entrypoint_sponsor_zk(
-        max_fee: u128,
+        user: AztecAddress,
+        cert_chain_vkey: [Field; VKEY_SIZE],
+        cert_chain_proof: [Field; PROOF_SIZE],
+        grumpkin_pk_x: Field,
+        grumpkin_pk_y: Field,
+        root_ca_hash: Field,
+        tpk_m_hash: Field,
+        signature: [u8; 64],
+        date: u64,
+        tx_index: u16,
+    ) {
+        let max_fees = self.context.gas_settings().max_fees_per_gas;
+        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
+
+        // 1. Verify tpk_m_hash matches the user's registered public keys
+        let user_keys = get_public_keys(user);
+        let computed_tpk_m_hash = Poseidon2::hash(
+            [user_keys.tpk_m.inner.x, user_keys.tpk_m.inner.y],
+            TPK_M_HASH_SEP,
+        );
+        assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
+
+        // 2. Check vkey is trusted
+        let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
+        assert(self.storage.trusted_vkeys.at(vkey_hash).read() == true, "untrusted vkey");
+
+        // 3. Check root CA is trusted and not revoked
+        assert(self.storage.trusted_roots.at(root_ca_hash).read() == true, "untrusted root CA");
+
+        let revoked = read_public_immutable_unsafe(
+            self.context,
+            self.storage.revoked_roots.at(root_ca_hash).get_storage_slot(),
+            self.context.this_address(),
+        );
+        assert(!revoked, "root CA revoked");
+
+        // 4. Recursively verify cert chain proof
+        //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
+        verify_proof_with_type(
+            cert_chain_vkey,
+            cert_chain_proof,
+            [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash],
+            vkey_hash,
+            HONK_IDENTIFIER,
+        );
+
+        // 5. Verify derived pubkey is on the Grumpkin curve
+        assert(
+            grumpkin_pk_y * grumpkin_pk_y
+                == grumpkin_pk_x * grumpkin_pk_x * grumpkin_pk_x - GRUMPKIN_CURVE_B,
+            "derived pubkey not on curve",
+        );
+        let derived_pubkey = EmbeddedCurvePoint { x: grumpkin_pk_x, y: grumpkin_pk_y };
+
+        // 6. Verify Schnorr sig from derived Grumpkin key
+        let sponsor_zk_selector = comptime {
+            FunctionSelector::from_signature(
+                "fee_entrypoint_sponsor_zk((Field),u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+            )
+                .to_field()
+        };
+
+        assert_fresh_app_attest_approval(self.context, date);
+
+        verify_app_attest_approval(
+            derived_pubkey,
+            signature,
+            date,
+            tx_index,
+            tpk_m_hash,
+            sponsor_zk_selector as u32,
+        );
+
+        // 7. Compute and push nullifier to prevent replay
+        let nullifier = poseidon2_hash_with_separator(
+            [date as Field, tx_index as Field, tpk_m_hash],
+            sponsor_zk_selector as u32,
+        );
+        self.context.push_nullifier(nullifier);
+
+        self.context.set_as_fee_payer();
+
+        self.context.end_setup();
+    }
+
+    //////////////////////////Sponsor Call Functions//////////////////////////
+
+    #[internal("private")]
+    fn _call_sponsored_fn(call: FunctionCall) {
+        if call.is_public {
+            self.context.call_public_function_with_calldata_hash(
+                call.target_address,
+                call.args_hash,
+                call.is_static,
+                call.hide_msg_sender,
+            );
+        } else {
+            assert(!call.hide_msg_sender, "hide_msg_sender is only available for public calls");
+            let _result = self.context.call_private_function_with_args_hash(
+                call.target_address,
+                call.function_selector,
+                call.args_hash,
+                call.is_static,
+            );
+        }
+    }
+
+    #[external("private")]
+    #[allow_phase_change]
+    fn sponsor_call_zk(
+        call: FunctionCall,
+        user: AztecAddress,
         cert_chain_vkey: [Field; VKEY_SIZE],
         cert_chain_proof: [Field; PROOF_SIZE],
         grumpkin_pk_x: Field,
@@ -118,19 +238,23 @@ pub contract ObsidionFPC {
         }
         assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
 
-        // Assert we're at the top of the stack
         assert(
             self.context.maybe_msg_sender() == Option::none(),
             "msg_sender must be none for sponsored calls",
         );
 
-        // 1. Check vkey is trusted
+        // Verify tpk_m_hash matches the user's registered public keys
+        let user_keys = get_public_keys(user);
+        let computed_tpk_m_hash = Poseidon2::hash(
+            [user_keys.tpk_m.inner.x, user_keys.tpk_m.inner.y],
+            TPK_M_HASH_SEP,
+        );
+        assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
+
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
         assert(self.storage.trusted_vkeys.at(vkey_hash).read() == true, "untrusted vkey");
 
-        // 2. Check root CA is trusted and not revoked
         assert(self.storage.trusted_roots.at(root_ca_hash).read() == true, "untrusted root CA");
-
         let revoked = read_public_immutable_unsafe(
             self.context,
             self.storage.revoked_roots.at(root_ca_hash).get_storage_slot(),
@@ -138,8 +262,6 @@ pub contract ObsidionFPC {
         );
         assert(!revoked, "root CA revoked");
 
-        // 3. Recursively verify cert chain proof
-        //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
         verify_proof_with_type(
             cert_chain_vkey,
             cert_chain_proof,
@@ -148,7 +270,6 @@ pub contract ObsidionFPC {
             HONK_IDENTIFIER,
         );
 
-        // 4. Verify derived pubkey is on the Grumpkin curve
         assert(
             grumpkin_pk_y * grumpkin_pk_y
                 == grumpkin_pk_x * grumpkin_pk_x * grumpkin_pk_x - GRUMPKIN_CURVE_B,
@@ -156,13 +277,7 @@ pub contract ObsidionFPC {
         );
         let derived_pubkey = EmbeddedCurvePoint { x: grumpkin_pk_x, y: grumpkin_pk_y };
 
-        // 5. Verify Schnorr sig from derived Grumpkin key
-        let sponsor_zk_selector = comptime {
-            FunctionSelector::from_signature(
-                "fee_entrypoint_sponsor_zk(u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
-            )
-                .to_field()
-        };
+        let selector = self.context.selector().inner;
 
         assert_fresh_app_attest_approval(self.context, date);
 
@@ -172,20 +287,53 @@ pub contract ObsidionFPC {
             date,
             tx_index,
             tpk_m_hash,
-            sponsor_zk_selector as u32,
+            selector,
         );
 
-        // 6. Compute and push nullifier to prevent replay
-        let nullifier = poseidon2_hash_with_separator(
-            [date as Field, tx_index as Field, tpk_m_hash],
-            sponsor_zk_selector as u32,
-        );
+        let nullifier =
+            poseidon2_hash_with_separator([date as Field, tx_index as Field, tpk_m_hash], selector);
         self.context.push_nullifier(nullifier);
 
         self.context.set_as_fee_payer();
         if enforce_setup_phase | !self.context.in_revertible_phase() {
             self.context.end_setup();
         }
+
+        // Safety: set_sender_for_tags is unconstrained oracle for note tagging
+        unsafe { set_sender_for_tags(user) };
+
+        self.internal._call_sponsored_fn(call);
+    }
+
+    //////////////////////////Calibrate Functions//////////////////////////
+
+    #[external("private")]
+    #[allow_phase_change]
+    fn calibrate(call: FunctionCall, user: AztecAddress) {
+        assert(
+            self.context.maybe_msg_sender() == Option::none(),
+            "msg_sender must be none for calibrate",
+        );
+
+        let inner_hash = compute_inner_authwit_hash([
+            self.context.selector().to_field(),
+            self.context.get_args_hash(),
+        ]);
+        let result: Field = self
+            .context
+            .static_call_private_function(
+                self.storage.config.read().operator,
+                comptime { FunctionSelector::from_signature("verify_private_authwit(Field)") },
+                [inner_hash],
+            )
+            .get_preimage();
+        assert(result == IS_VALID_SELECTOR, "Message not authorized by account");
+
+        // Safety: set_sender_for_tags is unconstrained oracle for note tagging
+        unsafe { set_sender_for_tags(user) };
+
+        self.context.end_setup();
+        self.internal._call_sponsored_fn(call);
     }
 
     //////////////////////////Quote Functions//////////////////////////

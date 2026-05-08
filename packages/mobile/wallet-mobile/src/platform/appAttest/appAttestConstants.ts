@@ -35,4 +35,4 @@ export const CLIENT_DATA_VERSION = 2
 
 /** Domain separator for the sponsor_zk Schnorr signature */
 export const SPONSOR_ZK_SELECTOR_SIGNATURE =
-  "fee_entrypoint_sponsor_zk(u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+  "fee_entrypoint_sponsor_zk((Field),[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"

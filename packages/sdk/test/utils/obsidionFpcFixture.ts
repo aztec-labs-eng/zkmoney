@@ -38,7 +38,7 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x9da5cda3
+const SPONSOR_ZK_SELECTOR = 0xfb14f99a
 const MAX_FEE = 1000000000000000000000n // 1e21
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
@@ -291,6 +291,7 @@ export async function buildZkPaymentMethod(
   tpkMHash: Fr,
   txIndexCounter: { value: number },
   gasSettings: GasSettings,
+  user: AztecAddress,
 ): Promise<ZKAppAttestFeePaymentMethod> {
   if (tpkMHash.toString() !== fixture.tpkMHash.toString()) {
     throw new Error("buildZkPaymentMethod: tpkMHash does not match cert-chain proof")
@@ -315,6 +316,7 @@ export async function buildZkPaymentMethod(
 
   return new ZKAppAttestFeePaymentMethod(
     fixture.fpcAddress,
+    user,
     gasSettings,
     fixture.certChainVkey,
     fixture.certChainProof,
@@ -325,6 +327,5 @@ export async function buildZkPaymentMethod(
     sigBytes,
     date,
     txIndex,
-    maxFee,
   )
 }

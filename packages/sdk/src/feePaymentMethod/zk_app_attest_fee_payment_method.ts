@@ -21,6 +21,8 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
   constructor(
     /** Address of the deployed ObsidionFPC contract. */
     private paymentContract: AztecAddress,
+    /** Address of the user whose tpk_m is bound in the cert chain proof. */
+    private user: AztecAddress,
     /** Gas settings for fee computation. */
     protected gasSettings: GasSettings,
     /** Cert chain verification key (115 Fields). */
@@ -41,22 +43,11 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     private date: number,
     /** 0-based transaction index within the daily window. */
     private txIndex: number,
-    /** Optional max fee override. If not provided, uses gas settings fee limit. */
-    private maxFee?: bigint,
   ) {}
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    let feeLimit: Fr
-    if (this.maxFee !== undefined) {
-      // Convert bigint to hex string for reliable Fr construction (Hermes bigint compat)
-      const hexStr = "0x" + this.maxFee.toString(16)
-      feeLimit = Fr.fromHexString(hexStr)
-    } else {
-      feeLimit = this.gasSettings.getFeeLimit()
-    }
-
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_sponsor_zk(u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+      "fee_entrypoint_sponsor_zk((Field),[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
     )
 
     return new ExecutionPayload(
@@ -69,7 +60,7 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
           isStatic: false,
           hideMsgSender: false,
           args: [
-            feeLimit,
+            this.user.toField(),
             ...this.certChainVkey,
             ...this.certChainProof,
             this.grumpkinPkX,
