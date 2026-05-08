@@ -3,7 +3,7 @@
 
 pub mod constants;
 
-use crate::constants::{APP_ATTEST_ENV_DEVELOPMENT, APP_ATTEST_ENV_PRODUCTION, CLIENT_DATA_HASH_LEN};
+use crate::constants::{APP_ATTEST_ENV_DEVELOPMENT, APP_ATTEST_ENV_PRODUCTION, CLIENT_DATA_HASH_LEN, OBSIDION_RP_ID_HASH};
 use crate::utils::{find_subarray_index, get_array_slice, unsafe_get_asn1_element_length};
 use constants::{AAGUID_DEVELOPMENT, AAGUID_PRODUCTION, OID_APPLE_NONCE_ID};
 use crate::cert_chain::get_client_data_hash;
@@ -36,6 +36,14 @@ pub fn get_nonce_from_credential_tbs<let TBS_MAX_LEN: u32>(tbs: [u8; TBS_MAX_LEN
         nonce[i] = tbs[nonce_offset + i];
     }
     nonce
+}
+
+/// Verify the rpIdHash in auth_data matches the Obsidion app identifier.
+pub fn verify_rp_id_hash<let AUTH_DATA_MAX_LEN: u32>(
+    auth_data: [u8; AUTH_DATA_MAX_LEN],
+) -> bool {
+    let rp_id_hash: [u8; 32] = get_array_slice(auth_data, 0);
+    rp_id_hash == OBSIDION_RP_ID_HASH
 }
 
 /// Extract the AAGUID from authenticator data.

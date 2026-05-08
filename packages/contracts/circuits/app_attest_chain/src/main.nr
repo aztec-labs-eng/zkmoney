@@ -19,9 +19,10 @@
 use app_attest_chain_lib::{
     cert_chain::{verify_credential_certificate, verify_intermediate_certificate},
     constants::{
-        AUTH_DATA_MAX_LEN, CLIENT_DATA_MAX_LEN, CREDENTIAL_TBS_MAX_LEN, INTERMEDIATE_TBS_MAX_LEN,
+        APP_ATTEST_ENV_DEVELOPMENT, AUTH_DATA_MAX_LEN, CLIENT_DATA_MAX_LEN,
+        CREDENTIAL_TBS_MAX_LEN, INTERMEDIATE_TBS_MAX_LEN,
     },
-    ios::verify_auth_data_and_client_data,
+    ios::{verify_auth_data_and_client_data, verify_environment, verify_rp_id_hash},
     public_values::extract_public_values,
 };
 
@@ -79,6 +80,18 @@ fn main(
     // This cryptographically binds client_data (containing the Grumpkin pubkey) to the attestation
     let auth_data_valid = verify_auth_data_and_client_data(credential_tbs, auth_data, client_data);
     assert(auth_data_valid, "Auth data and client data verification failed");
+
+    // Step 3b: Verify the attestation originated from the Obsidion app
+    assert(verify_rp_id_hash(auth_data), "rpIdHash does not match Obsidion app");
+
+    // TODO(production): Change APP_ATTEST_ENV_DEVELOPMENT to APP_ATTEST_ENV_PRODUCTION
+    // for App Store builds. Dev AAGUID is used for all non-App-Store installs (Xcode,
+    // TestFlight, Ad Hoc). This will produce a different vkey -- update trusted vkey
+    // in the FPC contract and both vkey constants (mobile + SDK) when switching.
+    assert(
+        verify_environment(APP_ATTEST_ENV_DEVELOPMENT, auth_data),
+        "AAGUID does not match development environment",
+    );
 
     // Step 4: Extract proof-bound public values
     let (grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash) =
