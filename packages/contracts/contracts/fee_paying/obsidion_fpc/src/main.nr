@@ -4,12 +4,12 @@ use aztec::macros::aztec;
 pub contract ObsidionFPC {
     use aztec::{
         authwit::{auth::{compute_inner_authwit_hash, IS_VALID_SELECTOR}, entrypoint::FunctionCall},
-        context::PrivateContext,
+        context::PublicContext,
         macros::{
-            functions::{allow_phase_change, external, initializer, internal},
+            functions::{allow_phase_change, external, initializer, internal, view},
             storage::storage,
         },
-        oracle::{notes::set_sender_for_tags, nullifiers::check_nullifier_exists},
+        oracle::notes::set_sender_for_tags,
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
@@ -279,7 +279,10 @@ pub contract ObsidionFPC {
         if enforce_setup_phase {
             assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
         }
-        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
+        assert_fee_within_max(
+            self.context.gas_settings(),
+            self.storage.max_fee.get_current_value(),
+        );
 
         assert(
             self.context.maybe_msg_sender() == Option::none(),
@@ -295,15 +298,15 @@ pub contract ObsidionFPC {
         assert(computed_tpk_m_hash == tpk_m_hash, "tpk_m_hash does not match user keys");
 
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
-        assert(self.storage.trusted_vkeys.at(vkey_hash).read() == true, "untrusted vkey");
-
-        assert(self.storage.trusted_roots.at(root_ca_hash).read() == true, "untrusted root CA");
-        let revoked = read_public_immutable_unsafe(
-            self.context,
-            self.storage.revoked_roots.at(root_ca_hash).get_storage_slot(),
-            self.context.this_address(),
+        assert(
+            self.storage.trusted_vkeys.at(vkey_hash).get_current_value() == true,
+            "untrusted vkey",
         );
-        assert(!revoked, "root CA revoked");
+
+        assert(
+            self.storage.trusted_roots.at(root_ca_hash).get_current_value() == true,
+            "untrusted root CA",
+        );
 
         verify_proof_with_type(
             cert_chain_vkey,
@@ -396,7 +399,10 @@ pub contract ObsidionFPC {
         if enforce_setup_phase {
             assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
         }
-        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
+        assert_fee_within_max(
+            self.context.gas_settings(),
+            self.storage.max_fee.get_current_value(),
+        );
 
         let config = self.storage.config.read();
         let sender = self.msg_sender();

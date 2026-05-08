@@ -17,14 +17,21 @@ import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
+import {
+  Aliased,
+  ContractInitializationStatus,
+  TxSimulationResultWithAppOffset,
+} from "@aztec/aztec.js/wallet"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
-import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import {
+  AccountFeePaymentMethodOptions,
+  type DefaultAccountEntrypointOptions,
+} from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -220,6 +227,8 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
+  // TODO: there is gonna have to be some gas fee simulation here.
+
   async getDefaultSendOptions(
     from: AztecAddress,
     options?: FeePaymentOptions,
@@ -346,7 +355,9 @@ export class ObsidionWallet extends BaseWallet {
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     if (opts.from === NO_FROM) {
-      throw new Error("ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress")
+      throw new Error(
+        "ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress",
+      )
     }
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,

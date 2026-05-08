@@ -576,6 +576,7 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const feeOptions = {
         sendOptions: {
@@ -626,6 +627,7 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         receiverTpkMHash,
         txIndexRef,
         gasSettings,
+        recipientAccount.getAddress(),
       )
       const receiverFeeOptions = {
         sendOptions: {
@@ -673,6 +675,7 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const feeOptions = {
         sendOptions: {
@@ -716,6 +719,7 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkTwitter,

@@ -4,7 +4,7 @@ mod authwit;
 #[aztec]
 pub contract ObsidionAccountAlphaTest {
     use aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
+        authwit::{auth::{IS_VALID_SELECTOR, compute_authwit_message_hash}, entrypoint::FunctionCall},
         context::PrivateContext,
         macros::{
             functions::{allow_phase_change, external, view},
@@ -209,8 +209,24 @@ pub contract ObsidionAccountAlphaTest {
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         assert_is_initialized_private(self.context);
-        let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
-        self.storage.intents_hashes.at(intents_hash).get_note();
+
+        let message_hash = compute_authwit_message_hash(
+            self.context.maybe_msg_sender().unwrap(),
+            self.context.chain_id(),
+            self.context.version(),
+            inner_hash,
+        );
+
+        let witness = unsafe { load_alpha_ecdsa_witness(message_hash) };
+
+        let key_id = compute_key_id(witness.pub_key_x, witness.pub_key_y);
+        assert(self.storage.enabled_keys.at(key_id).get_note().boolean, "key not enabled");
+
+        assert(
+            verify_ecdsa_k256(witness.pub_key_x, witness.pub_key_y, message_hash, witness.signature),
+            "invalid authwit signature",
+        );
+
         IS_VALID_SELECTOR
     }
 

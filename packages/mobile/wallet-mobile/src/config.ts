@@ -69,10 +69,10 @@ export const PROFILE_REFERRAL = {
 } as const
 
 export const PROFILE_EXTERNAL_URLS: Record<OpenExternalUrlKind, string> = {
-  twitter: "https://twitter.com/obsidionlabs",
+  "twitter": "https://twitter.com/obsidionlabs",
   "app-store": "https://apps.apple.com/app/obsidion",
-  support: "https://obsidion.xyz/support",
+  "support": "https://obsidion.xyz/support",
   "report-bug": "https://github.com/obsidionlabs/obsidion-wallet/issues",
   "suggest-feature": "https://obsidion.xyz/feedback",
-  about: "https://obsidion.xyz/about",
+  "about": "https://obsidion.xyz/about",
 }

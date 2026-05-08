@@ -585,6 +585,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const feeOptions = {
         sendOptions: {
@@ -635,6 +636,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         receiverTpkMHash,
         txIndexRef,
         gasSettings,
+        recipientAccount.getAddress(),
       )
       const receiverFeeOptions = {
         sendOptions: {
@@ -684,6 +686,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const feeOptions = {
         sendOptions: {
@@ -727,6 +730,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         senderTpkMHash,
         txIndexRef,
         gasSettings,
+        senderAccount.getAddress(),
       )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkZKPName,
