@@ -24,8 +24,6 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useTxStageFeed } from "../../src/hooks/useTxStageFeed"
-import { ProvingStage } from "@obsidion/proving-progress"
 import { useAztecContext } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
@@ -134,18 +132,18 @@ function computeRowVisibilityFlags(args: {
   pending: boolean
   submittedAtMs: number
   hasPendingRecord: boolean
-  isPreSubmitSynth: boolean
   now: number
 }): { canShowCancel: boolean } {
   if (!args.pending) {
     return { canShowCancel: false }
   }
-  // Cancel visibility: monotonically true for any pending send synth row
-  // (regardless of pendingRecord landing). The hook routes off-chain vs
-  // on-chain based on detailedStatus + pendingRecord.
+  // U4 detail-sheet cleanup: pre-submit Cancel is no longer surfaced through
+  // the activity sheet — the in-flow modal owns the pre-submit Cancel
+  // affordance now. The detail sheet's Cancel button is post-submit-only
+  // (on-chain replacement-tx race), gated on the pending record being
+  // present and the visibility threshold elapsed.
   const canShowCancel =
-    args.isPreSubmitSynth ||
-    (args.hasPendingRecord && args.now - args.submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS)
+    args.hasPendingRecord && args.now - args.submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS
   return { canShowCancel }
 }
 
@@ -330,18 +328,13 @@ export function transformTransactions(
     // txHash, Cancel would flicker false during this window. The
     // queueId-only check is monotonic — true from row creation to
     // terminal write — so visibility is continuous.
-    // U6: synth-row pre-submit detection now admits paylink-create rows too.
-    // Send + paylink-create both write a pre-submit synth row in
-    // TransactionStorage with a `queueId` that survives until terminal —
-    // either flow can show Cancel from the moment the row exists. Faucet
-    // rows are excluded (no Cancel surface).
-    const isPreSubmitSynth =
-      (isSend || isPaylinkCreate) && tx.queueId !== undefined
+    // U4 detail-sheet cleanup: removed the `isPreSubmitSynth` admission.
+    // Pre-submit Cancel is owned by the in-flow modal now; the detail-sheet
+    // Cancel button is strictly the post-submit on-chain race path.
     const flags = computeRowVisibilityFlags({
       pending,
       submittedAtMs,
       hasPendingRecord,
-      isPreSubmitSynth,
       now: opts.now,
     })
 
@@ -647,46 +640,6 @@ function getPendingTxStoreSingletonOrUndefined() {
 }
 
 /**
- * U2 (stage feed): build the four-row stage timeline for the detail sheet.
- *
- * Each stage row carries `"upcoming" | "active" | "done"` per the existing
- * `NativeTxDetailStepDTO` schema. Plan rules (lines 240-243):
- *  - For pre-submit cancelled rows: stages reached are `done`; the in-progress
- *    stage at cancel is also `done` (the prove kept running, the result was
- *    discarded). The pill says "Cancelled" — that's the source of truth.
- *  - For failed: stages reached are `done`; the failing stage's status is
- *    `done` too; pill = "Failed".
- *  - For successful: all four `done`; pill = "Successful".
- */
-function buildStageSteps(args: {
-  snapshot: { stage: ProvingStage | null; completed: Record<ProvingStage, boolean> }
-  highLevel?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
-}): Array<{ label: string; status: "done" | "active" | "upcoming" }> {
-  // Hide the four-stage payment-tracking widget for ANY terminal state.
-  // Once the row resolves — successful, failed, cancelled, or replaced —
-  // the live stage feed is no longer meaningful: the user just wants the
-  // terminal pill + any explanatory row ("Cancelled by Tx ID", "Replaced
-  // by Tx ID", "Original confirmed first…"). Return [] so the SwiftUI
-  // gate (`if !detail.steps.isEmpty`) hides the widget. Only the
-  // `pending` (or undefined) high-level status keeps the live stages
-  // showing.
-  if (args.highLevel && args.highLevel !== "pending") {
-    return []
-  }
-  const STAGES: ReadonlyArray<{ stage: ProvingStage; label: string }> = [
-    { stage: ProvingStage.Simulating, label: "Simulating" },
-    { stage: ProvingStage.Witgen, label: "Generating witness" },
-    { stage: ProvingStage.Proving, label: "Proving" },
-    { stage: ProvingStage.Mining, label: "Mining" },
-  ]
-  return STAGES.map(({ stage, label }) => {
-    if (args.snapshot.completed[stage]) return { label, status: "done" as const }
-    if (args.snapshot.stage === stage) return { label, status: "active" as const }
-    return { label, status: "upcoming" as const }
-  })
-}
-
-/**
  * C3 (cancel-tx review): inner overlay component that drives the
  * `NativeTxDetailView` with remediation state for a token transfer row.
  *
@@ -770,9 +723,10 @@ function TxDetailWithRemediation(props: {
     },
   })
 
-  // U2: live four-row stage feed (sim → witgen → prove → mine). Reads the
-  // proving-progress snapshot on mount + subscribes to events for this op id.
-  const stageSnapshot = useTxStageFeed(baseDetail.operationId)
+  // U4 detail-sheet cleanup: dropped the four-row stage feed for transfer-
+  // kind rows. The in-flow modal owns the proving UX now; the detail sheet
+  // stays terminal-focused. Bridge-kind rows still populate `steps` via
+  // `buildBridgeTxDetailDTO`, which is unaffected.
 
   // Mirror the hook output onto the wire DTO. The native side renders
   // `remediation.inFlight` / `remediation.terminal` directly off this.
@@ -795,12 +749,19 @@ function TxDetailWithRemediation(props: {
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
-      // U2: replace the empty `steps: []` placeholder with the live four-row
-      // stage feed.
-      steps: buildStageSteps({
-        snapshot: stageSnapshot,
-        highLevel: layeredHighLevelStatus,
-      }),
+      // U4 round-1 MUST-FIX (Codex): only clear `steps` for transfer-kind
+      // rows — the modal owns proving UX for those. Bridge-kind rows
+      // (deposit/withdrawal) populate `steps` from `buildBridgeTxDetailDTO`
+      // and need them preserved so the SwiftUI detail sheet can render
+      // L1/L2 phase tracking. Withdraw rows pass through this wrapper
+      // because the U6 mount gate admits them; an unconditional `steps:[]`
+      // here would erase their bridge phase feed. Paylink + incomingRequest
+      // collapse to transferSent/transferReceived in the kindMap, so the
+      // two-kind check is sufficient.
+      steps:
+        baseDetail.kind === "transferSent" || baseDetail.kind === "transferReceived"
+          ? []
+          : baseDetail.steps,
       // VISIBILITY vs ACTION-ELIGIBILITY split:
       //
       // The transform-layer `canShowCancel` (from
@@ -896,7 +857,7 @@ function TxDetailWithRemediation(props: {
         canCancel: remediation.canCancel,
       },
     }),
-    [baseDetail, remediation, stageSnapshot, layeredHighLevelStatus],
+    [baseDetail, remediation, layeredHighLevelStatus],
   )
 
   const detailJson = useMemo(
@@ -1161,8 +1122,20 @@ export default function ActivityTab() {
       return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : selectedTx
     }
     if (selectedTx.kind === "withdrawal") {
+      // Smoke-feedback round-3 SHOULD-FIX (Codex): match by ANY of the
+      // three identifiers the row could have been opened with. The sheet
+      // can be opened pre-Mining (id = localId, no l2TxHash on the
+      // record) and then U2's `detailedStatusOff` patches `l2TxHash` —
+      // after which the bridge DTO's id flips from localId to l2TxHash.
+      // A single `record.l2TxHash ?? record.localId === selectedTx.id`
+      // lookup loses the match across that transition because the live
+      // record now uses l2TxHash but the captured snapshot still uses
+      // localId. The OR fallback below catches both ends.
       const w = withdrawals.find(
-        (record) => (record.l2TxHash ?? record.localId) === selectedTx.id,
+        (record) =>
+          (record.l2TxHash !== undefined && record.l2TxHash === selectedTx.id) ||
+          record.localId === selectedTx.id ||
+          (selectedTx.queueId !== undefined && record.localId === selectedTx.queueId),
       )
       return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : selectedTx
     }
@@ -1381,12 +1354,26 @@ export default function ActivityTab() {
     liveSelectedTx?.state.kind === "cancelled" ||
     liveSelectedTx?.state.kind === "replaced" ||
     (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
+  // Smoke-feedback round-2 issue A: bridge-DTO withdraw rows have their
+  // own `canShowCancel` flag (set by `buildWithdrawalDetail` based on
+  // phase + l2TxHash) but the activeQueueIds set only tracks
+  // TransactionStorage rows — withdraw queueIds (wdraw_*) live in
+  // WithdrawalStorage and never appear there. Without admitting
+  // `liveSelectedTx.canShowCancel` here, the mount gate blocks
+  // `<TxDetailWithRemediation>` for withdraw rows and the on-chain
+  // Cancel button never renders (the bare NativeTxDetailView only
+  // renders Cancel from `detail.remediation`, which the wrapper sets).
+  // For transfer-kind rows, `canShowCancel` already implies
+  // `hasPendingRecord` via `computeRowVisibilityFlags`, so this admit
+  // is redundant-but-harmless for them.
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
     isTransferKind &&
     (
       (liveSelectedTx.state.kind === "pending" &&
-        (hasLivePendingRecord || hasActiveSynthRow)) ||
+        (hasLivePendingRecord ||
+          hasActiveSynthRow ||
+          liveSelectedTx.canShowCancel === true)) ||
       isTerminalRaceState
     )
       ? liveSelectedTx.id

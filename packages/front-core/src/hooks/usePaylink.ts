@@ -6,9 +6,9 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  SubmittedPendingRecordPersistError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
-import { nextOperationId } from "@obsidion/sdk"
 import { TransactionService, TransactionStorage } from "src/core"
 import {
   useAccountContext,
@@ -27,6 +27,15 @@ export interface PaylinkResult {
   paymentLink?: string
   queueId?: string
   paylinkParams?: PaylinkParams
+  /**
+   * Codex round-5 SHOULD-FIX: typed flag for the
+   * `SubmittedPendingRecordPersistError` path. The deploy tx is on-chain
+   * but the wallet's local pending-record persist failed, so callers MUST
+   * treat this as a non-retryable submitted state — re-tapping Send would
+   * escrow funds a second time. Distinct from `success: false` with a
+   * generic error string.
+   */
+  submittedTrackingFailed?: boolean
 }
 
 export interface PaylinkClaimResult {
@@ -133,9 +142,20 @@ export const usePaylink = () => {
 
   /**
    * Create a direct paylink (no identity verification).
+   *
+   * **U3 caller-pre-mint contract:** the caller MUST pre-mint `queueId`
+   * (from `transactionService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
+   * and `operationId` (from `nextOperationId("paylink-create")`) and pass
+   * them in. This eliminates the race window where `handleBack` on the
+   * SendFundsLinkNative side could fire before this hook had minted the
+   * ids — without ids, the cancel router can't route a CANCELLED writeback
+   * to the right row. Re-using ids across calls produces duplicate-row
+   * collisions in `recordPreSubmitPaylinkRow`, so each call site MUST
+   * mint a fresh pair.
    */
   const createDirectPaylink = useCallback(
     async (
+      ids: { queueId: string; operationId: string },
       amount: string,
       expirationDays: number,
       selectedAsset: Asset,
@@ -145,22 +165,10 @@ export const usePaylink = () => {
       }
 
       setIsProcessing(true)
+      const { queueId, operationId } = ids
+      setCurrentQueueId(queueId)
 
-      // Codex round-3 MUST-FIX: hoist `newQueueId` outside the try so the
-      // catch block can use the just-minted local id, not the stale React
-      // `currentQueueId` (setCurrentQueueId is async; `currentQueueId`
-      // reflects the previous render). Without this, a pre-submit/prove
-      // failure on the first paylink attempt leaves no queueId visible in
-      // the catch and the synth row sticks PENDING forever.
-      let newQueueId: string | undefined
       try {
-        newQueueId = await transactionService.startTrackingTx(
-          PaylinkActionEnum.PAY,
-          240000,
-          paylinkService,
-        )
-        setCurrentQueueId(newQueueId)
-
         const hash = await paylinkService.computeCommitmentHash(
           DEFAULT_CONTRACTS.paylinkDirect,
           "",
@@ -190,11 +198,7 @@ export const usePaylink = () => {
           hasUnknownAmount: false,
         }
 
-        // U4: mint operationId BEFORE the wallet dispatch so proving-progress
-        // events emit with this correlator and the cancel router can route
-        // an `cancelled-local` emit to this synth row's queueId.
-        const operationId = nextOperationId("paylink-create")
-        await transactionService.recordPreSubmitPaylinkRow(newQueueId, operationId, {
+        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
           action: PaylinkActionEnum.PAY,
           flavor: "direct",
           token: { ...usedToken },
@@ -216,14 +220,14 @@ export const usePaylink = () => {
         // the polling loop's later writeTerminalToTransactionStorage can
         // match by hash and reconcile to SUCCESS once the tx mines. The URL
         // patch is a follow-up after generation succeeds.
-        await transactionService.patchTxHashForQueue(newQueueId, txHash)
-        await transactionService.patchPaylinkSynthRow(newQueueId, {
+        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await transactionService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-        await transactionService.patchPaylinkSynthRow(newQueueId, {
+        await transactionService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
         // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
@@ -240,19 +244,74 @@ export const usePaylink = () => {
           success: true,
           txHash,
           paymentLink,
-          queueId: newQueueId,
+          queueId,
           paylinkParams,
         }
       } catch (error) {
-        console.error("Failed to create direct paylink:", error)
-        if (newQueueId !== undefined) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            error instanceof Error ? error.message : "Unknown error",
-          )
+        // U3: AbortError early-return. The caller's `handleBack` already
+        // wrote CANCELLED to the synth row via the cross-store router and
+        // moved the modal into `cleaning-up`; falling through to
+        // `completeTransaction(FAILED)` here would clobber the CANCELLED
+        // status with FAILED.
+        const isAbort =
+          error instanceof Error &&
+          (error.name === "AbortError" || error.message === "AbortError")
+        if (isAbort) {
+          return {
+            success: false,
+            error: "AbortError",
+          }
         }
+        // Codex round-4 MUST-FIX + round-5 correction:
+        // `SubmittedPendingRecordPersistError` means `wallet.sendTx`
+        // submitted the deploy tx on-chain but `pendingTxStore.create(...)`
+        // failed. The paylink contract IS deploying; writing FAILED would
+        // mis-classify a successful submit. We patch the row's on-chain
+        // hash so the synth row can be matched against an on-chain receipt
+        // by hand (Activity tab, future hash-probe reconciliation), but
+        // **we do NOT claim auto-reconciliation will land**:
+        // `TxLifecycleService.tick` only walks `pendingTxStore.list()`
+        // (TxLifecycleService.ts:1272-1296) — and that's exactly the
+        // store that failed to write. The synth row will stay MINING
+        // until the user navigates to Activity and either sees the
+        // mined hash directly or refunds via grace period. Adding a
+        // hash-probe registry in TxLifecycleService for this typed path
+        // is a separate workstream (out of scope for the cancel-UI
+        // refactor; the same gap exists today for send/withdraw on the
+        // typed-error path).
+        //
+        // The caller MUST distinguish this case from a generic create
+        // failure via `submittedTrackingFailed: true` — falling through
+        // to "amount" with a retry affordance would risk a second escrow
+        // for the same paylink.
+        if (error instanceof SubmittedPendingRecordPersistError) {
+          console.error(
+            "[usePaylink] paylink-deploy submitted but pending-record persist failed:",
+            error.message,
+          )
+          try {
+            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+          } catch (patchErr) {
+            console.error(
+              "[usePaylink] patchTxHashForQueue failed in persist-error path:",
+              patchErr,
+            )
+          }
+          return {
+            success: false,
+            error: `Submitted; tracking failed: ${error.cause.message}`,
+            txHash: error.txHash,
+            queueId,
+            submittedTrackingFailed: true,
+          }
+        }
+        console.error("Failed to create direct paylink:", error)
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.FAILED,
+          undefined,
+          error instanceof Error ? error.message : "Unknown error",
+        )
         return {
           success: false,
           error: error instanceof Error ? error.message : "Unknown error occurred",

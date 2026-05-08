@@ -64,9 +64,9 @@ export interface NativeHomeTransactionDTO {
    */
   queueId?: string
   /**
-   * U1 (async-send): the wallet operation id minted at Confirm tap. The
-   * detail sheet's `useTxStageFeed` hook reads this to subscribe to live
-   * stage events for the right in-flight prove.
+   * U1 (async-send): the wallet operation id minted at Confirm tap. Used
+   * by `useActivityRowRemediation` and the cross-store cancel router for
+   * routing post-submit cancel attempts.
    */
   operationId?: string
   /**
@@ -200,15 +200,13 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   recipientAlias?: string
   /** "deposit-attested" (verified by a prior deposit) vs "saved-recipient" (user-pasted). */
   recipientProvenance?: "deposit-attested" | "saved-recipient"
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  step: "amount" | "confirm" | "sending" | "cleaning-up" | "success" | "failed"
   amount: string
   balance?: string
   balanceRaw?: number
   tokenSymbol?: string
   etaText?: string
   errorMessage?: string
-  provingStage?: string
-  provingElapsed?: number
   l1TxHash?: string
   currentUserName?: string
   currentUserHandle?: string
@@ -217,6 +215,13 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   onConfirmTap?: () => void
   onDone?: () => void
   onRetry?: () => void
+  /**
+   * Smoke-feedback round-1: explicit Cancel callback wired to the SwiftUI
+   * in-flow Cancel button. Fires `withdrawFlow.cancel()` directly — does
+   * NOT dismiss the modal. Distinct from `onBack` which dismisses the
+   * modal entirely (X close button).
+   */
+  onRequestLocalCancel?: () => void
 }
 
 // ─── NativeAddressEntrySheetView ─────────────────────────────────────────────
@@ -388,12 +393,24 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   /** "send" | "request" — drives the chip labels, CTA copy, and confirmation sheet variant. */
   mode: "send" | "request"
   /**
-   * "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed".
-   * React-driven. "handed-off" (U1 async-send) is treated identically to
-   * "success" by the SwiftUI confirm screen for dismissal — no confetti, just
-   * close — because the row is now visible in the activity tab.
+   * "amount" | "confirm" | "sending" | "cleaning-up" | "handed-off" | "success" | "failed".
+   * React-driven.
+   * - "cleaning-up" (U1 cancel-refactor): post-cancel intermediate state
+   *   waiting for BB native to drain. Confirm button disabled, copy is
+   *   "Cancelling…". Modal stays mounted until React transitions back to
+   *   "amount" (driven by `operation-context-change` clear).
+   * - "handed-off" (U1 cancel-refactor): wallet's `result.txHash` resolved
+   *   (post-submit + post-persist). Modal dismisses; activity row tracks
+   *   mining via the polling loop.
    */
-  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
+  step:
+    | "amount"
+    | "confirm"
+    | "sending"
+    | "cleaning-up"
+    | "handed-off"
+    | "success"
+    | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -408,10 +425,12 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   successTitle?: string
   successSubtitle?: string
   /**
-   * U9: terminal-state surface for the local-prove overlay. Only "cancelled-local"
-   * is rendered; other terminal states stay on the activity row (U10/U12).
+   * U1 cancel-refactor: failure discriminator for the `.failed` SheetState.
+   * - "generic" → "Try again" CTA (fires `onRetry`)
+   * - "submitted-tracking-failed" → "View in Activity" CTA (fires `onViewActivity`)
+   * - "cancel-failed" → "Retry cancel" CTA (fires `onRetryCancel`)
    */
-  cancelTerminalState?: "" | "cancelled-local"
+  failureKind?: "generic" | "submitted-tracking-failed" | "cancel-failed"
   /**
    * U9: parked-prove Send button state. When set, overrides the standard
    * Send / Try again CTA. Mirrors `usePaymentFlow.parkedSendButtonState`.
@@ -431,14 +450,23 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   onCancelConfirm?: () => void
   /** Success countdown elapsed or user tapped Done. */
   onDone?: () => void
-  /** User tapped "Try again" on the failed-step CTA. */
+  /** User tapped "Try again" on the failed-step CTA (failureKind: "generic"). */
   onRetry?: () => void
   /**
-   * U9: user tapped Cancel on the local-prove overlay. The hook calls
-   * `wallet.suspendCurrentProve()` and either parks the prove (returning
-   * to the user-input step) or fires `'too-late'` / `'no-active-prove'`.
+   * User tapped Cancel during the in-flow `.sending` step. Calls
+   * `wallet.requestLocalCancel()` (U1 cancel-refactor — abort, not park).
    */
   onRequestLocalCancel?: () => void
+  /**
+   * U1 cancel-refactor: user tapped "View in Activity" on the
+   * submitted-tracking-failed failure UI. Dismiss modal + navigate to activity.
+   */
+  onViewActivity?: () => void
+  /**
+   * U1 cancel-refactor: user tapped "Retry cancel" on the cancel-failed
+   * failure UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
+   */
+  onRetryCancel?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
@@ -588,8 +616,11 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
    * `share` is the legacy step kept for backward compatibility; it is no
    * longer entered on the happy path.
+   * `cleaning-up` is the U3 cancel-refactor intermediate state — entered
+   * after a Cancel-during-proving aborts the in-flight prove; the modal
+   * sits here while BB native drains, then transitions back to `amount`.
    */
-  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share"
+  step: "intro" | "amount" | "confirm" | "sending" | "cleaning-up" | "success" | "share"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -788,7 +819,8 @@ export interface NativeTxDetailDTO {
    */
   queueId?: string
   /**
-   * U1 (async-send): wallet operation id; drives `useTxStageFeed`.
+   * U1 (async-send): wallet operation id. Used by the row-remediation hook
+   * and the cross-store cancel router for routing post-submit cancel attempts.
    */
   operationId?: string
   /**

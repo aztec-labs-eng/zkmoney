@@ -37,22 +37,41 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     }
   }
 
+  /**
+   * Send a token transfer. THROWS on failure (U1 cancel-refactor):
+   * - `tokenService` not available → throws Error.
+   * - Invalid recipient or amount → throws Error.
+   * - Service-side rejection (incl. AbortError, SubmittedPendingRecordPersistError) → rethrows.
+   *
+   * The hook still sets `error` state for any other consumers of the hook's
+   * read surface, but the awaiting caller (`usePaymentFlow.handleConfirmSend`)
+   * MUST handle the rejection. The previous shape of returning `undefined` on
+   * failure swallowed typed errors (notably `SubmittedPendingRecordPersistError`
+   * and `AbortError`), which broke the in-flow modal's failure-discriminator
+   * and Cancel paths.
+   */
   const sendToken = async (
     token: Token,
     to: string,
     amount: string,
     opts?: { operationId?: string },
-  ): Promise<TokenTransactionResult | undefined> => {
-    if (!tokenService) return
+  ): Promise<TokenTransactionResult> => {
+    if (!tokenService) {
+      const err = new Error("Token service not available")
+      setError(err.message)
+      throw err
+    }
 
     if (!validateAddress(to)) {
-      setError("Invalid recipient address.")
-      return
+      const err = new Error("Invalid recipient address.")
+      setError(err.message)
+      throw err
     }
 
     if (!validateAmount(amount)) {
-      setError("Invalid amount.")
-      return
+      const err = new Error("Invalid amount.")
+      setError(err.message)
+      throw err
     }
 
     try {
@@ -69,13 +88,11 @@ export const useTokenAction = (tokenService: TokenService | null) => {
         opts?.operationId !== undefined ? { operationId: opts.operationId } : undefined,
       )
 
-      // console.log("sentTx: ", sentTx)
-
       setSendTxHash(sentTx.txHash.toString())
       return sentTx
     } catch (err) {
-      console.log("err: ", err)
       setError(err instanceof Error ? err.message : "Something went wrong")
+      throw err
     } finally {
       setIsLoading(false)
     }

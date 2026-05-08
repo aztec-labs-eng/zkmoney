@@ -275,15 +275,19 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       ? { kind: "cancelled" }
       : { kind: "completed" }
 
-  // U5: pre-mine cancel-eligible window. The L2 burn hasn't landed yet, so
-  // the user can still trigger an off-chain pre-submit cancel via the
-  // activity-row remediation path (which routes to
-  // `cancelPreSubmitByQueueId(localId)` → `WithdrawalStorage.cancelByLocalId`).
-  // Once `phase === "l2_mined"` or beyond, the cancel-eligible window
-  // closes — the on-chain race surface is owned by the wallet's
-  // `proveCancel` path and the boot-time race-terminal subscriber, neither
-  // of which goes through this DTO.
-  const canShowCancel = record.phase === "submitting"
+  // U4 round-1 SHOULD-FIX (Codex): the detail-sheet Cancel button is
+  // post-submit-only after the U5 hook collapse — pre-submit Cancel is
+  // owned by the in-flow modal now. For the withdraw row, that means the
+  // visibility flag must require an `l2TxHash` (proof the L2 burn hit
+  // mempool); without it, `useActivityRowRemediation.requestCancel` would
+  // bail with "tx not yet on-chain" and the visible button would be
+  // misleading. Bridge rows also need to be in the cancel-eligible
+  // pre-finalize window (phase ∈ {submitting, l2_mined}); past
+  // `awaiting_proven`/`finalizing_l1`/`done`/`failed`, the L1 outbox is
+  // settling and a race-tx is meaningless.
+  const inCancelWindow =
+    record.phase === "submitting" || record.phase === "l2_mined"
+  const canShowCancel = inCancelWindow && Boolean(record.l2TxHash)
   const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
     ? "pending"
     : record.phase === "done"
@@ -322,10 +326,9 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
     explorerUrl,
     // U5: synth-row identifying fields so the cancel router can locate the
-    // WithdrawalRecord by `queueId === localId`. `operationId` drives the
-    // `useTxStageFeed` subscriber on the detail sheet so the cancel-eligible
-    // window's stage progression renders even after a re-mount. The detail-
-    // sheet mount gate widening that consumes these fields lands in U6.
+    // WithdrawalRecord by `queueId === localId`. `operationId` is used by
+    // `useActivityRowRemediation` and the cross-store cancel router. The
+    // detail-sheet mount gate widening that consumes these fields lands in U6.
     canShowCancel,
     queueId: record.localId,
     operationId: record.operationId,

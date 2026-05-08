@@ -15,6 +15,7 @@ import {
   ContractService,
   ObsidionWallet,
   nextOperationId,
+  SubmittedPendingRecordPersistError,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -28,13 +29,24 @@ import { announceTransfer } from "../utils/senderDiscovery"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 
-// "handed-off" (U1 async-send): tap-Confirm has done the synchronous setup
-// (synth row written, sendToken dispatched without await) and the loading
-// overlay should dismiss right now. The SwiftUI confirm screen treats this
-// identically to "success" for dismissal purposes — no confetti, just close —
-// because the row is now visible in the activity tab and the user navigates
-// there to watch the live stage feed.
-export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
+// "handed-off" (U1 cancel-refactor): the wallet's `result.txHash` has resolved
+// (post-submit + post-persist), so the modal can dismiss to home; the activity
+// row already exists and tracks mining via the polling loop.
+//
+// "cleaning-up" (U1 cancel-refactor): the user tapped Cancel during proving;
+// the abort signal fired and the storage CANCELLED writeback succeeded, but
+// BB native is still finishing the discarded prove. The modal stays mounted
+// with Confirm disabled + "Cancelling…" copy until the wallet's
+// `withProvingScope` finally clears the operation context — at that point we
+// can navigate back to the originating step without `LocalProvingInFlight`.
+export type FlowStep =
+  | "amount"
+  | "confirm"
+  | "sending"
+  | "cleaning-up"
+  | "handed-off"
+  | "success"
+  | "failed"
 export type FlowMode = "send" | "request"
 
 /**
@@ -159,6 +171,7 @@ interface UsePaymentFlowArgs {
     | "parkedProveStatus"
     | "matchesParkedProve"
     | "markParkedProveFailed"
+    | "requestLocalCancel"
   >
 }
 
@@ -176,15 +189,21 @@ interface UsePaymentFlowArgs {
  * calling `startAmount` / `startConfirm`, and for wiring its own `onBack`
  * handler that calls `cancel()` plus the overlay flip.
  *
- * U8 additions: the off-chain Cancel surface (R26/R27). When `wallet` is
- * supplied, `cancel()` calls `wallet.suspendCurrentProve(...)` to park the
- * in-flight prove and routes the user back to the originating input step.
- * Re-tap Confirm with identical inputs reuses the parked prove (instant
- * submit through the wallet's parked-fast-path); re-tap with any input
- * change discards parked + starts fresh. Walk-away (focus-blur, AppState
- * background ≥60s, full unmount) discards. The hook also exposes a
- * `parkedSendButtonState` derived from the parked-prove status and the
- * input-equivalence pre-check for the SwiftUI Send button.
+ * U2 cancel-refactor: the off-chain Cancel surface (R26/R27). When `wallet`
+ * is supplied, `cancel()` calls `wallet.requestLocalCancel(...)` to abort
+ * the in-flight prove (cooperative AbortError at JSI await points; BB
+ * native drains in background and the resulting proof is discarded). On
+ * `'aborted-local'`, the synth row is written CANCELLED via the cross-
+ * store router, the modal transitions through `cleaning-up` (gated on
+ * `operation-context-change`), and the cleaning-up release effect
+ * unconditionally sets `flowStep = "amount"` so the user can re-enter
+ * inputs and retry. On `'too-late'` (the wallet is inside
+ * `aztecNode.sendTx` already), the row is left at MINING and the modal
+ * dismisses to home — corrupting the row to CANCELLED would mis-classify
+ * a successful submit. Walk-away (focus-blur, AppState background, full
+ * unmount) is treated as an abort intent. Replaces the prior
+ * `suspendCurrentProve`/parked-fast-path semantics; there is no longer a
+ * `parkedSendButtonState` surface.
  */
 export function usePaymentFlow({
   obsidionAccount,
@@ -224,6 +243,19 @@ export function usePaymentFlow({
 
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+
+  // ─── In-flow Cancel refs (U1 cancel-refactor) ────────────────────────────
+  //
+  // `confirmInFlightRef`: synchronous double-tap guard at the entry of
+  // `handleConfirmSend`. A second tap within the same React tick sees `true`
+  // and returns immediately. Reset on every terminal path (txHash resolves,
+  // catch fires, cancel succeeds).
+  //
+  // `confirmContextRef`: captures `{ queueId, operationId }` minted at the
+  // top of `handleConfirmSend` so `cancel()` can read them after the modal
+  // teardown. Mirrors the `pendingDraftRef` shape in `useWithdrawFlow`.
+  const confirmInFlightRef = useRef<boolean>(false)
+  const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
 
   useEffect(() => {
     const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
@@ -275,6 +307,40 @@ export function usePaymentFlow({
     }
   }, [])
 
+  // ─── Cleaning-up state release (U1 cancel-refactor) ───────────────────────
+  //
+  // After a successful cancel writeback, the modal sits in `flowStep =
+  // "cleaning-up"` with Confirm disabled. BB native finishes the discarded
+  // prove in the background; when `withProvingScope`'s finally fires, the
+  // operation context clears and we navigate back to `flowStep = "amount"`
+  // with input fields preserved. Without this gate, a re-tap of Confirm
+  // during the BB-still-running window would throw `LocalProvingInFlight`.
+  useEffect(() => {
+    if (flowStep !== "cleaning-up") return
+    const releaseToAmount = () => {
+      // Reset inflight refs so a subsequent Confirm tap can re-arm.
+      confirmInFlightRef.current = false
+      confirmContextRef.current = null
+      setFlowStep("amount")
+    }
+    // Immediate-clear race: the context may have cleared between when
+    // `cancel()` set the step and when this effect ran. Check synchronously
+    // before subscribing to avoid hanging in cleaning-up forever.
+    if (provingProgress.getCurrentOperationContext() === undefined) {
+      releaseToAmount()
+      return
+    }
+    const handleContextChange = (ev: { context: unknown }) => {
+      if (ev.context === undefined) {
+        releaseToAmount()
+      }
+    }
+    provingProgress.on("operation-context-change", handleContextChange)
+    return () => {
+      provingProgress.off("operation-context-change", handleContextChange)
+    }
+  }, [flowStep])
+
   // ─── Imperative API ──────────────────────────────────────────────────────
 
   const startAmount = useCallback(
@@ -310,16 +376,33 @@ export function usePaymentFlow({
   )
 
   /**
-   * User-facing Cancel tap during proving (R26/R27).
+   * User-facing Cancel tap during proving (U1 cancel-refactor — abort, not park).
    *
-   * - With `wallet` injected: tries `wallet.suspendCurrentProve(...)`. On
-   *   `'parked'`, the hook navigates back to the originating step after a
-   *   pill-dwell delay (~600ms, matching U9 overlay auto-dismiss) and
-   *   leaves all input fields intact. On `'too-late'`, surfaces a toast
-   *   ("Payment already sent — view it in Activity") and dismisses to home.
-   *   On `'no-active-prove'`, defensive no-op.
-   * - Without `wallet`: falls back to the pre-U8 cancel semantics (clears
-   *   all fields, drops to `'amount'`).
+   * Switched from `wallet.suspendCurrentProve` (park-for-re-tap) to
+   * `wallet.requestLocalCancel` (abort-and-discard). The wallet's BB native
+   * prove keeps running until completion — abort is cooperative at JSI await
+   * points in simulator + witgen, plus `withProvingScope`'s `throwIfCancelled`
+   * seams. The result is discarded by the wallet's scope finally.
+   *
+   * Phase branches:
+   * - `'aborted-local'` → abort fired during sim/witgen/proving. Write
+   *   CANCELLED to the synth row via the cross-store router; emit terminal
+   *   state; transition to `cleaning-up` and wait for BB drain (operation-
+   *   context-change subscription releases us back to `amount`). On router
+   *   write failure: `flowStep = "failed"` with `failureKind = "cancel-failed"`
+   *   so the user can retry from the failed-state modal.
+   * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
+   *   or `persistPendingRecord`). Tx is on-chain or about to be; corrupting
+   *   the row to CANCELLED would mis-classify a successful tx. Surface alert
+   *   + dismiss to home.
+   * - `'no-active-prove'` → context already cleared (post-finally microsecond
+   *   window). Defensive no-op; modal will dismiss naturally as `txHash`
+   *   resolves OR the failure path fires.
+   * - `'suspended-no-op'` → not reachable (we no longer call
+   *   `suspendCurrentProve`). Defensive no-op.
+   *
+   * Without `wallet`: falls back to the pre-U8 cancel semantics (clears
+   * all fields, drops to `'amount'`).
    */
   const cancel = useCallback(() => {
     if (!wallet) {
@@ -330,54 +413,77 @@ export function usePaymentFlow({
       return
     }
 
-    // H2 (cancel-tx review): compute the suspend-stored fingerprint via the
-    // wallet's canonical encoding (`ObsidionWallet.computeInputFingerprint`)
-    // so a later `matchesParkedProve` pre-check can actually find a match
-    // when the user re-confirms with the same inputs. Prior code used a
-    // free-form `usePaymentFlow:${tag}:${amount}` string here while the
-    // matcher hashed structured `ParkedProveInputs` — guaranteed mismatch.
-    //
-    // The candidate inputs are derived inline here (rather than depending
-    // on the `candidateInputs` memo declared later in the function body)
-    // so the closure has no TDZ reference. If the structured inputs aren't
-    // computable (e.g. missing recipient), fall back to the legacy free-form
-    // fingerprint — `matchesParkedProve` returns `false` for that case
-    // anyway because the equivalent memo also returns null.
-    const candidate = buildParkedProveInputsCandidate({
-      flowContact,
-      usdcAsset,
-      enteredAmount,
-    })
-    const inputFingerprint =
-      candidate !== null
-        ? ObsidionWallet.computeInputFingerprint(candidate)
-        : `usePaymentFlow:${flowContact?.tag ?? ""}:${enteredAmount}`
-    const result = wallet.suspendCurrentProve({
-      // U8 owns only the regular send path (amount step). Paylink + withdraw
-      // wiring lands in follow-ups; their `originatingStep` values are
-      // already enumerated above so call sites can extend without changing
-      // the hook surface.
-      inputFingerprint,
-    })
+    const ctx = confirmContextRef.current
+    const result = wallet.requestLocalCancel()
 
-    if (result.phase === "parked") {
-      suspendedAtRef.current = Date.now()
-      // Pill-dwell delay matches U9 overlay auto-dismiss animation timing.
-      // Hold the sending screen for 600ms then return to the originating
-      // input step WITHOUT clearing input fields — the user re-confirms
-      // with the same values and the parked prove fast-path engages.
-      setTimeout(() => {
-        setFlowStep(originatingStep === "amount" ? "amount" : "amount")
-      }, 600)
-    } else if (result.phase === "too-late") {
+    if (result.phase === "aborted-local") {
+      if (!ctx) {
+        // Defensive: abort fired but we have no captured context. Clear UI;
+        // wallet's outer catch will eventually emit `cancelled-local` and
+        // the polling loop will catch up. Skip the storage writeback.
+        setFlowStep("cleaning-up")
+        return
+      }
+      // Storage CANCELLED writeback. The wallet's outer catch only emits
+      // the terminal-state event — it does NOT write storage. So this call
+      // is the authoritative writer.
+      //
+      // Frontend-races round-1 SHOULD-FIX: flip to `cleaning-up`
+      // synchronously BEFORE awaiting the writeback. The Cancel button in
+      // ContactConfirmationSheet is rendered only by SheetState `.sending`
+      // (and disabled by `interactiveDismissDisabled` during cleaning-up),
+      // so the synchronous transition closes the re-tap window where a
+      // second Cancel tap could fire `requestLocalCancel` again during the
+      // ~tens of ms of AsyncStorage write latency.
+      setFlowStep("cleaning-up")
+      // Smoke-feedback round-3 SHOULD-FIX (Codex): emit the phased
+      // terminal-state event SYNCHRONOUSLY so the dedupe in
+      // `provingProgress.emitTerminalState` registers our `phase:
+      // "pre-submit"` shape before the wallet's outer-catch fires its own
+      // `cancelled-local` emit (without `phase`). Without this, during
+      // fast aborts (sim/witgen), the wallet's emit wins the dedupe and
+      // subscribers keying on `phase: "pre-submit"` see the
+      // less-specific event.
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "send",
+        operationId: ctx.operationId,
+        phase: "pre-submit",
+      })
+      const lifecycle = TxLifecycleService.getInstance()
+      void lifecycle
+        .cancelPreSubmitByQueueId(ctx.queueId)
+        .then(() => {
+          // Already in `cleaning-up`; the operation-context-change effect
+          // releases back to `amount` when BB drains. Phased terminal
+          // event already emitted synchronously above.
+        })
+        .catch((err) => {
+          console.warn(
+            "[usePaymentFlow] cancelPreSubmitByQueueId failed; staying in failed-cancel state for user retry:",
+            err,
+          )
+          // "Cancel failed" prefix triggers the `cancel-failed` failureKind
+          // discriminator on the SwiftUI side, surfacing the "Retry cancel" CTA.
+          setFlowError(
+            `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+          )
+          setFlowStep("failed")
+        })
+      return
+    }
+
+    if (result.phase === "too-late") {
       Alert.alert("Payment sent", "Payment already sent — view it in Activity")
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowError("")
       setFlowContact(null)
+      return
     }
-    // 'no-active-prove' → defensive no-op.
-  }, [wallet, flowContact, enteredAmount, originatingStep, usdcAsset])
+
+    // 'no-active-prove' / 'suspended-no-op' → defensive no-op.
+  }, [wallet])
 
   // ─── Internal handlers wired into amountFlowProps ────────────────────────
 
@@ -395,18 +501,30 @@ export function usePaymentFlow({
     setFlowError("")
   }, [])
 
-  // ─── Send pipeline (U1 async-send) ──────────────────────────────────────
+  // ─── Send pipeline (U1 cancel-refactor — modal mounted through proving) ──
   //
-  // Synchronous-ish setup at Confirm tap: mint op id, write a synth Pending
-  // row to TransactionStorage, dispatch sendToken WITHOUT await, hand off the
-  // UI by transitioning to "handed-off" so SwiftUI dismisses the confirm
-  // screen immediately. The .then/.catch chain runs in the background and
-  // patches the row through its terminal state — the user watches the live
-  // stage feed in the activity-tab detail sheet.
+  // Modal stays mounted from Confirm tap through `result.txHash` resolution
+  // (post-submit + post-persist). During the `"sending"` step, `cancel()`
+  // can fire `wallet.requestLocalCancel()` to abort proving. After `txHash`
+  // resolves, the modal transitions to `"handed-off"` and dismisses; the
+  // remaining mining-wait + race-aware SUCCESS gate runs detached.
+  //
+  // Failure shape:
+  // - `AbortError` (cancel) → swallowed; `cancel()` already wrote CANCELLED
+  //   and put the modal in `cleaning-up`.
+  // - `SubmittedPendingRecordPersistError` (tx submitted but persist failed)
+  //   → distinct UX with copy "Submitted; tracking failed — View in Activity".
+  // - Generic non-AbortError → flowStep = "failed" with the error message.
 
   const handleConfirmSend = useCallback(async () => {
+    // U1: synchronous double-tap guard. Set BEFORE any state updates or awaits
+    // so a second tap within the same React tick sees `true` and bails.
+    if (confirmInFlightRef.current) return
+    confirmInFlightRef.current = true
+
     if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) {
       Alert.alert("Error", "Account, token, or token service not available")
+      confirmInFlightRef.current = false
       return
     }
 
@@ -426,6 +544,10 @@ export function usePaymentFlow({
         tokenService,
       )
 
+      // U1: capture {queueId, operationId} into ref so `cancel()` can read
+      // them. Mirror of `pendingDraftRef` in `useWithdrawFlow`.
+      confirmContextRef.current = { queueId, operationId }
+
       const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
       if ("retired" in resolveResult) {
         Alert.alert(
@@ -441,6 +563,8 @@ export function usePaymentFlow({
             "Recipient tag is no longer active",
           )
         }
+        confirmInFlightRef.current = false
+        confirmContextRef.current = null
         return
       }
       const recipientAddress = resolveResult.l2Address
@@ -464,10 +588,6 @@ export function usePaymentFlow({
         recipient: recipientAddress,
       })
 
-      // Hand off — SwiftUI dismisses the confirm screen.
-      setFlowStep("handed-off")
-      onSendComplete()
-
       const tokenSDK: TokenSDK = {
         address: usdcAsset.address,
         name: usdcAsset.name,
@@ -475,38 +595,40 @@ export function usePaymentFlow({
         decimals: usdcAsset.decimals,
       }
 
-      // Detached pipeline. Note: NO `await` on the outer sendToken call. The
-      // returned promise is consumed by `.then`/`.catch`; React unmount of
-      // this hook does not cancel the in-flight wallet work.
-      // `submittedTxHash` is captured in the .then closure so the .catch can
-      // consult TxRaceStorage when txPromise rejects with a dropped-original
-      // — that drop is the EXPECTED outcome of a successful cancel/speedup
-      // race and must not surface as a LogBox error or FAILED writeback.
-      let submittedTxHash: string | undefined
-      void sendToken(tokenSDK, recipientAddress, enteredAmount, { operationId })
-        .then(async (result) => {
-          if (!result) {
-            // sendToken returned null — front-core swallowed the error already.
-            // The wallet's outer catch will have emitted `cancelled-local` (if
-            // AbortError) or the row stays Pending until the lifecycle loop
-            // sees a terminal status. Defensively mark FAILED here so a row
-            // with no stage progress doesn't linger forever.
-            if (queueId) {
-              transactionService.completeTransaction(
-                queueId,
-                QueueStatus.FAILED,
-                "Send returned no result",
-              )
-            }
-            return
-          }
+      // U1: AWAIT sendToken so the modal stays mounted through prove + submit
+      // + persist. `result.txHash` resolves AFTER `aztecNode.sendTx` AND
+      // `persistPendingRecord` per the wallet's U8 refactor. AbortError /
+      // SubmittedPendingRecordPersistError / generic errors all reach our
+      // catch via `useTokenAction.sendToken`'s rethrow contract.
+      const result = await sendToken(tokenSDK, recipientAddress, enteredAmount, {
+        operationId,
+      })
 
-          const txHash = await result.txHash
-          submittedTxHash = txHash
-          if (txHash && queueId) {
-            await transactionService.patchTxHashForQueue(queueId, txHash)
-          }
+      if (!result) {
+        // useTokenAction now throws on failure rather than returning undefined,
+        // so this branch is defensive only. Treat as a generic FAILED.
+        throw new Error("Send returned no result")
+      }
 
+      const txHash = await result.txHash
+
+      if (txHash && queueId) {
+        await transactionService.patchTxHashForQueue(queueId, txHash)
+      }
+
+      // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
+      setFlowStep("handed-off")
+      onSendComplete()
+      confirmInFlightRef.current = false
+      confirmContextRef.current = null
+
+      // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
+      //
+      // The modal is dismissed; this continuation runs in the background. A
+      // React unmount does not cancel the wallet's `result.txPromise`.
+      const submittedTxHash = txHash
+      void (async () => {
+        try {
           await result.txPromise
 
           if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
@@ -516,57 +638,40 @@ export function usePaymentFlow({
               recipientAddress,
               resolveResult.taggingPublicKey,
               SENDER_DISCOVERY_URL,
-            ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
+            ).catch((err) =>
+              console.warn("[SenderDiscovery] Announcement failed:", err),
+            )
           }
 
           // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
           // while this send was in flight, skip the eager terminal write
           // and let TxLifecycleService own the final classification.
-          // Without this gate the row briefly flips to "successful" before
-          // the race classifier writes "cancelled" / "replaced" — visible
-          // as a misleading SUCCESS flash. Mirror the `.catch` race-aware
-          // suppression but cover BOTH the persisted-race and the
-          // in-prep claim (the prove takes ~12-15s before `startRace`
-          // persists the TxRaceRecord; the claim covers that gap).
-          const raceRecord = txHash ? safeGetRaceRecord(txHash) : null
-          const raceInPrep = txHash ? safeIsRaceInPrep(txHash) : false
+          const raceRecord = submittedTxHash
+            ? safeGetRaceRecord(submittedTxHash)
+            : null
+          const raceInPrep = submittedTxHash
+            ? safeIsRaceInPrep(submittedTxHash)
+            : false
           if (raceRecord || raceInPrep) {
             console.log(
               "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
-              { txHash, kind: raceRecord?.kind, raceInPrep },
+              { txHash: submittedTxHash, kind: raceRecord?.kind, raceInPrep },
             )
-            // Still refresh background state — balance / transaction list
-            // should reflect whatever the race classifier eventually writes.
             refreshTransactions()
             return
           }
           if (queueId) {
-            transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+            transactionService.completeTransaction(
+              queueId,
+              QueueStatus.SUCCESS,
+              submittedTxHash,
+            )
           }
-          // Background refresh — balance / transaction list pick up the new state.
           refreshTransactions()
-        })
-        .catch((error: unknown) => {
-          // AbortError is the expected outcome of `wallet.requestLocalCancel()`
-          // — the user tapped Cancel and the prover's `checkAbort` rejected
-          // the prove. The cancel router already wrote CANCELLED to the
-          // synth row via `cancelPreSubmitByQueueId`, so there's nothing
-          // for this catch to do. Log at debug level so the console isn't
-          // polluted with a fake "error" on every cancel.
-          const isAbort =
-            error instanceof Error &&
-            (error.name === "AbortError" || error.message === "AbortError")
-          if (isAbort) {
-            return
-          }
-          // Race-driven drop: when the user fired a cancel/speedup, the
-          // cancel/speedup leg can win, the original gets dropped from the
-          // mempool, and `result.txPromise` rejects. TxLifecycleService owns
-          // the terminal write for that race (mined-as-replacement or
-          // cancelled-local) and the row will flip to "Cancelled" / "Replaced"
-          // through the normal lifecycle. From the user's perspective this is
-          // a successful outcome — log at debug level and skip the FAILED
-          // writeback so we don't race the lifecycle terminal.
+        } catch (error: unknown) {
+          // Race-driven drop: cancel/speedup race won; original tx dropped.
+          // TxLifecycleService owns the terminal write for that race; skip
+          // the FAILED writeback so we don't race the lifecycle terminal.
           const raceRecord = submittedTxHash
             ? safeGetRaceRecord(submittedTxHash)
             : null
@@ -578,16 +683,9 @@ export function usePaymentFlow({
             return
           }
           console.error(
-            "Async send pipeline error:",
+            "Detached mining-wait error:",
             error instanceof Error ? error.message : error,
-            error instanceof Error ? error.stack : "",
           )
-          // The wallet's outer catch already emits `cancelled-local` for
-          // AbortError + `emitReset` for other errors and the cancel router
-          // owns the CANCELLED writeback for pre-submit cancels. For any
-          // remaining error path, fall through to FAILED — the monotonicity
-          // guard in TransactionStorage prevents this from clobbering an
-          // explicit CANCELLED that landed first.
           if (queueId) {
             transactionService.completeTransaction(
               queueId,
@@ -595,12 +693,41 @@ export function usePaymentFlow({
               error instanceof Error ? error.message : "Unknown error",
             )
           }
-        })
+        }
+      })()
     } catch (error) {
-      // Pre-handoff failure (startTrackingTx, tag resolve, recordPreSubmitSendRow).
-      // Confirm screen is still mounted, so failed-state UI applies.
+      // U1: AbortError early-return BEFORE the generic-failure path. The
+      // cancel callback already moved the UI into `cleaning-up`; setting
+      // `flowStep = "failed"` here would override it.
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || error.message === "AbortError")
+      if (isAbort) {
+        confirmInFlightRef.current = false
+        // confirmContextRef is cleared by the cleaning-up→amount transition
+        return
+      }
+
+      // U1: discriminate `SubmittedPendingRecordPersistError` from generic
+      // failures. The tx is on-chain even though local tracking didn't land.
+      const isPersistError = error instanceof SubmittedPendingRecordPersistError
+      if (isPersistError) {
+        console.error(
+          "Send: tx submitted but pending-record persist failed:",
+          error.message,
+        )
+        // Do NOT write FAILED — the tx is on-chain. The "Submitted; tracking
+        // failed" prefix triggers the `submitted-tracking-failed` failureKind
+        // on the SwiftUI side, surfacing the "View in Activity" CTA.
+        setFlowError(`Submitted; tracking failed: ${error.cause.message}`)
+        setFlowStep("failed")
+        confirmInFlightRef.current = false
+        confirmContextRef.current = null
+        return
+      }
+
       console.error(
-        "Send transaction setup error:",
+        "Send transaction setup/submit error:",
         error instanceof Error ? error.message : error,
       )
       provingProgress.emitReset()
@@ -613,6 +740,8 @@ export function usePaymentFlow({
       }
       setFlowError(error instanceof Error ? error.message : "Unknown error")
       setFlowStep("failed")
+      confirmInFlightRef.current = false
+      confirmContextRef.current = null
     }
   }, [
     usdcAsset,
@@ -850,6 +979,60 @@ export function usePaymentFlow({
     return { label: "Send", disabled: false, spinner: false }
   }, [parkedProveStatus, isParkedMatch])
 
+  // U1 cancel-refactor: failureKind discriminator for the in-modal `.failed`
+  // SheetState. Derived from the prefix of `flowError` set by `handleConfirmSend`
+  // (or `cancel()` for the cancel-failed branch). Default "generic" → "Try again".
+  const failureKind: "generic" | "submitted-tracking-failed" | "cancel-failed" =
+    flowError.startsWith("Submitted; tracking failed")
+      ? "submitted-tracking-failed"
+      : flowError.startsWith("Cancel failed") || flowError.startsWith("[cancel-failed]")
+        ? "cancel-failed"
+        : "generic"
+
+  // U1 cancel-refactor: "View in Activity" handler for the
+  // submitted-tracking-failed failure UI. Dismisses the modal and routes
+  // the user to the activity tab via the existing `onSendComplete` callback
+  // (the page wrapper handles the navigation side).
+  const onViewActivity = useCallback(() => {
+    setFlowStep("amount")
+    setFlowError("")
+    setFlowContact(null)
+    onSendComplete()
+  }, [onSendComplete])
+
+  // U1 cancel-refactor: "Retry cancel" handler for the cancel-failed failure
+  // UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
+  const onRetryCancel = useCallback(() => {
+    const ctx = confirmContextRef.current
+    if (!ctx) {
+      // No captured context — fall through to amount step (the user can
+      // re-tap Confirm to start a fresh flow).
+      setFlowStep("amount")
+      setFlowError("")
+      return
+    }
+    const lifecycle = TxLifecycleService.getInstance()
+    void lifecycle
+      .cancelPreSubmitByQueueId(ctx.queueId)
+      .then(() => {
+        provingProgress.emitTerminalState({
+          state: "cancelled-local",
+          kind: "send",
+          operationId: ctx.operationId,
+          phase: "pre-submit",
+        })
+        setFlowStep("cleaning-up")
+      })
+      .catch((err) => {
+        console.warn(
+          "[usePaymentFlow] retry cancelPreSubmitByQueueId failed:",
+          err,
+        )
+        setFlowError(err instanceof Error ? err.message : "Cancel failed")
+        // Stay in failed state so the user can retry again.
+      })
+  }, [])
+
   const amountFlowProps = {
     mode: flowMode,
     step: flowStep,
@@ -857,6 +1040,7 @@ export function usePaymentFlow({
     errorMessage: flowError,
     provingStage,
     provingElapsed,
+    failureKind,
     successTitle: successCopy.title,
     successSubtitle: successCopy.subtitle,
     onAmountEntered,
@@ -864,6 +1048,9 @@ export function usePaymentFlow({
     onCancelConfirm,
     onRetry,
     onDone,
+    onRequestLocalCancel: cancel,
+    onViewActivity,
+    onRetryCancel,
   }
 
   return {

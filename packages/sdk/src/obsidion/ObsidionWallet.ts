@@ -186,6 +186,22 @@ export type RequestLocalCancelPhase =
   | "suspended-no-op"
 
 /**
+ * Thrown by `sendTx` when `aztecNode.sendTx` succeeds but the subsequent
+ * `persistPendingRecord` call fails. Carries the on-chain `txHash` so the
+ * caller can surface a "Submitted; tracking failed" UX instead of a generic
+ * "Send failed" — the tx is on-chain even though local tracking didn't land.
+ */
+export class SubmittedPendingRecordPersistError extends Error {
+  override readonly name = "SubmittedPendingRecordPersistError"
+  constructor(
+    public readonly txHash: string,
+    public override readonly cause: Error,
+  ) {
+    super(`Tx ${txHash} submitted but pending-record persist failed: ${cause.message}`)
+  }
+}
+
+/**
  * Internal parked-prove slot. Single-flight (R25) — at most one alive at a
  * time. The fast-path in `sendTx` reads this; `withProvingScope`'s suspend
  * intercept writes it.
@@ -780,31 +796,141 @@ export class ObsidionWallet extends BaseWallet {
           onSuspend,
         }
 
+        let provenTx: TxProvingResult
         try {
           // Race: whichever happens first wins.
-          //   - prove resolves → return TxProvingResult
+          //   - prove resolves → continue to submit + persist below
           //   - prove rejects  → throw (caught by outer catch)
           //   - suspend fires  → return ParkSentinel (and prove keeps running)
           const winner = await Promise.race([provePromise, suspendDeferred])
+
+          if (winner instanceof ParkSentinel) {
+            return winner
+          }
 
           // Belt-and-suspenders against a microtask race: the user's
           // `suspendCurrentProve` may have set `this.parkedProve` after
           // `Promise.race` already locked in `provenTx`. If a parked slot
           // for OUR operationId now exists, honor it — return ParkSentinel
           // and let the parked slot own the eventual submit on retap.
-          if (!(winner instanceof ParkSentinel)) {
-            const slot = this.parkedProve
-            if (slot && slot.operationId === ctx.operationId) {
-              return new ParkSentinel(slot.key)
-            }
+          const slot = this.parkedProve
+          if (slot && slot.operationId === ctx.operationId) {
+            return new ParkSentinel(slot.key)
           }
-          return winner
+
+          provenTx = winner
         } finally {
-          // Clear the marker; the scope outcome is decided.
+          // Clear the marker; the prove outcome is decided. Submit + persist
+          // below run after the marker is cleared so suspendCurrentProve sees
+          // the post-prove ctx.submitStarted flag instead.
           if (this._pendingSuspendMarker?.operationId === ctx.operationId) {
             this._pendingSuspendMarker = undefined
           }
         }
+
+        // ─── Post-prove submit + persist (U8: now inside the scope) ───
+        // Moving submit + persist INSIDE the proving scope means `ctx` is
+        // still registered with `provingProgress` while the wallet talks
+        // to the node and writes the pending record. That keeps the
+        // `submitStarted` flag-flip below reachable to `requestLocalCancel`
+        // for the in-flow modal-mounted Cancel UX — without this shape,
+        // the scope's finally would have already cleared the context and
+        // a tap during submit would land as `'no-active-prove'` instead of
+        // the correct `'too-late'`.
+
+        const offchainOutput = extractOffchainOutput(
+          provenTx.getOffchainEffects(),
+          provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+        )
+        const tx = await provenTx.toTx()
+        const txHash = tx.getTxHash()
+        if (await this.aztecNode.getTxEffect(txHash)) {
+          throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+        }
+
+        // U2: synchronous callback for callers that need access to the proven
+        // tx between prove and submit (currently: PaylinkService extracting
+        // the URL ciphertext from `offchainEffects[0]`). Fires BEFORE
+        // `throwIfCancelled` so a callback throw is the same shape as a
+        // pre-submit failure — no Mining emit, no node.sendTx, no persist.
+        // The callback is sync; awaiting inside it would create a window
+        // where the tx is proven, not submitted, and the scope's finally
+        // has not yet cleared the operation context.
+        if (opts.onProven !== undefined) {
+          const provenTxForCaller = new ProvenTx(
+            this.aztecNode,
+            tx,
+            provenTx.getOffchainEffects(),
+            provenTx.stats,
+          )
+          opts.onProven(provenTxForCaller)
+        }
+
+        // Final abort seam (U3). After this point, `requestLocalCancel`
+        // returns 'too-late' — we are committed to submitting.
+        throwIfCancelled()
+
+        // U8: flag submit-started BEFORE `aztecNode.sendTx` so a tap during
+        // submit + persist lands as `requestLocalCancel → 'too-late'` rather
+        // than `'aborted-local'`. The flag is read by `requestLocalCancel`
+        // and `suspendCurrentProve` to gate the late-window guard. The
+        // wallet's submit code below has no `throwIfCancelled` between
+        // `sendTx` and `persistPendingRecord`; the abort signal would be
+        // ignored if fired here, so we make the cancel call return without
+        // firing it at all.
+        ctx.submitStarted = true
+
+        // U1 (round-3 MUST-FIX 1): pass op id so the new
+        // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
+        // event to the synth row's queueId and flip `detailedStatus = MINING`
+        // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
+        // router a clean pre-/post-submit boundary on the in-memory tracker.
+        //
+        // Also pass the real `txHash` (computed client-side from the proven
+        // tx, available here BEFORE submit). The bridge writes it onto the
+        // synth row so the post-submit cancel router can use the real hash
+        // immediately — without waiting for `usePaymentFlow.then` to call
+        // `patchTxHashForQueue` after `sendToken` returns (which only fires
+        // post-mining via ServiceBase.sendAndWait, by which point on-chain
+        // RBF is already too late).
+        provingProgress.emitStageStart(
+          ProvingStage.Mining,
+          opId,
+          txHash.toString(),
+        )
+        this.log.debug(`Sending transaction ${txHash}`)
+
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw this.contextualizeError(err, inspect(tx))
+        })
+        this.log.info(`Sent transaction ${txHash}`)
+
+        // R18 (submit-then-write): persist the record adjacent to a successful
+        // submit. U8: wrap the persist failure in a typed error so the caller
+        // can discriminate "submitted but tracking failed" from generic
+        // non-AbortErrors. The tx is on-chain regardless; UX should reflect
+        // that rather than mis-classifying it as a generic send failure.
+        // `opts.from` is narrowed to `AztecAddress` by the NO_FROM
+        // early-return at the top of `sendTx`; closure scope loses that
+        // narrowing, so cast inline.
+        try {
+          await this.persistPendingRecord({
+            txHash: txHash.toString(),
+            txNonce,
+            from: opts.from as AztecAddress,
+            executionPayload,
+            feeOptions,
+            kind: flowKind,
+            kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+          })
+        } catch (persistErr) {
+          throw new SubmittedPendingRecordPersistError(
+            txHash.toString(),
+            persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+          )
+        }
+
+        return { txHash, offchainOutput }
       }, flowKind, {
         operationId: opId,
         onScopeEntered: () => {
@@ -816,89 +942,8 @@ export class ObsidionWallet extends BaseWallet {
       if (scopeResult instanceof ParkSentinel) {
         return { status: "parked", parkedProveKey: scopeResult.parkedProveKey } as unknown as SendReturn<W>
       }
-      const provenTx = scopeResult
 
-      const offchainOutput = extractOffchainOutput(
-        provenTx.getOffchainEffects(),
-        provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
-      )
-      const tx = await provenTx.toTx()
-      const txHash = tx.getTxHash()
-      if (await this.aztecNode.getTxEffect(txHash)) {
-        throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-      }
-
-      // U2: synchronous callback for callers that need access to the proven
-      // tx between prove and submit (currently: PaylinkService extracting
-      // the URL ciphertext from `offchainEffects[0]`). Fires BEFORE
-      // `throwIfCancelled` so a callback throw is the same shape as a
-      // pre-submit failure — no Mining emit, no node.sendTx, no persist.
-      // The callback is sync; awaiting inside it would create a window
-      // where the tx is proven, not submitted, and the proving scope's
-      // finally has not yet cleared the operation context.
-      if (opts.onProven !== undefined) {
-        const provenTxForCaller = new ProvenTx(
-          this.aztecNode,
-          tx,
-          provenTx.getOffchainEffects(),
-          provenTx.stats,
-        )
-        opts.onProven(provenTxForCaller)
-      }
-
-      // Final abort seam (U3). After this point, `requestLocalCancel` returns
-      // 'too-late' — we are committed to submitting.
-      throwIfCancelled()
-
-      // U1 (round-3 MUST-FIX 1): pass op id so the new
-      // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
-      // event to the synth row's queueId and flip `detailedStatus = MINING`
-      // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
-      // router a clean pre-/post-submit boundary on the in-memory tracker.
-      //
-      // Also pass the real `txHash` (computed client-side from the proven
-      // tx, available here BEFORE submit). The bridge writes it onto the
-      // synth row so the post-submit cancel router can use the real hash
-      // immediately — without waiting for `usePaymentFlow.then` to call
-      // `patchTxHashForQueue` after `sendToken` returns (which only fires
-      // post-mining via ServiceBase.sendAndWait, by which point on-chain
-      // RBF is already too late).
-      provingProgress.emitStageStart(
-        ProvingStage.Mining,
-        opId,
-        txHash.toString(),
-      )
-      this.log.debug(`Sending transaction ${txHash}`)
-      // Normal-path submit: the proving scope's finally has already cleared
-      // the operation context by the time we reach this point (scope state
-      // was 'active' on return, not 'suspended'), so a concurrent
-      // `suspendCurrentProve` already short-circuits at the
-      // `getCurrentOperationContext() === undefined` check — no
-      // `submitStarted` flag is needed here. The H4 scope-scoped flag still
-      // matters for the parked-fast-path, where the context survives across
-      // submit + persist (see tryParkedFastPath below).
-      await this.aztecNode.sendTx(tx).catch((err) => {
-        throw this.contextualizeError(err, inspect(tx))
-      })
-      this.log.info(`Sent transaction ${txHash}`)
-
-      // R18 (submit-then-write): persist the record adjacent to a successful
-      // submit. We do not expose the create-error to the rest of the pipeline
-      // by design — if the submit succeeded, the tx is on-chain and worth
-      // tracking; a storage failure here is a storage bug, not a tx bug, so
-      // we surface it to the caller via the same catch path as any other
-      // throw inside `sendTx`.
-      // `opts.from` is narrowed to `AztecAddress` here by the NO_FROM
-      // early-return at the top of `sendTx`.
-      await this.persistPendingRecord({
-        txHash: txHash.toString(),
-        txNonce,
-        from: opts.from,
-        executionPayload,
-        feeOptions,
-        kind: flowKind,
-        kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
-      })
+      const { txHash, offchainOutput } = scopeResult
 
       if (proveTxPerfLogs && buckets) {
         const { sim, witgen, prove } = buckets.snapshot()
@@ -1353,21 +1398,28 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Internal/escape-hatch hard-abort of the active local prove (R8/R11). Not
-   * the user-facing send-screen Cancel button under R26/R27 — that calls
-   * `suspendCurrentProve` instead. Survives for tests and for callers that
-   * explicitly want hard-abort semantics (e.g. paylink prove → send composition
-   * where suspend is not meaningful).
+   * Hard-abort of the active local prove. Used by the in-flow modal Cancel
+   * UX (send/withdraw/paylink-create) to abort proving when the user changes
+   * their mind. The wallet's submit + persist runs inside `withProvingScope`
+   * so `ctx.submitStarted` is observable here — taps during submit return
+   * `'too-late'` rather than firing a no-op abort signal.
    *
-   * Branches by `ctx.state`:
-   *   - `'active'`     → fire abort, return `'aborted-local'`
-   *   - `'suspended'`  → DO NOT abort (the user intentionally parked the
-   *                      prove; hard-abort would kill it). Returns `'suspended-no-op'`.
-   *   - no context     → `'no-active-prove'`
+   * Branches by `ctx.state` and `ctx.submitStarted`:
+   *   - no context             → `'no-active-prove'`
+   *   - `'suspended'`          → DO NOT abort (the user intentionally parked
+   *                              the prove; hard-abort would kill it).
+   *                              Returns `'suspended-no-op'`.
+   *   - `'active'`, `submitStarted=true` → return `'too-late'` without firing
+   *                              abort. The wallet's submit code does not
+   *                              consult the signal between `aztecNode.sendTx`
+   *                              and `persistPendingRecord`, so firing it here
+   *                              would not stop the tx; returning `'too-late'`
+   *                              tells the caller to skip the storage CANCELLED
+   *                              writeback (the row would mis-classify a
+   *                              submitted tx).
+   *   - `'active'`, `submitStarted=false` → fire abort, return `'aborted-local'`
    *
-   * The `'too-late'` phase is returned from the `sendTx` envelope after the
-   * final pre-`node.sendTx` check passes — the abort signal is no longer
-   * consulted past that point. Callers that want to detect that race are
+   * Callers that want to detect the late race are
    * expected to sense it via the `terminal-state: cancelled-local` event
    * NOT firing combined with sendTx resolving normally.
    */
@@ -1375,6 +1427,14 @@ export class ObsidionWallet extends BaseWallet {
     const ctx = provingProgress.getCurrentOperationContext()
     if (!ctx) return { phase: "no-active-prove" }
     if (ctx.state === "suspended") return { phase: "suspended-no-op" }
+    // U8: if submit is already in flight (post-prove inside `withProvingScope`,
+    // between `aztecNode.sendTx` and `persistPendingRecord`), refuse the abort.
+    // Firing the signal here is a no-op because the wallet's submit code does
+    // not check it between sendTx and persist; the tx is on-chain or about to
+    // be. Returning 'too-late' tells the in-flow `cancel()` callback to skip
+    // the storage CANCELLED writeback so we don't mis-classify a submitted tx.
+    // Mirrors `suspendCurrentProve`'s existing `submitStarted` guard.
+    if (ctx.submitStarted) return { phase: "too-late" }
     // 'active' — fire abort.
     provingProgress.emitCancelRequested(ctx.operationId)
     ctx.abortController.abort()
@@ -1743,15 +1803,29 @@ export class ObsidionWallet extends BaseWallet {
         // U3 (parity): persist with the parked slot's stored `kind` so a
         // resumed withdraw / paylink-create writes the correct flow kind on
         // the pending record — not a hardcoded "send".
-        await this.persistPendingRecord({
-          txHash: txHash.toString(),
-          txNonce: parked.txNonce,
-          from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
-          executionPayload: parked.payload,
-          feeOptions: parked.feeOptions,
-          kind: parked.kind,
-          kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
-        })
+        // U8 round-1 SHOULD-FIX (Codex): wrap parked-fast-path persist
+        // failures as `SubmittedPendingRecordPersistError` for parity with
+        // the normal-path scope above. Without this, a parked-prove-resume
+        // whose `aztecNode.sendTx` succeeded but persist failed surfaces a
+        // generic error to the caller, missing the typed-error
+        // discriminator that drives the "Submitted; tracking failed —
+        // View in Activity" failure-kind UX in usePaymentFlow.
+        try {
+          await this.persistPendingRecord({
+            txHash: txHash.toString(),
+            txNonce: parked.txNonce,
+            from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
+            executionPayload: parked.payload,
+            feeOptions: parked.feeOptions,
+            kind: parked.kind,
+            kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+          })
+        } catch (persistErr) {
+          throw new SubmittedPendingRecordPersistError(
+            txHash.toString(),
+            persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+          )
+        }
       } finally {
         if (submitCtx) submitCtx.submitStarted = false
       }

@@ -145,8 +145,6 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           tokenSymbol={withdrawFlow.tokenSymbol}
           etaText={etaText}
           errorMessage={withdrawFlow.errorMessage}
-          provingStage={withdrawFlow.provingStage}
-          provingElapsed={withdrawFlow.provingElapsed}
           l1TxHash={withdrawFlow.l1TxHash}
           currentUserName={currentUserName}
           currentUserHandle={currentUserHandle}
@@ -155,6 +153,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           onConfirmTap={handleWithdrawConfirm}
           onDone={handleWithdrawDone}
           onRetry={handleWithdrawRetry}
+          onRequestLocalCancel={withdrawFlow.cancel}
         />
       </>
     )

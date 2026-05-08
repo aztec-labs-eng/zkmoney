@@ -15,6 +15,21 @@ struct ActivityTransactionDetailSheet: View {
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
 
+    /// U4 detail-sheet cleanup: transfer-kind rows (send / receive / paylink-
+    /// create / incoming request) drop the per-stage proving feed + pending-
+    /// status info row + progress ring. Bridge-kind rows (deposit / withdrawal)
+    /// keep them — their L1/L2 phase tracking is meaningful in the sheet.
+    /// `incomingRequest` is treated as transfer-kind because its UX shape is
+    /// the same (no L1/L2 phase tracking).
+    private func isTransferKind(_ kind: ActivityTxKind) -> Bool {
+        switch kind {
+        case .transferSent, .transferReceived, .paylink, .incomingRequest:
+            return true
+        case .deposit, .withdrawal:
+            return false
+        }
+    }
+
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showQR: Bool = false
@@ -57,14 +72,22 @@ struct ActivityTransactionDetailSheet: View {
 
                         infoTable
 
-                        if let status = detail.pendingStatus {
-                            ActivityTxInfoTable(rows: [
-                                ActivityTxInfoRow(label: "Status", value: status)
-                            ])
-                        }
+                        // U4 detail-sheet cleanup: per-stage status + step
+                        // feed gated to bridge-kind rows. Transfer-kind
+                        // rows lock the user in the in-flow modal during
+                        // proving, so they don't need the sheet's per-stage
+                        // surfaces (the activity feed shows a generic
+                        // "Sending…" chip; the sheet stays terminal-focused).
+                        if !isTransferKind(detail.kind) {
+                            if let status = detail.pendingStatus {
+                                ActivityTxInfoTable(rows: [
+                                    ActivityTxInfoRow(label: "Status", value: status)
+                                ])
+                            }
 
-                        if !detail.steps.isEmpty {
-                            ActivityTxPaymentTracking(steps: detail.steps)
+                            if !detail.steps.isEmpty {
+                                ActivityTxPaymentTracking(steps: detail.steps)
+                            }
                         }
 
                         if !detail.legs.isEmpty {
@@ -168,20 +191,33 @@ struct ActivityTransactionDetailSheet: View {
         } else {
             switch detail.state {
             case .pending(let progress, _):
-                ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
-                    .frame(width: 80, height: 80)
-            case .completed, .awaitingClaim, .cancelled, .replaced:
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.03))
-                        .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
-                    Image(systemName: heroSystemIcon)
-                        .font(.appDisplay)
-                        .foregroundColor(.white)
+                // U4 detail-sheet cleanup: transfer-kind rows render the
+                // static icon block while pending — no progress ring,
+                // since the in-flow modal owns the proving UX. Bridge-kind
+                // rows (deposit / withdrawal) keep the ring because their
+                // L1/L2 phase progress is meaningful in the sheet.
+                if isTransferKind(detail.kind) {
+                    staticHeroIconBlock
+                } else {
+                    ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
+                        .frame(width: 80, height: 80)
                 }
-                .frame(width: 80, height: 80)
+            case .completed, .awaitingClaim, .cancelled, .replaced:
+                staticHeroIconBlock
             }
         }
+    }
+
+    private var staticHeroIconBlock: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white.opacity(0.03))
+                .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
+            Image(systemName: heroSystemIcon)
+                .font(.appDisplay)
+                .foregroundColor(.white)
+        }
+        .frame(width: 80, height: 80)
     }
 
     private func heroAvatarView(_ avatar: ActivityTxAvatar) -> some View {
@@ -206,10 +242,17 @@ struct ActivityTransactionDetailSheet: View {
         // React-side from `detailedStatus` + race terminal state. The
         // `state`-based fallback below stays for legacy rows (deposits,
         // withdrawals, persisted transfers from before async-send).
+        //
+        // U4 detail-sheet cleanup: while pending, transfer-kind rows render
+        // the simple `ActivityPendingStatusPill` instead of the loading bar.
+        // Bridge-kind rows keep the loading bar so L1/L2 phase progress is
+        // visible in the sheet.
         if let status = detail.highLevelStatus {
             switch status {
             case .pending:
-                if case let .pending(progress, timeRemaining) = detail.state {
+                if isTransferKind(detail.kind) {
+                    ActivityPendingStatusPill()
+                } else if case let .pending(progress, timeRemaining) = detail.state {
                     ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
                 } else {
                     ActivityPendingStatusPill()
@@ -233,7 +276,11 @@ struct ActivityTransactionDetailSheet: View {
                     iconColor: AppTheme.accentGold
                 )
             case (_, .pending(let progress, let timeRemaining)):
-                ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+                if isTransferKind(detail.kind) {
+                    ActivityPendingStatusPill()
+                } else {
+                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+                }
             case (_, .completed):
                 StatusPill(
                     label: "Successful",

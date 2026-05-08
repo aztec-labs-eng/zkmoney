@@ -13,7 +13,9 @@ public class NativeContactAmountFlowModule: Module {
                 "onCancelConfirm",
                 "onDone",
                 "onRetry",
-                "onRequestLocalCancel"
+                "onRequestLocalCancel",
+                "onViewActivity",
+                "onRetryCancel"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -101,12 +103,12 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
-            // U9: terminal-state surface for the local-prove overlay. Only
-            // "cancelled-local" is rendered today; other states stay on the
-            // activity row (U12).
-            Prop("cancelTerminalState") { (view, state: String?) in
+            // U1 cancel-refactor: failure-mode discriminator for the in-modal
+            // `.failed` SheetState. Drives the primary-action CTA copy +
+            // behavior. See ContactConfirmationSheet.
+            Prop("failureKind") { (view, kind: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.cancelTerminalState = state ?? ""
+                    view.viewModel.failureKind = kind ?? "generic"
                 }
             }
 

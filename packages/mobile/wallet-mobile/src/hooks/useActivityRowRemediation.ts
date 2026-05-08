@@ -41,11 +41,6 @@ import {
   usePendingTx,
   type TxLifecycleService,
 } from "@obsidion/front-core"
-// QueueStatus comes from `@obsidion/core/constants`; importing here directly
-// keeps the test bundle path off `@obsidion/contracts`'s codegen-artifact
-// imports — see app/(tabs)/activity.tsx for the same workaround and
-// ci-mobile.yml for context.
-import { QueueStatus } from "@obsidion/core/constants"
 import type { ObsidionWallet, PendingTxRecord } from "@obsidion/sdk"
 import {
   provingProgress,
@@ -55,19 +50,13 @@ import {
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
 
-// U4 (async-send): the pre-submit set used to gate the off-chain cancel
-// branch. `wallet.sendTx` flips `detailedStatus` past these as it advances
-// through `simulating → witgen → proving → mining`; the bridge in
-// `TxLifecycleService.subscribeToProvingProgress` writes `MINING` *before*
-// `aztecNode.sendTx` runs, so any value not in this set means submit is
-// already in flight (or terminal) — falls through to the on-chain branch.
-const PRE_SUBMIT_STATUSES: ReadonlySet<string> = new Set([
-  QueueStatus.PENDING,
-  QueueStatus.INITIALIZING,
-  QueueStatus.SIGNING,
-  QueueStatus.SIMULATING,
-  QueueStatus.PROVING,
-])
+// U5 cancel-refactor: pre-submit Cancel is no longer surfaced through the
+// activity-row sheet — the in-flow modal owns it. The `PRE_SUBMIT_STATUSES`
+// set, the `preSubmitEligible` memo, and the pre-submit branch in
+// `requestCancel` are gone with this hook collapsing back to post-MINING-
+// only behavior. The `synthRow` field on `ActivityRowRemediationDeps.row`
+// stays — its `txHash` is consumed by the post-submit branch to resolve
+// `liveTxHash` during the MINING-pre-patch window.
 
 export type DisabledReason = "another-prove-in-progress" | "draft-held"
 
@@ -82,20 +71,13 @@ export interface RemediationError {
 }
 
 export interface ActivityRowRemediationDeps {
-  wallet: Pick<
-    ObsidionWallet,
-    | "proveCancel"
-    | "pendingTxStore"
-    // U4: pre-submit cancel uses the existing wallet escape-hatches.
-    | "requestLocalCancel"
-    | "discardParkedProve"
-  >
+  wallet: Pick<ObsidionWallet, "proveCancel" | "pendingTxStore">
+  // U5 cancel-refactor: dropped `cancelPreSubmitByQueueId` from the Pick —
+  // the pre-submit branch is gone. `claimRaceInPrep` / `releaseRaceInPrep`
+  // and `startRace` stay for the post-submit on-chain race path.
   txLifecycleService: Pick<
     TxLifecycleService,
-    | "startRace"
-    | "cancelPreSubmitByQueueId"
-    | "claimRaceInPrep"
-    | "releaseRaceInPrep"
+    "startRace" | "claimRaceInPrep" | "releaseRaceInPrep"
   >
   row: {
     canShowCancel: boolean
@@ -255,24 +237,12 @@ export function useActivityRowRemediation(
     return null
   }, [opContext, row.synthRow?.operationId])
 
-  // ─── Gate flags (U4) ────────────────────────────────────────────────────
+  // ─── Gate flags ────────────────────────────────────────────────────────
   //
-  // Two independent eligibility branches:
-  //
-  //   - postSubmitEligible: existing path. Needs a persisted PendingTxRecord
-  //     (so race tracking has somewhere to land), no race already running,
-  //     and no other prove in flight (opContext === undefined). Used for
-  //     Cancel during MINING/SENDING and for the entire Speed-Up surface.
-  //
-  //   - preSubmitEligible: new path (U4). The row's synth row exists, its
-  //     `detailedStatus` is in the pre-submit set, AND the active prove
-  //     context's op id matches the row's op id (so we know this is OUR
-  //     in-flight prove, not someone else's). The wallet's
-  //     `requestLocalCancel` writes CANCELLED to the row via
-  //     `cancelPreSubmitByQueueId` — no PendingTxRecord required.
-  //
-  // The local in-flight flag disables both branches while a prove is
-  // mid-flight so a stale-tap doesn't stack.
+  // U5 cancel-refactor: only the post-submit branch remains. Pre-submit
+  // Cancel is owned by the in-flow modal now; this hook gates strictly on
+  // the post-submit on-chain race conditions: PendingTxRecord present, no
+  // race already running, no other prove in flight, no local in-flight cancel.
   const postSubmitEligible = useMemo(() => {
     if (cancelRecord !== null) return false
     if (opContext !== undefined) return false
@@ -281,31 +251,15 @@ export function useActivityRowRemediation(
     return true
   }, [cancelRecord, opContext, pendingRecord, localInFlight])
 
-  const preSubmitEligible = useMemo(() => {
-    if (localInFlight !== null) return false
-    if (cancelRecord !== null) return false
-    const synth = row.synthRow
-    if (!synth || synth.operationId === undefined) return false
-    if (!synth.detailedStatus || !PRE_SUBMIT_STATUSES.has(synth.detailedStatus)) {
-      return false
-    }
-    if (!opContext || opContext.operationId !== synth.operationId) return false
-    return true
-  }, [localInFlight, cancelRecord, row.synthRow, opContext])
-
-  const canCancel =
-    (postSubmitEligible || preSubmitEligible) && row.canShowCancel === true
+  const canCancel = postSubmitEligible && row.canShowCancel === true
 
   // ─── Action: requestCancel ──────────────────────────────────────────────
   //
-  // U4 cancel router: route to off-chain (pre-submit) or on-chain (post-submit)
-  // based on the row's `detailedStatus`. The pre-submit branch is a
-  // single-frame writer — it sets a synth-row CANCELLED status and emits the
-  // terminal `cancelled-local` event; the wallet's prove may continue running
-  // but its result is dropped on return.
+  // U5 cancel-refactor: post-submit-only. The pre-submit branch (off-chain
+  // abort via `requestLocalCancel` + `cancelPreSubmitByQueueId`) was moved
+  // to the in-flow modal in U1/U2/U3. This callback is now a straight
+  // shot at the on-chain replacement-tx race.
   const requestCancel = useCallback(async (): Promise<void> => {
-    const synth = row.synthRow
-
     if (localInFlight !== null) {
       // Mutual-exclusion / mid-flight defensive guard. UI should already
       // disable the button, but a race could still slip through.
@@ -313,96 +267,6 @@ export function useActivityRowRemediation(
       return
     }
 
-    // ─── Pre-submit branch (U4) ───────────────────────────────────────────
-    if (
-      synth !== undefined &&
-      synth.operationId !== undefined &&
-      synth.detailedStatus &&
-      PRE_SUBMIT_STATUSES.has(synth.detailedStatus)
-    ) {
-      // Stale-callback guard: a prior tap already terminalized this row.
-      if (synth.detailedStatus === QueueStatus.CANCELLED) {
-        console.warn("[Cancel] BAIL: row already CANCELLED")
-        return
-      }
-
-      // Defense-in-depth: the visibility gate (`preSubmitEligible`) already
-      // checks `opContext.operationId === synth.operationId`, so the button
-      // shouldn't be tappable for a non-active row. But `requestCancel` is
-      // an exposed callback — if it's invoked anyway (stale callback,
-      // programmatic call, future caller), refuse to terminalize a synth
-      // row whose op id doesn't match the active prove. Otherwise we'd
-      // mark THIS row CANCELLED while the user's actual in-flight prove
-      // (a different op id) keeps running uninterrupted.
-      const ctx = provingProgress.getCurrentOperationContext()
-      if (ctx?.operationId !== synth.operationId) {
-        console.warn("[Cancel] BAIL: opContext mismatch in pre-submit branch", {
-          ctxOpId: ctx?.operationId,
-          synthOpId: synth.operationId,
-          ctxState: ctx?.state,
-        })
-        return
-      }
-
-      setError(null)
-      // The row's own context is the in-flight prove. Off-chain cancel:
-      //  - suspended → discard the parked prove (Back button stashed it)
-      //  - active    → fire the abort signal (`requestLocalCancel`)
-      try {
-        if (ctx.state === "suspended") {
-          wallet.discardParkedProve()
-        } else {
-          wallet.requestLocalCancel()
-        }
-      } catch (err) {
-        // Defensive — neither call is documented to throw, but if they do
-        // we still want the synth-row write to land below.
-        console.warn(
-          "[Cancel] pre-submit cancel call threw (continuing to terminalize row):",
-          err,
-        )
-      }
-
-      try {
-        await txLifecycleService.cancelPreSubmitByQueueId(synth.queueId)
-      } catch (err) {
-        console.error("[Cancel] pre-submit: cancelPreSubmitByQueueId THREW", err)
-        setError({
-          reason: "submit-failed",
-          message: err instanceof Error ? err.message : String(err),
-        })
-        return
-      }
-
-      // Emit terminal-state with `phase: "pre-submit"` so subscribers
-      // (telemetry, the activity feed re-render hook) see it land first.
-      // The required-op-id dedupe in `provingProgress.emitTerminalState`
-      // suppresses the wallet's later catch emission for the same op id.
-      //
-      // U6: source the flow kind from the live operation context so the
-      // compound dedupe key `cancelled-local:${kind}:${opId}` matches
-      // the wallet's late-catch emit for non-send flows (withdraw,
-      // paylink-create). The op-context's `kind` is typed as the broad
-      // `TxKind` but for an original-flow prove it's always one of
-      // `"send" | "withdraw" | "paylink-create"`. The runtime guard in
-      // `emitTerminalState` rejects replacement-leg kinds (`cancel` /
-      // `speedup`) on the cancelled-local branch — so a future bug that
-      // registers a replacement-leg context surfaces loudly here rather
-      // than masking via the prior hardcoded `"send"`.
-      const flowKind =
-        ctx.kind === "withdraw" || ctx.kind === "paylink-create"
-          ? ctx.kind
-          : "send"
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: flowKind,
-        operationId: synth.operationId,
-        phase: "pre-submit",
-      })
-      return
-    }
-
-    // ─── Post-submit branch (existing) ────────────────────────────────────
     setError(null)
     setLocalInFlight("cancel")
 
@@ -577,7 +441,6 @@ export function useActivityRowRemediation(
     row.synthRow,
     pendingRecord,
     cancelRecord,
-    preSubmitEligible,
     postSubmitEligible,
     row.canShowCancel,
   ])

@@ -5,11 +5,16 @@ import SwiftUI
 /// numpad-driven amount field. Step transitions are React-driven; this view
 /// just renders the right surface per `step`:
 ///
-/// - `amount`  → cards + decimal-pad keyboard
-/// - `confirm` → cards + ContactConfirmationSheet (presented as a sheet)
-/// - `sending` → cards + proving overlay (stage + elapsed)
-/// - `success` → SendSuccessView covering everything
-/// - `failed`  → cards + error banner with retry action
+/// - `amount`        → cards + decimal-pad keyboard
+/// - `confirm`       → cards + ContactConfirmationSheet (mode: .confirm)
+/// - `sending`       → cards + ContactConfirmationSheet (mode: .sending)
+/// - `cleaning-up`   → cards + ContactConfirmationSheet (mode: .cleaningUp)
+/// - `failed`        → cards + ContactConfirmationSheet (mode: .failed)
+/// - `success`       → SendSuccessView covering everything
+///
+/// U1 cancel-refactor: the modal stays mounted from Confirm tap through
+/// `result.txHash` resolution, with `mode`-driven rendering replacing the
+/// previous `confirm` modal + full-screen `provingOverlay` flicker.
 struct ContactAmountFlowContentView: View {
     @ObservedObject var viewModel: ContactAmountFlowViewModel
 
@@ -19,10 +24,15 @@ struct ContactAmountFlowContentView: View {
     var onCancelConfirm: () -> Void = {}
     var onDone: () -> Void = {}
     var onRetry: () -> Void = {}
-    /// U9: user tapped Cancel on the local-prove overlay. The hook calls
-    /// `wallet.suspendCurrentProve()` and either parks the prove (returning
-    /// to the user-input step) or fires `'too-late'` / `'no-active-prove'`.
+    /// User tapped Cancel during the in-flow proving step. Calls
+    /// `wallet.requestLocalCancel()` (U1 cancel-refactor — abort, not park).
     var onRequestLocalCancel: () -> Void = {}
+    /// User tapped "View in Activity" on the submitted-tracking-failed
+    /// failure UI. Dismisses the modal and navigates to activity tab.
+    var onViewActivity: () -> Void = {}
+    /// User tapped "Retry cancel" on the cancel-failed failure UI. Re-runs
+    /// `cancelPreSubmitByQueueId` for the captured queueId.
+    var onRetryCancel: () -> Void = {}
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
@@ -46,10 +56,6 @@ struct ContactAmountFlowContentView: View {
             // don't flash back to the amount-entry view between transitions.
             mainContent
                 .opacity((viewModel.step == "success" || viewModel.step == "handed-off") ? 0 : 1)
-
-            if viewModel.step == "sending" {
-                provingOverlay
-            }
 
             if viewModel.step == "success" {
                 SendSuccessView(
@@ -84,27 +90,60 @@ struct ContactAmountFlowContentView: View {
         .sheet(isPresented: confirmBinding) {
             ContactConfirmationSheet(
                 mode: mode,
+                sheetState: sheetState,
                 contact: viewModel.contact,
                 amount: amountValue,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                provingStage: viewModel.provingStage,
+                provingElapsed: viewModel.provingElapsed,
+                errorMessage: viewModel.errorMessage,
+                failureKind: viewModel.failureKind,
                 onClose: { onCancelConfirm() },
-                onConfirm: { onConfirmTap() }
+                onConfirm: { onConfirmTap() },
+                onCancel: { onRequestLocalCancel() },
+                onRetry: { onRetry() },
+                onViewActivity: { onViewActivity() },
+                onRetryCancel: { onRetryCancel() }
             )
-            .modifier(ConfirmSheetPresentationModifier())
+            .modifier(
+                ConfirmSheetPresentationModifier(
+                    interactiveDismissDisabled:
+                        viewModel.step == "sending" || viewModel.step == "cleaning-up"
+                )
+            )
         }
     }
 
+    /// U1 cancel-refactor: the modal stays mounted across confirm/sending/
+    /// cleaning-up/failed states. The SET handler only fires `onCancelConfirm`
+    /// when step is "confirm" — during the other states a swipe-down is
+    /// disabled by `interactiveDismissDisabled` (sending/cleaning-up) or
+    /// flows through the failed-state CTAs (failed).
     private var confirmBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.step == "confirm" },
+            get: {
+                viewModel.step == "confirm"
+                    || viewModel.step == "sending"
+                    || viewModel.step == "cleaning-up"
+                    || viewModel.step == "failed"
+            },
             set: { newValue in
                 if !newValue && viewModel.step == "confirm" {
                     onCancelConfirm()
                 }
             }
         )
+    }
+
+    private var sheetState: ContactConfirmationSheet.SheetState {
+        switch viewModel.step {
+        case "sending": return .sending
+        case "cleaning-up": return .cleaningUp
+        case "failed": return .failed
+        default: return .confirm
+        }
     }
 
     // MARK: - Main content (cards + amount entry + bottom CTA)
@@ -301,76 +340,19 @@ struct ContactAmountFlowContentView: View {
             )
     }
 
-    // MARK: - Proving overlay (sending step)
-
-    private var provingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.85).ignoresSafeArea()
-
-            VStack(spacing: 24) {
-                if viewModel.cancelTerminalState == "cancelled-local" {
-                    TxRaceTerminalPill(kind: .cancelledLocal)
-                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
-                } else {
-                    RotatingSpinnerIcon(size: 32, color: .white)
-                        .frame(width: 40, height: 40)
-
-                    VStack(spacing: 8) {
-                        Text(viewModel.provingStage.isEmpty ? "Sending..." : viewModel.provingStage)
-                            .font(.appSectionHead)
-                            .foregroundColor(.white)
-                        if viewModel.provingElapsed > 0 {
-                            Text("\(viewModel.provingElapsed)s elapsed")
-                                .font(.appBodySmall)
-                                .foregroundColor(AppTheme.secondaryText)
-                        }
-                    }
-
-                    // U9: off-chain cancel affordance. Visible while the
-                    // local prove is running and no terminal state has
-                    // been set; tapping suspends the prove and returns
-                    // the user to the input screen with all values kept.
-                    if showLocalCancelButton {
-                        Button(action: onRequestLocalCancel) {
-                            Text("Cancel")
-                                .font(.appBodyMedium)
-                                .foregroundColor(.white)
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 10)
-                                .background(
-                                    Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                                )
-                        }
-                        .padding(.top, 8)
-                    }
-                }
-            }
-            .animation(.easeOut(duration: 0.6), value: viewModel.cancelTerminalState)
-        }
-        .onChange(of: viewModel.cancelTerminalState) { newState in
-            // After the cancelled-local pill animates in, dwell ~600ms
-            // then clear the overlay state. The underlying user-input
-            // ContentView is still mounted (parent React state never
-            // cleared) so the user sees their previous values
-            // immediately. React drives `step` back to "amount" in
-            // parallel via the U8 hook.
-            guard newState == "cancelled-local" else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                viewModel.cancelTerminalState = ""
-            }
-        }
-    }
-
-    /// Cancel button is visible during the active proving stages
-    /// (Simulating / Witgen / Proving) and hidden once the prove
-    /// completes (`provingStage === ""`) or a terminal state has fired.
-    private var showLocalCancelButton: Bool {
-        guard viewModel.cancelTerminalState.isEmpty else { return false }
-        return !viewModel.provingStage.isEmpty
-    }
+    // U1 cancel-refactor: the proving-overlay block is removed. The modal
+    // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
+    // cleaning-up/failed states and renders the proving-stage text +
+    // Cancel button + failed-state CTAs inline via its `sheetState` prop.
 }
 
+/// `interactiveDismissDisabled` is set during sending + cleaning-up so a
+/// swipe-down gesture can't tear the modal off the screen mid-prove. Without
+/// this gate, the sheet's `presentationDragIndicator(.visible)` lets the user
+/// swipe-dismiss during proving, violating the modal-stays-mounted contract.
 private struct ConfirmSheetPresentationModifier: ViewModifier {
+    let interactiveDismissDisabled: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             content
@@ -378,12 +360,15 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(24)
                 .presentationBackground(AppTheme.background)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.height(500)])
                 .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         } else {
             content
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         }
     }
 }
@@ -420,9 +405,11 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var provingElapsed: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
-    /// U9: "" or "cancelled-local". Drives the local-prove overlay's
-    /// auto-dismiss + cancelled-local pill.
-    @Published var cancelTerminalState: String = ""
+    /// U1 cancel-refactor: failure discriminator for the `.failed` mode of
+    /// `ContactConfirmationSheet`. "generic" → "Try again"; "submitted-tracking-failed"
+    /// → "View in Activity"; "cancel-failed" → "Retry cancel". React drives
+    /// this from `usePaymentFlow` based on the catch-classified error.
+    @Published var failureKind: String = "generic"
     /// U9: optional override for the Send-button rendering on the
     /// user-input view. Nil → standard CTA; non-nil → parked-prove
     /// rendering (held / failed states). Mirrors the U8 hook surface.

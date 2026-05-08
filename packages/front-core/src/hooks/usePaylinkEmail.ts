@@ -7,9 +7,9 @@ import {
   PaylinkParams,
   DEFAULT_CONTRACTS,
   Network,
+  SubmittedPendingRecordPersistError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { nextOperationId } from "@obsidion/sdk"
 import { TransactionService, TransactionStorage, NetworkStorage } from "src/core"
 import { globalEventEmitter } from "src/core/services"
 import {
@@ -29,6 +29,13 @@ export interface EmailPaymentResult {
   paymentLink?: string
   queueId?: string
   paylinkParams?: PaylinkParams
+  /**
+   * Codex round-5 SHOULD-FIX: typed flag for the
+   * `SubmittedPendingRecordPersistError` path. See `usePaylink.ts` —
+   * caller must treat this as a non-retryable submitted state to avoid
+   * double-escrow on Send re-tap.
+   */
+  submittedTrackingFailed?: boolean
 }
 
 export interface EmailClaimResult {
@@ -132,9 +139,15 @@ export const usePaylinkEmail = () => {
   /**
    * Create an email-protected paylink.
    * Computes email hash, deploys escrow contract, generates encrypted payment link.
+   *
+   * **U3 caller-pre-mint contract:** the caller MUST pre-mint `queueId`
+   * (from `transactionService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
+   * and `operationId` (from `nextOperationId("paylink-create")`) and pass
+   * them in. See `createDirectPaylink` for the rationale — same contract.
    */
   const createEmailPaylink = useCallback(
     async (
+      ids: { queueId: string; operationId: string },
       amount: string,
       expirationDays: number,
       email: string,
@@ -145,21 +158,10 @@ export const usePaylinkEmail = () => {
       }
 
       setIsProcessing(true)
+      const { queueId, operationId } = ids
+      setCurrentQueueId(queueId)
 
-      // Codex round-3 MUST-FIX: hoist `newQueueId` outside the try (see
-      // usePaylink.ts:148 for full rationale). React state
-      // `currentQueueId` is stale on the first attempt because
-      // setCurrentQueueId is async; using it in the catch block leaks
-      // the synth row into a permanent PENDING.
-      let newQueueId: string | undefined
       try {
-        newQueueId = await transactionService.startTrackingTx(
-          PaylinkActionEnum.PAY,
-          240000,
-          paylinkService,
-        )
-        setCurrentQueueId(newQueueId)
-
         // Compute email commitment hash
         const emailHash = await paylinkService.computeCommitmentHash(
           DEFAULT_CONTRACTS.paylinkEmail,
@@ -194,14 +196,7 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        // U4: pre-submit synth row + op-id minting so proving-progress events
-        // and the wallet's cancelled-local emit on AbortError route to this
-        // row's queueId. The email recipient is known up front (entered on the
-        // amount step) so we can write it to the row immediately; the
-        // contract-derived fields (secret, partialAddress, paylink URL) get
-        // patched on after `createPaylinkContract` returns.
-        const operationId = nextOperationId("paylink-create")
-        await transactionService.recordPreSubmitPaylinkRow(newQueueId, operationId, {
+        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
           action: PaylinkActionEnum.PAY,
           flavor: "email",
           token: { ...usedToken },
@@ -223,15 +218,15 @@ export const usePaylinkEmail = () => {
         // BEFORE generatePaymentLink. See usePaylink.ts for rationale —
         // the polling loop's terminal write needs to be able to match the
         // row by tx hash even if link generation throws.
-        await transactionService.patchTxHashForQueue(newQueueId, txHash)
-        await transactionService.patchPaylinkSynthRow(newQueueId, {
+        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await transactionService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
         })
 
         // Generate encrypted payment link
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-        await transactionService.patchPaylinkSynthRow(newQueueId, {
+        await transactionService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
         // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
@@ -245,19 +240,58 @@ export const usePaylinkEmail = () => {
           success: true,
           txHash,
           paymentLink,
-          queueId: newQueueId,
+          queueId,
           paylinkParams,
         }
       } catch (error) {
-        console.error("Failed to create email paylink:", error)
-        if (newQueueId !== undefined) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            error instanceof Error ? error.message : "Unknown error",
-          )
+        // U3: AbortError early-return. See usePaylink.ts for the rationale.
+        const isAbort =
+          error instanceof Error &&
+          (error.name === "AbortError" || error.message === "AbortError")
+        if (isAbort) {
+          return {
+            success: false,
+            error: "AbortError",
+          }
         }
+        // Codex round-4 MUST-FIX + round-5 correction: parity with
+        // `usePaylink.createDirectPaylink`. The deploy tx is on-chain
+        // even though `pendingTxStore.create(...)` failed — writing
+        // FAILED would mis-classify a successful submit. We patch the
+        // row's on-chain hash so it can be matched against an on-chain
+        // receipt by hand, but the synth row will stay MINING until the
+        // user navigates to Activity (no auto-reconciliation — see
+        // usePaylink.ts for the full rationale and the
+        // out-of-scope hash-probe-registry follow-up). Caller MUST
+        // distinguish via `submittedTrackingFailed: true`.
+        if (error instanceof SubmittedPendingRecordPersistError) {
+          console.error(
+            "[usePaylinkEmail] paylink-deploy submitted but pending-record persist failed:",
+            error.message,
+          )
+          try {
+            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+          } catch (patchErr) {
+            console.error(
+              "[usePaylinkEmail] patchTxHashForQueue failed in persist-error path:",
+              patchErr,
+            )
+          }
+          return {
+            success: false,
+            error: `Submitted; tracking failed: ${error.cause.message}`,
+            txHash: error.txHash,
+            queueId,
+            submittedTrackingFailed: true,
+          }
+        }
+        console.error("Failed to create email paylink:", error)
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.FAILED,
+          undefined,
+          error instanceof Error ? error.message : "Unknown error",
+        )
         return {
           success: false,
           error: error instanceof Error ? error.message : "Unknown error occurred",

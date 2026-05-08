@@ -19,10 +19,13 @@
  *     isPreSignError — only confirmed pre-sign failures (WebAuthn cancel,
  *     validation throws) remove the seed record. Post-sign failures patch it
  *     to phase='failed' so a potentially-landed burn stays recoverable.
- *   - U7 cancel: replaces legacy cancelBeforeSign. Calls
- *     `wallet.suspendCurrentProve` to park the in-flight prove BEFORE submit;
- *     on parked, returns to confirm with inputs preserved so a re-tap engages
- *     the parked-prove fast path. On 'too-late', surfaces an alert and resets.
+ *   - U2 cancel-refactor: replaces park-for-re-tap with abort-and-discard.
+ *     `cancel()` calls `wallet.requestLocalCancel`; on `'aborted-local'`,
+ *     writes CANCELLED via the cross-store router (`wdraw_*` prefix →
+ *     `WithdrawalStorage.cancelByLocalId`) and parks the modal in
+ *     `cleaning-up` until BB drains (operation-context-change releases back
+ *     to the confirm step with state intact). On `'too-late'`, the L2 burn
+ *     already submitted — alert + dismiss to home; do NOT corrupt the row.
  *   - Stale closures: values that cross the exitToL1Private await (recipient,
  *     amount, alias) are captured into a ref at Confirm tap so the hook can't
  *     read a mutated state mid-flight.
@@ -30,10 +33,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
-import type { Address, Hex } from "viem"
+import { isHash, type Address, type Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { nextOperationId, ObsidionWallet, QueueStatus } from "@obsidion/sdk"
+import {
+  nextOperationId,
+  QueueStatus,
+  SubmittedPendingRecordPersistError,
+} from "@obsidion/sdk"
 import {
   useAssetContext,
   TxLifecycleService,
@@ -70,7 +77,22 @@ function mapProvingStageToWithdrawStatus(stage: ProvingStage): QueueStatus | und
   }
 }
 
-export type WithdrawStep = "idle" | "amount" | "confirm" | "sending" | "success" | "failed"
+/**
+ * U2 cancel-refactor: `"cleaning-up"` is a transient state entered after a
+ * successful `cancelPreSubmitByQueueId` writeback. The modal sits with Cancel
+ * disabled while BB native finishes the discarded prove in the background;
+ * once `withProvingScope`'s finally clears the operation context, the
+ * `operation-context-change` listener releases us back to `"confirm"` with
+ * input fields preserved.
+ */
+export type WithdrawStep =
+  | "idle"
+  | "amount"
+  | "confirm"
+  | "sending"
+  | "cleaning-up"
+  | "success"
+  | "failed"
 
 export interface WithdrawInitiateParams {
   recipient: Address
@@ -87,6 +109,14 @@ interface PendingDraft {
   recipientAlias: string
   recipientProvenance: WithdrawalProvenance
   tokenSymbol: string
+  /**
+   * U2 round-1 MUST-FIX (Codex): live L2 tx hash captured the moment the
+   * wallet emits `Mining`. Drives the `lifecycle.isRaceInPrep(liveTxHash)`
+   * gate in the `exitToL1Private` catch path so a generic post-Mining
+   * failure doesn't clobber the race-terminal subscriber's authoritative
+   * cancel-related writeback. Mirrors the storage patch in `detailedStatusOff`.
+   */
+  l2TxHash?: string
 }
 
 export interface WithdrawFlowState {
@@ -97,8 +127,6 @@ export interface WithdrawFlowState {
   amount: string
   tokenSymbol: string
   errorMessage: string
-  provingStage: string
-  provingElapsed: number
   l1TxHash: string
   /** Authoritative key for the in-flight record. Drives the retry path. */
   activeKey: string | null
@@ -119,16 +147,22 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
   retry: () => Promise<void>
   reset: () => void
   /**
-   * U7: cancel an in-progress withdraw during the `sending` step. Computes a
-   * withdraw-shaped `ParkedProveInputs` fingerprint and calls
-   * `wallet.suspendCurrentProve({ inputFingerprint })`. On `'parked'`, the
-   * UI returns to the confirm step with all input fields preserved so a
-   * re-tap engages the parked-prove fast path. On `'too-late'`, surfaces
-   * an alert and resets. On `'no-active-prove'`, defensive no-op.
+   * U2 cancel-refactor: cancel an in-progress withdraw during `sending`.
+   * Calls `wallet.requestLocalCancel` (abort-and-discard, replacing the
+   * earlier park-for-re-tap semantics).
    *
-   * Replaces the legacy `cancelBeforeSign` which only flipped a flag and
-   * deferred decisions to `submit()`'s post-await branch — that pattern
-   * couldn't actually abort the in-flight prove.
+   * Phase branches:
+   * - `'aborted-local'` → abort fired during sim/witgen/proving. Write
+   *   CANCELLED to `WithdrawalStorage` via the cross-store router (the
+   *   `wdraw_*` queueId routes to `WithdrawalStorage.cancelByLocalId`); emit
+   *   the cancelled-local terminal-state event; transition to
+   *   `cleaning-up` and wait for BB drain (operation-context-change releases
+   *   us back to `confirm` with state preserved).
+   * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
+   *   or persist). The L2 burn already submitted; corrupting the row to
+   *   CANCELLED would mis-classify a successful withdrawal. Surface alert
+   *   + dismiss to home.
+   * - `'no-active-prove'` / `'suspended-no-op'` → defensive no-op.
    */
   cancel: () => void
 }
@@ -179,8 +213,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   const [amount, setAmountState] = useState<string>("")
   const [tokenSymbol, setTokenSymbol] = useState<string>("USDC")
   const [errorMessage, setErrorMessage] = useState<string>("")
-  const [provingStage, setProvingStage] = useState<string>("")
-  const [provingElapsed, setProvingElapsed] = useState<number>(0)
   const [l1TxHash, setL1TxHash] = useState<string>("")
   const [activeKey, setActiveKey] = useState<string | null>(null)
 
@@ -193,61 +225,44 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // synchronously on entry, released in finally so a throw can't strand it.
   const inFlightRef = useRef<boolean>(false)
 
-  // Proving-progress bookkeeping mirrors app/(tabs)/index.tsx.
-  const provingStartRef = useRef<number>(0)
-  const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  // Smoke-feedback round-1: removed the per-stage proving UI subscription
+  // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
+  // The U2 detailedStatusOff listener inside `submit()` still patches the
+  // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
+  // independent of the React state used by the modal.
 
-  // Shadow of `step` accessible from the proving-progress listeners.
-  // `provingProgress` is a module-global EventEmitter shared with Send and
-  // Paylink flows — a reset from one flow would otherwise clear another
-  // flow's overlay. Gating listener side-effects on step === "sending"
-  // means a cross-flow emitReset can't stomp our UI when we're idle.
-  const stepRef = useRef<WithdrawStep>("idle")
-
-  // Keep stepRef in sync for use inside the proving-progress listeners.
+  // ─── Cleaning-up state release (U2 cancel-refactor) ───────────────────────
+  //
+  // After a successful CANCELLED writeback, the modal sits in
+  // `step = "cleaning-up"`. BB native finishes the discarded prove in the
+  // background; when `withProvingScope`'s finally fires, the operation
+  // context clears and we navigate back to `step = "confirm"` with input
+  // fields preserved. Mirrors `usePaymentFlow`'s U1 pattern.
   useEffect(() => {
-    stepRef.current = step
-  }, [step])
-
-  // ── Proving progress subscription ─────────────────────────────────────────
-  useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
-      if (stepRef.current !== "sending") return
-      setProvingStage(stage)
-      provingStartRef.current = startTime
-      setProvingElapsed(0)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      provingTimerRef.current = setInterval(() => {
-        setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
-      }, 1000)
+    if (step !== "cleaning-up") return
+    const releaseToConfirm = () => {
+      // Reset reentrance guard so a subsequent Confirm tap can re-arm.
+      inFlightRef.current = false
+      pendingDraftRef.current = null
+      setStep("confirm")
     }
-
-    const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stepRef.current !== "sending") return
-      if (stage === ProvingStage.Mining) {
-        setProvingStage("")
-        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+    // Immediate-clear race: the context may have cleared between when
+    // `cancel()` set the step and when this effect ran. Check synchronously
+    // before subscribing to avoid hanging in cleaning-up forever.
+    if (provingProgress.getCurrentOperationContext() === undefined) {
+      releaseToConfirm()
+      return
+    }
+    const handleContextChange = (ev: { context: unknown }) => {
+      if (ev.context === undefined) {
+        releaseToConfirm()
       }
     }
-
-    const handleReset = () => {
-      if (stepRef.current !== "sending") return
-      setProvingStage("")
-      setProvingElapsed(0)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-    }
-
-    provingProgress.on("stage-start", handleStageStart)
-    provingProgress.on("stage-complete", handleStageComplete)
-    provingProgress.on("reset", handleReset)
-
+    provingProgress.on("operation-context-change", handleContextChange)
     return () => {
-      provingProgress.off("stage-start", handleStageStart)
-      provingProgress.off("stage-complete", handleStageComplete)
-      provingProgress.off("reset", handleReset)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+      provingProgress.off("operation-context-change", handleContextChange)
     }
-  }, [])
+  }, [step])
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
@@ -261,6 +276,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     setL1TxHash("")
     setActiveKey(null)
     pendingDraftRef.current = null
+    // Smoke-feedback round-2 issue B: defensive reset of the in-flight
+    // guard. The submit() finally always clears it on the happy path, but
+    // re-entering via `initiate` after a previous run guarantees fresh
+    // state regardless of any earlier abnormal termination.
+    inFlightRef.current = false
     setStep("amount")
   }, [])
 
@@ -358,27 +378,65 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // writes to TransactionStorage only — withdraw rows live in WithdrawalStorage,
       // so this hook owns the bridge for them. Detached after the sending phase
       // resolves (success / failed / cancel-after-burn).
+      //
+      // U2 R7.1: on Mining, ALSO patch `l2TxHash`. The wallet emits Mining
+      // BEFORE `aztecNode.sendTx` with the proven tx hash already computed
+      // (see ProvingProgressEvent.txHash docstring). Without this, the
+      // detail-sheet bridge-DTO `remediation` extension (R7 / U4) cannot
+      // resolve a usable L2 hash for `wallet.proveCancel` — `markMined`
+      // doesn't write `l2TxHash` until AFTER the L2 mine, which is too late
+      // for the early-cancel window.
       const detailedStatusOff = (() => {
-        const handler = (e: { stage: ProvingStage; operationId?: string }) => {
+        const handler = (e: {
+          stage: ProvingStage
+          operationId?: string
+          txHash?: string
+        }) => {
           if (e.operationId !== operationId) return
           const mapped = mapProvingStageToWithdrawStatus(e.stage)
           if (mapped === undefined) return
+          const patch: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase"> = {
+            phase: "submitting",
+            detailedStatus: mapped,
+          }
+          if (e.stage === ProvingStage.Mining && e.txHash && isHash(e.txHash)) {
+            patch.l2TxHash = e.txHash
+            // U2 round-1 MUST-FIX (Codex): also update the live draft so
+            // the catch path's `lifecycle.isRaceInPrep(liveTxHash)` gate
+            // can see the L2 tx hash for the active in-flight withdrawal.
+            // Without this, a cancel race that fires after Mining but
+            // before `markMined` resolves would slip through the gate
+            // and the generic catch would patch the row to phase=failed,
+            // racing the race-terminal subscriber's authoritative writeback.
+            if (pendingDraftRef.current) {
+              pendingDraftRef.current = {
+                ...pendingDraftRef.current,
+                l2TxHash: e.txHash,
+              }
+            }
+          }
           // Mining is post-submit (the wallet emits it BEFORE node.sendTx).
           // Patching at Mining is fine — the row is still phase: "submitting"
           // until markMined runs.
-          void store.patch(draft.localId, { phase: "submitting", detailedStatus: mapped }).catch(
-            (err) => {
-              console.warn("[useWithdrawFlow] detailedStatus patch failed:", err)
-            },
-          )
+          void store.patch(draft.localId, patch).catch((err) => {
+            console.warn("[useWithdrawFlow] detailedStatus patch failed:", err)
+          })
         }
         provingProgress.on("stage-start", handler)
         return () => provingProgress.off("stage-start", handler)
       })()
 
-      // 2. Sign + mine the L2 burn. The SDK entrypoint signing path triggers
+      // 2. Sign + submit the L2 burn. The SDK entrypoint signing path triggers
       //    the implicit WebAuthn/passkey prompt.
-      let txResult: { txHash: string; blockNumber: number; rawAmount: bigint }
+      //
+      // Smoke-feedback round-1: HAND-OFF after submit (post-persist), not
+      // after mining. `handle.txHash` resolves once the wallet has finished
+      // `aztecNode.sendTx` + `persistPendingRecord`. The mining wait runs
+      // detached so the modal can dismiss as soon as the L2 burn is on-
+      // chain — mirrors `usePaymentFlow.handleConfirmSend`'s handed-off
+      // pattern. Without this, the user stares at a "Submitting…" CTA
+      // for the entire L2 mine window (~minutes on testnet).
+      let submittedTxHash: string
       try {
         const ethRecipient = EthAddress.fromString(draft.recipient)
         const handle = await bridgeService.exitToL1Private(ethRecipient, amount, {
@@ -390,27 +448,136 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           operationId,
           kind: "withdraw",
         })
-        const settled = await handle.txPromise
-        const blockNumber =
-          settled?.blockNumber !== undefined && settled.blockNumber !== null
-            ? Number(settled.blockNumber)
-            : NaN
-        if (!settled?.txHash || Number.isNaN(blockNumber) || settled?.amount === undefined) {
-          throw new Error(
-            "SDK did not return txHash, blockNumber, or amount — upgrade the sdk patch",
-          )
-        }
-        txResult = { txHash: settled.txHash, blockNumber, rawAmount: settled.amount }
-        // U7: removed the post-await `draft.cancelled` branch. The new
-        // `cancel()` callback uses `wallet.suspendCurrentProve` to park
-        // the prove BEFORE submit, so a "Back during sending" tap either
-        // results in a parked prove (no submit happened) or `'too-late'`
-        // (the burn already landed and the user dismissed). The post-burn
-        // recoverability case the legacy flag-flip protected is now
-        // handled either by the wallet's parked-prove flow (returns
-        // 'too-late' if the user is past the abort seam) or by the
-        // existing race-terminal subscriber when an on-chain race fires.
+        // U2 cancel-refactor: `cancel()` uses `wallet.requestLocalCancel`
+        // (abort, not park). Cancel during sim/witgen/proving raises
+        // `AbortError` from this await — caught below and short-circuits
+        // before any storage writeback. The post-submit `'too-late'` race
+        // is guarded by U8's `submitStarted` flag: cancels fired post-
+        // sendTx short-circuit in `cancel()` before reaching the wallet,
+        // so this await returns normally.
+        submittedTxHash = await handle.txHash
+
+        // ─── Detached: mining wait + post-mine bookkeeping ───────────────
+        //
+        // The modal dismisses (step="success" below); this continuation
+        // runs in the background. A React unmount of the hook does not
+        // cancel `handle.txPromise`. Errors here are logged, not surfaced
+        // — the row stays at phase: "submitting" so the activity feed
+        // shows it as in-flight; the next app launch's resumeAll picks
+        // it up via the persisted seed record.
+        const detachedDraft = draft
+        const detachedDetailedStatusOff = detailedStatusOff
+        const detachedHandle = handle
+        void (async () => {
+          try {
+            const settled = await detachedHandle.txPromise
+            const blockNumber =
+              settled?.blockNumber !== undefined && settled.blockNumber !== null
+                ? Number(settled.blockNumber)
+                : NaN
+            if (
+              !settled?.txHash ||
+              Number.isNaN(blockNumber) ||
+              settled?.amount === undefined
+            ) {
+              console.warn(
+                "[useWithdrawFlow] detached: SDK returned incomplete settled payload",
+                { settled },
+              )
+              detachedDetailedStatusOff()
+              lifecycle.unregisterRowSource(detachedDraft.localId)
+              return
+            }
+            try {
+              const minedRecord = await store.markMined(
+                detachedDraft.localId,
+                settled.txHash,
+                blockNumber,
+                settled.amount.toString(),
+              )
+              // U5: race-in-prep gating. If a Cancel/Speed-Up race is
+              // being prepared for this L2 tx hash, skip `tracker.submit`
+              // — the race-terminal subscriber owns both the mined-as-
+              // original (calls tracker.submit) and mined-as-replacement
+              // (writes phase=failed via cancelByLocalId) outcomes.
+              const raceInPrep = lifecycle.isRaceInPrep(settled.txHash)
+              if (!raceInPrep) {
+                try {
+                  await tracker.submit(minedRecord)
+                } catch (trackerErr) {
+                  console.warn(
+                    "[useWithdrawFlow] detached: tracker.submit failed:",
+                    trackerErr,
+                  )
+                  setTimeout(() => {
+                    void tracker.submit(minedRecord).catch((retryErr) => {
+                      console.warn(
+                        "[useWithdrawFlow] detached: in-session tracker retry failed:",
+                        retryErr,
+                      )
+                    })
+                  }, 30_000)
+                }
+              }
+            } catch (markErr) {
+              console.warn("[useWithdrawFlow] detached: markMined failed:", markErr)
+            }
+          } catch (txPromiseErr) {
+            // Mining-wait error (waitForTx timeout, node 5xx). The seed
+            // record stays at phase: "submitting"; resumeAll picks up
+            // on next app launch. Don't surface to UI — modal already
+            // dismissed.
+            console.warn(
+              "[useWithdrawFlow] detached: mining wait failed:",
+              txPromiseErr,
+            )
+          } finally {
+            detachedDetailedStatusOff()
+            lifecycle.unregisterRowSource(detachedDraft.localId)
+          }
+        })()
       } catch (err) {
+        // U2 cancel-refactor: AbortError early-return. `cancel()` already
+        // wrote CANCELLED via the cross-store router and put the modal in
+        // `cleaning-up`; falling through to the generic-failure writeback
+        // would clobber the row's `cancelReason` with a generic error
+        // message and flip the modal to `failed`.
+        const isAbort =
+          err instanceof Error && (err.name === "AbortError" || err.message === "AbortError")
+        if (isAbort) {
+          detailedStatusOff()
+          // Leave pendingDraftRef intact — the cleaning-up→confirm transition
+          // nulls it. Don't emitReset() either; the wallet's scope finally
+          // owns the operation-context-change emission that releases the
+          // modal back to `confirm`.
+          return
+        }
+
+        // Adversarial round-1 HIGH (Codex/adversarial): the L2 burn IS
+        // on-chain even though local persist failed. Do NOT patch the row
+        // to phase=failed — the user would think the burn never happened
+        // and see funds stranded. Surface the typed error so the activity-
+        // tab tracker can pick up the tx by hash and the user can monitor
+        // it. Mirrors the `SubmittedPendingRecordPersistError` handling
+        // in usePaymentFlow.handleConfirmSend.
+        if (err instanceof SubmittedPendingRecordPersistError) {
+          console.error(
+            "[useWithdrawFlow] L2 burn submitted but pending-record persist failed:",
+            err.message,
+          )
+          // The row stays at phase: "submitting" so the activity feed shows
+          // it as in-flight; tracker.submit will run on the next mount.
+          // Do NOT call store.patch with phase: "failed" — the tx is on-
+          // chain. Surface the failure to the modal so the user can navigate
+          // to Activity to monitor the tx.
+          setErrorMessage(`Submitted; tracking failed: ${err.cause.message}`)
+          setStep("failed")
+          pendingDraftRef.current = null
+          detailedStatusOff()
+          provingProgress.emitReset()
+          return
+        }
+
         // The seed record is already persisted. Three cases to distinguish:
         //
         // - Pre-sign reject (WebAuthn cancel, validation throw): the L2 tx
@@ -428,9 +595,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         //   subscriber's `cancelReason` with a generic error message.
         console.warn("[useWithdrawFlow] exitToL1Private failed:", err)
         const message = err instanceof Error ? err.message : "Withdrawal failed to sign."
-        const liveTxHash = pendingDraftRef.current
-          ? (pendingDraftRef.current as PendingDraft & { l2TxHash?: string }).l2TxHash
-          : undefined
+        const liveTxHash = pendingDraftRef.current?.l2TxHash
         const raceClaimed = liveTxHash !== undefined && lifecycle.isRaceInPrep(liveTxHash)
         if (raceClaimed) {
           // The race-terminal subscriber owns the writeback for this row.
@@ -470,64 +635,16 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // 3. Persist the L2 outcome while keeping localId as the stable key.
-      let minedRecord: WithdrawalRecord
-      try {
-        minedRecord = await store.markMined(
-          draft.localId,
-          txResult.txHash,
-          txResult.blockNumber,
-          txResult.rawAmount.toString(),
-        )
-        setActiveKey(draft.localId)
-      } catch (err) {
-        console.warn("[useWithdrawFlow] markMined failed:", err)
-        setActiveKey(draft.localId)
-        setErrorMessage("Couldn't record the mined transaction — try again.")
-        setStep("failed")
-        pendingDraftRef.current = null
-        // Codex round-1 SHOULD-FIX: free the row-source registry entry +
-        // detach the stage-event subscriber on this terminal-failure exit
-        // path too. Otherwise registry entries leak across long sessions.
-        detailedStatusOff()
-        lifecycle.unregisterRowSource(draft.localId)
-        return
-      }
-
-      // 4. Hand off to tracker — it POSTs /withdraw with exponential backoff
-      //    and starts polling /withdraw/:jobId. Failures here don't block the
-      //    success state; the bubble will carry the in-flight status.
-      // U5: race-in-prep gating. If a Cancel/Speed-Up race is being prepared
-      // for this L2 tx hash, skip `tracker.submit` — the race-terminal
-      // subscriber owns both the `mined-as-original` (calls `tracker.submit`)
-      // and `mined-as-replacement` (writes phase=failed via cancelByLocalId)
-      // outcomes. Calling submit here would race the subscriber's writeback
-      // and double-fire the L1 redeem on `mined-as-original`.
-      const raceInPrep = lifecycle.isRaceInPrep(txResult.txHash)
-      if (!raceInPrep) {
-        try {
-          await tracker.submit(minedRecord)
-        } catch (err) {
-          console.warn("[useWithdrawFlow] tracker.submit failed:", err)
-          // Record is in the store with l2_mined; `resumeAll` will retry the
-          // submission on next app launch. The success state is still valid
-          // because the burn was successful — only finalization is uncertain.
-          // Schedule an in-session retry so a user who stays in-app without
-          // relaunch still makes forward progress within ~30s.
-          setTimeout(() => {
-            void tracker.submit(minedRecord).catch((retryErr) => {
-              console.warn("[useWithdrawFlow] in-session tracker retry failed:", retryErr)
-            })
-          }, 30_000)
-        }
-      }
-
+      // ─── Hand off — modal dismisses, mining wait runs detached above ────
+      //
+      // Smoke-feedback round-1: transition to "success" the moment the
+      // L2 burn is submitted (post-persist), not after waitForTx
+      // resolves. The detached IIFE inside the try block above continues
+      // markMined + tracker.submit in the background. The user is
+      // returned to the home screen immediately while the bridge
+      // pipeline finalizes.
       pendingDraftRef.current = null
-      detailedStatusOff()
-      // Codex round-1 SHOULD-FIX: free the row-source registry entry on the
-      // success path too — long sessions creating many successful withdraws
-      // would otherwise leak registry entries indefinitely.
-      lifecycle.unregisterRowSource(draft.localId)
+      setActiveKey(draft.localId)
       setL1TxHash("")
       setStep("success")
     } finally {
@@ -575,12 +692,15 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   }, [])
 
   /**
-   * U7: cancel during the sending step. Computes a withdraw-shaped
-   * `ParkedWithdrawInputs` fingerprint and calls
-   * `wallet.suspendCurrentProve` to park the in-flight prove. On `'parked'`,
-   * the UI returns to the confirm step with all input fields preserved so
-   * a re-tap engages the parked-prove fast path. Replaces the legacy
-   * `cancelBeforeSign` flag-flip which couldn't actually abort the prove.
+   * U2 cancel-refactor: cancel during the sending step (abort, not park).
+   *
+   * Calls `wallet.requestLocalCancel`. On `'aborted-local'`, writes
+   * CANCELLED to `WithdrawalStorage` via the cross-store router (the
+   * `wdraw_*` queueId routes to `WithdrawalStorage.cancelByLocalId`),
+   * emits the cancelled-local terminal-state event, and parks the modal
+   * in `cleaning-up` until BB native drains. On `'too-late'`, the L2
+   * burn already submitted — alert + reset to home (the row tracker
+   * continues normally and the activity-tab bubble surfaces the tx).
    */
   const cancel = useCallback(() => {
     if (!obsidionWallet) {
@@ -594,36 +714,80 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // existing reset()/back behavior at the integration layer applies.
       return
     }
-    if (!recipient || !amount) {
-      // Without recipient + amount we can't shape the parked-prove
-      // fingerprint. Bail to the confirm step without parking; user can
-      // re-tap normally.
+
+    // Capture the draft synchronously BEFORE any state changes — `reset()`
+    // / failure paths null `pendingDraftRef.current`, so a transient race
+    // where Cancel fires concurrently with `submit()`'s failure cleanup
+    // would otherwise see a null draft mid-call.
+    const draft = pendingDraftRef.current
+    if (!draft) {
+      // No active draft — defensive no-op + step transition to keep UI
+      // recoverable. Don't call any wallet primitive.
       setStep("confirm")
       return
     }
-    const inputFingerprint = ObsidionWallet.computeInputFingerprint({
-      kind: "withdraw",
-      recipient: recipient.toLowerCase(),
-      amount: BigInt(Math.round(parseFloat(amount) * 1_000_000)),
-      tokenSymbol,
-      ...(recipientAlias ? { recipientAlias } : {}),
-      feeMethodKind: "sponsored",
-    })
-    const result = obsidionWallet.suspendCurrentProve({ inputFingerprint })
-    if (result.phase === "parked") {
-      // Pill-dwell delay matches the send path's U9 overlay auto-dismiss.
-      // Hold the sending screen for 600ms then return to the confirm step
-      // without clearing input fields — the user re-confirms with the
-      // same values and the parked-prove fast path engages.
-      setTimeout(() => {
-        setStep("confirm")
-      }, 600)
-    } else if (result.phase === "too-late") {
+
+    const result = obsidionWallet.requestLocalCancel()
+
+    if (result.phase === "aborted-local") {
+      // Frontend-races round-1 SHOULD-FIX: synchronous step flip BEFORE
+      // the async writeback so a re-tap of the Cancel button during the
+      // AsyncStorage write window is gated by `step !== "sending"` in the
+      // SwiftUI Cancel button render path.
+      setStep("cleaning-up")
+      // Smoke-feedback round-3 SHOULD-FIX (Codex): emit the phased
+      // terminal-state event SYNCHRONOUSLY, BEFORE the async writeback
+      // schedules its `.then`. The wallet's outer-catch fires
+      // `emitTerminalState({state: "cancelled-local"})` (no phase) when
+      // AbortError propagates from `withProvingScope` — and the dedupe
+      // in `provingProgress.emitTerminalState` keeps the FIRST event per
+      // `(kind, operationId)`. If we wait for the storage write to
+      // resolve before emitting (especially during sim/witgen where the
+      // wallet's catch fires fast), the wallet's no-phase emit wins the
+      // dedupe and subscribers that key on `phase: "pre-submit"` see the
+      // less-specific event. Emitting synchronously here registers the
+      // dedupe with the phased shape first.
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "withdraw",
+        operationId: draft.operationId,
+        phase: "pre-submit",
+      })
+      const lifecycle = TxLifecycleService.getInstance()
+      void lifecycle
+        .cancelPreSubmitByQueueId(draft.localId)
+        .then(() => {
+          // Already in `cleaning-up`; the operation-context-change effect
+          // releases back to `confirm` when BB drains. Phased terminal
+          // event already emitted synchronously above.
+        })
+        .catch((err) => {
+          console.warn(
+            "[useWithdrawFlow] cancelPreSubmitByQueueId failed; staying in cleaning-up for BB drain:",
+            err,
+          )
+          // Stay in `cleaning-up` so BB native gets to drain before a
+          // re-tap of Confirm tries to start a new prove (which would
+          // throw `LocalProvingInFlight`). The error surfaces inline via
+          // setErrorMessage; the cleaning-up release effect navigates
+          // back when the operation context clears.
+          setErrorMessage(
+            `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+          )
+        })
+      return
+    }
+
+    if (result.phase === "too-late") {
       Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
       reset()
+      return
     }
-    // 'no-active-prove' → defensive no-op (nothing to suspend).
-  }, [obsidionWallet, step, recipient, amount, tokenSymbol, recipientAlias, reset])
+
+    // 'no-active-prove' / 'suspended-no-op' → defensive no-op. The modal
+    // will dismiss naturally once the in-flight `submit()` resolves (or
+    // its failure path fires).
+  }, [obsidionWallet, step, reset])
 
   // ── Handle ─────────────────────────────────────────────────────────────────
 
@@ -636,8 +800,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       amount,
       tokenSymbol,
       errorMessage,
-      provingStage,
-      provingElapsed,
       l1TxHash,
       activeKey,
       initiate,
@@ -656,8 +818,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       amount,
       tokenSymbol,
       errorMessage,
-      provingStage,
-      provingElapsed,
       l1TxHash,
       activeKey,
       initiate,

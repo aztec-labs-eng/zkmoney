@@ -1,9 +1,11 @@
 import SwiftUI
 
 /// Bottom sheet shown after the user taps `Send funds` / `Request funds`.
-/// Recaps the From / To parties, the signed amount, estimated time, and fees,
-/// then exposes the final `Confirm` action. Used inside the contact amount
-/// flow's confirm step.
+/// Recaps the From / To parties, the signed amount, estimated time, and fees.
+/// Stays mounted from Confirm tap through `result.txHash` resolution per the
+/// U1 cancel-refactor — the same modal renders the proving-stage + Cancel
+/// (sheetState `.sending`), the Cancelling… spinner (sheetState `.cleaningUp`),
+/// and the failure UI (sheetState `.failed`).
 struct ContactConfirmationSheet: View {
     enum Mode: String {
         case send
@@ -17,7 +19,16 @@ struct ContactConfirmationSheet: View {
         }
     }
 
+    /// Render variant. Selected by the parent based on React's `flowStep`.
+    enum SheetState {
+        case confirm
+        case sending
+        case cleaningUp
+        case failed
+    }
+
     let mode: Mode
+    var sheetState: SheetState = .confirm
     let contact: PaymentContact
     let amount: Double
 
@@ -25,12 +36,39 @@ struct ContactConfirmationSheet: View {
     var currentUserHandle: String = ""
     var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 
+    /// In-flow proving stage label (e.g., "Generating witnesses…"). Empty
+    /// when the wallet hasn't emitted a stage yet — falls back to "Sending…".
+    var provingStage: String = ""
+    var provingElapsed: Int = 0
+    var errorMessage: String = ""
+    /// "generic" | "submitted-tracking-failed" | "cancel-failed". Drives the
+    /// `.failed` mode's primary CTA copy + behavior.
+    var failureKind: String = "generic"
+
     var onClose: () -> Void = {}
     var onConfirm: () -> Void = {}
+    var onCancel: () -> Void = {}
+    var onRetry: () -> Void = {}
+    var onViewActivity: () -> Void = {}
+    var onRetryCancel: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 32) {
-            ConfirmationSheetHeader(title: "Transaction confirmation", onClose: onClose)
+            // Adversarial round-1 HIGH (Codex/adversarial): the X-close
+            // button bypasses `interactiveDismissDisabled` (which only
+            // gates swipe-to-dismiss). During `.sending` and `.cleaningUp`,
+            // forcibly dismissing forces React to setFlowStep("amount")
+            // while BB native is still draining the prove. A re-tap of
+            // Confirm then throws `LocalProvingInFlight`. Only render the
+            // close button on terminal-ish states (`confirm`, `failed`)
+            // — during proving / cleaning the modal is locked.
+            if sheetState == .confirm || sheetState == .failed {
+                ConfirmationSheetHeader(title: "Transaction confirmation", onClose: onClose)
+            } else {
+                ConfirmationSheetHeader(title: "Transaction confirmation", onClose: {})
+                    .opacity(0.5)
+                    .allowsHitTesting(false)
+            }
 
             VStack(alignment: .leading, spacing: 24) {
                 fromToBlock
@@ -38,12 +76,110 @@ struct ContactConfirmationSheet: View {
                 detailsBlock
             }
 
-            PrimaryGradientButton(title: "Confirm", action: onConfirm)
+            primaryActionArea
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 48)
         .colorScheme(.dark)
+        .animation(.easeOut(duration: 0.2), value: sheetState)
     }
+
+    // MARK: - Primary action area (varies by sheetState)
+
+    @ViewBuilder
+    private var primaryActionArea: some View {
+        switch sheetState {
+        case .confirm:
+            PrimaryGradientButton(title: "Confirm", action: onConfirm)
+        case .sending:
+            sendingArea
+        case .cleaningUp:
+            cleaningUpArea
+        case .failed:
+            failedArea
+        }
+    }
+
+    private var sendingArea: some View {
+        // Swift/iOS round-1 P3: removed the `cancelTerminalState ==
+        // "cancelled-local"` branch — after the U1 cancel-refactor, the
+        // cancel flow goes directly `sending → cleaning-up` (handled by
+        // the dedicated `.cleaningUp` SheetState above). The pill flash
+        // path is no longer reachable; the prop is no longer wired.
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                RotatingSpinnerIcon(size: 18, color: .white)
+                Text(provingStage.isEmpty ? "Sending..." : provingStage)
+                    .font(.appBody)
+                    .foregroundColor(.white)
+                if provingElapsed > 0 {
+                    Text("\(provingElapsed)s")
+                        .font(.appBodySmall)
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.08))
+            )
+
+            Button(action: onCancel) {
+                Text("Cancel")
+                    .font(.appBodyMedium)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(
+                        Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                    )
+            }
+            .accessibilityIdentifier("send-cancel-during-sending")
+        }
+    }
+
+    private var cleaningUpArea: some View {
+        HStack(spacing: 12) {
+            RotatingSpinnerIcon(size: 18, color: .white)
+            Text("Cancelling…")
+                .font(.appBody)
+                .foregroundColor(.white)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 14)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.08))
+        )
+    }
+
+    private var failedArea: some View {
+        VStack(spacing: 12) {
+            if !errorMessage.isEmpty {
+                Text(errorMessage)
+                    .font(.appBodySmall)
+                    .foregroundColor(AppTheme.accentPink)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(AppTheme.pinkSurface)
+                    )
+            }
+
+            switch failureKind {
+            case "submitted-tracking-failed":
+                PrimaryGradientButton(title: "View in Activity", action: onViewActivity)
+            case "cancel-failed":
+                PrimaryGradientButton(title: "Retry cancel", action: onRetryCancel)
+            default:
+                PrimaryGradientButton(title: "Try again", action: onRetry)
+            }
+        }
+    }
+
+    // MARK: - From/To + details (unchanged)
 
     private var fromToBlock: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -86,8 +86,12 @@ describe("useTokenAction", () => {
     it("should reject invalid address in sendToken", async () => {
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
+      // U1 cancel-refactor: validation failures now throw so the in-flow
+      // modal can route to its `.failed` state via the catch path.
       await act(async () => {
-        await result.current.sendToken(mockToken, "invalid-address", "10")
+        await expect(
+          result.current.sendToken(mockToken, "invalid-address", "10"),
+        ).rejects.toThrow("Invalid recipient address.")
       })
 
       expect(result.current.error).toBe("Invalid recipient address.")
@@ -119,7 +123,9 @@ describe("useTokenAction", () => {
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
       await act(async () => {
-        await result.current.sendToken(mockToken, VALID_ADDRESS, "0")
+        await expect(
+          result.current.sendToken(mockToken, VALID_ADDRESS, "0"),
+        ).rejects.toThrow("Invalid amount.")
       })
 
       expect(result.current.error).toBe("Invalid amount.")
@@ -132,7 +138,9 @@ describe("useTokenAction", () => {
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
       await act(async () => {
-        await result.current.sendToken(mockToken, VALID_ADDRESS, "-10")
+        await expect(
+          result.current.sendToken(mockToken, VALID_ADDRESS, "-10"),
+        ).rejects.toThrow("Invalid amount.")
       })
 
       expect(result.current.error).toBe("Invalid amount.")
@@ -145,7 +153,9 @@ describe("useTokenAction", () => {
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
       await act(async () => {
-        await result.current.sendToken(mockToken, VALID_ADDRESS, "not-a-number")
+        await expect(
+          result.current.sendToken(mockToken, VALID_ADDRESS, "not-a-number"),
+        ).rejects.toThrow("Invalid amount.")
       })
 
       expect(result.current.error).toBe("Invalid amount.")
@@ -229,15 +239,16 @@ describe("useTokenAction", () => {
   })
 
   describe("sendToken", () => {
-    it("should return undefined when token service is null", async () => {
+    it("should throw when token service is null", async () => {
       const { result, unmount } = await renderUseTokenActionHook(null)
 
-      let returnValue
+      // U1 cancel-refactor: sendToken now throws on all error paths so the
+      // in-flow modal can route to its `.failed` state via the catch path.
       await act(async () => {
-        returnValue = await result.current.sendToken(mockToken, VALID_ADDRESS, "10")
+        await expect(
+          result.current.sendToken(mockToken, VALID_ADDRESS, "10"),
+        ).rejects.toThrow("Token service not available")
       })
-
-      expect(returnValue).toBeUndefined()
 
       unmount()
     })
@@ -336,8 +347,12 @@ describe("useTokenAction", () => {
 
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
+      // U1 cancel-refactor: sendToken now rethrows after setting error state
+      // so the caller's catch block can route to a failure UI.
       await act(async () => {
-        await result.current.sendToken(mockToken, VALID_ADDRESS, "10")
+        await expect(
+          result.current.sendToken(mockToken, VALID_ADDRESS, "10"),
+        ).rejects.toThrow("Send failed")
       })
 
       expect(result.current.error).toBe("Send failed")
