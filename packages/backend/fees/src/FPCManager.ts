@@ -338,6 +338,7 @@ export class FPCManager {
    * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
    * @param operatorPubkeyY - Operator's Grumpkin public key y coordinate
    * @param certChainVkeyHash - App Attest cert-chain verification key hash to trust
+   * @param certChainRootCaHash - App Attest root CA hash to trust
    * @param options - Deployment and funding options
    * @returns Deployed FPC contract details
    */
@@ -346,10 +347,10 @@ export class FPCManager {
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
+    certChainRootCaHash: Fr,
     options: {
       network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
-      certChainRootCaHash?: Fr
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
       bridgeTimeoutSeconds?: number
@@ -358,7 +359,6 @@ export class FPCManager {
     const {
       network,
       existingSponsoredPaymentMethod,
-      certChainRootCaHash,
       feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
       minBalanceThreshold = MIN_BALANCE_THRESHOLD,
       bridgeTimeoutSeconds = 120,

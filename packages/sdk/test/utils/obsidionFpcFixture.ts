@@ -182,6 +182,8 @@ export async function setupObsidionFPC(
     operatorPkX,
     operatorPkY,
     MAX_FEE,
+    rootCaHash,
+    vkeyHash,
   )
 
   const fpcContract = await fpcDeployment.send(bootstrapDeployOptions)
@@ -195,15 +197,6 @@ export async function setupObsidionFPC(
     artifact: fpcArtifact,
   })
   await wallet.pxe.registerContractClass(fpcArtifact)
-
-  const registeredFpc = ObsidionFPCContract.at(fpcAddress, fpcArtifact, wallet)
-  const fpcOptions = {
-    from: deployerAccount.getAddress(),
-    fee: { paymentMethod: sponsoredFeePaymentMethod },
-    additionalScopes: [fpcAddress],
-  }
-  await registeredFpc.methods.trust_vkey(vkeyHash).send(fpcOptions)
-  await registeredFpc.methods.trust_root_ca(rootCaHash).send(fpcOptions)
 
   // 6. Fund ObsidionFPC with fee juice via L1 bridge
   console.log("Bridging fee juice to ObsidionFPC...")
@@ -316,7 +309,6 @@ export async function buildZkPaymentMethod(
 
   return new ZKAppAttestFeePaymentMethod(
     fixture.fpcAddress,
-    user,
     gasSettings,
     fixture.certChainVkey,
     fixture.certChainProof,

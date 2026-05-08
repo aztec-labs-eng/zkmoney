@@ -21,8 +21,6 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
   constructor(
     /** Address of the deployed ObsidionFPC contract. */
     private paymentContract: AztecAddress,
-    /** Address of the user whose tpk_m is bound in the cert chain proof. */
-    private user: AztecAddress,
     /** Gas settings for fee computation. */
     protected gasSettings: GasSettings,
     /** Cert chain verification key (115 Fields). */
@@ -47,7 +45,7 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_sponsor_zk((Field),[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+      "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
     )
 
     return new ExecutionPayload(
@@ -60,7 +58,6 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
           isStatic: false,
           hideMsgSender: false,
           args: [
-            this.user.toField(),
             ...this.certChainVkey,
             ...this.certChainProof,
             this.grumpkinPkX,

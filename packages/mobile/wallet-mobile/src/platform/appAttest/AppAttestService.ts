@@ -174,7 +174,6 @@ export class AppAttestService {
    */
   async createFeePaymentMethod(params: {
     fpcAddress: AztecAddress
-    user: AztecAddress
     gasSettings: GasSettings
     tpkMHash: Fr
     date: number
@@ -219,7 +218,6 @@ export class AppAttestService {
 
     return new ZKAppAttestFeePaymentMethod(
       params.fpcAddress,
-      params.user,
       params.gasSettings,
       params.certChainVkey,
       params.certChainProof,

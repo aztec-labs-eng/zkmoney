@@ -13,11 +13,13 @@ pub contract ObsidionFPC {
         protocol::{
             abis::{function_selector::FunctionSelector, gas_settings::GasSettings},
             address::AztecAddress,
-            constants::DOM_SEP__INITIALIZATION_NULLIFIER,
+            delayed_public_mutable::{
+                DelayedPublicMutableValues, ScheduledDelayChange, ScheduledValueChange,
+            },
             hash::poseidon2_hash_with_separator,
             traits::{Deserialize, Packable, Serialize, ToField},
         },
-        state_vars::{Map, PublicImmutable, StateVariable},
+        state_vars::{DelayedPublicMutable, Map, PublicImmutable, StateVariable},
         utils::WithHash,
     };
     use aztec::keys::getters::get_public_keys;
@@ -37,6 +39,7 @@ pub contract ObsidionFPC {
     global PROOF_SIZE: u32 = 500;
     global HONK_IDENTIFIER: u32 = 6;
     global VKEY_HASH_SEP: u32 = 115;
+    global CONFIG_UPDATE_DELAY: u64 = 3600;
 
     #[derive(Deserialize, Eq, Packable, Serialize)]
     pub struct Config {
@@ -51,11 +54,10 @@ pub contract ObsidionFPC {
     struct Storage<Context> {
         config: PublicImmutable<Config, Context>,
 
-        trusted_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
-        revoked_roots: Map<Field, PublicImmutable<bool, Context>, Context>,
-        trusted_vkeys: Map<Field, PublicImmutable<bool, Context>, Context>,
+        trusted_roots: Map<Field, DelayedPublicMutable<bool, CONFIG_UPDATE_DELAY, Context>, Context>,
+        trusted_vkeys: Map<Field, DelayedPublicMutable<bool, CONFIG_UPDATE_DELAY, Context>, Context>,
 
-        max_fee: PublicImmutable<u128, Context>,
+        max_fee: DelayedPublicMutable<u128, CONFIG_UPDATE_DELAY, Context>,
     }
 
     #[external("public")]
@@ -65,6 +67,8 @@ pub contract ObsidionFPC {
         operator_pubkey_x: Field,
         operator_pubkey_y: Field,
         max_fee: u128,
+        initial_root_ca_hash: Field,
+        initial_vkey_hash: Field,
     ) {
         assert(!operator.is_zero(), "invalid operator");
         assert(
@@ -73,35 +77,73 @@ pub contract ObsidionFPC {
             "operator pubkey not on curve",
         );
         self.storage.config.initialize(Config { operator, operator_pubkey_x, operator_pubkey_y });
-        self.storage.max_fee.initialize(max_fee);
+        self.internal._bootstrap_max_fee(max_fee);
+        self.internal._bootstrap_root_trust(initial_root_ca_hash, true);
+        self.internal._bootstrap_vkey_trust(initial_vkey_hash, true);
     }
 
     //////////////////////ADMIN FUNCTIONS//////////////////////
     #[external("public")]
-    fn revoke_root_ca(root_ca_hash: Field) {
+    fn set_root_ca_trusted(root_ca_hash: Field, trusted: bool) {
         assert(
             self.msg_sender() == self.storage.config.read().operator,
-            "only operator can revoke roots",
+            "only operator can update roots",
         );
-        self.storage.revoked_roots.at(root_ca_hash).initialize(true);
+        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(trusted);
     }
 
     #[external("public")]
     fn trust_root_ca(root_ca_hash: Field) {
         assert(
             self.msg_sender() == self.storage.config.read().operator,
-            "only operator can trust roots",
+            "only operator can update roots",
         );
-        self.storage.trusted_roots.at(root_ca_hash).initialize(true);
+        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(true);
+    }
+
+    #[external("public")]
+    fn untrust_root_ca(root_ca_hash: Field) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can update roots",
+        );
+        self.storage.trusted_roots.at(root_ca_hash).schedule_value_change(false);
+    }
+
+    #[external("public")]
+    fn set_vkey_trusted(vkey_hash: Field, trusted: bool) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can update vkeys",
+        );
+        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(trusted);
     }
 
     #[external("public")]
     fn trust_vkey(vkey_hash: Field) {
         assert(
             self.msg_sender() == self.storage.config.read().operator,
-            "only operator can trust vkeys",
+            "only operator can update vkeys",
         );
-        self.storage.trusted_vkeys.at(vkey_hash).initialize(true);
+        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(true);
+    }
+
+    #[external("public")]
+    fn untrust_vkey(vkey_hash: Field) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can update vkeys",
+        );
+        self.storage.trusted_vkeys.at(vkey_hash).schedule_value_change(false);
+    }
+
+    #[external("public")]
+    fn set_max_fee(max_fee: u128) {
+        assert(
+            self.msg_sender() == self.storage.config.read().operator,
+            "only operator can update max fee",
+        );
+        self.storage.max_fee.schedule_value_change(max_fee);
     }
 
     //////////////////////////Sponsor Functions//////////////////////////
@@ -109,7 +151,6 @@ pub contract ObsidionFPC {
     #[external("private")]
     #[allow_phase_change]
     fn fee_entrypoint_sponsor_zk(
-        user: AztecAddress,
         cert_chain_vkey: [Field; VKEY_SIZE],
         cert_chain_proof: [Field; PROOF_SIZE],
         grumpkin_pk_x: Field,
@@ -120,11 +161,14 @@ pub contract ObsidionFPC {
         date: u64,
         tx_index: u16,
     ) {
-        let max_fees = self.context.gas_settings().max_fees_per_gas;
-        assert_fee_within_max(self.context.gas_settings(), self.storage.max_fee.read());
+        assert_fee_within_max(
+            self.context.gas_settings(),
+            self.storage.max_fee.get_current_value(),
+        );
 
         // 1. Verify tpk_m_hash matches the user's registered public keys
-        let user_keys = get_public_keys(user);
+        // we have access to msg.sender() in this flow
+        let user_keys = get_public_keys(self.msg_sender());
         let computed_tpk_m_hash = Poseidon2::hash(
             [user_keys.tpk_m.inner.x, user_keys.tpk_m.inner.y],
             TPK_M_HASH_SEP,
@@ -133,17 +177,16 @@ pub contract ObsidionFPC {
 
         // 2. Check vkey is trusted
         let vkey_hash = Poseidon2::hash(cert_chain_vkey, VKEY_HASH_SEP);
-        assert(self.storage.trusted_vkeys.at(vkey_hash).read() == true, "untrusted vkey");
-
-        // 3. Check root CA is trusted and not revoked
-        assert(self.storage.trusted_roots.at(root_ca_hash).read() == true, "untrusted root CA");
-
-        let revoked = read_public_immutable_unsafe(
-            self.context,
-            self.storage.revoked_roots.at(root_ca_hash).get_storage_slot(),
-            self.context.this_address(),
+        assert(
+            self.storage.trusted_vkeys.at(vkey_hash).get_current_value() == true,
+            "untrusted vkey",
         );
-        assert(!revoked, "root CA revoked");
+
+        // 3. Check root CA is trusted
+        assert(
+            self.storage.trusted_roots.at(root_ca_hash).get_current_value() == true,
+            "untrusted root CA",
+        );
 
         // 4. Recursively verify cert chain proof
         //    Public outputs = [grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash]
@@ -166,7 +209,7 @@ pub contract ObsidionFPC {
         // 6. Verify Schnorr sig from derived Grumpkin key
         let sponsor_zk_selector = comptime {
             FunctionSelector::from_signature(
-                "fee_entrypoint_sponsor_zk((Field),u128,[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
+                "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)",
             )
                 .to_field()
         };
@@ -389,35 +432,72 @@ pub contract ObsidionFPC {
 
     #[external("utility")]
     unconstrained fn get_root_trusted(root_ca_hash: Field) -> pub bool {
-        self.storage.trusted_roots.at(root_ca_hash).read() == true
+        self.storage.trusted_roots.at(root_ca_hash).get_current_value() == true
     }
 
     #[external("utility")]
     unconstrained fn get_vkey_trusted(vkey_hash: Field) -> pub bool {
-        self.storage.trusted_vkeys.at(vkey_hash).read() == true
+        self.storage.trusted_vkeys.at(vkey_hash).get_current_value() == true
+    }
+
+    #[external("public")]
+    #[view]
+    fn get_max_fee() -> pub u128 {
+        self.storage.max_fee.get_current_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn get_root_scheduled(root_ca_hash: Field) -> pub (bool, u64) {
+        self.storage.trusted_roots.at(root_ca_hash).get_scheduled_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn get_vkey_scheduled(vkey_hash: Field) -> pub (bool, u64) {
+        self.storage.trusted_vkeys.at(vkey_hash).get_scheduled_value()
+    }
+
+    #[external("public")]
+    #[view]
+    fn get_max_fee_scheduled() -> pub (u128, u64) {
+        self.storage.max_fee.get_scheduled_value()
+    }
+
+    #[internal("public")]
+    fn _bootstrap_root_trust(root_ca_hash: Field, trusted: bool) {
+        write_delayed_bool(
+            self.context,
+            self.storage.trusted_roots.at(root_ca_hash).get_storage_slot(),
+            trusted,
+        );
+    }
+
+    #[internal("public")]
+    fn _bootstrap_vkey_trust(vkey_hash: Field, trusted: bool) {
+        write_delayed_bool(
+            self.context,
+            self.storage.trusted_vkeys.at(vkey_hash).get_storage_slot(),
+            trusted,
+        );
+    }
+
+    #[internal("public")]
+    fn _bootstrap_max_fee(max_fee: u128) {
+        let value_change = ScheduledValueChange::new(max_fee, max_fee, 0);
+        let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
+            ScheduledDelayChange::new(Option::none(), Option::none(), 0);
+        let values = WithHash::new(DelayedPublicMutableValues::new(value_change, delay_change));
+        self.context.storage_write(self.storage.max_fee.get_storage_slot(), values);
     }
 
     #[contract_library_method]
-    fn read_public_immutable_unsafe(
-        context: &mut PrivateContext,
-        storage_slot: Field,
-        contract_address: AztecAddress,
-    ) -> bool {
-        let nullifier =
-            poseidon2_hash_with_separator([storage_slot], DOM_SEP__INITIALIZATION_NULLIFIER);
-
-        // Safety: oracle hint only used for branching; the true branch constrains via historical read
-        let nullifier_exists = unsafe { check_nullifier_exists(nullifier) };
-
-        if nullifier_exists {
-            WithHash::historical_public_storage_read(
-                context.get_anchor_block_header(),
-                contract_address,
-                storage_slot,
-            )
-        } else {
-            false
-        }
+    fn write_delayed_bool(context: PublicContext, storage_slot: Field, value: bool) {
+        let value_change = ScheduledValueChange::new(value, value, 0);
+        let delay_change: ScheduledDelayChange<CONFIG_UPDATE_DELAY> =
+            ScheduledDelayChange::new(Option::none(), Option::none(), 0);
+        let values = WithHash::new(DelayedPublicMutableValues::new(value_change, delay_change));
+        context.storage_write(storage_slot, values);
     }
 
     /// Asserts that the transaction's max possible fee is within the FPC's allowance (`max_fee`).

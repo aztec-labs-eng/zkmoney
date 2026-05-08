@@ -195,6 +195,8 @@ export class FPCDeployer {
    * @param operatorAddress - The operator who receives token payments
    * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
    * @param operatorPubkeyY - Operator's Grumpkin public key y coordinate
+   * @param certChainVkeyHash - Initial App Attest cert-chain verification key hash
+   * @param certChainRootCaHash - Initial Apple App Attest root CA hash
    * @param deployerAddress - Address deploying the contract
    * @param deployOptions - Optional deployment options
    * @returns Deployed FPC contract details
@@ -204,7 +206,7 @@ export class FPCDeployer {
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
-    certChainRootCaHash: Fr | undefined,
+    certChainRootCaHash: Fr,
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
@@ -221,6 +223,8 @@ export class FPCDeployer {
       operatorPubkeyX,
       operatorPubkeyY,
       PLACEHOLDER_MAX_FEE,
+      certChainRootCaHash,
+      certChainVkeyHash,
     ).send(deployOptions || { from: deployerAddress })
 
     const fpcAddress = deployment.contract.address
@@ -236,18 +240,6 @@ export class FPCDeployer {
 
     await this.wallet.pxe.registerContract({ instance, artifact })
     await this.wallet.pxe.registerContractClass(artifact)
-
-    const fpcContract = ObsidionFPCContract.at(fpcAddress, artifact, this.wallet)
-    const trustOptions: SendInteractionOptions = deployOptions
-      ? {
-          ...deployOptions,
-          additionalScopes: [...(deployOptions.additionalScopes ?? []), fpcAddress],
-        }
-      : { from: deployerAddress, additionalScopes: [fpcAddress] }
-    await fpcContract.methods.trust_vkey(certChainVkeyHash).send(trustOptions)
-    if (certChainRootCaHash) {
-      await fpcContract.methods.trust_root_ca(certChainRootCaHash).send(trustOptions)
-    }
 
     await this.contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, fpcAddress)
 

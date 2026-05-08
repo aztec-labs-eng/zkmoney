@@ -172,7 +172,6 @@ export class SponsorZkService {
    */
   async createFeePaymentMethod(params: {
     fpcAddress: AztecAddress
-    user: AztecAddress
     gasSettings: GasSettings
     tpkMHash: Fr
     certChainVkey: Fr[]
