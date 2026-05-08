@@ -8,6 +8,7 @@ import {
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
+import { nextOperationId } from "@obsidion/sdk"
 import { TransactionService, TransactionStorage } from "src/core"
 import {
   useAccountContext,
@@ -145,8 +146,15 @@ export const usePaylink = () => {
 
       setIsProcessing(true)
 
+      // Codex round-3 MUST-FIX: hoist `newQueueId` outside the try so the
+      // catch block can use the just-minted local id, not the stale React
+      // `currentQueueId` (setCurrentQueueId is async; `currentQueueId`
+      // reflects the previous render). Without this, a pre-submit/prove
+      // failure on the first paylink attempt leaves no queueId visible in
+      // the catch and the synth row sticks PENDING forever.
+      let newQueueId: string | undefined
       try {
-        const newQueueId = await transactionService.startTrackingTx(
+        newQueueId = await transactionService.startTrackingTx(
           PaylinkActionEnum.PAY,
           240000,
           paylinkService,
@@ -171,14 +179,6 @@ export const usePaylink = () => {
           until_claimable: untilClaimable,
         }
 
-        const paylinkParams = await paylinkService.createPaylinkContract(
-          initParams,
-          DEFAULT_CONTRACTS.paylinkDirect,
-        )
-
-        const txHash = paylinkParams.txHash
-        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-
         const usedToken = {
           symbol: selectedAsset.symbol,
           name: selectedAsset.name,
@@ -190,17 +190,51 @@ export const usePaylink = () => {
           hasUnknownAmount: false,
         }
 
-        transactionService.recordTransaction(newQueueId, txHash, PaylinkActionEnum.PAY, {
+        // U4: mint operationId BEFORE the wallet dispatch so proving-progress
+        // events emit with this correlator and the cancel router can route
+        // an `cancelled-local` emit to this synth row's queueId.
+        const operationId = nextOperationId("paylink-create")
+        await transactionService.recordPreSubmitPaylinkRow(newQueueId, operationId, {
+          action: PaylinkActionEnum.PAY,
           flavor: "direct",
           token: { ...usedToken },
-          payToEmailSecret: paylinkParams.secret.toString(),
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          partialAddress: paylinkParams.initHash.toString(),
           tokenAddress: selectedAsset.address,
-          paylink: paymentLink,
         })
 
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
+        const paylinkParams = await paylinkService.createPaylinkContract(
+          initParams,
+          DEFAULT_CONTRACTS.paylinkDirect,
+          { operationId },
+        )
+
+        const txHash = paylinkParams.txHash
+
+        // Codex round-2 SHOULD-FIX: patch txHash + secret + partialAddress
+        // BEFORE generatePaymentLink. If link generation/storage throws
+        // (backend rejects), the row already has the real on-chain hash, so
+        // the polling loop's later writeTerminalToTransactionStorage can
+        // match by hash and reconcile to SUCCESS once the tx mines. The URL
+        // patch is a follow-up after generation succeeds.
+        await transactionService.patchTxHashForQueue(newQueueId, txHash)
+        await transactionService.patchPaylinkSynthRow(newQueueId, {
+          payToEmailSecret: paylinkParams.secret.toString(),
+          partialAddress: paylinkParams.initHash.toString(),
+        })
+
+        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
+        await transactionService.patchPaylinkSynthRow(newQueueId, {
+          paylink: paymentLink,
+        })
+        // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
+        // `wallet.sendTx({ wait: NO_WAIT })` returns post-submit but
+        // pre-mining (`ObsidionWallet.ts:911-912`); writing SUCCESS now
+        // would clear `queueId` and flip `canShowCancel = false`, blocking
+        // the post-submit on-chain cancel race for the entire mempool
+        // window. The terminal SUCCESS write is owned by
+        // `TxLifecycleService`'s pending-resolved listener, driven by the
+        // polling loop's `node.getTxReceipt` probe of the pending record
+        // the wallet wrote. The activity row stays MINING until that lands.
 
         return {
           success: true,
@@ -211,9 +245,9 @@ export const usePaylink = () => {
         }
       } catch (error) {
         console.error("Failed to create direct paylink:", error)
-        if (currentQueueId) {
+        if (newQueueId !== undefined) {
           transactionService.completeTransaction(
-            currentQueueId,
+            newQueueId,
             QueueStatus.FAILED,
             undefined,
             error instanceof Error ? error.message : "Unknown error",
@@ -227,7 +261,7 @@ export const usePaylink = () => {
         setIsProcessing(false)
       }
     },
-    [paylinkService, obsidionWallet, obsidionAccount, transactionService, currentQueueId],
+    [paylinkService, obsidionWallet, obsidionAccount, transactionService],
   )
 
   /**

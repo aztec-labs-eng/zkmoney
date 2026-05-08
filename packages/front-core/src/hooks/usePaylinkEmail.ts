@@ -9,7 +9,9 @@ import {
   Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
+import { nextOperationId } from "@obsidion/sdk"
 import { TransactionService, TransactionStorage, NetworkStorage } from "src/core"
+import { globalEventEmitter } from "src/core/services"
 import {
   useAccountContext,
   useAssetContext,
@@ -144,8 +146,14 @@ export const usePaylinkEmail = () => {
 
       setIsProcessing(true)
 
+      // Codex round-3 MUST-FIX: hoist `newQueueId` outside the try (see
+      // usePaylink.ts:148 for full rationale). React state
+      // `currentQueueId` is stale on the first attempt because
+      // setCurrentQueueId is async; using it in the catch block leaks
+      // the synth row into a permanent PENDING.
+      let newQueueId: string | undefined
       try {
-        const newQueueId = await transactionService.startTrackingTx(
+        newQueueId = await transactionService.startTrackingTx(
           PaylinkActionEnum.PAY,
           240000,
           paylinkService,
@@ -175,17 +183,6 @@ export const usePaylinkEmail = () => {
           registry_address: emailRegistryAddress,
         }
 
-        // Create the paylink contract (deploys escrow, proves tx, sends)
-        const paylinkParams = await paylinkService.createPaylinkContract(
-          initParams,
-          DEFAULT_CONTRACTS.paylinkEmail,
-        )
-
-        const txHash = paylinkParams.txHash
-
-        // Generate encrypted payment link
-        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-
         const usedToken = {
           symbol: selectedAsset.symbol,
           name: selectedAsset.name,
@@ -197,18 +194,52 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        transactionService.recordTransaction(newQueueId, txHash, PaylinkActionEnum.PAY, {
+        // U4: pre-submit synth row + op-id minting so proving-progress events
+        // and the wallet's cancelled-local emit on AbortError route to this
+        // row's queueId. The email recipient is known up front (entered on the
+        // amount step) so we can write it to the row immediately; the
+        // contract-derived fields (secret, partialAddress, paylink URL) get
+        // patched on after `createPaylinkContract` returns.
+        const operationId = nextOperationId("paylink-create")
+        await transactionService.recordPreSubmitPaylinkRow(newQueueId, operationId, {
+          action: PaylinkActionEnum.PAY,
           flavor: "email",
           token: { ...usedToken },
-          recipient: email,
-          payToEmailSecret: paylinkParams.secret.toString(),
+          to: email,
           obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          partialAddress: paylinkParams.initHash.toString(),
           tokenAddress: selectedAsset.address,
-          paylink: paymentLink,
         })
 
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
+        // Create the paylink contract (deploys escrow, proves tx, sends)
+        const paylinkParams = await paylinkService.createPaylinkContract(
+          initParams,
+          DEFAULT_CONTRACTS.paylinkEmail,
+          { operationId },
+        )
+
+        const txHash = paylinkParams.txHash
+
+        // Codex round-2 SHOULD-FIX: patch txHash + secret + partialAddress
+        // BEFORE generatePaymentLink. See usePaylink.ts for rationale —
+        // the polling loop's terminal write needs to be able to match the
+        // row by tx hash even if link generation throws.
+        await transactionService.patchTxHashForQueue(newQueueId, txHash)
+        await transactionService.patchPaylinkSynthRow(newQueueId, {
+          payToEmailSecret: paylinkParams.secret.toString(),
+          partialAddress: paylinkParams.initHash.toString(),
+        })
+
+        // Generate encrypted payment link
+        const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
+        await transactionService.patchPaylinkSynthRow(newQueueId, {
+          paylink: paymentLink,
+        })
+        // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
+        // See usePaylink.ts for the rationale — `wait: NO_WAIT` returns
+        // pre-mining; writing SUCCESS clears the synth-row state and blocks
+        // post-submit cancel during the mempool window. The polling loop's
+        // pending-resolved listener writes SUCCESS once the tx actually
+        // mines.
 
         return {
           success: true,
@@ -219,9 +250,9 @@ export const usePaylinkEmail = () => {
         }
       } catch (error) {
         console.error("Failed to create email paylink:", error)
-        if (currentQueueId) {
+        if (newQueueId !== undefined) {
           transactionService.completeTransaction(
-            currentQueueId,
+            newQueueId,
             QueueStatus.FAILED,
             undefined,
             error instanceof Error ? error.message : "Unknown error",
@@ -241,7 +272,6 @@ export const usePaylinkEmail = () => {
       obsidionAccount,
       emailRegistryAddress,
       transactionService,
-      currentQueueId,
     ],
   )
 
@@ -513,6 +543,116 @@ export const usePaylinkEmail = () => {
     [registryUrl],
   )
 
+  /**
+   * Codex round-3 MUST-FIX (U2): gate the recipient notification on the row
+   * reaching SUCCESS. Without this, the email fires post-submit but pre-mine
+   * — a later cancel-race win would leave the recipient with a stale link
+   * for a paylink the on-chain contract has rejected.
+   *
+   * Subscribes to `globalEventEmitter.transactionsUpdated`. On each event,
+   * looks up the row by `txHash` (stable across the row's lifetime; queueId
+   * gets cleared on terminal). On SUCCESS → fire `sendPaylinkEmail` + unsub.
+   * On FAILED/CANCELLED/REPLACED → unsub without firing. Idempotent under
+   * duplicate emits via the local `fired` flag.
+   *
+   * Codex round-4 SHOULD-FIX: bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
+   * stuck in MINING (lost storage write, disabled lifecycle loop) used to
+   * leak the global listener for the rest of the app session. After TTL the
+   * scheduler drops the listener regardless of status — the email is lost,
+   * but the listener doesn't accumulate. Callers can also detach early via
+   * the returned unsub handle (e.g. on component unmount).
+   */
+  const scheduleEmailNotificationOnSuccess = useCallback(
+    (
+      queueId: string,
+      email: string,
+      paylink: string,
+      txHash: string,
+      networkId: string = "",
+    ): (() => void) => {
+      let fired = false
+      let unsub: (() => void) | undefined
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+
+      const stop = () => {
+        if (unsub) {
+          unsub()
+          unsub = undefined
+        }
+        if (timeoutHandle !== undefined) {
+          clearTimeout(timeoutHandle)
+          timeoutHandle = undefined
+        }
+      }
+
+      const check = async () => {
+        if (fired) return
+        try {
+          const txs = await TransactionStorage.get().getTransactions()
+          // Re-check `fired` after the await: the initial check + a
+          // transactionsUpdated emit can both reach this point with the
+          // closure flag still false. JS is single-threaded so the
+          // synchronous `if (fired) return; fired = true` block below is
+          // atomic — only one path lands the side effect.
+          if (fired) return
+          const row = txs.find((t) => (t.txHash ?? "") === txHash)
+          if (!row) return // row may not be loaded yet on cold-launch
+          const detailed = (row as { detailedStatus?: QueueStatus }).detailedStatus
+          if (detailed === QueueStatus.SUCCESS) {
+            fired = true
+            stop()
+            sendPaylinkEmail(email, paylink, txHash, networkId).catch((err) => {
+              console.error("[usePaylinkEmail] gated sendPaylinkEmail failed:", err)
+            })
+          } else if (
+            detailed === QueueStatus.FAILED ||
+            detailed === QueueStatus.CANCELLED ||
+            detailed === QueueStatus.REPLACED
+          ) {
+            // Terminal-not-success: never notify the recipient.
+            fired = true
+            stop()
+          }
+        } catch (err) {
+          console.error("[usePaylinkEmail] scheduleEmailNotificationOnSuccess check failed:", err)
+        }
+      }
+
+      const listener = () => {
+        void check()
+      }
+      globalEventEmitter.onTransactionsUpdated(listener)
+      unsub = () => globalEventEmitter.offTransactionsUpdated(listener)
+
+      // 10-minute TTL — generous compared to typical paylink-create mine
+      // time (~30-60s) but bounded so a stuck-MINING row doesn't leak the
+      // listener forever.
+      timeoutHandle = setTimeout(() => {
+        if (!fired) {
+          fired = true
+          console.warn(
+            `[usePaylinkEmail] scheduleEmailNotificationOnSuccess TTL expired for txHash ${txHash} — dropping listener`,
+          )
+          stop()
+        }
+      }, 10 * 60 * 1000)
+
+      // Defensive: row may already be SUCCESS by the time we attach (very
+      // unlikely with U2 mining latency but cheap to check).
+      void check()
+
+      // Return an unsub handle so callers can detach proactively (e.g.
+      // component unmount, user navigates away). Calling the returned
+      // handle sets `fired = true` and stops the listener — re-fire is a
+      // no-op.
+      return () => {
+        fired = true
+        stop()
+      }
+    },
+    [sendPaylinkEmail],
+  )
+
   return {
     paylinkService,
     isProcessing,
@@ -525,5 +665,6 @@ export const usePaylinkEmail = () => {
     markTransactionAsClaimed,
     markTransactionAsRefunded,
     sendPaylinkEmail,
+    scheduleEmailNotificationOnSuccess,
   }
 }

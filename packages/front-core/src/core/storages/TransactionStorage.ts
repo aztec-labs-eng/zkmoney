@@ -355,12 +355,12 @@ export class TransactionStorage {
       | QueueStatus.CANCELLED
       | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
-  ): Promise<boolean> {
+  ): Promise<{ matched: boolean; queueId?: string }> {
     // U1 (async-send synth-row): pre-submit rows persist with `txHash: ""` until the real
     // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
     // synth row in the table — including unrelated in-flight ops — and rewrite their
     // detailedStatus to a terminal value. Bail before that happens.
-    if (txHash === "") return false
+    if (txHash === "") return { matched: false }
     const target = txHash.toLowerCase()
     const result = await this.withSerializedTransactions(
       (transactions) => {
@@ -376,10 +376,11 @@ export class TransactionStorage {
             existingDetailed === QueueStatus.REPLACED) &&
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
         ) {
-          return { matched: true, save: false }
+          return { matched: true, save: false, queueId: existing.queueId }
         }
 
-        transactions[idx] = {
+        const matchedQueueId = existing.queueId
+        const updated: Transaction = {
           ...existing,
           timestamp: completionTime,
           endTime: completionTime,
@@ -388,11 +389,27 @@ export class TransactionStorage {
           progress: TRANSACTION_PROGRESS.COMPLETE,
           queueId: undefined,
         }
-        return { matched: true, save: true }
+        // Codex round-3 MUST-FIX: scrub paylink-specific fields on CANCELLED
+        // (mirror of `updateTransactionCompletion`). This path fires when the
+        // post-submit cancel race wins via the polling loop. See the comment
+        // at `updateTransactionCompletion` for rationale.
+        if (status === QueueStatus.CANCELLED) {
+          const ptx = updated as Partial<PaylinkTransaction>
+          if ("payToEmailSecret" in ptx) ptx.payToEmailSecret = undefined
+          if ("paylink" in ptx) ptx.paylink = undefined
+        }
+        transactions[idx] = updated
+        return { matched: true, save: true, queueId: matchedQueueId }
       },
       (r) => r.save,
     )
-    return result.matched
+    // U5 / Codex round-2 SHOULD-FIX: surface the matched row's `queueId` so
+    // callers (TxLifecycleService's pending-resolved + race-terminal writers)
+    // can free their op-id ↔ queue-id maps and the row-source registry. The
+    // row's `queueId` is always the pre-clear value here — the column is
+    // wiped on the terminal write below for fresh-row scrubbing, but the
+    // helper already captured it.
+    return { matched: result.matched, queueId: result.queueId }
   }
 
   /**
@@ -541,6 +558,56 @@ export class TransactionStorage {
   }
 
   /**
+   * U4: persist a synthetic Pending paylink row at Confirm tap so the activity
+   * feed shows a Pending paylink row before `wallet.sendTx` returns. Mirrors
+   * `addPreSubmitTokenTransaction` for the paylink-create flow. The row holds
+   * the visible amount, flavor, and (for email flavor) recipient email but no
+   * `txHash` yet — `patchTxHashForQueue` writes that once submit returns.
+   *
+   * `flavor` is the unified-type discriminator added in U1; for direct paylinks
+   * the recipient (`to`) is left undefined since direct paylinks have no
+   * recipient identity.
+   */
+  public async addPreSubmitPaylinkTransaction(
+    queueId: string,
+    operationId: string,
+    params: {
+      action: PaylinkAction
+      flavor: "direct" | "email"
+      token: TokenInTxService
+      to?: string
+      payToEmailSecret?: string
+      obsidionAccountAddress?: string
+      partialAddress?: string
+      tokenAddress?: string
+      paylink?: string
+    },
+  ): Promise<void> {
+    const now = Date.now()
+    await this._addTransaction({
+      action: params.action,
+      emailPaymentAction: params.action,
+      flavor: params.flavor,
+      token: params.token,
+      timestamp: now,
+      status: TRANSACTION_STATUS.PENDING as TransactionStatus,
+      txHash: "",
+      to: params.to,
+      payToEmailSecret: params.payToEmailSecret,
+      obsidionAccountAddress: params.obsidionAccountAddress,
+      partialAddress: params.partialAddress,
+      tokenAddress: params.tokenAddress,
+      paylink: params.paylink,
+      queueId,
+      operationId,
+      detailedStatus: QueueStatus.PENDING,
+      progress: 0,
+      startTime: now,
+      kind: "paylink-create",
+    } as Partial<PaylinkTransaction>)
+  }
+
+  /**
    * Patch the persisted `txHash` for a synth-row keyed by `queueId`. Called
    * from `TxLifecycleService` immediately after `wallet.sendTx` returns the
    * real hash. Idempotent — re-issuing the same patch is a no-op.
@@ -550,6 +617,36 @@ export class TransactionStorage {
       (tx) => tx.queueId === queueId && (!tx.txHash || tx.txHash === ""),
       (tx) => {
         tx.txHash = txHash
+      },
+    )
+  }
+
+  /**
+   * U4: patch the post-submit paylink-specific fields onto a synth-row keyed
+   * by `queueId`. The paylink-create flow writes a placeholder pre-submit row
+   * via `addPreSubmitPaylinkTransaction`, then dispatches `wallet.sendTx`
+   * which returns `{ txHash, ciphertext, ... }`. This method writes the
+   * post-creation fields (secret, paylink URL, partial address, token
+   * address) onto the existing synth row so the activity-row presenter has
+   * the full picture. Idempotent.
+   */
+  public async patchPaylinkSynthRow(
+    queueId: string,
+    fields: {
+      payToEmailSecret?: string
+      paylink?: string
+      partialAddress?: string
+      tokenAddress?: string
+    },
+  ): Promise<boolean> {
+    return this.updateTransaction(
+      (tx) => tx.queueId === queueId,
+      (tx) => {
+        const ptx = tx as Partial<PaylinkTransaction>
+        if (fields.payToEmailSecret !== undefined) ptx.payToEmailSecret = fields.payToEmailSecret
+        if (fields.paylink !== undefined) ptx.paylink = fields.paylink
+        if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
+        if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
       },
     )
   }
@@ -800,6 +897,21 @@ export class TransactionStorage {
         transactions[txIndex].status = legacyStatus
         transactions[txIndex].detailedStatus = status
         transactions[txIndex].queueId = undefined
+
+        // Codex round-3 MUST-FIX: on CANCELLED, scrub paylink-specific fields
+        // (`payToEmailSecret`, `paylink`) so the row no longer satisfies
+        // `usePaylinkEmail.matchesEmailPayment`. Without this, a cancelled
+        // email paylink would still match by secret and a later
+        // `markTransactionAsClaimed`/`markTransactionAsRefunded` call could
+        // mutate the cancelled row. The on-chain state is the source of
+        // truth — a cancelled paylink cannot be claimed because
+        // `proveCancel` reverted it — but local-storage hygiene matters
+        // for the activity feed and the claim flow's matcher.
+        if (status === QueueStatus.CANCELLED) {
+          const ptx = transactions[txIndex] as Partial<PaylinkTransaction>
+          if ("payToEmailSecret" in ptx) ptx.payToEmailSecret = undefined
+          if ("paylink" in ptx) ptx.paylink = undefined
+        }
         return true
       },
       (changed) => changed,

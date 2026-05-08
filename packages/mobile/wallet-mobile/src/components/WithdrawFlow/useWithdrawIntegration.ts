@@ -255,7 +255,17 @@ export function useWithdrawIntegration(
 
   // ── WithdrawFunds screen handlers ────────────────────────────────────────
 
+  // U7: when the user taps Back during the `sending` step, route to
+  // `withdrawFlow.cancel()` so the in-flight prove is parked via
+  // `wallet.suspendCurrentProve`. Returns to the confirm step with input
+  // fields preserved — a re-tap engages the parked-prove fast path.
+  // For non-sending steps (`amount`, `confirm`, `success`, `failed`), the
+  // legacy reset semantics apply.
   const handleWithdrawBack = useCallback(() => {
+    if (withdrawFlow.step === "sending") {
+      withdrawFlow.cancel()
+      return
+    }
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
   }, [setWithdrawFundsVisible, withdrawFlow])

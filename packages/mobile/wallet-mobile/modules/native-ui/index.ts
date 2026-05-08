@@ -42,6 +42,13 @@ export interface NativeHomeTransactionDTO {
    */
   legKind?: "send" | "cancel"
   /**
+   * U7/R6 (Codex round-3): original-flow kind sourced from `tx.kind`. Drives
+   * kind-aware copy in SwiftUI surfaces (CancelConfirmSheet,
+   * TxRaceTerminalPill, eligibilityMicrocopy). Distinct from `legKind`,
+   * which encodes original-vs-replacement-leg, not flow.
+   */
+  flowKind?: "send" | "withdraw" | "paylink-create"
+  /**
    * U10: whether the row should expose the Cancel affordance. Computed in the
    * activity feed React component from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`,
    * the row's terminal status, and the wallet's `IPendingTxStore` (TTL-evicted
@@ -753,6 +760,13 @@ export interface NativeTxDetailDTO {
    */
   leg?: NativeTxDetailLegKind
   /**
+   * U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy in
+   * SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
+   * eligibilityMicrocopy). Distinct from `leg`/`legKind`, which encode
+   * original-vs-replacement-leg.
+   */
+  flowKind?: "send" | "withdraw" | "paylink-create"
+  /**
    * U10: whether to expose the Cancel affordance. Computed React-side from
    * `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal status,
    * and the wallet's `IPendingTxStore` (TTL-evicted records hide the flag).
@@ -833,6 +847,13 @@ export interface NativeRowTerminalDTO {
     | "submitError"
     | "stillPending"
   leg?: NativeTxDetailLegKind
+  /**
+   * U7/R6 (Codex round-3): original-flow kind passthrough so the SwiftUI
+   * terminal pill renders flow-aware copy ("Withdrawal cancelled" vs
+   * "Payment cancelled" etc.). Omit for legacy rows; SwiftUI defaults to
+   * `'send'`.
+   */
+  flowKind?: "send" | "withdraw" | "paylink-create"
   /**
    * `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
    * | `original-tx-expired` for `state === 'submitError'`.

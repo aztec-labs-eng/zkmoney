@@ -22,15 +22,18 @@ enum TxRaceTerminalKind: Equatable {
     // ─── U12: activity-row terminal states ──────────────────────────────────
 
     /// Cancel replacement leg mined first. Renders "Payment cancelled".
-    case minedAsReplacement(kind: ActivityTxLegKind)
+    /// U7/R6 (Codex round-3): `flow` carries the original-flow kind so the
+    /// rendered copy reads "Payment cancelled" / "Withdrawal cancelled" /
+    /// "Paylink cancelled" depending on the source flow.
+    case minedAsReplacement(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
 
     /// Original mined first; cancel replacement lost. Amber, "Payment went
     /// through. Cancellation didn't make it in time." with optional `viewTxLink`.
-    case minedAsOriginal(kind: ActivityTxLegKind, viewTxLink: URL?)
+    case minedAsOriginal(kind: ActivityTxLegKind, flow: ActivityTxFlowKind, viewTxLink: URL?)
 
     /// R6 — original was already mined when proveCancel ran; no replacement
     /// was submitted, no fee charged. Amber "Payment was already sent."
-    case alreadyMinedSkip(kind: ActivityTxLegKind)
+    case alreadyMinedSkip(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
 
     /// Both legs reached non-success terminal state. Top-level state
     /// (NOT a sub-case of `submit-error` — see Codex round-1 finding #13).
@@ -91,26 +94,27 @@ struct TxRaceTerminalPill: View {
                 text: "Cancelling… your inputs are kept"
             )
 
-        case .minedAsReplacement:
+        case .minedAsReplacement(_, let flow):
+            // U7/R6 (Codex round-3): kind-aware copy.
             pillRow(
                 icon: "checkmark.seal.fill",
                 tint: AppTheme.accentGreen,
-                text: "Payment cancelled"
+                text: TxRaceTerminalPill.cancelledTitle(for: flow)
             )
 
-        case .minedAsOriginal(_, let viewTxLink):
+        case .minedAsOriginal(_, let flow, let viewTxLink):
             pillRow(
                 icon: "exclamationmark.circle.fill",
                 tint: AppTheme.accentAmber,
-                text: "Payment went through. Cancellation didn't make it in time.",
+                text: TxRaceTerminalPill.minedAsOriginalText(for: flow),
                 trailing: { viewTxLinkButton(url: viewTxLink) }
             )
 
-        case .alreadyMinedSkip:
+        case .alreadyMinedSkip(_, let flow):
             pillRow(
                 icon: "info.circle.fill",
                 tint: AppTheme.accentAmber,
-                text: "Payment was already sent."
+                text: TxRaceTerminalPill.alreadyMinedText(for: flow)
             )
 
         case .bothFailed:
@@ -256,5 +260,37 @@ struct TxRaceTerminalPill: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("tx-race-retry")
+    }
+
+    // MARK: - U7/R6 (Codex round-3) kind-aware copy
+    //
+    // Static so callers can render identical copy outside this view (e.g.
+    // for analytics labels or alerts) without instantiating the pill.
+
+    static func cancelledTitle(for flow: ActivityTxFlowKind) -> String {
+        switch flow {
+        case .send: return "Payment cancelled"
+        case .withdraw: return "Withdrawal cancelled"
+        case .paylinkCreate: return "Paylink cancelled"
+        }
+    }
+
+    static func minedAsOriginalText(for flow: ActivityTxFlowKind) -> String {
+        switch flow {
+        case .send:
+            return "Payment went through. Cancellation didn't make it in time."
+        case .withdraw:
+            return "Withdrawal went through. Cancellation didn't make it in time."
+        case .paylinkCreate:
+            return "Paylink was created. Cancellation didn't make it in time."
+        }
+    }
+
+    static func alreadyMinedText(for flow: ActivityTxFlowKind) -> String {
+        switch flow {
+        case .send: return "Payment was already sent."
+        case .withdraw: return "Withdrawal was already submitted."
+        case .paylinkCreate: return "Paylink was already created."
+        }
     }
 }

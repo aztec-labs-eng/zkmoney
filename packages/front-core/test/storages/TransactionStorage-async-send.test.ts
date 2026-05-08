@@ -148,7 +148,7 @@ describe("TransactionStorage — U1 async-send synth-row API", () => {
 
       const ok = await transactions.updateByTxHash("", QueueStatus.SUCCESS)
 
-      expect(ok).toBe(false)
+      expect(ok.matched).toBe(false)
       // Both synth rows still pending — their detailedStatus is unchanged.
       const txs = await transactions.getTransactions()
       expect(txs[0].detailedStatus).toBe(QueueStatus.PENDING)

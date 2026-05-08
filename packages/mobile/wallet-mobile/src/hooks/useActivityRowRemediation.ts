@@ -379,18 +379,23 @@ export function useActivityRowRemediation(
       // The required-op-id dedupe in `provingProgress.emitTerminalState`
       // suppresses the wallet's later catch emission for the same op id.
       //
-      // PR1 inertness: every original-flow kind currently funnels through
-      // `wallet.sendTx` with `kind: "send"` (the default), so hardcoding
-      // `kind: "send"` here matches the wallet's late-catch emit and the
-      // compound dedupe key `cancelled-local:send:${opId}` collides correctly.
-      // PR2 wires `kind: "withdraw" | "paylink-create"` through the wallet —
-      // at that point this site MUST source the flow kind from the live
-      // operation context (e.g. `provingProgress.getCurrentOperationContext()?.kind`)
-      // so the dedupe key matches the wallet's emit and a single terminal
-      // event fires per cancel.
+      // U6: source the flow kind from the live operation context so the
+      // compound dedupe key `cancelled-local:${kind}:${opId}` matches
+      // the wallet's late-catch emit for non-send flows (withdraw,
+      // paylink-create). The op-context's `kind` is typed as the broad
+      // `TxKind` but for an original-flow prove it's always one of
+      // `"send" | "withdraw" | "paylink-create"`. The runtime guard in
+      // `emitTerminalState` rejects replacement-leg kinds (`cancel` /
+      // `speedup`) on the cancelled-local branch — so a future bug that
+      // registers a replacement-leg context surfaces loudly here rather
+      // than masking via the prior hardcoded `"send"`.
+      const flowKind =
+        ctx.kind === "withdraw" || ctx.kind === "paylink-create"
+          ? ctx.kind
+          : "send"
       provingProgress.emitTerminalState({
         state: "cancelled-local",
-        kind: "send",
+        kind: flowKind,
         operationId: synth.operationId,
         phase: "pre-submit",
       })

@@ -480,6 +480,9 @@ struct ActivityTransactionDetailSheet: View {
             .sheet(isPresented: $showCancelSheet) {
                 CancelConfirmSheet(
                     estimatedFee: r.cancelFeeEstimate,
+                    // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the
+                    // sheet renders kind-aware copy.
+                    flowKind: detail.flowKind,
                     onConfirm: {
                         showCancelSheet = false
                         onRequestRowCancel()
@@ -523,10 +526,16 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
-        if detail.canShowCancel && r.canCancel {
+        // Codex round-3 MUST-FIX (U7/R6): kind-aware microcopy.
+        guard detail.canShowCancel && r.canCancel else { return nil }
+        switch detail.flowKind {
+        case .send:
             return "You can cancel until your payment mines."
+        case .withdraw:
+            return "You can cancel until your withdrawal mines on L2."
+        case .paylinkCreate:
+            return "You can cancel until your paylink is created on L2."
         }
-        return nil
     }
 
     private func inFlightStatusView(

@@ -19,20 +19,26 @@
  *     isPreSignError — only confirmed pre-sign failures (WebAuthn cancel,
  *     validation throws) remove the seed record. Post-sign failures patch it
  *     to phase='failed' so a potentially-landed burn stays recoverable.
- *   - cancelBeforeSign race: only flips the draft.cancelled flag; it never
- *     removes the seed record. submit()'s post-await branch is the sole owner
- *     of that decision because it's the only site that knows whether the burn
- *     has already landed.
+ *   - U7 cancel: replaces legacy cancelBeforeSign. Calls
+ *     `wallet.suspendCurrentProve` to park the in-flight prove BEFORE submit;
+ *     on parked, returns to confirm with inputs preserved so a re-tap engages
+ *     the parked-prove fast path. On 'too-late', surfaces an alert and resets.
  *   - Stale closures: values that cross the exitToL1Private await (recipient,
  *     amount, alias) are captured into a ref at Confirm tap so the hook can't
  *     read a mutated state mid-flight.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Alert } from "react-native"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { useAssetContext } from "@obsidion/front-core"
+import { nextOperationId, ObsidionWallet, QueueStatus } from "@obsidion/sdk"
+import {
+  useAssetContext,
+  TxLifecycleService,
+  useAztecContext,
+} from "@obsidion/front-core"
 
 import { asyncStorageAdapter } from "../platform/adapters"
 import {
@@ -42,6 +48,27 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { RELAYER_URL } from "../config"
+
+/**
+ * U5: stage → QueueStatus mapping for the withdraw row's `detailedStatus`
+ * mirror. Drives the activity-row in-flight bubble copy on the
+ * cancel-eligible window. Mining handled separately because the wallet emits
+ * Mining BEFORE `aztecNode.sendTx` — the post-mine status is owned by the
+ * tracker, not this mapping.
+ */
+function mapProvingStageToWithdrawStatus(stage: ProvingStage): QueueStatus | undefined {
+  switch (stage) {
+    case ProvingStage.Simulating:
+      return QueueStatus.SIMULATING
+    case ProvingStage.Witgen:
+    case ProvingStage.Proving:
+      return QueueStatus.PROVING
+    case ProvingStage.Mining:
+      return QueueStatus.MINING
+    default:
+      return undefined
+  }
+}
 
 export type WithdrawStep = "idle" | "amount" | "confirm" | "sending" | "success" | "failed"
 
@@ -54,17 +81,12 @@ export interface WithdrawInitiateParams {
 
 interface PendingDraft {
   localId: string
+  /** U5: op-id minted at submit() so proving-progress events route to this row. */
+  operationId: string
   recipient: Address
   recipientAlias: string
   recipientProvenance: WithdrawalProvenance
   tokenSymbol: string
-  /**
-   * Flipped to true by cancelBeforeSign. Checked by submit() after exitToL1Private,
-   *  resolves — if set, patches the record to failed with a cancelled reason so the
-   *  burn stays recoverable via Retry. Does not cover the pre-sign path: if the burn
-   *  never reaches the node, the catch block's isPreSignError handles cleanup independently.
-   */
-  cancelled: boolean
 }
 
 export interface WithdrawFlowState {
@@ -96,8 +118,19 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
   submit: () => Promise<void>
   retry: () => Promise<void>
   reset: () => void
-  /** Cancel a confirmed-but-not-yet-submitted flow (pre-sign only). */
-  cancelBeforeSign: () => Promise<void>
+  /**
+   * U7: cancel an in-progress withdraw during the `sending` step. Computes a
+   * withdraw-shaped `ParkedProveInputs` fingerprint and calls
+   * `wallet.suspendCurrentProve({ inputFingerprint })`. On `'parked'`, the
+   * UI returns to the confirm step with all input fields preserved so a
+   * re-tap engages the parked-prove fast path. On `'too-late'`, surfaces
+   * an alert and resets. On `'no-active-prove'`, defensive no-op.
+   *
+   * Replaces the legacy `cancelBeforeSign` which only flipped a flag and
+   * deferred decisions to `submit()`'s post-await branch — that pattern
+   * couldn't actually abort the in-flight prove.
+   */
+  cancel: () => void
 }
 
 /**
@@ -135,6 +168,7 @@ function isPreSignError(err: unknown): boolean {
 
 export function useWithdrawFlow(): UseWithdrawFlowResult {
   const { bridgeService } = useAssetContext()
+  const { obsidionWallet } = useAztecContext()
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [step, setStep] = useState<WithdrawStep>("idle")
@@ -264,14 +298,19 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
+      // U5: mint op-id at the top of submit so proving-progress events,
+      // persisted record, and the cancelled-local catch emission all share
+      // the same correlation key (mirrors `usePaymentFlow.handleConfirmSend`).
+      const operationId = nextOperationId("withdraw")
+
       // Snapshot everything that crosses the await boundary.
       const draft: PendingDraft = {
         localId: generateLocalId(),
+        operationId,
         recipient,
         recipientAlias,
         recipientProvenance,
         tokenSymbol,
-        cancelled: false,
       }
       pendingDraftRef.current = draft
       setActiveKey(draft.localId)
@@ -280,17 +319,26 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
       const store = WithdrawalStorage.get(asyncStorageAdapter)
       const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
+      const lifecycle = TxLifecycleService.getInstance()
+
+      // U5: register the row source so `cancelPreSubmitByQueueId(localId)`
+      // routes to `WithdrawalStorage.cancelByLocalId`. The prefix-based
+      // fallback (`wdraw_*` → withdrawal) covers cold launches where the
+      // registry is empty; this registration provides the warm-cache fast path.
+      lifecycle.registerRowSource(draft.localId, "withdrawal")
 
       // 1. Pre-POST persistence — record exists before the sign step so a crash
       //    between sign and first POST is recoverable by resumeAll on next launch.
       const seedRecord: WithdrawalRecord = {
         localId: draft.localId,
+        operationId,
         recipient: draft.recipient,
         recipientAlias: draft.recipientAlias || undefined,
         recipientProvenance: draft.recipientProvenance,
         amount,
         tokenSymbol: draft.tokenSymbol,
         phase: "submitting",
+        detailedStatus: QueueStatus.SIMULATING,
         startTime: Date.now(),
       }
 
@@ -301,15 +349,47 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         setErrorMessage("Couldn't open a withdrawal slot — try again.")
         setStep("failed")
         pendingDraftRef.current = null
+        lifecycle.unregisterRowSource(draft.localId)
         return
       }
+
+      // U5: op-id-scoped subscriber that mirrors proving-progress stages onto
+      // the WithdrawalRecord's `detailedStatus`. `TxLifecycleService.subscribeToProvingProgress`
+      // writes to TransactionStorage only — withdraw rows live in WithdrawalStorage,
+      // so this hook owns the bridge for them. Detached after the sending phase
+      // resolves (success / failed / cancel-after-burn).
+      const detailedStatusOff = (() => {
+        const handler = (e: { stage: ProvingStage; operationId?: string }) => {
+          if (e.operationId !== operationId) return
+          const mapped = mapProvingStageToWithdrawStatus(e.stage)
+          if (mapped === undefined) return
+          // Mining is post-submit (the wallet emits it BEFORE node.sendTx).
+          // Patching at Mining is fine — the row is still phase: "submitting"
+          // until markMined runs.
+          void store.patch(draft.localId, { phase: "submitting", detailedStatus: mapped }).catch(
+            (err) => {
+              console.warn("[useWithdrawFlow] detailedStatus patch failed:", err)
+            },
+          )
+        }
+        provingProgress.on("stage-start", handler)
+        return () => provingProgress.off("stage-start", handler)
+      })()
 
       // 2. Sign + mine the L2 burn. The SDK entrypoint signing path triggers
       //    the implicit WebAuthn/passkey prompt.
       let txResult: { txHash: string; blockNumber: number; rawAmount: bigint }
       try {
         const ethRecipient = EthAddress.fromString(draft.recipient)
-        const handle = await bridgeService.exitToL1Private(ethRecipient, amount)
+        const handle = await bridgeService.exitToL1Private(ethRecipient, amount, {
+          // U5: thread op-id and kind so wallet.sendTx (via interaction.send)
+          // emits proving-progress events with operationId set, registers a
+          // matching ProvingOperationContext, and tags persisted records with
+          // `kind: "withdraw"` so the cancelled-local dedupe key composes
+          // correctly.
+          operationId,
+          kind: "withdraw",
+        })
         const settled = await handle.txPromise
         const blockNumber =
           settled?.blockNumber !== undefined && settled.blockNumber !== null
@@ -321,32 +401,17 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           )
         }
         txResult = { txHash: settled.txHash, blockNumber, rawAmount: settled.amount }
-
-        // Post-await cancel check: user hit Back on the confirm screen
-        // between taps. The L2 burn has landed so we can't "un-send" it —
-        // surface it as a failed withdrawal with a clear reason and bail
-        // before the tracker hand-off. The record stays recoverable via
-        // Retry finalization.
-        if (draft.cancelled) {
-          try {
-            await store.patch(draft.localId, {
-              phase: "failed",
-              l2TxHash: settled.txHash as `0x${string}`,
-              blockNumber,
-              rawAmount: settled.amount.toString(),
-              error: "Cancelled after the L2 burn had already landed.",
-            })
-          } catch (patchErr) {
-            console.warn("[useWithdrawFlow] post-cancel patch failed:", patchErr)
-          }
-          setErrorMessage("Withdrawal was cancelled after the L2 burn. Use Retry to finalize.")
-          setStep("failed")
-          pendingDraftRef.current = null
-          provingProgress.emitReset()
-          return
-        }
+        // U7: removed the post-await `draft.cancelled` branch. The new
+        // `cancel()` callback uses `wallet.suspendCurrentProve` to park
+        // the prove BEFORE submit, so a "Back during sending" tap either
+        // results in a parked prove (no submit happened) or `'too-late'`
+        // (the burn already landed and the user dismissed). The post-burn
+        // recoverability case the legacy flag-flip protected is now
+        // handled either by the wallet's parked-prove flow (returns
+        // 'too-late' if the user is past the abort seam) or by the
+        // existing race-terminal subscriber when an on-chain race fires.
       } catch (err) {
-        // The seed record is already persisted. Two cases to distinguish:
+        // The seed record is already persisted. Three cases to distinguish:
         //
         // - Pre-sign reject (WebAuthn cancel, validation throw): the L2 tx
         //   never left the client, so it's safe to remove the seed record.
@@ -356,14 +421,37 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         //   clear error so the bubble surfaces and the user can retry from
         //   the Activity feed once the tx either confirms or definitively
         //   doesn't.
+        // - U5: race in flight against this withdraw's L2 burn. Skip the
+        //   generic phase=failed writeback — the race-terminal subscriber is
+        //   the authoritative writer for cancel-related failure metadata
+        //   (cancelReason). Letting both writers run would clobber the
+        //   subscriber's `cancelReason` with a generic error message.
         console.warn("[useWithdrawFlow] exitToL1Private failed:", err)
         const message = err instanceof Error ? err.message : "Withdrawal failed to sign."
+        const liveTxHash = pendingDraftRef.current
+          ? (pendingDraftRef.current as PendingDraft & { l2TxHash?: string }).l2TxHash
+          : undefined
+        const raceClaimed = liveTxHash !== undefined && lifecycle.isRaceInPrep(liveTxHash)
+        if (raceClaimed) {
+          // The race-terminal subscriber owns the writeback for this row.
+          // Surface the failure to the local UI but do NOT touch storage.
+          setErrorMessage(message)
+          setStep("failed")
+          pendingDraftRef.current = null
+          detailedStatusOff()
+          provingProgress.emitReset()
+          return
+        }
         if (isPreSignError(err)) {
           try {
             await store.remove(draft.localId)
           } catch (removeErr) {
             console.warn("[useWithdrawFlow] failed to remove orphaned seed record:", removeErr)
           }
+          // Pre-sign error never landed an L2 burn → this row terminates
+          // immediately and the cross-store cancel router has nothing to
+          // route to. Free the registry entry.
+          lifecycle.unregisterRowSource(draft.localId)
         } else {
           try {
             await store.patch(draft.localId, {
@@ -377,6 +465,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         setErrorMessage(message)
         setStep("failed")
         pendingDraftRef.current = null
+        detailedStatusOff()
         provingProgress.emitReset()
         return
       }
@@ -397,29 +486,48 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         setErrorMessage("Couldn't record the mined transaction — try again.")
         setStep("failed")
         pendingDraftRef.current = null
+        // Codex round-1 SHOULD-FIX: free the row-source registry entry +
+        // detach the stage-event subscriber on this terminal-failure exit
+        // path too. Otherwise registry entries leak across long sessions.
+        detailedStatusOff()
+        lifecycle.unregisterRowSource(draft.localId)
         return
       }
 
       // 4. Hand off to tracker — it POSTs /withdraw with exponential backoff
       //    and starts polling /withdraw/:jobId. Failures here don't block the
       //    success state; the bubble will carry the in-flight status.
-      try {
-        await tracker.submit(minedRecord)
-      } catch (err) {
-        console.warn("[useWithdrawFlow] tracker.submit failed:", err)
-        // Record is in the store with l2_mined; `resumeAll` will retry the
-        // submission on next app launch. The success state is still valid
-        // because the burn was successful — only finalization is uncertain.
-        // Schedule an in-session retry so a user who stays in-app without
-        // relaunch still makes forward progress within ~30s.
-        setTimeout(() => {
-          void tracker.submit(minedRecord).catch((retryErr) => {
-            console.warn("[useWithdrawFlow] in-session tracker retry failed:", retryErr)
-          })
-        }, 30_000)
+      // U5: race-in-prep gating. If a Cancel/Speed-Up race is being prepared
+      // for this L2 tx hash, skip `tracker.submit` — the race-terminal
+      // subscriber owns both the `mined-as-original` (calls `tracker.submit`)
+      // and `mined-as-replacement` (writes phase=failed via cancelByLocalId)
+      // outcomes. Calling submit here would race the subscriber's writeback
+      // and double-fire the L1 redeem on `mined-as-original`.
+      const raceInPrep = lifecycle.isRaceInPrep(txResult.txHash)
+      if (!raceInPrep) {
+        try {
+          await tracker.submit(minedRecord)
+        } catch (err) {
+          console.warn("[useWithdrawFlow] tracker.submit failed:", err)
+          // Record is in the store with l2_mined; `resumeAll` will retry the
+          // submission on next app launch. The success state is still valid
+          // because the burn was successful — only finalization is uncertain.
+          // Schedule an in-session retry so a user who stays in-app without
+          // relaunch still makes forward progress within ~30s.
+          setTimeout(() => {
+            void tracker.submit(minedRecord).catch((retryErr) => {
+              console.warn("[useWithdrawFlow] in-session tracker retry failed:", retryErr)
+            })
+          }, 30_000)
+        }
       }
 
       pendingDraftRef.current = null
+      detailedStatusOff()
+      // Codex round-1 SHOULD-FIX: free the row-source registry entry on the
+      // success path too — long sessions creating many successful withdraws
+      // would otherwise leak registry entries indefinitely.
+      lifecycle.unregisterRowSource(draft.localId)
       setL1TxHash("")
       setStep("success")
     } finally {
@@ -466,27 +574,56 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     provingProgress.emitReset()
   }, [])
 
-  const cancelBeforeSign = useCallback(async () => {
-    // Two cases:
-    //   1. submit() never ran — pendingDraftRef is null. Nothing to do.
-    //   2. submit() is awaiting exitToL1Private — flip the cancelled flag and
-    //      let submit()'s post-await branch own cleanup. That branch is the
-    //      only place that knows whether the L2 burn has already landed:
-    //      - Burn NOT yet landed (pre-sign): submit's catch + isPreSignError
-    //        removes the seed record safely.
-    //      - Burn landed: submit's draft.cancelled check patches the record to
-    //        phase='failed' so the burn stays recoverable via Retry.
-    //      We must NOT remove the record here — the burn may be in-flight or
-    //      already mined, and store.patch on a removed record fails silently,
-    //      orphaning a successful burn with no recovery path.
-    const draft = pendingDraftRef.current
-    if (draft) {
-      draft.cancelled = true
+  /**
+   * U7: cancel during the sending step. Computes a withdraw-shaped
+   * `ParkedWithdrawInputs` fingerprint and calls
+   * `wallet.suspendCurrentProve` to park the in-flight prove. On `'parked'`,
+   * the UI returns to the confirm step with all input fields preserved so
+   * a re-tap engages the parked-prove fast path. Replaces the legacy
+   * `cancelBeforeSign` flag-flip which couldn't actually abort the prove.
+   */
+  const cancel = useCallback(() => {
+    if (!obsidionWallet) {
+      // Defensive: with no wallet the legacy reset semantics are the only
+      // available behavior. Call reset() directly so the UI flips back.
+      reset()
+      return
     }
-    pendingDraftRef.current = null
-    setErrorMessage("")
-    setStep("confirm")
-  }, [])
+    if (step !== "sending") {
+      // Cancel only meaningful during the sending step. Outside it, the
+      // existing reset()/back behavior at the integration layer applies.
+      return
+    }
+    if (!recipient || !amount) {
+      // Without recipient + amount we can't shape the parked-prove
+      // fingerprint. Bail to the confirm step without parking; user can
+      // re-tap normally.
+      setStep("confirm")
+      return
+    }
+    const inputFingerprint = ObsidionWallet.computeInputFingerprint({
+      kind: "withdraw",
+      recipient: recipient.toLowerCase(),
+      amount: BigInt(Math.round(parseFloat(amount) * 1_000_000)),
+      tokenSymbol,
+      ...(recipientAlias ? { recipientAlias } : {}),
+      feeMethodKind: "sponsored",
+    })
+    const result = obsidionWallet.suspendCurrentProve({ inputFingerprint })
+    if (result.phase === "parked") {
+      // Pill-dwell delay matches the send path's U9 overlay auto-dismiss.
+      // Hold the sending screen for 600ms then return to the confirm step
+      // without clearing input fields — the user re-confirms with the
+      // same values and the parked-prove fast path engages.
+      setTimeout(() => {
+        setStep("confirm")
+      }, 600)
+    } else if (result.phase === "too-late") {
+      Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
+      reset()
+    }
+    // 'no-active-prove' → defensive no-op (nothing to suspend).
+  }, [obsidionWallet, step, recipient, amount, tokenSymbol, recipientAlias, reset])
 
   // ── Handle ─────────────────────────────────────────────────────────────────
 
@@ -509,7 +646,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       submit,
       retry,
       reset,
-      cancelBeforeSign,
+      cancel,
     }),
     [
       step,
@@ -529,7 +666,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       submit,
       retry,
       reset,
-      cancelBeforeSign,
+      cancel,
     ],
   )
 }

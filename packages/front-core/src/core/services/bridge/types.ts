@@ -7,7 +7,21 @@
  * types that the activity aggregator uses to unify both flows at read time.
  */
 
+import type { QueueStatus } from "@obsidion/sdk"
 import type { Address, Hash, Hex } from "viem"
+
+/**
+ * Why a withdrawal terminalized in `failed` phase. Distinguishes user-driven
+ * cancels from infrastructure failures so the activity-row presenter can pick
+ * the right copy (e.g. "Cancelled" vs "Failed redeem — Retry") and the L1
+ * redeem retry path can gate on `cancelReason === undefined`.
+ *
+ * - `before-signing`     — user tapped Cancel before the L2 burn was submitted;
+ *                          off-chain prove was aborted via `requestLocalCancel`.
+ * - `via-on-chain-race`  — on-chain Cancel race won (`mined-as-replacement`); the
+ *                          original L2 burn was fenced via nullifier collision.
+ */
+export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
 
 export type WithdrawalPhase =
   | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
@@ -31,8 +45,39 @@ export interface WithdrawalRecord {
   /**
    * Locally-generated stable ID, assigned at the moment the user taps Confirm.
    * Stable local identity and store key for the withdrawal record.
+   *
+   * Doubles as the queueId-equivalent: `localId` is the cancel router's
+   * lookup key for withdraw rows (cf. `cancelPreSubmitByQueueId(localId)`),
+   * matching how send rows use `queueId` for `TransactionStorage`. The
+   * `wdraw_*` prefix is the prefix-based fallback the cancel router uses
+   * when its in-memory row-source registry is empty (e.g. cold launch).
    */
   localId: string
+
+  /**
+   * Op-id minted at `submit()` so proving-progress stage events
+   * (`stage-start`, `cancelled-local`) can correlate to this row before the
+   * L2 tx hash is known. Required for the off-chain pre-submit cancel path —
+   * legacy rows missing this field cannot be cancelled pre-submit but
+   * post-submit on-chain cancel still works via `l2TxHash` lookup.
+   */
+  operationId?: string
+
+  /**
+   * Pre-mine in-flight status mirrored from proving-progress: SIMULATING →
+   * PROVING → MINING. Drives the activity-row in-flight bubble copy on the
+   * cancel-eligible window. Cleared (or unset) once the row reaches a
+   * terminal phase.
+   */
+  detailedStatus?: QueueStatus
+
+  /**
+   * Why a `phase === "failed"` row terminalized. `undefined` for legacy
+   * "L1 redeem failed" cases — the existing Retry affordance keys on
+   * `cancelReason === undefined`. Set to a non-undefined value only on
+   * cancel-driven failures.
+   */
+  cancelReason?: WithdrawalCancelReason
 
   /** L2 tx hash of the exit_to_l1_private call (set at `l2_mined` phase). */
   l2TxHash?: Hash

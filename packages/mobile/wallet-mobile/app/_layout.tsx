@@ -48,6 +48,10 @@ import {
   MobileContractServiceStorage,
 } from "../src/platform"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
+import {
+  handleWithdrawRaceTerminal,
+  replayTerminalRaceRecords,
+} from "../src/wallet/withdrawRaceHandlers"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
@@ -323,11 +327,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
  */
 function TxLifecycleBoot() {
   const { obsidionWallet } = useAztecContext()
-  const wiredRef = useRef(false)
   const lifecycleRef = useRef<TxLifecycleService | null>(null)
 
   useEffect(() => {
-    if (wiredRef.current) return
     if (!obsidionWallet) return
 
     // After U7 unification: PXEInitializer constructs the encrypted
@@ -339,6 +341,7 @@ function TxLifecycleBoot() {
     // proving-progress bridge wires inside TxLifecycleService.attach()
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
+    let raceTerminalUnsub: (() => void) | undefined
     ;(async () => {
       try {
         const pendingTxStore = PendingTxStore.get()
@@ -353,6 +356,15 @@ function TxLifecycleBoot() {
         // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
         // takes a `TxHash`. We adapt the call shape here — the lifecycle
         // service only ever passes hash strings extracted from records.
+        //
+        // Note: TxLifecycleService is a singleton; on a wallet identity
+        // change the second `.get(...)` call returns the existing instance
+        // and ignores the new opts (its `node` closure captures the first
+        // wallet). The race-terminal subscriber below re-registers fresh
+        // on every effect run so handlers never close over a stale wallet,
+        // even though the lifecycle service's polling loop does. Mid-session
+        // wallet swap is a rare path; the documented mitigation is the
+        // re-registration pattern here, not full singleton reset.
         const lifecycle = TxLifecycleService.get({
           pendingTxStore,
           raceStorage,
@@ -369,7 +381,68 @@ function TxLifecycleBoot() {
         await lifecycle.resumeAll()
 
         if (cancelled) return
-        wiredRef.current = true
+
+        // 5. U5: Race-terminal subscriber for withdraw rows. Boot-only
+        //    registration site: a component-mount registration would (a)
+        //    miss the activity-tab cold-launch case where WithdrawFlow page
+        //    isn't mounted, and (b) double-fire branches if both boot and
+        //    the component register subscribers concurrently. Single
+        //    registration site = boot. Re-registers on `obsidionWallet`
+        //    change so handlers never reference a stale wallet identity.
+        const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
+        const tracker = WithdrawalTrackingService.get({
+          store: withdrawalStorage,
+          relayerUrl: RELAYER_URL,
+        })
+
+        // Codex round-1 SHOULD-FIX: do NOT gate subscriber registration on
+        // the storage load succeeding. A transient `load()` rejection used
+        // to leave the entire session without a race-terminal handler.
+        // Register the subscriber FIRST so events fire reliably; the
+        // handler's `getByL2TxHash` lookup will fail with a clean console
+        // warn if the index isn't built yet (storage load typically retries
+        // on next read), and a separate-best-effort load runs in parallel.
+        if (cancelled) return
+
+        raceTerminalUnsub = lifecycle.subscribe((event) => {
+          if (event.type !== "race-terminal") return
+          void handleWithdrawRaceTerminal(event, {
+            storage: withdrawalStorage,
+            tracker,
+          }).catch((err) => {
+            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+          })
+        })
+
+        // Best-effort load to build the l2TxHash secondary index. A failure
+        // here is non-blocking — the subscriber is already wired and the
+        // next `getByL2TxHash` read inside the handler will return null
+        // on a missing index, which the handler gracefully no-ops.
+        //
+        // Codex round-3 SHOULD-FIX: after load, replay any already-terminal
+        // race records persisted from a prior session through the handler.
+        // The polling loop only emits race-terminal events on FRESH
+        // terminalizations; a record that terminalized in a prior session
+        // (and whose writeback didn't land before the app died) needs an
+        // explicit replay or it stays stuck. The handler is idempotent
+        // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
+        // so replay is safe.
+        withdrawalStorage
+          .load()
+          .then(async () => {
+            if (cancelled) return
+            const terminalRaces = raceStorage
+              .list()
+              .filter((r) => r.terminalState !== undefined)
+            await replayTerminalRaceRecords(
+              terminalRaces,
+              { storage: withdrawalStorage, tracker },
+              () => cancelled,
+            )
+          })
+          .catch((err) => {
+            console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
+          })
       } catch (err) {
         console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
       }
@@ -377,6 +450,7 @@ function TxLifecycleBoot() {
 
     return () => {
       cancelled = true
+      raceTerminalUnsub?.()
     }
   }, [obsidionWallet])
 

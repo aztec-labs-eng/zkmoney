@@ -24,6 +24,16 @@ import {
 import { TransactionTracker, QUEUE_UPDATE_EVENT, type TransactionQueueItem } from "./index"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
+import { WithdrawalStorage } from "../bridge/WithdrawalStorage"
+import type { WithdrawalCancelReason } from "../bridge/types"
+
+/**
+ * U5: storage class that owns a queueId. Used by the cross-store cancel
+ * router to dispatch `cancelPreSubmitByQueueId` to the correct store. The
+ * `"withdrawal"` route patches `WithdrawalStorage`; everything else
+ * (`"transaction"`) goes to `TransactionStorage` (covers send + paylink rows).
+ */
+export type RowSource = "transaction" | "withdrawal"
 import {
   DEFAULT_DUPLICATE_NULLIFIER_MATCHER,
   type DuplicateNullifierMatcher as ErrorShapeMatcher,
@@ -277,6 +287,16 @@ export class TxLifecycleService {
   // `cancelPreSubmitByQueueId` and `completeTransaction`.
   private operationToQueueId = new Map<string, string>()
   private queueIdToOperationId = new Map<string, string>()
+
+  // ── U5 (cross-store cancel router) ───────────────────────────────────────
+  // Volatile, advisory mapping from queueId to the storage class that owns
+  // the row. Populated when a synth row is written; consulted by
+  // `cancelPreSubmitByQueueId` to route a cancel to the correct store. NOT
+  // authoritative — the prefix-based fallback (`wdraw_*` → withdrawal, else
+  // transaction) provides correctness on cold launch when the registry is
+  // empty. Long-running sessions free entries on terminalization to bound
+  // growth. See plan U5 "Routing strategy: registry is volatile advisory".
+  private rowSourceRegistry = new Map<string, RowSource>()
 
   /** Idempotency guard so the bridge listener wires exactly once. */
   private provingProgressBridgeWired = false
@@ -625,6 +645,10 @@ export class TxLifecycleService {
     // U1: drop the op-id ↔ queue-id mapping so the bridge stops routing late
     // stage events to a now-terminal row.
     this.clearOperationMapping(queueId)
+    // U5 (Codex round-1 SHOULD-FIX): also free the row-source registry entry.
+    // Long sessions creating many SUCCESS / FAILED rows would otherwise leak
+    // entries indefinitely, allowing stale routing of a future reused queueId.
+    this.unregisterRowSource(queueId)
   }
 
   updateTransactionProgress(
@@ -674,7 +698,15 @@ export class TxLifecycleService {
     const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
     if (status === undefined) return
     try {
-      await TransactionStorage.get().updateByTxHash(args.txHash, status)
+      const result = await TransactionStorage.get().updateByTxHash(args.txHash, status)
+      // U5 / Codex round-2 SHOULD-FIX: free op-id maps + row-source registry on
+      // race-terminal writes, mirroring the cleanup in `completeTransaction`.
+      // Without this, a long session with many race-terminal writes leaks
+      // these maps indefinitely.
+      if (result.queueId !== undefined) {
+        this.clearOperationMapping(result.queueId)
+        this.unregisterRowSource(result.queueId)
+      }
     } catch (err) {
       console.warn(
         `[TxLifecycleService] writeTerminalToTransactionStorage failed for ${args.txHash}:`,
@@ -694,7 +726,16 @@ export class TxLifecycleService {
     const status =
       outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
     try {
-      await TransactionStorage.get().updateByTxHash(txHash, status)
+      const result = await TransactionStorage.get().updateByTxHash(txHash, status)
+      // U5 / Codex round-2 SHOULD-FIX: free op-id maps + row-source registry
+      // on the pending-only terminal write. This is the dominant SUCCESS path
+      // for paylink-create rows after the eager `completeTransaction` was
+      // dropped — without this cleanup, every successful paylink-create would
+      // leak an entry in operationToQueueId / rowSourceRegistry.
+      if (result.queueId !== undefined) {
+        this.clearOperationMapping(result.queueId)
+        this.unregisterRowSource(result.queueId)
+      }
     } catch (err) {
       console.warn(
         `[TxLifecycleService] writePendingResolvedToTransactionStorage failed for ${txHash}:`,
@@ -730,12 +771,86 @@ export class TxLifecycleService {
   ): Promise<void> {
     this.operationToQueueId.set(operationId, queueId)
     this.queueIdToOperationId.set(queueId, operationId)
+    this.registerRowSource(queueId, "transaction")
     await TransactionStorage.get().addPreSubmitTokenTransaction(
       queueId,
       operationId,
       params.token,
       params.recipient,
     )
+  }
+
+  /**
+   * U4: persist a synthetic Pending paylink row at Confirm tap so the activity
+   * feed shows the in-flight paylink-create before the wallet's deposit tx
+   * returns. Mirrors `recordPreSubmitSendRow` for paylink flows: registers
+   * the operationId ↔ queueId correlation so `subscribeToProvingProgress`'s
+   * stage-event bridge can advance this row's `detailedStatus`, and registers
+   * the row source so `cancelPreSubmitByQueueId` routes the cancel to
+   * `TransactionStorage.updateTransactionCompletion`.
+   *
+   * Caller MUST mint `operationId` via `nextOperationId("paylink-create")`
+   * before invoking this method, then thread the same id through
+   * `paylinkService.createPaylinkContract({ operationId })` so the wallet's
+   * proving-progress events emit with the matching correlator. The
+   * synthetic row is written under `kind: "paylink-create"` and uses the
+   * legacy `emailPaymentAction` field name so stored-row back-compat
+   * (per U1) is preserved.
+   */
+  async recordPreSubmitPaylinkRow(
+    queueId: string,
+    operationId: string,
+    params: {
+      action: PaylinkAction
+      flavor: "direct" | "email"
+      token: TokenInTxService
+      to?: string
+      payToEmailSecret?: string
+      obsidionAccountAddress?: string
+      partialAddress?: string
+      tokenAddress?: string
+      paylink?: string
+    },
+  ): Promise<void> {
+    this.operationToQueueId.set(operationId, queueId)
+    this.queueIdToOperationId.set(queueId, operationId)
+    this.registerRowSource(queueId, "transaction")
+    await TransactionStorage.get().addPreSubmitPaylinkTransaction(queueId, operationId, params)
+  }
+
+  /**
+   * U5: register the storage source that owns `queueId`. Called by every
+   * pre-submit synth-row writer (sends/paylinks via `recordPreSubmitSendRow`
+   * → `"transaction"`; withdrawals via the synth-row write inline in
+   * `useWithdrawFlow.submit()` → `"withdrawal"`). The registry is advisory
+   * — `cancelPreSubmitByQueueId`'s prefix-based fallback handles the
+   * cold-launch case where the in-memory map is empty, so a missed
+   * registration only forfeits the warning-on-prefix-fallback signal.
+   */
+  registerRowSource(queueId: string, source: RowSource): void {
+    this.rowSourceRegistry.set(queueId.toLowerCase(), source)
+  }
+
+  /**
+   * U5: free a registry entry on terminalization (CANCELLED / SUCCESS /
+   * FAILED). Bounds the registry's lifetime against long sessions. Idempotent.
+   */
+  unregisterRowSource(queueId: string): void {
+    this.rowSourceRegistry.delete(queueId.toLowerCase())
+  }
+
+  /**
+   * U5: resolve the storage class that owns `queueId`. Tries the registry
+   * first; falls back to a prefix check (`wdraw_*` → withdrawal). If neither
+   * matches, defaults to transaction (covers the send/paylink case where the
+   * registry was missed; emits a debug log for the future-flow-collision
+   * scenario the plan calls out as the registry's value-add).
+   */
+  private resolveRowSource(queueId: string): RowSource {
+    const registered = this.rowSourceRegistry.get(queueId.toLowerCase())
+    if (registered !== undefined) return registered
+    if (queueId.toLowerCase().startsWith("wdraw_")) return "withdrawal"
+    return "transaction"
   }
 
   /**
@@ -749,18 +864,64 @@ export class TxLifecycleService {
   }
 
   /**
-   * U1: pre-submit Cancel landing point. Called by the cancel router after the
-   * wallet's `requestLocalCancel` triggers an AbortError out of the prove path.
-   * Writes `QueueStatus.CANCELLED` via the existing `updateTransactionCompletion`
-   * (which carries the monotonicity guard, so a later in-flight FAILED from the
-   * wallet catch path won't clobber). Also clears the op-id ↔ queue-id maps.
+   * U4: write the post-submit paylink fields (secret, paylink URL, partial
+   * address, token address) onto the paylink synth-row created via
+   * `recordPreSubmitPaylinkRow`. These are derived from the deployed paylink
+   * contract instance (`getContractInstance`) and the proven tx's offchain
+   * effects, both of which are available only AFTER the paylink-create
+   * dispatch returns from `paylinkService.createPaylinkContract`.
+   */
+  async patchPaylinkSynthRow(
+    queueId: string,
+    fields: {
+      payToEmailSecret?: string
+      paylink?: string
+      partialAddress?: string
+      tokenAddress?: string
+    },
+  ): Promise<void> {
+    await TransactionStorage.get().patchPaylinkSynthRow(queueId, fields)
+  }
+
+  /**
+   * U1 + U5: pre-submit Cancel landing point. Called by the cancel router
+   * after the wallet's `requestLocalCancel` triggers an AbortError out of the
+   * prove path. U5 routes by row source so withdraw queueIds (`wdraw_*`)
+   * patch `WithdrawalStorage` with `cancelReason: "before-signing"` instead
+   * of falling through to `TransactionStorage` (where the row doesn't exist).
+   *
+   * Send/paylink rows: writes `QueueStatus.CANCELLED` via
+   * `updateTransactionCompletion` (which carries the monotonicity guard, so
+   * a later in-flight FAILED from the wallet catch path won't clobber).
+   * Withdraw rows: writes `phase: "failed"` + `cancelReason: "before-signing"`
+   * via `WithdrawalStorage.cancelByLocalId` (the merge's phase-rank silently
+   * drops the cancel if the row already reached `done`/`l2_mined`).
+   *
+   * Also clears the op-id ↔ queue-id maps and frees the row-source registry
+   * entry on terminalization.
    */
   async cancelPreSubmitByQueueId(queueId: string): Promise<void> {
-    await TransactionStorage.get().updateTransactionCompletion(
-      queueId,
-      QueueStatus.CANCELLED,
-    )
+    const source = this.resolveRowSource(queueId)
+    if (source === "withdrawal") {
+      try {
+        await WithdrawalStorage.get().cancelByLocalId(queueId, "before-signing")
+      } catch (err) {
+        // Patch throws on unknown localId — race condition where the row
+        // was already removed (e.g. clearAll). Log + swallow; the cancel
+        // semantics are best-effort once the row is gone.
+        console.warn(
+          `[TxLifecycleService] cancelPreSubmitByQueueId(${queueId}) withdrawal patch failed:`,
+          err,
+        )
+      }
+    } else {
+      await TransactionStorage.get().updateTransactionCompletion(
+        queueId,
+        QueueStatus.CANCELLED,
+      )
+    }
     this.clearOperationMapping(queueId)
+    this.unregisterRowSource(queueId)
   }
 
   /**

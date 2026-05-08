@@ -20,6 +20,18 @@ enum ActivityTxLegKind: String {
     case cancel
 }
 
+/// U7/R6 (Codex round-3): original-flow kind classification.
+///
+/// Drives kind-aware copy in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
+/// `eligibilityMicrocopy`. Distinct from `ActivityTxLegKind` — `flowKind`
+/// is which user flow the row originated in (send / withdraw / paylink),
+/// while `legKind` is original-vs-replacement-leg.
+enum ActivityTxFlowKind: String {
+    case send
+    case withdraw
+    case paylinkCreate = "paylink-create"
+}
+
 enum ActivityTxStepStatus {
     case done
     case active
@@ -116,6 +128,12 @@ struct ActivityTxDetail: Identifiable {
     /// tx, `'cancel'` for the cancel race leg persisted alongside it.
     /// Defaults to `'send'` so existing callers compile unchanged.
     var leg: ActivityTxLegKind = .send
+    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
+    /// `eligibilityMicrocopy`. Defaults to `.send` — legacy rows with no
+    /// flow kind on the wire decode to `.send` and continue rendering
+    /// the existing send copy unchanged.
+    var flowKind: ActivityTxFlowKind = .send
     /// Whether the row should expose the Cancel affordance. Computed React-side
     /// from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal
     /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide

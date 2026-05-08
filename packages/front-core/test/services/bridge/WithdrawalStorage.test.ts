@@ -220,6 +220,58 @@ describe("WithdrawalStorage", () => {
     })
   })
 
+  describe("cancelByLocalId (U5)", () => {
+    it("patches phase=failed with cancelReason and a descriptive error message", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "submitting" }))
+
+      const patched = await store.cancelByLocalId("local-1", "before-signing")
+
+      expect(patched.phase).toBe("failed")
+      expect(patched.cancelReason).toBe("before-signing")
+      expect(patched.error).toBe("Cancelled before signing")
+      // Stamps endTime since the row reaches a terminal phase.
+      expect(patched.endTime).toBeGreaterThan(0)
+    })
+
+    it("uses 'via-on-chain-race' message for race-cancelled withdrawals", async () => {
+      const store = await newStore()
+      await store.create(
+        makeRecord({ phase: "l2_mined", l2TxHash: VALID_TX, blockNumber: 100 }),
+      )
+
+      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
+
+      expect(patched.cancelReason).toBe("via-on-chain-race")
+      expect(patched.error).toBe("Cancelled via on-chain race")
+    })
+
+    it("late-event guard silently keeps a 'done' row when a late race-terminal cancel fires", async () => {
+      const store = await newStore()
+      // Row already mined to L1 success — the race-terminal subscriber may
+      // fire late after the L1 redeem already finalized. The guard returns
+      // the existing record unchanged so a straggling cancel doesn't
+      // retroactively flip a completed withdrawal.
+      await store.create(
+        makeRecord({ phase: "done", endTime: 999, l2TxHash: VALID_TX, l1TxHash: "0xabc" }),
+      )
+
+      const patched = await store.cancelByLocalId("local-1", "via-on-chain-race")
+
+      expect(patched.phase).toBe("done")
+      expect(patched.cancelReason).toBeUndefined()
+      expect(patched.l1TxHash).toBe("0xabc")
+    })
+
+    it("throws when called with an unknown localId", async () => {
+      const store = await newStore()
+
+      await expect(store.cancelByLocalId("nope", "before-signing")).rejects.toThrow(
+        /no record/,
+      )
+    })
+  })
+
   describe("delegation smoke", () => {
     it("remove deletes an existing record", async () => {
       const store = await newStore()

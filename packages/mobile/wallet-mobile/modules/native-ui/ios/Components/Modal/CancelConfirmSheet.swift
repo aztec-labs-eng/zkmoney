@@ -9,14 +9,45 @@ import SwiftUI
 /// line 1386.
 struct CancelConfirmSheet: View {
     let estimatedFee: String  // e.g. "$0.04" — computed React-side, passed in.
+    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// across the title, primary button, and disclaimer. Defaults to
+    /// `.send` so legacy callsites compile unchanged.
+    var flowKind: ActivityTxFlowKind = .send
     let onConfirm: () -> Void
     let onClose: () -> Void
+
+    private var titleText: String {
+        switch flowKind {
+        case .send: return "Cancel payment?"
+        case .withdraw: return "Cancel withdrawal?"
+        case .paylinkCreate: return "Cancel paylink?"
+        }
+    }
+
+    private var primaryButtonText: String {
+        switch flowKind {
+        case .send: return "Cancel payment"
+        case .withdraw: return "Cancel withdrawal"
+        case .paylinkCreate: return "Cancel paylink"
+        }
+    }
+
+    private var disclaimerText: String {
+        switch flowKind {
+        case .send:
+            return "Your payment may still go through. Cancellation needs a few seconds to prove first."
+        case .withdraw:
+            return "Your withdrawal may still mine. The L1 redeem won't be attempted if the cancel succeeds."
+        case .paylinkCreate:
+            return "The paylink may still be created. If the cancel succeeds, the link won't be valid."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             SheetDragHandle()
 
-            Text("Cancel payment?")
+            Text(titleText)
                 .font(.appSectionHead)
                 .foregroundColor(AppTheme.primaryText)
 
@@ -31,7 +62,7 @@ struct CancelConfirmSheet: View {
                 .lineLimit(2)
                 .truncationMode(.tail)
 
-            Text("Your payment may still go through. Cancellation needs a few seconds to prove first.")
+            Text(disclaimerText)
                 .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
 
@@ -39,7 +70,7 @@ struct CancelConfirmSheet: View {
 
             VStack(spacing: 12) {
                 DestructiveActionButton(
-                    title: "Cancel payment",
+                    title: primaryButtonText,
                     identifier: "cancel-confirm-primary",
                     action: onConfirm
                 )

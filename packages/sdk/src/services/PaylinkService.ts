@@ -18,7 +18,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { Contract, ContractBase, ContractFunctionInteraction, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
@@ -400,31 +400,72 @@ export class PaylinkService extends ServiceBase {
       })
     }
 
-    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
-      interaction,
-      authwit,
-      undefined,
-      instance.address,
-      feePaymentMethod,
-    )
+    // U2: route through `wallet.sendTx` with the onProven hook so the deposit
+    // tx becomes (a) cancellable both off-chain (via requestLocalCancel
+    // aborting the prove) and on-chain (via proveCancel which pushes the
+    // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`
+    // so proving-progress events, persistPendingRecord, and the
+    // cancelled-local emit route to this row's synth lifecycle. The
+    // ciphertext extraction that the legacy bypass-the-wallet path did
+    // inline now happens inside the synchronous onProven callback —
+    // the wallet's prove-then-submit-then-persist pipeline is unchanged
+    // except for this one read.
+    //
+    // Fee handling: the wallet's `completeFeeOptions` resolves the default
+    // FeePaymentMethod from the wallet (sponsoredFPC by default). Caller-
+    // supplied `options.sendOptions.fee.paymentMethod` is honored upstream
+    // by `interaction.send`-routed services (TokenService, TokenBridgeService),
+    // but `wallet.sendTx`'s SendOptions only carries `gasSettings` (not
+    // `paymentMethod`). For paylink-create, no in-tree caller exercises the
+    // override path — both the React `usePaylink` / `usePaylinkEmail` hooks
+    // and the integration tests rely on the wallet default. If a future
+    // caller needs a custom payment method, this site needs an explicit
+    // path (e.g. wrapping the wallet's `withCustomFeePaymentMethod`).
+    const executionPayload = await interaction.request({
+      authWitnesses: [authwit],
+    })
+    let extractedCiphertext: Fr[] | undefined
+    const sendResult = await this.wallet.sendTx(executionPayload, {
+      from: this.sender.getAddress(),
+      additionalScopes: [instance.address],
+      operationId: options?.operationId,
+      kind: "paylink-create",
+      wait: NO_WAIT,
+      onProven: (provenTx) => {
+        // Synchronous read of the proven tx's offchain effects. A throw
+        // here aborts the rest of the wallet pipeline (no submit, no
+        // persist) — desired behavior, since a paylink without a valid
+        // ciphertext URL would be unrecoverable for the user (funds
+        // escrowed but link unsharable).
+        const offchain = provenTx.offchainEffects[0]
+        if (!offchain) {
+          throw new Error(
+            "PaylinkService.createPaylinkContract: paylink-deposit tx produced no offchain effects",
+          )
+        }
+        extractedCiphertext = offchain.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
+      },
+    })
 
-    // send the transaction
-    const sentTx = provenTx.send()
+    if (extractedCiphertext === undefined) {
+      // Defensive: onProven didn't fire (would only happen if the wallet
+      // skipped the callback site entirely, e.g. via the parked-fast-path
+      // before U2 wires onProven into that branch). Surface as a hard
+      // error so the paylink isn't silently broken.
+      throw new Error(
+        "PaylinkService.createPaylinkContract: ciphertext was not extracted from the proven tx",
+      )
+    }
 
-    // TODO: will have to do the good ole promise chain here
-    const tx = await sentTx
+    const txHash = sendResult.txHash.toString()
 
-    const txHash = tx.txHash.toString()
-
-    // TODO: how much of this is dealt with on the frontend?
-    // we can just return the paylink params
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
-      txHash: txHash, // TODO: this is the txHash of the constructor transaction
+      txHash: txHash,
       paylinkType: paylinkType,
       amount: args.amount,
-      ciphertext: ciphertext,
+      ciphertext: extractedCiphertext,
       commitment: args.hash,
     }
 

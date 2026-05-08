@@ -10,10 +10,12 @@ import {
   Transaction,
   TokenTransaction,
   FaucetTransaction,
+  PaylinkTransaction,
   CANCEL_VISIBLE_THRESHOLD_MS,
   TxLifecycleService,
   TxRaceStorage,
 } from "@obsidion/front-core"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // QueueStatus is the SDK enum (re-exported from `@obsidion/core/constants`).
 // Importing from core/constants directly here so the activity.tsx test path
@@ -66,8 +68,20 @@ function resolveLabel(address: string | undefined, fallback: string): string {
   return ADDRESS_TO_NAME[address] ?? truncateMiddle(address, 15)
 }
 
-function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTransaction {
-  return "token" in tx && tx.token != null
+/**
+ * U6: which Transaction rows show up in the cancellable-activity feed.
+ * Admits sends, faucets, and paylink-create rows (PAY action). CLAIM /
+ * REFUND / CLAIMED paylink rows are filtered out — those are claim-side
+ * actions, not cancellable creates. Account-creation rows are filtered
+ * because the activity tab doesn't show them.
+ */
+function isCancellableActivityRow(
+  tx: Transaction,
+): tx is TokenTransaction | FaucetTransaction | PaylinkTransaction {
+  if (!("token" in tx) || tx.token == null) return false
+  if (tx.action === "send" || tx.action === "faucet") return true
+  if (tx.action === PaylinkActionEnum.PAY) return true
+  return false
 }
 
 function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
@@ -253,20 +267,37 @@ export function transformTransactions(
     now: Date.now(),
   },
 ): NativeHomeTransactionDTO[] {
-  return transactions.filter(isTokenOrFaucetTx).map((tx) => {
+  return transactions.filter(isCancellableActivityRow).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
+    const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY
     const toAddress: string | undefined =
       isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
     const fromAddress: string | undefined =
-      !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
+      !isSend && !isPaylinkCreate && "from" in tx && typeof tx.from === "string"
+        ? tx.from
+        : undefined
 
-    const kind: HomeTransactionKind = isSend ? "sent" : "received"
-    const counterparty = isFaucet
-      ? "Faucet drip"
+    // U6: paylink-create rows project to `outgoingLink` (which the kindMap
+    // routes to `transferSent` on the SwiftUI side, so the mount gate's
+    // existing transferSent admission covers them). Counterparty branches
+    // on flavor: direct → "Paylink (link)"; email → "Paylink to <recipient>".
+    const kind: HomeTransactionKind = isPaylinkCreate
+      ? "outgoingLink"
       : isSend
-      ? resolveLabel(toAddress, "Unknown")
-      : resolveLabel(fromAddress, "Unknown")
+        ? "sent"
+        : "received"
+    const paylinkFlavor = isPaylinkCreate ? (tx as PaylinkTransaction).flavor : undefined
+    const paylinkRecipient = isPaylinkCreate ? (tx as PaylinkTransaction).to : undefined
+    const counterparty = isPaylinkCreate
+      ? paylinkFlavor === "email" && paylinkRecipient
+        ? `Paylink to ${paylinkRecipient}`
+        : "Paylink (link)"
+      : isFaucet
+        ? "Faucet drip"
+        : isSend
+          ? resolveLabel(toAddress, "Unknown")
+          : resolveLabel(fromAddress, "Unknown")
 
     const pending = tx.status === "pending"
     const txHashKey = (tx.txHash ?? "").toLowerCase()
@@ -299,23 +330,44 @@ export function transformTransactions(
     // txHash, Cancel would flicker false during this window. The
     // queueId-only check is monotonic — true from row creation to
     // terminal write — so visibility is continuous.
-    const isSendSynthRow = isSend && tx.queueId !== undefined
+    // U6: synth-row pre-submit detection now admits paylink-create rows too.
+    // Send + paylink-create both write a pre-submit synth row in
+    // TransactionStorage with a `queueId` that survives until terminal —
+    // either flow can show Cancel from the moment the row exists. Faucet
+    // rows are excluded (no Cancel surface).
+    const isPreSubmitSynth =
+      (isSend || isPaylinkCreate) && tx.queueId !== undefined
     const flags = computeRowVisibilityFlags({
       pending,
       submittedAtMs,
       hasPendingRecord,
-      isPreSubmitSynth: isSendSynthRow,
+      isPreSubmitSynth,
       now: opts.now,
     })
 
+    // U6: paylink rows have `token?: TokenInTxService` (optional in the
+    // type), but the cancellable filter ensures `token != null` so this is
+    // a safe non-null read. Default to 0/0 if token is somehow missing —
+    // the row still renders, just without a fiat figure.
+    const tokenAmount = tx.token?.amount ?? 0
+    const tokenPrice = tx.token?.price ?? 0
+    // Codex round-3 MUST-FIX (U7/R6): emit `flowKind` on the activity row DTO
+    // so SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
+    // eligibilityMicrocopy) can render kind-aware copy. Distinct from
+    // `legKind` (original-vs-replacement-leg) — `flowKind` is the original
+    // tx's flow kind, sourced from `tx.kind`. Defaults to `"send"` when the
+    // row was written before the `kind` field existed (legacy data).
+    const flowKind: "send" | "withdraw" | "paylink-create" =
+      tx.kind === "withdraw" || tx.kind === "paylink-create" ? tx.kind : "send"
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
       timestampMs: tx.timestamp,
-      amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
+      amountFormatted: formatFiat(tokenAmount, tokenPrice, isSend || isPaylinkCreate ? "-" : "+"),
       kind,
       pending,
       legKind: toNativeLegKind(tx.kind),
+      flowKind,
       canShowCancel: flags.canShowCancel,
       // U1+U5: synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
@@ -411,6 +463,34 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
   })
 }
 
+/**
+ * U5: high-level pill projection for withdraw rows. Distinguishes
+ * cancel-driven failures ("cancelled") from generic L1-redeem failures
+ * ("failed") via the new `cancelReason` field.
+ */
+function deriveWithdrawalHighLevelStatus(
+  w: WithdrawalRecord,
+): "pending" | "successful" | "failed" | "cancelled" {
+  if (w.phase === "done") return "successful"
+  if (w.phase === "failed") {
+    return w.cancelReason !== undefined ? "cancelled" : "failed"
+  }
+  return "pending"
+}
+
+/**
+ * U5: terminal phase label for withdraw rows that branches on
+ * `cancelReason`. Failed-with-cancel-reason renders as "Cancelled" instead
+ * of "Failed" so the activity-row presenter doesn't conflate the two.
+ */
+function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
+  if (w.phase === "done") return "Complete"
+  if (w.phase === "failed") {
+    return w.cancelReason !== undefined ? "Cancelled" : "Failed"
+  }
+  return undefined
+}
+
 export function transformInFlightWithdrawals(
   withdrawals: WithdrawalRecord[],
   now: number,
@@ -421,6 +501,7 @@ export function transformInFlightWithdrawals(
       const amountNumber = Number(w.amount)
       const amount = Number.isFinite(amountNumber) ? amountNumber : 0
       const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+      const terminalLabel = withdrawalTerminalPhaseLabel(w)
       return {
         id: w.l2TxHash ?? w.localId,
         counterparty: recipientLabel,
@@ -428,10 +509,26 @@ export function transformInFlightWithdrawals(
         amountFormatted: formatFiat(amount, 1, "-"),
         kind: "withdraw" as const,
         pending: true,
-        phaseLabel: isTerminalBridgePhase(w.phase)
-          ? terminalPhaseLabel(w.phase)
-          : bridgePhaseSubline(w.phase),
+        phaseLabel: terminalLabel ?? bridgePhaseSubline(w.phase),
         avatar: { type: "brandGradientIcon" as const, name: "arrow.up" },
+        // U5: surface synth-row identifying fields so the activity-row
+        // mount gate can resolve the cancel sheet for pre-submit-phase
+        // withdraw rows. `canShowCancel` is monotonically true while the
+        // L2 burn is being prepared (`phase === "submitting"`); flips
+        // false once the row reaches `l2_mined` or any terminal phase.
+        legKind: "send" as const,
+        // Codex round-4 MUST-FIX (U7/R6): emit flowKind so withdraw
+        // activity rows render the right kind-aware copy when the user
+        // opens the detail sheet's CancelConfirmSheet / TxRaceTerminalPill
+        // / eligibility microcopy. Without this, withdraw rows fall back
+        // to `.send` and show "Cancel payment?" copy.
+        flowKind: "withdraw" as const,
+        canShowCancel: w.phase === "submitting",
+        queueId: w.localId,
+        operationId: w.operationId,
+        txHash: w.l2TxHash,
+        detailedStatus: w.detailedStatus,
+        highLevelStatus: deriveWithdrawalHighLevelStatus(w),
       }
     })
     .sort((a, b) => b.timestampMs - a.timestampMs)
@@ -451,6 +548,21 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
       kind: "withdraw",
       pending: isPending,
       avatar: { type: "brandGradientIcon", name: "arrow.up" },
+      // U5: same fields as the in-flight transformer, projected onto
+      // every withdraw row in the merged feed. Terminal rows have
+      // `canShowCancel === false` (gated on phase === "submitting") so
+      // the cancel sheet doesn't surface on already-mined / failed rows.
+      legKind: "send" as const,
+      // Codex round-4 MUST-FIX (U7/R6): mirror flowKind onto the
+      // post-merge withdraw rows so the detail-sheet wire path renders
+      // kind-aware copy uniformly across in-flight + completed rows.
+      flowKind: "withdraw" as const,
+      canShowCancel: w.phase === "submitting",
+      queueId: w.localId,
+      operationId: w.operationId,
+      txHash: w.l2TxHash,
+      detailedStatus: w.detailedStatus,
+      highLevelStatus: deriveWithdrawalHighLevelStatus(w),
     }
   })
 }
@@ -499,6 +611,10 @@ function buildTxDetailDTO(
     // affordance renders. `remediation` mirrors the
     // `useActivityRowRemediation` hook output.
     leg: tx.legKind,
+    // Codex round-3 MUST-FIX (U7/R6): forward the original tx flow kind onto
+    // the detail DTO so SwiftUI surfaces (CancelConfirmSheet,
+    // TxRaceTerminalPill, eligibilityMicrocopy) can render kind-aware copy.
+    flowKind: tx.flowKind,
     canShowCancel: tx.canShowCancel,
     remediation,
     // U1+U5: forward synth-row identifying fields so the detail sheet mount
@@ -739,6 +855,9 @@ function TxDetailWithRemediation(props: {
               // and is correctly null once the race is terminal — using it
               // would make every terminal row look like a regular send.
               leg: remediation.terminalLeg ?? baseDetail.leg,
+              // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the SwiftUI
+              // pill renders flow-aware copy.
+              flowKind: baseDetail.flowKind,
               reason: remediation.errorReason,
             }
           : remediation.terminalLeg !== undefined &&
@@ -746,6 +865,7 @@ function TxDetailWithRemediation(props: {
             ? {
                 state: "minedAsOriginal" as const,
                 leg: remediation.terminalLeg,
+                flowKind: baseDetail.flowKind,
                 reason: undefined,
               }
             : null,
@@ -1211,9 +1331,16 @@ export default function ActivityTab() {
     return s
   }, [mergedTransactions])
 
+  // U6: mount gate widened to admit `withdrawal` rows alongside the existing
+  // transferSent / transferReceived. Paylink rows already pass under
+  // `transferSent` via the kindMap (outgoingLink → transferSent). Withdraw
+  // rows project to `withdrawal`; the cancel-eligible window is the
+  // pre-L2-mine `phase: "submitting"` slice carried in the synth-row fields.
   const isTransferKind =
     liveSelectedTx !== null &&
-    (liveSelectedTx.kind === "transferSent" || liveSelectedTx.kind === "transferReceived")
+    (liveSelectedTx.kind === "transferSent" ||
+      liveSelectedTx.kind === "transferReceived" ||
+      liveSelectedTx.kind === "withdrawal")
   const hasLivePendingRecord =
     isTransferKind && pendingTxHashes.has((liveSelectedTx?.id ?? "").toLowerCase())
   const hasActiveSynthRow =

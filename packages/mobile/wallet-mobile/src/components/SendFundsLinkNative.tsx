@@ -1,13 +1,18 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from "react"
-import { StyleSheet, Share } from "react-native"
+import { StyleSheet, Share, Alert } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import {
   NativeSendFundsLinkView,
   type NativeSendFundsLinkSuccessDetail,
 } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
-import { usePaylinkEmail, usePaylink, useAssetContext } from "@obsidion/front-core"
-import type { PaylinkParams } from "@obsidion/sdk"
+import {
+  usePaylinkEmail,
+  usePaylink,
+  useAssetContext,
+  useAztecContext,
+} from "@obsidion/front-core"
+import { ObsidionWallet, type PaylinkParams } from "@obsidion/sdk"
 import { useSenderIdentity } from "../profile/useSenderIdentity"
 
 // "intro" → "amount" → "confirm" → "sending" → "success".
@@ -37,12 +42,28 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const paylinkParamsRef = useRef<PaylinkParams | null>(null)
   const linkStepRef = useRef<SendLinkStep>("intro")
+  // Codex round-3 MUST-FIX (U7/R15): capture the in-flight paylink-create
+  // inputs so a Back tap during "sending" can compute the matching
+  // ParkedPaylinkCreateInputs fingerprint and call
+  // `wallet.suspendCurrentProve` to park the prove.
+  const pendingInputsRef = useRef<{
+    flavor: "direct" | "email"
+    amount: bigint
+    expirationDays: number
+    validationValue?: string
+  } | null>(null)
   useEffect(() => {
     linkStepRef.current = linkStep
   }, [linkStep])
 
+  const { obsidionWallet } = useAztecContext()
   const paylinkHook = usePaylinkEmail()
-  const { createEmailPaylink, refundPayment, sendPaylinkEmail, paylinkService } = paylinkHook
+  const {
+    createEmailPaylink,
+    refundPayment,
+    scheduleEmailNotificationOnSuccess,
+    paylinkService,
+  } = paylinkHook
   const directHook = usePaylink()
   const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
@@ -183,6 +204,19 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkStep("sending")
       setErrorMessage("")
 
+      // Codex round-3 MUST-FIX (U7/R15): capture inputs so a Back tap during
+      // "sending" can shape the paylink-create fingerprint for
+      // suspendCurrentProve. amount is parsed identically to
+      // createDirectPaylink/createEmailPaylink (USDC has 6 decimals).
+      pendingInputsRef.current = {
+        flavor: !protectionEnabled ? "direct" : "email",
+        amount: BigInt(Math.round(parseFloat(amount) * 1_000_000)),
+        expirationDays,
+        ...(protectionEnabled && validationType === "email"
+          ? { validationValue }
+          : {}),
+      }
+
       try {
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         if (!usdcAsset) {
@@ -245,10 +279,25 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         )
         setLinkStep("success")
 
-        // Send notification email for protected (email) paylinks.
-        if (protectionEnabled && validationType === "email" && result.txHash) {
-          sendPaylinkEmail(validationValue, result.paymentLink, result.txHash, "").catch(
-            console.error,
+        // Codex round-3 MUST-FIX (U2): gate the recipient notification on the
+        // row reaching SUCCESS. `wallet.sendTx({ wait: NO_WAIT })` returns
+        // post-submit but pre-mine, so a synchronous email here would notify
+        // the recipient about a paylink that a later cancel race could
+        // invalidate. `scheduleEmailNotificationOnSuccess` subscribes to the
+        // row's terminal state and only fires on SUCCESS — never on
+        // CANCELLED/FAILED/REPLACED.
+        if (
+          protectionEnabled &&
+          validationType === "email" &&
+          result.txHash &&
+          result.queueId
+        ) {
+          scheduleEmailNotificationOnSuccess(
+            result.queueId,
+            validationValue,
+            result.paymentLink,
+            result.txHash,
+            "",
           )
         }
       } catch (error) {
@@ -257,7 +306,13 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         setLinkStep("amount")
       }
     },
-    [createEmailPaylink, createDirectPaylink, sendPaylinkEmail, assets, successDetailFor],
+    [
+      createEmailPaylink,
+      createDirectPaylink,
+      scheduleEmailNotificationOnSuccess,
+      assets,
+      successDetailFor,
+    ],
   )
 
   const handleCopyLink = useCallback(async () => {
@@ -297,9 +352,48 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [refundPayment, refundDirectPaylink, onDone])
 
   const handleBack = useCallback(() => {
-    if (linkStep === "sending") return // Can't go back while proving
+    // Codex round-3 MUST-FIX (U7/R15): paylink-create cancel during the
+    // sending step. Mirrors `useWithdrawFlow.cancel` — computes the
+    // ParkedPaylinkCreateInputs fingerprint, calls suspendCurrentProve, and
+    // routes phase transitions: parked → return to amount with state intact;
+    // too-late → user already submitted, surface alert + onDone (success
+    // sheet will land via the polling loop). Without this, the existing
+    // early-return left paylink-create un-parkable.
+    if (linkStep === "sending") {
+      if (!obsidionWallet || !pendingInputsRef.current) {
+        // Defensive: nothing to suspend; fall through to legacy no-op.
+        return
+      }
+      const snap = pendingInputsRef.current
+      const inputFingerprint = ObsidionWallet.computeInputFingerprint({
+        kind: "paylink-create",
+        flavor: snap.flavor,
+        amount: snap.amount,
+        expirationDays: snap.expirationDays,
+        ...(snap.validationValue ? { validationValue: snap.validationValue } : {}),
+        feeMethodKind: "sponsored",
+      })
+      const result = obsidionWallet.suspendCurrentProve({ inputFingerprint })
+      if (result.phase === "parked") {
+        // Hold the sending screen briefly to mirror the U9 overlay dwell on
+        // the send/withdraw flows, then return to the amount step with the
+        // user's inputs preserved so a re-tap engages the parked-prove
+        // fast path.
+        setTimeout(() => {
+          setLinkStep("amount")
+        }, 600)
+      } else if (result.phase === "too-late") {
+        Alert.alert(
+          "Paylink sent",
+          "Paylink already submitted — view it in Activity",
+        )
+        onDone()
+      }
+      // 'no-active-prove' → defensive no-op (nothing to suspend).
+      return
+    }
     onBack()
-  }, [linkStep, onBack])
+  }, [linkStep, obsidionWallet, onBack, onDone])
 
   return (
     <NativeSendFundsLinkView

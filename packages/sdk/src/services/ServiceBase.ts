@@ -28,6 +28,7 @@ import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import type { OriginalFlowKind } from "@obsidion/proving-progress"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -46,6 +47,14 @@ export interface BaseServiceMethodOptions {
    * in sync with proving-progress events.
    */
   operationId?: string
+  /**
+   * Original-flow kind (U3 + U5: cancel-tx parity). Threaded through
+   * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
+   * their proving-progress events, persisted record, and `cancelled-local`
+   * emission with the right discriminator. Defaults to `"send"` at the
+   * wallet boundary when omitted.
+   */
+  kind?: OriginalFlowKind
 }
 
 /**

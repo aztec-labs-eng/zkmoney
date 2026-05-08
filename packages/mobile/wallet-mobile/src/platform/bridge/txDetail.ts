@@ -262,16 +262,47 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const explorerUrl = withdrawalExplorerUrl(record)
   const linkedWallet = providerLabel(record.walletProvider, record.recipientAlias)
 
+  // U5: state branches on (phase, cancelReason). A cancel-driven failure
+  // ("via-on-chain-race") renders as the dedicated "cancelled" pill; a
+  // generic L1-redeem failure stays as the existing "completed" state and
+  // surfaces the Retry affordance at the row level. Pre-submit cancel
+  // ("before-signing") also routes here once the cancel router patches
+  // phase=failed + cancelReason on the WithdrawalStorage record.
+  const isCancelled = record.phase === "failed" && record.cancelReason !== undefined
+  const state: NativeTxDetailDTO["state"] = isPending
+    ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
+    : isCancelled
+      ? { kind: "cancelled" }
+      : { kind: "completed" }
+
+  // U5: pre-mine cancel-eligible window. The L2 burn hasn't landed yet, so
+  // the user can still trigger an off-chain pre-submit cancel via the
+  // activity-row remediation path (which routes to
+  // `cancelPreSubmitByQueueId(localId)` → `WithdrawalStorage.cancelByLocalId`).
+  // Once `phase === "l2_mined"` or beyond, the cancel-eligible window
+  // closes — the on-chain race surface is owned by the wallet's
+  // `proveCancel` path and the boot-time race-terminal subscriber, neither
+  // of which goes through this DTO.
+  const canShowCancel = record.phase === "submitting"
+  const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
+    ? "pending"
+    : record.phase === "done"
+      ? "successful"
+      : isCancelled
+        ? "cancelled"
+        : "failed"
+
   return {
     id: record.l2TxHash ?? record.localId,
     kind: "withdrawal",
+    // Codex round-3 MUST-FIX (U7/R6): withdraw rows carry flowKind=withdraw
+    // for SwiftUI kind-aware copy.
+    flowKind: "withdraw",
     counterparty: linkedWallet,
     amountFormatted: formatCurrency(record.amount, ""),
     createdOn: formatDateTime(record.startTime),
     transactionId: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
-    state: isPending
-      ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
-      : { kind: "completed" },
+    state,
     infoRows: [
       { label: "Linked Wallet", value: linkedWallet, opensExplorer: true },
       { label: "Address", value: truncateMiddle(record.recipient, 12), opensExplorer: true },
@@ -290,6 +321,15 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     ),
     bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
     explorerUrl,
+    // U5: synth-row identifying fields so the cancel router can locate the
+    // WithdrawalRecord by `queueId === localId`. `operationId` drives the
+    // `useTxStageFeed` subscriber on the detail sheet so the cancel-eligible
+    // window's stage progression renders even after a re-mount. The detail-
+    // sheet mount gate widening that consumes these fields lands in U6.
+    canShowCancel,
+    queueId: record.localId,
+    operationId: record.operationId,
+    highLevelStatus,
   }
 }
 

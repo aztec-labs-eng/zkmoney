@@ -38,6 +38,11 @@ struct NativeTxDetailDTO: Decodable {
     /// U10: race-leg classification of this row. `'send'` (default) or
     /// `'cancel'`. Optional for back-compat — older JSON omits the field.
     var leg: String? = nil
+    /// U7/R6 (Codex round-3): original-flow kind. `'send'` | `'withdraw'` |
+    /// `'paylink-create'`. Drives kind-aware copy in `CancelConfirmSheet`,
+    /// `TxRaceTerminalPill`, and `eligibilityMicrocopy`. Optional for
+    /// back-compat — legacy rows default to `.send` on decode.
+    var flowKind: String? = nil
     /// U10: whether to expose the Cancel affordance for this row.
     var canShowCancel: Bool? = nil
     /// U10: cancel-leg rows to render under the original.
@@ -91,6 +96,10 @@ struct NativeRowTerminalDTO: Decodable {
     /// 'send' | 'cancel' for state ∈ {minedAsReplacement,
     /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
     var leg: String? = nil
+    /// U7/R6 (Codex round-3): original-flow kind passthrough so the terminal
+    /// pill copy can read flow-aware. Decoded as the rawValue string of
+    /// `ActivityTxFlowKind` ('send' | 'withdraw' | 'paylink-create').
+    var flowKind: String? = nil
     /// `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
     /// | `original-tx-expired` for state == 'submitError'.
     var reason: String? = nil
@@ -236,6 +245,11 @@ public final class NativeTxDetailExpoView: ExpoView {
             }
         }()
 
+        // Codex round-3 MUST-FIX (U7/R6): decode `flowKind`. Default to
+        // `.send` for legacy rows that omit the field — preserves the
+        // pre-U7 copy semantics unchanged.
+        let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
+
         return ActivityTxDetail(
             id: dto.id,
             kind: kind,
@@ -249,6 +263,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             bottomAction: bottomAction,
             explorerUrl: dto.explorerUrl,
             leg: leg,
+            flowKind: flowKind,
             canShowCancel: dto.canShowCancel ?? false,
             legs: legs,
             remediation: dto.remediation.flatMap(toRemediationState),
@@ -283,15 +298,18 @@ public final class NativeTxDetailExpoView: ExpoView {
             default: return .send
             }
         }()
+        // Codex round-3 MUST-FIX (U7/R6): decode flowKind for kind-aware copy.
+        // Default to `.send` when omitted (legacy + send-flow rows).
+        let flow: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
         switch dto.state {
         case "cancelledLocal":
             return .cancelledLocal
         case "minedAsReplacement":
-            return .minedAsReplacement(kind: leg)
+            return .minedAsReplacement(kind: leg, flow: flow)
         case "minedAsOriginal":
-            return .minedAsOriginal(kind: leg, viewTxLink: dto.viewTxLink.flatMap(URL.init(string:)))
+            return .minedAsOriginal(kind: leg, flow: flow, viewTxLink: dto.viewTxLink.flatMap(URL.init(string:)))
         case "alreadyMinedSkip":
-            return .alreadyMinedSkip(kind: leg)
+            return .alreadyMinedSkip(kind: leg, flow: flow)
         case "bothFailed":
             return .bothFailed
         case "submitError":
