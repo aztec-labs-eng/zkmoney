@@ -33,6 +33,17 @@ export interface ISecureKeysMSKAPI {
   deleteMasterSecret(): Promise<boolean>
 }
 
+export interface ISecureKeysGrumpkinAPI {
+  /** Store the Grumpkin private key in the Keychain (no biometric gate) */
+  storeGrumpkinKey(hex: string): Promise<void>
+  /** Load the Grumpkin private key from the Keychain */
+  loadGrumpkinKey(): Promise<string | null>
+  /** Check if a Grumpkin private key exists in the Keychain */
+  grumpkinKeyExists(): Promise<boolean>
+  /** Delete the Grumpkin private key from the Keychain */
+  deleteGrumpkinKey(): Promise<boolean>
+}
+
 /**
  * Interface for the Secure Keys module (signing + MSK operations)
  * @deprecated - Use ISecureKeysMSKAPI instead. Signing key operations are no longer used;

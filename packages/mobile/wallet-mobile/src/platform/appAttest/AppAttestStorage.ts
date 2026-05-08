@@ -8,6 +8,7 @@
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
+import { SecureGrumpkinKey } from "@obsidion/react-native-keys"
 import { getUtcDateInt } from "../fees/dateUtils"
 import type { SponsorZkState } from "../fees/SponsorZkService"
 
@@ -21,7 +22,7 @@ const LEGACY_TAG_KEY = "app_attest_key_id"
 
 export interface AppAttestEnrollment {
   attestKeyId: string
-  grumpkinPrivKey: string // hex
+  grumpkinPrivKey?: string // hex — migrated to Keychain; absent after migration
   grumpkinPkX: string // hex Fr
   grumpkinPkY: string // hex Fr
   tpkMHash: string // hex Fr
@@ -69,7 +70,6 @@ export class AppAttestStorage {
       const parsed = JSON.parse(stored) as Partial<AppAttestEnrollment>
       if (
         typeof parsed?.attestKeyId !== "string" ||
-        typeof parsed.grumpkinPrivKey !== "string" ||
         typeof parsed.grumpkinPkX !== "string" ||
         typeof parsed.grumpkinPkY !== "string" ||
         typeof parsed.tpkMHash !== "string"
@@ -88,7 +88,9 @@ export class AppAttestStorage {
 
   async isEnrolled(): Promise<boolean> {
     const data = await this.getEnrollment()
-    return data !== null
+    if (!data) return false
+    const keyInKeychain = await SecureGrumpkinKey.grumpkinKeyExists()
+    return keyInKeychain
   }
 
   // ============================================================================
@@ -186,6 +188,36 @@ export class AppAttestStorage {
   }
 
   // ============================================================================
+  // Grumpkin key Keychain migration
+  // ============================================================================
+
+  /**
+   * Migrate grumpkinPrivKey from AsyncStorage enrollment blob to iOS Keychain.
+   * Idempotent — no-ops if already migrated or no enrollment exists.
+   */
+  async migrateGrumpkinKeyToKeychain(): Promise<void> {
+    try {
+      const stored = await this.storage.getItem(KEY_ENROLLMENT)
+      if (!stored) return
+
+      const parsed = JSON.parse(stored) as Record<string, unknown>
+      const privKey = parsed.grumpkinPrivKey
+      if (typeof privKey !== "string") return
+
+      const alreadyInKeychain = await SecureGrumpkinKey.grumpkinKeyExists()
+      if (!alreadyInKeychain) {
+        await SecureGrumpkinKey.storeGrumpkinKey(privKey)
+      }
+
+      // Always strip privKey from AsyncStorage (handles crash-between recovery)
+      delete parsed.grumpkinPrivKey
+      await this.storage.setItem(KEY_ENROLLMENT, JSON.stringify(parsed))
+    } catch {
+      // Non-fatal — migration will retry on next startup
+    }
+  }
+
+  // ============================================================================
   // Cleanup
   // ============================================================================
 
@@ -195,6 +227,9 @@ export class AppAttestStorage {
     await this.storage.removeItem(KEY_PROOF_CACHE)
     await this.storage.removeItem(KEY_TX_INDEXES)
     await this.storage.removeItem(KEY_TAG_KEY_ID)
+    try {
+      await SecureGrumpkinKey.deleteGrumpkinKey()
+    } catch {}
   }
 
   static resetForTests(): void {

@@ -38,6 +38,7 @@ import {
 import { AppAttest } from "../../../modules/app-attest"
 
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
+import { SecureGrumpkinKey } from "@obsidion/react-native-keys"
 
 import { AppAttestStorage } from "./AppAttestStorage"
 import type { AppAttestEnrollment } from "./AppAttestStorage"
@@ -136,9 +137,11 @@ export class AppAttestService {
         tpkMHash,
       )
 
+      // Store private key in Keychain — never in AsyncStorage
+      await SecureGrumpkinKey.storeGrumpkinKey(grumpkinPrivKey.toBuffer().toString("hex"))
+
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
-        grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
         grumpkinPkX: grumpkinPkXFr.toString(),
         grumpkinPkY: grumpkinPkYFr.toString(),
         tpkMHash: tpkMHash.toString(),
@@ -201,7 +204,12 @@ export class AppAttestService {
     this.assertFrEqual(provenTpkMHash, storedTpkMHash, "cached proof tpk_m_hash mismatch")
     this.assertFrEqual(provenTpkMHash, params.tpkMHash, "requested tpk_m_hash mismatch")
 
-    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(data.grumpkinPrivKey, "hex"))
+    // Always read from Keychain — never from the in-memory cache
+    const grumpkinKeyHex = await SecureGrumpkinKey.loadGrumpkinKey()
+    if (!grumpkinKeyHex) {
+      throw new Error("AppAttestService: Grumpkin private key not found in Keychain.")
+    }
+    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(grumpkinKeyHex, "hex"))
 
     // Sign the approval hash with the Grumpkin key
     const sponsorZkSelector = await this.getSponsorZkSelector()

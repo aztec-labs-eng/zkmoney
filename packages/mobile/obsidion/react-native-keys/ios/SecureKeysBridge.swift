@@ -179,10 +179,15 @@ struct BigUInt: Comparable {
     private let store = GenericPasswordStore()
     
     // MARK: - Constants for Master Secret Key (MSK) storage
-    
+
     // Single global MSK entry, synced via iCloud Keychain
     private let mskService = "obsidion.aztec"
     private let mskAccount = "aztec_master_secret"
+
+    // MARK: - Constants for Grumpkin Key storage
+
+    private let grumpkinService = "obsidion.aztec"
+    private let grumpkinAccount = "grumpkin_priv_key"
 
     // MARK: - Public Methods (callable from ObjC++)
 
@@ -467,6 +472,99 @@ struct BigUInt: Comparable {
         }
     }
 
+    // MARK: - Grumpkin Key APIs (callable from ObjC++)
+    //
+    // The Grumpkin private key is stored as a generic password item in the Keychain.
+    // Uses kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly with NO biometric flags,
+    // so reads never trigger a FaceID prompt. Device-only, no iCloud sync.
+
+    @objc public func storeGrumpkinKey(value: String, completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                let data = value.data(using: .utf8) ?? Data()
+                try self.storeGrumpkinKeyData(data)
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func loadGrumpkinKey(completion: @escaping (String?, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                guard let data = try self.loadGrumpkinKeyData() else {
+                    DispatchQueue.main.async {
+                        completion(nil, nil)
+                    }
+                    return
+                }
+                let value = String(data: data, encoding: .utf8)
+                DispatchQueue.main.async {
+                    completion(value, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(nil, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func grumpkinKeyExists(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                let exists = try self.grumpkinKeyExistsInternal()
+                DispatchQueue.main.async {
+                    completion(exists, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func deleteGrumpkinKey(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                try self.deleteGrumpkinKeyInternal()
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
     // MARK: - Private Helpers
 
     private func createContext(usage: String?, duration: TimeInterval) -> LAContext {
@@ -697,6 +795,98 @@ struct BigUInt: Comparable {
             return
         default:
             throw KeyStoreError("Unable to delete master secret: \(status.message)")
+        }
+    }
+
+    // MARK: - Private helpers for Grumpkin key storage
+
+    private func grumpkinKeyQueryBase() -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: grumpkinService,
+            kSecAttrAccount as String: grumpkinAccount,
+        ]
+    }
+
+    private func makeGrumpkinAccessControl() throws -> SecAccessControl {
+        var accessError: Unmanaged<CFError>?
+
+        let flags: SecAccessControlCreateFlags = []
+
+        let accessControl = SecAccessControlCreateWithFlags(
+            kCFAllocatorDefault,
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+            flags,
+            &accessError
+        )
+
+        if let error = accessError {
+            throw error.takeRetainedValue() as Error
+        }
+
+        return accessControl!
+    }
+
+    private func storeGrumpkinKeyData(_ data: Data) throws {
+        try deleteGrumpkinKeyInternal()
+
+        let accessControl = try makeGrumpkinAccessControl()
+
+        var query = grumpkinKeyQueryBase()
+        query[kSecAttrAccessControl as String] = accessControl
+        query[kSecValueData as String] = data
+
+        let status = SecItemAdd(query as CFDictionary, nil)
+        guard status == errSecSuccess else {
+            throw KeyStoreError("Unable to store grumpkin key: \(status.message)")
+        }
+    }
+
+    private func loadGrumpkinKeyData() throws -> Data? {
+        var query = grumpkinKeyQueryBase()
+        query[kSecReturnData as String] = kCFBooleanTrue
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+
+        switch status {
+        case errSecSuccess:
+            guard let data = item as? Data else {
+                return nil
+            }
+            return data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw KeyStoreError("Unable to load grumpkin key: \(status.message)")
+        }
+    }
+
+    private func grumpkinKeyExistsInternal() throws -> Bool {
+        var query = grumpkinKeyQueryBase()
+        query[kSecReturnData as String] = kCFBooleanFalse
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        switch status {
+        case errSecSuccess:
+            return true
+        case errSecItemNotFound:
+            return false
+        default:
+            throw KeyStoreError("Unable to check grumpkin key: \(status.message)")
+        }
+    }
+
+    private func deleteGrumpkinKeyInternal() throws {
+        let query = grumpkinKeyQueryBase()
+        let status = SecItemDelete(query as CFDictionary)
+        switch status {
+        case errSecSuccess, errSecItemNotFound:
+            return
+        default:
+            throw KeyStoreError("Unable to delete grumpkin key: \(status.message)")
         }
     }
 }

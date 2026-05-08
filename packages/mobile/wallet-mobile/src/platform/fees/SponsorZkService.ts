@@ -226,6 +226,9 @@ export class SponsorZkService {
   async checkAndRecoverEnrollment(): Promise<boolean> {
     const storage = AppAttestStorage.get()
 
+    // Migrate Grumpkin private key from AsyncStorage to Keychain (idempotent)
+    await storage.migrateGrumpkinKeyToKeychain()
+
     // Detect a proof cache bound to a different circuit version (e.g. app upgrade
     // shipped a new vkey). Clear everything so auto-enroll regenerates silently.
     const cached = await storage.getCachedProof()

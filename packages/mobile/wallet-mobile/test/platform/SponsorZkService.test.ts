@@ -5,6 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const TEST_VKEY_HASH = "0xdeadbeef"
 const WRONG_VKEY_HASH = "0xbadbad"
 
+vi.mock("@obsidion/react-native-keys", () => ({
+  SecureGrumpkinKey: {
+    storeGrumpkinKey: vi.fn().mockResolvedValue(undefined),
+    loadGrumpkinKey: vi.fn().mockResolvedValue(null),
+    grumpkinKeyExists: vi.fn().mockResolvedValue(false),
+    deleteGrumpkinKey: vi.fn().mockResolvedValue(true),
+  },
+}))
+
 // Mock native boundary before any imports that transitively load it.
 vi.mock("@obsidion/sdk", () => {
   class ZKAppAttestFeePaymentMethod {
