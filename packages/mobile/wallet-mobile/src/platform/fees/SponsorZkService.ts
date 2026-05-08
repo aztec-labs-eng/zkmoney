@@ -10,12 +10,10 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import type { GasSettings } from "@aztec/stdlib/gas"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-import type { Fieldable } from "@aztec/foundation/serialize"
 
 import { AppAttestService } from "../appAttest/AppAttestService"
 import { AppAttestStorage } from "../appAttest/AppAttestStorage"
-import { EXPECTED_APP_ATTEST_VKEY_HASH, getAppAttestVkey } from "../appAttest/appAttestCircuit"
+import { computeAppAttestVkeyHash, getAppAttestVkey } from "../appAttest/appAttestCircuit"
 import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 import { getUtcDateInt } from "./dateUtils"
@@ -227,7 +225,7 @@ export class SponsorZkService {
     // Detect a proof cache bound to a different circuit version (e.g. app upgrade
     // shipped a new vkey). Clear everything so auto-enroll regenerates silently.
     const cached = await storage.getCachedProof()
-    if (cached && cached.vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
+    if (cached && cached.vkeyHash !== (await computeAppAttestVkeyHash())) {
       console.warn(
         "[SponsorZkService] Cached proof vkeyHash does not match current circuit; clearing.",
       )
@@ -266,7 +264,7 @@ export class SponsorZkService {
     const cached = await storage.getCachedProof()
     if (!cached) return null
 
-    if (cached.vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
+    if (cached.vkeyHash !== (await computeAppAttestVkeyHash())) {
       console.warn("[SponsorZkService] Cached proof vkeyHash mismatch; clearing for re-enrollment.")
       await storage.clearAll()
       this._state = "idle"
@@ -287,23 +285,13 @@ export class SponsorZkService {
 
   /**
    * Persist the consolidated cert-chain proof bundle. Called after successful
-   * proof generation during enrollment. Fails loudly if the bundled vkey
-   * does not hash to EXPECTED_APP_ATTEST_VKEY_HASH — this prevents shipping
-   * a constant that's out of sync with the bundled circuit.
+   * proof generation during enrollment. The stored `vkeyHash` is later used
+   * by `checkAndRecoverEnrollment` and `loadCachedProof` to detect caches
+   * built against a prior circuit version (post-upgrade re-enroll trigger).
    */
   async cacheProof(proofResult: ProofResult): Promise<void> {
     const vkeyFields = getAppAttestVkey()
-    const vkeyHashFr = await poseidon2Hash(vkeyFields as unknown as Fieldable[])
-    const vkeyHash = frToHex(vkeyHashFr)
-
-    if (vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
-      throw new Error(
-        `SponsorZkService: bundled vkey hash mismatch.\n` +
-          `  Computed: ${vkeyHash}\n` +
-          `  Expected: ${EXPECTED_APP_ATTEST_VKEY_HASH}\n` +
-          `Update EXPECTED_APP_ATTEST_VKEY_HASH in appAttestCircuit.ts and rebuild.`,
-      )
-    }
+    const vkeyHash = await computeAppAttestVkeyHash()
 
     await AppAttestStorage.get().setCachedProof({
       vkeyHash,

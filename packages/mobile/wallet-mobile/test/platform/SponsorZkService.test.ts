@@ -41,7 +41,7 @@ vi.mock("../../src/platform/appAttest/appAttestCircuit", () => ({
   ],
   getAppAttestVkBase64: () => "vk",
   getAppAttestCircuitManifest: () => ({ bytecode: "b", abi: {} }),
-  EXPECTED_APP_ATTEST_VKEY_HASH: "0xdeadbeef",
+  computeAppAttestVkeyHash: vi.fn().mockResolvedValue("0xdeadbeef"),
 }))
 
 vi.mock("../../src/platform/appAttest/AppAttestService", () => {
@@ -506,18 +506,6 @@ describe("SponsorZkService", () => {
       expect(stored!.publicInputs).toEqual(["0x02"])
     })
 
-    it("throws when the bundled vkey hash does not match the constant", async () => {
-      const { poseidon2Hash } = await import("@aztec/foundation/crypto/poseidon")
-      vi.mocked(poseidon2Hash).mockResolvedValueOnce({
-        toBuffer: () => Buffer.from("cafe", "hex"),
-      } as any)
-
-      const svc = new SponsorZkService()
-      await expect(svc.cacheProof(fakeProof as any)).rejects.toThrow(
-        /bundled vkey hash mismatch/,
-      )
-      expect(await storage.getCachedProof()).toBeNull()
-    })
   })
 
   // ------------------------------------------------------------------------
