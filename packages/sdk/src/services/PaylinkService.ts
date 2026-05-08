@@ -411,18 +411,20 @@ export class PaylinkService extends ServiceBase {
     // the wallet's prove-then-submit-then-persist pipeline is unchanged
     // except for this one read.
     //
-    // Fee handling: the wallet's `completeFeeOptions` resolves the default
-    // FeePaymentMethod from the wallet (sponsoredFPC by default). Caller-
-    // supplied `options.sendOptions.fee.paymentMethod` is honored upstream
-    // by `interaction.send`-routed services (TokenService, TokenBridgeService),
-    // but `wallet.sendTx`'s SendOptions only carries `gasSettings` (not
-    // `paymentMethod`). For paylink-create, no in-tree caller exercises the
-    // override path — both the React `usePaylink` / `usePaylinkEmail` hooks
-    // and the integration tests rely on the wallet default. If a future
-    // caller needs a custom payment method, this site needs an explicit
-    // path (e.g. wrapping the wallet's `withCustomFeePaymentMethod`).
+    // Fee handling: `interaction.request({ fee: { paymentMethod } })` merges
+    // the FPC fee setup call into the executionPayload BEFORE handing it to
+    // `wallet.sendTx`. Upstream `BaseWallet.completeFeeOptions` does NOT
+    // synthesize a fee payment method on its own (`walletFeePaymentMethod`
+    // is always undefined there) — the caller is responsible for merging the
+    // FPC call into the payload. The send / withdraw paths do this implicitly
+    // through `ServiceBase.sendAndWait` → `interaction.send(sendOptions)`;
+    // here we do it explicitly because we bypass `sendAndWait` to use
+    // `wallet.sendTx`'s onProven hook. Without this, the tx submits with no
+    // fee setup call and the validator rejects with
+    // `Insufficient fee payer balance`.
     const executionPayload = await interaction.request({
       authWitnesses: [authwit],
+      ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
     })
     let extractedCiphertext: Fr[] | undefined
     const sendResult = await this.wallet.sendTx(executionPayload, {
