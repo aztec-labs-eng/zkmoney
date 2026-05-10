@@ -57,7 +57,6 @@ import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { EmailRegistryServer } from "../email-registry/src/services/EmailRegistryServer.js"
 import { FPCManager } from "../fees/src/FPCManager.js"
-import { ObsidionSigner } from "../fees/src/ObsidionFPC/ObsidionSigner.js"
 import {
   DeployOptions,
   DeployableContract,
@@ -1353,148 +1352,129 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const shouldDeployObsidionFPC = shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options)
 
   if (shouldDeployObsidionFPC) {
-    const operatorKeyHex = options.operatorPrivateKey ?? process.env.OBSIDION_FPC_OPERATOR_KEY
+    // Ensure Aztec's deterministic SponsoredFPC is registered with PXE
+    // (needed by sendEmptyTxs which uses it internally for block advancement)
+    try {
+      const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+      const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
+      const sponsoredInstance = await getSponsoredFPCInstance()
+      await wallet.pxe.registerContract({
+        instance: sponsoredInstance,
+        artifact: SponsoredFPCContract.artifact,
+      })
+    } catch {
+      // Already registered or not available — not critical
+    }
+    const existingObsidionFPC = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
+    const obsidionFPCArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
+    const currentObsidionFPCArtifactHash = (
+      await computeArtifactHash(obsidionFPCArtifact)
+    ).toString()
+    const savedObsidionFPCArtifactHash = getSavedArtifactHash(
+      DEFAULT_CONTRACTS.obsidionFPC,
+      options,
+    )
+    const obsidionFPCArtifactMatches =
+      savedObsidionFPCArtifactHash === currentObsidionFPCArtifactHash
 
-    if (!operatorKeyHex) {
-      console.log(
-        "\n📦 Step D2: Skipping ObsidionFPC — no operator key provided " +
-          "(set --operatorPrivateKey or OBSIDION_FPC_OPERATOR_KEY env var)",
-      )
-    } else {
-      // Ensure Aztec's deterministic SponsoredFPC is registered with PXE
-      // (needed by sendEmptyTxs which uses it internally for block advancement)
+    let obsidionFpcExistsOnChain = false
+    if (existingObsidionFPC) {
       try {
-        const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
-        const { SponsoredFPCContract } = await import("@aztec/noir-contracts.js/SponsoredFPC")
-        const sponsoredInstance = await getSponsoredFPCInstance()
-        await wallet.pxe.registerContract({
-          instance: sponsoredInstance,
-          artifact: SponsoredFPCContract.artifact,
-        })
+        const instance = await node.getContract(existingObsidionFPC)
+        obsidionFpcExistsOnChain = instance !== undefined
       } catch {
-        // Already registered or not available — not critical
+        obsidionFpcExistsOnChain = false
       }
-      const existingObsidionFPC = await contractService.getContractAddress(
-        DEFAULT_CONTRACTS.obsidionFPC,
-      )
-      const obsidionFPCArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionFPC,
-      )
-      const currentObsidionFPCArtifactHash = (
-        await computeArtifactHash(obsidionFPCArtifact)
-      ).toString()
-      const savedObsidionFPCArtifactHash = getSavedArtifactHash(
-        DEFAULT_CONTRACTS.obsidionFPC,
-        options,
-      )
-      const obsidionFPCArtifactMatches =
-        savedObsidionFPCArtifactHash === currentObsidionFPCArtifactHash
+    }
 
-      let obsidionFpcExistsOnChain = false
-      if (existingObsidionFPC) {
-        try {
-          const instance = await node.getContract(existingObsidionFPC)
-          obsidionFpcExistsOnChain = instance !== undefined
-        } catch {
-          obsidionFpcExistsOnChain = false
-        }
-      }
-
-      if (
-        existingObsidionFPC &&
-        obsidionFpcExistsOnChain &&
-        !options.forceRedeploy &&
-        obsidionFPCArtifactMatches
-      ) {
+    if (
+      existingObsidionFPC &&
+      obsidionFpcExistsOnChain &&
+      !options.forceRedeploy &&
+      obsidionFPCArtifactMatches
+    ) {
+      console.log(
+        `\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`,
+      )
+      results.push({
+        contractName: DEFAULT_CONTRACTS.obsidionFPC,
+        address: existingObsidionFPC.toString(),
+        artifactHash: "",
+        skipped: true,
+        reason: "Already deployed",
+      })
+    } else {
+      if (existingObsidionFPC && obsidionFpcExistsOnChain && !obsidionFPCArtifactMatches) {
         console.log(
-          `\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`,
+          `\n📦 Step D2: ObsidionFPC artifact changed for ${existingObsidionFPC}; deploying fresh instance...`,
         )
+      } else if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
+        console.log(
+          `\n📦 Step D2: ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`,
+        )
+        console.log(`   📝 Sandbox was likely restarted. Deploying fresh ObsidionFPC...`)
+      } else {
+        console.log("\n📦 Step D2: Deploying ObsidionFPC...")
+      }
+
+      try {
+        const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
+        const certChainRootCaHash = await getAppAttestRootCaHash()
+
+        // l1Client + bridgeHandler created in Step B; reuse here.
+        if (!fpcManager) {
+          fpcManager = new FPCManager(
+            wallet,
+            fpcDeployer,
+            bridgeHandler,
+            adminAccount,
+            contractService,
+          )
+        }
+
+        // Use our own funded SponsorFPC as fee payer (feePaymentMethod was cleared after Step D)
+        const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
+        let obsidionFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
+        if (!obsidionFpcFeeMethod && ownFpcAddress) {
+          obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
+            ownFpcAddress,
+            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+          )
+        }
+
+        const obsidionFPC = await fpcManager.deployAndFundObsidionFPC(
+          certChainVkeyHash,
+          certChainRootCaHash,
+          {
+            network,
+            existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
+            bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
+          },
+        )
+
+        saveDeploymentProgress(
+          DEFAULT_CONTRACTS.obsidionFPC,
+          obsidionFPC.address.toString(),
+          currentObsidionFPCArtifactHash,
+          options,
+        )
+
         results.push({
           contractName: DEFAULT_CONTRACTS.obsidionFPC,
-          address: existingObsidionFPC.toString(),
-          artifactHash: "",
-          skipped: true,
-          reason: "Already deployed",
+          address: obsidionFPC.address.toString(),
+          artifactHash: currentObsidionFPCArtifactHash,
+          skipped: false,
         })
-      } else {
-        if (existingObsidionFPC && obsidionFpcExistsOnChain && !obsidionFPCArtifactMatches) {
-          console.log(
-            `\n📦 Step D2: ObsidionFPC artifact changed for ${existingObsidionFPC}; deploying fresh instance...`,
-          )
-        } else if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
-          console.log(
-            `\n📦 Step D2: ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`,
-          )
-          console.log(`   📝 Sandbox was likely restarted. Deploying fresh ObsidionFPC...`)
-        } else {
-          console.log("\n📦 Step D2: Deploying ObsidionFPC...")
-        }
 
-        try {
-          const operatorKeyBytes = Buffer.from(operatorKeyHex.replace(/^0x/, ""), "hex")
-          if (operatorKeyBytes.length !== 32) {
-            throw new Error(`Operator private key must be 32 bytes, got ${operatorKeyBytes.length}`)
-          }
-          const operatorSigner = new ObsidionSigner(operatorKeyBytes)
-          const { x: operatorPubkeyX, y: operatorPubkeyY } = await operatorSigner.getPublicKeyFr()
-
-          const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
-          const certChainRootCaHash = await getAppAttestRootCaHash()
-
-          // l1Client + bridgeHandler created in Step B; reuse here.
-          if (!fpcManager) {
-            fpcManager = new FPCManager(
-              wallet,
-              fpcDeployer,
-              bridgeHandler,
-              adminAccount,
-              contractService,
-            )
-          }
-
-          // Use our own funded SponsorFPC as fee payer (feePaymentMethod was cleared after Step D)
-          const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
-          let obsidionFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
-          if (!obsidionFpcFeeMethod && ownFpcAddress) {
-            obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
-              ownFpcAddress,
-              GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
-            )
-          }
-
-          const obsidionFPC = await fpcManager.deployAndFundObsidionFPC(
-            adminAddress,
-            operatorPubkeyX,
-            operatorPubkeyY,
-            certChainVkeyHash,
-            certChainRootCaHash,
-            {
-              network,
-              existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
-              bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
-            },
-          )
-
-          saveDeploymentProgress(
-            DEFAULT_CONTRACTS.obsidionFPC,
-            obsidionFPC.address.toString(),
-            currentObsidionFPCArtifactHash,
-            options,
-          )
-
-          results.push({
-            contractName: DEFAULT_CONTRACTS.obsidionFPC,
-            address: obsidionFPC.address.toString(),
-            artifactHash: currentObsidionFPCArtifactHash,
-            skipped: false,
-          })
-
-          console.log(`   ✅ ObsidionFPC deployed at: ${obsidionFPC.address.toString()}`)
-        } catch (error) {
-          const errorMsg = error instanceof Error ? error.message : String(error)
-          console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
-          errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
-        }
+        console.log(`   ✅ ObsidionFPC deployed at: ${obsidionFPC.address.toString()}`)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
+        errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
       }
     }
   }

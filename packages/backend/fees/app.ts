@@ -2,16 +2,7 @@ import express from "express"
 import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
-import { createObsidionFPCRouter } from "./src/routes/obsidionFPC.js"
-import { StaticPriceProvider, CoinGeckoPriceProvider } from "./src/quoteService/index.js"
-import { ObsidionSigner, ObsidionFPCService } from "./src/ObsidionFPC/index.js"
-import {
-  logger,
-  ContractService,
-  NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
-  Network,
-} from "@obsidion/sdk"
+import { logger, Network } from "@obsidion/sdk"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -19,7 +10,6 @@ dotenv.config({ path: [".env", "../.env"] })
 const app: Express = express()
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.fees
 const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
-const OPERATOR_KEY = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
 
 app.use(
   cors({
@@ -40,71 +30,13 @@ app.use((req, res, next) => {
 
 app.use(express.json())
 
-// Routes
-
 // Health check
 app.get("/fees/api/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() })
 })
 
-// ── Async initialization (ContractService + conditional routes) ──────────────
-async function initRoutes() {
-  // Fetch obsidionFPC address from ContractService
-  const registryUrl = process.env.ADDRESS_REGISTRY_URL
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
-  const cs = ContractService.getInstance(
-    storage,
-    undefined,
-    undefined,
-    NETWORK,
-    undefined,
-    registryUrl,
-  )
-  await cs.fetchAddressesForRegistry()
-  const fpcAddress = await cs.getContractAddress("obsidionFPC")
-  ContractService.resetInstance()
-
-  if (fpcAddress) {
-    logger.log(`  ObsidionFPC address: ${fpcAddress.toString()}`)
-  } else {
-    logger.log("  ObsidionFPC address not found in registry — FPC routes disabled")
-  }
-
-  // ObsidionFPC quote route
-  if (OPERATOR_KEY && fpcAddress) {
-    const keyHex = OPERATOR_KEY.startsWith("0x") ? OPERATOR_KEY.slice(2) : OPERATOR_KEY
-    const fpcSigner = new ObsidionSigner(Buffer.from(keyHex, "hex"))
-    const fpcFeeBips = Number(process.env.FPC_FEE_BIPS || "20")
-    const fpcValiditySeconds = Number(process.env.FPC_VALIDITY_SECONDS || "300")
-    const fpcGasBufferPercent = Number(process.env.FPC_GAS_BUFFER_PERCENT || "10")
-
-    const fpcRateNum = BigInt(process.env.FPC_RATE_NUM || "1")
-    const fpcRateDen = BigInt(process.env.FPC_RATE_DEN || "1")
-    const fpcStaticProvider = new StaticPriceProvider(fpcRateNum, fpcRateDen)
-    const fpcUseLivePrice = process.env.FPC_USE_LIVE_PRICE === "true"
-    const fpcPriceProvider =
-      fpcUseLivePrice && process.env.COIN_GECKO_API_KEY
-        ? new CoinGeckoPriceProvider(process.env.COIN_GECKO_API_KEY, fpcStaticProvider)
-        : fpcStaticProvider
-
-    const fpcService = new ObsidionFPCService(
-      fpcSigner,
-      fpcAddress,
-      fpcPriceProvider,
-      fpcFeeBips,
-      fpcValiditySeconds,
-      fpcGasBufferPercent,
-    )
-    app.use("/fees/api/fpc", createObsidionFPCRouter(fpcService))
-    logger.log("ObsidionFPC quote route enabled")
-  }
-}
-
-app.listen(PORT, async () => {
+app.listen(PORT, () => {
   logger.log(`Fees service running on port ${PORT} (${NETWORK})`)
-  await initRoutes().catch((err) => {
-    logger.error("Failed to initialize fee routes:", err)
-  })
 })
 
 export default app

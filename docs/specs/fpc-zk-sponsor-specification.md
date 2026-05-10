@@ -205,16 +205,13 @@ The value is used for:
 Implements the `FeePaymentMethod` interface. Constructs an `ExecutionPayload`
 with a single `FunctionCall` to `fee_entrypoint_sponsor_zk`.
 
-The dispatch selector uses the ABI-encoded signature:
+The dispatch selector uses the same signature string as the contract:
 
 ```typescript
 FunctionSelector.fromSignature(
-  "fee_entrypoint_sponsor_zk((Field),[Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
 )
 ```
-
-(`AztecAddress` is a struct containing a single `Field`, so it encodes as
-`(Field)` in the Aztec ABI.)
 
 ### 3.6 When to Use
 
@@ -636,63 +633,7 @@ revocation map: untrusting a root or vkey schedules the flag to become `false`
 after the one-hour delay, and trusting it again schedules the flag back to
 `true`.
 
-## 8. Quote Flow (`fee_entrypoint_quote`) — Deprecated
-
-> **Deprecated**: 2026-05-08, branch `ch/fpcImprovements`.
-> The quote flow is not compatible with Oxide and is removed from the alpha
-> release. The contract entrypoint and supporting code are preserved in the
-> codebase for reintroduction once Oxide compatibility is resolved.
-
-### 8.1 Overview
-
-The quote flow allows the FPC to pay fees on behalf of a user in exchange for
-a payment in an accepted token (e.g., USDC). The backend operator signs a
-quote specifying the fee juice amount, the token payment amount, accepted
-asset, validity window, and user address. The user presents this signed quote
-to the FPC, which verifies the operator's signature and executes a token
-transfer from the user to the operator before setting itself as fee payer.
-
-### 8.2 Contract Function Signature
-
-```noir
-fn fee_entrypoint_quote(
-    accepted_asset: AztecAddress,
-    authwit_nonce: Field,
-    fj_fee_amount: u128,
-    aa_payment_amount: u128,
-    valid_until: u64,
-    quote_sig: [u8; 64],
-)
-```
-
-### 8.3 Verification Steps
-
-1. Enforce setup phase (if max fees > 0)
-2. `assert_fee_within_max` — gas settings within FPC's `max_fee`
-3. Read operator config (address + Grumpkin pubkey)
-4. `assert_valid_quote` — verify operator Schnorr signature over
-   `poseidon2_hash_with_separator([fpc_address, accepted_asset, fj_fee_amount,
-   aa_payment_amount, valid_until, user_address], QUOTE_SELECTOR)`, check
-   freshness, push nullifier
-5. `ObsidionToken.transfer_private_to_private(sender, operator, aa_payment_amount, authwit_nonce)`
-6. Set FPC as fee payer, end setup
-
-### 8.4 Why Deprecated
-
-Oxide FPC guarantees make this flow unnecessary for the alpha release.
-
-### 8.5 Related Files (Preserved)
-
-| File | Purpose |
-| ---- | ------- |
-| `packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr` | `fee_entrypoint_quote` entrypoint |
-| `packages/contracts/contracts/libs/fpc/src/lib.nr` | `assert_valid_quote`, `assert_fresh_quote` |
-| `packages/sdk/src/feePaymentMethod/quote_fee_payment_method.ts` | `QuoteFPCFeePaymentMethod` class |
-| `packages/backend/fees/src/ObsidionFPC/ObsidionFPCService.ts` | Quote signing service |
-| `packages/backend/fees/src/ObsidionFPC/ObsidionSigner.ts` | Operator quote hash + signature |
-| `packages/mobile/wallet-mobile/src/platform/fees/QuoteFeeProvider.ts` | Mobile quote provider |
-
-## 9. Comparison of the Two ZK Flows
+## 8. Comparison of the Two ZK Flows
 
 
 | Aspect                       | `fee_entrypoint_sponsor_zk`                 | `sponsor_call_zk`                                         |
@@ -709,13 +650,13 @@ Oxide FPC guarantees make this flow unnecessary for the alpha release.
 | Gas calibration              | Not needed (standard fee estimation)        | `calibrateObsidionFPC()` + overhead constants             |
 
 
-## 10. Key File Reference
+## 9. Key File Reference
 
 
 | File                                                                         | Purpose                                                                        |
 | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | `packages/contracts/contracts/fee_paying/obsidion_fpc/src/main.nr`           | FPC contract (both entrypoints)                                                |
-| `packages/contracts/contracts/libs/fpc/src/lib.nr`                           | Shared verification: date freshness, approval hash, quote validation           |
+| `packages/contracts/contracts/libs/fpc/src/lib.nr`                           | Shared verification: date freshness, approval hash                             |
 | `packages/sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.ts`      | `ZKAppAttestFeePaymentMethod` class                                            |
 | `packages/sdk/src/feePaymentMethod/obsidion-fpc-helpers.ts`                  | `calibrateObsidionFPC`, `sendObsidionSponsoredCallZk`, `buildNoirFunctionCall` |
 | `packages/sdk/src/feePaymentMethod/fpc-gas-constants.ts`                     | Gas overhead constants                                                         |

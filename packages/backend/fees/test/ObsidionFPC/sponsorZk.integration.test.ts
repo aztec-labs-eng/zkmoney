@@ -294,8 +294,6 @@ describe("ZK Sponsor Flow Integration", () => {
       wallet,
       fpcArtifact,
       deployerAccount.getAddress(),
-      grumpkinPkX,
-      grumpkinPkY,
       MAX_FEE,
       rootCaHash,
       vkeyHash,
