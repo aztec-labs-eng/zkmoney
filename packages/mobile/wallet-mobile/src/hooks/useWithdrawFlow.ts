@@ -21,11 +21,11 @@
  *     to phase='failed' so a potentially-landed burn stays recoverable.
  *   - U2 cancel-refactor: replaces park-for-re-tap with abort-and-discard.
  *     `cancel()` calls `wallet.requestLocalCancel`; on `'aborted-local'`,
- *     writes CANCELLED via the cross-store router (`wdraw_*` prefix →
- *     `WithdrawalStorage.cancelByLocalId`) and parks the modal in
- *     `cleaning-up` until BB drains (operation-context-change releases back
- *     to the confirm step with state intact). On `'too-late'`, the L2 burn
- *     already submitted — alert + dismiss to home; do NOT corrupt the row.
+ *     writes CANCELLED via the cross-store router (registry routes the
+ *     localId to `WithdrawalStorage.cancelByLocalId`) and parks the modal
+ *     in `cleaning-up` until BB drains (operation-context-change releases
+ *     back to the confirm step with state intact). On `'too-late'`, the L2
+ *     burn already submitted — alert + dismiss to home; do NOT corrupt the row.
  *   - Stale closures: values that cross the exitToL1Private await (recipient,
  *     amount, alias) are captured into a ref at Confirm tap so the hook can't
  *     read a mutated state mid-flight.
@@ -55,6 +55,7 @@ import {
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { RELAYER_URL } from "../config"
+import { useInFlowCancel } from "./useInFlowCancel"
 
 /**
  * U5: stage → QueueStatus mapping for the withdraw row's `detailedStatus`
@@ -154,8 +155,9 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
    * Phase branches:
    * - `'aborted-local'` → abort fired during sim/witgen/proving. Write
    *   CANCELLED to `WithdrawalStorage` via the cross-store router (the
-   *   `wdraw_*` queueId routes to `WithdrawalStorage.cancelByLocalId`); emit
-   *   the cancelled-local terminal-state event; transition to
+   *   row source registered by `recordPreSubmitWithdrawRow` routes the
+   *   localId to `WithdrawalStorage.cancelByLocalId`); emit the
+   *   cancelled-local terminal-state event; transition to
    *   `cleaning-up` and wait for BB drain (operation-context-change releases
    *   us back to `confirm` with state preserved).
    * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
@@ -225,6 +227,52 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // synchronously on entry, released in finally so a throw can't strand it.
   const inFlightRef = useRef<boolean>(false)
 
+  // U1 cancel-refactor: shared cancel state machine + double-tap latch.
+  // Hook owns synchronous-before-async ordering, the writeback-failure
+  // auto-reset of the latch, and the 4-branch state machine. Per-flow
+  // wrapper concerns (the step !== "sending" guard, the !draft guard)
+  // stay at the wrapper below.
+  const inFlowCancel = useInFlowCancel({
+    wallet: obsidionWallet ?? undefined,
+    kind: "withdraw",
+    getIds: useCallback(() => {
+      const d = pendingDraftRef.current
+      return d ? { queueId: d.localId, operationId: d.operationId } : null
+    }, []),
+    onCleaningUp: useCallback(() => {
+      setStep("cleaning-up")
+    }, []),
+    onTooLate: useCallback(() => {
+      Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
+      // Inline reset (the bound `reset` callback is declared later; using it
+      // here would require a forward reference).
+      setStep("idle")
+      setRecipient(null)
+      setRecipientAlias("")
+      setRecipientProvenance("saved-recipient")
+      setAmountState("")
+      setErrorMessage("")
+      setL1TxHash("")
+      setActiveKey(null)
+      pendingDraftRef.current = null
+      inFlightRef.current = false
+      provingProgress.emitReset()
+    }, []),
+    onWritebackFailed: useCallback((err) => {
+      // Stay in cleaning-up so BB native gets to drain before a re-tap of
+      // Confirm tries to start a new prove (which would throw
+      // LocalProvingInFlight). The error surfaces inline; the cleaning-up
+      // release effect navigates back when the operation context clears.
+      console.warn(
+        "[useWithdrawFlow] cancelPreSubmitByQueueId failed; staying in cleaning-up for BB drain:",
+        err,
+      )
+      setErrorMessage(
+        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      )
+    }, []),
+  })
+
   // Smoke-feedback round-1: removed the per-stage proving UI subscription
   // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
   // The U2 detailedStatusOff listener inside `submit()` still patches the
@@ -244,6 +292,9 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // Reset reentrance guard so a subsequent Confirm tap can re-arm.
       inFlightRef.current = false
       pendingDraftRef.current = null
+      // Release the hook's double-tap latch so a fresh cancel attempt
+      // (after the user re-enters and taps Cancel again) can re-acquire it.
+      inFlowCancel.resetCancelLatch()
       setStep("confirm")
     }
     // Immediate-clear race: the context may have cleared between when
@@ -262,7 +313,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     return () => {
       provingProgress.off("operation-context-change", handleContextChange)
     }
-  }, [step])
+  }, [step, inFlowCancel])
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
@@ -341,14 +392,12 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
       const lifecycle = TxLifecycleService.getInstance()
 
-      // U5: register the row source so `cancelPreSubmitByQueueId(localId)`
-      // routes to `WithdrawalStorage.cancelByLocalId`. The prefix-based
-      // fallback (`wdraw_*` → withdrawal) covers cold launches where the
-      // registry is empty; this registration provides the warm-cache fast path.
-      lifecycle.registerRowSource(draft.localId, "withdrawal")
-
       // 1. Pre-POST persistence — record exists before the sign step so a crash
       //    between sign and first POST is recoverable by resumeAll on next launch.
+      //    `recordPreSubmitWithdrawRow` registers the row source and writes the
+      //    seed record atomically (well — sequentially with no rollback on
+      //    create failure, matching the send/paylink writers' shape; the catch
+      //    below handles cleanup).
       const seedRecord: WithdrawalRecord = {
         localId: draft.localId,
         operationId,
@@ -363,7 +412,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       }
 
       try {
-        await store.create(seedRecord)
+        await lifecycle.recordPreSubmitWithdrawRow(seedRecord)
       } catch (err) {
         console.warn("[useWithdrawFlow] failed to seed WithdrawalStorage:", err)
         setErrorMessage("Couldn't open a withdrawal slot — try again.")
@@ -696,16 +745,19 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
    *
    * Calls `wallet.requestLocalCancel`. On `'aborted-local'`, writes
    * CANCELLED to `WithdrawalStorage` via the cross-store router (the
-   * `wdraw_*` queueId routes to `WithdrawalStorage.cancelByLocalId`),
-   * emits the cancelled-local terminal-state event, and parks the modal
-   * in `cleaning-up` until BB native drains. On `'too-late'`, the L2
-   * burn already submitted — alert + reset to home (the row tracker
-   * continues normally and the activity-tab bubble surfaces the tx).
+   * row source registered by `recordPreSubmitWithdrawRow` routes the
+   * localId to `WithdrawalStorage.cancelByLocalId`), emits the
+   * cancelled-local terminal-state event, and parks the modal in
+   * `cleaning-up` until BB native drains. On `'too-late'`, the L2 burn
+   * already submitted — alert + reset to home (the row tracker continues
+   * normally and the activity-tab bubble surfaces the tx).
    */
   const cancel = useCallback(() => {
     if (!obsidionWallet) {
       // Defensive: with no wallet the legacy reset semantics are the only
       // available behavior. Call reset() directly so the UI flips back.
+      // (The hook would also no-op via onWalletMissing, but reset() does
+      // a wider state cleanup specific to this flow.)
       reset()
       return
     }
@@ -714,80 +766,18 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // existing reset()/back behavior at the integration layer applies.
       return
     }
-
     // Capture the draft synchronously BEFORE any state changes — `reset()`
     // / failure paths null `pendingDraftRef.current`, so a transient race
     // where Cancel fires concurrently with `submit()`'s failure cleanup
     // would otherwise see a null draft mid-call.
-    const draft = pendingDraftRef.current
-    if (!draft) {
+    if (!pendingDraftRef.current) {
       // No active draft — defensive no-op + step transition to keep UI
       // recoverable. Don't call any wallet primitive.
       setStep("confirm")
       return
     }
-
-    const result = obsidionWallet.requestLocalCancel()
-
-    if (result.phase === "aborted-local") {
-      // Frontend-races round-1 SHOULD-FIX: synchronous step flip BEFORE
-      // the async writeback so a re-tap of the Cancel button during the
-      // AsyncStorage write window is gated by `step !== "sending"` in the
-      // SwiftUI Cancel button render path.
-      setStep("cleaning-up")
-      // Smoke-feedback round-3 SHOULD-FIX (Codex): emit the phased
-      // terminal-state event SYNCHRONOUSLY, BEFORE the async writeback
-      // schedules its `.then`. The wallet's outer-catch fires
-      // `emitTerminalState({state: "cancelled-local"})` (no phase) when
-      // AbortError propagates from `withProvingScope` — and the dedupe
-      // in `provingProgress.emitTerminalState` keeps the FIRST event per
-      // `(kind, operationId)`. If we wait for the storage write to
-      // resolve before emitting (especially during sim/witgen where the
-      // wallet's catch fires fast), the wallet's no-phase emit wins the
-      // dedupe and subscribers that key on `phase: "pre-submit"` see the
-      // less-specific event. Emitting synchronously here registers the
-      // dedupe with the phased shape first.
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "withdraw",
-        operationId: draft.operationId,
-        phase: "pre-submit",
-      })
-      const lifecycle = TxLifecycleService.getInstance()
-      void lifecycle
-        .cancelPreSubmitByQueueId(draft.localId)
-        .then(() => {
-          // Already in `cleaning-up`; the operation-context-change effect
-          // releases back to `confirm` when BB drains. Phased terminal
-          // event already emitted synchronously above.
-        })
-        .catch((err) => {
-          console.warn(
-            "[useWithdrawFlow] cancelPreSubmitByQueueId failed; staying in cleaning-up for BB drain:",
-            err,
-          )
-          // Stay in `cleaning-up` so BB native gets to drain before a
-          // re-tap of Confirm tries to start a new prove (which would
-          // throw `LocalProvingInFlight`). The error surfaces inline via
-          // setErrorMessage; the cleaning-up release effect navigates
-          // back when the operation context clears.
-          setErrorMessage(
-            `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-          )
-        })
-      return
-    }
-
-    if (result.phase === "too-late") {
-      Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
-      reset()
-      return
-    }
-
-    // 'no-active-prove' / 'suspended-no-op' → defensive no-op. The modal
-    // will dismiss naturally once the in-flight `submit()` resolves (or
-    // its failure path fires).
-  }, [obsidionWallet, step, reset])
+    inFlowCancel.cancel()
+  }, [obsidionWallet, step, reset, inFlowCancel])
 
   // ── Handle ─────────────────────────────────────────────────────────────────
 

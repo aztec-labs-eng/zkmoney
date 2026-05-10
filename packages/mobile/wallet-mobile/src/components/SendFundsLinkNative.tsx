@@ -21,6 +21,7 @@ import {
   type PaylinkParams,
 } from "@obsidion/sdk"
 import { useSenderIdentity } from "../profile/useSenderIdentity"
+import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
 // "intro" → "amount" → "confirm" → "sending" → "cleaning-up" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
@@ -163,6 +164,38 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
   }, [])
 
+  // U1 cancel-refactor: shared cancel state machine + double-tap latch.
+  // The hook owns synchronous-before-async ordering, the writeback-failure
+  // auto-reset of the latch, and the 4-branch state machine. Per-flow
+  // wrapper concerns (the pre-mint guard at lines 545-549, the
+  // step !== "sending" outer guard) stay at the call site below.
+  const inFlowCancel = useInFlowCancel({
+    wallet: obsidionWallet ?? undefined,
+    kind: "paylink-create",
+    getIds: useCallback(() => paylinkIdsRef.current, []),
+    onCleaningUp: useCallback(() => {
+      setLinkStep("cleaning-up")
+    }, []),
+    onTooLate: useCallback(() => {
+      Alert.alert("Paylink submitted", "Paylink already submitted — view it in Activity")
+      onDone()
+    }, [onDone]),
+    onWritebackFailed: useCallback((err) => {
+      // Reliability round-1 SHOULD-FIX: writeback failed but the wallet's
+      // BB native is still draining the aborted prove. Stay in cleaning-up
+      // (the hook's auto-reset of the latch lets a fresh cancel re-fire);
+      // surface the failure inline. The cleaning-up release effect
+      // navigates back when the operation context clears.
+      console.warn(
+        "[SendFundsLink] cancelPreSubmitByQueueId failed; staying in cleaning-up:",
+        err,
+      )
+      setErrorMessage(
+        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      )
+    }, []),
+  })
+
   // U3 cancel-refactor: release the cleaning-up state once BB native drains.
   // Mirrors `usePaymentFlow`'s U1 pattern + `useWithdrawFlow`'s U2 effect.
   useEffect(() => {
@@ -170,6 +203,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     const releaseToAmount = () => {
       paylinkIdsRef.current = null
       inFlightAttemptRef.current = null
+      // Release the hook's double-tap latch so a fresh cancel attempt
+      // (after the user re-enters and taps Cancel again) can re-acquire it.
+      inFlowCancel.resetCancelLatch()
       setLinkStep("amount")
     }
     if (provingProgress.getCurrentOperationContext() === undefined) {
@@ -185,7 +221,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     return () => {
       provingProgress.off("operation-context-change", handleContextChange)
     }
-  }, [linkStep])
+  }, [linkStep, inFlowCancel])
 
   const formatTimestamp = (date: Date): string => {
     const pad = (n: number) => n.toString().padStart(2, "0")
@@ -526,91 +562,32 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [refundPayment, refundDirectPaylink, onDone])
 
   const handleBack = useCallback(() => {
-    // U3 cancel-refactor: paylink-create cancel during the sending step.
-    // Calls `wallet.requestLocalCancel` (abort, not park). On
-    // `'aborted-local'`, writes CANCELLED via the cross-store router
-    // (paylink rows live in TransactionStorage; the queueId routes there)
-    // and parks the modal in `cleaning-up` until BB drains, then returns
-    // to amount with the user's input preserved. On `'too-late'`, the
-    // paylink contract is being deployed on-chain — alert + dismiss to
-    // home; corrupting the row to CANCELLED would lock funds.
+    // U1 cancel-refactor: paylink-create cancel during the sending step
+    // delegates to the shared `useInFlowCancel` hook. Wrapper-layer
+    // concerns stay here:
+    //   - The `linkStep === "sending"` outer guard (Cancel only meaningful
+    //     during sending; outside it, fall through to the normal Back).
+    //   - The pre-mint guard for the `startTrackingTx` await window
+    //     (paylink-create-specific — handleSendTap awaits startTrackingTx
+    //     before minting paylinkIdsRef; a Back tap during that await
+    //     invalidates inFlightAttemptRef so handleSendTap bails when the
+    //     await resolves, and we tear down the just-minted row from there).
     if (linkStep === "sending") {
-      // Codex MUST-FIX gate: pre-mint window. linkStep flipped to "sending"
-      // synchronously at handleSendTap entry, but `paylinkIdsRef.current`
-      // is null until the `startTrackingTx` await resolves. Invalidate the
-      // attempt token so handleSendTap bails when the await completes; do
-      // NOT call `requestLocalCancel` (the wallet hasn't started a prove
-      // yet) and do NOT touch storage (handleSendTap will tear down the
-      // just-minted row when it sees the invalidated token).
+      // Pre-mint window: paylinkIdsRef.current is null until startTrackingTx
+      // resolves. Invalidate the attempt token so handleSendTap bails;
+      // do NOT call the hook's cancel (it would fire requestLocalCancel
+      // for an active prove that isn't ours yet — though this is a no-op,
+      // staying out of that path keeps the intent crisp).
       if (!paylinkIdsRef.current) {
         inFlightAttemptRef.current = null
         setLinkStep("amount")
         return
       }
-      if (!obsidionWallet) {
-        // Defensive: wallet missing. Nothing to abort; legacy no-op.
-        return
-      }
-      const ids = paylinkIdsRef.current
-      const result = obsidionWallet.requestLocalCancel()
-
-      if (result.phase === "aborted-local") {
-        // Reliability round-1 SHOULD-FIX: transition to `cleaning-up`
-        // synchronously (BEFORE the async writeback) so a re-tap of the
-        // Cancel button in the writeback gap is gated by `linkStep !==
-        // "sending"` and the user can't fire a duplicate
-        // `requestLocalCancel`.
-        setLinkStep("cleaning-up")
-        // Smoke-feedback round-3 SHOULD-FIX (Codex): emit the phased
-        // terminal-state event SYNCHRONOUSLY so the wallet's outer-catch
-        // emit (no phase) doesn't win the dedupe in
-        // `provingProgress.emitTerminalState` and override our
-        // `phase: "pre-submit"` shape that subscribers key on.
-        provingProgress.emitTerminalState({
-          state: "cancelled-local",
-          kind: "paylink-create",
-          operationId: ids.operationId,
-          phase: "pre-submit",
-        })
-        const lifecycle = TxLifecycleService.getInstance()
-        void lifecycle
-          .cancelPreSubmitByQueueId(ids.queueId)
-          .then(() => {
-            // Already in `cleaning-up`; the operation-context-change
-            // listener releases us back to amount when BB drains. Phased
-            // terminal event already emitted synchronously above.
-          })
-          .catch((err) => {
-            // Reliability round-1 SHOULD-FIX: writeback failed but the
-            // wallet's BB native is still draining the aborted prove. Stay
-            // in `cleaning-up` (not `amount`) so a re-tap of Send doesn't
-            // throw `LocalProvingInFlight` while the prove drains. Surface
-            // the failure inline; the cleaning-up release effect will
-            // eventually navigate back when the operation context clears.
-            console.warn(
-              "[SendFundsLink] cancelPreSubmitByQueueId failed; staying in cleaning-up:",
-              err,
-            )
-            setErrorMessage(
-              `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-            )
-          })
-        return
-      }
-
-      if (result.phase === "too-late") {
-        Alert.alert("Paylink submitted", "Paylink already submitted — view it in Activity")
-        onDone()
-        return
-      }
-
-      // 'no-active-prove' / 'suspended-no-op' → defensive no-op. The
-      // create-paylink hook's own catch path will surface failure (e.g.
-      // an early throw from startTrackingTx already wrote FAILED).
+      inFlowCancel.cancel()
       return
     }
     onBack()
-  }, [linkStep, obsidionWallet, onBack, onDone])
+  }, [linkStep, inFlowCancel, onBack])
 
   return (
     <NativeSendFundsLinkView

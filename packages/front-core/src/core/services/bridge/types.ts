@@ -49,8 +49,10 @@ export interface WithdrawalRecord {
    * Doubles as the queueId-equivalent: `localId` is the cancel router's
    * lookup key for withdraw rows (cf. `cancelPreSubmitByQueueId(localId)`),
    * matching how send rows use `queueId` for `TransactionStorage`. The
-   * `wdraw_*` prefix is the prefix-based fallback the cancel router uses
-   * when its in-memory row-source registry is empty (e.g. cold launch).
+   * `wdraw_*` prefix is a debug-readable breadcrumb only — the cancel
+   * router resolves row source via the in-memory registry, with a fallback
+   * to a `WithdrawalStorage.get(localId)` persisted-row probe. The prefix
+   * is NEVER consulted for routing.
    */
   localId: string
 

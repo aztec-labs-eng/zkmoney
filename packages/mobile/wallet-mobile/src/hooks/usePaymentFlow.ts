@@ -28,6 +28,7 @@ import { SENDER_DISCOVERY_URL } from "../config"
 import { announceTransfer } from "../utils/senderDiscovery"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
+import { useInFlowCancel } from "./useInFlowCancel"
 
 // "handed-off" (U1 cancel-refactor): the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -257,6 +258,52 @@ export function usePaymentFlow({
   const confirmInFlightRef = useRef<boolean>(false)
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
 
+  // U1 cancel-refactor: shared cancel state machine + double-tap latch.
+  // Hook owns synchronous-before-async ordering, the writeback-failure
+  // auto-reset of the latch, and the retry-writeback success/failure paths.
+  // resetCancelLatch is wired into the cleaning-up release effect below so
+  // a fresh cancel attempt after the modal returns to amount can re-acquire
+  // the latch.
+  const inFlowCancel = useInFlowCancel({
+    wallet,
+    kind: "send",
+    getIds: useCallback(() => confirmContextRef.current, []),
+    onCleaningUp: useCallback(() => {
+      setFlowStep("cleaning-up")
+    }, []),
+    onTooLate: useCallback(() => {
+      Alert.alert("Payment sent", "Payment already sent — view it in Activity")
+      setFlowStep("amount")
+      setEnteredAmount("")
+      setFlowError("")
+      setFlowContact(null)
+    }, []),
+    onWritebackFailed: useCallback((err) => {
+      console.warn(
+        "[usePaymentFlow] cancelPreSubmitByQueueId failed; staying in failed-cancel state for user retry:",
+        err,
+      )
+      // "Cancel failed" prefix triggers the `cancel-failed` failureKind
+      // discriminator on the SwiftUI side, surfacing the "Retry cancel" CTA.
+      setFlowError(
+        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      )
+      setFlowStep("failed")
+    }, []),
+    onWritebackSucceeded: useCallback(() => {
+      // Used by retryWriteback's success path to mirror the original
+      // onRetryCancel behavior — drive the modal back through cleaning-up
+      // so the operation-context-change release effect runs.
+      setFlowStep("cleaning-up")
+    }, []),
+    onWalletMissing: useCallback(() => {
+      setFlowStep("amount")
+      setEnteredAmount("")
+      setFlowError("")
+      setFlowContact(null)
+    }, []),
+  })
+
   useEffect(() => {
     const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
       setProvingStage(stage)
@@ -321,6 +368,10 @@ export function usePaymentFlow({
       // Reset inflight refs so a subsequent Confirm tap can re-arm.
       confirmInFlightRef.current = false
       confirmContextRef.current = null
+      // U1 cancel-refactor: release the hook's double-tap latch so the
+      // next legitimate cancel attempt (after the user re-enters and taps
+      // Cancel again) can re-acquire it.
+      inFlowCancel.resetCancelLatch()
       setFlowStep("amount")
     }
     // Immediate-clear race: the context may have cleared between when
@@ -339,7 +390,7 @@ export function usePaymentFlow({
     return () => {
       provingProgress.off("operation-context-change", handleContextChange)
     }
-  }, [flowStep])
+  }, [flowStep, inFlowCancel])
 
   // ─── Imperative API ──────────────────────────────────────────────────────
 
@@ -375,115 +426,7 @@ export function usePaymentFlow({
     [],
   )
 
-  /**
-   * User-facing Cancel tap during proving (U1 cancel-refactor — abort, not park).
-   *
-   * Switched from `wallet.suspendCurrentProve` (park-for-re-tap) to
-   * `wallet.requestLocalCancel` (abort-and-discard). The wallet's BB native
-   * prove keeps running until completion — abort is cooperative at JSI await
-   * points in simulator + witgen, plus `withProvingScope`'s `throwIfCancelled`
-   * seams. The result is discarded by the wallet's scope finally.
-   *
-   * Phase branches:
-   * - `'aborted-local'` → abort fired during sim/witgen/proving. Write
-   *   CANCELLED to the synth row via the cross-store router; emit terminal
-   *   state; transition to `cleaning-up` and wait for BB drain (operation-
-   *   context-change subscription releases us back to `amount`). On router
-   *   write failure: `flowStep = "failed"` with `failureKind = "cancel-failed"`
-   *   so the user can retry from the failed-state modal.
-   * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
-   *   or `persistPendingRecord`). Tx is on-chain or about to be; corrupting
-   *   the row to CANCELLED would mis-classify a successful tx. Surface alert
-   *   + dismiss to home.
-   * - `'no-active-prove'` → context already cleared (post-finally microsecond
-   *   window). Defensive no-op; modal will dismiss naturally as `txHash`
-   *   resolves OR the failure path fires.
-   * - `'suspended-no-op'` → not reachable (we no longer call
-   *   `suspendCurrentProve`). Defensive no-op.
-   *
-   * Without `wallet`: falls back to the pre-U8 cancel semantics (clears
-   * all fields, drops to `'amount'`).
-   */
-  const cancel = useCallback(() => {
-    if (!wallet) {
-      setFlowStep("amount")
-      setEnteredAmount("")
-      setFlowError("")
-      setFlowContact(null)
-      return
-    }
-
-    const ctx = confirmContextRef.current
-    const result = wallet.requestLocalCancel()
-
-    if (result.phase === "aborted-local") {
-      if (!ctx) {
-        // Defensive: abort fired but we have no captured context. Clear UI;
-        // wallet's outer catch will eventually emit `cancelled-local` and
-        // the polling loop will catch up. Skip the storage writeback.
-        setFlowStep("cleaning-up")
-        return
-      }
-      // Storage CANCELLED writeback. The wallet's outer catch only emits
-      // the terminal-state event — it does NOT write storage. So this call
-      // is the authoritative writer.
-      //
-      // Frontend-races round-1 SHOULD-FIX: flip to `cleaning-up`
-      // synchronously BEFORE awaiting the writeback. The Cancel button in
-      // ContactConfirmationSheet is rendered only by SheetState `.sending`
-      // (and disabled by `interactiveDismissDisabled` during cleaning-up),
-      // so the synchronous transition closes the re-tap window where a
-      // second Cancel tap could fire `requestLocalCancel` again during the
-      // ~tens of ms of AsyncStorage write latency.
-      setFlowStep("cleaning-up")
-      // Smoke-feedback round-3 SHOULD-FIX (Codex): emit the phased
-      // terminal-state event SYNCHRONOUSLY so the dedupe in
-      // `provingProgress.emitTerminalState` registers our `phase:
-      // "pre-submit"` shape before the wallet's outer-catch fires its own
-      // `cancelled-local` emit (without `phase`). Without this, during
-      // fast aborts (sim/witgen), the wallet's emit wins the dedupe and
-      // subscribers keying on `phase: "pre-submit"` see the
-      // less-specific event.
-      provingProgress.emitTerminalState({
-        state: "cancelled-local",
-        kind: "send",
-        operationId: ctx.operationId,
-        phase: "pre-submit",
-      })
-      const lifecycle = TxLifecycleService.getInstance()
-      void lifecycle
-        .cancelPreSubmitByQueueId(ctx.queueId)
-        .then(() => {
-          // Already in `cleaning-up`; the operation-context-change effect
-          // releases back to `amount` when BB drains. Phased terminal
-          // event already emitted synchronously above.
-        })
-        .catch((err) => {
-          console.warn(
-            "[usePaymentFlow] cancelPreSubmitByQueueId failed; staying in failed-cancel state for user retry:",
-            err,
-          )
-          // "Cancel failed" prefix triggers the `cancel-failed` failureKind
-          // discriminator on the SwiftUI side, surfacing the "Retry cancel" CTA.
-          setFlowError(
-            `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-          )
-          setFlowStep("failed")
-        })
-      return
-    }
-
-    if (result.phase === "too-late") {
-      Alert.alert("Payment sent", "Payment already sent — view it in Activity")
-      setFlowStep("amount")
-      setEnteredAmount("")
-      setFlowError("")
-      setFlowContact(null)
-      return
-    }
-
-    // 'no-active-prove' / 'suspended-no-op' → defensive no-op.
-  }, [wallet])
+  const cancel = inFlowCancel.cancel
 
   // ─── Internal handlers wired into amountFlowProps ────────────────────────
 
@@ -1000,38 +943,21 @@ export function usePaymentFlow({
     onSendComplete()
   }, [onSendComplete])
 
-  // U1 cancel-refactor: "Retry cancel" handler for the cancel-failed failure
-  // UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
+  // U1 cancel-refactor: "Retry cancel" handler — delegates to the shared
+  // hook's `retryWriteback`. The hook fires the phased emit on success and
+  // invokes `onWritebackSucceeded` (drives setStep("cleaning-up")); on
+  // failure it calls `onWritebackFailed` (already wired to setFlowError +
+  // stay-in-failed). When no captured ctx exists (defensive), the hook is
+  // a silent no-op — wrap it here to preserve the existing "fall through
+  // to amount step" recovery from before the refactor.
   const onRetryCancel = useCallback(() => {
-    const ctx = confirmContextRef.current
-    if (!ctx) {
-      // No captured context — fall through to amount step (the user can
-      // re-tap Confirm to start a fresh flow).
+    if (!confirmContextRef.current) {
       setFlowStep("amount")
       setFlowError("")
       return
     }
-    const lifecycle = TxLifecycleService.getInstance()
-    void lifecycle
-      .cancelPreSubmitByQueueId(ctx.queueId)
-      .then(() => {
-        provingProgress.emitTerminalState({
-          state: "cancelled-local",
-          kind: "send",
-          operationId: ctx.operationId,
-          phase: "pre-submit",
-        })
-        setFlowStep("cleaning-up")
-      })
-      .catch((err) => {
-        console.warn(
-          "[usePaymentFlow] retry cancelPreSubmitByQueueId failed:",
-          err,
-        )
-        setFlowError(err instanceof Error ? err.message : "Cancel failed")
-        // Stay in failed state so the user can retry again.
-      })
-  }, [])
+    inFlowCancel.retryWriteback()
+  }, [inFlowCancel])
 
   const amountFlowProps = {
     mode: flowMode,
