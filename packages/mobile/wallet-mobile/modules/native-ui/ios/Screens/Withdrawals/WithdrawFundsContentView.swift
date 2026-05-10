@@ -547,7 +547,7 @@ struct WithdrawFundsContentView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 10)
         .padding(.horizontal, 14)
-        .background(Color.white.opacity(0.08))
+        .background(AppTheme.divider)
         .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 

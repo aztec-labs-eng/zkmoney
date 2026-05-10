@@ -33,11 +33,13 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:288 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:329 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:210 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:218 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactAmountFlow/SendSuccessView.swift:52 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:210 — monospaced digits
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:231 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:293 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:228 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:302 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:326 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:383 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:126 — single-use one-off
@@ -102,3 +104,4 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:17 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:36 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:147 — single-use one-off (SF Symbol pill icon)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:151 — single-use one-off (SF Symbol pill icon)

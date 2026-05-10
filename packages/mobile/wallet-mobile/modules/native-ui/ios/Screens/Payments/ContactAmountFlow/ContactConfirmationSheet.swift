@@ -122,7 +122,7 @@ struct ContactConfirmationSheet: View {
             .padding(.vertical, 14)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.08))
+                    .fill(AppTheme.divider)
             )
 
             Button(action: onCancel) {
@@ -150,7 +150,7 @@ struct ContactConfirmationSheet: View {
         .padding(.vertical, 14)
         .background(
             RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.08))
+                .fill(AppTheme.divider)
         )
     }
 
