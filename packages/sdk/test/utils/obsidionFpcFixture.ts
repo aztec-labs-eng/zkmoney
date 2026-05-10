@@ -13,7 +13,7 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { poseidon2Hash as poseidon2HashFoundation } from "@aztec/foundation/crypto/poseidon"
@@ -38,8 +38,9 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0xfb14f99a
 const MAX_FEE = 1000000000000000000000n // 1e21
+const SPONSOR_ZK_SIGNATURE =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
@@ -293,9 +294,10 @@ export async function buildZkPaymentMethod(
   const date = getUtcDateInt()
   const txIndex = txIndexCounter.value++
 
+  const sponsorZkSelector = await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)
   const approvalHash = await poseidon2HashWithSeparator(
     [BigInt(date), BigInt(txIndex), tpkMHash],
-    SPONSOR_ZK_SELECTOR,
+    sponsorZkSelector.value,
   )
 
   const signature = await fixture.schnorrInstance.constructSignature(

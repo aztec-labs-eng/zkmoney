@@ -25,7 +25,7 @@ import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
 import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ObsidionFeeJuicePaymentMethod,
@@ -280,7 +280,6 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  // TODO: use this with the simulation results
   protected async getGasSettings(): Promise<GasSettings> {
     const minFees = await this.node.getCurrentMinFees()
     const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
@@ -414,10 +413,49 @@ export class ObsidionWallet extends BaseWallet {
 
     try {
       const t_pre_prove_start = Date.now()
+
+      let estimatedGasLimits: Gas | undefined
+      if (executionPayload.feePayer && !executionPayload.feePayer.isZero()) {
+        const minFees = await this.node.getCurrentMinFees()
+        const estimationFeeOptions = await this.completeFeeOptions({
+          from: opts.from,
+          feePayer: executionPayload.feePayer,
+          gasSettings: { maxFeesPerGas: minFees },
+          forEstimation: true,
+        })
+        const estimationTxRequest = await this.createTxExecutionRequestFromPayloadAndFee(
+          executionPayload,
+          opts.from,
+          estimationFeeOptions,
+        )
+        const simResult = await this.pxe.simulateTx(estimationTxRequest, {
+          simulatePublic: true,
+          skipTxValidation: true,
+          skipFeeEnforcement: true,
+          scopes: this.scopesFrom(opts.from),
+        })
+
+        const { totalGas } = simResult.gasUsed
+
+        const fallback = GasSettings.fallback({
+          maxFeesPerGas: await this.node.getCurrentMinFees(),
+        })
+        estimatedGasLimits = new Gas(
+          totalGas.daGas || fallback.gasLimits.daGas,
+          totalGas.l2Gas || fallback.gasLimits.l2Gas,
+        )
+        this.log.debug(
+          `Gas estimation: simulated da=${totalGas.daGas} l2=${totalGas.l2Gas}, ` +
+            `using da=${estimatedGasLimits.daGas} l2=${estimatedGasLimits.l2Gas}`,
+        )
+      }
+
       const feeOptions = await this.completeFeeOptions({
         from: opts.from,
         feePayer: executionPayload.feePayer,
-        gasSettings: opts.fee?.gasSettings,
+        gasSettings: estimatedGasLimits
+          ? { gasLimits: estimatedGasLimits }
+          : opts.fee?.gasSettings,
       })
       const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(
         executionPayload,

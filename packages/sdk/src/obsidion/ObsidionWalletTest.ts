@@ -1,7 +1,7 @@
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
-import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
+import { Account, NO_FROM, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import {
@@ -19,7 +19,7 @@ import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 // import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.js"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec/wallet-sdk/base-wallet"
@@ -179,7 +179,8 @@ export class ObsidionWalletTest extends ObsidionWallet {
     // inject the sponsored fee payment method automatically
     if (!config.feePayer) {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
-      const maxFeesPerGas = config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
+      const maxFeesPerGas =
+        config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
       const fullGasSettings = GasSettings.fallback({ ...config.gasSettings, maxFeesPerGas })
 
       return {
@@ -217,6 +218,51 @@ export class ObsidionWalletTest extends ObsidionWallet {
    */
   isSimulatedSimulationsEnabled(): boolean {
     return this.simulatedSimulations
+  }
+
+  /**
+   * Estimate gas for only the app payload through the sender account entrypoint.
+   *
+   * This omits the FPC fee payload while preserving account-mediated execution,
+   * so app calls that read msg_sender or user-owned notes behave like the real tx.
+   */
+  async estimateGasAppOnly(
+    appPayload: ExecutionPayload,
+    from: AztecAddress,
+    fpcGasOverhead: Gas = new Gas(0, 0),
+    additionalScopes: AztecAddress[] = [],
+  ): Promise<{ gasLimits: Gas; hasPublicCall: boolean }> {
+    const gasSettings = GasSettings.forEstimation({
+      maxFeesPerGas: await this.node.getCurrentMinFees(),
+    })
+    const feeOptions: FeeOptions = {
+      gasSettings,
+      accountFeePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
+    }
+
+    const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(
+      appPayload,
+      from,
+      feeOptions,
+    )
+
+    const simResult = await this.pxe.simulateTx(txRequest, {
+      simulatePublic: true,
+      skipTxValidation: true,
+      skipFeeEnforcement: true,
+      scopes: this.scopesFrom(from, additionalScopes),
+    })
+
+    const { totalGas } = simResult.gasUsed
+    const hasPublicCall = simResult.publicInputs.numberOfPublicCallRequests() > 0
+
+    return {
+      gasLimits: new Gas(
+        totalGas.daGas + fpcGasOverhead.daGas,
+        totalGas.l2Gas + fpcGasOverhead.l2Gas,
+      ),
+      hasPublicCall,
+    }
   }
 
   // -- Unsafe Testing Utilities --
