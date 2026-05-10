@@ -324,8 +324,8 @@ export interface NativeContactTapPayload {
 
 /**
  * Wire shape for one contact-chat row. Roles encode both direction and status:
- *   - "received-confirmed" / "received-pending" / "received-failed" — incoming transfer from contact
- *   - "sent-confirmed" / "sent-pending" / "sent-failed"             — outgoing transfer to contact
+ *   - "received-confirmed" / "received-pending" / "received-failed" / "received-cancelled" — incoming transfer from contact
+ *   - "sent-confirmed" / "sent-pending" / "sent-failed" / "sent-cancelled"                  — outgoing transfer to contact
  *   - "request-out"                              — outgoing request you created
  *   - "request-in"                               — incoming request from contact
  */
@@ -341,9 +341,11 @@ export interface NativeContactChatMessageDTO {
     | "received-confirmed"
     | "received-pending"
     | "received-failed"
+    | "received-cancelled"
     | "sent-confirmed"
     | "sent-pending"
     | "sent-failed"
+    | "sent-cancelled"
     | "request-out"
     | "request-in"
 }
