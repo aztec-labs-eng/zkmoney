@@ -15,6 +15,7 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -152,6 +153,8 @@ describe("PaylinkTwitter: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const attestationData: AttestationFile = JSON.parse(JSON.stringify(attestation2))
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkTwitter,
@@ -183,6 +186,8 @@ describe("PaylinkTwitter: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     // Receiver tries to refund (should fail — sender_hash won't match)
     const refundResult = await receiverPaylinkService.refundPaylink(
@@ -219,6 +224,8 @@ describe("PaylinkTwitter: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
@@ -248,6 +255,8 @@ describe("PaylinkTwitter: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkTwitter,

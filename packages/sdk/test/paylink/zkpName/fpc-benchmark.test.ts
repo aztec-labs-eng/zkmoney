@@ -20,6 +20,7 @@ import {
   computeTpkMHash,
   buildZkPaymentMethod,
   ObsidionFPCFixture,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -246,6 +247,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "deposit",
@@ -339,6 +342,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -428,6 +433,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
@@ -523,6 +530,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -610,6 +619,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
@@ -709,6 +720,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",

@@ -33,6 +33,7 @@ import {
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
   getChainTimestamp,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -241,6 +242,8 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       },
       DEFAULT_CONTRACTS.paylinkEmail,
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     console.log(`[zkJWT test] deposit tx: ${paylinkParams.txHash}`)
 

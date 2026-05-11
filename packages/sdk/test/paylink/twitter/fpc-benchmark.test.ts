@@ -20,6 +20,7 @@ import {
   computeTpkMHash,
   buildZkPaymentMethod,
   ObsidionFPCFixture,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -241,6 +242,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-twitter-benchmark-fpc",
         functionName: "deposit",
@@ -332,6 +335,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-twitter-benchmark-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -421,6 +426,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkTwitter,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-twitter-benchmark-teardown-fpc",
@@ -514,6 +521,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-twitter-benchmark-teardown-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -601,6 +610,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkTwitter,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-twitter-sponsor-zk-fpc",
@@ -698,6 +709,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkTwitter,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-twitter-sponsor-zk-fpc",

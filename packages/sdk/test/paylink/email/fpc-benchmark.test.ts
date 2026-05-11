@@ -24,6 +24,7 @@ import {
   buildZkPaymentMethod,
   ObsidionFPCFixture,
   getChainTimestamp,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -306,6 +307,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "deposit (google)",
@@ -398,6 +401,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -489,6 +494,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
@@ -586,6 +593,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
         functionName: "deposit (refund_pre_claim)",
@@ -675,6 +684,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
@@ -776,6 +787,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
