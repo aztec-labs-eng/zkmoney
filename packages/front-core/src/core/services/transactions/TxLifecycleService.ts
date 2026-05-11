@@ -489,7 +489,7 @@ export class TxLifecycleService {
        * write a row with the wrong flavor that the read-time projection
        * cannot recover (the heuristic only fires when `flavor` is missing).
        */
-      flavor?: "direct" | "email"
+      flavor?: "direct" | "email" | "zk"
     } = {},
   ): void {
     const {
@@ -541,9 +541,9 @@ export class TxLifecycleService {
         if (!txHash) {
           throw new Error("txHash is required for paylink transactions")
         }
-        if (flavor !== "direct" && flavor !== "email") {
+        if (flavor !== "direct" && flavor !== "email" && flavor !== "zk") {
           throw new Error(
-            "flavor ('direct' | 'email') is required for paylink transactions",
+            "flavor ('direct' | 'email' | 'zk') is required for paylink transactions",
           )
         }
         TransactionStorage.get().createPaylinkTransaction(
@@ -813,7 +813,7 @@ export class TxLifecycleService {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email"
+      flavor: "direct" | "email" | "zk"
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string
@@ -821,12 +821,16 @@ export class TxLifecycleService {
       partialAddress?: string
       tokenAddress?: string
       paylink?: string
+      kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {
     this.operationToQueueId.set(operationId, queueId)
     this.queueIdToOperationId.set(queueId, operationId)
     this.registerRowSource(queueId, "transaction")
-    await TransactionStorage.get().addPreSubmitPaylinkTransaction(queueId, operationId, params)
+    await TransactionStorage.get().addPreSubmitPaylinkTransaction(queueId, operationId, {
+      ...params,
+      kind: params.kind ?? "paylink-create",
+    })
   }
 
   /**
@@ -931,6 +935,9 @@ export class TxLifecycleService {
         throw err
       }
     }
+    // Invariant: non-withdrawal pre-submit rows MUST live in TransactionStorage. The
+    // default-to-"transaction" fallback assumes this; future row-source additions
+    // must extend the persisted-row probe above to keep the routing sound.
     return "transaction"
   }
 

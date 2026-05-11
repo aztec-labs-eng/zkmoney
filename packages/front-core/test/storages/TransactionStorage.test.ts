@@ -174,6 +174,34 @@ describe("TransactionStorage", () => {
         paylink: "https://paylink.example",
       })
     })
+
+    it("createPaylinkTransaction accepts flavor='zk' (U3 widening)", async () => {
+      const { transactions } = setup()
+      stubTracker([
+        {
+          id: "queue-zk",
+          status: QueueStatus.PENDING,
+          progress: 0,
+          startTime: 222,
+          estimatedDuration: 30000,
+          description: "ZK claim",
+        },
+      ])
+
+      await transactions.createPaylinkTransaction(
+        "queue-zk",
+        "0xtxhash",
+        "Claim With Email" as any,
+        "zk",
+        sampleToken(),
+      )
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: "Claim With Email",
+        flavor: "zk",
+      })
+    })
   })
 
   describe("queue sync", () => {

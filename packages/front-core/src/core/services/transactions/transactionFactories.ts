@@ -101,9 +101,9 @@ function makePaylink(params: Partial<PaylinkTransaction>): PaylinkTransaction {
   // would otherwise let a row through with no discriminator. Producing such a
   // row would force the read-time recipient-shape projection to take a guess
   // it can't reliably make on a fresh write. Fail loudly at the boundary instead.
-  if (params.flavor !== "direct" && params.flavor !== "email") {
+  if (params.flavor !== "direct" && params.flavor !== "email" && params.flavor !== "zk") {
     console.error(`${LOG_PREFIX} Paylink transaction missing flavor discriminator`)
-    throw new Error("Paylink transaction requires a flavor: 'direct' | 'email'")
+    throw new Error("Paylink transaction requires a flavor: 'direct' | 'email' | 'zk'")
   }
   return {
     ...params,

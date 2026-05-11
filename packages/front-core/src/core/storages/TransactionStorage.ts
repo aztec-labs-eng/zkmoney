@@ -573,7 +573,7 @@ export class TransactionStorage {
     operationId: string,
     params: {
       action: PaylinkAction
-      flavor: "direct" | "email"
+      flavor: "direct" | "email" | "zk"
       token: TokenInTxService
       to?: string
       payToEmailSecret?: string
@@ -581,6 +581,7 @@ export class TransactionStorage {
       partialAddress?: string
       tokenAddress?: string
       paylink?: string
+      kind?: "paylink-create" | "paylink-claim" | "paylink-refund"
     },
   ): Promise<void> {
     const now = Date.now()
@@ -603,7 +604,7 @@ export class TransactionStorage {
       detailedStatus: QueueStatus.PENDING,
       progress: 0,
       startTime: now,
-      kind: "paylink-create",
+      kind: params.kind ?? "paylink-create",
     } as Partial<PaylinkTransaction>)
   }
 
@@ -804,7 +805,7 @@ export class TransactionStorage {
     queueId: string,
     txHash: string,
     paylinkAction: PaylinkAction,
-    flavor: "direct" | "email",
+    flavor: "direct" | "email" | "zk",
     token?: TokenInTxService | null,
     recipient?: string,
     payToEmailSecret?: string,

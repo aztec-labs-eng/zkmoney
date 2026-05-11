@@ -90,7 +90,7 @@ export type PaylinkTransaction = BaseTransaction & {
    * paylinks (email-bound). Required on new writes; legacy rows missing this
    * field get a recipient-shape heuristic projection at read time.
    */
-  flavor: "direct" | "email"
+  flavor: "direct" | "email" | "zk"
   from?: string
   to?: string
   payToEmailSecret?: string

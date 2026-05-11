@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { provingProgress } from "@obsidion/proving-progress"
-import { QueueStatus } from "@obsidion/sdk"
+import { PaylinkActionEnum, QueueStatus } from "@obsidion/sdk"
 import {
   AccountStorage,
   NetworkStorage,
@@ -9,7 +9,8 @@ import {
   WithdrawalStorage,
 } from "../../../src/core"
 import { TransactionTracker } from "../../../src/core/services/transactions/TransactionTracker"
-import type { TokenInTxService } from "../../../src/types"
+import { createTransactionObject } from "../../../src/core/services/transactions/transactionFactories"
+import type { PaylinkTransaction, TokenInTxService } from "../../../src/types"
 import type { Address, Hash } from "viem"
 import type { WithdrawalRecord } from "../../../src/core/services/bridge/types"
 import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
@@ -287,6 +288,305 @@ describe("TxLifecycleService — U5 cross-store cancel router", () => {
       const internals = lifecycle as unknown as LifecycleInternals
       expect(internals.operationToQueueId.get("wdraw_op_xyz")).toBeUndefined()
       expect(internals.queueIdToOperationId.get("wdraw_no_opmap")).toBeUndefined()
+    })
+  })
+
+  // U3: `recordPreSubmitPaylinkRow` is the single auto-registering writer for
+  // every paylink-flavored pre-submit synth row — `paylink-create` (back-compat
+  // default), `paylink-claim`, and `paylink-refund`. The `flavor` discriminator
+  // now also accepts `"zk"` so ZK claim rows can be distinguished from email
+  // claim rows at the presenter layer.
+  describe("recordPreSubmitPaylinkRow — claim & refund kinds with widened flavor", () => {
+    it("writes a claim row with flavor='direct' and kind='paylink-claim'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-direct", "op-claim-direct", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "direct",
+        token: sampleToken(),
+        kind: "paylink-claim",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({
+        queueId: "q-claim-direct",
+        operationId: "op-claim-direct",
+        emailPaymentAction: PaylinkActionEnum.CLAIM,
+        flavor: "direct",
+        kind: "paylink-claim",
+        txHash: "",
+        detailedStatus: QueueStatus.PENDING,
+      })
+    })
+
+    it("writes a claim row with flavor='email' and kind='paylink-claim'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-email", "op-claim-email", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "email",
+        token: sampleToken(),
+        to: "recipient@example.com",
+        payToEmailSecret: "claim-secret",
+        kind: "paylink-claim",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        flavor: "email",
+        kind: "paylink-claim",
+        to: "recipient@example.com",
+        payToEmailSecret: "claim-secret",
+      })
+    })
+
+    it("writes a claim row with flavor='zk' and kind='paylink-claim'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-zk", "op-claim-zk", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "zk",
+        token: sampleToken(),
+        kind: "paylink-claim",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        flavor: "zk",
+        kind: "paylink-claim",
+      })
+    })
+
+    it("writes a refund row with flavor='direct' and kind='paylink-refund'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-refund-direct", "op-refund-direct", {
+        action: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "direct",
+        token: sampleToken(),
+        kind: "paylink-refund",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "direct",
+        kind: "paylink-refund",
+      })
+    })
+
+    it("writes a refund row with flavor='email' and kind='paylink-refund'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-refund-email", "op-refund-email", {
+        action: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "email",
+        token: sampleToken(),
+        to: "recipient@example.com",
+        payToEmailSecret: "refund-secret",
+        kind: "paylink-refund",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        flavor: "email",
+        kind: "paylink-refund",
+        payToEmailSecret: "refund-secret",
+      })
+    })
+
+    it("registers row source as 'transaction' and populates the operationId map", async () => {
+      const { lifecycle } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-routing", "op-claim-routing", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "zk",
+        token: sampleToken(),
+        kind: "paylink-claim",
+      })
+
+      type LifecycleInternals = {
+        operationToQueueId: Map<string, string>
+        queueIdToOperationId: Map<string, string>
+        rowSourceRegistry: Map<string, string>
+      }
+      const internals = lifecycle as unknown as LifecycleInternals
+      expect(internals.operationToQueueId.get("op-claim-routing")).toBe("q-claim-routing")
+      expect(internals.queueIdToOperationId.get("q-claim-routing")).toBe("op-claim-routing")
+      expect(internals.rowSourceRegistry.get("q-claim-routing")).toBe("transaction")
+    })
+
+    it("cancelPreSubmitByQueueId for a claim row writes CANCELLED via updateTransactionCompletion", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-cancel", "op-claim-cancel", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "email",
+        token: sampleToken(),
+        to: "user@example.com",
+        payToEmailSecret: "secret-to-scrub",
+        kind: "paylink-claim",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-claim-cancel")
+
+      const txs = await transactions.getTransactions()
+      expect(txs).toHaveLength(1)
+      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+      expect(txs[0].status).toBe("failed")
+      expect(txs[0].queueId).toBeUndefined()
+    })
+
+    it("cancelPreSubmitByQueueId for a refund row writes CANCELLED via updateTransactionCompletion", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-refund-cancel", "op-refund-cancel", {
+        action: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "direct",
+        token: sampleToken(),
+        kind: "paylink-refund",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-refund-cancel")
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+      expect(txs[0].status).toBe("failed")
+    })
+
+    it("monotonicity guard: late SUCCESS/FAILED after CANCELLED is a no-op on a claim row", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-monoton", "op-claim-monoton", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "zk",
+        token: sampleToken(),
+        kind: "paylink-claim",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-claim-monoton")
+      // Restore queueId so the stale SUCCESS write can re-find the row and
+      // exercise the guard (cancel cleared the queueId on its way out — a
+      // stale polling-loop tick in production would observe the txHash, not
+      // the cleared queueId, but we test the guard via queueId here for
+      // simplicity).
+      await transactions.updateTransaction(
+        (tx) => tx.detailedStatus === QueueStatus.CANCELLED,
+        (tx) => {
+          tx.queueId = "q-claim-monoton"
+        },
+      )
+      await transactions.updateTransactionCompletion("q-claim-monoton", QueueStatus.SUCCESS)
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+      expect(txs[0].status).toBe("failed")
+    })
+
+    it("monotonicity guard: late SUCCESS/FAILED after CANCELLED is a no-op on a refund row", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-refund-monoton", "op-refund-monoton", {
+        action: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "email",
+        token: sampleToken(),
+        kind: "paylink-refund",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-refund-monoton")
+      await transactions.updateTransaction(
+        (tx) => tx.detailedStatus === QueueStatus.CANCELLED,
+        (tx) => {
+          tx.queueId = "q-refund-monoton"
+        },
+      )
+      await transactions.updateTransactionCompletion("q-refund-monoton", QueueStatus.FAILED)
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].detailedStatus).toBe(QueueStatus.CANCELLED)
+    })
+
+    it("backward-compat: omitting `kind` defaults to 'paylink-create'", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-default-kind", "op-default-kind", {
+        action: PaylinkActionEnum.PAY,
+        flavor: "email",
+        token: sampleToken(),
+        to: "user@example.com",
+      })
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].kind).toBe("paylink-create")
+    })
+
+    it("payToEmailSecret is scrubbed when CANCELLED lands on a claim row (R10)", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-claim-scrub", "op-claim-scrub", {
+        action: PaylinkActionEnum.CLAIM,
+        flavor: "email",
+        token: sampleToken(),
+        to: "user@example.com",
+        payToEmailSecret: "must-be-scrubbed",
+        paylink: "https://paylink.example/abc",
+        kind: "paylink-claim",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-claim-scrub")
+
+      const txs = await transactions.getTransactions()
+      const ptx = txs[0] as PaylinkTransaction
+      expect(ptx.payToEmailSecret).toBeUndefined()
+      expect(ptx.paylink).toBeUndefined()
+    })
+
+    it("payToEmailSecret is scrubbed when CANCELLED lands on a refund row (R10)", async () => {
+      const { lifecycle, transactions } = await setup()
+      await lifecycle.recordPreSubmitPaylinkRow("q-refund-scrub", "op-refund-scrub", {
+        action: PaylinkActionEnum.CLAIM_BACK,
+        flavor: "email",
+        token: sampleToken(),
+        to: "user@example.com",
+        payToEmailSecret: "must-be-scrubbed",
+        paylink: "https://paylink.example/xyz",
+        kind: "paylink-refund",
+      })
+
+      await lifecycle.cancelPreSubmitByQueueId("q-refund-scrub")
+
+      const txs = await transactions.getTransactions()
+      const ptx = txs[0] as PaylinkTransaction
+      expect(ptx.payToEmailSecret).toBeUndefined()
+      expect(ptx.paylink).toBeUndefined()
+    })
+
+    it("regression: transactionFactories.createTransactionObject accepts flavor='zk'", () => {
+      // Would catch a future narrowing of the factory guard. The factory is the
+      // boundary every paylink row crosses on read; if it ever rejects "zk"
+      // again, every "zk" row in storage would silently fail to deserialize.
+      const tx = createTransactionObject({
+        emailPaymentAction: PaylinkActionEnum.CLAIM,
+        flavor: "zk",
+        timestamp: 0,
+        status: "pending",
+        txHash: "",
+      })
+      expect(tx).toBeDefined()
+      expect((tx as PaylinkTransaction).flavor).toBe("zk")
+    })
+
+    it("regression: TransactionStorage.createPaylinkTransaction accepts flavor='zk'", async () => {
+      // The post-submit storage writer — fourth widening site. Without this,
+      // recordTransaction → createPaylinkTransaction would throw on a ZK row.
+      // We seed a queue item so `createPaylinkTransaction` actually persists
+      // (it short-circuits on queue miss instead of throwing).
+      const { transactions } = await setup()
+      const tracker = TransactionTracker.getInstance()
+      const queueId = await tracker.addToQueue("zk claim post-submit", 1000)
+
+      await expect(
+        transactions.createPaylinkTransaction(
+          queueId,
+          VALID_TX,
+          PaylinkActionEnum.CLAIM,
+          "zk",
+          sampleToken(),
+        ),
+      ).resolves.not.toThrow()
+
+      const txs = await transactions.getTransactions()
+      expect(txs).toHaveLength(1)
+      expect(txs[0].flavor).toBe("zk")
     })
   })
 })

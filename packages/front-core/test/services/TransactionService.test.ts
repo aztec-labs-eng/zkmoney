@@ -240,6 +240,33 @@ describe("TransactionService", () => {
       )
     })
 
+    it("should create paylink transaction with flavor='zk' (U3 widening)", () => {
+      // Locks the third member of the widened flavor union — without this,
+      // a future validator narrowing would silently regress ZK claim rows.
+      const queueId = "queue-zk"
+      const txHash = "0xtxhash-zk"
+      const action = PaylinkActionEnum.CLAIM
+
+      manager.recordTransaction(queueId, txHash, action, {
+        flavor: "zk",
+        token: mockToken,
+      })
+
+      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalledWith(
+        queueId,
+        txHash,
+        action,
+        "zk",
+        mockToken,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      )
+    })
+
     it("should handle unknown action type by updating transaction hash with error", () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
