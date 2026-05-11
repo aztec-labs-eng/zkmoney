@@ -14,8 +14,8 @@ export interface RegisterOptions {
 /**
  * End-to-end registration for the CLI counterparty. ens-gateway is now the
  * single identity service (XMTP identity consolidation plan, Unit 2) and
- * requires `xmtpAddress` + `xmtpInboxId` in the register-tag body, so the
- * XMTP client must bootstrap before we sign the Schnorr preimage.
+ * requires `xmtpAddress` in the register-tag body, so the XMTP client must
+ * bootstrap before we sign the Schnorr preimage.
  */
 export async function runRegister(opts: RegisterOptions): Promise<void> {
   const identity = await loadOrCreateIdentity({
@@ -39,14 +39,13 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
     addressRegistryUrl: opts.config.addressRegistryUrl,
   })
 
-  // 2. XMTP client bootstrap — get the inbox id before registering. ens-gateway
-  // now requires both xmtpAddress (from the signer bundle) and xmtpInboxId.
+  // 2. XMTP client bootstrap — ensure the signer address is registered on XMTP
+  // before ens-gateway points other users at it.
   log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
   log.info("XMTP client ready", { inboxId: client.inboxId })
-  updatePersistedIdentity(identity, { xmtpInboxId: client.inboxId })
 
-  // 3. Single registration call — includes xmtpAddress + xmtpInboxId in the body
+  // 3. Single registration call — includes xmtpAddress in the body
   // and the Schnorr signature over the extended preimage.
   log.info("registering tag with ens-gateway", { url: opts.config.ensGatewayUrl })
   const ensResult = await registerTag({

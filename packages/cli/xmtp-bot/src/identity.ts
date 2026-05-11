@@ -27,8 +27,6 @@ export interface PersistedIdentity {
   taggingPublicKey: string
   /** EIP-55 checksummed Ethereum address used as XMTP identifier */
   xmtpAddress: string
-  /** XMTP inbox ID — populated after first successful XMTP client init */
-  xmtpInboxId?: string
   createdAt: string
   lastRegistered?: string
 }
@@ -38,7 +36,7 @@ export interface Identity {
   identityFilePath: string
   /** Path to the XMTP encrypted SQLite file */
   dbPath: string
-  /** Persisted fields (read from disk, may include xmtpInboxId, l2Address, lastRegistered) */
+  /** Persisted fields (read from disk, may include l2Address and lastRegistered) */
   persisted: PersistedIdentity
   /** Aztec secret as Fr (re-derived from `persisted.secret` each load) */
   secretFr: Fr
@@ -190,7 +188,7 @@ export async function loadOrCreateIdentity(opts: LoadOrCreateOptions): Promise<I
 
 export function updatePersistedIdentity(
   identity: Identity,
-  patch: Partial<Pick<PersistedIdentity, "xmtpInboxId" | "l2Address" | "lastRegistered">>,
+  patch: Partial<Pick<PersistedIdentity, "l2Address" | "lastRegistered">>,
 ): void {
   const updated: PersistedIdentity = { ...identity.persisted, ...patch }
   writePersisted(identity.identityFilePath, updated)

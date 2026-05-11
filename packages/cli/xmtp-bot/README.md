@@ -21,7 +21,7 @@ and the plan at `docs/plans/2026-04-20-004-feat-xmtp-test-counterparty-cli-plan.
 cd packages/cli/xmtp-bot
 
 # First run: generates identity, bootstraps XMTP, and registers the tag
-# (xmtpAddress + xmtpInboxId are included in the register-tag body).
+# (xmtpAddress is included in the register-tag body).
 pnpm start register
 
 # Leave a listener open in one terminal:
@@ -37,8 +37,8 @@ pnpm start send-bad-metadata <phone-tag> 999
 
 | Command                            | Description                                                                                                                                                                                                                                                       |
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register`                         | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), spins up the XMTP client to obtain an `inboxId`, then registers the tag with `ens-gateway` carrying `xmtpAddress` + `xmtpInboxId` in one call. Idempotent. `--fresh` wipes existing identity first. |
-| `send-text <tag> <msg>`            | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `ens-gateway` (`/resolve-l2/<tag>` returns the XMTP binding alongside the L2 address).                                                                                                               |
+| `register`                         | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), spins up the XMTP client so the address is messageable, then registers the tag with `ens-gateway` carrying `xmtpAddress` in one call. Idempotent. `--fresh` wipes existing identity first. |
+| `send-text <tag> <msg>`            | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `ens-gateway` (`/resolve-l2/<tag>` returns the XMTP address alongside the L2 address).                                                                                                      |
 | `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path on the phone.                                                                                                                                                  |
 | `listen`                           | Stream all incoming messages from the inbox; print text + structured payment summaries. JSON-line output. SIGINT shuts down cleanly.                                                                                                                              |
 | `send-payment <tag> <amount>`      | Real Aztec sandbox `transfer_in_private` to `<tag>`'s L2 address (resolved via ens-gateway), followed by the matching verified XMTP metadata. Strict ordering: no XMTP send if the on-chain tx fails.                                                             |

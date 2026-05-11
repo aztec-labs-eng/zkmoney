@@ -20,6 +20,13 @@ const IDENTIFIER_KIND_ETHEREUM = 0 as const
 const CONSENT_STATE_UNKNOWN = 0 as const
 const CONSENT_STATE_ALLOWED = 1 as const
 
+function xmtpAddressIdentifier(xmtpAddress: string) {
+  return {
+    identifier: xmtpAddress.toLowerCase(),
+    identifierKind: IDENTIFIER_KIND_ETHEREUM,
+  }
+}
+
 export interface CreateXmtpClientOptions {
   identity: Identity
   env: XmtpEnv
@@ -67,29 +74,29 @@ export async function createXmtpClient(opts: CreateXmtpClientOptions) {
 export type { XmtpEnv, DecodedMessage } from "@xmtp/node-sdk"
 
 /**
- * Get or create a 1:1 DM conversation with the recipient inbox.
- * `Conversations.newDm` is idempotent for a given peer inboxId — it returns
- * the existing conversation when one already exists.
+ * Get or create a 1:1 DM conversation with the recipient XMTP address.
+ * `Conversations.newDmWithIdentifier` is idempotent for a given peer identity
+ * and returns the existing conversation when one already exists.
  */
-export async function getOrCreateDm(client: Client<unknown>, recipientInboxId: string) {
-  return client.conversations.newDm(recipientInboxId)
+export async function getOrCreateDm(client: Client<unknown>, recipientXmtpAddress: string) {
+  return client.conversations.newDmWithIdentifier(xmtpAddressIdentifier(recipientXmtpAddress))
 }
 
 export async function sendText(
   client: Client<unknown>,
-  recipientInboxId: string,
+  recipientXmtpAddress: string,
   message: string,
 ): Promise<string> {
-  const convo = await getOrCreateDm(client, recipientInboxId)
+  const convo = await getOrCreateDm(client, recipientXmtpAddress)
   return convo.send(message)
 }
 
 export async function sendPaymentMetadata(
   client: Client<unknown>,
-  recipientInboxId: string,
+  recipientXmtpAddress: string,
   content: AztecFundTransferContent,
 ): Promise<string> {
-  const convo = await getOrCreateDm(client, recipientInboxId)
+  const convo = await getOrCreateDm(client, recipientXmtpAddress)
   // Cast: client is typed `Client<unknown>` due to the codec cast in createXmtpClient,
   // so `convo.send`'s static parameter is restrictive. Wire-level encoding is correct
   // because we pass the explicit contentType.

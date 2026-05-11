@@ -67,7 +67,7 @@ describe("runSendPayment guards", () => {
     ).rejects.toThrow(/not found in ens-gateway/)
   })
 
-  test("surfaces 'no xmtp binding' when ens-gateway returns a row without xmtpInboxId", async () => {
+  test("surfaces 'no xmtp binding' when ens-gateway returns a row without xmtpAddress", async () => {
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
     vi.stubGlobal("fetch", async () =>
@@ -77,7 +77,6 @@ describe("runSendPayment guards", () => {
           taggingPublicKey: "0x" + "22".repeat(32),
           rollupId: "aztec-sandbox-test",
           xmtpAddress: null,
-          xmtpInboxId: null,
         }),
         { status: 200 },
       ),

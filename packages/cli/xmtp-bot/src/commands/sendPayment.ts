@@ -27,7 +27,7 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   if (!recipient) {
     throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
   }
-  if (!recipient.xmtpInboxId) {
+  if (!recipient.xmtpAddress) {
     throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
@@ -73,6 +73,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  const messageId = await sendPaymentMetadata(client, recipient.xmtpInboxId, content)
+  const messageId = await sendPaymentMetadata(client, recipient.xmtpAddress, content)
   log.info("payment metadata sent", { messageId, txHash })
 }

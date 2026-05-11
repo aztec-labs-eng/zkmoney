@@ -90,7 +90,7 @@ async function resolveFeePaymentMethod(
       if (instance) {
         await backend.pxe.registerContract({ instance, artifact })
         backend.setOwnSponsorFPCAddress(ourFpc)
-        const gasSettings = GasSettings.default({
+        const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await backend.node.getCurrentMinFees(),
         })
         log.info("using deployed sponsor FPC", { address: ourFpc.toString() })

@@ -33,7 +33,7 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
   if (!recipient) {
     throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
   }
-  if (!recipient.xmtpInboxId) {
+  if (!recipient.xmtpAddress) {
     throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
@@ -58,10 +58,10 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
   log.info("sending hand-crafted (unverified) metadata", {
     from: identity.persisted.tag,
-    toInbox: recipient.xmtpInboxId,
+    toXmtpAddress: recipient.xmtpAddress,
     fakeNoteHash,
     amountAtomic: opts.amountAtomic,
   })
-  const messageId = await sendPaymentMetadata(client, recipient.xmtpInboxId, content)
+  const messageId = await sendPaymentMetadata(client, recipient.xmtpAddress, content)
   log.info("bad metadata sent", { messageId })
 }

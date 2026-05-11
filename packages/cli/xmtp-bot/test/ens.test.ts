@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 import { computeRegisterMessage as serverComputeRegisterMessage } from "../../../backend/ens-gateway/src/utils/schnorrAuth.ts"
-import { loadOrCreateIdentity, updatePersistedIdentity } from "../src/identity.ts"
+import { loadOrCreateIdentity } from "../src/identity.ts"
 import { computeRegisterMessage, registerTag, resolveTag } from "../src/ens.ts"
 
 let home: string
@@ -62,7 +62,6 @@ describe("registerTag (signature verification)", () => {
       fresh: false,
       home,
     })
-    updatePersistedIdentity(identity, { xmtpInboxId: "cli-inbox-xyz" })
     const l2Address = "0x" + "33".repeat(32)
     const rollupId = "test-rollup"
 
@@ -88,7 +87,6 @@ describe("registerTag (signature verification)", () => {
     expect(body.taggingPublicKey).toBe(identity.persisted.taggingPublicKey)
     expect(body.rollupId).toBe(rollupId)
     expect(body.xmtpAddress).toBe(identity.persisted.xmtpAddress)
-    expect(body.xmtpInboxId).toBe("cli-inbox-xyz")
     expect(body.signature).toMatch(/^0x[0-9a-f]+$/)
 
     // Verify the signature against the canonical message + persisted public key
@@ -156,7 +154,7 @@ describe("resolveTag", () => {
     expect(result).toBeNull()
   })
 
-  test("200 returns the full identity bundle, normalizing missing xmtp fields", async () => {
+  test("200 returns the full identity bundle, normalizing missing xmtpAddress", async () => {
     vi.stubGlobal("fetch", async (url: string) => {
       expect(url).toContain("/resolve-l2/alice")
       expect(url).toContain("rollup=test-rollup")
@@ -166,7 +164,6 @@ describe("resolveTag", () => {
           taggingPublicKey: "0x" + "bb".repeat(32),
           rollupId: "test-rollup",
           xmtpAddress: "0x" + "cc".repeat(20),
-          xmtpInboxId: "inbox-xyz",
         }),
         { status: 200 },
       )
@@ -179,10 +176,9 @@ describe("resolveTag", () => {
     expect(result).not.toBeNull()
     expect(result!.l2Address).toBe("0x" + "aa".repeat(32))
     expect(result!.xmtpAddress).toBe("0x" + "cc".repeat(20))
-    expect(result!.xmtpInboxId).toBe("inbox-xyz")
   })
 
-  test("legacy row with null xmtp fields resolves without throwing", async () => {
+  test("legacy row with null xmtpAddress resolves without throwing", async () => {
     vi.stubGlobal("fetch", async () => {
       return new Response(
         JSON.stringify({
@@ -190,7 +186,6 @@ describe("resolveTag", () => {
           taggingPublicKey: "0x" + "bb".repeat(32),
           rollupId: "test-rollup",
           xmtpAddress: null,
-          xmtpInboxId: null,
         }),
         { status: 200 },
       )
@@ -202,6 +197,5 @@ describe("resolveTag", () => {
     })
     expect(result).not.toBeNull()
     expect(result!.xmtpAddress).toBeNull()
-    expect(result!.xmtpInboxId).toBeNull()
   })
 })

@@ -108,16 +108,14 @@ describe("loadOrCreateIdentity", () => {
 })
 
 describe("updatePersistedIdentity", () => {
-  test("persists xmtpInboxId and l2Address; subsequent load returns them", async () => {
+  test("persists l2Address and lastRegistered; subsequent load returns them", async () => {
     const a = await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
     updatePersistedIdentity(a, {
-      xmtpInboxId: "abcd1234",
       l2Address: "0x" + "11".repeat(32),
       lastRegistered: new Date().toISOString(),
     })
 
     const b = await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
-    expect(b.persisted.xmtpInboxId).toBe("abcd1234")
     expect(b.persisted.l2Address).toBe("0x" + "11".repeat(32))
     expect(b.persisted.lastRegistered).toBeDefined()
   })

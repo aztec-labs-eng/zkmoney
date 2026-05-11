@@ -72,8 +72,9 @@ async function signRegisterMessage(
  * Assumes the gateway is running with `APP_ATTEST_ENABLED=false`. App Attest
  * assertions are not produced by this client.
  *
- * Requires a valid `xmtpAddress` on the identity; call the XMTP bootstrap
- * path first so `identity.persisted.xmtpInboxId` is populated.
+ * Requires a valid `xmtpAddress` on the identity. The XMTP client bootstrap
+ * should run before registration so the address is registered with XMTP, but
+ * the gateway does not need the resulting inbox ID.
  */
 export async function registerTag(opts: RegisterTagOptions): Promise<RegisterTagResult> {
   const { signatureHex, pubKeyHex } = await signRegisterMessage(opts.identity, opts.l2Address)
@@ -85,9 +86,6 @@ export async function registerTag(opts: RegisterTagOptions): Promise<RegisterTag
     rollupId: opts.rollupId,
     signature: signatureHex,
     xmtpAddress: opts.identity.persisted.xmtpAddress,
-  }
-  if (opts.identity.persisted.xmtpInboxId) {
-    body.xmtpInboxId = opts.identity.persisted.xmtpInboxId
   }
 
   const url = `${opts.gatewayUrl.replace(/\/$/, "")}/register-tag`
@@ -120,7 +118,6 @@ export interface ResolveTagResult {
   rollupId: string
   /** Populated after the XMTP consolidation migration — null for legacy rows. */
   xmtpAddress: string | null
-  xmtpInboxId: string | null
 }
 
 /**
@@ -142,13 +139,11 @@ export async function resolveTag(opts: ResolveTagOptions): Promise<ResolveTagRes
     taggingPublicKey: string
     rollupId: string
     xmtpAddress?: string | null
-    xmtpInboxId?: string | null
   }
   return {
     l2Address: json.l2Address,
     taggingPublicKey: json.taggingPublicKey,
     rollupId: json.rollupId,
     xmtpAddress: json.xmtpAddress ?? null,
-    xmtpInboxId: json.xmtpInboxId ?? null,
   }
 }

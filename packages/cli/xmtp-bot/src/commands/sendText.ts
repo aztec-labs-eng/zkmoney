@@ -20,7 +20,7 @@ export async function runSendText(opts: SendTextOptions): Promise<void> {
   if (!recipient) {
     throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
   }
-  if (!recipient.xmtpInboxId) {
+  if (!recipient.xmtpAddress) {
     throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
@@ -34,9 +34,9 @@ export async function runSendText(opts: SendTextOptions): Promise<void> {
 
   log.info("sending text", {
     from: identity.persisted.tag,
-    toInbox: recipient.xmtpInboxId,
+    toXmtpAddress: recipient.xmtpAddress,
     message: opts.message,
   })
-  const messageId = await sendText(client, recipient.xmtpInboxId, opts.message)
+  const messageId = await sendText(client, recipient.xmtpAddress, opts.message)
   log.info("text sent", { messageId })
 }
