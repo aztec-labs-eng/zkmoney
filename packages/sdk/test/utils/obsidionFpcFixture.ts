@@ -13,7 +13,7 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { poseidon2Hash as poseidon2HashFoundation } from "@aztec/foundation/crypto/poseidon"
@@ -26,8 +26,6 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { mnemonicToAccount } from "viem/accounts"
 import { readFileSync } from "fs"
 import { resolve, join } from "path"
-import { createHash } from "crypto"
-
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
@@ -40,12 +38,14 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x3c8872e1
+const MAX_FEE = 1000000000000000000000n // 1e21
 
-const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
-  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
-])
+// Matches the current ObsidionFPC.fee_entrypoint_sponsor_zk signature; used as the
+// Poseidon2 domain separator over (date, tx_index, tpk_m_hash) for the Schnorr
+// approval. Resolved dynamically so a contract signature change shows up as a test
+// failure here rather than as a silent mismatch.
+const SPONSOR_ZK_SIGNATURE =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
 
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
 const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
@@ -99,9 +99,20 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
   return poseidon2HashFoundation(vkey)
 }
 
-function getUtcDateInt(): number {
-  const now = new Date()
-  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+/**
+ * Returns the packed YYYYMMDD date derived from the latest L2 block timestamp.
+ * Mirrors `getChainDateInt` in packages/backend/fees/test/utils.ts — sponsor_zk's
+ * `assert_fresh_app_attest_approval` reads the anchor block header timestamp, so
+ * tests must derive `date` from the chain, not the wall clock, to avoid flakes at
+ * UTC midnight or against simulated time.
+ */
+export async function getChainDateInt(
+  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
+): Promise<number> {
+  const block = await node.getBlock("latest")
+  if (!block) throw new Error("No L2 block found — is the sandbox running?")
+  const d = new Date(Number(block.timestamp) * 1000)
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }
 
 // ── Exported types ──
@@ -116,9 +127,11 @@ export interface ObsidionFPCFixture {
   certChainProof: Fr[]
   grumpkinPkX: Fr
   grumpkinPkY: Fr
+  rootCaHash: Fr
+  tpkMHash: Fr
+  certChainPublicInputs: Fr[]
   grumpkinPrivKey: GrumpkinScalar
   schnorrInstance: Schnorr
-  zkUserIdHashFr: Fr
   vkeyHash: Fr
 }
 
@@ -153,33 +166,26 @@ export async function setupObsidionFPC(
   if (derived.publicKeyY.toString() !== publicInputs.public_inputs[1]) {
     throw new Error("Grumpkin pk_y does not match proof public inputs; regenerate proof/vk")
   }
+  if ((publicInputs.public_inputs as string[]).length !== 4) {
+    throw new Error("Cert-chain proof must expose 4 public inputs; regenerate proof/vk")
+  }
+  const certChainPublicInputs = (publicInputs.public_inputs as string[]).map((input) =>
+    Fr.fromHexString(input),
+  )
+  const rootCaHash = certChainPublicInputs[2]!
+  const tpkMHash = certChainPublicInputs[3]!
 
-  // 3. ZK userIdHash from Grumpkin pubkey (same as sponsor_zk integration test)
-  const grumpkinPubUncompressed = Buffer.concat([
-    derived.publicKeyX.toBuffer(),
-    derived.publicKeyY.toBuffer(),
-  ])
-  const zkUserIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
-  const zkUserIdHashFr = Fr.fromBufferReduce(zkUserIdDigest)
-
-  // 4. Deploy ObsidionFPC
+  // 3. Deploy ObsidionFPC
   const vkeyHash = await computeVkeyHash(certChainVkey)
   const fpcArtifact = await getObsidionFPCArtifact()
-
-  const operatorSchnorr = new Schnorr()
-  const operatorPrivKey = GrumpkinScalar.fromBuffer(BACKEND_PRIVATE_KEY_BYTES)
-  const operatorPubKey = await operatorSchnorr.computePublicKey(operatorPrivKey)
-  const operatorPubBuf = operatorPubKey.toBuffer()
-  const operatorPkX = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(0, 32)))
-  const operatorPkY = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(32, 64)))
 
   console.log("Deploying ObsidionFPC...")
   const fpcDeployment = ObsidionFPCContract.deploy(
     wallet,
     fpcArtifact,
     deployerAccount.getAddress(),
-    operatorPkX,
-    operatorPkY,
+    MAX_FEE,
+    rootCaHash,
     vkeyHash,
   )
 
@@ -241,9 +247,11 @@ export async function setupObsidionFPC(
     certChainProof,
     grumpkinPkX: derived.publicKeyX,
     grumpkinPkY: derived.publicKeyY,
+    rootCaHash,
+    tpkMHash,
+    certChainPublicInputs,
     grumpkinPrivKey: derived.privateKey,
     schnorrInstance: derived.schnorr,
-    zkUserIdHashFr,
     vkeyHash,
   }
 }
@@ -273,19 +281,23 @@ export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
 
 /**
  * Build a ZKAppAttestFeePaymentMethod for the sponsor_zk entrypoint.
+ *
+ * Mirrors packages/backend/fees/test/ObsidionFPC/sponsorZk.integration.test.ts:
+ *  - selector is derived from the live contract signature via FunctionSelector.fromSignature
+ *  - date is supplied by the caller (use getChainDateInt(node) to match the anchor block)
+ *  - tpk_m_hash defaults to the proof's public input; the on-chain check enforces that
+ *    msg_sender's master tagging key matches it.
  */
 export async function buildZkPaymentMethod(
   fixture: ObsidionFPCFixture,
-  tpkMHash: Fr,
-  txIndexCounter: { value: number },
   gasSettings: GasSettings,
+  date: number,
+  txIndex: number,
 ): Promise<ZKAppAttestFeePaymentMethod> {
-  const date = getUtcDateInt()
-  const txIndex = txIndexCounter.value++
-
+  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)).value
   const approvalHash = await poseidon2HashWithSeparator(
-    [BigInt(date), BigInt(txIndex), fixture.zkUserIdHashFr, tpkMHash],
-    SPONSOR_ZK_SELECTOR,
+    [BigInt(date), BigInt(txIndex), fixture.tpkMHash],
+    sponsorZkSelector,
   )
 
   const signature = await fixture.schnorrInstance.constructSignature(
@@ -294,9 +306,6 @@ export async function buildZkPaymentMethod(
   )
   const sigBytes = Array.from(signature.toBuffer())
 
-  const baseEstimate = gasSettings.getFeeLimit().toBigInt()
-  const maxFee = baseEstimate * 200n
-
   return new ZKAppAttestFeePaymentMethod(
     fixture.fpcAddress,
     gasSettings,
@@ -304,10 +313,10 @@ export async function buildZkPaymentMethod(
     fixture.certChainProof,
     fixture.grumpkinPkX,
     fixture.grumpkinPkY,
+    fixture.rootCaHash,
+    fixture.tpkMHash,
     sigBytes,
     date,
     txIndex,
-    fixture.zkUserIdHashFr,
-    maxFee,
   )
 }

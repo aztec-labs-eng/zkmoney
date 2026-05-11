@@ -10,8 +10,9 @@ services into a working app. The three buckets:
   part of the React/TS app surface. Most of this is RN/Expo/CryptoKit-
   coupled: `AsyncStorageAdapter` and `MobileContractServiceStorage` (RN
   AsyncStorage / Expo SecureStore), App Attest service + circuit
-  (CryptoKit + JSI), passkey + zkJWT prover wrappers, `QuoteFeeProvider`
-  / `SponsorZkFeeProvider` (mobile fee sourcing), `TagAttestService`.
+  (CryptoKit + JSI), passkey + zkJWT prover wrappers,
+  `SponsorZkFeeProvider` / `SimulatorFeeProvider` (mobile fee sourcing),
+  `TagAttestService`.
   A few entries here are pure-TS or HTTP-only (`DepositAddressService`
   is an ENS-gateway HTTP client, `fees/dateUtils.ts` is a leaf helper)
   and are noted in the root `CLAUDE.md` "Pending follow-ups" as

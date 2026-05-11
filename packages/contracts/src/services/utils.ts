@@ -8,7 +8,6 @@ import EmailRegistryContractArtifactJson from "../artifacts/target/email_registr
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
 import ObsidionTokenContractArtifactJson from "../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import FPCContractArtifactJson from "../artifacts/target/fpc_contract/fpc_contract-FPC.json" with { type: "json" }
 import ObsidionTokenBridgeArtifactJson from "../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
 import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
@@ -43,9 +42,6 @@ export const getHardcodedArtifact = async (
   }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.fpcContract) {
-    artifactJson = FPCContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
     artifactJson = ObsidionTokenBridgeArtifactJson

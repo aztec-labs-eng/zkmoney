@@ -332,19 +332,16 @@ export class FPCManager {
   }
 
   /**
-   * Deploy a ObsidionFPC contract and fund it with fee juice.
+   * Deploy the ObsidionFPC contract and fund it with fee juice.
    *
-   * @param operatorAddress - The operator who receives token payments
-   * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
-   * @param operatorPubkeyY - Operator's Grumpkin public key y coordinate
+   * @param certChainVkeyHash - App Attest cert-chain verification key hash to trust
+   * @param certChainRootCaHash - App Attest root CA hash to trust
    * @param options - Deployment and funding options
    * @returns Deployed FPC contract details
    */
   async deployAndFundObsidionFPC(
-    operatorAddress: AztecAddress,
-    operatorPubkeyX: Fr,
-    operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
+    certChainRootCaHash: Fr,
     options: {
       network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
@@ -372,10 +369,9 @@ export class FPCManager {
     }
 
     const fpc = await this.fpcService.deployObsidionFPC(
-      operatorAddress,
-      operatorPubkeyX,
-      operatorPubkeyY,
+      adminAddress,
       certChainVkeyHash,
+      certChainRootCaHash,
       adminAddress,
       deployOptions,
     )

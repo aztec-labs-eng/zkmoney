@@ -102,13 +102,6 @@ export interface DeployOptions {
   deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────
-  // ObsidionFPC configuration
-  // ─────────────────────────────────────────────────────────────
-  /** Operator private key (32-byte hex string) for ObsidionFPC Grumpkin Schnorr keypair.
-   *  Also reads from OBSIDION_FPC_OPERATOR_KEY env var if not provided. */
-  operatorPrivateKey?: string
-
-  // ─────────────────────────────────────────────────────────────
   // Environment-specific
   // ─────────────────────────────────────────────────────────────
   /** Google OAuth client ID for email registry */

@@ -3,8 +3,8 @@
  * Generate App Attest certificate chain test fixtures for the app_attest_chain circuit.
  *
  * Creates synthetic Apple-style cert chains with P-384 root & intermediate CA keys,
- * a P-256 credential key, nonce binding via auth_data + client_data, and Grumpkin
- * key derivation from the P-256 private key.
+ * a P-256 credential key, nonce binding via auth_data + client_data, and
+ * Grumpkin/tagging-key commitments.
  *
  * Produces JSON fixture files in test/cert-chain/
  *
@@ -17,13 +17,15 @@ import { sha256 } from "@noble/hashes/sha256"
 import { sha384 } from "@noble/hashes/sha512"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { writeFileSync, mkdirSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..", "..")
-const outputDir = join(root, "test", "cert-chain")
+const outputDir = join(root, "test", "fixtures", "cert-chain")
 mkdirSync(outputDir, { recursive: true })
 
 // ============================================================================
@@ -32,25 +34,22 @@ mkdirSync(outputDir, { recursive: true })
 
 // Root CA P-384 private key (48 bytes, must be < P-384 order)
 const ROOT_PRIVATE_KEY = new Uint8Array([
-  0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01, 0x02, 0x03, 0x04, 0x05,
-  0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11,
-  0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b, 0x1c, 0x1d,
-  0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29,
+  0x00, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09,
+  0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+  0x1a, 0x1b, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29,
 ])
 
 // Intermediate CA P-384 private key
 const INTERMEDIATE_PRIVATE_KEY = new Uint8Array([
-  0x00, 0xca, 0xfe, 0xba, 0xbe, 0xde, 0xad, 0xbe, 0xef, 0x01, 0x23, 0x45,
-  0x67, 0x89, 0xab, 0xcd, 0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32,
-  0x10, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb,
-  0xcc, 0xdd, 0xee, 0xff, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+  0x00, 0xca, 0xfe, 0xba, 0xbe, 0xde, 0xad, 0xbe, 0xef, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd,
+  0xef, 0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77,
+  0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
 ])
 
 // Credential P-256 private key (32 bytes)
 const P256_PRIVATE_KEY = new Uint8Array([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b,
-  0x2a, 0x84, 0x15, 0xc7, 0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a,
-  0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
+  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
+  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
 // ============================================================================
@@ -125,20 +124,18 @@ function buildUTCTime(dateStr) {
 // OID bytes
 const OID_ECDSA_SHA384 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03] // 1.2.840.10045.4.3.3
 const OID_ECDSA_SHA256 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02] // 1.2.840.10045.4.3.2
-const OID_EC_PUBLIC_KEY = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01]       // 1.2.840.10045.2.1
-const OID_SECP384R1 = [0x2b, 0x81, 0x04, 0x00, 0x22]                       // 1.3.132.0.34
-const OID_SECP256R1 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07]    // 1.2.840.10045.3.1.7
+const OID_EC_PUBLIC_KEY = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01] // 1.2.840.10045.2.1
+const OID_SECP384R1 = [0x2b, 0x81, 0x04, 0x00, 0x22] // 1.3.132.0.34
+const OID_SECP256R1 = [0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07] // 1.2.840.10045.3.1.7
 const OID_APPLE_NONCE = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x63, 0x64, 0x08, 0x02] // 1.2.840.113635.100.8.2
 
 // AAGUID constants
 const AAGUID_DEVELOPMENT = [
-  0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73,
-  0x74, 0x64, 0x65, 0x76, 0x65, 0x6c, 0x6f, 0x70,
+  0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73, 0x74, 0x64, 0x65, 0x76, 0x65, 0x6c, 0x6f, 0x70,
 ] // "appattestdevelop"
 
 const AAGUID_PRODUCTION = [
-  0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73,
-  0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0x61, 0x70, 0x70, 0x61, 0x74, 0x74, 0x65, 0x73, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ] // "appattest\0..."
 
 // ============================================================================
@@ -180,7 +177,7 @@ function packBytesToFields(data, dataLen) {
     for (let j = 0; j < 31; j++) {
       const byteIdx = i * 31 + j
       if (byteIdx < dataLen) {
-        fieldVal += BigInt(data[byteIdx]) * (256n ** BigInt(j))
+        fieldVal += BigInt(data[byteIdx]) * 256n ** BigInt(j)
       }
     }
     fields.push(fieldVal)
@@ -222,6 +219,10 @@ function fieldToBytesBE(field) {
   return bytes
 }
 
+function fieldToHex(field) {
+  return "0x" + field.toString(16).padStart(64, "0")
+}
+
 // ============================================================================
 // TBS certificate builders
 // ============================================================================
@@ -229,10 +230,7 @@ function fieldToBytesBE(field) {
 function buildSubjectPublicKeyInfo(pkBytes, curveOid) {
   // SubjectPublicKeyInfo = SEQUENCE { algorithm, subjectPublicKey }
   // algorithm = SEQUENCE { ecPublicKey OID, curve OID }
-  const algorithm = buildSequence([
-    ...buildOID(OID_EC_PUBLIC_KEY),
-    ...buildOID(curveOid),
-  ])
+  const algorithm = buildSequence([...buildOID(OID_EC_PUBLIC_KEY), ...buildOID(curveOid)])
   // subjectPublicKey = BIT STRING { 0x04 || x || y }
   const pubKeyBitString = buildBitString([0x04, ...pkBytes])
   return buildSequence([...algorithm, ...pubKeyBitString])
@@ -249,9 +247,7 @@ function buildIntermediateTBS(intermediateKey) {
     ...buildInteger(2), // v3
   ])
   const serial = buildInteger(1)
-  const signatureAlgorithm = buildSequence([
-    ...buildOID(OID_ECDSA_SHA384),
-  ])
+  const signatureAlgorithm = buildSequence([...buildOID(OID_ECDSA_SHA384)])
   const issuer = buildSequence([
     ...buildSequence([
       ...buildSequence([
@@ -298,9 +294,7 @@ function buildCredentialTBS(credentialKey, nonce) {
     ...buildInteger(2), // v3
   ])
   const serial = buildInteger(2)
-  const signatureAlgorithm = buildSequence([
-    ...buildOID(OID_ECDSA_SHA256),
-  ])
+  const signatureAlgorithm = buildSequence([...buildOID(OID_ECDSA_SHA256)])
   const issuer = buildSequence([
     ...buildSequence([
       ...buildSequence([
@@ -337,9 +331,7 @@ function buildCredentialTBS(credentialKey, nonce) {
     ]),
   ])
 
-  const extensions = buildExplicit(3, [
-    ...buildSequence([...nonceExtension]),
-  ])
+  const extensions = buildExplicit(3, [...buildSequence([...nonceExtension])])
 
   const tbsContent = [
     ...version,
@@ -372,7 +364,7 @@ function buildCredentialTBS(credentialKey, nonce) {
  *   Total:    164 bytes actual, padded to 180
  */
 function buildAuthData(credentialKey, aaguid) {
-  const rpIdHash = sha256(new TextEncoder().encode("apple-app-attest"))
+  const rpIdHash = sha256(new TextEncoder().encode("YL5MS3Z639.xyz.obsidion.mobile"))
   const flags = 0x41 // UP=1, AT=1
   const signCount = [0x00, 0x00, 0x00, 0x00]
   const credentialIdLength = [0x00, 0x20] // 32
@@ -388,11 +380,20 @@ function buildAuthData(credentialKey, aaguid) {
   // Total: 1 + 2 + 2 + 2 + 35 + 35 = 77 bytes
   const cborCoseKey = [
     0xa5,
-    0x01, 0x02,       // kty: EC2
-    0x03, 0x26,       // alg: ES256 (-7)
-    0x20, 0x01,       // crv: P-256 (1)
-    0x21, 0x58, 0x20, ...credentialKey.x,  // x coord
-    0x22, 0x58, 0x20, ...credentialKey.y,  // y coord
+    0x01,
+    0x02, // kty: EC2
+    0x03,
+    0x26, // alg: ES256 (-7)
+    0x20,
+    0x01, // crv: P-256 (1)
+    0x21,
+    0x58,
+    0x20,
+    ...credentialKey.x, // x coord
+    0x22,
+    0x58,
+    0x20,
+    ...credentialKey.y, // y coord
   ]
 
   const authDataActual = [
@@ -408,7 +409,9 @@ function buildAuthData(credentialKey, aaguid) {
   // Verify expected length
   const expectedLen = 32 + 1 + 4 + 16 + 2 + 32 + 77 // = 164
   if (authDataActual.length !== expectedLen) {
-    throw new Error(`Auth data length mismatch: got ${authDataActual.length}, expected ${expectedLen}`)
+    throw new Error(
+      `Auth data length mismatch: got ${authDataActual.length}, expected ${expectedLen}`,
+    )
   }
 
   // Pad to 180
@@ -422,37 +425,54 @@ function buildAuthData(credentialKey, aaguid) {
 // ============================================================================
 
 /**
- * Build client data with Grumpkin pubkey embedded at bytes 0..63.
+ * Build client data with Grumpkin and tagging pubkeys embedded.
  *
  * Layout:
- *   [0..31]  grumpkin_pk_x (32 bytes, big-endian Field)
- *   [32..63] grumpkin_pk_y (32 bytes, big-endian Field)
- *   [64..67] version (u32 big-endian, = 1)
- *   [68..]   zero padding
+ *   [0..2]     ASN.1 SEQUENCE header: 0x30 0x81 0x84
+ *   [3..34]    grumpkin_pk_x (32 bytes, big-endian Field)
+ *   [35..66]   grumpkin_pk_y (32 bytes, big-endian Field)
+ *   [67..98]   tpk_m_x (32 bytes, big-endian Field)
+ *   [99..130]  tpk_m_y (32 bytes, big-endian Field)
+ *   [131..134] version (u32 big-endian, = 2)
  *
- * The circuit extracts pk_x and pk_y from these fixed offsets.
- * The nonce binding (SHA256(auth_data || SHA256(client_data))) cryptographically
- * ties the Grumpkin pubkey to the Apple attestation.
+ * The nonce binding cryptographically ties both pubkeys to the Apple attestation.
  *
- * Total padded to 169 bytes. Actual meaningful data = 68 bytes.
+ * Total padded to 169 bytes. Actual DER length = 135 bytes.
  */
-function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
-  if (grumpkinPkXBytes.length !== 32 || grumpkinPkYBytes.length !== 32) {
-    throw new Error("Grumpkin pubkey coords must be 32 bytes each")
+function buildClientDataWithCommittedKeys(
+  grumpkinPkXBytes,
+  grumpkinPkYBytes,
+  tpkMXBytes,
+  tpkMYBytes,
+) {
+  for (const [label, bytes] of [
+    ["Grumpkin pubkey x", grumpkinPkXBytes],
+    ["Grumpkin pubkey y", grumpkinPkYBytes],
+    ["Tagging pubkey x", tpkMXBytes],
+    ["Tagging pubkey y", tpkMYBytes],
+  ]) {
+    if (bytes.length !== 32) {
+      throw new Error(`${label} must be 32 bytes`)
+    }
   }
 
   const CLIENT_DATA_MAX_LEN = 169
-  const clientDataActual = new Uint8Array(68) // 32 + 32 + 4 bytes
+  const clientDataActual = new Uint8Array(132) // 32 + 32 + 32 + 32 + 4 bytes
   clientDataActual.set(grumpkinPkXBytes, 0)
   clientDataActual.set(grumpkinPkYBytes, 32)
-  // version = 1 (big-endian u32)
-  clientDataActual[64] = 0x00
-  clientDataActual[65] = 0x00
-  clientDataActual[66] = 0x00
-  clientDataActual[67] = 0x01
+  clientDataActual.set(tpkMXBytes, 64)
+  clientDataActual.set(tpkMYBytes, 96)
+  // version = 2 (big-endian u32)
+  clientDataActual[128] = 0x00
+  clientDataActual[129] = 0x00
+  clientDataActual[130] = 0x00
+  clientDataActual[131] = 0x02
 
   // Wrap in ASN.1 SEQUENCE so circuit's unsafe_get_asn1_element_length can parse it
   const clientDataAsn1 = buildSequence(Array.from(clientDataActual))
+  if (clientDataAsn1[0] !== 0x30 || clientDataAsn1[1] !== 0x81 || clientDataAsn1[2] !== 0x84) {
+    throw new Error("Unexpected client_data DER header")
+  }
 
   if (clientDataAsn1.length > CLIENT_DATA_MAX_LEN) {
     throw new Error(`Client data too long: ${clientDataAsn1.length} > ${CLIENT_DATA_MAX_LEN}`)
@@ -464,7 +484,7 @@ function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
 }
 
 // ============================================================================
-// Grumpkin key generation (embedded in client_data)
+// Grumpkin/tagging key generation (embedded in client_data)
 // ============================================================================
 
 /**
@@ -475,10 +495,8 @@ function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
 async function generateGrumpkinKey() {
   // Deterministic seed for reproducible fixtures
   const GRUMPKIN_SEED = new Uint8Array([
-    0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
-    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
-    0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
-    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+    0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
   ])
 
   const grumpkinScalar = GrumpkinScalar.fromBufferReduce(Buffer.from(GRUMPKIN_SEED))
@@ -494,6 +512,32 @@ async function generateGrumpkinKey() {
     pkY: "0x" + Buffer.from(pkYBytes).toString("hex"),
     pkXBytes: Array.from(pkXBytes),
     pkYBytes: Array.from(pkYBytes),
+  }
+}
+
+/**
+ * Derive the tagging public key from the first sandbox test account.
+ * This ensures the cert chain proof's tpk_m_hash matches the deployer
+ * account used in integration tests.
+ */
+async function generateTaggingPublicKey() {
+  const accountsData = await getInitialTestAccountsData()
+  const deployerSecret = accountsData[0].secret
+  const keys = await deriveKeys(deployerSecret)
+  const tpkM = keys.publicKeys.masterTaggingPublicKey
+
+  const pkXField = BigInt(tpkM.x.toString())
+  const pkYField = BigInt(tpkM.y.toString())
+  const pkXBytes = fieldToBytesBE(pkXField)
+  const pkYBytes = fieldToBytesBE(pkYField)
+  const tpkMHash = poseidon2Hash([pkXField, pkYField])
+
+  return {
+    pkX: "0x" + Buffer.from(pkXBytes).toString("hex"),
+    pkY: "0x" + Buffer.from(pkYBytes).toString("hex"),
+    pkXBytes: Array.from(pkXBytes),
+    pkYBytes: Array.from(pkYBytes),
+    hash: fieldToHex(tpkMHash),
   }
 }
 
@@ -567,11 +611,14 @@ async function generateValidFixture(aaguid, environment, description) {
 
   // Generate Grumpkin keypair (embedded in client_data)
   const grumpkin = await generateGrumpkinKey()
+  const taggingKey = await generateTaggingPublicKey()
 
-  // Build client data with Grumpkin pubkey embedded
-  const { clientData, clientDataLen } = buildClientDataWithGrumpkinKey(
+  // Build client data with Grumpkin and tagging pubkeys embedded
+  const { clientData, clientDataLen } = buildClientDataWithCommittedKeys(
     new Uint8Array(grumpkin.pkXBytes),
     new Uint8Array(grumpkin.pkYBytes),
+    new Uint8Array(taggingKey.pkXBytes),
+    new Uint8Array(taggingKey.pkYBytes),
   )
 
   // Compute client data hash (Poseidon2 packed, matching Noir)
@@ -617,6 +664,9 @@ async function generateValidFixture(aaguid, environment, description) {
     client_data: clientData,
     expected_grumpkin_pk_x: grumpkin.pkX,
     expected_grumpkin_pk_y: grumpkin.pkY,
+    expected_tpk_m_x: taggingKey.pkX,
+    expected_tpk_m_y: taggingKey.pkY,
+    expected_tpk_m_hash: taggingKey.hash,
     description,
   }
 }
@@ -627,8 +677,17 @@ async function main() {
   // 1. Valid dev environment (happy path)
   console.log("\n[1] valid_dev")
   fixtures["valid_dev"] = await generateValidFixture(
-    AAGUID_DEVELOPMENT, 0,
-    "Happy path: valid cert chain, dev environment"
+    AAGUID_DEVELOPMENT,
+    0,
+    "Happy path: valid cert chain, dev environment",
+  )
+
+  // 1b. Valid production environment
+  console.log("\n[1b] valid_prod")
+  fixtures["valid_prod"] = await generateValidFixture(
+    AAGUID_PRODUCTION,
+    1,
+    "Happy path: valid cert chain, production environment",
   )
 
   // 2. Wrong root key
@@ -670,10 +729,19 @@ async function main() {
   // 6. Wrong Grumpkin key in client_data (tamper pk_x after nonce computation)
   console.log("\n[6] wrong_grumpkin_key")
   const wrongGrumpkinFixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
-  // Flip a byte in the Grumpkin pk_x region of client_data (offset 2..33 after ASN.1 header)
+  // Flip a byte in the Grumpkin pk_x region of client_data (offset 3..34 after ASN.1 header)
   wrongGrumpkinFixture.client_data[4] ^= 0xff
-  wrongGrumpkinFixture.description = "Wrong Grumpkin key: client_data modified after nonce, nonce check will fail"
+  wrongGrumpkinFixture.description =
+    "Wrong Grumpkin key: client_data modified after nonce, nonce check will fail"
   fixtures["wrong_grumpkin_key"] = wrongGrumpkinFixture
+
+  // 7. Wrong tagging key in client_data (tamper tpk_m_x after nonce computation)
+  console.log("\n[7] wrong_tagging_key")
+  const wrongTaggingFixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
+  wrongTaggingFixture.client_data[70] ^= 0xff
+  wrongTaggingFixture.description =
+    "Wrong tagging key: client_data modified after nonce, nonce check will fail"
+  fixtures["wrong_tagging_key"] = wrongTaggingFixture
 
   // Write all fixtures
   for (const [name, fixture] of Object.entries(fixtures)) {

@@ -608,11 +608,10 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    const txProvingResult = await proveTxWithProgress(
-      this.wallet.pxe,
-      txRequest,
-      [this.sender.getAddress(), contractAddress!],
-    )
+    const txProvingResult = await proveTxWithProgress(this.wallet.pxe, txRequest, [
+      this.sender.getAddress(),
+      contractAddress!,
+    ])
     const provenTx = new ProvenTx(
       this.wallet.node,
       await txProvingResult.toTx(),

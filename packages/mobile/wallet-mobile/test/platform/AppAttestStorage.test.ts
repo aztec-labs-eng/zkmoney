@@ -1,4 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+
+const mockGrumpkinKey = vi.hoisted(() => ({
+  storeGrumpkinKey: vi.fn().mockResolvedValue(undefined),
+  loadGrumpkinKey: vi.fn().mockResolvedValue(null),
+  grumpkinKeyExists: vi.fn().mockResolvedValue(false),
+  deleteGrumpkinKey: vi.fn().mockResolvedValue(true),
+}))
+
+vi.mock("@obsidion/react-native-keys", () => ({
+  SecureGrumpkinKey: mockGrumpkinKey,
+}))
+
 import { AppAttestStorage } from "../../src/platform/appAttest/AppAttestStorage"
 import type { AppAttestEnrollment } from "../../src/platform/appAttest/AppAttestStorage"
 import { getUtcDateInt } from "../../src/platform/fees/dateUtils"
@@ -17,6 +29,11 @@ function utcDateKey(d: Date): number {
 
 function freshStore(): { adapter: InMemoryStorage; storage: AppAttestStorage } {
   AppAttestStorage.resetForTests()
+  vi.clearAllMocks()
+  mockGrumpkinKey.grumpkinKeyExists.mockResolvedValue(false)
+  mockGrumpkinKey.loadGrumpkinKey.mockResolvedValue(null)
+  mockGrumpkinKey.storeGrumpkinKey.mockResolvedValue(undefined)
+  mockGrumpkinKey.deleteGrumpkinKey.mockResolvedValue(true)
   const adapter = new InMemoryStorage()
   return { adapter, storage: AppAttestStorage.get(adapter) }
 }
@@ -26,14 +43,14 @@ const sampleEnrollment: AppAttestEnrollment = {
   grumpkinPrivKey: "deadbeef",
   grumpkinPkX: "0x01",
   grumpkinPkY: "0x02",
-  userIdHash: "0x03",
+  tpkMHash: "0x03",
 }
 
 const sampleProof = {
   vkeyHash: "0xdeadbeef",
   vkeyFields: ["0xaaaa", "0xbbbb"],
   proofFields: ["0x01", "0x02", "0x03"],
-  publicInputs: ["0x04"],
+  publicInputs: ["0x04", "0x05", "0x06", "0x07"],
 }
 
 describe("AppAttestStorage singleton", () => {
@@ -71,10 +88,16 @@ describe("AppAttestStorage.enrollment", () => {
     expect(await storage.getEnrollment()).toEqual(sampleEnrollment)
   })
 
-  it("isEnrolled reports true iff enrollment is persisted", async () => {
+  it("isEnrolled reports true only when enrollment AND Keychain key exist", async () => {
     const { storage } = freshStore()
     expect(await storage.isEnrolled()).toBe(false)
+
     await storage.saveEnrollment(sampleEnrollment)
+    // No key in Keychain → still not enrolled
+    expect(await storage.isEnrolled()).toBe(false)
+
+    // Key in Keychain → enrolled
+    mockGrumpkinKey.grumpkinKeyExists.mockResolvedValue(true)
     expect(await storage.isEnrolled()).toBe(true)
   })
 
@@ -82,6 +105,21 @@ describe("AppAttestStorage.enrollment", () => {
     const { adapter, storage } = freshStore()
     await adapter.setItem(KEY_ENROLLMENT, "{not valid json")
     expect(await storage.getEnrollment()).toBeNull()
+  })
+
+  it("getEnrollment returns null for legacy enrollments missing tpkMHash", async () => {
+    const { adapter, storage } = freshStore()
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPrivKey: "deadbeef",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+      }),
+    )
+    expect(await storage.getEnrollment()).toBeNull()
+    expect(await storage.isEnrolled()).toBe(false)
   })
 })
 
@@ -215,8 +253,92 @@ describe("AppAttestStorage.tag key", () => {
   })
 })
 
+describe("AppAttestStorage.migrateGrumpkinKeyToKeychain", () => {
+  it("migrates grumpkinPrivKey from AsyncStorage to Keychain", async () => {
+    const { adapter, storage } = freshStore()
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPrivKey: "deadbeef",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+        tpkMHash: "0x03",
+      }),
+    )
+
+    await storage.migrateGrumpkinKeyToKeychain()
+
+    expect(mockGrumpkinKey.storeGrumpkinKey).toHaveBeenCalledWith("deadbeef")
+    const updated = JSON.parse((await adapter.getItem(KEY_ENROLLMENT))!)
+    expect(updated.grumpkinPrivKey).toBeUndefined()
+    expect(updated.attestKeyId).toBe("key-abc")
+  })
+
+  it("skips Keychain write but still strips AsyncStorage when key is already in Keychain (crash recovery)", async () => {
+    const { adapter, storage } = freshStore()
+    mockGrumpkinKey.grumpkinKeyExists.mockResolvedValue(true)
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPrivKey: "deadbeef",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+        tpkMHash: "0x03",
+      }),
+    )
+
+    await storage.migrateGrumpkinKeyToKeychain()
+
+    expect(mockGrumpkinKey.storeGrumpkinKey).not.toHaveBeenCalled()
+    const updated = JSON.parse((await adapter.getItem(KEY_ENROLLMENT))!)
+    expect(updated.grumpkinPrivKey).toBeUndefined()
+    expect(updated.attestKeyId).toBe("key-abc")
+  })
+
+  it("does not throw when grumpkinKeyExists fails (non-fatal)", async () => {
+    const { adapter, storage } = freshStore()
+    mockGrumpkinKey.grumpkinKeyExists.mockRejectedValue(new Error("Keychain unavailable"))
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPrivKey: "deadbeef",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+        tpkMHash: "0x03",
+      }),
+    )
+
+    await expect(storage.migrateGrumpkinKeyToKeychain()).resolves.toBeUndefined()
+  })
+
+  it("no-ops when no enrollment exists", async () => {
+    const { storage } = freshStore()
+    await storage.migrateGrumpkinKeyToKeychain()
+    expect(mockGrumpkinKey.storeGrumpkinKey).not.toHaveBeenCalled()
+  })
+
+  it("no-ops when enrollment blob has no grumpkinPrivKey (already migrated)", async () => {
+    const { adapter, storage } = freshStore()
+    await adapter.setItem(
+      KEY_ENROLLMENT,
+      JSON.stringify({
+        attestKeyId: "key-abc",
+        grumpkinPkX: "0x01",
+        grumpkinPkY: "0x02",
+        tpkMHash: "0x03",
+      }),
+    )
+
+    await storage.migrateGrumpkinKeyToKeychain()
+    expect(mockGrumpkinKey.storeGrumpkinKey).not.toHaveBeenCalled()
+  })
+})
+
 describe("AppAttestStorage.clearAll", () => {
-  it("removes every owned key", async () => {
+  it("removes every owned key and deletes Grumpkin key from Keychain", async () => {
     const { adapter, storage } = freshStore()
 
     await storage.saveEnrollment(sampleEnrollment)
@@ -236,5 +358,6 @@ describe("AppAttestStorage.clearAll", () => {
     ]) {
       expect(await adapter.getItem(k)).toBeNull()
     }
+    expect(mockGrumpkinKey.deleteGrumpkinKey).toHaveBeenCalledTimes(1)
   })
 })

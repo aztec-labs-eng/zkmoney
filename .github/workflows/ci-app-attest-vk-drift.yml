@@ -93,7 +93,7 @@ jobs:
         # Full install — do NOT skip on cache hit. The generator must execute
         # every run to detect drift; a cached install with a stale generated
         # file would mask the very thing this guard is meant to catch.
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --prod=false
 
       - name: Regenerate app_attest_chain artifacts
         # Runs nargo compile + the @aztec/bb.js helper. Both are gated to
