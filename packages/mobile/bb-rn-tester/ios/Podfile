@@ -118,5 +118,24 @@ target 'bbrntester' do
         File.write(config_path, contents)
       end
     end
+
+    # Fix fmt consteval errors with Xcode 26.4+ clang
+    fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+    if File.exist?(fmt_base)
+      content = File.read(fmt_base)
+      original = '#if !defined(__cpp_lib_is_constant_evaluated)'
+      patched  = '#if 1  // Patched by Podfile: force FMT_USE_CONSTEVAL=0 (Xcode 26.4 compat)'
+      if content.include?(original)
+        File.write(fmt_base, content.sub(original, patched))
+        puts "✅ Patched fmt FMT_USE_CONSTEVAL=0"
+      elsif content.include?(patched)
+        # Already patched (idempotent re-run). Quiet success.
+      else
+        # fmt is present but neither the original guard nor our patched
+        # marker is — upstream likely renamed the line. Surface loudly so
+        # the consteval error doesn't bite during xcodebuild later.
+        warn "::warning::fmt base.h present but patch markers not found — fmt may have changed; bb-rn build may fail under Xcode 26.4+ clang"
+      end
+    end
   end
 end

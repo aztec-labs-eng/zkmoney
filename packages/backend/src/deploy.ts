@@ -85,7 +85,7 @@ const NETWORK_DEFAULTS = {
   },
   testnet: {
     nodeUrl: TESTNET_NODE_URL,
-    l1RpcUrl: process.env.ALCHEMY_SEPOLIA_RPC_URL || L1_RPC_URL.SEPOLIA,
+    l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
@@ -418,12 +418,7 @@ async function bootstrapAdminAccount(
   // registered via the earlier getAdminAccount call), and will execute the
   // deploy tx since metadata says not-initialized. Once it returns, the same
   // adminAccount handle from the earlier load is valid to send txs with.
-  await wallet.createAdminAccount(
-    adminSecretKey,
-    adminSalt,
-    adminSigningKey,
-    claimPaymentMethod,
-  )
+  await wallet.createAdminAccount(adminSecretKey, adminSalt, adminSigningKey, claimPaymentMethod)
   console.log(`   Admin deployed, fee juice claimed in same tx.`)
 
   return { adminAccount, adminAddress }
@@ -620,7 +615,8 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
     // 4. Patch paylink_email/main.nr VKEY_HASH if drifted. Whitespace-tolerant regex
     //    that preserves the original line's indentation.
     const source = readFs(paylinkEmailMainNr, "utf-8")
-    const pattern = /^([ \t]*)global[ \t]+VKEY_HASH:[ \t]*Field[ \t]*=[ \t]*0x([0-9a-fA-F]+);[ \t]*$/m
+    const pattern =
+      /^([ \t]*)global[ \t]+VKEY_HASH:[ \t]*Field[ \t]*=[ \t]*0x([0-9a-fA-F]+);[ \t]*$/m
     const match = source.match(pattern)
     if (!match) {
       throw new Error(
@@ -717,10 +713,7 @@ async function patchAndCompilePaylinks(
   if (emailRegistryAddr) {
     patchAddress({
       label: "EMAIL_REGISTRY_ADDRESS",
-      filePath: resolve(
-        repoRoot,
-        "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-      ),
+      filePath: resolve(repoRoot, "packages/contracts/contracts/paylink/paylink_email/src/main.nr"),
       pattern:
         /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*[0-9a-fA-Fx]+,?\s*\);/,
       replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(\n        ${emailRegistryAddr},\n    );`,
@@ -809,9 +802,7 @@ function splitAroundMarkedSection(
   const beginIdx = source.indexOf(beginMarker)
   const endIdx = source.indexOf(endMarker)
   if (endIdx < beginIdx) {
-    throw new Error(
-      `splitAroundMarkedSection: "${endMarker}" precedes "${beginMarker}" in source.`,
-    )
+    throw new Error(`splitAroundMarkedSection: "${endMarker}" precedes "${beginMarker}" in source.`)
   }
   const sectionEnd = endIdx + endMarker.length
   return {
@@ -842,8 +833,13 @@ interface PaylinkClassIdSnapshot {
  * module load.
  */
 async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> {
-  const { readFileSync: readFs, writeFileSync: writeFs, renameSync, unlinkSync, existsSync } =
-    await import("fs")
+  const {
+    readFileSync: readFs,
+    writeFileSync: writeFs,
+    renameSync,
+    unlinkSync,
+    existsSync,
+  } = await import("fs")
   const { resolve } = await import("path")
   const { loadContractArtifact } = await import("@aztec/stdlib/abi")
   const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
@@ -924,9 +920,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   const sortedKeys: ContractName[] = (
     ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
-  const paylinkLines = sortedKeys
-    .map((k) => `  ${k}: "${paylinks[k]}",`)
-    .join("\n")
+  const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
   const newSection =
     PAYLINK_CLASS_IDS_BEGIN +
     "\n" +
@@ -1195,9 +1189,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
   // (e.g. `--includes USDC,emailRegistry`) that skip Step D would leave the
   // wallet thinking it has no fee payer and throw on every downstream tx.
-  const existingSponsorFPC = await contractService.getContractAddress(
-    DEFAULT_CONTRACTS.sponsorFPC,
-  )
+  const existingSponsorFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (existingSponsorFPC) {
     try {
       const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
@@ -1975,14 +1967,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
           if (portalBridge === desiredBridge) {
             console.log(
-              `\n📦 Step F2: L1 portal already linked to current L2 bridge (${desiredBridge.slice(0, 10)}...), skipping`,
+              `\n📦 Step F2: L1 portal already linked to current L2 bridge (${desiredBridge.slice(
+                0,
+                10,
+              )}...), skipping`,
             )
           } else {
             console.log(
               `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
                 `   stored:  ${portalBridge}\n` +
                 `   desired: ${desiredBridge}\n` +
-                `   → calling unpauseAndConfigureNewRollupAddresses(${desiredBridge.slice(0, 10)}...) to migrate`,
+                `   → calling unpauseAndConfigureNewRollupAddresses(${desiredBridge.slice(
+                  0,
+                  10,
+                )}...) to migrate`,
             )
             const migrateAbi = [
               {
@@ -2142,14 +2140,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // out of sync and breaks the mobile/email-registry assertions.
   // ─────────────────────────────────────────────────────────────
   const triggerNames = [DEFAULT_CONTRACTS.USDC, DEFAULT_CONTRACTS.emailRegistry] as string[]
-  const trigger = results.some(
-    (r) => !r.skipped && triggerNames.includes(r.contractName as string),
-  )
+  const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
   if (trigger && !options.allowStalePaylinkClassIds) {
-    console.log("\n🔁 Auto-refresh: USDC/emailRegistry was redeployed; refreshing paylink class ids...")
+    console.log(
+      "\n🔁 Auto-refresh: USDC/emailRegistry was redeployed; refreshing paylink class ids...",
+    )
     await refreshZkJwtVkeyHash()
     const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
-    await patchAndCompilePaylinks(usdcAddress?.toString(), emailRegistryAddress?.toString(), allPaylinks)
+    await patchAndCompilePaylinks(
+      usdcAddress?.toString(),
+      emailRegistryAddress?.toString(),
+      allPaylinks,
+    )
     await refreshPaylinkClassIdSnapshot()
     console.log("   ✅ Paylink class ids refreshed in @obsidion/core/constants")
   } else if (trigger && options.allowStalePaylinkClassIds) {
