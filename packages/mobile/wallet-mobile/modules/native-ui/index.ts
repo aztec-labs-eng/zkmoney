@@ -621,8 +621,23 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * `cleaning-up` is the U3 cancel-refactor intermediate state — entered
    * after a Cancel-during-proving aborts the in-flight prove; the modal
    * sits here while BB native drains, then transitions back to `amount`.
+   * `refunding` and `refund-cleaning-up` are the U6 cancel-refactor states
+   * for the post-mine refund flow — entered after the user taps "Cancel
+   * paylink" on the success sheet (which triggers a refund); the modal
+   * sits in `refunding` during the refund prove (with its own Cancel
+   * button) and transitions to `refund-cleaning-up` while BB native drains
+   * an aborted refund prove.
    */
-  step: "intro" | "amount" | "confirm" | "sending" | "cleaning-up" | "success" | "share"
+  step:
+    | "intro"
+    | "amount"
+    | "confirm"
+    | "sending"
+    | "cleaning-up"
+    | "success"
+    | "share"
+    | "refunding"
+    | "refund-cleaning-up"
   amount: string
   provingStage: string
   provingElapsed: number
@@ -654,6 +669,12 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   onCopyLink?: () => void
   onShareLink?: () => void
   onCancelPaylink?: () => void
+  /**
+   * U6 cancel-refactor: fired by the Cancel button rendered during the
+   * `refunding` step. Wires through to the second `useInFlowCancel` mount
+   * in `SendFundsLinkNative.tsx` (kind: `"paylink-refund"`).
+   */
+  onRefundCancel?: () => void
   onDone?: () => void
 }
 

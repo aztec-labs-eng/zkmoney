@@ -33,6 +33,13 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 // native drains the discarded prove; once `operation-context-change` fires
 // with `context: undefined`, we transition back to `"amount"` with the
 // user's input fields preserved.
+//
+// U6 cancel-refactor: `"refunding"` and `"refund-cleaning-up"` are the
+// post-mine refund flow's analogs. After "Cancel paylink" on the success
+// sheet triggers a refund, the modal sits in `"refunding"` during the
+// refund prove (its own Cancel button is wired to the second
+// `useInFlowCancel` mount, kind: `"paylink-refund"`). Abort transitions to
+// `"refund-cleaning-up"` while BB drains, then returns to `"success"`.
 type SendLinkStep =
   | "intro"
   | "amount"
@@ -41,6 +48,8 @@ type SendLinkStep =
   | "cleaning-up"
   | "success"
   | "share"
+  | "refunding"
+  | "refund-cleaning-up"
 
 interface SendFundsLinkNativeProps {
   visible: boolean
@@ -75,6 +84,20 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   // minted synth row as CANCELLED, and bails before invoking the wallet —
   // closes the orphan-prove window the caller-pre-mint refactor opened.
   const inFlightAttemptRef = useRef<symbol | null>(null)
+  // U6 cancel-refactor: refund-flow analogs of the create-flow refs above.
+  // `refundIdsRef` stores the {queueId, operationId} for the in-flight
+  // refund attempt; `refundInFlightAttemptRef` is the per-attempt Symbol
+  // guard for the pre-mint `startTrackingTx` await window;
+  // `refundCancelRequestedRef` is the synchronous predicate read by the
+  // refund hook's `isCancelled` callback; `refundAwaitingPreDispatchAbortRef`
+  // guards the refund release effect against firing during the SDK pre-
+  // dispatch abort window. SEPARATE from the create-flow refs so the two
+  // cancel surfaces are independent (single-flight invariant is owned by
+  // the wallet's `withProvingScope`, not by either ref set).
+  const refundIdsRef = useRef<{ queueId: string; operationId: string } | null>(null)
+  const refundInFlightAttemptRef = useRef<symbol | null>(null)
+  const refundCancelRequestedRef = useRef<boolean>(false)
+  const refundAwaitingPreDispatchAbortRef = useRef<boolean>(false)
   useEffect(() => {
     linkStepRef.current = linkStep
   }, [linkStep])
@@ -109,20 +132,47 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
+  //
+  // U6 cancel-refactor: the four refund refs (`refundIdsRef`,
+  // `refundInFlightAttemptRef`, `refundCancelRequestedRef`,
+  // `refundAwaitingPreDispatchAbortRef`) are also protected during the
+  // refund steps so a transient hide during refund prove / cancel doesn't
+  // drop the state the cancel orchestrator and the SDK-layer `isCancelled`
+  // gate need.
   useEffect(() => {
     if (!visible) {
       setLinkStep("intro")
       setLinkAmount("")
       setProvingStage("")
       setProvingElapsed(0)
-      setPaylinkUrl("")
-      setCreatedTimestamp("")
       setErrorMessage("")
-      setSuccessDetail(undefined)
-      if (linkStepRef.current !== "sending" && linkStepRef.current !== "cleaning-up") {
-        paylinkParamsRef.current = null
+      // Three independent protection windows. The two ref sets are
+      // orthogonal — each is protected only by its own step values, not
+      // by the union, so coupling them via `&&` would preserve stale
+      // state. The success-screen state (paylinkUrl, createdTimestamp,
+      // successDetail, and the paylinkParamsRef the refund flow reads
+      // from) is preserved through BOTH create-protected AND refund-
+      // protected windows so refund can complete or return to the
+      // success screen with intact data.
+      const isCreateProtected =
+        linkStepRef.current === "sending" || linkStepRef.current === "cleaning-up"
+      const isRefundProtected =
+        linkStepRef.current === "refunding" || linkStepRef.current === "refund-cleaning-up"
+      if (!isCreateProtected) {
         paylinkIdsRef.current = null
         inFlightAttemptRef.current = null
+      }
+      if (!isCreateProtected && !isRefundProtected) {
+        paylinkParamsRef.current = null
+        setPaylinkUrl("")
+        setCreatedTimestamp("")
+        setSuccessDetail(undefined)
+      }
+      if (!isRefundProtected) {
+        refundIdsRef.current = null
+        refundInFlightAttemptRef.current = null
+        refundCancelRequestedRef.current = false
+        refundAwaitingPreDispatchAbortRef.current = false
       }
     }
   }, [visible])
@@ -196,6 +246,66 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }, []),
   })
 
+  // U6 cancel-refactor: hook callback fired after the SDK pre-dispatch
+  // abort path terminalizes the refund synth row. Returns the user to the
+  // success screen (the source of the refund trigger) and clears all
+  // refund-flow refs. Mirrors the claim version in ClaimPaylinkNative.
+  const onRefundPreDispatchAbortTerminalized = useCallback(() => {
+    refundAwaitingPreDispatchAbortRef.current = false
+    refundIdsRef.current = null
+    refundInFlightAttemptRef.current = null
+    refundCancelRequestedRef.current = false
+    setLinkStep("success")
+  }, [])
+
+  // U6 cancel-refactor: second `useInFlowCancel` mount. Two mounts is the
+  // only mechanically correct option — `kind` is captured at mount via
+  // closure inside the hook, so a single instance with kind-switching is
+  // not viable. Separate refs, separate callbacks, separate latch from the
+  // create-flow mount above.
+  const inFlowCancelRefund = useInFlowCancel({
+    wallet: obsidionWallet ?? undefined,
+    kind: "paylink-refund",
+    getIds: useCallback(() => refundIdsRef.current, []),
+    onCleaningUp: useCallback(() => {
+      // `onCleaningUp` fires exclusively for the `'aborted-local'` (wallet-
+      // layer) path. The pre-dispatch flag is set by `handleBack` /
+      // `handleRefundCancel` before we know which path the cancel will take;
+      // clear it here so the operation-context-change release effect can
+      // release once BB native drains. The SDK pre-dispatch path uses
+      // `onPreDispatchAbortTerminalized` which already clears the flag.
+      refundAwaitingPreDispatchAbortRef.current = false
+      setLinkStep("refund-cleaning-up")
+    }, []),
+    onTooLate: useCallback(() => {
+      Alert.alert("Refund submitted", "Refund already submitted — view it in Activity")
+      onDone()
+    }, [onDone]),
+    onWritebackFailed: useCallback((err) => {
+      // Refund analog of the create-flow's writeback-failed handler.
+      // Surface the failure inline; the user can retry via the refund-
+      // cleaning-up render's Retry CTA which routes to
+      // `inFlowCancelRefund.retryWriteback`.
+      console.warn(
+        "[SendFundsLink] refund cancelPreSubmitByQueueId failed; staying in refund-cleaning-up:",
+        err,
+      )
+      setErrorMessage(
+        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      )
+    }, []),
+    onWalletMissing: useCallback(() => {
+      setLinkStep("success")
+      Alert.alert("Wallet not initialized", "Please try again")
+    }, []),
+  })
+
+  // U6: synchronous predicate threaded into the refund hook's `isCancelled`
+  // opts. A Back / Cancel tap during the pre-`consumeNote` await flips this
+  // to true so both the hook's pre-dispatch gate AND the SDK-layer
+  // `isCancelled` gate observe the cancellation request.
+  const refundIsCancelled = useCallback(() => refundCancelRequestedRef.current, [])
+
   // U3 cancel-refactor: release the cleaning-up state once BB native drains.
   // Mirrors `usePaymentFlow`'s U1 pattern + `useWithdrawFlow`'s U2 effect.
   useEffect(() => {
@@ -222,6 +332,47 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       provingProgress.off("operation-context-change", handleContextChange)
     }
   }, [linkStep, inFlowCancel])
+
+  // U6 cancel-refactor: release effect #1 (refund) — drop the refund
+  // hook's double-tap latch whenever step is not `"refund-cleaning-up"`.
+  // Without this, the latch persists across returns to "success" and the
+  // next refund cancel attempt is suppressed.
+  useEffect(() => {
+    if (linkStep !== "refund-cleaning-up") {
+      inFlowCancelRefund.resetCancelLatch()
+    }
+  }, [linkStep, inFlowCancelRefund])
+
+  // U6 cancel-refactor: release effect #2 (refund) — operation-context-
+  // change subscription that releases `"refund-cleaning-up"` back to
+  // `"success"` once BB native finishes draining the aborted prove.
+  // Mirrors ClaimPaylinkNative.tsx's U5 release effect with the same
+  // `awaitingPreDispatchAbortRef` guard for the SDK pre-dispatch window
+  // (`withProvingScope` never opened, so the context is already undefined).
+  useEffect(() => {
+    if (linkStep !== "refund-cleaning-up") return
+    const releaseToSuccess = () => {
+      refundIdsRef.current = null
+      refundInFlightAttemptRef.current = null
+      refundCancelRequestedRef.current = false
+      setLinkStep("success")
+    }
+    const tryRelease = () => {
+      if (refundAwaitingPreDispatchAbortRef.current) return
+      releaseToSuccess()
+    }
+    if (provingProgress.getCurrentOperationContext() === undefined) {
+      tryRelease()
+      if (linkStepRef.current !== "refund-cleaning-up") return
+    }
+    const handleContextChange = (ev: { context: unknown }) => {
+      if (ev.context === undefined) tryRelease()
+    }
+    provingProgress.on("operation-context-change", handleContextChange)
+    return () => {
+      provingProgress.off("operation-context-change", handleContextChange)
+    }
+  }, [linkStep])
 
   const formatTimestamp = (date: Date): string => {
     const pad = (n: number) => n.toString().padStart(2, "0")
@@ -541,25 +692,202 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
   }, [paylinkUrl])
 
+  // U6 cancel-refactor: refund trigger from the success sheet's "Cancel
+  // paylink" CTA. Routes through the cancel-orchestrator pattern (the
+  // second `useInFlowCancel` mount above) so the user can abort the refund
+  // prove via the dedicated Cancel button rendered on the `"refunding"`
+  // step. Mirrors `handleSendTap`'s Symbol-guarded pre-mint + SDK dispatch.
   const handleCancelPaylink = useCallback(async () => {
     if (!paylinkParamsRef.current) {
       onDone()
       return
     }
 
+    // U6: synchronous double-tap guard (mirror handleSendTap:291-293).
+    if (refundInFlightAttemptRef.current !== null) {
+      return
+    }
+    const paylinkParams = paylinkParamsRef.current
+    setErrorMessage("")
+
+    // U6: mint per-attempt Symbol synchronously at function entry; reset
+    // ALL four refund-flow refs so a prior hung-attempt's lingering refs
+    // don't poison this fresh attempt. Flip to `"refunding"` BEFORE any
+    // await so the user has an abort affordance (the dedicated Cancel
+    // button in the refunding render) immediately.
+    const attemptId = Symbol("refund-attempt")
+    refundInFlightAttemptRef.current = attemptId
+    refundIdsRef.current = null
+    refundCancelRequestedRef.current = false
+    refundAwaitingPreDispatchAbortRef.current = false
+    setLinkStep("refunding")
+
+    if (!paylinkService) {
+      Alert.alert("Refund failed", "Payment service not initialized")
+      refundInFlightAttemptRef.current = null
+      setLinkStep("success")
+      return
+    }
+    const transactionService = TransactionService.getInstance()
+    let queueId: string
     try {
-      // Refund with gracePeriod = true (we just created it, claim window hasn't opened)
-      if (paylinkParamsRef.current.paylinkType === "paylinkDirect") {
-        await refundDirectPaylink(paylinkParamsRef.current, true)
-      } else {
-        await refundPayment(paylinkParamsRef.current, true)
-      }
-    } catch (error) {
-      console.error("Failed to cancel paylink:", error)
+      queueId = await transactionService.startTrackingTx(
+        PaylinkActionEnum.CLAIM_BACK,
+        240000,
+        paylinkService,
+      )
+    } catch (mintErr) {
+      console.log("[SendFundsLink] refund startTrackingTx failed:", mintErr)
+      refundInFlightAttemptRef.current = null
+      setLinkStep("success")
+      Alert.alert(
+        "Refund failed",
+        mintErr instanceof Error ? mintErr.message : "Failed to start refund",
+      )
+      return
     }
 
-    onDone()
-  }, [refundPayment, refundDirectPaylink, onDone])
+    // Post-await Symbol guard. If Cancel/Back was tapped during the
+    // `startTrackingTx` await, the captured token is no longer current.
+    // Tear down the just-minted synth row so no orphan PROVING row is
+    // left behind, and bail before the SDK is dispatched.
+    if (refundInFlightAttemptRef.current !== attemptId) {
+      transactionService.completeTransaction(
+        queueId,
+        QueueStatus.CANCELLED,
+        undefined,
+        "Cancelled by user before submit",
+      )
+      return
+    }
+
+    const operationId = nextOperationId("paylink-refund")
+    const ids = { queueId, operationId }
+    refundIdsRef.current = ids
+
+    try {
+      // Refund with gracePeriod = true (we just created it, claim window
+      // hasn't opened). The hook owns `kind: "paylink-refund"` internally;
+      // we forward the cancel predicate + the pre-dispatch terminalize
+      // callback so an in-flow Cancel during the SDK pre-leaf
+      // (`consumeNote`) window is observed at all three layers.
+      if (paylinkParams.paylinkType === "paylinkDirect") {
+        const result = await refundDirectPaylink(ids, paylinkParams, true, {
+          isCancelled: refundIsCancelled,
+          onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
+        })
+        if (result.success) {
+          // Happy-path: refund mined; dismiss the success sheet.
+          refundIdsRef.current = null
+          refundInFlightAttemptRef.current = null
+          refundCancelRequestedRef.current = false
+          onDone()
+          return
+        }
+        if (result.error === "AbortError") {
+          // handleBack / handleRefundCancel already wrote CANCELLED (or
+          // `onPreDispatchAbortTerminalized` did); don't override the
+          // refund-cleaning-up / success state from here.
+          return
+        }
+        if (result.error && result.error.startsWith("Submitted; tracking failed")) {
+          // SubmittedPendingRecordPersistError: tx is on-chain but local
+          // tracking failed. Mirror the `'too-late'` UX — surface in
+          // Activity, dismiss the success sheet.
+          refundIdsRef.current = null
+          refundInFlightAttemptRef.current = null
+          refundCancelRequestedRef.current = false
+          Alert.alert(
+            "Refund submitted",
+            "Tx submitted on-chain but local tracking failed. View it in Activity to monitor.",
+          )
+          onDone()
+          return
+        }
+        // Genuine refund failure.
+        refundIdsRef.current = null
+        refundInFlightAttemptRef.current = null
+        refundCancelRequestedRef.current = false
+        setLinkStep("success")
+        Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
+        return
+      }
+      const result = await refundPayment(ids, paylinkParams, true, {
+        isCancelled: refundIsCancelled,
+        onPreDispatchAbortTerminalized: onRefundPreDispatchAbortTerminalized,
+      })
+      if (result.success) {
+        refundIdsRef.current = null
+        refundInFlightAttemptRef.current = null
+        refundCancelRequestedRef.current = false
+        onDone()
+        return
+      }
+      if (result.error === "AbortError") {
+        return
+      }
+      if (result.error && result.error.startsWith("Submitted; tracking failed")) {
+        refundIdsRef.current = null
+        refundInFlightAttemptRef.current = null
+        refundCancelRequestedRef.current = false
+        Alert.alert(
+          "Refund submitted",
+          "Tx submitted on-chain but local tracking failed. View it in Activity to monitor.",
+        )
+        onDone()
+        return
+      }
+      refundIdsRef.current = null
+      refundInFlightAttemptRef.current = null
+      refundCancelRequestedRef.current = false
+      setLinkStep("success")
+      Alert.alert("Refund failed", result.error ?? "Failed to refund paylink")
+    } catch (error) {
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || error.message === "AbortError")
+      if (isAbort) return
+      console.error("Failed to cancel paylink:", error)
+      refundIdsRef.current = null
+      refundInFlightAttemptRef.current = null
+      refundCancelRequestedRef.current = false
+      setLinkStep("success")
+      Alert.alert(
+        "Refund failed",
+        error instanceof Error ? error.message : "Unknown error",
+      )
+    }
+  }, [
+    refundPayment,
+    refundDirectPaylink,
+    paylinkService,
+    onDone,
+    refundIsCancelled,
+    onRefundPreDispatchAbortTerminalized,
+  ])
+
+  // U6 cancel-refactor: explicit Cancel-during-refund-prove affordance,
+  // bound to the dedicated Cancel button in the `"refunding"` SwiftUI
+  // render. Same body as `handleBack`'s refunding branch below.
+  const handleRefundCancel = useCallback(() => {
+    if (linkStep !== "refunding") return
+    if (refundIdsRef.current !== null) {
+      // Post-dispatch window — ids have landed; delegate to the hook.
+      refundCancelRequestedRef.current = true
+      refundAwaitingPreDispatchAbortRef.current = true
+      setLinkStep("refund-cleaning-up")
+      inFlowCancelRefund.cancel()
+      return
+    }
+    // Pre-dispatch window — Symbol minted but ids not yet stored.
+    // Invalidate the token so the resuming handler closure bails;
+    // synchronously reset to "success" (the source of the refund trigger).
+    if (refundInFlightAttemptRef.current !== null) {
+      refundInFlightAttemptRef.current = null
+      refundCancelRequestedRef.current = false
+      setLinkStep("success")
+    }
+  }, [linkStep, inFlowCancelRefund])
 
   const handleBack = useCallback(() => {
     // U1 cancel-refactor: paylink-create cancel during the sending step
@@ -586,8 +914,39 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       inFlowCancel.cancel()
       return
     }
+    // U6 cancel-refactor: refund-flow handleBack. Ids-first ordering
+    // (mirror ClaimPaylinkNative's U5 pattern). The dedicated
+    // `handleRefundCancel` covers the in-render Cancel button; this
+    // handles the OS/nav Back during the same windows.
+    if (linkStep === "refunding") {
+      // (a) Post-dispatch window — ids have landed; delegate to the hook.
+      if (refundIdsRef.current !== null) {
+        refundCancelRequestedRef.current = true
+        refundAwaitingPreDispatchAbortRef.current = true
+        setLinkStep("refund-cleaning-up")
+        inFlowCancelRefund.cancel()
+        return
+      }
+      // (b) Pre-dispatch window — Symbol minted but ids not yet stored.
+      // Invalidate the token so the resuming handler closure bails;
+      // synchronously reset to "success" (the source of the refund
+      // trigger).
+      if (refundInFlightAttemptRef.current !== null) {
+        refundInFlightAttemptRef.current = null
+        refundCancelRequestedRef.current = false
+        setLinkStep("success")
+        return
+      }
+      return
+    }
+    if (linkStep === "refund-cleaning-up") {
+      // Already cancelling — swallow further Back taps so the user can't
+      // double-fire the latch (the hook latches anyway, but reflecting
+      // this at the UI layer keeps intent crisp).
+      return
+    }
     onBack()
-  }, [linkStep, inFlowCancel, onBack])
+  }, [linkStep, inFlowCancel, inFlowCancelRefund, onBack])
 
   return (
     <NativeSendFundsLinkView
@@ -610,6 +969,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       onCopyLink={handleCopyLink}
       onShareLink={handleShareLink}
       onCancelPaylink={handleCancelPaylink}
+      onRefundCancel={handleRefundCancel}
       onDone={onDone}
     />
   )

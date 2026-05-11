@@ -11,6 +11,7 @@ public class NativeSendFundsLinkModule: Module {
                 "onCopyLink",
                 "onShareLink",
                 "onCancelPaylink",
+                "onRefundCancel",
                 "onDone"
             )
 
