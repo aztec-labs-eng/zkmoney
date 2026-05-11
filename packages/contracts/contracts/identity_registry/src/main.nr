@@ -12,11 +12,8 @@ use aztec::macros::aztec;
 contract IdentityRegistry {
     use crate::types::{HONK_IDENTIFIER, ProofInputs};
     use aztec::{
-        macros::{functions::{external, initializer, internal, view, only_self}, storage::storage},
-        protocol::{
-            address::AztecAddress,
-            traits::{ToField, FromField},
-        },
+        macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
+        protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{Map, PublicMutable},
     };
     use std::verify_proof_with_type;
@@ -82,13 +79,13 @@ contract IdentityRegistry {
         );
 
         // // Verify all proofs
-        // verify_proof_with_type(
-        //     circuitInputs.vkey,
-        //     circuitInputs.proof,
-        //     circuitInputs.public_inputs,
-        //     circuitInputs.vkey_hash,
-        //     HONK_IDENTIFIER,
-        // );
+        verify_proof_with_type(
+            circuitInputs.vkey,
+            circuitInputs.proof,
+            circuitInputs.public_inputs,
+            circuitInputs.vkey_hash,
+            HONK_IDENTIFIER,
+        );
 
         // Add the zkID to storage
         let address = self.msg_sender();

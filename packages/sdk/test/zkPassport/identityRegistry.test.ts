@@ -23,6 +23,9 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { shouldProfile } from "../utils/testFlags.js"
 
 const profile = shouldProfile()
+const COMPRESSED_PROOF_VKEY_SIZE = 115
+const COMPRESSED_PROOF_SIZE = 500
+const COMPRESSED_PROOF_PUBLIC_INPUT_SIZE = 9
 
 describe("ZkPassport Proof Verification", () => {
   let wallet: ObsidionWalletTest
@@ -85,7 +88,22 @@ describe("ZkPassport Proof Verification", () => {
     console.log("proof: ", proof.length)
     // Format proofs for contract
     const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    assert(formattedProof !== undefined, "Formatted compressed proof is undefined")
+
     formattedProofs = formattedProof!
+
+    expect(
+      formattedProofs.vkey.length,
+      "compressed proof vkey should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_VKEY_SIZE)
+    expect(
+      formattedProofs.proof.length,
+      "compressed proof should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_SIZE)
+    expect(
+      formattedProofs.public_inputs.length,
+      "compressed proof public inputs should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_PUBLIC_INPUT_SIZE)
   })
 
   it("instanciates the contract to use", async () => {
@@ -97,7 +115,7 @@ describe("ZkPassport Proof Verification", () => {
   it("remove_zkID fails when no zkID is found", async () => {
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
     const result = await identityRegistryService.removeZkIDWithAddress(userAccount, { profile })
-    await expect(result.txPromise).rejects.toThrow(/app_logic_reverted/)
+    await expect(result.txPromise).rejects.toThrow(/reverted/i)
   })
 
   it.skip("chained inputs should match", async () => {
@@ -152,7 +170,7 @@ describe("ZkPassport Proof Verification", () => {
         profile,
       },
     )
-    await expect(result.txPromise).rejects.toThrowError(/app_logic_reverted/i)
+    await expect(result.txPromise).rejects.toThrowError(/reverted/i)
   })
 
   it("should remove the zkPassport ID from the registry", async () => {

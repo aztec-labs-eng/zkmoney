@@ -3,6 +3,32 @@ import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFix
 import { OuterCircuitInputs, OuterCircuitInputsHelper } from "../../src/identity"
 import { ProofResult } from "@zkpassport/utils"
 
+const VKEY_SIZE = 115
+const BASE_PROOF_SIZE = 500
+
+const EXPECTED_PROOF_SHAPES = {
+  csc_to_dsc_proof: {
+    publicInputs: 1,
+    proof: BASE_PROOF_SIZE,
+    vkey: VKEY_SIZE,
+  },
+  dsc_to_id_data_proof: {
+    publicInputs: 2,
+    proof: BASE_PROOF_SIZE,
+    vkey: VKEY_SIZE,
+  },
+  integrity_check_proof: {
+    publicInputs: 2,
+    proof: BASE_PROOF_SIZE,
+    vkey: VKEY_SIZE,
+  },
+  disclosure_proof: {
+    publicInputs: 2,
+    proof: BASE_PROOF_SIZE,
+    vkey: VKEY_SIZE,
+  },
+} as const
+
 describe("OuterCircuitInputsHelper", () => {
   let baseSubproofs: ProofResult[]
   let disclosureProof: ProofResult
@@ -14,7 +40,6 @@ describe("OuterCircuitInputsHelper", () => {
     // Convert to ProofResult array
     baseSubproofs = [proof.proof_a, proof.proof_b, proof.proof_c] as ProofResult[]
     disclosureProof = proof.proof_d as ProofResult
-
 
     console.log("Loaded proofs:")
     console.log("- Proof A:", baseSubproofs[0]?.name)
@@ -42,8 +67,6 @@ describe("OuterCircuitInputsHelper", () => {
     )
 
     expect(result).toBeDefined()
-    expect(result).toBeDefined()
-
 
     // Verify the outer circuit inputs structure
     expect(result).toHaveProperty("csc_to_dsc_proof")
@@ -59,7 +82,19 @@ describe("OuterCircuitInputsHelper", () => {
     expect(result.csc_to_dsc_proof).toHaveProperty("tree_hash_path")
     expect(result.csc_to_dsc_proof).toHaveProperty("tree_index")
 
-    console.log("result.disclosure_proof.public_inputs: ", result.disclosure_proof.public_inputs)
-  }, 30000) // Increase timeout for network calls
+    for (const [proofName, expectedShape] of Object.entries(EXPECTED_PROOF_SHAPES)) {
+      const proof = result[proofName as keyof typeof EXPECTED_PROOF_SHAPES]
 
+      expect(
+        proof.public_inputs.length,
+        `${proofName}.public_inputs should match the Noir ABI size`,
+      ).toBe(expectedShape.publicInputs)
+      expect(proof.proof.length, `${proofName}.proof should match the Noir ABI size`).toBe(
+        expectedShape.proof,
+      )
+      expect(proof.vkey.length, `${proofName}.vkey should match the Noir ABI size`).toBe(
+        expectedShape.vkey,
+      )
+    }
+  }, 30000) // Increase timeout for network calls
 })
