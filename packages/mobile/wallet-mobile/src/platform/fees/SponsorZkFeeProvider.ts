@@ -43,14 +43,9 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
         return null
       }
-      // Compute maxFee with buffer (FPC needs a reasonable fee limit)
-      const baseFeeLimit = gasSettings.getFeeLimit().toBigInt()
-      const maxFee = baseFeeLimit > 0n ? baseFeeLimit * 200n : undefined
-
       return await this.service.createFeePaymentMethod({
         fpcAddress,
         gasSettings,
-        maxFee,
         tpkMHash,
         certChainVkey: cached.vkeyFields,
         certChainProof: cached.proofFields,

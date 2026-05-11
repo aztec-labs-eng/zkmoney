@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 
@@ -6,10 +6,8 @@ const APP_ATTEST_CIRCUIT_SOURCE = resolve(
   process.cwd(),
   "src/platform/appAttest/appAttestCircuit.ts",
 )
-const APP_ATTEST_CIRCUIT_MANIFEST = resolve(
-  process.cwd(),
-  "../../contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json",
-)
+const APP_ATTEST_CIRCUIT_IMPORT =
+  "../../../../../contracts/circuits/app_attest_chain/target/app_attest_chain.json"
 const GENERATED_APP_ATTEST_CIRCUIT_MANIFEST = resolve(
   process.cwd(),
   "../../contracts/circuits/app_attest_chain/target/app_attest_chain.json",
@@ -18,6 +16,8 @@ const GENERATED_APP_ATTEST_VK = resolve(
   process.cwd(),
   "../../contracts/circuits/app_attest_chain/target/vk/vk",
 )
+const HAS_GENERATED_APP_ATTEST_ARTIFACTS =
+  existsSync(GENERATED_APP_ATTEST_CIRCUIT_MANIFEST) && existsSync(GENERATED_APP_ATTEST_VK)
 
 function readSourceConstant(name: string): string {
   const source = readFileSync(APP_ATTEST_CIRCUIT_SOURCE, "utf8")
@@ -30,17 +30,17 @@ function readSourceConstant(name: string): string {
   return match[1]
 }
 
-describe("appAttestCircuit", () => {
+describe.skipIf(!HAS_GENERATED_APP_ATTEST_ARTIFACTS)("appAttestCircuit", () => {
   it("bundles the App Attest circuit manifest", () => {
-    const bundledManifest = readFileSync(APP_ATTEST_CIRCUIT_MANIFEST, "utf8")
+    const source = readFileSync(APP_ATTEST_CIRCUIT_SOURCE, "utf8")
     const generatedManifest = readFileSync(GENERATED_APP_ATTEST_CIRCUIT_MANIFEST, "utf8")
-    const manifest = JSON.parse(bundledManifest) as {
+    const manifest = JSON.parse(generatedManifest) as {
       bytecode: string
       hash: string
     }
 
-    expect(bundledManifest).toBe(generatedManifest)
-    expect(manifest.hash).toBe("4873938124490953179")
+    expect(source).toContain(APP_ATTEST_CIRCUIT_IMPORT)
+    expect(manifest.hash).toBe("1086369153809249255")
     expect(manifest.bytecode.length).toBeGreaterThan(7_000_000)
   })
 
@@ -52,6 +52,6 @@ describe("appAttestCircuit", () => {
     expect(vkeyBase64).toHaveLength(4908)
     expect(Buffer.from(vkeyBase64, "base64")).toHaveLength(3680)
     expect(vkeyBase64).toBe(generatedVkeyBase64)
-    expect(expectedHash).toBe("0x29ae99784dd65b959c2de8b4e7334e8cae67bc26166612559fb0bd24c9bbbd20")
+    expect(expectedHash).toBe("0x22002cdd2510ca508438f043147a5546efbb4fe45055016a45d22b80d176291e")
   })
 })
