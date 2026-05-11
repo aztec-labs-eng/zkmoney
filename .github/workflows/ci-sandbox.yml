@@ -52,11 +52,42 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
+
+      - name: Install pnpm
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        # build_contracts.sh derives the app_attest_chain VK via the sdk helper,
+        # which imports @aztec/bb.js from the sdk devDependencies.
+        run: pnpm install --frozen-lockfile --prod=false
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: bash scripts/build_contracts.sh
+        run: pnpm build-contracts
 
   contracts-unit:
     name: Contracts Unit Tests
@@ -80,7 +111,15 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -158,7 +197,15 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -284,7 +331,15 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -368,7 +423,15 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -461,7 +524,15 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
