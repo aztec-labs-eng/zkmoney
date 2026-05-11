@@ -99,4 +99,55 @@ describe("ObsidionToken transfer events", () => {
     },
     TIMEOUT,
   )
+
+  it("sends the same tx again and gets the same event", async () => {
+    // this to check u can send the same event and there is no collision or something like that.
+    const aliceBalanceBefore = await balanceOf(alice)
+    const bobBalanceBefore = await balanceOf(bob)
+
+    const transfer = tokenContract.methods.transfer_private_to_private(
+      alice.getAddress(),
+      bob.getAddress(),
+      transferAmount,
+      0,
+    )
+
+    const send = await transfer.send({ from: alice.getAddress() })
+
+    const aliceBalanceAfter = await balanceOf(alice)
+    const bobBalanceAfter = await balanceOf(bob)
+
+    const offchainMessage: OffchainMessage = {
+      ciphertext: send.offchainMessages[0].payload,
+      recipient: bob.getAddress(),
+      tx_hash: send.receipt.txHash.hash,
+      anchor_block_timestamp: send.offchainMessages[0].anchorBlockTimestamp,
+    }
+
+    const eventInfo = await tokenContract.methods
+      .offchain_receive([offchainMessage])
+      .simulate({ from: bob.getAddress() })
+
+    const event = await wallet.getPrivateEvents<TransferEvent>(
+      ObsidionTokenContract.events.TransferEvent,
+      {
+        contractAddress: tokenContract.address,
+        fromBlock: BlockNumber(send.receipt.blockNumber!),
+        toBlock: BlockNumber(send.receipt.blockNumber! + 1),
+        scopes: [bob.getAddress()],
+      },
+    )
+
+    console.log("event:", event)
+
+    expect(event).toHaveLength(1)
+    expect(event[0].event).toStrictEqual({
+      from: alice.getAddress(),
+      to: bob.getAddress(),
+      amount: transferAmount,
+    })
+
+    expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferAmount)
+    expect(bobBalanceAfter).toBe(bobBalanceBefore + transferAmount)
+  })
 })
