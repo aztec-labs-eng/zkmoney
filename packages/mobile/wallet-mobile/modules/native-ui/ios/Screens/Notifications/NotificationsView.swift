@@ -179,3 +179,40 @@ private struct NotificationRow: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    NotificationsView(
+        notifications: [
+            AppNotification(
+                id: "1",
+                title: "Payment received",
+                description: "You received 25.00 USDC from honktheg00se",
+                timestamp: Date().addingTimeInterval(-60 * 5),
+                systemIcon: "arrow.down.left",
+                isUnread: true
+            ),
+            AppNotification(
+                id: "2",
+                title: "Withdrawal complete",
+                description: "Your withdrawal of 100.00 USDC has been processed",
+                timestamp: Date().addingTimeInterval(-60 * 60 * 3),
+                systemIcon: "checkmark.circle",
+                isUnread: true
+            ),
+            AppNotification(
+                id: "3",
+                title: "Deposit confirmed",
+                description: "Your deposit of 50.00 USDC was confirmed on-chain",
+                timestamp: Date().addingTimeInterval(-60 * 60 * 24 * 2),
+                systemIcon: "arrow.up.right",
+                isUnread: false
+            )
+        ],
+        onBack: { print("back") },
+        onSettings: { print("settings") },
+        onMarkAsRead: { print("mark_as_read") },
+        onNotificationTap: { id in print("tap_\(id)") }
+    )
+}

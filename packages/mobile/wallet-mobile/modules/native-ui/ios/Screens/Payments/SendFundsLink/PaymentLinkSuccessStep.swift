@@ -59,3 +59,43 @@ struct PaymentLinkSuccessStep: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Unprotected") {
+    PaymentLinkSuccessStep(
+        detail: PaylinkSuccessDetail(
+            claimURL: "claim.zk.money/TqJhPA29zWKU5",
+            claimURLSuffix: "",
+            claimMethod: "Open link",
+            claimableBy: "",
+            amountFormatted: "-$25.00",
+            counterparty: "@honktheg00se",
+            createdOn: "25-02-2026 20:54:26",
+            expirationStatus: "Expires in 7 days"
+        ),
+        onDone: { print("done") },
+        onCopyLink: { print("copy_link") },
+        onShareLink: { print("share_link") },
+        onCancelReclaim: { print("cancel_reclaim") }
+    )
+}
+
+#Preview("Protected (email)") {
+    PaymentLinkSuccessStep(
+        detail: PaylinkSuccessDetail(
+            claimURL: "claim.zk.money/AbCdEfGhIjK12",
+            claimURLSuffix: "(...)",
+            claimMethod: "Email address",
+            claimableBy: "alice@example.com",
+            amountFormatted: "-$100.00",
+            counterparty: "@honktheg00se",
+            createdOn: "25-02-2026 20:54:26",
+            expirationStatus: "Expires in 30 days"
+        ),
+        onDone: { print("done") },
+        onCopyLink: { print("copy_link") },
+        onShareLink: { print("share_link") },
+        onCancelReclaim: { print("cancel_reclaim") }
+    )
+}

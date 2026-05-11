@@ -219,3 +219,14 @@ struct StoryReelBackground: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    StoryReelView(
+        slides: StorySlide.onboardingReel,
+        isActive: true,
+        onExit: { print("exit") },
+        onComplete: { print("complete") }
+    )
+}

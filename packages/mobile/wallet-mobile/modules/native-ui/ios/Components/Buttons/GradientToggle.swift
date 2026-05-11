@@ -30,3 +30,19 @@ struct GradientToggle: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("On") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GradientToggle(isOn: .constant(true))
+    }
+}
+
+#Preview("Off") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GradientToggle(isOn: .constant(false))
+    }
+}

@@ -25,3 +25,17 @@ struct TitleGradientText: View {
             .mask(Text(text).font(font))
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(alignment: .leading, spacing: 20) {
+            GradientText(text: "zk.money", font: .system(size: 18, weight: .semibold))
+            TitleGradientText(text: "Welcome back", font: .system(size: 24, weight: .semibold))
+            TitleGradientText(text: "Total balance")
+        }
+        .padding(24)
+    }
+}

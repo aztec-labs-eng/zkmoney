@@ -25,3 +25,26 @@ struct ActivityPinnedHeader: View {
         .padding(.bottom, 16)
     }
 }
+
+// MARK: - Preview
+
+private struct ActivityPinnedHeaderPreviewHost: View {
+    @State private var searchText: String = ""
+    @State private var activeFilter: ActivityFilter? = nil
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            ActivityPinnedHeader(
+                searchText: $searchText,
+                activeFilter: $activeFilter,
+                onBack: { print("back") },
+                onFilter: { print("filter") }
+            )
+        }
+    }
+}
+
+#Preview {
+    ActivityPinnedHeaderPreviewHost()
+}

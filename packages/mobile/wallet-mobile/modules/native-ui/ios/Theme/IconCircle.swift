@@ -30,3 +30,18 @@ struct RowChevron: View {
             .foregroundColor(.white.opacity(0.5))
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HStack(spacing: 16) {
+            IconCircle(systemName: "person.crop.circle")
+            IconCircle(systemName: "lock.shield")
+            IconCircle(systemName: "bell.fill", size: 56, glyphSize: 22)
+            RowChevron()
+        }
+        .padding(24)
+    }
+}

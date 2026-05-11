@@ -81,3 +81,19 @@ struct ActivityTxPaylinkShareSection: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxPaylinkShareSection(
+            claimURL: "claim.zk.money/TqJhPA29zWKU5",
+            claimURLSuffix: "(...)",
+            onCopy: { print("copy") },
+            onShare: { print("share") },
+            onShowQR: { print("show_qr") }
+        )
+        .padding(24)
+    }
+}

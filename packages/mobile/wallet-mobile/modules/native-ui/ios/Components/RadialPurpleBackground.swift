@@ -25,3 +25,9 @@ struct RadialPurpleBackground: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    RadialPurpleBackground()
+}

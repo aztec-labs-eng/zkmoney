@@ -117,3 +117,66 @@ struct ContactChatHistoryView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+private let previewChatHistoryContact = PaymentContact(
+    id: "alice",
+    name: "Alice Anderson",
+    tag: "@alice",
+    address: nil,
+    addressKind: "aztec-l2",
+    provenance: nil,
+    avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+)
+
+#Preview("With messages") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ContactChatHistoryView(
+            messages: [
+                ContactChatMessage(
+                    id: "1",
+                    dateLabel: "02 February",
+                    timeLabel: "09:30",
+                    amount: "+$15.00",
+                    role: .incomingReceive(status: .confirmed)
+                ),
+                ContactChatMessage(
+                    id: "2",
+                    dateLabel: "03 February",
+                    timeLabel: "11:15",
+                    amount: "-$25.00",
+                    role: .outgoingSend(status: .confirmed)
+                ),
+                ContactChatMessage(
+                    id: "3",
+                    dateLabel: "03 February",
+                    timeLabel: "11:20",
+                    amount: "$50.00",
+                    role: .outgoingRequest
+                ),
+                ContactChatMessage(
+                    id: "4",
+                    dateLabel: "03 February",
+                    timeLabel: "11:25",
+                    amount: "$30.00",
+                    role: .incomingRequest
+                ),
+            ],
+            contact: previewChatHistoryContact,
+            currentUserName: "Honk",
+            onMessageTap: { msg in print("tap \(msg.id)") }
+        )
+    }
+}
+
+#Preview("Empty") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ContactChatHistoryView(
+            messages: [],
+            contact: previewChatHistoryContact
+        )
+    }
+}

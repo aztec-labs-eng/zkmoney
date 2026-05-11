@@ -126,3 +126,45 @@ struct ContactConfirmationSheet: View {
         return formatter.string(from: NSNumber(value: amount)) ?? "$0.00"
     }
 }
+
+// MARK: - Preview
+
+private let previewContactConfirmation = PaymentContact(
+    id: "alice",
+    name: "Alice Anderson",
+    tag: "@alice",
+    address: nil,
+    addressKind: "aztec-l2",
+    provenance: nil,
+    avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+)
+
+#Preview("Send") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        ContactConfirmationSheet(
+            mode: .send,
+            contact: previewContactConfirmation,
+            amount: 42.5,
+            currentUserName: "Honk",
+            currentUserHandle: "@honktheg00se",
+            onClose: { print("close") },
+            onConfirm: { print("confirm") }
+        )
+    }
+}
+
+#Preview("Request") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        ContactConfirmationSheet(
+            mode: .request,
+            contact: previewContactConfirmation,
+            amount: 250,
+            currentUserName: "Honk",
+            currentUserHandle: "@honktheg00se",
+            onClose: { print("close") },
+            onConfirm: { print("confirm") }
+        )
+    }
+}

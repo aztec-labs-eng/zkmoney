@@ -91,3 +91,57 @@ struct SeverityDots: View {
         .padding(.trailing, 6)
     }
 }
+
+// MARK: - Preview
+
+#Preview("With icon + chevron") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 0) {
+            SettingsRow(
+                icon: "person.crop.circle",
+                label: "Account & Privacy",
+                onTap: { print("tap_account") },
+                trailing: { RowChevron() }
+            )
+            SettingsRow(
+                icon: "lock.shield",
+                label: "Security",
+                onTap: { print("tap_security") },
+                trailing: { SeverityDots() }
+            )
+            SettingsRow(
+                icon: "bell.fill",
+                label: "Notifications",
+                disabled: true,
+                onTap: { print("tap_notifications") },
+                trailing: { RowChevron() }
+            )
+        }
+        .padding(20)
+    }
+}
+
+#Preview("No icon, value text") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 0) {
+            SettingsRow(
+                label: "zk.money tag",
+                onTap: { print("tap_tag") },
+                trailing: {
+                    HStack(spacing: 6) {
+                        Text("@honktheg00se").font(.appBodyMedium).foregroundColor(AppTheme.secondaryText)
+                        PencilIcon()
+                    }
+                }
+            )
+            SettingsRow(
+                label: "Email",
+                onTap: { print("tap_email") },
+                trailing: { ExternalLinkIcon() }
+            )
+        }
+        .padding(20)
+    }
+}

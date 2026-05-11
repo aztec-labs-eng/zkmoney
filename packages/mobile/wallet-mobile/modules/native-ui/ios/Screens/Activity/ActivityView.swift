@@ -149,3 +149,75 @@ struct ActivityView: View {
         return "No transactions yet"
     }
 }
+
+// MARK: - Preview
+
+private struct ActivityViewPreviewHost: View {
+    @State private var activeFilter: ActivityFilter? = nil
+    let transactions: [HomeTransaction]
+    let recovery: ActivityRecoveryItem?
+
+    var body: some View {
+        ActivityView(
+            transactions: transactions,
+            recovery: recovery,
+            activeFilter: $activeFilter,
+            onBack: { print("back") },
+            onFilterTap: { print("filter") },
+            onTransactionTap: { id in print("tap \(id)") }
+        )
+    }
+}
+
+#Preview("Empty") {
+    ActivityViewPreviewHost(transactions: [], recovery: nil)
+}
+
+#Preview("With Transactions") {
+    ActivityViewPreviewHost(
+        transactions: [
+            HomeTransaction(
+                id: "tx-1",
+                counterparty: "Alice",
+                timestamp: Date().addingTimeInterval(-3600),
+                amount: "+$120.00",
+                kind: .received
+            ),
+            HomeTransaction(
+                id: "tx-2",
+                counterparty: "Bob",
+                timestamp: Date().addingTimeInterval(-86400),
+                amount: "-$45.00",
+                kind: .sent
+            ),
+            HomeTransaction(
+                id: "tx-3",
+                counterparty: "Bridge",
+                timestamp: Date().addingTimeInterval(-172800),
+                amount: "+$500.00",
+                kind: .deposit
+            ),
+        ],
+        recovery: nil
+    )
+}
+
+#Preview("With Recovery") {
+    ActivityViewPreviewHost(
+        transactions: [
+            HomeTransaction(
+                id: "tx-1",
+                counterparty: "Alice",
+                timestamp: Date().addingTimeInterval(-3600),
+                amount: "+$120.00",
+                kind: .received
+            ),
+        ],
+        recovery: ActivityRecoveryItem(
+            counterparty: "Charlie",
+            timestamp: Date().addingTimeInterval(-7200),
+            amount: "$25.00",
+            onRecover: { print("recover") }
+        )
+    )
+}

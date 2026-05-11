@@ -71,3 +71,20 @@ struct HomeTopBar: View {
         .padding(.bottom, 16)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack(alignment: .top) {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeTopBar(
+            userName: "Honk",
+            userHandle: "@honktheg00se",
+            hasUnviewedStory: true,
+            hasUnreadNotifications: true,
+            onAvatarTap: { print("avatar_tap") },
+            onScanTap: { print("scan_tap") },
+            onNotificationTap: { print("notification_tap") }
+        )
+    }
+}

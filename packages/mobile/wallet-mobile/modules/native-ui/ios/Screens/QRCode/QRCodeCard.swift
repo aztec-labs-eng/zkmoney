@@ -73,3 +73,16 @@ struct QRCodeCard: View {
         return UIImage(cgImage: cgImage)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        QRCodeCard(
+            payload: "https://obsidion.app/pay/honktheg00se",
+            displayLabel: "obsidion.app/honktheg00se"
+        )
+        .padding(20)
+    }
+}

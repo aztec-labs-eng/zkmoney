@@ -25,3 +25,9 @@ struct AuroraBackground: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    AuroraBackground()
+}
