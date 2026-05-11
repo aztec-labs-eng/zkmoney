@@ -13,7 +13,7 @@ import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createEthereumChain } from "@aztec/ethereum/chain"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionSelector, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { poseidon2Hash as poseidon2HashFoundation } from "@aztec/foundation/crypto/poseidon"
@@ -38,8 +38,14 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0xfb14f99a
 const MAX_FEE = 1000000000000000000000n // 1e21
+
+// Matches the current ObsidionFPC.fee_entrypoint_sponsor_zk signature; used as the
+// Poseidon2 domain separator over (date, tx_index, tpk_m_hash) for the Schnorr
+// approval. Resolved dynamically so a contract signature change shows up as a test
+// failure here rather than as a silent mismatch.
+const SPONSOR_ZK_SIGNATURE =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
 
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
 const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
@@ -93,9 +99,20 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
   return poseidon2HashFoundation(vkey)
 }
 
-function getUtcDateInt(): number {
-  const now = new Date()
-  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+/**
+ * Returns the packed YYYYMMDD date derived from the latest L2 block timestamp.
+ * Mirrors `getChainDateInt` in packages/backend/fees/test/utils.ts — sponsor_zk's
+ * `assert_fresh_app_attest_approval` reads the anchor block header timestamp, so
+ * tests must derive `date` from the chain, not the wall clock, to avoid flakes at
+ * UTC midnight or against simulated time.
+ */
+export async function getChainDateInt(
+  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
+): Promise<number> {
+  const block = await node.getBlock("latest")
+  if (!block) throw new Error("No L2 block found — is the sandbox running?")
+  const d = new Date(Number(block.timestamp) * 1000)
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
 }
 
 // ── Exported types ──
@@ -264,24 +281,23 @@ export async function computeTpkMHash(secretKey: Fr): Promise<Fr> {
 
 /**
  * Build a ZKAppAttestFeePaymentMethod for the sponsor_zk entrypoint.
+ *
+ * Mirrors packages/backend/fees/test/ObsidionFPC/sponsorZk.integration.test.ts:
+ *  - selector is derived from the live contract signature via FunctionSelector.fromSignature
+ *  - date is supplied by the caller (use getChainDateInt(node) to match the anchor block)
+ *  - tpk_m_hash defaults to the proof's public input; the on-chain check enforces that
+ *    msg_sender's master tagging key matches it.
  */
 export async function buildZkPaymentMethod(
   fixture: ObsidionFPCFixture,
-  tpkMHash: Fr,
-  txIndexCounter: { value: number },
   gasSettings: GasSettings,
-  user: AztecAddress,
+  date: number,
+  txIndex: number,
 ): Promise<ZKAppAttestFeePaymentMethod> {
-  if (tpkMHash.toString() !== fixture.tpkMHash.toString()) {
-    throw new Error("buildZkPaymentMethod: tpkMHash does not match cert-chain proof")
-  }
-
-  const date = getUtcDateInt()
-  const txIndex = txIndexCounter.value++
-
+  const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)).value
   const approvalHash = await poseidon2HashWithSeparator(
-    [BigInt(date), BigInt(txIndex), tpkMHash],
-    SPONSOR_ZK_SELECTOR,
+    [BigInt(date), BigInt(txIndex), fixture.tpkMHash],
+    sponsorZkSelector,
   )
 
   const signature = await fixture.schnorrInstance.constructSignature(
@@ -289,9 +305,6 @@ export async function buildZkPaymentMethod(
     fixture.grumpkinPrivKey,
   )
   const sigBytes = Array.from(signature.toBuffer())
-
-  const baseEstimate = gasSettings.getFeeLimit().toBigInt()
-  const maxFee = baseEstimate * 200n
 
   return new ZKAppAttestFeePaymentMethod(
     fixture.fpcAddress,
