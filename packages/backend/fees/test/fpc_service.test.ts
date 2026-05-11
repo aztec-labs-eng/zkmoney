@@ -17,6 +17,7 @@ import {
   DEFAULT_CONTRACTS,
   getFPCContractName,
   ContractService,
+  Network,
 } from "@obsidion/sdk"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -35,12 +36,17 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs } from "@obsidion/sdk"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 
-const SANDBOX_URL = "http://localhost:8080"
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const INITIAL_BALANCE = 11000000000000000000000000n
 const TRANSFER_AMOUNT = 100000000000000000000n
 
@@ -82,13 +88,19 @@ describe("FPCDeployer Integration Test", () => {
     )
 
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
     ContractService.resetInstance()
-    contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-      useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
-    })
+    contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      Network.SANDBOX,
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
 
     // Create FPCDeployer (non-singleton)
     fpcDeployer = new FPCDeployer(
@@ -219,8 +231,13 @@ describe("FPCDeployer Integration Test", () => {
     })
   })
 
-  // this will work with the classid of the fpc in the sequencer
   describe("Token transfers using FPC payments", () => {
+    // Skipped: fpc_contract calls `Token::at(asset).transfer_private_to_public(...)`
+    // (from ../../wonderland_token) but the test deploys ObsidionToken, which has
+    // no such function. Client-side sim fails with "Function artifact not found
+    // … selector 0xaf28c76f" on the FPC's private fee entrypoint. Fix requires
+    // either updating fpc_contract to Obsidion's token interface or deploying a
+    // Wonderland-compatible token here.
     it.skip("should make USDC transfer with private fee payment using USDC FPC", async () => {
       const balanceBefore = await usdcToken
         .withWallet(wallet)
@@ -300,7 +317,9 @@ describe("FPCDeployer Integration Test", () => {
 
   describe("Aztec's Pre-deployed Sponsored FPC", () => {
     it("should register and return payment method for Aztec's Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       expect(paymentMethod).toBeDefined()
       const feePayer = await paymentMethod.getFeePayer()
@@ -310,7 +329,9 @@ describe("FPCDeployer Integration Test", () => {
     })
 
     it("should use Aztec's FPC to deploy something", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       // Use it to deploy something
       const token = await deployTestToken(

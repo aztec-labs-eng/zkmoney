@@ -33,7 +33,7 @@ export type TokenInTxService = {
   hasUnknownAmount?: boolean
 }
 
-export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
+export type TokenAction = "send"
 
 export type EmailPaymentAction =
   | "Pay To Email"
@@ -42,17 +42,4 @@ export type EmailPaymentAction =
   | "Refunded"
   | "Claimed"
 
-export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
-
-export type IdentityRegistryAction =
-  | "Add ZKID"
-  | "Remove ZKID"
-  | "Remove ZKID with Address"
-  | "Remove ZKID with Proof"
-
-export type Action =
-  | EmailPaymentAction
-  | EmailRegistryAction
-  | IdentityRegistryAction
-  | TokenAction
-  | FaucetAction
+export type Action = EmailPaymentAction | TokenAction | FaucetAction

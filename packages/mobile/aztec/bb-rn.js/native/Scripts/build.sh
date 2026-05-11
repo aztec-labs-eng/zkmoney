@@ -59,8 +59,10 @@ esac
 # export BB_DISABLE_WORLD_STATE=1  
 
 # Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
+# Reads from alpha_account's Nargo.toml (legacy contracts/account/ was removed in
+# the alpha cleanup; pick any alpha-branch contract that pins the aztec tag).
 if [ -z "$BARRETENBERG_VERSION" ]; then
-  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/sdk/contracts/account/Nargo.toml"
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/alpha/alpha_account/Nargo.toml"
   if [ -f "$NARGO_TOML" ]; then
     BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
   fi
@@ -119,8 +121,10 @@ else
     echo "🔧 Using Xcode clang: $XCODE_CLANG"
 fi
 
-# AGGRESSIVE parallelism - you have plenty of resources
-CONSERVATIVE_JOBS=24  # Higher than CPU cores for I/O bound tasks
+# AGGRESSIVE parallelism - you have plenty of resources locally.
+# Honor an env override so CI on small (3-vCPU) macos-15 runners can dial
+# this down without thrashing — see .github/workflows/ci-bb-rn.yml.
+CONSERVATIVE_JOBS="${CONSERVATIVE_JOBS:-24}"
 
 echo "🔧 Build Configuration:"
 echo "   Compilation Jobs: $CONSERVATIVE_JOBS (VERY aggressive)"

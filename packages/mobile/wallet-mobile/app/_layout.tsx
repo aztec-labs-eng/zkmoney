@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from "react"
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Alert, DevSettings } from "react-native"
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  TouchableOpacity,
+  Alert,
+  DevSettings,
+} from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -11,14 +19,28 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
+  DepositStorage,
+  DepositTrackingService,
+  ActivityFeed,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
+import { Network } from "@obsidion/sdk"
 
-import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
+import {
+  AppNotificationStore,
+  AsyncStorageAdapter,
+  AppAttestStorage,
+  BridgeNotificationProducer,
+  NotificationProducerRegistry,
+  MobileContractServiceStorage,
+} from "../src/platform"
+import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -26,6 +48,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
+  ENS_GATEWAY_URL,
   PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
@@ -36,18 +59,13 @@ import {
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
-import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
-import { setL1Addresses } from "../src/wallet/config"
+import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
-const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
-
-
-const useWindowDimensions = () => ({ width: 375, height: 812 })
-const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
+const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -80,6 +98,40 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           )
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
+
+          // Activity/bridge bootstrap: initialize singletons + start notification
+          // observation before any resume path can emit terminal writes. Each
+          // call is lazy + idempotent so an earlier-mount screen that already
+          // initialized the singletons is unaffected.
+          try {
+            const depositStore = DepositStorage.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
+            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+            const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
+            const notificationProducers = NotificationProducerRegistry.get()
+            notificationProducers.register(
+              BridgeNotificationProducer.get(activityFeed, notificationStore),
+            )
+            notificationProducers.start()
+
+            const depositTracker = DepositTrackingService.get({
+              store: depositStore,
+              gatewayUrl: ENS_GATEWAY_URL,
+              tokenDecimals: TOKEN_DECIMALS,
+              onFundingWalletDetected: upsertDepositL1WalletContact,
+            })
+            await depositTracker.resumeAll()
+            await depositTracker.reviveExpired()
+
+            const withdrawalTracker = WithdrawalTrackingService.get({
+              store: withdrawalStore,
+              relayerUrl: RELAYER_URL,
+            })
+            await withdrawalTracker.resumeAll()
+          } catch (err) {
+            console.warn("[_layout.tsx] bridge resume failed:", err)
+          }
+
           setPxeReady(true)
         } catch (error) {
           pxeInitRef.current = false
@@ -100,10 +152,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         onPress: async () => {
           try {
             await AsyncStorage.clear()
-            try { await SecureKeys.deleteMasterSecret() } catch {}
+            try {
+              await SecureKeys.deleteMasterSecret()
+            } catch {}
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 try {
@@ -159,19 +213,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {NETWORK !== "sandbox" && appKit ? (
-            <AppKitProvider instance={appKit}>
-              <WalletConnectProvider>
-                {children}
-                <AppKitModal />
-              </WalletConnectProvider>
-            </AppKitProvider>
-          ) : (
+          <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               {children}
+              <AppKitModal />
             </WalletConnectProvider>
-          )}
-          <EnrollmentProgressToast />
+          </AppKitProvider>
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
@@ -185,20 +232,19 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ObsidionCoreProvider
         networkConfig={{
-          env: NETWORK === "sandbox" ? "development" : "production",
+          env: NETWORK === Network.SANDBOX ? "development" : "production",
           nodeUrl: NODE_URL || undefined,
           l1RpcUrl: L1_RPC_URL || undefined,
         }}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="onboarding" />
           </Stack>
           <StatusBar style="light" />
         </PXEInitializer>

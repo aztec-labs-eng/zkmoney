@@ -88,6 +88,15 @@ export function createDepositStatusRouter(config: GatewayConfig, stealthStore: I
           return
         }
 
+        if (record.status === "swept" && !record.sweepJobId) {
+          res.json({
+            depositAddress: record.depositAddress,
+            phase: "done",
+            ...fundingFields,
+          })
+          return
+        }
+
         // Pre-sweep: SweepPoller may have updated record.status to "sweeping"
         // and stored a jobId, or it may still be "pending" because no funds
         // have been detected yet on L1.

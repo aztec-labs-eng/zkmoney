@@ -27,6 +27,7 @@ import { fileURLToPath } from "url"
 
 import { initializePortal } from "../src/deploy.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { L1_CHAIN_ID, TESTNET_NODE_URL } from "@obsidion/core/constants"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -40,7 +41,7 @@ async function main() {
 
   const rpcUrl = process.env.SEPOLIA_RPC_URL
   const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
-  const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? "https://rpc.testnet.aztec-labs.com"
+  const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? TESTNET_NODE_URL
   const l2BridgeAddress = process.env.L2_BRIDGE_ADDRESS as AztecAddress | undefined
 
   if (!rpcUrl) {
@@ -117,8 +118,8 @@ async function main() {
   })
 
   const chainId = await publicClient.getChainId()
-  if (chainId !== 11155111) {
-    console.error(`  ERROR: Expected Sepolia (chain 11155111), got chain ${chainId}`)
+  if (chainId !== L1_CHAIN_ID.SEPOLIA) {
+    console.error(`  ERROR: Expected Sepolia (chain ${L1_CHAIN_ID.SEPOLIA}), got chain ${chainId}`)
     process.exit(1)
   }
 

@@ -20,8 +20,9 @@ import { privateKeyToAccount } from "viem/accounts"
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
 import { PgStealthAddressStore } from "../src/stores/PgStealthAddressStore.js"
-import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
+import { deriveStealthKeys, deriveRefundBaseKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./unit/pgTestHelper.js"
+import { L1_CHAIN_ID, L1_RPC_URL, SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -32,9 +33,11 @@ const SIGNER_ACCOUNT = privateKeyToAccount(SIGNER_PRIVATE_KEY)
 // Deterministic stealth keys for registration
 const USER_SECRET = BigInt("0x" + "ab".repeat(32))
 const USER_STEALTH_KEYS = deriveStealthKeys(USER_SECRET)
+const USER_REFUND_BASE_KEYS = deriveRefundBaseKeys(USER_SECRET)
 const USER_VIEWING_KEY_NODE = extractViewingKeyNode(USER_STEALTH_KEYS.viewingPrivateKey)
 const USER_VIEWING_KEY_XPRIV = USER_VIEWING_KEY_NODE.privateExtendedKey
 const USER_PUBLIC_KEY = USER_STEALTH_KEYS.spendingPublicKey
+const USER_REFUND_BASE_PUBLIC_KEY = USER_REFUND_BASE_KEYS.refundBasePublicKey
 
 const DUMMY_L2_ADDRESS =
   "0x00000000000000000000000000000000000000000000000000000000deadbeef" as `0x${string}`
@@ -43,7 +46,7 @@ const DUMMY_FACTORY = "0x2222222222222222222222222222222222222222" as `0x${strin
 const DUMMY_PORTAL = "0x3333333333333333333333333333333333333333" as `0x${string}`
 const DUMMY_TOKEN = "0x4444444444444444444444444444444444444444" as `0x${string}`
 const DUMMY_TPK = "0x" + "00".repeat(32)
-const ROLLUP_ID = "31337"
+const ROLLUP_ID = String(L1_CHAIN_ID.LOCAL)
 
 const HAS_ANVIL = process.env.ANVIL === "true"
 
@@ -52,13 +55,13 @@ const HAS_ANVIL = process.env.ANVIL === "true"
 function mockConfig(): GatewayConfig {
   return {
     signerPrivateKey: SIGNER_PRIVATE_KEY,
-    l1RpcUrl: "http://localhost:8545",
-    l1ChainId: 31337n,
+    l1RpcUrl: L1_RPC_URL.LOCAL,
+    l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
     rollupId: ROLLUP_ID,
     factoryAddress: DUMMY_FACTORY,
     portalAddress: DUMMY_PORTAL,
     tokenAddress: DUMMY_TOKEN,
-    relayerUrl: "http://localhost:3457",
+    relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
     port: 0,
     responseTtl: 300,
     sweepPollInterval: 999_999_999,
@@ -93,6 +96,7 @@ async function registerUser(
       signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
       spendingPublicKey: publicKey,
       viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
+      refundBasePublicKey: USER_REFUND_BASE_PUBLIC_KEY,
       stealthSignature: "0x" + "00".repeat(65), // IS_TEST_MODE skips validation
     }),
   })

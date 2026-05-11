@@ -1,88 +1,42 @@
 # PXE
 
-Mobile fork of `@aztec/pxe` (Private Execution Environment).
+`@aztec/pxe` (Private Execution Environment) is consumed straight from upstream npm — there is no
+mobile fork. Upgrading PXE is a version-pin bump.
 
-Last synced: v4.1.0-rc.4
-
----
-
-## Overview
-
-The PXE implementation lives in `packages/pxe/` (shared between web and mobile). The mobile wrapper
-at `packages/mobile/aztec/pxe/` is a thin re-export (`export * from "@aztec/pxe-impl"`).
-
-This fork is based on upstream `@aztec/pxe` but includes a handful of Obsidion-specific changes:
-
-- UX hooks for proving progress (`provingProgress` stages)
-- Optional `proveTx` performance logging via `PXEConfig.proveTxPerfLogs`
-- `syncContractNotes()` method for on-demand note discovery (used by `PxeDataSource`)
-- A small config export tweak to avoid bundler-unfriendly metadata (`getPackageInfo`)
-
-In practice, mobile apps typically inject:
-
-- a native prover (`@obsidion/aztec-react-native-prover`)
-- a native simulator (`@obsidion/aztec-react-native-simulator`)
-- a SQLite store (`@obsidion/aztec-sqlite-store`)
+Last verified: `v4.3.0-nightly.20260421`.
 
 ---
 
-## Changes from Upstream
+## How proving-progress works without a fork
 
-Upstream reference: `aztec-packages/yarn-project/pxe/src/`
+The fork used to wrap `proveTx()` and the kernel prover with `provingProgress.emit*` calls plus
+`[Perf][ProveTx]` timestamps. After the OBS-608 refactor those emits live in the components we
+already inject around PXE, so PXE itself stays untouched.
 
-| File                                                | Obsidion change                                                                                                        |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `config/index.ts`                                   | `getPackageInfo` export commented out; `proveTxPerfLogs` config field added for opt-in prove timing logs               |
-| `pxe.ts`                                            | `syncContractNotes()` public method added; emits `provingProgress` stage events; logs prove timings when enabled       |
-| `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` -> `proving` and completion                                |
-| `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback. Exported as `@aztec/pxe/proving-progress` subpath. |
-| `entrypoints/client/lazy/utils.ts`                  | Duck-type check for injected prover (`'createChonkProof' in proverOrOptions`) before `instanceof BBPrivateKernelProver`. Without this, mobile's `BBRNPrivateKernelProver` falls through to WASM-based `BBLazyPrivateKernelProver`. |
+| Stage        | Emitter                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The matching `complete` fires from the prover when `generateInitOutput` is entered.                                                                                                                                                                   |
+| `witgen`     | `BBRNPrivateKernelProver.generateInitOutput` emits `start`; `BBRNPrivateKernelProver.createChonkProof` emits `complete` at entry.                                                                                                                                                                                                                                               |
+| `proving`    | `BBRNPrivateKernelProver.createChonkProof` emits `start` at entry and `complete` at return (one pair per kernel iteration).                                                                                                                                                                                                                                                     |
+| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase` (each second-stage helper), and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
 
-### syncContractNotes
+The `ProvingStage` const + type union is exposed from `@obsidion/proving-progress` so consumers
+reference `ProvingStage.Simulating | Witgen | Proving | Mining` instead of bare strings.
 
-This is an Obsidion-custom method on the PXE class that runs block sync + contract note discovery
-without executing a user function. It's used by `PxeDataSource` (in `@obsidion/sdk`) to ensure
-recently created notes are discoverable before querying the NoteStore directly.
+`proveTxPerfLogs` is implemented as a wallet-level option (`PerfBucketAccumulator` in
+`packages/sdk/src/obsidion/proving-progress-helpers.ts`) gated by an env flag
+(`OBSIDION_PROVE_TX_PERF_LOGS` or `EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS`). The
+`ObsidionWallet.sendTx` override subscribes when the flag is on and snapshots durations after the tx
+is mined.
+
+---
+
+## Mobile injection
+
+The PXE accepts injectable prover, store, and simulator implementations via `PXECreationOptions`:
 
 ```typescript
-public async syncContractNotes(
-  contractAddress: AztecAddress,
-  scopes: AztecAddress[],
-): Promise<void>
-```
-
----
-
-## Upgrade Procedure
-
-1. Rename `packages/pxe/src` to `packages/pxe/_src`
-2. Copy upstream `yarn-project/pxe/src/` into `packages/pxe/src/`
-3. Copy back `proving-progress/index.ts` from `_src/` (mobile-only, not in upstream)
-4. Re-apply Obsidion patches to these files (reference `_src/` for exact changes):
-   - `config/index.ts` — comment out `getPackageInfo`, add `proveTxPerfLogs` config field
-   - `pxe.ts` — add `provingProgress` import, `proveTxPerfLogs` constructor field,
-     `#logProveTxPerf()` method, perf timestamps + `provingProgress.emit*()` calls in `proveTx()`,
-     and the `syncContractNotes()` method
-   - `private_kernel/private_kernel_execution_prover.ts` — add `provingProgress` import and
-     emit calls in the proving phase
-   - `entrypoints/client/lazy/utils.ts` — add duck-type check for injected prover before
-     `instanceof BBPrivateKernelProver` (checks `'createChonkProof' in proverOrOptions`).
-     Without this, mobile's native prover is ignored and WASM prover is used instead.
-5. Update `package.json` if upstream added new dependencies
-6. Run `pnpm build` and fix compilation errors
-7. Delete `_src/`
-
-**Important**: When upstream renames methods (e.g. `#simulateUtility` -> `#executeUtility` in v4.1.0),
-update `syncContractNotes` to call the new name.
-
----
-
-## Usage
-
-The PXE accepts injectable prover and store implementations via `PXECreationOptions`:
-
-```typescript
-import { createPXE } from "@aztec/pxe/client/bundle"
+import { createPXE } from "@aztec/pxe/client/lazy"
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
@@ -91,39 +45,44 @@ const simulator = new ACVMRNSimulator()
 const prover = new BBRNPrivateKernelProver(simulator)
 const store = await createStore("pxe_data", config, logger)
 
-const pxeConfig = {
-  ...config,
-  proveTxPerfLogs: true, // Opt in to [Perf][ProveTx] logs on mobile only
-}
-
-const pxe = await createPXE(aztecNode, pxeConfig, {
-  prover,
-  store,
-  simulator,
-})
+const pxe = await createPXE(aztecNode, pxeConfig, { prover, store, simulator })
 ```
 
-This injection pattern keeps the PXE surface compatible with upstream, while allowing
-mobile-specific implementations to be swapped in without changing upstream types.
-
-`proveTxPerfLogs` defaults to `false`, so contract tests and other non-mobile consumers stay quiet
-unless they explicitly enable it.
-
-### proving-progress singleton
-
-The `provingProgress` singleton lives in `packages/pxe/src/proving-progress/index.ts` and is
-exported as the `@aztec/pxe/proving-progress` subpath. The mobile PXE fork's `package.json` must
-include this export so Metro can resolve it.
-
-**Important**: The UI components (`ProvingProgressToast`, `TransactionCompletionModal`) must import
-from `@aztec/pxe/proving-progress`, NOT from `@aztec/foundation/proving-progress`. The foundation
-fork has a separate copy that is NOT the same singleton — events won't cross if different modules
-are used. During upgrades, verify the import path is consistent across PXE and UI.
+The injection pattern keeps PXE compatible with upstream — only the components we inject need
+mobile-specific implementations.
 
 ---
 
-## Related Documentation
+## Upgrade procedure
 
-- [PROVER.md](./PROVER.md) - React Native prover implementation
-- [STORE.md](./STORE.md) - SQLite store implementation
-- [SIMULATOR.md](./SIMULATOR.md) - ACVMRNSimulator details
+1. Bump the `@aztec/pxe` version pin everywhere (`pnpm bump` runs the script that does this).
+2. Run `pnpm install` and rebuild the SDK and front-core.
+3. Smoke test the mobile app — the proving-progress toast should still display the same stages in
+   the same order. If a stage regresses, the cause is almost certainly a change inside the injected
+   component (`@obsidion/aztec-react-native-prover` or `ObsidionWallet.sendTx`), not PXE.
+
+If upstream introduces an internal phase that does not flow through the injected
+prover/simulator/wallet, that phase will not be observable from outside PXE. In that case the only
+options are: live with reduced granularity, ask upstream to expose a hook, or reintroduce a narrow
+patch on a per-symbol basis.
+
+---
+
+## proving-progress package layout
+
+- `packages/proving-progress/` — root-workspace package `@obsidion/proving-progress` (event
+  emitter + `ProvingStage` const). Mobile consumers (`wallet-mobile`, `aztec-react-native-prover`)
+  depend on it via `link:` because the package has no environment-specific transitive deps; a
+  wrapper would only complicate symlink resolution under nested workspace topology without buying
+  anything.
+
+UI components (`ProvingProgressToast`, `TransactionCompletionModal`, `ClaimPaylinkNative`,
+`SendFundsLinkNative`, `useWithdrawFlow`, `index.tsx`) all import from `@obsidion/proving-progress`.
+
+---
+
+## Related documentation
+
+- [PROVER.md](./PROVER.md) — React Native prover implementation
+- [STORE.md](./STORE.md) — SQLite store implementation
+- [SIMULATOR.md](./SIMULATOR.md) — ACVMRNSimulator details

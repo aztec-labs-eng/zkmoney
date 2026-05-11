@@ -5,10 +5,7 @@ import dotenv from "dotenv"
 import { createAppAttestRouter } from "./src/routes/appAttest.js"
 import { createQuoteRouter } from "./src/routes/quote.js"
 import { createObsidionFPCRouter } from "./src/routes/obsidionFPC.js"
-import {
-  AppAttestFPCService,
-  ApprovalSigner,
-} from "./src/appAttest/index.js"
+import { AppAttestFPCService, ApprovalSigner } from "./src/appAttest/index.js"
 import {
   QuoteSigner,
   QuoteService,
@@ -22,13 +19,15 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/sdk"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
 const app: Express = express()
-const PORT = process.env.PORT || 5020
-const NETWORK = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.fees
+const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
 const OPERATOR_KEY = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
 
 app.use(
@@ -62,7 +61,14 @@ async function initRoutes() {
   // Fetch obsidionFPC address from ContractService
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
-  const cs = ContractService.getInstance(storage, undefined, undefined, NETWORK, undefined, registryUrl)
+  const cs = ContractService.getInstance(
+    storage,
+    undefined,
+    undefined,
+    NETWORK,
+    undefined,
+    registryUrl,
+  )
   await cs.fetchAddressesForRegistry()
   const fpcAddress = await cs.getContractAddress("obsidionFPC")
   ContractService.resetInstance()

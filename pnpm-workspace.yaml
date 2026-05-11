@@ -1,6 +1,7 @@
 packages:
-  - packages/pxe
+  - packages/core
   - packages/contracts
+  - packages/proving-progress
   - packages/sdk
   - packages/front-core
   - packages/backend
@@ -12,6 +13,6 @@ packages:
   - packages/backend/paylinkStorage
   - packages/backend/sender-discovery
   - packages/cli/xmtp-bot
-  - packages/paylink-web
   - packages/l1-bridge
+  - packages/web-bench
   # Mobile packages are managed by nested monorepo at packages/mobile/

@@ -6,7 +6,9 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/sdk"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
 interface Placeholder {
   wallet: ObsidionWalletBackend
@@ -15,7 +17,7 @@ interface Placeholder {
 }
 
 export async function placeholder(): Promise<Placeholder> {
-  const nodeUrl = process.env.AZTEC_NODE_URL || "http://localhost:8080"
+  const nodeUrl = process.env.AZTEC_NODE_URL || AZTEC_NODE_URL
   const secretKey = process.env.ADMIN_SECRET_KEY
   if (!secretKey) {
     throw new Error("ADMIN_SECRET_KEY environment variable is required")
@@ -31,14 +33,20 @@ export async function placeholder(): Promise<Placeholder> {
   )
   console.log(`Admin account: ${adminAccount.getAddress().toString()}`)
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   ContractService.resetInstance()
 
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-    useHardcodedArtifact: true,
-    useLocalArtifactForToken: true,
-  })
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+    },
+  )
 
   return { wallet, adminAccount, contractService }
 }

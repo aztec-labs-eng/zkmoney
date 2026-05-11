@@ -321,7 +321,7 @@ describe("createRegisterTagRouter POST /", () => {
       })
 
       it("should normalize the tag before registering", async () => {
-        await post(testBaseUrl, { ...VALID_BODY, tag: "@Alice.zkmoney" })
+        await post(testBaseUrl, { ...VALID_BODY, tag: "@Alice.zk.money" })
         expect(mockRegister).toHaveBeenCalledWith(
           "alice",
           expect.any(String),

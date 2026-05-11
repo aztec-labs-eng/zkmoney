@@ -19,8 +19,9 @@ import { foundry } from "viem/chains"
 import ENSRegistryArtifact from "@ensdomains/ens-contracts/artifacts/contracts/registry/ENSRegistry.sol/ENSRegistry.json" with { type: "json" }
 import IExtendedResolverArtifact from "@ensdomains/ens-contracts/artifacts/contracts/resolvers/profiles/IExtendedResolver.sol/IExtendedResolver.json" with { type: "json" }
 import { CANONICAL_ENS_ADDRESS } from "./ens-utils.js"
+import { L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 
-const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
+const L1_RPC_URL = process.env.L1_RPC_URL ?? CORE_L1_RPC_URL.LOCAL
 
 const ENSRegistryAbi = ENSRegistryArtifact.abi
 

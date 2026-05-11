@@ -538,7 +538,10 @@ pub extern "C" fn noirc_abi_decode_error_jsi(
             DecodeErrorResult::String(display.to_string())
         }
         AbiErrorType::Custom(typ) => {
-            match decode_value(&mut data.into_iter(), &typ) {
+            // Upstream added a `name: &str` param to `decode_value` at noir 842974fc for
+            // more descriptive MissingParam errors. Passing "error" since this is a custom
+            // error payload decode.
+            match decode_value(&mut data.into_iter(), &typ, "error") {
                 Ok(input_value) => {
                     match JsonTypes::try_from_input_value(&input_value, &typ) {
                         Ok(json_types) => {

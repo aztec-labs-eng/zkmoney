@@ -1,8 +1,8 @@
 import { useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TokenService, TokenTransactionResult } from "@obsidion/sdk"
-import { TokenStorage } from "src/backend"
-import { Token } from "src/types"
+import type { TokenService, TokenTransactionResult } from "@obsidion/sdk"
+import { TokenStorage } from "src/core"
+import type { Token } from "src/types"
 import { validateAddress, validateAmount } from "src/utils"
 
 export const useTokenAction = (tokenService: TokenService | null) => {

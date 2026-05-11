@@ -11,3 +11,4 @@ export type {
   UseXmtpConversationState,
   XmtpRawMessage,
 } from "./useXmtpConversation"
+export { useHomeAppNotifications } from "./useHomeAppNotifications"

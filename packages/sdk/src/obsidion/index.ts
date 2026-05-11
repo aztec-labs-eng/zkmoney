@@ -9,6 +9,8 @@ export {
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
 export * from "./ObsidionAlphaTestWallet.js"
+// Public proving-progress helper (PerfBucketAccumulator stays internal).
+export { proveTxWithProgress } from "./proving-progress-helpers.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
@@ -16,10 +18,3 @@ export * from "./ObsidionAlphaTestWallet.js"
 // ObsidionWalletBackend is NOT barrel-exported for the same reason (imports @aztec/pxe/server).
 // Backend services should import directly:
 //   import { ObsidionWalletBackend } from "@obsidion/sdk/obsidion/ObsidionWalletBackend.js"
-
-// Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
-// export * from "./account/ObsidionAccount.js"
-// export * from "./account/ObsidionAccountContractManager.js"
-// export * from "./account/ObsidionAccountEntrypoint.js"
-// export * from "./authenticators/index.js"
-// export * from "./recovery/index.js"

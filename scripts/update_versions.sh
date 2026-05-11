@@ -58,8 +58,8 @@ echo "=================================================="
 
 echo "Updating Nargo.toml files..."
 
-# Find all Nargo.toml in the repo.
-for toml_file in $(find packages/sdk -type f -name 'Nargo.toml' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
+# Find all Nargo.toml in the repo (skip mobile workspace — bumped separately).
+for toml_file in $(find packages/contracts -type f -name 'Nargo.toml' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
   echo " -> Updating $toml_file"
 
   # Replace '0.67.0' with '0.68.0'
@@ -78,7 +78,7 @@ echo ""
 
 echo "Updating package.json files..."
 
-for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
+for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/packages/mobile/*'); do
   echo " -> Updating $json_file"
 
   # Use double quotes to allow variable expansion and properly escape the pattern

@@ -1,0 +1,353 @@
+// @obsidion/core/types — leaf type declarations for the obsidion workspace.
+//
+// Invariant: this module must not transitively import contract artifacts,
+// any @obsidion workspace package, or @aztec/* runtime entry points.
+// All @aztec/* references are type-only.
+
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { ContractArtifact } from "@aztec/stdlib/abi"
+import type { Fr } from "@aztec/aztec.js/fields"
+import type { TxReceipt } from "@aztec/stdlib/tx"
+import type { FieldLike } from "@aztec/aztec.js/abi"
+import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
+
+// ── Network ──────────────────────────────────────────────────────────
+
+// Re-export the runtime Network enum so its TYPE is reachable from the
+// types subpath. The single declaration lives in ../constants/index.ts.
+export { Network } from "../constants/index.js"
+import type { Network } from "../constants/index.js"
+
+/** Alias for call sites that import `NetworkType` instead of `Network`. */
+export type NetworkType = Network
+
+export type NetworkMap<T> = Record<Network, Record<string, T>>
+
+// ── Contracts ────────────────────────────────────────────────────────
+
+export type ContractName = (typeof DEFAULT_CONTRACTS_NAME)[number]
+
+// Re-export the FPCPaymentType type identity from constants for the same
+// reason — its runtime form lives there, but the type identity is reachable
+// from the types subpath.
+export { FPCPaymentType } from "../constants/index.js"
+
+// ── Contract service ─────────────────────────────────────────────────
+
+// FetchFunction type for pluggable fetch method
+export type FetchFunction = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+
+export interface ContractServiceOptions {
+  useHardcodedArtifact: boolean
+  useLocalArtifactForToken: boolean
+  dirPath?: string
+  fetchFunction?: FetchFunction
+  /** Custom address registry URL (defaults to remote registry, use for sandbox local server) */
+  addressRegistryURL?: string
+  /** Custom artifact registry URL */
+  artifactRegistryURL?: string
+  /** Called after L1 addresses are fetched from registry (token, portal, factory) */
+  onL1AddressesLoaded?: (addresses: {
+    token: string
+    portal: string
+    factory: string
+    resolver: string
+  }) => void
+}
+
+/** @deprecated Use ContractServiceOptions instead */
+export type ArtifactOptions = ContractServiceOptions
+
+// IContractServiceStorage.ts
+export interface IContractServiceStorage {
+  getLocalVersion(): Promise<string>
+  setLocalVersion(version: string): Promise<void>
+  getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
+  setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
+  getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
+  getContractAddress(name: ContractName): Promise<AztecAddress | null>
+  setContractAddress(name: ContractName, address: AztecAddress): Promise<void>
+  getArtifactHashCache(): Promise<Map<ContractName, string>>
+  setArtifactHashCache(name: ContractName, hash: string): Promise<void>
+  removeContract(name: ContractName): Promise<void>
+  clearContractAddressMap(): Promise<void>
+  clear(): Promise<void>
+  clearAll(): Promise<void>
+}
+
+// ── Auth ─────────────────────────────────────────────────────────────
+
+// Re-export the runtime AUTH_TYPE enum from constants for type identity.
+export { AUTH_TYPE } from "../constants/index.js"
+
+// ── Cross-cutting transaction/UI enum types ──────────────────────────
+
+export {
+  TokenActionEnum,
+  EmailPaymentActionEnum,
+  TransactionStatusEnum,
+  QueueStatus,
+  TransactionProgress,
+  OtherActionEnum,
+  Visibility,
+} from "../constants/index.js"
+
+// ── Transaction result types ─────────────────────────────────────────
+
+/**
+ * Base transaction result type with common fields
+ */
+export type BaseTransactionResult = {
+  txHash: string
+  revertReason?: {
+    functionErrorStack?: {
+      functionSelector?: string
+    }[]
+  }
+}
+
+/**
+ * Email Registry transaction result
+ */
+export type EmailRegistryResult = BaseTransactionResult & {
+  email: string
+}
+
+/**
+ * Identity Registry transaction result
+ */
+export type IdentityRegistryResult = BaseTransactionResult
+
+/**
+ * Pay-to-Email transaction results
+ */
+export type PayToEmailSendResult = BaseTransactionResult & {
+  email: string | null
+}
+
+export type PayToEmailCreateResult = BaseTransactionResult & {
+  payToEmailSecret: string
+  senderAddress: string
+  partialAddress: string
+  email: string
+}
+
+export type PayToEmailClaimResult = BaseTransactionResult & {
+  receipt: TxReceipt
+}
+export type PayToEmailRefundResult = BaseTransactionResult
+
+/**
+ * Service transaction promise types
+ */
+export type EmailTransactionResult = {
+  txPromise: Promise<EmailRegistryResult>
+  txHash: Promise<string>
+}
+
+export type EmailRemoveTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type IdentityTransactionResult = {
+  txPromise: Promise<IdentityRegistryResult>
+  txHash: Promise<string>
+}
+
+export type PayToEmailSendTransactionResult = {
+  txPromise: Promise<PayToEmailSendResult>
+  txHash: Promise<string>
+}
+
+export type PayToEmailCreateTransactionResult = {
+  txPromise: Promise<PayToEmailCreateResult>
+  txHash: Promise<string>
+  payToEmailSecret: string
+  senderAddress: string
+  partialAddress: string
+  email: string
+  tokenAddress: string
+  initHash: string
+  classID: string
+  ciphertext: Fr[]
+}
+
+export type PayToEmailClaimTransactionResult = {
+  txPromise: Promise<PayToEmailClaimResult>
+  txHash: Promise<string>
+}
+
+export type PayToEmailRefundTransactionResult = {
+  txPromise: Promise<PayToEmailRefundResult>
+  txHash: Promise<string>
+}
+
+export type TokenTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type AutoShieldTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+export type AccountTransactionResult = {
+  txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+/**
+ * ZKP Escrow transaction results
+ */
+export type PaylinkZKPNameCreateResult = BaseTransactionResult & {
+  paylinkSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type PaylinkZKPNameClaimResult = BaseTransactionResult & {
+  receipt: TxReceipt
+}
+export type PaylinkZKPNameRefundResult = BaseTransactionResult
+
+export type PaylinkZKPNameCreateTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameCreateResult>
+  txHash: Promise<string>
+  paylinkSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type PaylinkZKPNameClaimTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameClaimResult>
+  txHash: Promise<string>
+}
+
+export type PaylinkZKPNameRefundTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameRefundResult>
+  txHash: Promise<string>
+}
+
+/**
+ * Paylink Twitter transaction results
+ */
+export type PaylinkTwitterRefundResult = BaseTransactionResult
+
+export type PaylinkTwitterRefundTransactionResult = {
+  txPromise: Promise<PaylinkTwitterRefundResult>
+  txHash: Promise<string>
+}
+
+// ── Pure-data paylink commitment / claim types (R8 conditional move) ─
+// Types whose import chains stay clean (only @aztec/* in type position) move
+// here. Proof-bearing types that depend on twitter att_verifier_parsing or
+// @zkpassport/utils stay in @obsidion/sdk's services/paylink/types.ts.
+
+/**
+ * Email paylink commitment input - just the email
+ */
+export interface EmailCommitmentInput {
+  email: string
+}
+
+/**
+ * Name paylink commitment input - just first and last name
+ */
+export interface NameCommitmentInput {
+  firstName: string
+  lastName: string
+}
+
+/**
+ * Twitter paylink commitment input - just the username
+ */
+export interface TwitterCommitmentInput {
+  username: string
+}
+
+/**
+ * Union type for commitment inputs
+ */
+export type CommitmentInput =
+  | string
+  | EmailCommitmentInput
+  | NameCommitmentInput
+  | TwitterCommitmentInput
+
+export type PayLinkAsset = {
+  name: string
+  symbol: string
+  address: string
+  decimals: number
+  balance?: number
+  publicBalance?: number
+  privateBalance?: number
+  price?: number
+  change?: number
+  changeAmount?: number
+  logo?: string
+}
+
+/**
+ * Base claim input type
+ */
+export interface BaseClaimInput {
+  // Processor-specific data will be added by each implementation
+  [key: string]: unknown
+}
+
+/**
+ * Google email claim input — JWT from Google Sign-In.
+ */
+export interface GoogleEmailClaimInput {
+  jwt: string
+  provider: "google"
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
+}
+
+/**
+ * Apple email claim input — JWT from Apple Sign-In plus authorization code
+ * (required for c_hash verification).
+ */
+export interface AppleEmailClaimInput {
+  jwt: string
+  provider: "apple"
+  authorizationCode: string
+  /** Random preimage r such that poseidon2(r, address) equals the JWT nonce claim. */
+  nonce_preimage: bigint
+}
+
+/**
+ * Email claim input — supports Google and Apple Sign-In.
+ * Plain string is kept for backwards compat (treated as Google).
+ * Parsing via prepareJwtFromProvider and encoding into
+ * EncodedJwtInput both happen inside EmailPaylinkProcessor.
+ */
+export type EmailClaimInput = string | GoogleEmailClaimInput | AppleEmailClaimInput
+
+/**
+ * Direct paylink claim input — no proof needed.
+ */
+export interface DirectClaimInput extends BaseClaimInput {}
+
+/**
+ * Email paylink (ZK-JWT) — nested proof bundle verified in-contract via `verify_jwt`.
+ */
+export interface ZkProofClaimInput {
+  zkProof: {
+    vkey: FieldLike[]
+    proof: FieldLike[]
+    public_inputs: string[]
+  }
+}

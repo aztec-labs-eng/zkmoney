@@ -3,8 +3,10 @@ import { ContractService } from "../src/services/index.js"
 import { AztecAddress, createAztecNodeClient, createPXEClient } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { Network } from "@obsidion/sdk"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-const PXE_URL = "http://localhost:8080"
+const PXE_URL = AZTEC_NODE_URL
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 
@@ -13,7 +15,7 @@ const node = createAztecNodeClient("https://https://aztec-testnet-fullnode.zkv.x
 // pnpm test scripts/fetchTokenBalance.test.ts
 
 export async function fetchTokenBalance() {
-  ContractService.getInstance(node, pxe, "testnet")
+  ContractService.getInstance(node, pxe, Network.TESTNET)
   const account = (await getDeployedTestAccountsWallets(pxe))[0]
 
   const tokenContract = await TokenContract.at(

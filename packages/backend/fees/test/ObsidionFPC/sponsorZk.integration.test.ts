@@ -38,18 +38,22 @@ import { createHash } from "crypto"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { profileInteraction } from "../utils.js"
-import { ObsidionWallet } from "../../../../sdk/src/obsidion/ObsidionWallet.js"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-const SANDBOX_URL = "http://localhost:8080"
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 
 // Paths to proof/vk from `node scripts/generate-cert-chain-proof.mjs full --prove` (bb output)
@@ -316,7 +320,7 @@ describe("ZK Sponsor Flow Integration", () => {
     const sigBytes = Array.from(signature.toBuffer())
 
     // Estimate gas
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
     })
 

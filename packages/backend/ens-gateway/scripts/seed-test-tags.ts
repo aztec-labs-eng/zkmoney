@@ -17,16 +17,16 @@ import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { computeRegisterMessage } from "../src/utils/schnorrAuth.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ── Config ──────────────────────────────────────────────────────────────────
 
-const SERVER_URL = process.env.SERVER_URL ?? "http://localhost:5030"
-const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+const SERVER_URL = process.env.SERVER_URL ?? `http://localhost:${SERVICE_PORTS.ensGateway}`
+const ROLLUP_ID = process.env.ROLLUP_ID ?? "0xf6d0d42ace06829becb78c74f49879528fc632c1"
 // Default: the current mobile account from the app logs. Override via env for
 // different installs.
 const L2_ADDRESS =
-  process.env.L2_ADDRESS ??
-  "0x07eda96abdf97fd7cb27a5634fc2b0b6b251ccdd4ee7a786a7d1476bb6072745"
+  process.env.L2_ADDRESS ?? "0x07eda96abdf97fd7cb27a5634fc2b0b6b251ccdd4ee7a786a7d1476bb6072745"
 
 async function fetchRollupId(): Promise<string> {
   if (process.env.ROLLUP_ID) return process.env.ROLLUP_ID
@@ -101,7 +101,7 @@ async function seedOne(tag: string, secretHex: string, rollupId: string, xmtpAdd
     xmtpAddress,
   }
 
-  console.log(`\nRegistering @${tag}.zkmoney...`)
+  console.log(`\nRegistering @${tag}.zk.money...`)
   console.log(`  l2Address: ${L2_ADDRESS}`)
   console.log(`  taggingPubKey: ${pubKeyHex.slice(0, 18)}...`)
 
@@ -129,7 +129,9 @@ async function main() {
 
   console.log("Seeding test tags")
   console.log(`  Server:    ${SERVER_URL}`)
-  console.log(`  RollupId:  ${rollupId}${process.env.ROLLUP_ID ? " (env override)" : " (from Aztec node)"}`)
+  console.log(
+    `  RollupId:  ${rollupId}${process.env.ROLLUP_ID ? " (env override)" : " (from Aztec node)"}`,
+  )
   console.log(`  L2Address: ${L2_ADDRESS}`)
 
   for (const contact of TEST_CONTACTS) {

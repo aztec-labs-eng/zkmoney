@@ -11,6 +11,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   Visibility,
+  Network,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -25,10 +26,16 @@ import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import dotenv from "dotenv"
 dotenv.config()
 
-const SANDBOX_URL = "http://localhost:8080"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
+
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 
 describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount
@@ -62,13 +69,19 @@ describe("FeeJuiceBridgeHandler", () => {
     recipientAccount = accounts[1]
 
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
     ContractService.resetInstance()
-    contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-      useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
-    })
+    contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      Network.SANDBOX,
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
 
     // Initialize FPC deployer (non-singleton)
     fpcDeployer = new FPCDeployer(
@@ -210,8 +223,13 @@ describe("FeeJuiceBridgeHandler", () => {
       expect(balance).toBe(FEE_JUICE_AMOUNT)
     }, 180000)
 
-    // TODO: This works, we need to add the FPC to be allowed to pay for transactions,
-    // for this it needs to be on the allow list.
+    // Skipped: fpc_contract imports `Token` from ../../wonderland_token and calls
+    // `Token::at(accepted_asset).transfer_private_to_public(...)`, but the test
+    // deploys an ObsidionToken (via deployTestToken) which doesn't have
+    // `transfer_private_to_public`. The call fails client-side with
+    // "Function artifact not found for contract <token> and selector 0xaf28c76f".
+    // Fix requires either porting fpc_contract to the Obsidion token interface
+    // or deploying a Wonderland-compatible token in this test.
     it.skip("should verify FPC can pay for transactions", async () => {
       const balanceBefore = await bridgeHandler.getL2Balance(
         fpcAddress,
@@ -348,7 +366,9 @@ describe("FeeJuiceBridgeHandler", () => {
 
   describe("Aztec's Existing Sponsored FPC", () => {
     it("should register Aztec's pre-deployed Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       expect(paymentMethod).toBeDefined()
       const fpcContract = paymentMethod.getFeePayer()
@@ -358,7 +378,9 @@ describe("FeeJuiceBridgeHandler", () => {
     })
 
     it("should use Aztec's FPC for fee payment", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       // Use the payment method in a transaction
       const sendOptions = {

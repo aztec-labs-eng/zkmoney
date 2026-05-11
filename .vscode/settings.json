@@ -2,5 +2,6 @@
   "editor.defaultFormatter": "esbenp.prettier-vscode",
   "editor.formatOnSave": true,
   "prettier.tabWidth": 2,
-  "noir.nargoPath": "/Users/niallcheetham/.nargo/bin/nargo"
+  "js/ts.tsdk.path": "node_modules/.pnpm/typescript@5.7.3/node_modules/typescript/lib",
+  "js/ts.tsdk.promptToUseWorkspaceVersion": true
 }

@@ -11,15 +11,20 @@ import {
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/registryUrls.js"
 import {
+  ADDRESS_REGISTRY_URL,
+  ARTIFACT_REGISTRY_URL,
+  DEFAULT_CONTRACTS,
+  DEFAULT_CONTRACTS_NAME,
+  Network,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
+import type {
   ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
-  NetworkType,
   FetchFunction,
-} from "./types.js"
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, networks } from "./constants.js"
+} from "@obsidion/core/types"
 import { getHardcodedArtifact } from "./utils.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
@@ -31,7 +36,7 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
 export class ContractService {
   private node: AztecNode
   private pxe: PXE
-  private network: NetworkType
+  private network: Network
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
@@ -46,7 +51,7 @@ export class ContractService {
    * @param storage - Storage implementation (required)
    * @param node - Aztec node instance
    * @param pxe - PXE instance
-   * @param network - Network type (testnet, sandbox, mainnet)
+   * @param network - Network (testnet, sandbox, mainnet)
    * @param options - Contract service options (includes artifact/address config and fetch function)
    * @param addressRegistryURL - URL for the address registry
    * @param artifactRegistryURL - URL for the artifact registry
@@ -79,9 +84,9 @@ export class ContractService {
     storage?: IContractServiceStorage,
     node?: AztecNode,
     pxe?: PXE,
-    network?: NetworkType,
+    network?: Network,
     options?: ContractServiceOptions,
-    addressRegistryURL: string = ADDRESS_REGISTRY_URL,
+    addressRegistryURL?: string,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
   ): ContractService {
     if (ContractService.instance) {
@@ -94,10 +99,16 @@ export class ContractService {
       throw new Error("First call to getInstance requires at least storage or network parameter")
     }
 
-    // Use local registry for sandbox, remote for other networks
+    // Distinguish "caller didn't pass" (undefined → fall back to defaults) from
+    // "caller explicitly passed empty" ("" → honor, disables remote registry
+    // auto-fetch in fetchAddressesForRegistry). The deploy script relies on the
+    // latter to avoid polluting local storage with stale remote addresses.
     const resolvedAddressRegistryURL =
-      addressRegistryURL ||
-      (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+      addressRegistryURL !== undefined
+        ? addressRegistryURL
+        : network === Network.SANDBOX
+          ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+          : ADDRESS_REGISTRY_URL
 
     ContractService.instance = new ContractService(
       storage,
@@ -123,7 +134,7 @@ export class ContractService {
     storage: IContractServiceStorage | undefined,
     node: AztecNode | undefined,
     pxe: PXE | undefined,
-    network: NetworkType = "testnet",
+    network: Network = Network.TESTNET,
     addressRegistryURL: string,
     artifactRegistryURL: string,
     options?: ContractServiceOptions,
@@ -132,9 +143,6 @@ export class ContractService {
     this.node = node!
     this.pxe = pxe!
     this.network = network
-    if (storage) {
-      this.storage.switchNetwork(network)
-    }
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
@@ -145,10 +153,7 @@ export class ContractService {
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
   }
 
-  /**
-   * Get the currently active network
-   */
-  public getActiveNetwork(): NetworkType {
+  public getNetwork(): Network {
     return this.network
   }
 
@@ -162,19 +167,6 @@ export class ContractService {
 
   public async getVersion(): Promise<string> {
     return await this.storage.getLocalVersion()
-  }
-
-  /**
-   * Set the active network
-   */
-  public async setActiveNetwork(node: AztecNode, pxe: PXE, network: NetworkType): Promise<void> {
-    // TODO: network validation by fetching chain id from both node and pxe
-    this.node = node
-    this.pxe = pxe
-    this.network = network
-    if (this.storage) {
-      this.storage.switchNetwork(network)
-    }
   }
 
   public setAddressRegistryURL(url: string): void {
@@ -245,11 +237,15 @@ export class ContractService {
    * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
   public async fetchAddressesForRegistry(): Promise<void> {
-    // Skip registry fetch if using local/hardcoded artifacts
-    // if (this.options.useHardcodedArtifact) {
-    //   console.log(`Skipping registry fetch - using local artifacts`)
-    //   return
-    // }
+    // When the caller explicitly sets addressRegistryURL to "" they're saying
+    // "the local storage is the source of truth — do not reach out to a remote
+    // registry." The deploy script needs this: auto-fetching from the canonical
+    // HTTPS registry during a fresh deploy pulls in stale addresses from a
+    // previous chain version and the deploy then "skips" contracts that aren't
+    // actually on-chain, leaving the registry inconsistent.
+    if (!this.addressRegistryURL) {
+      return
+    }
 
     if (this.fetchAddressPromise) {
       return await this.fetchAddressPromise
@@ -358,9 +354,7 @@ export class ContractService {
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
-      (contract) =>
-        contract !== DEFAULT_CONTRACTS.obsidionAccount &&
-        contract !== DEFAULT_CONTRACTS.paylinkEmail,
+      (contract) => contract !== DEFAULT_CONTRACTS.paylinkEmail,
     ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
@@ -752,7 +746,7 @@ export class ContractService {
 
       if (!existingInstance) {
         const artifact = await this.getArtifactForContract(
-          contractName ?? DEFAULT_CONTRACTS.obsidionAccount,
+          contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
         // Register the contract
@@ -794,17 +788,6 @@ export class ContractService {
 
   public async removeContract(name: ContractName): Promise<void> {
     await this.storage.removeContract(name)
-    const currentNetwork = this.network
-
-    for (const network of networks) {
-      if (currentNetwork !== network) {
-        this.storage.switchNetwork(network as NetworkType)
-        await this.storage.removeContract(name)
-      }
-    }
-
-    // switch back to the current network
-    this.storage.switchNetwork(currentNetwork)
   }
 
   public async clearCache(): Promise<void> {

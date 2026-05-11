@@ -273,7 +273,7 @@ describe("createUpdateTagRouter PUT /", () => {
       })
 
       it("should normalize both tags before updating", async () => {
-        await put(testBaseUrl, { ...VALID_BODY, oldTag: "@Alice.zkmoney", newTag: "@Bob.zkmoney" })
+        await put(testBaseUrl, { ...VALID_BODY, oldTag: "@Alice.zk.money", newTag: "@Bob.zk.money" })
         expect(mockUpdateTag).toHaveBeenCalledWith("alice", "bob", expect.any(String))
       })
     })

@@ -79,6 +79,12 @@ config.resolver.alias = {
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
   "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
+  // @obsidion/core — leaf workspace package with two named subpath exports.
+  // Alias both to SOURCE so Metro doesn't fall through to dist/ via the
+  // package.json exports map (matches how the other @obsidion packages
+  // above are resolved here).
+  "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
+  "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
 }
 
 // Add ES module support
@@ -143,6 +149,9 @@ config.resolver.blockList = exclusionList([
   // Block node_modules and dist in contracts
   ...["../../contracts/node_modules", "../../contracts/dist"].map(createBlockRegex),
 
+  // Block node_modules and dist in core (use source via alias)
+  ...["../../core/node_modules", "../../core/dist"].map(createBlockRegex),
+
   // Block wrapper packages' node_modules
   ...["../obsidion/front-core-mobile/node_modules", "../obsidion/sdk-mobile/node_modules"].map(
     createBlockRegex,
@@ -151,11 +160,16 @@ config.resolver.blockList = exclusionList([
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
   ...[
     "../aztec/foundation",
-    "../aztec/pxe",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
   ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
+
+  // Block test files and helpers — these are Vitest-only and must not land in the RN bundle.
+  // Added as literal regexes (not via createBlockRegex) because these are content-based
+  // patterns, not path prefixes.
+  /.*\.test\.tsx?$/,
+  /.*\/__test-helpers__\/.*/,
 ])
 
 // Custom resolver DISABLED - causes roundToNearestPixel errors
@@ -183,7 +197,6 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *
  * pnpm.overrides: {
  *   "@aztec/foundation": "workspace:*",
- *   "@aztec/pxe": "workspace:*",
  *   "@aztec/noir-acvm_js": "workspace:*",
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
@@ -230,18 +243,29 @@ config.watcher = {
 // Watch folders - Metro watches these for file changes
 // With unstable_enableSymlinks = true, Metro needs to watch all directories
 // that symlinks point to, including their node_modules for SHA-1 computation.
+//
+// IMPORTANT: every directory listed here is crawled by Watchman on cold start
+// AND every file change inside it triggers a Metro graph invalidation. Heavy
+// non-JS subdirectories inside these roots (Rust target/, XCFrameworks/, iOS
+// build artifacts) are excluded by per-package .watchmanconfig files at the
+// package root (see ../aztec/bb-rn.js/.watchmanconfig and the noir/*
+// equivalents) — that's where the cold-start / RSS win comes from for the
+// native packages. We do NOT trim node_modules / .pnpm out of watchFolders:
+// with unstable_enableSymlinks=true, Metro follows pnpm symlinks during
+// resolution and then needs the resolved target reachable from a watched
+// root in order to compute SHA-1. Removing them produces:
+//   "Failed to get the SHA-1 for: .../expo-router/entry.js"
 config.watchFolders = [
   // Mobile workspace packages (source files)
   path.resolve(__dirname, "../aztec/foundation"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
-  path.resolve(__dirname, "../aztec/pxe"),
-  path.resolve(__dirname, "../../pxe/dest"), // symlink target for mobile pxe fork's dest/
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
   path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
+  path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
@@ -249,13 +273,20 @@ config.watchFolders = [
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../contracts"),
+  path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
   path.resolve(__dirname, "../../l1-bridge"),
-  // Parent node_modules for transitive dependencies
+  // Parent node_modules for transitive dependencies. Required because pnpm
+  // symlinks inside wallet-mobile/node_modules resolve into ../node_modules
+  // (and into .pnpm beneath it) — Metro needs those paths watchable to
+  // compute SHA-1 for symlinked packages.
   path.resolve(__dirname, "../node_modules"),
-  // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages
-  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm (has @aztec/constants)
-  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm (has @aztec/entrypoints)
+  // pnpm content-addressed stores. Same reason: workspace packages and
+  // transitive deps from front-core/sdk are symlinked here and Metro needs
+  // SHA-1 computation to succeed. Big crawl on cold start, but mandatory
+  // with unstable_enableSymlinks=true.
+  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm
+  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm
 ]
 
 module.exports = config

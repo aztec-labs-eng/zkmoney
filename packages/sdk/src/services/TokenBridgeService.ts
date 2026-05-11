@@ -2,6 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -111,11 +112,17 @@ export class TokenBridgeService extends ServiceContractBase {
     const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
     const rawAmount = useRawAmount ? BigInt(amount) : await this.tokenService.parseAmount(amount)
 
-    // Create authwit: bridge calls burn_private on token from user
+    // Fresh nonce per call — the authwit's nullifier is derived from the inner
+    // hash of the burn call, so reusing nonce=0 across two identical-amount
+    // withdrawals emits a duplicate nullifier and the second tx reverts with
+    // "Existing nullifier". Must match between the authwit and the bridge call.
+    const authwitNonce = Fr.random()
+
     const authwit = await this.tokenService.constructBurnCallAuthwit(
       userAccount.getAddress(),
       rawAmount,
       bridgeContract.address,
+      authwitNonce,
     )
 
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
@@ -129,7 +136,7 @@ export class TokenBridgeService extends ServiceContractBase {
       const interaction = bridgeContract.methods.exit_to_l1_private(
         l1Recipient,
         rawAmount,
-        0, // authwit nonce
+        authwitNonce,
       )
       return { interaction, amount: rawAmount, humanReadableAmount }
     }
@@ -138,15 +145,18 @@ export class TokenBridgeService extends ServiceContractBase {
       txHash,
       amount,
       humanReadableAmount,
+      receipt,
     }: {
       txHash: string
       amount: bigint
       humanReadableAmount: string
+      receipt: TxReceipt
     }) => ({
       txHash,
       amount,
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
+      blockNumber: receipt.blockNumber,
     })
 
     return this.sendAndWait(initFn, buildResult, {

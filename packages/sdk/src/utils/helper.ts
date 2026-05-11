@@ -4,7 +4,7 @@ import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { TxSendResultMined } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, TxSendResultMined } from "@aztec/aztec.js/contracts"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
@@ -93,33 +93,40 @@ export const isValidBool = (response: Fr[][]): boolean => {
 
 let feeJuiceContract: FeeJuiceContract | undefined
 
+// `null` means intentionally omit an external fee payer and let the account pay
+// with its existing fee juice balance.
+export type EmptyTxFeePaymentMethod = FeePaymentMethod | null
+
 export const sendEmptyTx = async (
   wallet: ObsidionWallet,
   account: Account,
-  feePaymentMethod?: FeePaymentMethod,
+  feePaymentMethod?: EmptyTxFeePaymentMethod,
 ): Promise<TxSendResultMined<TxReceipt>> => {
   console.log("sendEmptyTx...")
-
-  const paymentMethod = feePaymentMethod ?? (await getSponsoredFeePaymentMethod(wallet.pxe))
 
   if (!feeJuiceContract) {
     const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
     feeJuiceContract = FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
 
-  return await feeJuiceContract.methods.check_balance(0n).send({
+  const sendOptions: SendInteractionOptions = {
     from: account.getAddress(),
-    fee: {
-      paymentMethod,
-    },
-  })
+  }
+
+  if (feePaymentMethod !== null) {
+    sendOptions.fee = {
+      paymentMethod: feePaymentMethod ?? (await getSponsoredFeePaymentMethod(wallet.pxe)),
+    }
+  }
+
+  return await feeJuiceContract.methods.check_balance(0n).send(sendOptions)
 }
 
 export const sendEmptyTxs = async (
   wallet: ObsidionWallet,
   account: Account,
   count: number,
-  feePaymentMethod?: FeePaymentMethod,
+  feePaymentMethod?: EmptyTxFeePaymentMethod,
 ) => {
   for (let i = 0; i < count; i++) {
     const currentBlock = await wallet.node.getBlockNumber()

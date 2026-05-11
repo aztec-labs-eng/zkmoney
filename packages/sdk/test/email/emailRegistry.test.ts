@@ -1,4 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
+import path from "path"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   restoreFetch,
@@ -13,12 +14,13 @@ import {
   shouldProfile,
   deployAndSetupEmailRegistry,
   simulateIsValidJwk,
+  getChainTimestamp,
+  writeZkJwtProverToml,
 } from "../utils"
-import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { computeNonce, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
+import { computeNonce, encodeJwtInput, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
 import { EmailRegistryContract } from "@obsidion/contracts"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { ContractService } from "@obsidion/contracts"
@@ -38,27 +40,32 @@ process.on("unhandledRejection", (reason, promise) => {
 // Define the return type for our safe registration helper
 type SafeRegistrationResult =
   | { success: false; error: any }
-  | { success: true; result: EmailTransactionResult }
+  | { success: true; result: any }
 
 /**
- * Special test helper for safely making email registration calls that are expected to fail
+ * Special test helper for safely making email registration calls that are expected to fail.
+ *
+ * The SDK no longer exposes `registerEmail` (the binding mutators were removed when the
+ * account ↔ email feature was nuked). These admin / JWT-validation tests still need to
+ * exercise the contract's `_add_email_pub` validation paths (nonce mismatch, signature
+ * tampering, stale iat, etc.), so the helper now invokes the contract directly via
+ * `add_email`, mirroring the deleted SDK method.
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
   account: Account,
   input: JwtInput,
-  preEmailHash: bigint,
-  subHash: bigint,
+  _preEmailHash: bigint,
+  _subHash: bigint,
 ): Promise<SafeRegistrationResult> => {
   try {
-    // Directly call the method but ensure we catch any errors immediately
-    const result = await emailRegistryService.registerEmail(input, preEmailHash, subHash, account)
-    // Must await the txPromise to see if the transaction actually succeeds or fails
-    await result.txPromise
+    const emailRegistry = await emailRegistryService.getEmailRegistryContract()
+    const { receipt: result } = await emailRegistry.methods
+      .add_email(encodeJwtInput(input))
+      .send({ from: account.getAddress() })
     console.log("result: ", result)
     return { success: true, result }
   } catch (error: any) {
-    // Log the error but don't re-throw - this is expected to fail in test
     console.log("Email registration failed as expected:", error.message)
     return { success: false, error }
   }
@@ -130,21 +137,28 @@ describe("EmailRegistryContract", () => {
     const userNonce3 = computeNonce(userJwt3Preimage, userAccount.getAddress().toBigInt())
     appleNonce = computeNonce(appleNoncePreimage, appleAccount.getAddress().toBigInt())
 
-    const jwtPayload1 = createJwtPayload(undefined, userNonce1)
+    // Anchor JWT `iat` to chain clock, not wall clock. The sandbox's block
+    // timestamps advance faster than real time, so Date.now() can fall
+    // outside the contract's iat / context.timestamp() window.
+    const chainNow = await getChainTimestamp(node)
+    const iatForJwt = chainNow - 60
+
+    const jwtPayload1 = createJwtPayload(undefined, userNonce1, { iat: iatForJwt })
     const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
     // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
-    const now = Math.floor(Date.now() / 1000)
     const jwtPayload2WithOverrides = {
       ...jwtPayload2,
-      iat: now - 1000000,
+      iat: iatForJwt - 1000000,
       iss: "https://accounts.googles.com",
     }
     const jwtPayload3 = createThirdJwtPayload(jwtPayload1, userNonce3)
     // Correct iss and nonce for userAccount, but iat far in the past — triggers Timestamp mismatch
-    const jwtPayloadStaleIat = createJwtPayload(undefined, userNonce1, { iat: now - 1000000 })
+    const jwtPayloadStaleIat = createJwtPayload(undefined, userNonce1, {
+      iat: iatForJwt - 1000000,
+    })
 
     // Generate mock Apple JWT and keys
-    mockApple = generateAppleSignInFixture("test@apple.com", appleNonce)
+    mockApple = generateAppleSignInFixture("test@apple.com", appleNonce, iatForJwt)
 
     console.log("mockApple aud", mockApple.aud)
 
@@ -220,6 +234,14 @@ describe("EmailRegistryContract", () => {
     subHash3 = processedJwt3Result.subHash
 
     calculatedSubHash1 = subHash1.toString()
+
+    // Opt-in: dump the happy-path JwtInput into the zkJWT circuit's Prover.toml
+    // so `pnpm prove:zkjwt --prove` can regenerate a matching proof.
+    if (process.env.DUMP_ZKJWT_PROVER_TOML) {
+      const dest = path.resolve(__dirname, "../../../contracts/circuits/zkJWT/Prover.toml")
+      writeZkJwtProverToml(dest, processedJwt, userAccount.getAddress().toString())
+      console.log(`Wrote zkJWT Prover.toml: ${dest}`)
+    }
   })
 
   // Restore the original fetch after all tests
@@ -251,20 +273,26 @@ describe("EmailRegistryContract", () => {
     // Ensure appleAccount is registered with the wallet
     await wallet.setAccounts([appleAccount])
 
-    const result = await emailRegistryService.registerEmail(
-      processedAppleJwt.input,
-      processedAppleJwt.emailHash,
-      processedAppleJwt.subHash,
-      appleAccount,
-      { profile },
-    )
-    await result.txPromise
-    expect(result).toBeDefined()
+    // Invoke add_email directly (the SDK's registerEmail wrapper was removed
+    // when the account ↔ email binding feature was nuked). The validation
+    // path under test is the contract's, not the wrapper's.
+    await emailRegistryContract.methods
+      .add_email(encodeJwtInput(processedAppleJwt.input))
+      .send({ from: appleAccount.getAddress() })
 
-    const address = await emailRegistryService.getRegisteredAddress(
-      processedAppleJwt.email,
-      appleAccount,
-    )
+    // Look up the registration directly via the contract using the storage key
+    // it actually uses: email_hash = poseidon2(sub_hash, pre_email_hash).
+    // `processedAppleJwt.emailHash` is the pre-email hash (a misnomer in
+    // prepareJwtFromProvider). The deleted registerEmail wrapper used to push
+    // subHash -> backend so EmailRegistryService.getRegisteredAddress could
+    // recover this composition; that backend write is out of scope here.
+    const fullEmailHash = poseidon2Hash([
+      processedAppleJwt.subHash,
+      processedAppleJwt.emailHash,
+    ])
+    const { result: address } = await emailRegistryContract.methods
+      .get_associated_address(new Fr(fullEmailHash))
+      .simulate({ from: appleAccount.getAddress() })
     console.log("address", address?.toString())
     expect(address?.toString()).toBe(appleAccount.getAddress().toString())
   })
@@ -358,20 +386,23 @@ describe("EmailRegistryContract", () => {
   it("rejects a JWT with a stale iat", async () => {
     // processedJwtStaleIat has iat = now - 1000000, which exceeds ALLOWED_DELAY.
     // The _add_email_pub public function checks: iat < timestamp <= iat + ALLOWED_DELAY.
-    const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
-      userAccount,
-      processedJwtStaleIat,
-      preEmailHash1,
-      subHash1,
-    )
-
-    console.log("result: ", result)
-
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.message).toContain("Timestamp mismatch")
+    // This assertion fires in public execution, not the private side, so we simulate
+    // (rather than send) — public revert reasons are intentionally opaque on receipts
+    // for privacy, but the simulator surfaces the assertion message.
+    const emailRegistry = await emailRegistryService.getEmailRegistryContract()
+    let error: any
+    try {
+      await emailRegistry.methods
+        .add_email(encodeJwtInput(processedJwtStaleIat))
+        .simulate({ from: userAccount.getAddress() })
+    } catch (e) {
+      error = e
     }
+
+    console.log("stale-iat simulate error: ", error)
+
+    expect(error).toBeDefined()
+    expect(error.message).toContain("Timestamp mismatch")
   })
 
   it("uses a different payload", async () => {
@@ -396,132 +427,6 @@ describe("EmailRegistryContract", () => {
     console.log("result: ", result)
 
     expect(result.success).toBe(false)
-  })
-
-  it("it works", async () => {
-    const result = await emailRegistryService.registerEmail(
-      processedJwt,
-      preEmailHash1,
-      subHash1,
-      userAccount,
-      { profile },
-    )
-
-    await result.txPromise
-    email1 = (await result.txPromise).email
-
-    expect(result).toBeDefined()
-
-    const address = await emailRegistryService.getRegisteredAddress(email1, userAccount)
-    console.log("address", address?.toString())
-    expect(address?.toString()).toBe(userAccount.getAddress().toString())
-  })
-
-  it("should fail if the email is already registered", async () => {
-    // const new_account = wallets[2]
-    //check the email in the registry to advance the block
-
-    // Use safe registration helper - expected to fail with Email already exists
-    const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
-      userAccount,
-      processedJwt,
-      preEmailHash1,
-      subHash1,
-    )
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.message).toContain("Email already exists")
-    }
-  })
-
-  it("changes the email", async () => {
-    // First calculate the old email hash correctly using the same subHash we used for registration
-    console.log("Sending empty transactions...")
-
-    const oldAddress = await emailRegistryService.getRegisteredAddress(email1, userAccount)
-    console.log("oldAddress", oldAddress?.toString())
-    expect(oldAddress?.toString()).toBe(userAccount.getAddress().toString())
-
-    // Change the email
-    const change = await emailRegistryService.changeEmail(
-      email1,
-      processedJwt3,
-      preEmailHash3,
-      subHash3,
-      userAccount,
-      { profile },
-    )
-    await change.txPromise
-    email2 = (await change.txPromise).email
-
-    const newAddress = await emailRegistryService.getRegisteredAddress(email2, userAccount)
-    console.log("newAddress", newAddress?.toString())
-
-    expect(newAddress?.toString()).toBe(userAccount.getAddress().toString())
-  })
-
-  it("removes the email", async () => {
-    const address = await emailRegistryService.getRegisteredAddress(email2, userAccount)
-    expect(address?.toString()).toBe(userAccount.getAddress().toString())
-
-    const remove = await emailRegistryService.removeEmail(email2, userAccount, { profile })
-    await remove.txPromise
-
-    // Check the email is removed
-    const address2 = await emailRegistryService.getRegisteredAddress(email2, userAccount)
-    expect(address2).toBe(null)
-  })
-
-  it("it works 2", async () => {
-    const block2 = await node.getBlockNumber()
-    console.log("block2", block2)
-
-    const result = await emailRegistryService.registerEmail(
-      processedJwt,
-      preEmailHash1,
-      subHash1,
-      userAccount,
-      { profile },
-    )
-    await result.txPromise
-    console.log("result", result)
-    expect(result).toBeDefined()
-
-    // Calculate final hash using pre-computed hashes from beforeAll
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash1])
-
-    const { result: address } = await emailRegistryContract.methods
-      .get_associated_address(finalEmailHash)
-      .simulate({ from: userAccount.getAddress() })
-    console.log("address", address.toString())
-    expect(address.toString()).toBe(userAccount.getAddress().toString())
-  })
-
-  it("removes email with proof", async () => {
-    // After "it works 2", email1 is registered for userAccount.
-    // Use the same JWT (processedJwt) to remove it via removeEmailWithProof.
-    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash1])
-
-    // Verify email is registered
-    const { result: addressBefore } = await emailRegistryContract.methods
-      .get_associated_address(finalEmailHash)
-      .simulate({ from: userAccount.getAddress() })
-    expect(addressBefore.toString()).toBe(userAccount.getAddress().toString())
-
-    // Remove with proof using the same JWT
-    const remove = await emailRegistryService.removeEmailWithProof(processedJwt, userAccount, {
-      profile,
-    })
-    await remove.txPromise
-
-    // Verify email is removed (should throw "address does not exist")
-    await expect(
-      emailRegistryContract.methods
-        .get_associated_address(finalEmailHash)
-        .simulate({ from: userAccount.getAddress() }),
-    ).rejects.toThrow()
-    console.log("Email removed with proof successfully")
   })
 
   // Add tests to verify Google public key management

@@ -1,0 +1,58 @@
+import Foundation
+
+/// One row in the contact chat history. Each role corresponds to a different
+/// bubble treatment in `ContactChatBubble`. `dateLabel` drives the date
+/// separator; the chat list groups consecutive entries that share a label.
+struct ContactChatMessage: Identifiable, Hashable {
+    let id: String
+    let dateLabel: String   // e.g. "03 February"
+    let timeLabel: String   // e.g. "11:15" or "Pending"
+    let amount: String      // e.g. "+$25.23" / "-$23.57"
+    let role: Role
+
+    enum Role: Hashable {
+        case incomingReceive(status: Status)
+        case outgoingSend(status: Status)
+        case outgoingRequest
+        case incomingRequest
+    }
+
+    enum Status: Hashable {
+        case confirmed
+        case pending
+        case failed
+    }
+}
+
+/// Wire shape for chat messages crossing the bridge. Roles are encoded as
+/// short strings: `received-confirmed`, `received-pending`, `sent-confirmed`,
+/// `received-failed`, `sent-pending`, `sent-failed`, `request-out`, `request-in`.
+struct ContactChatMessageDTO: Codable {
+    let id: String
+    let dateLabel: String
+    let timeLabel: String
+    let amount: String
+    let role: String
+
+    var resolved: ContactChatMessage? {
+        let role: ContactChatMessage.Role
+        switch self.role {
+        case "received-confirmed": role = .incomingReceive(status: .confirmed)
+        case "received-pending":   role = .incomingReceive(status: .pending)
+        case "received-failed":    role = .incomingReceive(status: .failed)
+        case "sent-confirmed":     role = .outgoingSend(status: .confirmed)
+        case "sent-pending":       role = .outgoingSend(status: .pending)
+        case "sent-failed":        role = .outgoingSend(status: .failed)
+        case "request-out":        role = .outgoingRequest
+        case "request-in":         role = .incomingRequest
+        default: return nil
+        }
+        return ContactChatMessage(
+            id: id,
+            dateLabel: dateLabel,
+            timeLabel: timeLabel,
+            amount: amount,
+            role: role
+        )
+    }
+}

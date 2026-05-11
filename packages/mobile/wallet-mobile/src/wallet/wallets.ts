@@ -17,12 +17,27 @@ export interface WcWallet {
 
 export interface ListedWallet extends WcWallet {
   subtitle: string
+  /**
+   * Stable, human-readable identifier used as the provider scope on
+   * Counterparty identity (`wallet:<slug>:<addressLower>`). Distinct from
+   * `id` (Reown content hash) because the hash is opaque and ill-suited to
+   * appear in storage keys, log lines, or migration backfill rules. Stable
+   * across SDK upgrades — never derive from `name` at runtime.
+   */
+  slug: string
 }
+
+/** Sentinel slug for any provider we cannot derive (legacy records, peer
+ *  metadata that doesn't match the WALLETS table, withdrawals to user-pasted
+ *  addresses). Treated as a real provider key so multiple unknown counterparties
+ *  with different addresses still produce distinct threads. */
+export const UNKNOWN_PROVIDER_SLUG = "unknown"
 
 export const WALLETS: ListedWallet[] = [
   {
     id: "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369",
     name: "Rainbow",
+    slug: "rainbow",
     mobile_link: "rainbow://",
     image_url:
       "https://explorer-api.walletconnect.com/v3/logo/lg/7a33d7f1-3d12-4b5c-f3ee-5cd83cb1b500?projectId=c4b42e6c93587fd3a13652221bab3d74",
@@ -31,6 +46,7 @@ export const WALLETS: ListedWallet[] = [
   {
     id: "c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96",
     name: "MetaMask",
+    slug: "metamask",
     mobile_link: "metamask://",
     image_url:
       "https://explorer-api.walletconnect.com/v3/logo/lg/eebe4a7f-7166-402f-92e0-1f64ca2aa800?projectId=c4b42e6c93587fd3a13652221bab3d74",
@@ -43,6 +59,7 @@ export const WALLETS: ListedWallet[] = [
     // of falling back to WalletConnect (which Coinbase doesn't speak).
     id: "fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa",
     name: "Coinbase",
+    slug: "coinbase",
     mobile_link: "cbwallet://",
     image_url:
       "https://explorer-api.walletconnect.com/v3/logo/lg/04c88bf0-f115-4686-8c29-90a3d018a400?projectId=c4b42e6c93587fd3a13652221bab3d74",
@@ -51,9 +68,33 @@ export const WALLETS: ListedWallet[] = [
   {
     id: "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0",
     name: "Trust Wallet",
+    slug: "trust",
     mobile_link: "trust://",
     image_url:
       "https://explorer-api.walletconnect.com/v3/logo/lg/0528ee7e-16d1-4089-21e3-bbfb41933100?projectId=c4b42e6c93587fd3a13652221bab3d74",
     subtitle: "Not private | Up to 40 minutes",
   },
 ]
+
+/**
+ * Resolve a wallet provider slug from its Reown content-hash id. Returns
+ * `UNKNOWN_PROVIDER_SLUG` for unknown/missing inputs — never throws, since
+ * this runs against legacy records and arbitrary WC peer metadata.
+ */
+export function walletProviderSlug(walletId: string | null | undefined): string {
+  if (!walletId) return UNKNOWN_PROVIDER_SLUG
+  const match = WALLETS.find((w) => w.id === walletId)
+  return match?.slug ?? UNKNOWN_PROVIDER_SLUG
+}
+
+/**
+ * Resolve a wallet provider slug from its display name (case-insensitive).
+ * Used for the bridge.migration.v1 backfill where legacy `DepositRecord`s
+ * carry `walletName` but no `walletId`.
+ */
+export function walletProviderSlugByName(walletName: string | null | undefined): string {
+  if (!walletName) return UNKNOWN_PROVIDER_SLUG
+  const needle = walletName.trim().toLowerCase()
+  const match = WALLETS.find((w) => w.name.toLowerCase() === needle)
+  return match?.slug ?? UNKNOWN_PROVIDER_SLUG
+}

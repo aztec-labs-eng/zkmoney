@@ -22,7 +22,7 @@ pub contract ObsidionAccountAlpha {
     };
 
     use aztec::macros::functions::initialization_utils::{
-        mark_as_initialized_private,
+        mark_as_initialized_from_private_initializer,
         assert_is_initialized_private,
     };
 
@@ -92,7 +92,7 @@ pub contract ObsidionAccountAlpha {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         assert(
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
             "entrypoint_setup validation failed",
@@ -111,7 +111,7 @@ pub contract ObsidionAccountAlpha {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(
             validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
@@ -135,27 +135,8 @@ pub contract ObsidionAccountAlpha {
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
-        let after_setup = set_as_fee_payer(context, fee_method);
+        set_as_fee_payer(context, fee_method);
 
-        if after_setup {
-            // Store intent hash note BEFORE the FPC setup call.
-            // The FPC's token transfer triggers verify_private_authwit,
-            // which needs the intent hash note to already exist.
-            execute_after_setup(storage, with_authwit, intent_hashes);
-            app_payload.execute_setup_call(context);
-            app_payload.execute_calls_app_phase(context);
-        } else {
-            execute_after_setup(storage, with_authwit, intent_hashes);
-            app_payload.execute_calls(context);
-        }
-    }
-
-    #[contract_library_method]
-    fn execute_after_setup(
-        storage: Storage<&mut PrivateContext>,
-        with_authwit: bool,
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-    ) {
         if with_authwit {
             let intents_hash = compute_intents_hash(intent_hashes);
             let bool_note = BoolNote { boolean: true };
@@ -163,6 +144,8 @@ pub contract ObsidionAccountAlpha {
                 MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
         }
+
+        app_payload.execute_calls(context);
     }
 
     ////////////////////////////////////////////////////////////////
@@ -285,7 +268,7 @@ pub contract ObsidionAccountAlpha {
         new_pub_key_x: [u8; 32],
         new_pub_key_y: [u8; 32],
     ) {
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         handle_recovery_fee(self.context, self.address, fee_method, fee_call);
         verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
         _enable_key(self.storage, new_pub_key_x, new_pub_key_y);

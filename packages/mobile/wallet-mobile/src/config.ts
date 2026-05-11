@@ -1,14 +1,18 @@
-import { TESTNET_NODE_URL } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  Network,
+  SERVICE_PORTS,
+  TESTNET_NODE_URL,
+} from "@obsidion/sdk"
 import * as Device from "expo-device"
+import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
 export const IS_SIMULATOR = !Device.isDevice
 
-export const NETWORK = (process.env.EXPO_PUBLIC_NETWORK ?? "testnet") as
-  | "testnet"
-  | "sandbox"
-  | "mainnet"
+export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
@@ -28,7 +32,8 @@ export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_U
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 export const SENDER_DISCOVERY_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ?? "http://localhost:5050",
+  process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ??
+    `http://localhost:${SERVICE_PORTS.senderDiscovery}`,
 )
 
 // XMTP identity is served from ens-gateway after the consolidation
@@ -39,17 +44,42 @@ export const SENDER_DISCOVERY_URL = toDeviceUrl(
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 
 export const NODE_URL = toDeviceUrl(
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? "http://localhost:8080")
-    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
 if (PAYLINK_STORAGE_URL) process.env.PAYLINK_STORAGE_URL = PAYLINK_STORAGE_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
+
+// ─── Profile tab ────────────────────────────────────────────────────────────
+
+/**
+ * Dev-only compile-time default for the Profile security meter. Set to a
+ * non-null value here only for local QA / design review. The 3 meter states
+ * for design parity are captured via SwiftUI `#Preview` macros — NOT via this
+ * constant — so leaving it `null` is the right default for all builds.
+ */
+export const DEMO_SECURITY_LEVEL_DEFAULT: SecurityLevel | null = null
+
+export const PROFILE_REFERRAL = {
+  enabled: true,
+  amountLabel: "$50",
+  perInviteLabel: "$5",
+} as const
+
+export const PROFILE_EXTERNAL_URLS: Record<OpenExternalUrlKind, string> = {
+  twitter: "https://twitter.com/obsidionlabs",
+  "app-store": "https://apps.apple.com/app/obsidion",
+  support: "https://obsidion.xyz/support",
+  "report-bug": "https://github.com/obsidionlabs/obsidion-wallet/issues",
+  "suggest-feature": "https://obsidion.xyz/feedback",
+  about: "https://obsidion.xyz/about",
+}

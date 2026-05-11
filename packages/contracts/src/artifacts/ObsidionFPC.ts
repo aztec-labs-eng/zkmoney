@@ -125,14 +125,14 @@ export class ObsidionFPCContract extends ContractBase {
     /** fee_entrypoint_sponsor_zk(max_fee: integer, nonce: field, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, signature: array, date: integer, tx_index: integer, user_id_hash: field) */
     fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), nonce: FieldLike, cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** process_message(message_ciphertext: struct, message_context: struct) */
-    process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** offchain_receive(messages: struct) */
+    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sync_state() */
-    sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sync_state(scope: struct) */
+    sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

@@ -217,7 +217,7 @@ export function grumpkinDecrypt(ciphertext: string, mySecretKey: GrumpkinScalar)
 ### front-core (2 files)
 | File | Change |
 |------|--------|
-| `src/backend/services/TagService.ts` | Add `taggingPublicKey` to `TagResolveResult` |
+| `front-core/src/core/services/TagService.ts` | Add `taggingPublicKey` to `TagResolveResult` |
 | `src/hooks/useAsset.ts` | Derive tagging secret key via `sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])`, pass the derived `GrumpkinScalar` to `SenderDiscoveryService` constructor. SDK stays decoupled from key derivation. |
 
 ### sender-discovery backend (6 files)

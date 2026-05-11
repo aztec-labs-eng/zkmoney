@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService } from "../../src/index.js"
+import { ContractService, Network } from "../../src/index.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { setupTest } from "../utils"
 import {
@@ -56,8 +56,8 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should deploy the contract", async () => {
     // Check the network is sandbox
-    const network = contractService.getActiveNetwork()
-    expect(network).toBe("sandbox")
+    const network = contractService.getNetwork()
+    expect(network).toBe(Network.SANDBOX)
 
     console.log("deployer address: ", deployerAccount.getAddress())
 

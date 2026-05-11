@@ -8,7 +8,6 @@ import { mainnet } from "viem/chains"
 
 import { coinbaseWalletSdkStorage } from "./coinbaseWalletSdkStorage"
 import { APP_METADATA, TARGET_CHAIN, WALLETCONNECT_PROJECT_ID } from "./config"
-import { NETWORK } from "../config"
 
 // ─── Reown AppKit 2.0.2 namespace patch ──────────────────────────────────────
 // AppKit 2.0.2 only sends `optionalNamespaces` to the wallet via
@@ -154,39 +153,32 @@ const storage: Storage = {
   },
 } as Storage
 
-// On sandbox, skip createAppKit — empty projectId + foundry chain is unsupported.
-// WC modules are still loaded; we just don't initialize an AppKit instance.
-// The deposit flow skips WC on sandbox via useDepositFlow.
-export const appKit =
-  NETWORK !== "sandbox"
-    ? createAppKit({
-        projectId: WALLETCONNECT_PROJECT_ID,
-        metadata: APP_METADATA,
-        // Mainnet is included so wallets like Rainbow that require mainnet in
-        // the connect proposal's required namespaces accept the session. We
-        // don't actually transact on mainnet — `defaultNetwork` keeps Sepolia
-        // as the active chain, and `sendDeposit` calls `wallet_switchEthereumChain`
-        // to ensure the wallet is on Sepolia before signing the L1 deposit.
-        networks: [mainnet, TARGET_CHAIN],
-        defaultNetwork: TARGET_CHAIN,
-        adapters: [ethersAdapter],
-        storage,
-        // Coinbase Wallet uses its own Mobile Wallet Protocol (MWP), not WC v2.
-        // Without this connector, AppKit silently routes Coinbase through the
-        // generic WalletConnectConnector and the Coinbase app never shows the
-        // approval popup. Required `cbwallet` URL scheme is declared in
-        // ios/walletmobile/Info.plist (LSApplicationQueriesSchemes), and the
-        // response deeplink is handed to handleResponse() in app/_layout.tsx.
-        // See coinbaseWalletSdkStorage.ts — do not use createMMKV() here; v4 is Nitro-based
-        // and the Coinbase SDK's MMKV fallback is incompatible with that API.
-        extraConnectors: [new CoinbaseConnector({ storage: coinbaseWalletSdkStorage })],
-        featuredWalletIds: [
-          "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369", // Rainbow
-          "c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96", // MetaMask
-          "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0", // Trust Wallet
-        ],
-      })
-    : null
+export const appKit = createAppKit({
+  projectId: WALLETCONNECT_PROJECT_ID,
+  metadata: APP_METADATA,
+  // Mainnet is included so wallets like Rainbow that require mainnet in
+  // the connect proposal's required namespaces accept the session. We don't
+  // transact on mainnet — `defaultNetwork` keeps the active target chain, and
+  // `sendDeposit` calls `wallet_switchEthereumChain` before signing.
+  networks: [mainnet, TARGET_CHAIN],
+  defaultNetwork: TARGET_CHAIN,
+  adapters: [ethersAdapter],
+  storage,
+  // Coinbase Wallet uses its own Mobile Wallet Protocol (MWP), not WC v2.
+  // Without this connector, AppKit silently routes Coinbase through the
+  // generic WalletConnectConnector and the Coinbase app never shows the
+  // approval popup. Required `cbwallet` URL scheme is declared in
+  // ios/walletmobile/Info.plist (LSApplicationQueriesSchemes), and the
+  // response deeplink is handed to handleResponse() in app/_layout.tsx.
+  // See coinbaseWalletSdkStorage.ts — do not use createMMKV() here; v4 is Nitro-based
+  // and the Coinbase SDK's MMKV fallback is incompatible with that API.
+  extraConnectors: [new CoinbaseConnector({ storage: coinbaseWalletSdkStorage })],
+  featuredWalletIds: [
+    "1ae92b26df02f0abca6304df07debccd18262fdf5fe82daa81593582dac9a369", // Rainbow
+    "c57ca95b47569778a828d19178114f4db188b89b763c899ba0be274e97267d96", // MetaMask
+    "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0", // Trust Wallet
+  ],
+})
 
 export {
   AppKitButton,

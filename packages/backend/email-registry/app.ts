@@ -7,15 +7,15 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
+import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
-import type { NetworkType } from "@obsidion/sdk"
 dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
 const app: Express = express()
-const PORT = process.env.PORT || 5010
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.emailRegistry
 
 app.use(
   cors({
@@ -57,7 +57,7 @@ fetchPrices().catch((err) => {
 // We sync every 4 hours to stay ahead.
 
 async function startJwkSyncCron() {
-  if (NETWORK === "sandbox") {
+  if (NETWORK === Network.SANDBOX) {
     logger.log("Skipping JWK sync cron in sandbox mode")
     return
   }
@@ -67,12 +67,12 @@ async function startJwkSyncCron() {
     const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
     const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
     const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
-    const { ContractService, NodeContractServiceStorage } = await import("@obsidion/sdk")
+    const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import("@obsidion/sdk")
     const { Fr } = await import("@aztec/aztec.js/fields")
     const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
     const node = createAztecNodeClient(AZTEC_NODE_URL)
-    const proverEnabled = NETWORK !== ("sandbox" as NetworkType)
+    const proverEnabled = NETWORK !== Network.SANDBOX
     const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
 
     const adminSecretKey = process.env.ADMIN_SECRET_KEY
@@ -86,11 +86,17 @@ async function startJwkSyncCron() {
     const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
     const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
-    const storage = new NodeContractServiceStorage("0.9.0", NETWORK)
-    const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, NETWORK, {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
-    })
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
+    const contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      NETWORK as Network,
+      {
+        useHardcodedArtifact: true,
+        useLocalArtifactForToken: true,
+      },
+    )
 
     // Register our SponsorFPC so the wallet can pay fees for JWK sync txs
     await contractService.fetchAddressesForRegistry()

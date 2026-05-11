@@ -7,15 +7,14 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v4.1.0-rc.2 --newVersion v4.1.0-rc.4",
+    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0-nightly.20260421 --newVersion v4.3.0-nightly.20260421",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
-    "dev:paylink-web": "pnpm --filter ./packages/paylink-web dev",
-    "build:paylink-web": "pnpm --filter ./packages/paylink-web build",
-    "preview:paylink-web": "pnpm --filter ./packages/paylink-web preview",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "build:backend": "pnpm --filter ./packages/backend build",
-    "build": "pnpm build:backend"
+    "build": "pnpm build:backend",
+    "clean-build": "./scripts/nuke-and-rebuild.sh",
+    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh"
   },
   "engines": {
     "node": ">=20.10.0"
@@ -28,12 +27,8 @@
       }
     },
     "overrides": {
-      "@aztec/pxe": "workspace:*",
       "react": "19.1.0",
       "react-dom": "19.1.0"
-    },
-    "patchedDependencies": {
-      "@primuslabs/zktls-page-core-sdk@0.2.1": "patches/@primuslabs__zktls-page-core-sdk@0.2.1.patch"
     }
   }
 }

@@ -7,6 +7,11 @@ set -e
 BACKEND_DIR="$(cd "$(dirname "$0")/../../../backend" && pwd)"
 NETWORK="testnet"
 AZTEC_NODE_URL="https://rpc.testnet.aztec-labs.com"
+# Point every service at the *local* address registry below (port 8082)
+# instead of the default public registry.obsidion.xyz/addresses, whose
+# 0.1.0/emailRegistry entry is stale (0x1c44...) versus this checkout's
+# packages/backend/address-registry/deployed-contracts.json (0x1759...).
+ADDRESS_REGISTRY_URL="http://localhost:8082"
 
 echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
@@ -66,6 +71,7 @@ sleep 2
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
+  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
   npx tsx app.ts) &
 PID_EMAIL=$!
 
@@ -77,18 +83,21 @@ PID_PAYLINK=$!
 (cd "$BACKEND_DIR/ens-gateway" && \
   IS_TEST_MODE=true NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
+  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
   L1_CHAIN_ID=11155111 \
   npx tsx app.ts) &
 PID_ENS=$!
 
 (cd "$BACKEND_DIR/fees" && \
   PORT=5040 NETWORK=$NETWORK \
+  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
   npx tsx app.ts) &
 PID_FEES=$!
 
 (cd "$BACKEND_DIR/bridge-relayer" && \
   NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
+  ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
   L1_CHAIN_ID=11155111 \
   npx tsx app.ts) &
 PID_RELAYER=$!

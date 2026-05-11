@@ -56,6 +56,20 @@ export interface IRelayerStore {
   getJob(id: string): Promise<Job | undefined>
 
   /**
+   * Look up a non-terminal withdraw job by its L2 tx hash.
+   * Used by POST /withdraw to enforce server-side idempotency — a second
+   * POST for the same l2TxHash returns the existing jobId instead of
+   * queueing a duplicate.
+   *
+   * - Matches type='withdraw' only (sweep jobs have no l2TxHash).
+   * - Case-insensitive: the stored value is lowercased for comparison.
+   * - Returns undefined if no matching job exists OR if the only matching
+   *   job is terminal (`failed`) — allowing the client to retry after a
+   *   terminal failure without being blocked by the stale job.
+   */
+  findActiveWithdrawJob(l2TxHash: string): Promise<Job | undefined>
+
+  /**
    * Return all jobs, in no guaranteed order.
    */
   listJobs(): Promise<Job[]>

@@ -9,7 +9,7 @@ export const registerTagSchema = z.object({
     .transform((v) => {
       let tag = v.trim().toLowerCase()
       if (tag.startsWith("@")) tag = tag.slice(1)
-      if (tag.endsWith(".zkmoney")) tag = tag.slice(0, -8)
+      if (tag.endsWith(".zk.money")) tag = tag.slice(0, -9)
       return tag
     })
     .pipe(

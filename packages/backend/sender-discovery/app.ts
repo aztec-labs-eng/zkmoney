@@ -5,6 +5,7 @@ import dotenv from "dotenv"
 import { pool } from "./src/db/index.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
+import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
 dotenv.config()
@@ -22,7 +23,7 @@ export function createApp(config: AppConfig = {}): {
   appAttestVerifier: AppAttestVerifier
 } {
   const appAttestEnabled = config.appAttestEnabled ?? process.env.APP_ATTEST_ENABLED !== "false"
-  const network = config.network ?? process.env.NETWORK ?? "sandbox"
+  const network = config.network ?? process.env.NETWORK ?? Network.SANDBOX
 
   const app: Express = express()
 
@@ -68,14 +69,16 @@ export function createApp(config: AppConfig = {}): {
 const isMainModule = process.argv[1]?.endsWith("app.ts") || process.argv[1]?.endsWith("app.js")
 
 if (isMainModule) {
-  const PORT = process.env.PORT || 5050
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.senderDiscovery
   const NETWORK = process.env.NETWORK ?? "sandbox"
 
   const { app } = createApp()
 
   app.listen(PORT, () => {
     console.log(
-      `Sender Discovery Service running on port ${PORT} (network: ${NETWORK}, App Attest: ${process.env.APP_ATTEST_ENABLED !== "false" ? "enabled" : "disabled"})`,
+      `Sender Discovery Service running on port ${PORT} (network: ${NETWORK}, App Attest: ${
+        process.env.APP_ATTEST_ENABLED !== "false" ? "enabled" : "disabled"
+      })`,
     )
   })
 }

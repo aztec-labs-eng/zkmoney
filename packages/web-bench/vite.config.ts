@@ -1,0 +1,80 @@
+import path from "path"
+import react from "@vitejs/plugin-react-swc"
+import { defineConfig, Plugin } from "vite"
+import { nodePolyfills, PolyfillOptions } from "vite-plugin-node-polyfills"
+
+// https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
+const nodePolyfillsFix = (options?: PolyfillOptions): Plugin => ({
+  ...nodePolyfills(options),
+  resolveId(source: string) {
+    const m = /^vite-plugin-node-polyfills\/shims\/(buffer|global|process)$/.exec(source)
+    if (m) {
+      return `./node_modules/vite-plugin-node-polyfills/shims/${m[1]}/dist/index.cjs`
+    }
+  },
+})
+
+// Headers required for multi-threaded WASM (bb.js) to work
+const addCorsHeaders = (): Plugin => ({
+  name: "add-cors-headers",
+  configureServer(server) {
+    server.middlewares.use((_req, res, next) => {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+      res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+      res.setHeader("Cross-Origin-Resource-Policy", "same-site")
+      next()
+    })
+  },
+  configurePreviewServer(server) {
+    server.middlewares.use((_req, res, next) => {
+      res.setHeader("Cross-Origin-Opener-Policy", "same-origin")
+      res.setHeader("Cross-Origin-Embedder-Policy", "require-corp")
+      res.setHeader("Cross-Origin-Resource-Policy", "same-site")
+      next()
+    })
+  },
+})
+
+export default defineConfig({
+  base: "./",
+  optimizeDeps: {
+    exclude: ["@aztec/bb.js", "@aztec/noir-acvm_js", "@aztec/noir-noirc_abi"],
+  },
+  plugins: [
+    react(),
+    nodePolyfillsFix({ include: ["buffer", "path", "url", "tty", "events", "net", "util"] }),
+    addCorsHeaders(),
+  ],
+  resolve: {
+    alias: {
+      "src": path.resolve(__dirname, "src"),
+      "util/types": "util",
+      "fs/promises": path.resolve(__dirname, "src/mocks/fs-promises.ts"),
+      "fs": path.resolve(__dirname, "src/mocks/fs-promises.ts"),
+      "module": path.resolve(__dirname, "src/mocks/module.ts"),
+      "async_hooks": path.resolve(__dirname, "src/mocks/async_hooks.ts"),
+      "node:util": path.resolve(__dirname, "src/mocks/node-util.ts"),
+      "os": path.resolve(__dirname, "src/mocks/os.ts"),
+    },
+  },
+  define: {
+    "process.env": JSON.stringify({ LOG_LEVEL: process.env.LOG_LEVEL ?? "info" }),
+  },
+  build: {
+    commonjsOptions: {
+      include: [/node_modules/],
+      transformMixedEsModules: true,
+    },
+    rollupOptions: {
+      onwarn(warning, warn) {
+        if (
+          warning.code === "MISSING_EXPORT" &&
+          warning.exporter?.includes("__vite-browser-external")
+        ) {
+          return
+        }
+        warn(warning)
+      },
+    },
+  },
+})

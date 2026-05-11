@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260421
+
 jobs:
   ens-gateway:
     name: ENS Gateway
@@ -43,12 +46,17 @@ jobs:
       - name: Build l1-bridge
         run: cd packages/l1-bridge && forge build && pnpm build
 
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
+
       - name: Start Anvil
         run: |
           anvil --host 0.0.0.0 -p 8545 &
           sleep 3
 
       - name: Run ens-gateway tests
+        env:
+          ANVIL: "true"
         run: cd packages/backend/ens-gateway && pnpm test
 
   sender-discovery:
@@ -77,8 +85,18 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
 
+      # sender-discovery/app.ts now imports `Network` from `@obsidion/core/constants`
+      # (was previously `@obsidion/contracts`, which transitively pulled 16 Noir
+      # JSON artifacts and @aztec/pxe/client/lazy). After the @obsidion/core
+      # refactor, sender-discovery has zero static dependency on the artifact
+      # codegen pipeline — only @obsidion/core's pure types/constants are needed.
+      # The Aztec CLI install, Noir compile, pxe build, and contracts build
+      # steps that this job previously needed have been removed.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
 
       - name: Run sender-discovery tests
         run: cd packages/backend/sender-discovery && pnpm test
@@ -111,6 +129,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
 
       - name: Run email-registry tests
         run: cd packages/backend/email-registry && pnpm test

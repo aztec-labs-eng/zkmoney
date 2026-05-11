@@ -31,6 +31,7 @@ import { sepolia } from "viem/chains"
 import { writeFileSync, existsSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 dotenv.config()
 
@@ -85,8 +86,8 @@ async function main() {
   })
 
   const chainId = await publicClient.getChainId()
-  if (chainId !== 11155111) {
-    console.error(`  ERROR: Expected Sepolia (chain 11155111), got chain ${chainId}`)
+  if (chainId !== L1_CHAIN_ID.SEPOLIA) {
+    console.error(`  ERROR: Expected Sepolia (chain ${L1_CHAIN_ID.SEPOLIA}), got chain ${chainId}`)
     process.exit(1)
   }
   console.log(`  Chain ID: ${chainId} (Sepolia)`)
@@ -171,7 +172,7 @@ async function main() {
 
   const output = {
     network: "sepolia",
-    chainId: 11155111,
+    chainId: L1_CHAIN_ID.SEPOLIA,
     deployer: account.address,
     timestamp: new Date().toISOString(),
     contracts: {

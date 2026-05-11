@@ -10,12 +10,19 @@ import {
   TESTNET_TIMEOUT,
   CONTRACT_SERVICE_VERSION,
   ContractService,
+  Network,
 } from "@obsidion/sdk"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_CHAIN_ID,
+  L1_RPC_URL,
+} from "@obsidion/core/constants"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
-export const SANDBOX_URL = "http://localhost:8080"
+export const SANDBOX_URL = AZTEC_NODE_URL
 
 const logger = createLogger("FPCManager")
 
@@ -75,6 +82,9 @@ export class FPCManager {
     adminSalt?: Fr
     adminSigningKey?: Fq
     sponsoredFpcAddress?: string
+    /** Override PXE dataDirectory. Tests pass a unique suffix to avoid sharing
+     * LMDB across test files. Prod leaves undefined so restarts reuse the cache. */
+    dataDirectory?: string
   }): Promise<FPCManager> {
     const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.ADMIN_SECRET_KEY
     if (!SECRET_KEY) {
@@ -86,17 +96,20 @@ export class FPCManager {
     // 1. Create Aztec node and wallet
     const nodeUrl = options?.nodeUrl || SANDBOX_URL
     const node = createAztecNodeClient(nodeUrl)
-    const wallet = await ObsidionWalletBackend.create(node)
+    const wallet = await ObsidionWalletBackend.create(
+      node,
+      options?.dataDirectory ? { dataDirectory: options.dataDirectory } : undefined,
+    )
     logger.info("Connected to Aztec node")
 
     // 2. Initialize ContractService
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
     const contractService = ContractService.getInstance(
       storage,
       wallet.node,
       wallet.pxe,
-      "sandbox",
+      Network.SANDBOX,
       {
         useHardcodedArtifact: isLocalArtifact,
         useLocalArtifactForToken: isLocalArtifact,
@@ -137,10 +150,9 @@ export class FPCManager {
     logger.info(`Admin account: ${adminAccount.getAddress().toString()}`)
 
     // 6. Initialize FeeJuiceBridgeHandler
-    const l1RpcUrl = options?.l1RpcUrl || "http://localhost:8545"
-    const l1ChainId = options?.l1ChainId || 31337
-    const mnemonic =
-      options?.mnemonic || "test test test test test test test test test test test junk"
+    const l1RpcUrl = options?.l1RpcUrl || L1_RPC_URL.LOCAL
+    const l1ChainId = options?.l1ChainId || L1_CHAIN_ID.LOCAL
+    const mnemonic = options?.mnemonic || ANVIL_TEST_MNEMONIC
     const hdIndex = options?.hdIndex || 0
 
     const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
@@ -159,7 +171,7 @@ export class FPCManager {
    * Deploy our own Sponsored FPC with full funding flow
    */
   async deploySponsoredFPCWithFunding(options: {
-    network: "sandbox" | "testnet" | "mainnet"
+    network: Network
     existingSponsoredPaymentMethod?: FeePaymentMethod
     feeJuiceAmount?: bigint
     minBalanceThreshold?: bigint
@@ -173,7 +185,7 @@ export class FPCManager {
       bridgeTimeoutSeconds = 120,
     } = options
 
-    const isSandbox = network === "sandbox"
+    const isSandbox = network === Network.SANDBOX
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("📦 Deploying our own Sponsored FPC with funding...")
@@ -334,7 +346,7 @@ export class FPCManager {
     operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
     options: {
-      network: "sandbox" | "testnet" | "mainnet"
+      network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
@@ -349,7 +361,7 @@ export class FPCManager {
       bridgeTimeoutSeconds = 120,
     } = options
 
-    const isSandbox = network === "sandbox"
+    const isSandbox = network === Network.SANDBOX
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("Deploying ObsidionFPC with funding...")

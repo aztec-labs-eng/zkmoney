@@ -4,7 +4,7 @@
   "main": "./index.js",
   "private": true,
   "scripts": {
-    "generate-fixtures": "cd scripts && npm run generate",
+    "generate-fixtures": "cd scripts && npm install && npm run generate",
     "start": "npx expo start --dev-client --clear",
     "ios": "npx expo run:ios --device",
     "android": "expo run:android"

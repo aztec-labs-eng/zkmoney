@@ -25,7 +25,7 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   DEFAULT_CONTRACTS,
-  type NetworkType,
+  Network,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
 import type { Address } from "viem/accounts"
@@ -45,7 +45,7 @@ export interface RelayerBackendConfig {
   l2BridgeAddress?: AztecAddress
   l2TokenAddress?: AztecAddress
   l2TimeoutSeconds?: number
-  network?: NetworkType
+  network?: Network
   dataDirectory?: string
   /** Admin secret key — required. Derives the admin account deterministically. */
   adminSecretKey: string
@@ -76,7 +76,7 @@ export async function createRelayerBackend(
   const logger = createLogger("RelayerBackend")
   const aztecNode = createAztecNodeClient(config.aztecNodeUrl)
 
-  const proverEnabled = config.network !== "sandbox"
+  const proverEnabled = config.network !== Network.SANDBOX
   const backend = await ObsidionWalletBackend.create(aztecNode, {
     dataDirectory: config.dataDirectory ?? `pxe-relayer-${Date.now()}`,
     proverEnabled,
@@ -106,20 +106,26 @@ export async function createRelayerBackend(
   // Admin account — required, derived deterministically from secret key
   const { Fr } = await import("@aztec/aztec.js/fields")
   const adminSecretKey = Fr.fromString(config.adminSecretKey)
-  const adminAccount = (await backend.getAdminAccount(adminSecretKey, Fr.ONE)) as unknown as BaseAccount
+  const adminAccount = (await backend.getAdminAccount(
+    adminSecretKey,
+    Fr.ONE,
+  )) as unknown as BaseAccount
   console.log(`  Admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`)
 
   // Relayer account — optional separate key. If not provided, admin acts as relayer.
   let relayerAccount: BaseAccount = adminAccount
   if (config.relayerSecretKey) {
     const relayerSecretKey = Fr.fromString(config.relayerSecretKey)
-    relayerAccount = (await backend.getAdminAccount(relayerSecretKey, Fr.ONE)) as unknown as BaseAccount
+    relayerAccount = (await backend.getAdminAccount(
+      relayerSecretKey,
+      Fr.ONE,
+    )) as unknown as BaseAccount
     console.log(`  Relayer account: ${relayerAccount.getAddress().toString().slice(0, 10)}...`)
   } else {
     console.log(`  Relayer account: admin (no separate RELAYER_SECRET_KEY)`)
   }
 
-  const networkType: NetworkType = config.network ?? "sandbox"
+  const networkType: Network = config.network ?? Network.SANDBOX
 
   // Initialize ContractService singleton
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
@@ -165,7 +171,12 @@ export async function createRelayerBackend(
     feePaymentMethod: sponsoredFeePaymentMethod,
   }
 
-  const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount, relayerAccount as BaseAccount)
+  const bridgeService = new BridgeService(
+    bridgeServiceConfig,
+    backend,
+    adminAccount as BaseAccount,
+    relayerAccount as BaseAccount,
+  )
 
   // Register L2 contract artifacts on PXE so public function simulation works.
   // When the relayer processes a sweep, the PXE needs to resolve public_dispatch

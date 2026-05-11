@@ -10,14 +10,15 @@
  *
  * Usage:
  *   import { deployContracts } from "./deploy.js"
- *   await deployContracts({ network: "sandbox", version: "0.6.0" })
+ *   await deployContracts({ network: Network.SANDBOX, version: "0.6.0" })
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   SendInteractionOptions,
@@ -37,15 +38,19 @@ import {
   IdentityRegistryService,
   TokenService,
   TokenBridgeService,
-  WebauthnModuleContract,
-  DevModuleContract,
-  ObsidionAccountContract,
-  // MpkJwtRecoveryModuleService,
-  // AutoShielderService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
+  Network,
+  L1_RPC_URL,
 } from "@obsidion/sdk"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  EMAIL_REGISTRY_URL,
+  L1_CHAIN_ID,
+  TESTNET_NODE_URL,
+} from "@obsidion/core/constants"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -74,19 +79,19 @@ const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
  */
 const NETWORK_DEFAULTS = {
   sandbox: {
-    nodeUrl: "http://localhost:8080",
-    l1RpcUrl: "http://localhost:8545",
-    l1ChainId: 31337,
+    nodeUrl: AZTEC_NODE_URL,
+    l1RpcUrl: L1_RPC_URL.LOCAL,
+    l1ChainId: L1_CHAIN_ID.LOCAL,
   },
   testnet: {
-    nodeUrl: "https://rpc.testnet.aztec-labs.com",
-    l1RpcUrl: "https://eth-sepolia.g.alchemy.com/v2/k41VVkjEmsaCzjgz37tyI",
-    l1ChainId: 11155111, // Sepolia
+    nodeUrl: TESTNET_NODE_URL,
+    l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
+    l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
     nodeUrl: "", // TBD
     l1RpcUrl: "", // TBD
-    l1ChainId: 1,
+    l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
 
@@ -268,7 +273,7 @@ async function setupFeePaymentMethod(
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = GasSettings.default({
+        const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await wallet.node.getCurrentMinFees(),
         })
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
@@ -287,7 +292,7 @@ async function setupFeePaymentMethod(
     )
     return paymentMethod
   } catch (error) {
-    if (options.network === "sandbox") {
+    if (options.network === Network.SANDBOX) {
       // Sandbox: SponsoredFPC might not be registered with PXE yet — register it manually
       console.log("Registering sandbox SponsoredFPC...")
       const { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } = await import(
@@ -300,6 +305,107 @@ async function setupFeePaymentMethod(
     }
     throw error
   }
+}
+
+// Amount of fee juice to bridge to the admin account on its first deploy.
+// Must cover: admin's own deploy tx + deploying sponsorFPC + bridging FJ to sponsorFPC
+// + a few more contract deploys before sponsorFPC takes over fee payment.
+const ADMIN_BOOTSTRAP_FEE_JUICE = 1000n * 10n ** 18n
+
+/**
+ * Bootstrap the admin account WITHOUT depending on Aztec's SponsoredFPC.
+ *
+ * The classic flow funds admin by routing its deploy tx through Aztec's canonical
+ * SponsoredFPC — which (a) doesn't exist on mainnet and (b) on testnet drifts
+ * between releases, requiring a matching artifact we often don't have. Both
+ * problems go away if admin pays for its own deployment by claiming a bridged
+ * L1→L2 fee-juice message in the same tx that deploys it.
+ *
+ * Flow:
+ *   1. Derive admin's deterministic future address from (secret, salt, signingKey).
+ *   2. If already initialized on-chain: load & return (idempotent).
+ *   3. Else: bridge `ADMIN_BOOTSTRAP_FEE_JUICE` from L1 to admin's future address.
+ *   4. Deploy admin with `FeeJuicePaymentMethodWithClaim` — the deploy tx both
+ *      claims the bridged message (crediting admin with fee juice) and pays its
+ *      own fee from that same balance.
+ *
+ * Sandbox specifics: `bridgeHandler.bridge(..., mint=true, account)` mints fee
+ * juice on L1 then sends empty L2 txs via `account` to advance blocks so the
+ * L1→L2 message becomes consumable. We use a pre-funded sandbox test account
+ * as that block-advancer. On testnet/mainnet block advancement is wall-clock
+ * (real sequencer), so no block-advancer account is needed.
+ */
+async function bootstrapAdminAccount(
+  wallet: ObsidionWalletBackend,
+  adminSecretKey: Fr,
+  adminSalt: Fr,
+  adminSigningKey: Fq | undefined,
+  bridgeHandler: FeeJuiceBridgeHandler,
+  isSandbox: boolean,
+): Promise<{ adminAccount: Account; adminAddress: AztecAddress }> {
+  // Register the admin instance on PXE first (idempotent). `run:deploy` starts
+  // each invocation with `rm -rf pxe-*`, so without this the subsequent
+  // `getContractMetadata` call has no local knowledge of the admin and returns
+  // not-initialized — even when admin is live on chain. `getAdminAccount`
+  // handles register + add-to-wallet in one shot and never deploys.
+  const adminAccount = await wallet.getAdminAccount(adminSecretKey, adminSalt, adminSigningKey)
+  const adminAddress = adminAccount.getAddress()
+  console.log(`   Admin future address: ${adminAddress.toString()}`)
+
+  // Now that PXE has the instance registered, `getContractMetadata` reflects
+  // on-chain state (queries the nullifier tree for the init-nullifier). Any
+  // genuinely-deployed admin reports INITIALIZED here.
+  const metadata = await wallet.getContractMetadata(adminAddress)
+  if (metadata.initializationStatus === ContractInitializationStatus.INITIALIZED) {
+    console.log(`   Admin already deployed, loaded from chain.`)
+    return { adminAccount, adminAddress }
+  }
+
+  console.log(`   Admin not deployed, self-bootstrapping via bridged fee juice...`)
+
+  // Sandbox needs a pre-funded account to send block-advancing empty txs
+  // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
+  // there are txs to include). Testnet/mainnet sequencers advance on wall-clock
+  // so no block-advancer is required (mint=false → bridgeHandler.bridge skips
+  // the sendEmptyTxs path entirely and just retries until the archiver syncs).
+  let blockAdvancer: Account | undefined
+  if (isSandbox) {
+    const { getInitialTestAccountsData } = await import("@aztec/accounts/testing")
+    const accountsData = await getInitialTestAccountsData()
+    // getAdminAccount loads an already-deployed Schnorr account (registers the
+    // instance on PXE, adds to wallet accounts). Sandbox pre-deploys these test
+    // accounts with fee juice, so this one is funded and can send empty txs.
+    blockAdvancer = await wallet.getAdminAccount(
+      accountsData[0].secret,
+      accountsData[0].salt,
+      accountsData[0].signingKey,
+    )
+  }
+
+  console.log(`   Bridging ${ADMIN_BOOTSTRAP_FEE_JUICE} fee juice to admin...`)
+  const bridgeResult = await bridgeHandler.bridge(
+    ADMIN_BOOTSTRAP_FEE_JUICE,
+    adminAddress,
+    isSandbox, // mint on L1 for sandbox only
+    300,
+    blockAdvancer,
+  )
+  console.log(`   Bridge message synced: ${bridgeResult.messageHash}`)
+
+  const claimPaymentMethod = new FeeJuicePaymentMethodWithClaim(adminAddress, {
+    claimAmount: bridgeResult.claimAmount,
+    claimSecret: bridgeResult.claimSecret,
+    messageLeafIndex: bridgeResult.messageLeafIndex,
+  })
+
+  // createAdminAccount is idempotent on PXE registration (our admin is already
+  // registered via the earlier getAdminAccount call), and will execute the
+  // deploy tx since metadata says not-initialized. Once it returns, the same
+  // adminAccount handle from the earlier load is valid to send txs with.
+  await wallet.createAdminAccount(adminSecretKey, adminSalt, adminSigningKey, claimPaymentMethod)
+  console.log(`   Admin deployed, fee juice claimed in same tx.`)
+
+  return { adminAccount, adminAddress }
 }
 
 /**
@@ -322,7 +428,7 @@ async function createSendOptions(
       from,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -352,7 +458,7 @@ async function createDeployOptions(
       ...additionalOptions,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -374,8 +480,157 @@ async function createDeployOptions(
 interface PaylinkCompileResult {
   /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
   classIds: Record<string, string>
-  /** Map of contract dir name → loaded artifact (e.g. { paylink_email: artifact }) */
-  artifacts: Record<string, ContractArtifact>
+}
+
+interface ZkJwtVkeyHashRefreshResult {
+  oldHash: string
+  newHash: string
+  changed: boolean
+}
+
+/**
+ * Recompile the zkJWT circuit, derive its verification key, compute
+ * `Poseidon2::hash(vk, VKEY_HASH_SEP=115)`, and patch the `VKEY_HASH`
+ * constant in `paylink_email/main.nr` if it has drifted.
+ *
+ * This MUST run before any paylink_email recompile — paylink_email's
+ * bytecode embeds VKEY_HASH, so a stale constant produces an artifact
+ * whose class id disagrees with deployed proofs.
+ *
+ * Idempotent at the source-diff level: when the recomputed hash equals
+ * the current source value, no source rewrite happens. `nargo compile`
+ * still runs (artifact mtime moves) and `bb write_vk` writes a tempdir
+ * which is then cleaned up.
+ *
+ * Throws on any failure (toolchain missing, compile failure, vk length
+ * mismatch). Callers decide whether to catch (Step G best-effort) or
+ * propagate (default-deploy auto-refresh, fail-fast).
+ */
+async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
+  const {
+    readFileSync: readFs,
+    writeFileSync: writeFs,
+    copyFileSync,
+    renameSync,
+    unlinkSync,
+    rmSync,
+    mkdtempSync,
+    mkdirSync,
+  } = await import("fs")
+  const { resolve, join, dirname } = await import("path")
+  const { execSync } = await import("child_process")
+  const { tmpdir } = await import("os")
+  const { fileURLToPath } = await import("url")
+  const { poseidon2Hash } = await import("@aztec/foundation/crypto/poseidon")
+  const { Fr } = await import("@aztec/aztec.js/fields")
+  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+  // 0. Toolchain preflight — opaque ENOENT errors from execSync are hard to diagnose.
+  const requireTool = (tool: string) => {
+    try {
+      execSync(`command -v ${tool}`, { stdio: "ignore" })
+    } catch {
+      throw new Error(
+        `refreshZkJwtVkeyHash: ${tool} not found on PATH; install via aztec-up or check $PATH`,
+      )
+    }
+  }
+  requireTool("nargo")
+  requireTool("bb")
+
+  const zkJwtDir = resolve(repoRoot, "packages/contracts/circuits/zkJWT")
+  const zkJwtArtifactPath = resolve(zkJwtDir, "target/zkJWT.json")
+  const paylinkEmailMainNr = resolve(
+    repoRoot,
+    "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
+  )
+
+  // 1. Compile zkJWT. Brillig soundness warnings on sha256/jwt_lib are pre-existing
+  //    dependency warnings, not failures.
+  console.log("   Compiling zkJWT circuit...")
+  execSync("nargo compile", { cwd: zkJwtDir, stdio: "inherit" })
+
+  // 1a. Sync the freshly-compiled zkJWT artifact into src/artifacts/target/zkJWT/.
+  //     `nargo compile` only writes to circuits/zkJWT/target/, but every consumer
+  //     (mobile bb-rn, sdk, contracts service) loads from src/artifacts/target/.
+  //     Without this copy the two diverge: paylink_email gets compiled against the
+  //     fresh VKEY_HASH while mobile generates proofs against the stale artifact,
+  //     causing `Recursive Ultra Verifier: VK Hash Mismatch` at claim time.
+  //     `bash scripts/build_contracts.sh` does an equivalent copy for paylinks
+  //     ("Copying compiled outputs … to src/artifacts/target/paylink_*"); this
+  //     mirrors that behavior for the zkJWT circuit.
+  const zkJwtCanonicalDir = resolve(repoRoot, "packages/contracts/src/artifacts/target/zkJWT")
+  const zkJwtCanonicalPath = resolve(zkJwtCanonicalDir, "zkJWT.json")
+  mkdirSync(zkJwtCanonicalDir, { recursive: true })
+  copyFileSync(zkJwtArtifactPath, zkJwtCanonicalPath)
+  console.log(`   Synced zkJWT artifact → ${zkJwtCanonicalPath}`)
+
+  // 2. Derive the VK via bb write_vk. Use noir-recursive target (Poseidon2-compatible, ZK).
+  const vkOutDir = mkdtempSync(join(tmpdir(), "zkjwt-vk-"))
+  try {
+    console.log("   Deriving zkJWT verification key...")
+    execSync(
+      `bb write_vk -b ${zkJwtArtifactPath} -o ${vkOutDir} -t noir-recursive --output_format json`,
+      { stdio: "inherit" },
+    )
+
+    // 3. Compute Poseidon2 hash matching bb's NativeVerificationKey::hash().
+    //    bb uses plain Poseidon2(vk_fields) with sponge IV = `len << 64` and no
+    //    domain separator. `poseidon2HashWithSeparator(vk, 115)` is WRONG here —
+    //    it prepends 115 as an extra input field (116 total), which produces a
+    //    totally different hash. The Noir-side `VKEY_HASH_SEP=115` global in
+    //    paylink_email/main.nr is unused legacy code; the actual hash check
+    //    lives inside `verify_proof_with_type` and uses bb's native VK hash.
+    const vkJson = JSON.parse(readFs(join(vkOutDir, "vk.json"), "utf-8")) as { vk: string[] }
+    if (!Array.isArray(vkJson.vk)) {
+      throw new Error("refreshZkJwtVkeyHash: bb write_vk output missing 'vk' array")
+    }
+    const EXPECTED_VK_LENGTH = 115
+    if (vkJson.vk.length !== EXPECTED_VK_LENGTH) {
+      throw new Error(
+        `refreshZkJwtVkeyHash: expected vk array length ${EXPECTED_VK_LENGTH}, got ${vkJson.vk.length}; ` +
+          `zkJWT circuit shape may have changed and the recursive-verifier ABI needs review`,
+      )
+    }
+    const vkFields = vkJson.vk.map((hex) => Fr.fromString(hex))
+    const newHashFr = await poseidon2Hash(vkFields)
+    const newHash = newHashFr.toString()
+
+    // 4. Patch paylink_email/main.nr VKEY_HASH if drifted. Whitespace-tolerant regex
+    //    that preserves the original line's indentation.
+    const source = readFs(paylinkEmailMainNr, "utf-8")
+    const pattern =
+      /^([ \t]*)global[ \t]+VKEY_HASH:[ \t]*Field[ \t]*=[ \t]*0x([0-9a-fA-F]+);[ \t]*$/m
+    const match = source.match(pattern)
+    if (!match) {
+      throw new Error(
+        `refreshZkJwtVkeyHash: could not find VKEY_HASH declaration in ${paylinkEmailMainNr}. ` +
+          `Did the Noir source format change?`,
+      )
+    }
+    const oldHash = `0x${match[2]}`
+    if (oldHash === newHash) {
+      console.log(`   VKEY_HASH unchanged (${newHash}); skipping source patch.`)
+      return { oldHash, newHash, changed: false }
+    }
+
+    // Atomic write: tempfile in same directory, then renameSync.
+    const newSource = source.replace(pattern, `$1global VKEY_HASH: Field = ${newHash};`)
+    const tmpPath = `${paylinkEmailMainNr}.tmp-${process.pid}`
+    try {
+      writeFs(tmpPath, newSource)
+      renameSync(tmpPath, paylinkEmailMainNr)
+    } catch (err) {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+    console.log(`   Patched VKEY_HASH ${oldHash} → ${newHash}`)
+    return { oldHash, newHash, changed: true }
+  } finally {
+    rmSync(vkOutDir, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -402,40 +657,68 @@ async function patchAndCompilePaylinks(
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
+  // Patch a hardcoded address in a Noir source file. Fails loudly if the pattern
+  // doesn't match — a silent miss means the compiled artifact embeds a stale
+  // address and every call to the affected contract fails at runtime with
+  // "No contract instance found for address …".
+  const patchAddress = (args: {
+    label: string
+    filePath: string
+    pattern: RegExp
+    replacement: string
+    newAddress: string
+  }) => {
+    const source = readFs(args.filePath, "utf-8")
+    if (!args.pattern.test(source)) {
+      throw new Error(
+        `patchAndCompilePaylinks: could not find ${args.label} declaration in ${args.filePath}. ` +
+          `Expected pattern: ${args.pattern}. Did the Noir source format change?`,
+      )
+    }
+    writeFs(args.filePath, source.replace(args.pattern, args.replacement))
+    console.log(`   Patched ${args.label} → ${args.newAddress}`)
+  }
+
   // 1. Patch TOKEN_ADDRESS in paylink_note lib (affects all paylink contracts)
   if (usdcAddress) {
-    const libSrc = resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
-    let libSource = readFs(libSrc, "utf-8")
-    const tokenPattern =
-      /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const tokenReplacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`
-    if (tokenPattern.test(libSource)) {
-      libSource = libSource.replace(tokenPattern, tokenReplacement)
-      writeFs(libSrc, libSource)
-      console.log(`   Patched TOKEN_ADDRESS → ${usdcAddress}`)
-    }
+    patchAddress({
+      label: "TOKEN_ADDRESS",
+      filePath: resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
+      pattern:
+        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`,
+      newAddress: usdcAddress,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping TOKEN_ADDRESS patch — no USDC address resolved")
   }
 
   // 2. Patch EMAIL_REGISTRY_ADDRESS in paylink_email (if address available)
   if (emailRegistryAddr) {
-    const emailSrc = resolve(
-      repoRoot,
-      "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-    )
-    let emailSource = readFs(emailSrc, "utf-8")
-    const emailPattern =
-      /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const emailReplacement = `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`
-    if (emailPattern.test(emailSource)) {
-      emailSource = emailSource.replace(emailPattern, emailReplacement)
-      writeFs(emailSrc, emailSource)
-      console.log(`   Patched EMAIL_REGISTRY_ADDRESS → ${emailRegistryAddr}`)
-    }
+    patchAddress({
+      label: "EMAIL_REGISTRY_ADDRESS",
+      filePath: resolve(repoRoot, "packages/contracts/contracts/paylink/paylink_email/src/main.nr"),
+      pattern:
+        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`,
+      newAddress: emailRegistryAddr,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping EMAIL_REGISTRY_ADDRESS patch — no emailRegistry address resolved")
   }
 
-  // 3. Compile contracts and collect class IDs + artifacts
+  // 3. Compile contracts and collect class IDs
+  // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
+  // Naive `replace(/_([a-z])/g, c => c.toUpperCase())` mangled `paylink_zkp_name`
+  // to `paylinkZkpName`, but the source file uses `paylinkZKPName`, so the
+  // regex replace at step 4 silently skipped it on every recompile.
+  const CONTRACT_DIR_TO_NAME: Record<string, string> = {
+    paylink_email: "paylinkEmail",
+    paylink_direct: "paylinkDirect",
+    paylink_twitter: "paylinkTwitter",
+    paylink_zkp_name: "paylinkZKPName",
+  }
   const classIds: Record<string, string> = {}
-  const artifacts: Record<string, ContractArtifact> = {}
 
   for (const contractDir of contractDirs) {
     console.log(`   Compiling ${contractDir}...`)
@@ -444,7 +727,13 @@ async function patchAndCompilePaylinks(
       stdio: "inherit",
     })
 
-    const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+    const contractName = CONTRACT_DIR_TO_NAME[contractDir]
+    if (!contractName) {
+      throw new Error(
+        `patchAndCompilePaylinks: unknown contract dir "${contractDir}". ` +
+          `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
+      )
+    }
     const pascalName = contractDir
       .split("_")
       .map((s) => s[0].toUpperCase() + s.slice(1))
@@ -458,42 +747,201 @@ async function patchAndCompilePaylinks(
     const contractClass = await getContractClassFromArtifact(artifact)
     const classId = contractClass.id.toString()
     classIds[contractName] = classId
-    artifacts[contractDir] = artifact
     console.log(`   ${contractDir} class ID: ${classId}`)
   }
 
-  // 4. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService.ts
-  const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
-  let paylinkSource = readFs(paylinkServicePath, "utf-8")
+  return { classIds }
+}
 
-  for (const [contractName, classId] of Object.entries(classIds)) {
-    const pattern = new RegExp(`${contractName}: "[0-9a-fA-Fx]*"`)
-    if (pattern.test(paylinkSource)) {
-      paylinkSource = paylinkSource.replace(pattern, `${contractName}: "${classId}"`)
-      console.log(`   Updated PaylinkService ${contractName} → ${classId}`)
-    }
-  }
-  writeFs(paylinkServicePath, paylinkSource)
+const PAYLINK_CLASS_IDS_BEGIN = "// ── BEGIN AUTO-GEN: contract class ids ──"
+const PAYLINK_CLASS_IDS_END = "// ── END AUTO-GEN: contract class ids ──"
 
-  // 5. Update EXPECTED_ESCROW_CLASS_ID in email-registry constants (paylinkEmail class ID)
-  if (classIds.paylinkEmail) {
-    const emailRegistryConstantsPath = resolve(
-      repoRoot,
-      "packages/backend/email-registry/src/utils/constants.ts",
+/**
+ * Strict marker-based section splitter. Returns the substrings BEFORE the
+ * begin marker, the section content (markers included), and AFTER the end
+ * marker. Throws on:
+ *   - missing or duplicate begin marker
+ *   - missing or duplicate end marker
+ *   - end marker preceding begin marker
+ * — any of which means manual edits drifted the file out of the regenerator's
+ * contract and a section rewrite would silently corrupt the file.
+ */
+function splitAroundMarkedSection(
+  source: string,
+  beginMarker: string,
+  endMarker: string,
+): { before: string; section: string; after: string } {
+  const beginCount = source.split(beginMarker).length - 1
+  const endCount = source.split(endMarker).length - 1
+  if (beginCount !== 1) {
+    throw new Error(
+      `splitAroundMarkedSection: expected exactly one occurrence of "${beginMarker}", found ${beginCount}.`,
     )
-    let emailConstants = readFs(emailRegistryConstantsPath, "utf-8")
-    const escrowPattern = /EXPECTED_ESCROW_CLASS_ID\s*=\s*\n?\s*"0x[0-9a-fA-F]+"/
-    if (escrowPattern.test(emailConstants)) {
-      emailConstants = emailConstants.replace(
-        escrowPattern,
-        `EXPECTED_ESCROW_CLASS_ID =\n  "${classIds.paylinkEmail}"`,
-      )
-      writeFs(emailRegistryConstantsPath, emailConstants)
-      console.log(`   Updated email-registry EXPECTED_ESCROW_CLASS_ID → ${classIds.paylinkEmail}`)
+  }
+  if (endCount !== 1) {
+    throw new Error(
+      `splitAroundMarkedSection: expected exactly one occurrence of "${endMarker}", found ${endCount}.`,
+    )
+  }
+  const beginIdx = source.indexOf(beginMarker)
+  const endIdx = source.indexOf(endMarker)
+  if (endIdx < beginIdx) {
+    throw new Error(`splitAroundMarkedSection: "${endMarker}" precedes "${beginMarker}" in source.`)
+  }
+  const sectionEnd = endIdx + endMarker.length
+  return {
+    before: source.slice(0, beginIdx),
+    section: source.slice(beginIdx, sectionEnd),
+    after: source.slice(sectionEnd),
+  }
+}
+
+interface PaylinkClassIdSnapshot {
+  paylinks: Partial<Record<ContractName, string>>
+  token: string
+}
+
+/**
+ * Recompute the paylink + token class IDs from on-disk artifacts and rewrite
+ * the marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
+ *
+ * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS` /
+ * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, email-registry,
+ * mobile) import from `@obsidion/core/constants`.
+ *
+ * Preservation rule: when a paylink artifact is missing on disk (e.g. the
+ * caller compiled only a subset), preserve the existing snapshot value from
+ * the current `index.ts`. Throw only when both the artifact AND the prior
+ * snapshot are missing — that combination means a fresh checkout has been
+ * left without a class id for that paylink, which would crash consumers at
+ * module load.
+ */
+async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> {
+  const {
+    readFileSync: readFs,
+    writeFileSync: writeFs,
+    renameSync,
+    unlinkSync,
+    existsSync,
+  } = await import("fs")
+  const { resolve } = await import("path")
+  const { loadContractArtifact } = await import("@aztec/stdlib/abi")
+  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+  const { fileURLToPath } = await import("url")
+  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+  const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
+    { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
+    { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
+    { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" as ContractName },
+    { dir: "paylink_zkp_name", pascal: "PaylinkZkpName", key: "paylinkZKPName" as ContractName },
+  ]
+  const TOKEN_ARTIFACT = resolve(
+    repoRoot,
+    "packages/contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json",
+  )
+  const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
+
+  const currentSource = readFs(constantsPath, "utf-8")
+  const { before, section, after } = splitAroundMarkedSection(
+    currentSource,
+    PAYLINK_CLASS_IDS_BEGIN,
+    PAYLINK_CLASS_IDS_END,
+  )
+
+  // Prior snapshot, used as a fallback when an artifact is missing on disk.
+  // Use a permissive regex to extract values rather than parsing TS — the
+  // section is hand-written by deploy.ts, so the format is stable enough.
+  const extractFromSection = (key: string): string | undefined =>
+    section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
+  const extractTokenFromSection = (): string | undefined =>
+    section.match(/EXPECTED_TOKEN_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
+
+  // Compute per-paylink class IDs (preserving prior values where artifacts
+  // are missing on disk).
+  const paylinks: Partial<Record<ContractName, string>> = {}
+  for (const { dir, pascal, key } of PAYLINK_DIRS) {
+    const artifactPath = resolve(
+      repoRoot,
+      `packages/contracts/src/artifacts/target/${dir}/${dir}-${pascal}.json`,
+    )
+    if (existsSync(artifactPath)) {
+      const artifact = loadContractArtifact(JSON.parse(readFs(artifactPath, "utf-8")))
+      const classId = (await getContractClassFromArtifact(artifact)).id.toString()
+      paylinks[key] = classId
+    } else {
+      const prior = extractFromSection(key)
+      if (!prior) {
+        throw new Error(
+          `refreshPaylinkClassIdSnapshot: artifact for ${dir} not found at ${artifactPath} ` +
+            `and no prior snapshot value exists for ${key}. Run a full deploy or recompile.`,
+        )
+      }
+      console.log(`   ${dir}: artifact missing, preserving prior snapshot value`)
+      paylinks[key] = prior
     }
   }
 
-  return { classIds, artifacts }
+  // Compute token class ID (same preservation rule).
+  let token: string
+  if (existsSync(TOKEN_ARTIFACT)) {
+    const tokenArtifact = loadContractArtifact(JSON.parse(readFs(TOKEN_ARTIFACT, "utf-8")))
+    token = (await getContractClassFromArtifact(tokenArtifact)).id.toString()
+  } else {
+    const prior = extractTokenFromSection()
+    if (!prior) {
+      throw new Error(
+        `refreshPaylinkClassIdSnapshot: obsidion_token artifact not found at ${TOKEN_ARTIFACT} ` +
+          `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
+      )
+    }
+    console.log(`   obsidion_token: artifact missing, preserving prior snapshot value`)
+    token = prior
+  }
+
+  // Generate new section. Sort paylink keys alphabetically (matching the
+  // initial U1 layout) so reordering doesn't churn the diff.
+  const sortedKeys: ContractName[] = (
+    ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
+  ).filter((k) => paylinks[k] !== undefined)
+  const paylinkLines = sortedKeys.map((k) => `  ${k}: "${paylinks[k]}",`).join("\n")
+  const newSection =
+    PAYLINK_CLASS_IDS_BEGIN +
+    "\n" +
+    "// AUTO-GENERATED by packages/backend/src/deploy.ts (recompilePaylinks /\n" +
+    "// default-deploy auto-refresh). Do NOT add imports or runtime\n" +
+    "// computation inside this section — the regenerator rewrites it\n" +
+    "// verbatim and only inert literals survive. Edit values via\n" +
+    "// `pnpm tsx packages/backend/scripts/deploy.ts --network testnet\n" +
+    "// --version <v> --recompilePaylinks` (or by redeploying USDC /\n" +
+    "// emailRegistry, which auto-triggers the same refresh).\n" +
+    "\n" +
+    "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
+    paylinkLines +
+    "\n}\n" +
+    "\n" +
+    "export const EXPECTED_TOKEN_CLASS_ID =\n" +
+    `  "${token}"\n` +
+    PAYLINK_CLASS_IDS_END
+
+  const newSource = before + newSection + after
+  if (newSource === currentSource) {
+    console.log(`   Paylink class id snapshot unchanged; no rewrite needed.`)
+  } else {
+    const tmpPath = `${constantsPath}.tmp-${process.pid}`
+    try {
+      writeFs(tmpPath, newSource)
+      renameSync(tmpPath, constantsPath)
+    } catch (err) {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+    console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
+  }
+
+  return { paylinks, token }
 }
 
 /**
@@ -527,8 +975,17 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
     console.log(`   Email registry address: ${emailRegistryAddr}`)
   }
 
+  // Three-step refresh chain. Order matters:
+  //   1. refreshZkJwtVkeyHash() — paylink_email embeds VKEY_HASH in bytecode.
+  //   2. patchAndCompilePaylinks(allFour) — patch addresses and compile.
+  //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
+  // Skipping step 1 produces an artifact whose class id disagrees with deployed
+  // proofs; skipping step 3 means consumers (mobile, email-registry) keep
+  // asserting against the prior snapshot.
+  await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+  await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   console.log(`   Classes are assumed to already be registered on-chain.`)
@@ -559,12 +1016,12 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
  *
  * @example
  * // Full sandbox deployment
- * await deployContracts({ network: "sandbox", version: "0.6.0" })
+ * await deployContracts({ network: Network.SANDBOX, version: "0.6.0" })
  *
  * @example
  * // Partial testnet deployment (email registry only)
  * await deployContracts({
- *   network: "testnet",
+ *   network: Network.TESTNET,
  *   version: "0.6.0",
  *   includes: ["emailRegistry"],
  *   adminSecretKey: Fr.fromString("0x..."),
@@ -585,21 +1042,23 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
-  const timeout = options.timeout ?? (network === "sandbox" ? undefined : TESTNET_TIMEOUT)
+  const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
   // Network-specific env vars for email configuration
   const googleClientId =
     options.googleClientId ??
-    (network === "sandbox"
+    (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const backendUrl =
     options.backendUrl ??
-    (network === "sandbox" ? process.env.BACKEND_URL_SANDBOX : process.env.BACKEND_URL_TESTNET) ??
+    (network === Network.SANDBOX
+      ? process.env.BACKEND_URL_SANDBOX
+      : process.env.BACKEND_URL_TESTNET) ??
     process.env.BACKEND_URL ??
-    "https://registry.obsidion.xyz/email"
+    EMAIL_REGISTRY_URL
 
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
   const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
@@ -620,16 +1079,24 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Create Aztec node and wallet
   const node = createAztecNodeClient(nodeUrl)
   // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
-  const proverEnabled = network !== "sandbox"
+  const proverEnabled = network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Create ContractService with in-memory storage
   const storage = new NodeContractServiceStorage(version, network)
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
-    useHardcodedArtifact,
-    useLocalArtifactForToken,
-  })
+  // addressRegistryURL: "" — deploy's local registry file is the source of truth;
+  // the service must never auto-fetch from a remote registry mid-deploy (stale
+  // addresses from a prior chain version would get loaded and mistaken for
+  // "already deployed").
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    network,
+    { useHardcodedArtifact, useLocalArtifactForToken },
+    "",
+  )
 
   // Load existing addresses from registry
   await loadRegistryIntoContractService(contractService, registryPath, version, network)
@@ -638,52 +1105,99 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const fpcDeployer = new FPCDeployer(wallet, contractService)
 
   // ─────────────────────────────────────────────────────────────
-  // C. Admin Account Setup
+  // B. L1 client + bridge handler
+  // ─────────────────────────────────────────────────────────────
+  //
+  // Hoisted above Step C so the admin self-bootstrap path can bridge fee juice
+  // to admin before its deploy tx. Step D / D2 reuse this same handler.
+
+  const l1PrivateKey = process.env.L1_PRIVATE_KEY
+  if (network !== Network.SANDBOX && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
+    throw new Error(
+      "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
+    )
+  }
+  let l1Client = options.l1Clients
+  if (!l1Client) {
+    const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
+    if (useL1PrivateKey) {
+      const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
+      l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
+        key as `0x${string}`,
+        l1RpcUrl,
+        l1ChainId,
+      )
+    } else {
+      l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+        options.l1Mnemonic || ANVIL_TEST_MNEMONIC,
+        options.l1HdIndex || 0,
+        l1RpcUrl,
+        l1ChainId,
+      )
+    }
+  }
+  const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+
+  // ─────────────────────────────────────────────────────────────
+  // C. Admin Account Setup (self-bootstrap, no external FPC)
   // ─────────────────────────────────────────────────────────────
 
   console.log("\n👤 Step C: Setting up admin account...")
 
-  // Setup fee payment first (needed for admin deployment on testnet)
-  let feePaymentMethod = await setupFeePaymentMethod(wallet, fpcDeployer, contractService, options)
-
-  let adminAccount: Account
   const adminSalt = options.adminSalt ?? Fr.ONE
+  const adminSecretKey =
+    options.adminSecretKey ??
+    (process.env.ADMIN_SECRET_KEY ? Fr.fromString(process.env.ADMIN_SECRET_KEY) : Fr.random())
 
-  if (options.adminSecretKey) {
-    // Use existing admin account
-    console.log("   Loading existing admin account...")
-    adminAccount = await wallet.getAdminAccount(options.adminSecretKey, adminSalt)
-  } else {
-    // Create new admin account
-    const adminSecretKey = process.env.ADMIN_SECRET_KEY
-      ? Fr.fromString(process.env.ADMIN_SECRET_KEY)
-      : Fr.random()
-
-    console.log("   Creating new admin account...")
-    const { account } = await wallet.createAdminAccount(
-      adminSecretKey,
-      adminSalt,
-      options.adminSigningKey,
-      feePaymentMethod,
-    )
-    adminAccount = account
-
-    if (!process.env.ADMIN_SECRET_KEY) {
-      console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
-      console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
-    }
+  if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
+    console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
+    console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
   }
 
-  const adminAddress = adminAccount.getAddress()
+  const { adminAccount, adminAddress } = await bootstrapAdminAccount(
+    wallet,
+    adminSecretKey,
+    adminSalt,
+    options.adminSigningKey,
+    bridgeHandler,
+    network === Network.SANDBOX,
+  )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
   // Save admin account to registry
   const adminArtifactHash = (await computeArtifactHash(SchnorrAccountContractArtifact)).toString()
   saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
 
-  // Shared L1/FPC infrastructure (used by Step D and D2)
-  let l1Client = options.l1Clients
-  let bridgeHandler: FeeJuiceBridgeHandler | undefined
+  // If our sponsorFPC was previously deployed (registry has it), hydrate it on
+  // the wallet so downstream `getDefaultSendOptions` returns
+  // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
+  // (e.g. `--includes USDC,emailRegistry`) that skip Step D would leave the
+  // wallet thinking it has no fee payer and throw on every downstream tx.
+  const existingSponsorFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+  if (existingSponsorFPC) {
+    try {
+      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+      const instance = await wallet.node.getContract(existingSponsorFPC)
+      if (instance) {
+        await wallet.pxe.registerContract({ instance, artifact })
+        wallet.setOwnSponsorFPCAddress(existingSponsorFPC)
+        console.log(`   Using existing sponsorFPC at ${existingSponsorFPC.toString()}`)
+      }
+    } catch (err) {
+      console.warn(`   Could not hydrate existing sponsorFPC: ${err}`)
+    }
+  }
+
+  // If ownSponsorFPCAddress is set, subsequent txs default to
+  // ObsidionFeeJuicePaymentMethod(sponsorFPC) via `wallet.getDefaultSendOptions`.
+  // Otherwise (first-ever deploy), Step D below will deploy + fund sponsorFPC
+  // and set ownSponsorFPCAddress at its end. Between Step C and that point,
+  // leaving feePaymentMethod undefined means `{ from: adminAddress }` flows
+  // through to BaseWallet.completeFeeOptions, which defaults the account
+  // entrypoint to PREEXISTING_FEE_JUICE (admin pays from its own FJ balance).
+  let feePaymentMethod: FeePaymentMethod | undefined = undefined
+
+  // Shared FPC infrastructure (used by Step D and D2, reuses bridgeHandler above)
   let fpcManager: FPCManager | undefined
 
   // ─────────────────────────────────────────────────────────────
@@ -743,40 +1257,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       try {
-        // Validate L1 config for non-sandbox (need either l1Clients, l1Mnemonic, or L1_PRIVATE_KEY)
-        const l1PrivateKey = process.env.L1_PRIVATE_KEY
-        if (network !== "sandbox" && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
-          throw new Error(
-            "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
-          )
-        }
-
-        // Create or use existing L1 client
-        if (!l1Client) {
-          // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
-          // For testnet/mainnet, prefer L1_PRIVATE_KEY
-          const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
-
-          if (useL1PrivateKey) {
-            // Use L1_PRIVATE_KEY env var (testnet/mainnet only)
-            const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
-            l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
-              key as `0x${string}`,
-              l1RpcUrl,
-              l1ChainId,
-            )
-          } else {
-            // Use mnemonic (default for sandbox, fallback for others)
-            l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-              options.l1Mnemonic || "test test test test test test test test test test test junk",
-              options.l1HdIndex || 0,
-              l1RpcUrl,
-              l1ChainId,
-            )
-          }
-        }
-
-        bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+        // l1Client + bridgeHandler were created in Step B (hoisted for admin bootstrap reuse)
         fpcManager = new FPCManager(
           wallet,
           fpcDeployer,
@@ -788,7 +1269,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
           network,
           existingSponsoredPaymentMethod: feePaymentMethod,
-          bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
+          bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
         })
 
         // Set our FPC on wallet - subsequent operations will use wallet's default
@@ -913,34 +1394,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
           const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
 
-          // Ensure L1 infrastructure is available (create if Step D was skipped)
-          if (!l1Client) {
-            const l1PrivateKey = process.env.L1_PRIVATE_KEY
-            if (network !== "sandbox" && !options.l1Mnemonic && !l1PrivateKey) {
-              throw new Error(
-                "L1 configuration (l1Mnemonic or L1_PRIVATE_KEY env) required for ObsidionFPC funding",
-              )
-            }
-            const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
-            if (useL1PrivateKey) {
-              const key = l1PrivateKey!.startsWith("0x") ? l1PrivateKey! : `0x${l1PrivateKey!}`
-              l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
-                key as `0x${string}`,
-                l1RpcUrl,
-                l1ChainId,
-              )
-            } else {
-              l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-                options.l1Mnemonic || "test test test test test test test test test test test junk",
-                options.l1HdIndex || 0,
-                l1RpcUrl,
-                l1ChainId,
-              )
-            }
-          }
-          if (!bridgeHandler) {
-            bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
-          }
+          // l1Client + bridgeHandler created in Step B; reuse here.
           if (!fpcManager) {
             fpcManager = new FPCManager(
               wallet,
@@ -957,7 +1411,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           if (!obsidionFpcFeeMethod && ownFpcAddress) {
             obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
               ownFpcAddress,
-              GasSettings.default({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+              GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
             )
           }
 
@@ -969,7 +1423,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             {
               network,
               existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
-              bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
+              bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
             },
           )
 
@@ -1070,34 +1524,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // // WebAuthn Module — disabled, not compiled for rc.4
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.webauthnModule,
-  //   async () => {
-  //     const artifact = await contractService.getArtifactForContract(
-  //       DEFAULT_CONTRACTS.webauthnModule,
-  //     )
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const result = await WebauthnModuleContract.deploy(wallet, artifact).send(sendOptions)
-  //     return { address: (result as any).receipt?.contract?.address ?? result.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule),
-  // )
-
-  // // Dev Module
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.devModule,
-  //   async () => {
-  //     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const result = await DevModuleContract.deploy(wallet, artifact)
-  //       .send(sendOptions)
-  //       .wait({ timeout })
-  //     return { address: result.contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule),
-  // )
-
   // // Identity Registry
   // await deployIfNeeded(
   //   DEFAULT_CONTRACTS.identityRegistry,
@@ -1186,71 +1612,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail),
   // )
 
-  // Obsidion Account (class registration only)
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.obsidionAccount,
-    async () => {
-      const artifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionAccount,
-      )
-      const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
-        skipClassPublication: false,
-      })
-      const { contract } = await ObsidionAccountContract.deploy(wallet, artifact).send(
-        deployOptions,
-      )
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
-  )
-
-  // // MpkJwt Recovery Module (requires email registry)
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-  //   async () => {
-  //     // Get email registry address - required for recovery module
-  //     let emailRegAddr: AztecAddress | undefined = emailRegistryAddress ?? undefined
-  //     if (!emailRegAddr) {
-  //       emailRegAddr = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
-  //     }
-  //     if (!emailRegAddr) {
-  //       throw new Error("Email registry address required for mpkJwtRecoveryModule")
-  //     }
-
-  //     // Recovery module parameters
-  //     const minimumDelay = 60n * 60n * 24n // 1 day in seconds
-  //     const maximumDelay = 60n * 60n * 24n * 30n // 30 days in seconds
-  //     const minimumExpiry = 60n * 60n * 24n * 7n // 7 days in seconds
-  //     const maximumExpiry = 60n * 60n * 24n * 365n // 365 days in seconds
-
-  //     const service = new MpkJwtRecoveryModuleService(wallet, adminAccount)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const contract = await service.deployModule(
-  //       adminAddress,
-  //       emailRegAddr,
-  //       minimumDelay,
-  //       maximumDelay,
-  //       minimumExpiry,
-  //       maximumExpiry,
-  //       sendOptions,
-  //     )
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.mpkJwtRecoveryModule),
-  // )
-
-  // // AutoShielder Module
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.autoShielder,
-  //   async () => {
-  //     const service = new AutoShielderService(wallet, adminAccount)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const contract = await service.deployModule(sendOptions)
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.autoShielder),
-  // )
-
   // ─────────────────────────────────────────────────────────────
   // F0. Deploy L1 bridge infrastructure
   // ─────────────────────────────────────────────────────────────
@@ -1283,7 +1644,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { foundry, sepolia } = await import("viem/chains")
       const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
 
-      const isSandbox = network === "sandbox"
+      const isSandbox = network === Network.SANDBOX
       const l1Chain = isSandbox ? foundry : sepolia
       const l1PrivateKey = (
         isSandbox
@@ -1532,7 +1893,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { foundry, sepolia } = await import("viem/chains")
       const { initializePortal } = await import("@obsidion/l1-bridge")
 
-      const isSandbox = network === "sandbox"
+      const isSandbox = network === Network.SANDBOX
       const l1Chain = isSandbox ? foundry : sepolia
       const _l1Key = (
         isSandbox
@@ -1565,7 +1926,67 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
 
         if (isInitialized) {
-          console.log(`\n📦 Step F2: L1 portal already initialized, skipping`)
+          // Portal is initialized — but the stored l2Bridge can drift from the
+          // registry whenever the L2 bridge is redeployed (artifact hash change
+          // → new contract address). If we don't migrate the portal, every
+          // deposit ends up addressed to the OLD bridge and L2 claims never
+          // resolve (the L1-emitted message hash uses the portal's stored
+          // bridge as recipient, which won't match what the relayer or PXE
+          // derive from the registry). See project_bridge_l2bridge_drift_*.md.
+          const desiredBridge = AztecAddress.fromString(l2BridgeAddress).toString().toLowerCase()
+          const portalBridge = (
+            (await l1Public.readContract({
+              address: l1PortalAddress as `0x${string}`,
+              abi: [
+                {
+                  name: "l2Bridge",
+                  type: "function",
+                  inputs: [],
+                  outputs: [{ type: "bytes32" }],
+                  stateMutability: "view",
+                },
+              ],
+              functionName: "l2Bridge",
+            })) as `0x${string}`
+          ).toLowerCase()
+
+          if (portalBridge === desiredBridge) {
+            console.log(
+              `\n📦 Step F2: L1 portal already linked to current L2 bridge (${desiredBridge.slice(
+                0,
+                10,
+              )}...), skipping`,
+            )
+          } else {
+            console.log(
+              `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
+                `   stored:  ${portalBridge}\n` +
+                `   desired: ${desiredBridge}\n` +
+                `   → calling unpauseAndConfigureNewRollupAddresses(${desiredBridge.slice(
+                  0,
+                  10,
+                )}...) to migrate`,
+            )
+            const migrateAbi = [
+              {
+                name: "unpauseAndConfigureNewRollupAddresses",
+                type: "function",
+                inputs: [{ name: "_newL2Bridge", type: "bytes32" }],
+                outputs: [],
+                stateMutability: "nonpayable",
+              },
+            ] as const
+            const migrateHash = await l1Wallet.writeContract({
+              address: l1PortalAddress as `0x${string}`,
+              abi: migrateAbi,
+              functionName: "unpauseAndConfigureNewRollupAddresses",
+              args: [desiredBridge as `0x${string}`],
+              account: relayerAccount,
+              chain: l1Chain,
+            })
+            await l1Public.waitForTransactionReceipt({ hash: migrateHash })
+            console.log(`   ✅ Portal migrated to new L2 bridge (tx ${migrateHash})`)
+          }
         } else {
           console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
           const nodeInfo = await node.getNodeInfo()
@@ -1594,43 +2015,45 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // G. Paylink contracts: patch, compile, register class, update IDs
+  // G. Paylink contracts: refresh VKEY_HASH (if paylink_email),
+  //    compile selected paylinks, regenerate the @obsidion/core
+  //    auto-gen snapshot. The snapshot regen runs even when
+  //    only a subset is recompiled — refreshPaylinkClassIdSnapshot
+  //    preserves prior values for paylinks not in this set.
   // ─────────────────────────────────────────────────────────────
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
-  const shouldBuildPaylink = emailRegistryAddress || usdcAddress
+
+  // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
+  const contractDirs: string[] = ["paylink_email", "paylink_direct"].filter((dir) => {
+    const contractName = dir.replace(/_([a-z])/g, (_, c: string) =>
+      c.toUpperCase(),
+    ) as DeployableContract
+    return shouldDeploy(contractName, options)
+  })
+
+  const shouldBuildPaylink = contractDirs.length > 0 && (emailRegistryAddress || usdcAddress)
 
   if (shouldBuildPaylink) {
-    console.log("\n📦 Step G: Paylink deployment (patch + compile + register)...")
+    console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
     try {
-      const { publishContractClass } = await import("@aztec/aztec.js/deployment")
-      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+      // VKEY_HASH refresh MUST precede any paylink_email compile — paylink_email's
+      // bytecode embeds VKEY_HASH, so a stale value produces an artifact whose
+      // class id disagrees with deployed proofs.
+      if (contractDirs.includes("paylink_email")) {
+        await refreshZkJwtVkeyHash()
+      }
 
-      const contractDirs = ["paylink_email", "paylink_direct"]
-      const { classIds, artifacts } = await patchAndCompilePaylinks(
+      const { classIds } = await patchAndCompilePaylinks(
         usdcAddress?.toString(),
         emailRegistryAddress?.toString(),
         contractDirs,
       )
 
-      // Register classes on-chain (skip if already registered)
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
         const classId = classIds[contractName]
-        const artifact = artifacts[contractDir]
-        if (!classId || !artifact) continue
-
-        const contractClass = await getContractClassFromArtifact(artifact)
-        const classMetadata = await wallet.node.getContractClass(contractClass.id)
-        if (classMetadata) {
-          console.log(`   Class ${classId} (${contractName}) already registered on-chain, skipping`)
-        } else {
-          console.log(`   Registering ${contractName} class on-chain...`)
-          const publishInteraction = await publishContractClass(wallet, artifact)
-          const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-          await publishInteraction.send(sendOptions)
-          console.log(`   ✅ ${contractName} class registered on-chain`)
-        }
+        if (!classId) continue
 
         results.push({
           contractName: contractName as DeployableContract,
@@ -1640,10 +2063,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      console.log("   ✅ Paylink deployment complete")
+      // Keep @obsidion/core/constants in sync. Without this, partial deploys
+      // that compile paylinks but don't trigger the U3 USDC/emailRegistry
+      // auto-refresh hook leave the snapshot stale.
+      await refreshPaylinkClassIdSnapshot()
+
+      console.log("   ✅ Paylink compile + snapshot refresh complete")
     } catch (error) {
       console.warn(
-        `   ⚠️  Paylink deployment failed: ${error instanceof Error ? error.message : error}`,
+        `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,
       )
     }
   }
@@ -1687,6 +2115,38 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log("")
   console.log(`   Registry: ${registryPath}`)
   console.log("=".repeat(60))
+
+  // ─────────────────────────────────────────────────────────────
+  // Post-deploy: auto-refresh paylink class ids when USDC or
+  // emailRegistry was redeployed. Both bake into paylink bytecode
+  // (TOKEN_ADDRESS in paylink_note lib, EMAIL_REGISTRY_ADDRESS in
+  // paylink_email/main.nr), so a redeploy of either changes every
+  // paylink class id. Skipping this leaves @obsidion/core/constants
+  // out of sync and breaks the mobile/email-registry assertions.
+  // ─────────────────────────────────────────────────────────────
+  const triggerNames = [DEFAULT_CONTRACTS.USDC, DEFAULT_CONTRACTS.emailRegistry] as string[]
+  const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
+  if (trigger && !options.allowStalePaylinkClassIds) {
+    console.log(
+      "\n🔁 Auto-refresh: USDC/emailRegistry was redeployed; refreshing paylink class ids...",
+    )
+    await refreshZkJwtVkeyHash()
+    const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
+    await patchAndCompilePaylinks(
+      usdcAddress?.toString(),
+      emailRegistryAddress?.toString(),
+      allPaylinks,
+    )
+    await refreshPaylinkClassIdSnapshot()
+    console.log("   ✅ Paylink class ids refreshed in @obsidion/core/constants")
+  } else if (trigger && options.allowStalePaylinkClassIds) {
+    console.log(
+      "\n⚠️  USDC/emailRegistry redeployed but --allowStalePaylinkClassIds set; skipping refresh.",
+    )
+    console.log(
+      "   @obsidion/core/constants is now stale — assertions in mobile + email-registry will fail.",
+    )
+  }
 
   return {
     network,

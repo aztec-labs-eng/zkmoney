@@ -16,12 +16,13 @@ import {
 } from "@zkpassport/utils"
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 import { assert } from "ts-essentials"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,
   VKEY_SIZE: 115,
-  CHAIN_ID: 11155111,
+  CHAIN_ID: L1_CHAIN_ID.SEPOLIA,
   PROOF_KEYWORDS: {
     A: "dsc", // Document Signer Certificate check
     B: "id_data", // ID Data check

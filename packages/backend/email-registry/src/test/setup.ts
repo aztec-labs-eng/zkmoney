@@ -1,27 +1,5 @@
 import { vi } from "vitest"
-
-// Mock @aztec/aztec.js subpath exports used by this package
-vi.mock("@aztec/aztec.js/account", async () => {
-  return {
-    Account: class {},
-    BaseAccount: class {},
-    AccountWithSecretKey: class {},
-  }
-})
-
-vi.mock("@aztec/aztec.js/fields", async () => {
-  return {
-    Fr: { fromString: vi.fn((str) => `Fr(${str})`), random: vi.fn(() => "Fr(random)") },
-  }
-})
-
-vi.mock("@aztec/aztec.js/contracts", async () => {
-  return {
-    SendInteractionOptions: {},
-    DeployOptions: {},
-    NO_WAIT: Symbol("NO_WAIT"),
-  }
-})
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
 vi.mock("@aztec/aztec.js/node", async () => {
   return {
@@ -40,7 +18,7 @@ vi.mock("@aztec/stdlib/aztec-address", async () => {
 
 // Mock environment variables
 process.env.MAILGUN_API_KEY = "test-api-key"
-process.env.AZTEC_NODE_URL = "http://localhost:8080"
+process.env.AZTEC_NODE_URL = AZTEC_NODE_URL
 
 // Mock Mailgun client
 vi.mock("mailgun.js", () => {

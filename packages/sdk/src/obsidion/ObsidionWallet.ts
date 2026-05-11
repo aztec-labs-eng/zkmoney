@@ -14,17 +14,17 @@ import {
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
-import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Aliased } from "@aztec/aztec.js/wallet"
-import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
+import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
+import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
-import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -32,8 +32,24 @@ import {
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
 } from "../feePaymentMethod/index.js"
-import { Visibility } from "../utils/enums.js"
+import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import {
+  PerfBucketAccumulator,
+  proveTxWithProgress,
+  readPerfLogFlag,
+} from "./proving-progress-helpers.js"
+import {
+  type InteractionWaitOptions,
+  NO_WAIT,
+  type SendReturn,
+  extractOffchainOutput,
+} from "@aztec/aztec.js/contracts"
+import type { SendOptions } from "@aztec/aztec.js/wallet"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { displayDebugLogs } from "@aztec/pxe/client/lazy"
+import { inspect } from "util"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -84,7 +100,9 @@ export class ObsidionWallet extends BaseWallet {
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
-    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+    // Honor caller-provided dataDirectory (e.g. tests that want isolation);
+    // default to the rollup-keyed path so prod restarts reuse the cache.
+    pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
@@ -116,7 +134,7 @@ export class ObsidionWallet extends BaseWallet {
   protected createInitializationChecker() {
     return async (address: AztecAddress) => {
       const metadata = await this.getContractMetadata(address)
-      return metadata.isContractInitialized
+      return metadata.initializationStatus === ContractInitializationStatus.INITIALIZED
     }
   }
 
@@ -266,17 +284,12 @@ export class ObsidionWallet extends BaseWallet {
   protected async getGasSettings(): Promise<GasSettings> {
     const minFees = await this.node.getCurrentMinFees()
     const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
-    const settings = GasSettings.default({ maxFeesPerGas })
+    const settings = GasSettings.fallback({ maxFeesPerGas })
     return settings
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
-    let account: Account | undefined
-    if (address.equals(AztecAddress.ZERO)) {
-      account = new SignerlessAccount()
-    } else {
-      account = this.accounts.get(address?.toString() ?? "")
-    }
+    const account = this.accounts.get(address?.toString() ?? "")
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)
     }
@@ -331,20 +344,23 @@ export class ObsidionWallet extends BaseWallet {
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
-  ): Promise<TxSimulationResult> {
-    const feeOptions = opts.fee?.estimateGas
-      ? await this.completeFeeOptionsForEstimation(
-          opts.from,
-          executionPayload.feePayer,
-          opts.fee?.gasSettings,
-        )
-      : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+  ): Promise<TxSimulationResultWithAppOffset> {
+    if (opts.from === NO_FROM) {
+      throw new Error("ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress")
+    }
+    const feeOptions = await this.completeFeeOptions({
+      from: opts.from,
+      feePayer: executionPayload.feePayer,
+      gasSettings: opts.fee?.gasSettings,
+      forEstimation: !!opts.fee?.estimateGas,
+    })
 
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
-      feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
+      feePaymentMethodOptions:
+        feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
 
     const finalPayload = feeExecutionPayload
@@ -359,12 +375,108 @@ export class ObsidionWallet extends BaseWallet {
       executionOptions,
     )
 
-    return this.pxe.simulateTx(txRequest, {
+    const result = await this.pxe.simulateTx(txRequest, {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
       scopes: this.scopesFrom(opts.from),
     })
+
+    const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
+    return TxSimulationResultWithAppOffset.fromResultAndOffset(result, appCallOffset)
+  }
+
+  /**
+   * Override sendTx to drive provingProgress events at the wallet boundary.
+   *
+   * Emit positions (intentional):
+   *   - emitReset() at entry — clears stale state from a prior tx.
+   *   - emitStageStart(Simulating) immediately before pxe.proveTx (inside proveTxWithProgress).
+   *     Simulating complete + Witgen / Proving fire from BBRNPrivateKernelProver (mobile) or do
+   *     not fire at all (backend/web — partial progression is intentional).
+   *   - emitStageStart(Mining) AFTER provenTx.toTx() but BEFORE aztecNode.sendTx so the toast
+   *     only flips to Mining when the wallet is about to actually submit.
+   *
+   * Subscribe-before-emit + try/finally guarantees PerfBucketAccumulator unsubscribes on every
+   * exit path. Stable handler refs (bound once in the accumulator's constructor) make off()
+   * identity comparison work.
+   */
+  override async sendTx<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    opts: SendOptions<W>,
+  ): Promise<SendReturn<W>> {
+    const proveTxPerfLogs = readPerfLogFlag()
+    provingProgress.emitReset()
+
+    const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
+    buckets?.subscribe()
+    const t_total_start = Date.now()
+
+    try {
+      const t_pre_prove_start = Date.now()
+      const feeOptions = await this.completeFeeOptions({
+        from: opts.from,
+        feePayer: executionPayload.feePayer,
+        gasSettings: opts.fee?.gasSettings,
+      })
+      const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(
+        executionPayload,
+        opts.from,
+        feeOptions,
+      )
+      const pre_prove_ms = Date.now() - t_pre_prove_start
+
+      const provenTx = await proveTxWithProgress(
+        this.pxe,
+        txRequest,
+        this.scopesFrom(opts.from, opts.additionalScopes),
+        { perfLog: proveTxPerfLogs, logger: this.log },
+      )
+
+      const offchainOutput = extractOffchainOutput(
+        provenTx.getOffchainEffects(),
+        provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+      )
+      const tx = await provenTx.toTx()
+      const txHash = tx.getTxHash()
+      if (await this.aztecNode.getTxEffect(txHash)) {
+        throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+      }
+
+      provingProgress.emitStageStart(ProvingStage.Mining)
+      this.log.debug(`Sending transaction ${txHash}`)
+      await this.aztecNode.sendTx(tx).catch((err) => {
+        throw this.contextualizeError(err, inspect(tx))
+      })
+      this.log.info(`Sent transaction ${txHash}`)
+
+      if (proveTxPerfLogs && buckets) {
+        const { sim, witgen, prove } = buckets.snapshot()
+        const t_total_ms = Date.now() - t_total_start
+        this.log.info(
+          `[Perf][ProveTx] pre_prove=${pre_prove_ms}ms sim=${sim}ms witgen=${witgen}ms prove=${prove}ms total=${t_total_ms}ms`,
+        )
+      }
+
+      if (opts.wait === NO_WAIT) {
+        return { txHash, ...offchainOutput } as SendReturn<W>
+      }
+
+      const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
+      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
+
+      if (receipt.debugLogs?.length) {
+        await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
+      }
+
+      return { receipt, ...offchainOutput } as SendReturn<W>
+    } catch (err) {
+      provingProgress.emitReset()
+      throw err
+    } finally {
+      buckets?.unsubscribe()
+    }
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000

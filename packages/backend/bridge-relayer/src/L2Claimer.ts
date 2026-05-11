@@ -13,7 +13,7 @@ import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
+import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -41,7 +41,9 @@ export interface L2ClaimerConfig {
   /** Timeout for waiting operations (in seconds) */
   timeoutSeconds?: number
   /** Network type */
-  network: NetworkType
+  network: Network
+  /** Fee payment method */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**
@@ -124,11 +126,11 @@ export class L2Claimer {
     const messageHash = await this.computeMessageHash(params)
     this.logger.info(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
-    if (this.config.network === "sandbox") {
+    if (this.config.network === Network.SANDBOX) {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2, this.config.feePaymentMethod)
         const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash)
         if (ready) {
           this.logger.info("L1→L2 message is now consumable")
@@ -197,7 +199,7 @@ export class L2Claimer {
         BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
         BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
       )
-      const gasSettings = GasSettings.default({ maxFeesPerGas: bumpedFees })
+      const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
 
       const sendOptions = {
         from: this.adminAccount.getAddress(),

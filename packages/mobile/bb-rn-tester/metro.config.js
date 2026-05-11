@@ -64,7 +64,6 @@ config.resolver.blockList = exclusionList([
   ...["../../sdk/node_modules", "../../sdk/dist"].map(createBlockRegex),
   ...[
     "../aztec/foundation",
-    "../aztec/pxe",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",

@@ -1,12 +1,29 @@
 /**
  * EnrollmentContext — Manages App Attest enrollment state and exposes
  * enrollment triggers + progress to the component tree.
+ *
+ * Also auto-enrolls in the background whenever an account exists and
+ * enrollment isn't complete, with exponential backoff on failure.
  */
 
-import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react"
-import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../backend"
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useCallback,
+} from "react"
+import { useAccountContext } from "@obsidion/front-core"
+import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../platform"
+import {
+  getAppAttestCircuitManifest,
+  getAppAttestVkBase64,
+} from "../platform/appAttest/appAttestCircuit"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { IS_SIMULATOR } from "../config"
+import { decideAutoEnrollAction } from "./autoEnroll"
 
 export interface EnrollmentContextValue {
   service: SponsorZkService | null
@@ -22,8 +39,9 @@ export interface EnrollmentContextValue {
 const EnrollmentCtx = createContext<EnrollmentContextValue | null>(null)
 
 export function EnrollmentProvider({ children }: { children: React.ReactNode }) {
+  const { accountExists } = useAccountContext()
   const service = useMemo(() => (IS_SIMULATOR ? null : new SponsorZkService()), [])
-  const [state, setState] = useState<SponsorZkState>(IS_SIMULATOR ? "idle" : "idle")
+  const [state, setState] = useState<SponsorZkState>("idle")
   const [progress, setProgress] = useState<EnrollmentProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -49,6 +67,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
     (circuitManifest: PackagedCircuit, vk: string) => {
       if (!service) return
       setError(null)
+      console.log("[EnrollmentContext] Enrolling")
       service.enrollInBackground(circuitManifest, vk, {
         onProgress: (p) => {
           setProgress(p)
@@ -67,6 +86,75 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
     },
     [service],
   )
+
+  // Auto-enroll with exponential backoff retry.
+  const attemptRef = useRef(0)
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (!service) return
+
+    const decision = decideAutoEnrollAction({
+      accountExists,
+      state,
+      attempt: attemptRef.current,
+    })
+
+    switch (decision.action) {
+      case "noop":
+        if (retryTimerRef.current) {
+          clearTimeout(retryTimerRef.current)
+          retryTimerRef.current = null
+        }
+        break
+
+      case "reset-counter":
+        attemptRef.current = 0
+        if (retryTimerRef.current) {
+          clearTimeout(retryTimerRef.current)
+          retryTimerRef.current = null
+        }
+        break
+
+      case "enroll":
+        if (retryTimerRef.current) {
+          clearTimeout(retryTimerRef.current)
+          retryTimerRef.current = null
+        }
+        console.log("[AutoEnroll] starting enrollment")
+        try {
+          enroll(getAppAttestCircuitManifest(), getAppAttestVkBase64())
+        } catch (err) {
+          console.warn("[AutoEnroll] failed to load circuit manifest/vk:", err)
+        }
+        break
+
+      case "schedule-retry":
+        if (retryTimerRef.current) break
+        console.log(
+          `[AutoEnroll] error state, retrying in ${decision.delayMs}ms ` +
+            `(attempt ${attemptRef.current + 1})`,
+        )
+        retryTimerRef.current = setTimeout(async () => {
+          retryTimerRef.current = null
+          attemptRef.current += 1
+          // reset() sets state back to "idle", which causes this effect to
+          // re-run and hit the "enroll" branch on the next render.
+          await reset()
+        }, decision.delayMs)
+        break
+    }
+  }, [accountExists, state, service, enroll, reset])
+
+  // Clear any pending retry on unmount.
+  useEffect(() => {
+    return () => {
+      if (retryTimerRef.current) {
+        clearTimeout(retryTimerRef.current)
+        retryTimerRef.current = null
+      }
+    }
+  }, [])
 
   const value = useMemo<EnrollmentContextValue>(
     () => ({

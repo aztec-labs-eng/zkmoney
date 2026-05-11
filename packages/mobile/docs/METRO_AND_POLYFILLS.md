@@ -55,11 +55,17 @@ config.resolver.alias = {
 
   // Redirect to mobile wrapper packages
   "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
-  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/sdk-mobile/src/index.ts"),
 
   // Point -impl packages to source (not dist)
+  "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
-  "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
+  "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+  "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
+
+  // @obsidion/core leaf-package subpaths -> source (no mobile fork; just bypass dist/)
+  "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
+  "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
 }
 ```
 
@@ -67,7 +73,9 @@ config.resolver.alias = {
 
 - `ethers/utils`: ethers v6 changed its export structure
 - `react`/`react-native`: Prevents duplicate React instances from different node_modules
-- `@obsidion/*`: Routes to mobile-specific wrapper packages that use our Aztec forks
+- `@obsidion/front-core`, `@obsidion/sdk`: Routes to mobile-specific wrapper packages that use our Aztec forks
+- `@obsidion/contracts`, `@obsidion/*-impl`: Source-aliased to bypass `dist/` resolution; ensures Metro reads TS source, not compiled output, so live edits in the root workspace flow through to mobile bundles
+- `@obsidion/core/types`, `@obsidion/core/constants`: Source-aliased the same way. The leaf core package has no mobile-specific fork (no native runtime, types and pure constants only), so we don't override at the package level — but we do need to bypass the `package.json` exports map that would otherwise route the subpaths through `dist/`. The custom resolver in `metroResolvers/index.js` mirrors these entries and runs first; the alias here is a safety net.
 
 ### 2. Node.js Polyfills (extraNodeModules)
 
@@ -105,25 +113,38 @@ config.resolver.extraNodeModules = {
 config.resolver.blockList = exclusionList([
   // Irrelevant workspace packages
   "../../backend",
-  "../../example-app",
-  "../../wallet-web",
 
-  // Block node_modules in linked packages (prevents wrong @aztec/* resolution)
+  // Block node_modules and dist in linked packages (prevents wrong @aztec/* resolution
+  // and prevents Metro from picking up compiled output when source is aliased above)
   "../../front-core/node_modules",
-  "../../aztec-contracts/node_modules/@aztec",
+  "../../front-core/dist",
+  "../../sdk/node_modules/@aztec",
+  "../../sdk/dist",
+  "../../contracts/node_modules",
+  "../../contracts/dist",
+  "../../core/node_modules",
+  "../../core/dist",
+
+  // Block node_modules in wrapper packages
+  "../obsidion/front-core-mobile/node_modules",
+  "../obsidion/sdk-mobile/node_modules",
 
   // Block node_modules in mobile forks (Metro should use 'dest' folders only)
   "../aztec/foundation/node_modules",
-  "../aztec/pxe/node_modules",
   // ...etc
+
+  // Block test files and helpers - vitest-only, must not land in the RN bundle
+  /.*\.test\.tsx?$/,
+  /.*\/__test-helpers__\/.*/,
 ])
 ```
 
 **Why?**
 
-- Prevents Metro from bundling irrelevant packages (backend, wallet-web)
-- Prevents wrong `@aztec/*` versions from leaking in via nested node_modules
-- Forces Metro to use compiled `dest/` output, not source
+- Prevents Metro from bundling irrelevant packages (`backend/`)
+- Prevents wrong `@aztec/*` versions from leaking in via nested `node_modules`
+- Forces Metro to use the source files we aliased above instead of falling through to compiled `dist/`
+- Keeps Vitest-only `.test.ts(x)` / `__test-helpers__` paths out of the RN bundle
 
 ### 4. Watch Folders
 
@@ -134,9 +155,12 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   // ...etc
 
-  // Main workspace packages (for front-core, aztec-contracts)
+  // Main workspace packages (for front-core, sdk, contracts, core, l1-bridge)
   path.resolve(__dirname, "../../front-core"),
-  path.resolve(__dirname, "../../aztec-contracts"),
+  path.resolve(__dirname, "../../contracts"),
+  path.resolve(__dirname, "../../core"),
+  path.resolve(__dirname, "../../sdk"),
+  path.resolve(__dirname, "../../l1-bridge"),
 
   // pnpm stores (for SHA-1 computation)
   path.resolve(__dirname, "../node_modules/.pnpm"),
@@ -170,11 +194,11 @@ The custom resolver handles cases that `extraNodeModules` can't:
 ### Priority Order
 
 1. **React Native core modules** → Pass to default resolver (never intercept)
-2. **@obsidion packages** → Redirect to mobile wrapper packages
+2. **@obsidion packages and subpaths** → Redirect to mobile wrapper packages or root-workspace source. The exact-match table in `obsidionPackages` covers `@obsidion/front-core`, `@obsidion/sdk`, `@obsidion/contracts`, `@obsidion/front-core-impl`, `@obsidion/sdk-impl`, `@obsidion/l1-bridge-impl`, plus the leaf-package subpaths `@obsidion/core/types` and `@obsidion/core/constants`. Custom resolver runs **before** the metro.config.js alias map, so this table is the authoritative source for these specifiers — keep it in sync if a new wrapper or leaf subpath gets added.
 3. **Node.js built-in subpaths** → `fs/promises`, `svelte/store` (early interception)
 4. **@aztec workspace subpaths** → Dynamic resolution to `dest/` folders
 5. **TypeScript ESM imports** → `.js` → `.ts` resolution
-6. **TypeScript path aliases** → `src/*` in front-core/aztec-contracts
+6. **TypeScript path aliases** → `src/*` in front-core/sdk
 7. **Default resolver** → With .pnpm store fallback
 
 ### Why Custom Resolver for Certain Modules?
@@ -211,7 +235,7 @@ if (moduleName === "svelte/store") {
 
 ```javascript
 // @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
-const workspacePackages = ["@aztec/foundation", "@aztec/pxe", "@aztec/simulator"]
+const workspacePackages = ["@aztec/foundation", "@aztec/simulator"]
 
 for (const pkg of workspacePackages) {
   if (moduleName.startsWith(pkg + "/")) {

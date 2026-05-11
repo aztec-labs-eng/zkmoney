@@ -1,0 +1,151 @@
+import SwiftUI
+
+/// Shared building blocks for transaction-confirmation bottom sheets
+/// (`PaymentLinkConfirmSheet`, future `ContactConfirmationSheet`, …). Each sheet
+/// composes these in its own order — the goal is consistent typography /
+/// spacing across confirmation surfaces, not a single fixed layout.
+
+// MARK: - Header
+
+/// Centered title + trailing close (×) button, sized for confirmation sheets.
+struct ConfirmationSheetHeader: View {
+    let title: String
+    var onClose: () -> Void = {}
+
+    var body: some View {
+        ZStack {
+            Text(title)
+                .font(.appTitleSmall)
+                .tracking(0.3)
+                .foregroundColor(.white)
+
+            HStack {
+                Spacer()
+                Button(action: onClose) {
+                    Image(systemName: "xmark")
+                        .font(.appCaptionMedium)
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(Circle().fill(Color.white.opacity(0.05)))
+                        .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Close")
+            }
+        }
+    }
+}
+
+// MARK: - Section label
+
+/// Small "From" / "To" caption used above party cards.
+struct ConfirmationSheetSectionLabel: View {
+    let text: String
+
+    init(_ text: String) {
+        self.text = text
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.appCaptionMedium)
+            .foregroundColor(AppTheme.secondaryText)
+            .tracking(-0.132)
+    }
+}
+
+// MARK: - Party card
+
+/// Avatar + name + handle + trailing amount, in a 12pt-radius bordered card.
+/// The avatar is a `@ViewBuilder` slot so callers pick the avatar treatment
+/// (white-ringed, gradient-ringed, image, …).
+struct ConfirmationSheetPartyCard<Avatar: View>: View {
+    let name: String
+    let handle: String
+    let trailingText: String
+    var nameBadge: String? = nil
+    var trailingColor: Color = AppTheme.primaryText
+    var trailingSubtitle: String? = nil
+    var showsTrailingTokenIcon: Bool = false
+    @ViewBuilder let avatar: () -> Avatar
+
+    var body: some View {
+        HStack(spacing: 8) {
+            avatar()
+
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 8) {
+                    Text(name)
+                        .font(.appCardTitle)
+                        .tracking(0.3)
+                        .foregroundStyle(AppTheme.titleTextGradient)
+
+                    if let nameBadge {
+                        Text(nameBadge)
+                            .font(.appCaptionMedium)
+                            .foregroundColor(Color(hex: "#72C3FF"))
+                    }
+                }
+                Text(handle)
+                    .font(.appCaptionMedium)
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+
+            Spacer(minLength: 8)
+
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(trailingText)
+                    .font(.appSectionHeadMedium)
+                    .foregroundColor(trailingColor)
+
+                if let trailingSubtitle {
+                    HStack(spacing: 2) {
+                        Text(trailingSubtitle)
+                            .font(.appCaptionMedium)
+                            .foregroundColor(AppTheme.secondaryText)
+
+                        if showsTrailingTokenIcon {
+                            Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 9.6, height: 9.6)
+                                .clipShape(Circle())
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.05))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                )
+        )
+    }
+}
+
+// MARK: - Detail row
+
+/// 14pt `label : value` row used below the From/To block.
+struct ConfirmationSheetDetailRow: View {
+    let label: String
+    let value: String
+
+    var body: some View {
+        HStack {
+            Text(label)
+                .font(.appBody)
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.appBodyMedium)
+                .foregroundColor(.white)
+                .multilineTextAlignment(.trailing)
+        }
+        .padding(.vertical, 4)
+    }
+}

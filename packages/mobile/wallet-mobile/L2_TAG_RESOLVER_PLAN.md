@@ -2,7 +2,7 @@
 
 ## Context
 
-Users need human-readable tags (e.g. `@mary.zkmoney`) to send funds and find contacts instead of
+Users need human-readable tags (e.g. `@mary.zk.money`) to send funds and find contacts instead of
 raw Aztec L2 addresses. The ens-gateway server already handles L1 stealth deposits via CCIP-Read
 but has no L2 tag resolution. Mobile hardcodes 3 mock tags (`@zk.mary`, `@zk.theo`, `@zk.niall`)
 with a dictionary lookup. This plan wires real tag registration, resolution, and management across
@@ -13,7 +13,7 @@ server, shared packages, and mobile.
 - Schnorr on Grumpkin for L2 auth (not secp256k1) — dedicated domain separator
 - l2Address as identity anchor with dual-map store (users + owners)
 - Burn old tag on edit (tombstone, unregistrable by anyone else)
-- Tag format: stored as `mary`, displayed as `@mary.zkmoney`
+- Tag format: stored as `mary`, displayed as `@mary.zk.money`
 - FIFO queue for mutations, App Attest for registration DOS prevention
 - Mock tags seeded from `Fr.ZERO` (maria) and `Fr.ONE` (theo)
 
@@ -54,7 +54,7 @@ Both export the same pure function:
 ```typescript
 function normalizeTag(input: string): string {
   // 1. Strip leading "@" if present
-  // 2. Strip trailing ".zkmoney" if present
+  // 2. Strip trailing ".zk.money" if present
   // 3. Lowercase
   // 4. Trim whitespace
   // 5. Return bare tag: "mary"
@@ -68,7 +68,7 @@ function validateTag(tag: string): { valid: boolean; error?: string } {
 ```
 
 All layers (server routes, TagService client, mobile UI) must pipe through `normalizeTag` before
-any operation. This prevents mismatches between `"mary"`, `"@mary"`, `"@mary.zkmoney"`, `"Mary"`.
+any operation. This prevents mismatches between `"mary"`, `"@mary"`, `"@mary.zk.money"`, `"Mary"`.
 
 ---
 
@@ -128,7 +128,7 @@ Methods:
 **Modify** `packages/front-core/src/types/account.ts`
 - Add `tag?: string` to `AddressEntry`
 
-**Modify** `packages/front-core/src/backend/storages/AddressBookStorage.ts`
+**Modify** `packages/front-core/src/core/storages/AddressBookStorage.ts`
 - Add `findByTag(tag: string): Promise<AddressEntry | undefined>` — scan network entries
 - Add tag uniqueness check in `validateDuplicateEntry`
 
@@ -275,7 +275,7 @@ beyond the three files listed above.
 
 ### 2E. TagService API Client
 
-**Create** `packages/front-core/src/backend/services/TagService.ts`
+**Create** `packages/front-core/src/core/services/TagService.ts`
 - Constructor takes `baseUrl: string`
 - **All tag inputs piped through `normalizeTag()` before sending to server**
 - `registerTag(tag, l2Address, grumpkinPubKey, schnorrSig, attestAssertion?) → Promise<{tag}>`
@@ -284,7 +284,7 @@ beyond the three files listed above.
   - On 410: return `{ retired: true, successor }` (caller decides UX)
 - `updateTag(oldTag, newTag, l2Address, schnorrSig) → Promise<{oldTag, newTag}>`
 - Uses `fetch()` (works in both web and React Native)
-- Export from `packages/front-core/src/backend/services/index.ts` and `src/index.ts`
+- Export from `packages/front-core/src/core/services/index.ts` and `src/index.ts`
 
 **Modify** `packages/mobile/wallet-mobile/src/config.ts`
 - Add `ENS_GATEWAY_URL = "http://localhost:5030"` (dev default)
@@ -315,7 +315,7 @@ beyond the three files listed above.
 - Add to ViewModel: `@Published var tagInput: String = ""`,
   `@Published var tagError: String = ""`, `@Published var isRegistering: Bool = false`
 - Replace disabled "Claim tag" button with:
-  - Text input field (placeholder: "Choose your tag", `@.zkmoney` suffix display)
+  - Text input field (placeholder: "Choose your tag", `@.zk.money` suffix display)
   - Client-side validation (3-32 chars, alphanumeric + hyphens, lowercase auto-transform)
   - "Claim tag" enabled when `tagInput` valid and `!isRegistering`
   - Error text below input when `tagError` non-empty
@@ -359,7 +359,7 @@ keep them in sync or deduplicate into a shared hook)
   - First check AddressBook cache: `addressBook.findByTag(tag)`
   - If not cached, call `TagService.resolveL2(tag)` and cache result
 - **Handle retired tags (410 with successor):**
-  - Show alert: "This tag has been changed to @{successor}.zkmoney. Update contact?"
+  - Show alert: "This tag has been changed to @{successor}.zk.money. Update contact?"
   - If user confirms: call `resolveL2(successor)`, update AddressBook entry
   - Do NOT auto-follow without confirmation (prevents loops, user stays in control)
   - If successor is also retired, show "Contact's tag is no longer active" error
@@ -484,7 +484,7 @@ capturing deferred hardening items:
 | `ens-gateway/src/stores/MutationQueue.ts` | CREATE | 1A |
 | `ens-gateway/test/unit/tagStore.test.ts` | CREATE | 1A |
 | `front-core/src/types/account.ts` | MODIFY | 1B |
-| `front-core/src/backend/storages/AddressBookStorage.ts` | MODIFY | 1B |
+| `front-core/src/core/storages/AddressBookStorage.ts` | MODIFY | 1B |
 | `ens-gateway/src/utils/schnorrAuth.ts` | CREATE | 2A |
 | `ens-gateway/test/unit/schnorrAuth.test.ts` | CREATE | 2A |
 | `ens-gateway/package.json` | MODIFY | 2A |
@@ -499,7 +499,7 @@ capturing deferred hardening items:
 | `wallet-mobile/modules/app-attest/ios/AppAttestModule.swift` | CREATE | 2D |
 | `wallet-mobile/modules/app-attest/index.ts` | CREATE | 2D |
 | `wallet-mobile/modules/app-attest/expo-module.config.json` | CREATE | 2D |
-| `front-core/src/backend/services/TagService.ts` | CREATE | 2E |
+| `front-core/src/core/services/TagService.ts` | CREATE | 2E |
 | `wallet-mobile/src/config.ts` | MODIFY | 2E |
 | `wallet-mobile/src/utils/tagAuth.ts` | CREATE | 3A |
 | `wallet-mobile/modules/native-ui/.../OnboardingContentView.swift` | MODIFY | 3B |

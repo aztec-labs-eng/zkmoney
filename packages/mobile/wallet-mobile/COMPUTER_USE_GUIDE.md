@@ -98,7 +98,7 @@ App Launch
   |     Page 2: "Pay anyone and anywhere, privately"  [Let's go]
   |     Sign-in: Google / Apple / X / Skip
   |     Create Account: "Your wallet, your rules"     [Create Account]
-  |     Claim Tag: "@______.zkmoney"                   [Claim tag / Maybe later]
+  |     Claim Tag: "@______.zk.money"                  [Claim tag / Maybe later]
   |
   +-- Home Tab (main screen)
   |     - Profile icon (top-left) -- opens profile overlay
@@ -130,12 +130,11 @@ New Payment
   +-- Search bar + QR scanner
   +-- Recent contacts (e.g. Maria Teixeira, Theo)
   +-- "Go to contacts" link
-  +-- New Contact (add by @tag, email)
+  +-- New Contact (add by @tag)
   |
   +-- Other payment methods:
         - Create payment link  --> Send Funds Via Link screen
         - Claim payment link   --> Claim Payment Link screen (URL paste)
-        - Pay to email         --> Email paylink flow
         - Pay to X handle      --> Twitter paylink flow
 ```
 
@@ -165,7 +164,7 @@ Home -> [> New Payment] -> tap contact (e.g. Maria Teixeira)
   -> Send Amount screen (numpad, USD amount)
   -> [Send funds]
   -> Confirm Send screen:
-       To: Maria Teixeira (@maria.zkmoney)
+       To: Maria Teixeira (@maria.zk.money)
        Amount: 10 USDC
        Network fee: Free (sponsored)
        Network: Aztec Testnet
@@ -271,7 +270,7 @@ xcrun simctl openurl booted "https://zk.money/paylink?nonce=...&amount=..."
 | Service           | Port | Purpose                       | Required for           |
 | ----------------- | ---- | ----------------------------- | ---------------------- |
 | Paylink storage   | 5020 | Stores/retrieves paylink data | Create + claim paylink |
-| Email registry    | 5010 | Email verification            | Pay to email           |
+| Email registry    | 5010 | JWK / aud allowlist + email-hash lookup | Paylink-by-email claim |
 | ENS gateway       | 5030 | Tag resolution                | @tag lookups           |
 | Address registry  | 8082 | Contract registry             | Account deployment     |
 | Aztec sandbox     | 8080 | L2 network                    | All on-chain operations|

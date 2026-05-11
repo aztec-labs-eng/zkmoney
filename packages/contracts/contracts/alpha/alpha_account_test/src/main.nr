@@ -21,7 +21,7 @@ pub contract ObsidionAccountAlphaTest {
     };
 
     use aztec::macros::functions::initialization_utils::{
-        mark_as_initialized_private,
+        mark_as_initialized_from_private_initializer,
         assert_is_initialized_private,
     };
 
@@ -75,17 +75,10 @@ pub contract ObsidionAccountAlphaTest {
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] fee_method={0}", [fee_method as Field]);
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[0]={0}", [intent_hashes[0]]);
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[1]={0}", [intent_hashes[1]]);
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[2]={0}", [intent_hashes[2]]);
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[3]={0}", [intent_hashes[3]]);
         assert_is_initialized_private(self.context);
         set_sender(self.address);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] outer_hash={0}", [outer_hash]);
         assert(validate_normal(self.storage, outer_hash), "entrypoint_with_intent validation failed");
-        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] validation passed, calling execute_calls", []);
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, true, intent_hashes);
     }
 
@@ -99,7 +92,7 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         assert(
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
             "entrypoint_setup validation failed",
@@ -118,7 +111,7 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(
             validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
@@ -142,47 +135,17 @@ pub contract ObsidionAccountAlphaTest {
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
-        let after_setup = set_as_fee_payer(context, fee_method);
-        debug_log_format("[ALPHA_EXEC_CALLS] after_setup={0} with_authwit={1}", [after_setup as Field, with_authwit as Field]);
+        set_as_fee_payer(context, fee_method);
 
-        if after_setup {
-
-            execute_after_setup(storage, with_authwit, intent_hashes);
-
-            debug_log_format("[ALPHA_EXEC_CALLS] path: after_setup=true -> setup_call, then after_setup, then app_phase", []);
-            app_payload.execute_setup_call(context);
-            debug_log_format("[ALPHA_EXEC_CALLS] setup_call done, now execute_after_setup", []);
-        
-            debug_log_format("[ALPHA_EXEC_CALLS] after_setup done, now execute_calls_app_phase", []);
-            app_payload.execute_calls_app_phase(context);
-            debug_log_format("[ALPHA_EXEC_CALLS] app_phase done", []);
-        } else {
-            debug_log_format("[ALPHA_EXEC_CALLS] path: after_setup=false -> store note first, then execute_calls", []);
-            // Store intent hash note BEFORE execute_calls so that verify_private_authwit
-            // can find it during nested calls (e.g. PaylinkEmail.deposit -> Token.transfer -> authwit check)
-            execute_after_setup(storage, with_authwit, intent_hashes);
-            debug_log_format("[ALPHA_EXEC_CALLS] after_setup done, now execute_calls", []);
-            app_payload.execute_calls(context);
-            debug_log_format("[ALPHA_EXEC_CALLS] execute_calls done", []);
-        }
-    }
-
-    #[contract_library_method]
-    fn execute_after_setup(
-        storage: Storage<&mut PrivateContext>,
-        with_authwit: bool,
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-    ) {
-        debug_log_format("[ALPHA_AFTER_SETUP] with_authwit={0}", [with_authwit as Field]);
         if with_authwit {
             let intents_hash = compute_intents_hash(intent_hashes);
-            debug_log_format("[ALPHA_AFTER_SETUP] storing intents_hash={0}", [intents_hash]);
             let bool_note = BoolNote { boolean: true };
             storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
                 MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
-            debug_log_format("[ALPHA_AFTER_SETUP] note stored successfully", []);
         }
+
+        app_payload.execute_calls(context);
     }
 
     ////////////////////////////////////////////////////////////////
@@ -245,14 +208,9 @@ pub contract ObsidionAccountAlphaTest {
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
-        debug_log_format("[ALPHA_VERIFY_AUTHWIT] inner_hash={0}", [inner_hash]);
-        debug_log_format("[ALPHA_VERIFY_AUTHWIT] msg_sender={0}", [self.context.maybe_msg_sender().unwrap().to_field()]);
         assert_is_initialized_private(self.context);
         let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
-        debug_log_format("[ALPHA_VERIFY_AUTHWIT] computed intents_hash={0}", [intents_hash]);
-        debug_log_format("[ALPHA_VERIFY_AUTHWIT] about to get_note at intents_hash slot", []);
         self.storage.intents_hashes.at(intents_hash).get_note();
-        debug_log_format("[ALPHA_VERIFY_AUTHWIT] note found, returning IS_VALID", []);
         IS_VALID_SELECTOR
     }
 
@@ -302,7 +260,7 @@ pub contract ObsidionAccountAlphaTest {
         new_pub_key_x: [u8; 32],
         new_pub_key_y: [u8; 32],
     ) {
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         handle_recovery_fee(self.context, self.address, fee_method, fee_call);
         verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
         _enable_key(self.storage, new_pub_key_x, new_pub_key_y);

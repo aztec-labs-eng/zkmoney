@@ -5,6 +5,7 @@
 import path from "path"
 import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ============ Constants ============
 
@@ -12,7 +13,8 @@ export const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 
-export const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+export const BACKEND_URL =
+  process.env.BACKEND_URL || `http://localhost:${SERVICE_PORTS.emailRegistry}/email`
 
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"
@@ -38,6 +40,24 @@ export interface JwtPayload {
   family_name: string
   given_name: string
   nonce: string
+}
+
+// ============ Chain Time Helpers ============
+
+/**
+ * Read the latest block's header timestamp (chain clock, not wall clock).
+ *
+ * Needed because the Aztec sandbox's slot-based block timestamps advance
+ * faster than wall-clock: block time can drift hours ahead of `Date.now()`.
+ * Contracts that assert `iat < context.timestamp() <= iat + ALLOWED_DELAY`
+ * reject test JWTs whose `iat` was set from `Date.now()`. Derive `iat` from
+ * this helper instead to keep JWT timestamps inside the chain's window.
+ */
+export const getChainTimestamp = async (node: {
+  getBlockHeader: (n: "latest" | number) => Promise<{ globalVariables: { timestamp: unknown } }>
+}): Promise<number> => {
+  const header = await node.getBlockHeader("latest")
+  return Number(header.globalVariables.timestamp)
 }
 
 // ============ JWT Helpers ============

@@ -35,6 +35,7 @@ import {
   getSponsoredFPCInstance,
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
+  Network,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -63,16 +64,21 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { ObsidionFPCService } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { ObsidionSigner } from "../../src/ObsidionFPC/ObsidionSigner.js"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 
 dotenv.config()
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-const SANDBOX_URL = "http://localhost:8080"
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18
 const INITIAL_BALANCE = 100000000000000000000000000000n
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const MIN_BALANCE_THRESHOLD = 1000n
 const TRANSFER_AMOUNT = 10000n
 
@@ -135,9 +141,9 @@ describe("QuoteFPC Integration Test", () => {
 
     // Register SponsoredFPC — use override address if sandbox differs from deterministic
     const fpcDeployer = new FPCDeployer(wallet)
-    sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+    sponsoredFeePaymentMethod = (await fpcDeployer.registerAndGetExistingSponsoredFPC(
       process.env.SPONSORED_FPC_ADDRESS,
-    ) as any
+    )) as any
     deployOptions = {
       from: deployerAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -201,7 +207,7 @@ describe("QuoteFPC Integration Test", () => {
       Fr.fromBufferReduce(pubKey.y),
       Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
       {
-        network: "sandbox",
+        network: Network.SANDBOX,
         feeJuiceAmount: FEE_JUICE_AMOUNT,
         minBalanceThreshold: MIN_BALANCE_THRESHOLD,
       },
@@ -224,7 +230,7 @@ describe("QuoteFPC Integration Test", () => {
   })
 
   it("gets quote from quote service", async () => {
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await wallet.node.getCurrentMinFees(),
     })
     const fjFeeLimitRaw = gasSettings.getFeeLimit()
@@ -353,8 +359,7 @@ describe("QuoteFPC Integration Test", () => {
     // expect(otherBalance.result).toBeGreaterThan(1000)
   })
 
-  // spinning up a fresh pxe to query the balances, with single note, the new pxe cannot find the notes.
-  it.skip("creates another pxe and queries the balance of the usdc token", async () => {
+  it("creates another pxe and queries the balance of the usdc token", async () => {
     const wallet2 = await ObsidionWalletTest.create(node, {
       dataDirectory: `pxe-${Date.now()}`,
     })

@@ -101,6 +101,29 @@ Uint8Array.prototype.toString = function (encoding?: string, start?: number, end
   return _originalUint8ArrayToString.call(this)
 }
 
+// Patch Uint8Array.prototype.copy to match Node Buffer#copy semantics.
+// On Hermes, `Buffer#subarray(...)` returns a plain Uint8Array instead of a Buffer,
+// so downstream code that does `buf.subarray(...).copy(target, ...)` throws
+// "noteValue.copy is not a function". This polyfill gives every Uint8Array the
+// same .copy method Buffer has, so untouched upstream Aztec/Noir code works.
+// Signature: buf.copy(target, targetStart=0, sourceStart=0, sourceEnd=this.length)
+// Returns: number of bytes copied.
+if (typeof (Uint8Array.prototype as any).copy !== "function") {
+  ;(Uint8Array.prototype as any).copy = function (
+    this: Uint8Array,
+    target: Uint8Array,
+    targetStart: number = 0,
+    sourceStart: number = 0,
+    sourceEnd: number = this.length,
+  ): number {
+    const slice = this.subarray(sourceStart, sourceEnd)
+    const copyLen = Math.min(slice.length, target.length - targetStart)
+    if (copyLen <= 0) return 0
+    target.set(copyLen === slice.length ? slice : slice.subarray(0, copyLen), targetStart)
+    return copyLen
+  }
+}
+
 // Add WeakRef polyfill for React Native (required by Aztec SDK)
 if (typeof global.WeakRef === "undefined") {
   console.log("Adding WeakRef polyfill for React Native")

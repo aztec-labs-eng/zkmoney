@@ -2,11 +2,12 @@ import express from "express"
 import type { Express } from "express"
 import cors from "cors"
 import paylinkRouter from "./src/routes/paylink.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 import dotenv from "dotenv"
 dotenv.config()
 
 const app: Express = express()
-const PORT = process.env.PORT || 5020
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.paylinkStorage
 
 app.use(
   cors({
@@ -30,7 +31,11 @@ app.use(express.json())
 app.use("/paylink", paylinkRouter)
 
 app.listen(PORT, () => {
-  console.log(`Paylink Storage Service is running on port ${PORT} (network: ${process.env.NETWORK || "sandbox"})`)
+  console.log(
+    `Paylink Storage Service is running on port ${PORT} (network: ${
+      process.env.NETWORK || "sandbox"
+    })`,
+  )
 })
 
 export default app

@@ -46,46 +46,34 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
+  L1_CHAIN_ID as CORE_L1_CHAIN_ID,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
-const PORT = parseInt(process.env.PORT ?? "3457", 10)
-const NETWORK = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
-const IS_SANDBOX = NETWORK === "sandbox"
-const RELAYER_PRIVATE_KEY = (
-  process.env.RELAYER_PRIVATE_KEY ??
-  (IS_SANDBOX ? process.env.RELAYER_PRIVATE_KEY_SANDBOX : process.env.RELAYER_PRIVATE_KEY_TESTNET)
-) as Hex | undefined
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.bridgeRelayer
+const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
+const IS_SANDBOX = NETWORK === Network.SANDBOX
+const RELAYER_PRIVATE_KEY = (process.env.RELAYER_PRIVATE_KEY ??
+  (IS_SANDBOX
+    ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
+    : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined
 const L1_RPC_URL =
   process.env.L1_RPC_URL ??
   (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
-  "http://localhost:8545"
-const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
-const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
-
-/**
- * Pick the viem chain object for the configured L1_CHAIN_ID. The old
- * `L1_CHAIN_ID === 11155111n ? sepolia : foundry` ternary silently routed
- * mainnet (chain id 1) to foundry — this switch makes the intent explicit
- * and surfaces misconfiguration loudly instead of using the wrong chain.
- */
-function pickL1Chain(chainId: bigint): Chain {
-  switch (chainId) {
-    case 1n:
-      return mainnet
-    case 11155111n:
-      return sepolia
-    case 31337n:
-      return foundry
-    default:
-      throw new Error(
-        `Unknown L1_CHAIN_ID ${chainId}. Add it to pickL1Chain in bridge-relayer/app.ts.`,
-      )
-  }
-}
+  CORE_L1_RPC_URL.LOCAL
+const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? CORE_AZTEC_NODE_URL
+const L1_CHAIN_ID = process.env.L1_CHAIN_ID
+  ? BigInt(process.env.L1_CHAIN_ID)
+  : BigInt(CORE_L1_CHAIN_ID.LOCAL)
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
 const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
@@ -131,8 +119,8 @@ export function createApp(
     allowedOrigins.length > 0
       ? allowedOrigins
       : prod
-        ? false // production without an allowlist = reject all cross-origin
-        : true
+      ? false // production without an allowlist = reject all cross-origin
+      : true
 
   app.use(
     cors({
@@ -171,7 +159,14 @@ async function main() {
 
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
-  const cs = ContractService.getInstance(csStorage, undefined, undefined, NETWORK, undefined, registryUrl)
+  const cs = ContractService.getInstance(
+    csStorage,
+    undefined,
+    undefined,
+    NETWORK,
+    undefined,
+    registryUrl,
+  )
   const l1 = await cs.getL1Addresses()
   logger.info(`L1 addresses loaded from ContractService (${NETWORK})`)
 
@@ -188,7 +183,9 @@ async function main() {
 
   const L2_BRIDGE_ADDRESS = l2BridgeAddr ?? undefined
   const L2_TOKEN_ADDRESS = l2TokenAddr ?? undefined
-  logger.info(`L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`)
+  logger.info(
+    `L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`,
+  )
 
   // ── Database setup ─────────────────────────────────────────────────────────
 
@@ -207,7 +204,7 @@ async function main() {
       relayerPrivateKey: RELAYER_PRIVATE_KEY,
       l1RpcUrl: L1_RPC_URL,
       l1ChainId: L1_CHAIN_ID,
-      l1Chain: pickL1Chain(L1_CHAIN_ID),
+      l1Chain: L1_CHAIN_ID === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
       portalAddress: PORTAL_ADDRESS,
       tokenAddress: L1_TOKEN_ADDRESS,
       l2BridgeAddress: L2_BRIDGE_ADDRESS,
@@ -239,7 +236,14 @@ async function main() {
   const sweepQueue = new JobQueue(1, store)
   const withdrawQueue = new JobQueue(50, store)
 
-  await recoverIncompleteJobs(store, sweepQueue, withdrawQueue, bridgeService, sponsoredFeePaymentMethod, logger)
+  await recoverIncompleteJobs(
+    store,
+    sweepQueue,
+    withdrawQueue,
+    bridgeService,
+    sponsoredFeePaymentMethod,
+    logger,
+  )
 
   // ── HTTP server ────────────────────────────────────────────────────────────
 

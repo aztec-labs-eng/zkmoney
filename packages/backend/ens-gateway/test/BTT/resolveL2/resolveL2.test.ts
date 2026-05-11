@@ -140,6 +140,19 @@ describe("createResolveL2Router GET /:tag", () => {
     })
   })
 
+  describe("given tag has .zk.money suffix", () => {
+    beforeEach(() => {
+      mockGetTagStatus.mockResolvedValue(ACTIVE_TAG)
+      mockResolveTag.mockResolvedValue(RESOLUTION)
+    })
+
+    it("should strip suffix before lookup", async () => {
+      const res = await get("alice.zk.money", TEST_ROLLUP)
+      expect(res.status).toBe(200)
+      expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
+    })
+  })
+
   describe("given tag is not found", () => {
     beforeEach(() => {
       mockGetTagStatus.mockResolvedValue(undefined)

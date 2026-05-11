@@ -1,0 +1,105 @@
+/**
+ * Regenerate the zkJWT fixture bound to a specific caller address.
+ *
+ * Pipeline:
+ *   1. Build a Google-shaped JWT whose nonce = poseidon2(preimage, caller) using
+ *      the repo's mocked JWKS (test/fixtures/jwks.json).
+ *   2. Run it through `prepareJwtFromProvider` to produce a JwtInput.
+ *   3. Write Prover.toml for circuits/zkJWT and call the prove script
+ *      (which uses @aztec/bb.js UltraHonkBackend — same FFI path as mobile).
+ *   4. Pack {proof, public_inputs, vk_base64} into test/fixtures/zkjwt/fixture.json.
+ *
+ * The helper installs a global fetch interceptor (setupJwtMocking) so that
+ * PublicKeyRegistry resolves to the test JWKS — the same JWKS callers can then
+ * register against the on-chain EmailRegistry. Callers are responsible for
+ * calling restoreFetch() in afterAll.
+ */
+
+import { readFileSync, writeFileSync, existsSync } from "fs"
+import { resolve, dirname } from "path"
+import { fileURLToPath } from "url"
+import { execSync } from "child_process"
+import { Fr } from "@aztec/aztec.js/fields"
+import { computeNonce, prepareJwtFromProvider, type JwtInput } from "../../src/email/utils.js"
+import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry.js"
+import { createJwtPayload, setupJwtMocking } from "./email.js"
+import { writeZkJwtProverToml } from "./zkjwtProverToml.js"
+import type { ZkJwtFixture } from "./zkJwtFixtureHelpers.js"
+
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const SDK_ROOT = resolve(__dirname, "../..")
+const CIRCUIT_DIR = resolve(SDK_ROOT, "../contracts/circuits/zkJWT")
+const PROVER_TOML = resolve(CIRCUIT_DIR, "Prover.toml")
+const TARGET_PROOF_DIR = resolve(CIRCUIT_DIR, "target/proof")
+const TARGET_VK_DIR = resolve(CIRCUIT_DIR, "target/vk")
+const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
+const PROVE_SCRIPT = resolve(SDK_ROOT, "scripts/jwt/generate-zkjwt-proof.mjs")
+
+function normalizeCaller(callerHex: string): string {
+  // Canonicalise to 0x-prefixed 64-char lowercase so string compare is meaningful.
+  return Fr.fromHexString(callerHex).toString()
+}
+
+async function buildJwtInputForCaller(callerHex: string): Promise<JwtInput> {
+  const callerBigInt = BigInt(callerHex)
+  const preimage = Fr.random().toBigInt()
+  const nonce = computeNonce(preimage, callerBigInt)
+
+  const payload = createJwtPayload(undefined, nonce, {
+    iat: Math.floor(Date.now() / 1000),
+  })
+  // setupJwtMocking installs a global fetch interceptor for Google + Apple certs
+  // using the repo's local JWKS fixture. Leaving it in place matches the existing
+  // test flow (pkr.getPublicKeys() in beforeAll resolves to the same mocked keys).
+  const { jwt } = setupJwtMocking(payload)
+
+  const pkr = new PublicKeyRegistry()
+  const { input } = await prepareJwtFromProvider(jwt, preimage, pkr, "google")
+  return input
+}
+
+/** Regenerate `test/fixtures/zkjwt/fixture.json` bound to `callerHex`. */
+export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFixture> {
+  const input = await buildJwtInputForCaller(callerHex)
+  writeZkJwtProverToml(PROVER_TOML, input, callerHex)
+
+  execSync(`node ${JSON.stringify(PROVE_SCRIPT)} --prove`, {
+    cwd: SDK_ROOT,
+    stdio: "inherit",
+    timeout: 600_000,
+  })
+
+  const proofJson = JSON.parse(readFileSync(resolve(TARGET_PROOF_DIR, "proof.json"), "utf-8")) as {
+    proof: string[]
+  }
+  const publicInputsJson = JSON.parse(
+    readFileSync(resolve(TARGET_PROOF_DIR, "public_inputs.json"), "utf-8"),
+  ) as { public_inputs: string[] }
+  const vkBytes = readFileSync(resolve(TARGET_VK_DIR, "vk"))
+
+  const fixture: ZkJwtFixture = {
+    proof: proofJson.proof,
+    public_inputs: publicInputsJson.public_inputs,
+    vk_base64: vkBytes.toString("base64"),
+  }
+  writeFileSync(FIXTURE_PATH, JSON.stringify(fixture, null, 2))
+  return fixture
+}
+
+/**
+ * Returns a fixture whose `public_inputs[0]` equals `callerHex`. If the on-disk
+ * fixture already matches, it's returned as-is; otherwise the full pipeline runs
+ * and the fixture is rewritten.
+ */
+export async function ensureZkJwtFixtureForCaller(callerHex: string): Promise<ZkJwtFixture> {
+  const want = normalizeCaller(callerHex)
+  if (existsSync(FIXTURE_PATH)) {
+    const existing = JSON.parse(readFileSync(FIXTURE_PATH, "utf-8")) as ZkJwtFixture
+    const have = normalizeCaller(existing.public_inputs[0]!)
+    if (have === want) return existing
+    console.log(`[zkJWT fixture] caller mismatch (have=${have}, want=${want}); regenerating`)
+  } else {
+    console.log(`[zkJWT fixture] no fixture on disk; generating for ${want}`)
+  }
+  return regenerateZkJwtFixture(callerHex)
+}

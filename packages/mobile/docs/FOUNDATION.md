@@ -30,7 +30,6 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use mobile SimpleLogger                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
-| `proving-progress/*` | Does not exist upstream                             | **DEPRECATED here** — canonical copy moved to `packages/pxe/src/proving-progress/`. Foundation copy remains but should NOT be imported by UI. | UI should import from `@aztec/pxe/proving-progress` instead |
 
 ---
 
@@ -146,13 +145,10 @@ Added upstream deps:
    - `log/libp2p_logger.ts`
    - `testing/snapshot_serializer.ts`
 5. Keep upstream `crypto/random/` as-is (works via bb-rn.js bridge)
-6. `proving-progress/index.ts` — **no longer needed in foundation**. The canonical singleton
-   is in `packages/pxe/src/proving-progress/`. The foundation copy can be kept for backward
-   compat but UI must import from `@aztec/pxe/proving-progress`.
-7. Update `package.json`: add any new upstream subpath exports (e.g. `./iterator`),
-   keep `./proving-progress`, skip `./crypto/sync` and `./log/server`
-8. Run `pnpm build` and fix compilation errors
-9. Delete `_src/`
+6. Update `package.json`: add any new upstream subpath exports (e.g. `./iterator`),
+   skip `./crypto/sync` and `./log/server`
+7. Run `pnpm build` and fix compilation errors
+8. Delete `_src/`
 
 ---
 

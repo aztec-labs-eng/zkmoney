@@ -1,3 +1,12 @@
+import {
+  Network,
+  CONTRACT_SERVICE_VERSION,
+  AZTEC_NODE_URL,
+  L1_CHAIN_ID,
+  L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
+
 /**
  * ENS Gateway Configuration
  *
@@ -67,7 +76,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
       portalAddress: DUMMY_HEX,
       tokenAddress: DUMMY_HEX,
       relayerUrl: "",
-      port: parseInt(process.env.PORT ?? "5030", 10),
+      port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
       responseTtl: 0,
       sweepPollInterval: 999_999_999,
       sweepStaleAfterMs: 999_999_999,
@@ -86,12 +95,12 @@ export async function loadConfig(): Promise<GatewayConfig> {
   // The package id is held in a variable so vitest/vite cannot statically resolve it —
   // tests that never call loadConfig() never trigger @obsidion/contracts resolution, and
   // CI can skip building its dist/. Node's ESM resolver handles it at runtime in prod.
+  // Note: Network and CONTRACT_SERVICE_VERSION come from @obsidion/core (artifact-free)
+  // via static import — only ContractService and NodeContractServiceStorage stay deferred.
   const contractsPkg = "@obsidion/contracts"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = (await import(
-    contractsPkg,
-  )) as any
-  const network = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+  const { ContractService, NodeContractServiceStorage } = (await import(contractsPkg)) as any
+  const network = process.env.NETWORK ?? Network.SANDBOX
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
   const cs = ContractService.getInstance(
@@ -111,7 +120,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
   // Fetch rollupId from Aztec node if not set via env
   let rollupId = process.env.ROLLUP_ID ?? ""
   if (!rollupId) {
-    const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+    const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? AZTEC_NODE_URL
     try {
       const nodeRes = await fetch(aztecNodeUrl, {
         method: "POST",
@@ -132,15 +141,19 @@ export async function loadConfig(): Promise<GatewayConfig> {
     signerPrivateKey,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
-      (network === "sandbox" ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
-      "http://localhost:8545",
-    l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
+      (network === Network.SANDBOX
+        ? process.env.L1_RPC_URL_SANDBOX
+        : process.env.L1_RPC_URL_TESTNET) ??
+      L1_RPC_URL.LOCAL,
+    l1ChainId: process.env.L1_CHAIN_ID
+      ? BigInt(process.env.L1_CHAIN_ID)
+      : BigInt(L1_CHAIN_ID.LOCAL),
     rollupId,
     factoryAddress: l1.factory as `0x${string}`,
     portalAddress: l1.portal as `0x${string}`,
     tokenAddress: l1.token as `0x${string}`,
-    relayerUrl: process.env.RELAYER_URL ?? "http://localhost:3457",
-    port: parseInt(process.env.PORT ?? "5030", 10),
+    relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),

@@ -15,9 +15,8 @@ import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { ObsidionWallet } from "../../../sdk/src/obsidion/ObsidionWallet.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -79,11 +78,12 @@ export class FeeJuiceBridgeHandler {
    * @returns Extended L1 client
    *
    * @example
+   * import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
    * const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
-   *   "test test test test test test test test test test test junk",
+   *   ANVIL_TEST_MNEMONIC,
    *   0,
-   *   "http://localhost:8545",
-   *   31337
+   *   L1_RPC_URL.LOCAL,
+   *   L1_CHAIN_ID.LOCAL,
    * )
    */
   public static createL1ClientFromMnemonic(
@@ -231,13 +231,17 @@ export class FeeJuiceBridgeHandler {
     // mint=true only for sandbox (pre-mints on L1 handler before bridging)
     // For testnet, L1 account must already hold fee juice tokens
     const shouldMint = mint ?? false
-    this.logger.info(`bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`)
+    this.logger.info(
+      `bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`,
+    )
 
     // Check L1 balance before bridging
     const l1Balance = await this.getL1Balance()
     this.logger.info(`L1 fee juice balance: ${l1Balance}`)
     if (!shouldMint && l1Balance < amount) {
-      this.logger.warn(`WARNING: L1 balance (${l1Balance}) < bridge amount (${amount}). Bridge will likely fail.`)
+      this.logger.warn(
+        `WARNING: L1 balance (${l1Balance}) < bridge amount (${amount}). Bridge will likely fail.`,
+      )
     }
 
     const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, shouldMint)
@@ -312,7 +316,7 @@ export class FeeJuiceBridgeHandler {
 
     // If fee payment method is provided, use it (for testnet with existing Sponsored FPC)
     if (feePaymentMethod) {
-      const gasSettings = GasSettings.default({
+      const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
       })
       sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings }
@@ -375,7 +379,7 @@ export class FeeJuiceBridgeHandler {
 
     const gas =
       gasSettings ||
-      GasSettings.default({
+      GasSettings.fallback({
         maxFeesPerGas: (await this.wallet.node.getCurrentMinFees()).mul(1.5),
       })
 
