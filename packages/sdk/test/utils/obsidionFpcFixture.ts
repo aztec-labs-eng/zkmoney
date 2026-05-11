@@ -41,11 +41,6 @@ const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const SPONSOR_ZK_SELECTOR = 0xfb14f99a
 const MAX_FEE = 1000000000000000000000n // 1e21
 
-const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
-  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
-])
-
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
 const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
 const VK_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/vk")
@@ -167,20 +162,11 @@ export async function setupObsidionFPC(
   const vkeyHash = await computeVkeyHash(certChainVkey)
   const fpcArtifact = await getObsidionFPCArtifact()
 
-  const operatorSchnorr = new Schnorr()
-  const operatorPrivKey = GrumpkinScalar.fromBuffer(BACKEND_PRIVATE_KEY_BYTES)
-  const operatorPubKey = await operatorSchnorr.computePublicKey(operatorPrivKey)
-  const operatorPubBuf = operatorPubKey.toBuffer()
-  const operatorPkX = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(0, 32)))
-  const operatorPkY = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(32, 64)))
-
   console.log("Deploying ObsidionFPC...")
   const fpcDeployment = ObsidionFPCContract.deploy(
     wallet,
     fpcArtifact,
     deployerAccount.getAddress(),
-    operatorPkX,
-    operatorPkY,
     MAX_FEE,
     rootCaHash,
     vkeyHash,
