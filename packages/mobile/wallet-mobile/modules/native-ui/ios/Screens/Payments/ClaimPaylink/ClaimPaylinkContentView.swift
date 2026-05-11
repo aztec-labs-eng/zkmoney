@@ -19,12 +19,18 @@ struct ClaimPaylinkContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                ScreenNavBar(title: "Claim Payment Link", onLeading: {
+                // U5 cancel-refactor: suppress the persistent back arrow's
+                // tap while `"cleaning-up"` is showing so a confused second
+                // tap can't double-fire (the hook latches anyway, but
+                // hiding the affordance keeps user intent crisp). All
+                // other steps wire the existing animateOut → onBack flow.
+                let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
                     animateOut()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         onBack?()
                     }
-                })
+                }
+                ScreenNavBar(title: "Claim Payment Link", onLeading: leadingAction)
                 .padding(.horizontal, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {
@@ -32,6 +38,8 @@ struct ClaimPaylinkContentView: View {
                         switch viewModel.step {
                         case "claiming":
                             claimingStep
+                        case "cleaning-up":
+                            cleaningUpStep
                         case "success":
                             successStep
                         case "error":
@@ -271,6 +279,39 @@ struct ClaimPaylinkContentView: View {
                 Text("Claiming \(viewModel.parsedAmount) USDC")
                     .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
+            }
+
+            Spacer()
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Cleaning Up Step (U5 cancel-refactor)
+
+    /// Rendered while the cancel orchestrator drains the aborted prove and
+    /// the storage writeback resolves. Mirrors the `claimingStep` shell
+    /// (spinner + elapsed text) but replaces the waiting copy with
+    /// "Cancelling..." and suppresses the claim-amount sub-text — the
+    /// claim isn't going through, so showing the amount as if it were
+    /// would be misleading.
+    private var cleaningUpStep: some View {
+        VStack(spacing: 24) {
+            Spacer().frame(height: 60)
+
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                .scaleEffect(1.5)
+
+            VStack(spacing: 8) {
+                Text("Cancelling...")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+
+                if viewModel.provingElapsed > 0 {
+                    Text("\(viewModel.provingElapsed)s elapsed")
+                        .font(.appBodySmall)
+                        .foregroundColor(AppTheme.secondaryText)
+                }
             }
 
             Spacer()

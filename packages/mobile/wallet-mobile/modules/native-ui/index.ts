@@ -661,7 +661,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
 
 export interface NativeClaimPaylinkViewProps extends ViewProps {
   visible: boolean
-  step: "input" | "claiming" | "success" | "error"
+  step: "input" | "claiming" | "cleaning-up" | "success" | "error"
   parsedAmount: string
   parsedType: string
   provingStage: string

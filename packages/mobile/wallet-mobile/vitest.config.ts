@@ -8,6 +8,7 @@ export default defineConfig({
     environmentMatchGlobs: [
       ["test/bridge/**", "jsdom"],
       ["test/contexts/**", "jsdom"],
+      ["test/components/**", "jsdom"],
       ["tests/components/**", "jsdom"],
     ],
     setupFiles: ["./test/setup.ts"],
