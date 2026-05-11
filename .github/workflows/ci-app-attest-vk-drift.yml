@@ -1,0 +1,129 @@
+# CI drift guard for the app_attest_chain verification key.
+#
+# Purpose: ensure the committed VK base64 in @obsidion/core/constants and the
+# committed circuit JSON in packages/contracts/src/artifacts/target/ stay in
+# sync with the source circuit. A drift here is the bug class this branch
+# (pr/ssot-app-attest-vk) was built to prevent — fresh VK against stale
+# bytecode, or vice versa, produces silent on-chain reverts via the FPC's
+# recursive verifier.
+#
+# How to fix a failure:
+#   1. Run `pnpm build-contracts -c app_attest_chain` locally.
+#   2. Commit BOTH the regenerated files:
+#        - packages/core/src/constants/index.ts
+#        - packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json
+#   3. Push.
+
+name: CI — App Attest VK Drift Guard
+
+on:
+  pull_request:
+    paths:
+      - "packages/contracts/circuits/app_attest_chain/**"
+      - "packages/contracts/contracts/libs/app_attest_chain/**"
+      - "scripts/build_contracts.sh"
+      - "packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
+      - "packages/core/src/constants/index.ts"
+      - "packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json"
+      - "packages/sdk/package.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/ci-app-attest-vk-drift.yml"
+
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260421
+
+jobs:
+  vk-drift:
+    name: VK Drift Guard
+    runs-on: ubuntu-latest
+    # Bound the whole job — `Barretenberg.new({})` and `getVerificationKey`
+    # have hung in the past on this circuit; without this, a wedged helper
+    # would burn the GitHub-default 360-minute timeout.
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        # Full install — do NOT skip on cache hit. The generator must execute
+        # every run to detect drift; a cached install with a stale generated
+        # file would mask the very thing this guard is meant to catch.
+        run: pnpm install --frozen-lockfile
+
+      - name: Regenerate app_attest_chain artifacts
+        # Runs nargo compile + the @aztec/bb.js helper. Both are gated to
+        # exit 1 on failure for app_attest_chain specifically (build_contracts.sh
+        # checks CONTRACT_NAME), so a transient compile or VK-derivation
+        # failure surfaces here loudly instead of leaving a stale committed
+        # file.
+        timeout-minutes: 20
+        run: pnpm build-contracts -c app_attest_chain
+
+      - name: Verify no drift in AUTO-GEN block or circuit JSON
+        # Both files MUST diff cleanly. Mobile imports the JSON via Metro
+        # (packages/mobile/wallet-mobile/src/platform/appAttest/appAttestCircuit.ts:10)
+        # and APP_ATTEST_VK_BASE64 from the AUTO-GEN block of
+        # @obsidion/core/constants/index.ts — committing one without the
+        # other ships fresh VK bytes against stale bytecode (or vice versa),
+        # which is the proof/VK mismatch class this branch eliminates.
+        run: |
+          if ! git diff --exit-code -- \
+            packages/core/src/constants/index.ts \
+            packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json; then
+            echo ""
+            echo "ERROR: APP_ATTEST_VK_BASE64 in core/constants/index.ts or the"
+            echo "       compiled circuit JSON is stale relative to source."
+            echo ""
+            echo "Run locally:"
+            echo "  pnpm build-contracts -c app_attest_chain"
+            echo ""
+            echo "Then commit BOTH:"
+            echo "  packages/core/src/constants/index.ts"
+            echo "  packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json"
+            exit 1
+          fi

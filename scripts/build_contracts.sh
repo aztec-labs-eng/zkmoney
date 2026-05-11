@@ -228,7 +228,50 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Circuits are single-entry-point, so the injectable-artifact wrapping
     # the contract codegen produces doesn't apply.
     if ! nargo compile; then
+      if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
+        echo "ERROR: nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
+        exit 1
+      fi
       echo "WARNING: nargo compile failed for $CONTRACT_DIR (continuing)"
+    fi
+
+    # SSoT generator: derive the verification key for the recursively-verified
+    # app_attest_chain circuit and write it to @obsidion/core/constants. Mobile,
+    # sdk, and the SponsorZK fee path all import from there. Failure here is
+    # fatal because a stale VK file ships the proof/VK mismatch class this
+    # branch exists to prevent.
+    if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
+      if [[ ! -f "./target/${CONTRACT_NAME}.json" ]]; then
+        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after nargo compile — cannot derive VK"
+        exit 1
+      fi
+      VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"
+      VKEY_OUTPUT="$REPO_ROOT/packages/core/src/constants/index.ts"
+      echo "Updating APP_ATTEST_VK_BASE64 in $VKEY_OUTPUT from ./target/${CONTRACT_NAME}.json..."
+      # Wall-clock cap: Barretenberg.new + getVerificationKey have hung in the
+      # past on this circuit; bound to 15 minutes so a wedged helper fails the
+      # build instead of running until the outer CI/job timeout. `gtimeout` is
+      # the GNU coreutils name on macOS (via Homebrew); fall back to plain
+      # `timeout` on Linux/CI.
+      if command -v gtimeout >/dev/null 2>&1; then
+        TIMEOUT_BIN="gtimeout"
+      elif command -v timeout >/dev/null 2>&1; then
+        TIMEOUT_BIN="timeout"
+      else
+        TIMEOUT_BIN=""
+      fi
+      if [[ -n "$TIMEOUT_BIN" ]]; then
+        if ! "$TIMEOUT_BIN" 15m node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT"; then
+          echo "ERROR: app_attest_chain VK generation failed (or exceeded 15m timeout)"
+          exit 1
+        fi
+      else
+        echo "WARNING: no \`timeout\`/\`gtimeout\` binary found; running VK generator without wall-clock cap"
+        if ! node "$VKEY_GENERATOR" --in "./target/${CONTRACT_NAME}.json" --out "$VKEY_OUTPUT"; then
+          echo "ERROR: app_attest_chain VK generation failed"
+          exit 1
+        fi
+      fi
     fi
   fi
 
