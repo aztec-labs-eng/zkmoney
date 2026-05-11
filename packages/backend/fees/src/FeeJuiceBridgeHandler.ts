@@ -231,13 +231,17 @@ export class FeeJuiceBridgeHandler {
     // mint=true only for sandbox (pre-mints on L1 handler before bridging)
     // For testnet, L1 account must already hold fee juice tokens
     const shouldMint = mint ?? false
-    this.logger.info(`bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`)
+    this.logger.info(
+      `bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`,
+    )
 
     // Check L1 balance before bridging
     const l1Balance = await this.getL1Balance()
     this.logger.info(`L1 fee juice balance: ${l1Balance}`)
     if (!shouldMint && l1Balance < amount) {
-      this.logger.warn(`WARNING: L1 balance (${l1Balance}) < bridge amount (${amount}). Bridge will likely fail.`)
+      this.logger.warn(
+        `WARNING: L1 balance (${l1Balance}) < bridge amount (${amount}). Bridge will likely fail.`,
+      )
     }
 
     const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, shouldMint)
@@ -249,7 +253,7 @@ export class FeeJuiceBridgeHandler {
     // do not need this on testnet/mainnet
     if (mint && account) {
       console.log("sending empty txs to advance blocks")
-      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2)
+      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2, null)
     }
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
