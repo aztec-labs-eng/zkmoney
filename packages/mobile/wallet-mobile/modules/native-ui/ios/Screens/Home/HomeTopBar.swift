@@ -44,15 +44,15 @@ struct HomeTopBar: View {
 
             HStack(spacing: 8) {
                 GlassCircleButton(action: onScanTap, accessibilityLabel: "Scan QR") {
-                    Image(systemName: "qrcode.viewfinder")
-                        .font(.appSectionHeadMedium)
-                        .foregroundColor(.white)
+                    ScanIconShape()
+                        .fill(Color.white)
+                        .frame(width: 24, height: 24)
                 }
                 .accessibilityIdentifier("home-scan")
                 GlassCircleButton(action: onNotificationTap, accessibilityLabel: "Notifications") {
-                    Image(systemName: "bell.fill")
-                        .font(.appCardTitleMedium)
-                        .foregroundColor(.white)
+                    BellIconShape()
+                        .fill(Color.white)
+                        .frame(width: 24, height: 24)
                 }
                 .overlay(alignment: .topTrailing) {
                     if hasUnreadNotifications {
