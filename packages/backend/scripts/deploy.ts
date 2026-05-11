@@ -32,7 +32,7 @@
  *   GOOGLE_CLIENT_ID        Google OAuth client ID for email registry
  *   BACKEND_URL             Backend URL for email registry
  *   L1_MNEMONIC             L1 wallet mnemonic for fee bridging
- *   ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
+ *   L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
  *
  * Examples:
  *   # Full sandbox deployment
@@ -121,7 +121,7 @@ Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
   GOOGLE_CLIENT_ID        Google OAuth client ID
   BACKEND_URL             Backend URL for email registry
-  ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
+  L1_RPC_URL_TESTNET      Testnet L1 RPC URL (falls back to public Sepolia)
 
 Examples:
   # Full sandbox deployment

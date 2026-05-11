@@ -85,7 +85,7 @@ const NETWORK_DEFAULTS = {
   },
   testnet: {
     nodeUrl: TESTNET_NODE_URL,
-    l1RpcUrl: process.env.ALCHEMY_SEPOLIA_RPC_URL || L1_RPC_URL.SEPOLIA,
+    l1RpcUrl: process.env.L1_RPC_URL_TESTNET || L1_RPC_URL.SEPOLIA,
     l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
