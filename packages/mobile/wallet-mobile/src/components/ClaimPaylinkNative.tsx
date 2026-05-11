@@ -156,10 +156,17 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // unrelated operations so the cancel windows aren't poisoned by stage
   // updates that belong to a stale prove.
   useEffect(() => {
+    // Strict gate: only accept stage events that explicitly target this
+    // component's in-flight operation. A null `claimIdsRef.current` means
+    // "no claim in flight here", and a late event from a previous (now-
+    // cancelled or already-handed-off) claim must NOT be allowed to pollute
+    // local state — without this strictness, a Mining event from a prior
+    // attempt's still-unwinding wallet scope would set `provingStage =
+    // "mining"` while the modal is hidden, then surface to the user when
+    // they re-open for a fresh claim (Bug B observed on real device).
     const matchesOurOp = (eventOpId?: string): boolean => {
       const ourOp = claimIdsRef.current?.operationId
-      if (ourOp === undefined) return true
-      if (eventOpId === undefined) return true
+      if (ourOp === undefined || eventOpId === undefined) return false
       return eventOpId === ourOp
     }
 
@@ -180,6 +187,22 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
+
+      // Auto-handoff at Mining-stage start. Once the wallet has emitted
+      // `emitStageStart(Mining)` (which fires BEFORE `aztecNode.sendTx`),
+      // the tx is in flight and nothing on this modal matters anymore —
+      // the activity feed tracks the rest of the lifecycle. Mirrors the
+      // send-flow handoff at `usePaymentFlow.ts:556-566` (`setFlowStep
+      // ("handed-off"); onSendComplete()`). Skip the handoff if the user
+      // is in the middle of a cancel — the cancel orchestrator's
+      // `onTooLate` callback owns dismissal in that path.
+      if (
+        stage === ProvingStage.Mining &&
+        claimIdsRef.current?.operationId === operationId &&
+        !cancelRequestedRef.current
+      ) {
+        onDone()
+      }
     }
 
     const handleStageComplete = ({
@@ -212,7 +235,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingProgress.off("reset", handleReset)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
-  }, [])
+  }, [onDone])
 
   // U5 cancel-refactor: shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
@@ -226,15 +249,15 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     kind: "paylink-claim",
     getIds: useCallback(() => claimIdsRef.current, []),
     onCleaningUp: useCallback(() => {
-      // `onCleaningUp` fires exclusively for the `'aborted-local'` (wallet-
-      // layer) path. The pre-dispatch flag is set by `handleBack` before we
-      // know which path the cancel will take; clear it here so the
-      // operation-context-change release effect can release once BB native
-      // drains. The SDK pre-dispatch path uses `onPreDispatchAbortTerminalized`
-      // which already clears the flag — leaving it set in this callback
-      // permanently blocks release for the aborted-local path.
+      // Bug A: `handleCancelClaim` / `handleBack` already moved the UI back
+      // to `"input"` synchronously. We intentionally DO NOT transition to a
+      // visible `"cleaning-up"` state — the user wants the modal to dismiss
+      // their loading view immediately on Cancel, even though the wallet's
+      // discarded prove keeps running in the background until bb-rn.js
+      // checks the abort signal. Just clear the pre-dispatch flag so any
+      // downstream effects don't think we're still awaiting a marked
+      // AbortError from the SDK pre-dispatch path.
       awaitingPreDispatchAbortRef.current = false
-      setStep("cleaning-up")
     }, []),
     onTooLate: useCallback(() => {
       Alert.alert("Claim submitted", "Claim already submitted — view it in Activity")
@@ -908,17 +931,24 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     // checking it first would make the post-dispatch cancel path
     // unreachable. Mirror SendFundsLinkNative.tsx:575-587.
     if (step === "claiming") {
-      // (a) Post-dispatch window — ids have landed; delegate to the hook.
+      // (a) Post-dispatch window — ids have landed; delegate to the hook
+      //     and IMMEDIATELY return the UI to "input". The wallet's
+      //     discarded prove continues running in the background and is
+      //     thrown away; the user gets their input view back instantly
+      //     (Bug A on real device — bb-rn.js's proving JSI doesn't check
+      //     the abort signal often enough for the operation-context-
+      //     change-gated cleaning-up release to feel responsive).
       if (claimIdsRef.current !== null) {
         cancelRequestedRef.current = true
-        awaitingPreDispatchAbortRef.current = true
-        // Show the cancel UI immediately. If the cancel returns
-        // `'no-active-prove'` (consumeNote window) we still want the
-        // user to see we're acting; the SDK-layer `isCancelled` gate
-        // will fire on the next opportunity and the hook's catch will
-        // terminalize via `onPreDispatchAbortTerminalized`.
-        setStep("cleaning-up")
+        // Fire cancel FIRST so the orchestrator captures ids via
+        // getIds() synchronously (it reads on entry — see
+        // useInFlowCancel.ts:172). Only then clear refs.
         inFlowCancel.cancel()
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        awaitingPreDispatchAbortRef.current = false
+        setStep("input")
         return
       }
       // (b) Pre-dispatch window — Symbol minted but ids not yet stored.
@@ -946,6 +976,31 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     onDone()
   }, [onDone, resetAll])
 
+  // Post-U5 follow-up: dedicated Cancel button affordance during the
+  // `"claiming"` step. Same body as `handleBack`'s ids-first (a) branch —
+  // immediately returns the UI to "input" while the wallet's discarded
+  // prove continues running in the background (Bug A — bb-rn.js doesn't
+  // honor the abort signal mid-proof). Mirror U6's `handleRefundCancel`.
+  const handleCancelClaim = useCallback(() => {
+    if (step !== "claiming") return
+    if (claimIdsRef.current === null) {
+      // Pre-dispatch window — Symbol minted but ids not yet stored.
+      if (inFlightAttemptRef.current !== null) {
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        setStep("input")
+      }
+      return
+    }
+    cancelRequestedRef.current = true
+    inFlowCancel.cancel()
+    claimIdsRef.current = null
+    inFlightAttemptRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
+    setStep("input")
+  }, [step, inFlowCancel])
+
   return (
     <NativeClaimPaylinkView
       style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
@@ -965,6 +1020,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       onClaimCached={handleClaimCached}
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
+      onCancelClaim={handleCancelClaim}
       onDone={handleDone}
       onRetry={handleRetry}
     />

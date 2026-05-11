@@ -696,6 +696,13 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   onClaimCached?: () => void
   onClaimWithApple?: () => void
   onClaimWithGoogle?: () => void
+  /**
+   * Post-U5 follow-up: fired by the Cancel button rendered during the
+   * `claiming` step. Wires through to ClaimPaylinkNative.tsx's
+   * `handleCancelClaim` (same body as the ids-first branch of `handleBack`).
+   * Parity with `onRefundCancel` on the send-funds-link view.
+   */
+  onCancelClaim?: () => void
   onDone?: () => void
   onRetry?: () => void
 }

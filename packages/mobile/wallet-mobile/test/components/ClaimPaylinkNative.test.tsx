@@ -279,13 +279,15 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
 
     // Tap Back during the in-flight window → ids-first path. The hook's
     // `requestLocalCancel` is invoked and returns 'aborted-local'; the
-    // component transitions to "cleaning-up" SYNCHRONOUSLY (not via the
-    // hook's `onCleaningUp`, which fires AFTER the wallet's abort).
+    // component immediately returns to "input" (Bug A real-device fix —
+    // we no longer sit in a visible "cleaning-up" state because bb-rn.js
+    // doesn't honor the abort signal mid-proof, so the wait was 30-60s).
+    // The wallet's discarded prove keeps running in the background.
     await act(async () => {
       ;(getProps().onBack as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    expect(getProps().step).toBe("cleaning-up")
+    expect(getProps().step).toBe("input")
 
     // Hook fired its phased emit + writeback.
     expect(mocks.emitTerminalState).toHaveBeenCalledWith(
@@ -382,15 +384,15 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
     expect(getProps().step).toBe("claiming")
 
     // Tap Back. The hook fires `requestLocalCancel` (returns 'no-active-prove')
-    // and is a defensive no-op. The wrapper still transitions step to
-    // "cleaning-up" eagerly (ids-first branch). The 'no-active-prove' case
+    // and is a defensive no-op. The wrapper returns to "input" immediately
+    // (Bug A — no visible cleaning-up state). The 'no-active-prove' case
     // is exercised here to confirm the wrapper does NOT crash and does NOT
     // emit `cancelled-local` (hook short-circuits before the emit).
     await act(async () => {
       ;(getProps().onBack as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    expect(getProps().step).toBe("cleaning-up")
+    expect(getProps().step).toBe("input")
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
 
@@ -517,7 +519,12 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
   })
 
-  it("double-tap Back during 'cleaning-up': second tap is swallowed (no extra requestLocalCancel)", async () => {
+  it("double-tap Back after cancel: second tap does NOT re-fire requestLocalCancel", async () => {
+    // After Bug A's immediate-return-to-input fix, there's no visible
+    // "cleaning-up" state to swallow taps in. The post-cancel state is
+    // "input" with `claimIdsRef` cleared, so a second Back tap falls to
+    // the normal `resetAll() + onBack()` branch — it must NOT re-trigger
+    // the cancel orchestrator (no ids in flight to cancel).
     let resolveClaim: ((r: ClaimResult) => void) | undefined
     mocks.claimDirectPaylink.mockImplementation(
       () =>
@@ -525,12 +532,9 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
           resolveClaim = res
         }),
     )
-    // Cancel writeback hangs so step stays in "cleaning-up".
-    mocks.cancelPreSubmitByQueueId.mockImplementation(() => new Promise(() => undefined))
-    // Wallet in scope — see note in the post-dispatch test.
-    mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
 
-    render(<ClaimPaylinkNative visible={true} onBack={vi.fn()} onDone={vi.fn()} />)
+    const onBack = vi.fn()
+    render(<ClaimPaylinkNative visible={true} onBack={onBack} onDone={vi.fn()} />)
     await flushMicrotasks()
     await pasteDirectPaylinkUrl()
     await act(async () => {
@@ -541,15 +545,14 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
     await act(async () => {
       ;(getProps().onBack as () => void)()
     })
-    expect(getProps().step).toBe("cleaning-up")
+    expect(getProps().step).toBe("input")
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
 
-    // Second Back tap while cleaning-up — wrapper-level swallow path.
+    // Second Back tap after cancel — no claim in flight, no second cancel.
     await act(async () => {
       ;(getProps().onBack as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    expect(getProps().step).toBe("cleaning-up")
 
     resolveClaim?.({ success: false, error: "AbortError", queueId: "queue-1" })
     await flushMicrotasks()

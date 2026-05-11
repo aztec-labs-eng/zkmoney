@@ -10,6 +10,7 @@ struct ClaimPaylinkContentView: View {
     var onClaimCached: (() -> Void)?
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
+    var onCancelClaim: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
 
@@ -282,6 +283,23 @@ struct ClaimPaylinkContentView: View {
             }
 
             Spacer()
+
+            // Dedicated Cancel affordance during proving. Routes through
+            // the same ids-first cancel path as the ScreenNavBar back arrow
+            // — the user just gets a clearer, more discoverable button
+            // (parity with U6's refund Cancel button in `refundingView`).
+            Button(action: { onCancelClaim?() }) {
+                Text("Cancel")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(ScaleButtonStyle())
+            .padding(.horizontal, 16)
+            .padding(.bottom, 32)
         }
         .frame(maxWidth: .infinity)
     }

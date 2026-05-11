@@ -179,7 +179,15 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   // Listen to proving progress events
   useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
+    const handleStageStart = ({
+      stage,
+      startTime,
+      operationId,
+    }: {
+      stage: string
+      startTime: number
+      operationId?: string
+    }) => {
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)
@@ -187,6 +195,21 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
+
+      // Auto-handoff at Mining-stage start for the REFUND flow only. Once
+      // the wallet has emitted `emitStageStart(Mining)`, the refund tx is
+      // in flight; the activity feed tracks the rest. Mirrors the send-
+      // flow handoff at `usePaymentFlow.ts:556-566`. Create flow does NOT
+      // auto-dismiss — the user needs the success-screen URL/QR.
+      // Gate by `operationId === refundIdsRef.current?.operationId` so a
+      // create-flow Mining event doesn't trigger refund dismissal.
+      if (
+        stage === ProvingStage.Mining &&
+        refundIdsRef.current?.operationId === operationId &&
+        !refundCancelRequestedRef.current
+      ) {
+        onDone()
+      }
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
@@ -212,7 +235,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       provingProgress.off("reset", handleReset)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
-  }, [])
+  }, [onDone])
 
   // U1 cancel-refactor: shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
