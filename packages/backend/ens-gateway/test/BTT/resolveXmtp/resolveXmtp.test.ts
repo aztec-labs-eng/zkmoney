@@ -6,7 +6,6 @@
  *   - Not found (404)
  *   - Found (200 with full bundle)
  *   - Case-insensitive lookup
- *   - Missing xmtp_inbox_id is rendered as null
  *   - Unexpected error (500)
  */
 
@@ -30,7 +29,6 @@ const RESOLUTION: XmtpResolution = {
   rollupId: TEST_ROLLUP,
   taggingPublicKey: TEST_TPK,
   xmtpAddress: TEST_XMTP,
-  xmtpInboxId: "inbox-alice-0001",
 }
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
@@ -130,7 +128,6 @@ describe("createResolveXmtpRouter GET /:xmtpAddress", () => {
       expect(body.rollupId).toBe(TEST_ROLLUP)
       expect(body.taggingPublicKey).toBe(TEST_TPK)
       expect(body.xmtpAddress).toBe(TEST_XMTP)
-      expect(body.xmtpInboxId).toBe("inbox-alice-0001")
     })
 
     it("passes the mixed-case input through to the store for case-insensitive lookup", async () => {
@@ -140,16 +137,6 @@ describe("createResolveXmtpRouter GET /:xmtpAddress", () => {
       expect(mockResolveByXmtpAddress).toHaveBeenCalledWith(mixed)
     })
 
-    it("renders null xmtpInboxId when the store has none", async () => {
-      mockResolveByXmtpAddress.mockResolvedValueOnce({
-        ...RESOLUTION,
-        xmtpInboxId: undefined,
-      })
-      const res = await get(TEST_XMTP)
-      expect(res.status).toBe(200)
-      const body = await res.json()
-      expect(body.xmtpInboxId).toBeNull()
-    })
   })
 
   describe("given userStore.resolveByXmtpAddress throws", () => {

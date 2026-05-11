@@ -34,7 +34,6 @@ export const registerTagSchema = z.object({
     .regex(ETH_ADDRESS_REGEX, "Invalid xmtpAddress: must be 0x-prefixed 20-byte hex"),
 
   // Optional fields
-  xmtpInboxId: z.string().min(1).optional(),
   attestAssertion: z.string().optional(),
   keyId: z.string().optional(),
   spendingPublicKey: z.string().optional(),

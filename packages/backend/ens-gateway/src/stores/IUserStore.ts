@@ -17,7 +17,6 @@ export interface TagResolution {
   viewingKeyNodeXpriv?: string
   refundBasePublicKey?: string
   xmtpAddress?: string
-  xmtpInboxId?: string
 }
 
 /** Returned when looking up a tag's status (without rollup context). */
@@ -37,7 +36,6 @@ export interface OwnerRecord {
   editCount: number
   registeredAt: number
   xmtpAddress?: string
-  xmtpInboxId?: string
 }
 
 /**
@@ -51,7 +49,6 @@ export interface XmtpResolution {
   rollupId: string
   taggingPublicKey: string
   xmtpAddress: string
-  xmtpInboxId?: string
 }
 
 /** Thrown when an xmtp_address is already bound to a different tagging key. */
@@ -109,7 +106,6 @@ export interface IUserStore {
     rollupId: string,
     opts: {
       xmtpAddress: string
-      xmtpInboxId?: string
       spendingPublicKey?: string
       viewingKeyNodeXpriv?: string
       refundBasePublicKey?: string

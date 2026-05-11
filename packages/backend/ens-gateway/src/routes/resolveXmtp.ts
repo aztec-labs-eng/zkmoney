@@ -37,7 +37,6 @@ export function createResolveXmtpRouter(userStore: IUserStore): Router {
           rollupId: record.rollupId,
           taggingPublicKey: record.taggingPublicKey,
           xmtpAddress: record.xmtpAddress,
-          xmtpInboxId: record.xmtpInboxId ?? null,
         })
       } catch (err) {
         console.error("[GET /resolve-xmtp/:xmtpAddress] error:", err)

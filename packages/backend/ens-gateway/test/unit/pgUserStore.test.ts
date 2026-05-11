@@ -162,16 +162,6 @@ describe("resolveByXmtpAddress — reverse lookup", () => {
     expect(res).toBeUndefined()
   })
 
-  it("includes xmtp_inbox_id when persisted", async () => {
-    const inboxId = "abcd1234"
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
-      xmtpAddress: ALICE_XMTP,
-      xmtpInboxId: inboxId,
-    })
-
-    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
-    expect(res!.xmtpInboxId).toBe(inboxId)
-  })
 })
 
 // ── name_bindings table tests ───────────────────────────────────────────────

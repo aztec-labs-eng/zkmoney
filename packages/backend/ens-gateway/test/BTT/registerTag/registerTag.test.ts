@@ -291,16 +291,6 @@ describe("createRegisterTagRouter POST /", () => {
       })
     })
 
-    describe("when xmtpInboxId is provided as empty string", () => {
-      // Old xmtp-registry accepted omitted xmtpInboxId but rejected empty strings.
-      // ens-gateway uses `z.string().min(1).optional()` so the same invariant holds.
-      it("should respond 400 with validation failed error", async () => {
-        const res = await post(testBaseUrl, { ...VALID_BODY, xmtpInboxId: "" })
-        expect(res.status).toBe(400)
-        const body = await res.json()
-        expect(body.error).toBe("Validation failed")
-      })
-    })
   })
 
   // ── Test mode (signature skipped) ─────────────────────────────────────
@@ -331,16 +321,8 @@ describe("createRegisterTagRouter POST /", () => {
         )
       })
 
-      it("should accept requests that omit xmtpInboxId", async () => {
-        // xmtp-registry allowed optional xmtpInboxId; ens-gateway preserves that.
-        // xmtpAddress remains required, xmtpInboxId is optional on registration.
-        const { xmtpInboxId: _, ...rest } = VALID_BODY as Record<string, unknown>
-        const res = await post(testBaseUrl, rest)
-        expect(res.status).toBe(201)
-      })
-
-      it("should forward xmtpAddress + xmtpInboxId into the store call", async () => {
-        await post(testBaseUrl, { ...VALID_BODY, xmtpInboxId: "abcd1234abcd1234" })
+      it("should forward xmtpAddress into the store call", async () => {
+        await post(testBaseUrl, VALID_BODY)
         expect(mockRegister).toHaveBeenCalledWith(
           expect.any(String),
           expect.any(String),
@@ -348,7 +330,6 @@ describe("createRegisterTagRouter POST /", () => {
           expect.any(String),
           expect.objectContaining({
             xmtpAddress: TEST_XMTP,
-            xmtpInboxId: "abcd1234abcd1234",
           }),
         )
       })

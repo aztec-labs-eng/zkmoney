@@ -6,7 +6,6 @@
 -- xmtp_address: EIP-55 checksummed secp256k1 Ethereum-format EOA, deterministically
 --               derived from the user's Aztec secret via
 --               sha256("OBSIDION_XMTP_SIGNING:" || secret) mod n.
--- xmtp_inbox_id: XMTP-assigned inbox identifier returned from Client.create.
 --
 -- Both columns are nullable here to keep migration 004 non-breaking at the DB
 -- level; the API layer enforces xmtp_address on /register-tag under the
@@ -18,8 +17,7 @@
 BEGIN;
 
 ALTER TABLE users
-  ADD COLUMN xmtp_address  TEXT,
-  ADD COLUMN xmtp_inbox_id TEXT;
+  ADD COLUMN xmtp_address  TEXT;
 
 -- Case-insensitive uniqueness on xmtp_address (partial index ignores NULLs).
 CREATE UNIQUE INDEX idx_users_xmtp_address

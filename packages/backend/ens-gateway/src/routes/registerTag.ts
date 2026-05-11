@@ -50,7 +50,6 @@ export function createRegisterTagRouter(
           attestAssertion,
           keyId,
           xmtpAddress,
-          xmtpInboxId,
           spendingPublicKey,
           viewingKeyNodeXpriv,
           refundBasePublicKey,
@@ -152,7 +151,6 @@ export function createRegisterTagRouter(
         try {
           await userStore.register(normalizedTag, taggingPublicKey, l2Address, rollupId, {
             xmtpAddress,
-            xmtpInboxId: xmtpInboxId || undefined,
             spendingPublicKey: spendingPublicKey || undefined,
             viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
             refundBasePublicKey: refundBasePublicKey || undefined,

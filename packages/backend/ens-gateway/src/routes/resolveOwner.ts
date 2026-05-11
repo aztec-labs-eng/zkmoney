@@ -28,7 +28,6 @@ export function createResolveOwnerRouter(userStore: IUserStore): Router {
       res.json({
         tag: record.tag,
         xmtpAddress: record.xmtpAddress ?? null,
-        xmtpInboxId: record.xmtpInboxId ?? null,
       })
     } catch (err) {
       console.error("[GET /resolve-owner/:address] error:", err)

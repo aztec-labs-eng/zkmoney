@@ -3,7 +3,7 @@
  *
  * Three-table schema:
  *   users         — immutable identity anchored on tagging public key (tpk_m).
- *                   Also owns the XMTP binding (xmtp_address, xmtp_inbox_id).
+ *                   Also owns the XMTP binding (xmtp_address).
  *   l2_bindings   — per-rollup L2 address bindings
  *   name_bindings — mutable tag-to-user mapping (append-only history)
  *
@@ -65,8 +65,7 @@ export class PgUserStore implements IUserStore {
          u.spending_public_key,
          u.viewing_key_node_xpriv,
          u.refund_base_public_key,
-         u.xmtp_address,
-         u.xmtp_inbox_id
+         u.xmtp_address
        FROM name_bindings nb
        JOIN users u ON u.id = nb.user_id
        JOIN l2_bindings lb ON lb.user_id = u.id AND lb.rollup_id = $2 AND lb.is_active = true
@@ -85,7 +84,6 @@ export class PgUserStore implements IUserStore {
       viewingKeyNodeXpriv: row.viewing_key_node_xpriv ?? undefined,
       refundBasePublicKey: row.refund_base_public_key ?? undefined,
       xmtpAddress: row.xmtp_address ?? undefined,
-      xmtpInboxId: row.xmtp_inbox_id ?? undefined,
     }
   }
 
@@ -105,7 +103,6 @@ export class PgUserStore implements IUserStore {
          u.id AS user_id,
          u.tagging_public_key,
          u.xmtp_address,
-         u.xmtp_inbox_id,
          u.created_at AS user_created_at,
          lb.rollup_id
        FROM l2_bindings lb
@@ -121,7 +118,6 @@ export class PgUserStore implements IUserStore {
       user_id: userId,
       tagging_public_key,
       xmtp_address,
-      xmtp_inbox_id,
       user_created_at,
       rollup_id,
     } = result.rows[0]
@@ -155,7 +151,6 @@ export class PgUserStore implements IUserStore {
       editCount,
       registeredAt: new Date(user_created_at).getTime(),
       xmtpAddress: xmtp_address ?? undefined,
-      xmtpInboxId: xmtp_inbox_id ?? undefined,
     }
   }
 
@@ -175,7 +170,6 @@ export class PgUserStore implements IUserStore {
       `SELECT
          u.tagging_public_key,
          u.xmtp_address,
-         u.xmtp_inbox_id,
          nb.name AS tag,
          lb.l2_address,
          lb.rollup_id
@@ -197,7 +191,6 @@ export class PgUserStore implements IUserStore {
       rollupId: row.rollup_id,
       taggingPublicKey: row.tagging_public_key,
       xmtpAddress: row.xmtp_address,
-      xmtpInboxId: row.xmtp_inbox_id ?? undefined,
     }
   }
 
@@ -210,7 +203,6 @@ export class PgUserStore implements IUserStore {
     rollupId: string,
     opts: {
       xmtpAddress: string
-      xmtpInboxId?: string
       spendingPublicKey?: string
       viewingKeyNodeXpriv?: string
       refundBasePublicKey?: string
@@ -252,10 +244,9 @@ export class PgUserStore implements IUserStore {
           }
           await client.query(
             `UPDATE users
-             SET xmtp_address = $1,
-                 xmtp_inbox_id = COALESCE($2, xmtp_inbox_id)
-             WHERE id = $3`,
-            [opts.xmtpAddress, opts.xmtpInboxId ?? null, existingUser.rows[0].id],
+             SET xmtp_address = $1
+             WHERE id = $2`,
+            [opts.xmtpAddress, existingUser.rows[0].id],
           )
           await client.query("COMMIT")
           return
@@ -294,10 +285,9 @@ export class PgUserStore implements IUserStore {
            spending_public_key,
            viewing_key_node_xpriv,
            refund_base_public_key,
-           xmtp_address,
-           xmtp_inbox_id
+           xmtp_address
          )
-         VALUES ($1, $2, $3, $4, $5, $6)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING id`,
         [
           taggingPublicKey,
@@ -305,7 +295,6 @@ export class PgUserStore implements IUserStore {
           opts.viewingKeyNodeXpriv ?? null,
           opts.refundBasePublicKey ?? null,
           opts.xmtpAddress,
-          opts.xmtpInboxId ?? null,
         ],
       )
       const userId = insertUser.rows[0].id
