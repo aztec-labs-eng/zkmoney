@@ -55,6 +55,13 @@ export interface BaseServiceMethodOptions {
    * wallet boundary when omitted.
    */
   kind?: OriginalFlowKind
+  /**
+   * Optional cancellation predicate. Routers (PaylinkService.claimPaylink,
+   * refundPaylink) check this AFTER consumeNote and BEFORE leaf dispatch;
+   * if true, throw `makePaylinkPreDispatchAbortError`. Per-flavor leaves do
+   * NOT consume this — it is router-only.
+   */
+  isCancelled?: () => boolean
 }
 
 /**

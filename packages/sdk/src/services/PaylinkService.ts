@@ -46,6 +46,7 @@ import {
   PaylinkTwitterClaimService,
   PaylinkZKPNameClaimService,
 } from "./index.js"
+import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -257,6 +258,17 @@ export class PaylinkService extends ServiceBase {
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
 
+    // Pre-leaf cancel gate (U2). Closes the seconds-long window between
+    // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
+    // `withProvingScope` finally opens. An ids-first Back during this window
+    // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
+    // gate the hook silent-no-ops while the leaf continues and submits.
+    // Throws the MARKED variant so U4's hook catch can distinguish
+    // hook-owned terminalize from orchestrator-owned terminalize.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
@@ -318,6 +330,14 @@ export class PaylinkService extends ServiceBase {
       txHash,
     )
 
+    // Pre-leaf cancel gate (U2). PaylinkService is both router AND leaf for
+    // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
+    // throw the MARKED AbortError so U4's hook catch routes the
+    // terminalize through the hook-owned path.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
       if (gracePeriod) {
@@ -329,7 +349,20 @@ export class PaylinkService extends ServiceBase {
       return { interaction }
     }
 
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
+
+    // Merge caller-supplied operationId / kind onto sendOptions so they reach
+    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
+    // pattern). Refund DOES forward `kind` — PaylinkService acts as both
+    // router and leaf for refund.
+    const sendOptions =
+      options?.operationId !== undefined || options?.kind !== undefined
+        ? {
+            ...sendOptionsBase,
+            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
+            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+          }
+        : sendOptionsBase
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
