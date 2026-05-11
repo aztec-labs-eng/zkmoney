@@ -52,7 +52,36 @@ jobs:
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
-            'packages/contracts/contracts/**/Nargo.toml') }}
+            'packages/contracts/contracts/**/Nargo.toml',
+            'packages/contracts/circuits/**/src/**/*.nr',
+            'packages/contracts/circuits/**/Nargo.toml') }}
+
+      # pnpm + dependencies needed only when the contract-artifacts cache misses
+      # and `build_contracts.sh` runs the @aztec/bb.js-backed VK generator for
+      # `app_attest_chain` (see scripts/build_contracts.sh:243). The generator
+      # imports `@aztec/bb.js` from `node_modules`; without `pnpm install`
+      # it fails with `ERR_MODULE_NOT_FOUND`. Sibling jobs that consume the
+      # artifact cache don't need this — they run `pnpm install` themselves.
+      - name: Install pnpm
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'

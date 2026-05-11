@@ -38,10 +38,12 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:210 — monospaced digits
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:231 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:293 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:228 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:302 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:326 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:383 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:248 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:315 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:360 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:423 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:519 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:576 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:126 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:164 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTxInfoTable.swift:43 — single-use one-off
