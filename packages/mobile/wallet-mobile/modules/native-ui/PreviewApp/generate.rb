@@ -26,25 +26,13 @@ SOURCE_DIRS = %w[Screens Components Theme Shapes Models].freeze
 # symbols that live in Bridge/*ExpoView.swift (i.e. ViewModels colocated with
 # the ExpoView wrapper rather than with the SwiftUI view itself).
 #
-# When you move a ViewModel out of a Bridge/*ExpoView.swift file and into the
-# screen's own folder (as OnboardingV2/* already does), delete the file from
-# this list — that ContentView becomes previewable.
-EXCLUDED_RELATIVE_PATHS = %w[
-  Screens/Deposits/AddFundsSheet/AddFundsSheetContentView.swift
-  Screens/Deposits/ManualTransfer/ManualTransferContentView.swift
-  Screens/Onboarding/ConnectWallet/ConnectWalletContentView.swift
-  Screens/Onboarding/Onboarding/OnboardingContentView.swift
-  Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift
-  Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift
-  Screens/Payments/Contacts/ContactsView.swift
-  Screens/Payments/NewPayment/NewPaymentContentView.swift
-  Screens/Payments/OnchainTransferSheetContentView.swift
-  Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift
-  Screens/Shared/ErrorScreen/ErrorScreenContentView.swift
-  Screens/Wallets/WalletDetail/WalletDetailContentView.swift
-  Screens/Withdrawals/OnchainWithdrawContentView.swift
-  Screens/Withdrawals/WithdrawFundsContentView.swift
-].freeze
+# As of the last ViewModel migration this list is empty — every VM has been
+# split out into a companion *ViewModel.swift file alongside its ContentView,
+# matching the OnboardingV2/* pattern. If a new screen lands with its VM
+# still inside its Native*ExpoView.swift file, the right fix is to split
+# the VM out (see PreviewApp/migrate_viewmodels.rb for the one-shot helper),
+# but you can also add the ContentView path here as a temporary measure.
+EXCLUDED_RELATIVE_PATHS = %w[].freeze
 
 # Resources to bundle.
 ASSET_CATALOG = NATIVE_UI_IOS.join("Assets.xcassets")

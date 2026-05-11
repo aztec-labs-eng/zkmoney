@@ -148,3 +148,40 @@ struct ConnectWalletContentView: View {
             .frame(width: 40, height: 40)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Empty") {
+    let vm = ConnectWalletViewModel()
+    vm.visible = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ConnectWalletContentView(
+            viewModel: vm,
+            onWalletTap: { id in print("wallet_\(id)") },
+            onOtherWalletsTap: { print("other_wallets") },
+            onTransferManuallyTap: { print("transfer_manually") },
+            onBack: { print("back") }
+        )
+    }
+}
+
+#Preview("With Wallets") {
+    let vm = ConnectWalletViewModel()
+    vm.visible = true
+    vm.wallets = [
+        WalletItem(id: "metamask", name: "MetaMask", imageUrl: nil, isConnected: true, isRecent: false),
+        WalletItem(id: "rainbow", name: "Rainbow", imageUrl: nil, isConnected: false, isRecent: true),
+        WalletItem(id: "trust", name: "Trust Wallet", imageUrl: nil, isConnected: false, isRecent: false),
+    ]
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ConnectWalletContentView(
+            viewModel: vm,
+            onWalletTap: { id in print("wallet_\(id)") },
+            onOtherWalletsTap: { print("other_wallets") },
+            onTransferManuallyTap: { print("transfer_manually") },
+            onBack: { print("back") }
+        )
+    }
+}

@@ -619,3 +619,49 @@ private struct GradientTextModifier: ViewModifier {
             )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Amount Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "amount"
+    vm.senderName = "Honk"
+    vm.senderHandle = "@honktheg00se"
+    vm.balance = 1234.56
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        SendFundsLinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSendTap: { amount, days, prot, kind, val in
+                print("send \(amount) \(days) \(prot) \(kind) \(val)")
+            },
+            onCopyLink: { print("copy") },
+            onShareLink: { print("share") },
+            onCancelPaylink: { print("cancel") },
+            onDone: { print("done") }
+        )
+    }
+}
+
+#Preview("Sending Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "sending"
+    vm.amount = "25"
+    vm.provingStage = "proving"
+    vm.provingElapsed = 8
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        SendFundsLinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSendTap: { _, _, _, _, _ in },
+            onCopyLink: {},
+            onShareLink: {},
+            onCancelPaylink: {},
+            onDone: {}
+        )
+    }
+}

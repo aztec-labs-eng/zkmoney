@@ -358,3 +358,113 @@ struct ClaimPaylinkContentView: View {
         .frame(maxWidth: .infinity)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Input — Empty") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "input"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Input — Direct Parsed") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "input"
+    vm.parsedAmount = "25.00"
+    vm.parsedType = "Direct"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Claiming") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "claiming"
+    vm.parsedAmount = "25.00"
+    vm.parsedType = "Direct"
+    vm.provingStage = "proving"
+    vm.provingElapsed = 12
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Success") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "success"
+    vm.parsedAmount = "25.00"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Error") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "error"
+    vm.errorMessage = "This paylink has already been claimed."
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
