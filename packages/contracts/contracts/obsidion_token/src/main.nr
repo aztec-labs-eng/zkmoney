@@ -9,14 +9,25 @@ pub contract ObsidionToken {
     use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
-        macros::{functions::{external, initializer, internal, view}, storage::storage},
+        macros::{
+            events::event,
+            functions::{external, initializer, internal, view},
+            storage::storage,
+        },
         messages::message_delivery::MessageDelivery,
+        oracle::logging::debug_log_format,
         protocol::{address::AztecAddress, traits::ToField},
         state_vars::{Owned, PublicImmutable},
-        oracle::logging::debug_log_format,
     };
 
     use crate::balance_set_receipt::BalanceSetReceipt;
+
+    #[event]
+    struct TransferEvent {
+        pub from: AztecAddress,
+        pub to: AztecAddress,
+        pub amount: u128,
+    }
 
     #[storage]
     struct Storage<Context> {
@@ -60,7 +71,10 @@ pub contract ObsidionToken {
         amount: u128,
         _nonce: Field,
     ) {
-        debug_log_format("[TRANSFER] from={0} to={1}", [from.to_field(), to.to_field()]);
+        debug_log_format(
+            "[TRANSFER] from={0} to={1}",
+            [from.to_field(), to.to_field()],
+        );
         debug_log_format("[TRANSFER] amount={0} nonce={1}", [amount as Field, _nonce]);
         debug_log_format("[TRANSFER] msg_sender={0}", [self.msg_sender().to_field()]);
 
@@ -72,6 +86,13 @@ pub contract ObsidionToken {
             MessageDelivery.ONCHAIN_CONSTRAINED,
         );
         self.internal._increase_private_balance(to, amount);
+
+        // For the XMTP messaging, we are going to emit an offchain event here.
+        // Need some feedback on this, as this might have to change in the future.
+        self.emit(TransferEvent { from: from, to: to, amount: amount }).deliver_to(
+            to,
+            MessageDelivery.OFFCHAIN,
+        );
     }
 
     /// Mint tokens to a private balance. Intended for bridge usage.
@@ -130,18 +151,22 @@ pub contract ObsidionToken {
 
     #[internal("private")]
     fn _increase_private_balance(to: AztecAddress, amount: u128) {
-        self.storage.private_balances.at(to).add(amount).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
-        );
+        self.storage.private_balances.at(to).add(amount).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
     }
 
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.
     #[contract_library_method]
     fn _validate_from_private<let N: u32>(context: &mut PrivateContext, from: AztecAddress) {
         let sender = context.maybe_msg_sender().unwrap();
-        debug_log_format("[TOKEN_VALIDATE] from={0} sender={1}", [from.to_field(), sender.to_field()]);
+        debug_log_format(
+            "[TOKEN_VALIDATE] from={0} sender={1}",
+            [from.to_field(), sender.to_field()],
+        );
         if (!from.eq(sender)) {
-            debug_log_format("[TOKEN_VALIDATE] from != sender, calling assert_current_call_valid_authwit", []);
+            debug_log_format(
+                "[TOKEN_VALIDATE] from != sender, calling assert_current_call_valid_authwit",
+                [],
+            );
             assert_current_call_valid_authwit::<N>(context, from);
             debug_log_format("[TOKEN_VALIDATE] authwit validation passed", []);
         } else {
