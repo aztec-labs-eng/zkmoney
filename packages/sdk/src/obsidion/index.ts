@@ -37,6 +37,16 @@ export {
 // MasterKeyProvider DI surface (U5a) — needed by mobile boot to wire a
 // MobileAlphaAuthService-backed provider into the wallet.
 export { type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
+// Cancel pre-dispatch AbortError helpers (U2). The MARKED variant is thrown
+// inside `PaylinkService.claimPaylink` / `refundPaylink` when the caller's
+// `options.isCancelled()` returns true after `consumeNote` and before leaf
+// dispatch; the type guard lets front-core hooks discriminate hook-owned
+// terminalize from orchestrator-owned terminalize.
+export {
+  makeAbortError,
+  makePaylinkPreDispatchAbortError,
+  isPaylinkPreDispatchAbortError,
+} from "./cancel/abort.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
