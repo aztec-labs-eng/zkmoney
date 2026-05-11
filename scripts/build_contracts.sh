@@ -114,6 +114,34 @@ get_nargo_type() {
   awk -F'=' '/^[[:space:]]*type[[:space:]]*=/ {gsub(/[[:space:]"]/, "", $2); print $2; exit}' "$1"
 }
 
+# Retry a command up to N times when it exits non-zero. Used to wrap
+# `aztec compile` and `nargo compile`, both of which shell out to nargo,
+# which fetches every git-based dependency listed in Nargo.toml at compile
+# time (e.g. AztecProtocol/aztec-packages, zkpassport/noir-bignum,
+# madztheo/noir-date.git). Any single transient github.com 5xx during that
+# fetch aborts the build and — under `set -e` — kills the whole script.
+# CI's contract-artifacts cache hides this on alpha; our branch invalidates
+# the cache, so every push has to clone the full nargo dep graph fresh, and
+# any 5xx flake breaks the run. Three attempts with 5s backoff covers the
+# transient class without slowing the steady-state.
+with_retry() {
+  local attempts=3
+  local delay=5
+  local attempt=1
+  while true; do
+    if "$@"; then
+      return 0
+    fi
+    if (( attempt >= attempts )); then
+      echo "ERROR: command failed after ${attempts} attempts: $*"
+      return 1
+    fi
+    echo "WARN: command failed (attempt ${attempt}/${attempts}); retrying in ${delay}s: $*"
+    sleep "$delay"
+    attempt=$((attempt+1))
+  done
+}
+
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
@@ -180,8 +208,10 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Calculate the depth from packages/contracts/contracts to this folder
     DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
-    # Compile the Noir contract with VERSION environment variable
-    VERSION=$VERSION aztec compile --silence-warnings
+    # Compile the Noir contract with VERSION environment variable.
+    # Retry to absorb transient github.com 5xx during nargo's git fetch of
+    # Aztec / Noir dependencies (see `with_retry` header above).
+    with_retry env VERSION=$VERSION aztec compile --silence-warnings
 
     # Postprocess the Noir contract, generates the VKEYS
     # VERSION=$VERSION aztec-postprocess-contract
@@ -226,8 +256,9 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   else
     # Circuit path: nargo compile only; no codegen, no transform-artifact.
     # Circuits are single-entry-point, so the injectable-artifact wrapping
-    # the contract codegen produces doesn't apply.
-    if ! nargo compile; then
+    # the contract codegen produces doesn't apply. Retry for the same
+    # transient-fetch reason as the contract branch above.
+    if ! with_retry nargo compile; then
       if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
         echo "ERROR: nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
         exit 1
