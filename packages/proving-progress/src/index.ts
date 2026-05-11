@@ -22,6 +22,8 @@ const ORIGINAL_FLOW_KINDS: ReadonlySet<OriginalFlowKind> = new Set<OriginalFlowK
   "send",
   "withdraw",
   "paylink-create",
+  "paylink-claim",
+  "paylink-refund",
 ])
 
 // `ORIGINAL_FLOW_KINDS.has(value)` requires `value: OriginalFlowKind` under
@@ -253,7 +255,7 @@ class ProvingProgressEmitter extends EventEmitter {
     if (erased.state === "cancelled-local") {
       if (!isOriginalFlowKind(erased.kind)) {
         throw new Error(
-          `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create), got '${erased.kind}'`,
+          `terminal-state guard: cancelled-local is only valid for original-flow kinds (send | withdraw | paylink-create | paylink-claim | paylink-refund), got '${erased.kind}'`,
         )
       }
       if (erased.operationId === undefined) {

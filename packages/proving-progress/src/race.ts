@@ -11,9 +11,10 @@
  * lifecycle service, and activity feed. Two roles share this enum:
  *
  * - **Original-flow kinds** describe the user's source flow: `"send"`,
- *   `"withdraw"`, `"paylink-create"`. Stored on `BaseTransaction.kind`,
- *   threaded through `wallet.sendTx`'s `opts.kind`, used by `nextOperationId`
- *   and the activity-row hook's pre-submit terminal emit.
+ *   `"withdraw"`, `"paylink-create"`, `"paylink-claim"`, `"paylink-refund"`.
+ *   Stored on `BaseTransaction.kind`, threaded through `wallet.sendTx`'s
+ *   `opts.kind`, used by `nextOperationId` and the activity-row hook's
+ *   pre-submit terminal emit.
  *
  * - **Replacement-leg kinds** describe a race leg: `"cancel"`, `"speedup"`.
  *   Stored on `TxRaceRecord.kind` and accepted by `TxLifecycleService.startRace`.
@@ -23,14 +24,24 @@
  * for race-leg contexts. The bare `TxKind` is kept for backward-compat and
  * for the `TerminalStateEvent` union which spans both roles by terminal state.
  */
-export type TxKind = "send" | "cancel" | "speedup" | "withdraw" | "paylink-create"
+export type TxKind =
+  | "send"
+  | "cancel"
+  | "speedup"
+  | "withdraw"
+  | "paylink-create"
+  | "paylink-claim"
+  | "paylink-refund"
 
 /**
  * Original-flow kinds — describe the user's source flow. Used by
  * `BaseTransaction.kind`, `wallet.sendTx`'s `opts.kind`, `nextOperationId`,
  * and the activity-row hook's pre-submit `cancelled-local` emission.
  */
-export type OriginalFlowKind = Extract<TxKind, "send" | "withdraw" | "paylink-create">
+export type OriginalFlowKind = Extract<
+  TxKind,
+  "send" | "withdraw" | "paylink-create" | "paylink-claim" | "paylink-refund"
+>
 
 /**
  * Replacement-leg kinds — describe a race leg, never an original tx.
@@ -83,8 +94,9 @@ export type CancelledLocalPhase = "pre-submit" | "post-submit"
  * Per-state kind narrowing:
  *
  * - `cancelled-local` is the user's local-prove cancel; its `kind` is the
- *   ORIGINAL flow that was cancelled (`"send" | "withdraw" | "paylink-create"`).
- *   Replacement-leg execution doesn't fire local-cancel.
+ *   ORIGINAL flow that was cancelled (`"send" | "withdraw" | "paylink-create"
+ *   | "paylink-claim" | "paylink-refund"`). Replacement-leg execution
+ *   doesn't fire local-cancel.
  * - All race terminal states (`mined-as-original`, `mined-as-replacement`,
  *   `already-mined-skip`, `both-failed`, `submit-error`) describe a
  *   REPLACEMENT leg's outcome; their `kind` is `"cancel" | "speedup"`. The

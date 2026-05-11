@@ -185,7 +185,7 @@ describe("provingProgress terminal-state event (U2)", () => {
     expect(events).toHaveLength(3)
   })
 
-  it("accepts cancelled-local with each OriginalFlowKind (send | withdraw | paylink-create)", () => {
+  it("accepts cancelled-local with each OriginalFlowKind (send | withdraw | paylink-create | paylink-claim | paylink-refund)", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
     provingProgress.emitTerminalState({
@@ -203,8 +203,70 @@ describe("provingProgress terminal-state event (U2)", () => {
       kind: "paylink-create",
       operationId: "paylink_orig_1",
     })
-    expect(events).toHaveLength(3)
-    expect(events.map((e) => e.kind)).toEqual(["send", "withdraw", "paylink-create"])
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-claim",
+      operationId: "paylink_claim_orig_1",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-refund",
+      operationId: "paylink_refund_orig_1",
+    })
+    expect(events).toHaveLength(5)
+    expect(events.map((e) => e.kind)).toEqual([
+      "send",
+      "withdraw",
+      "paylink-create",
+      "paylink-claim",
+      "paylink-refund",
+    ])
+  })
+
+  it("dedupes cancelled-local for paylink-claim and paylink-refund by (kind, operationId)", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    // First emission per (kind, opId) wins; second is dropped.
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-claim",
+      operationId: "paylink_claim_dedupe_1",
+      phase: "pre-submit",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-claim",
+      operationId: "paylink_claim_dedupe_1",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-refund",
+      operationId: "paylink_refund_dedupe_1",
+      phase: "pre-submit",
+    })
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "paylink-refund",
+      operationId: "paylink_refund_dedupe_1",
+    })
+    expect(events).toHaveLength(2)
+    expect(events.map((e) => e.kind)).toEqual(["paylink-claim", "paylink-refund"])
+    expect(events.every((e) => e.state === "cancelled-local" && e.phase === "pre-submit")).toBe(true)
+  })
+
+  it("error message for non-original kind enumerates paylink-claim and paylink-refund", () => {
+    expect(() =>
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "cancel",
+      } as unknown as TerminalStateEvent),
+    ).toThrow(/paylink-claim/)
+    expect(() =>
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "speedup",
+      } as unknown as TerminalStateEvent),
+    ).toThrow(/paylink-refund/)
   })
 
   it("does NOT dedupe cancelled-local across different kinds (compound key includes kind)", () => {
