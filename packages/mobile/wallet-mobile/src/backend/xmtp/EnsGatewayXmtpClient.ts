@@ -15,7 +15,6 @@ export interface XmtpPeerRecord {
   rollupId: string
   taggingPublicKey: string
   xmtpAddress: string
-  xmtpInboxId: string | null
 }
 
 export class EnsGatewayXmtpClient {

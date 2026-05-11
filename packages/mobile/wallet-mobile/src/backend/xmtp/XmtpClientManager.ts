@@ -2,7 +2,7 @@
  * XmtpClientManager — singleton that owns the user's XMTP client lifecycle.
  *
  * Responsibilities:
- *   - Bootstrap an XMTP client from the user's Aztec secret. Idempotent.
+ *   - Ensure an XMTP client exists for the user's Aztec secret. Idempotent.
  *   - `Client.create()` on cold start (first time for this user on this
  *     device — registers a fresh installation on the XMTP identity ledger),
  *     `Client.build()` on warm start (offline, loads the cached inbox/DB
@@ -57,7 +57,7 @@ type XmtpEnv = "dev" | "production" | "local"
 // works the same regardless.
 type XmtpClient = Client<any>
 
-export type ManagerStatus = "idle" | "bootstrapping" | "ready" | "error"
+export type ManagerStatus = "idle" | "initializing" | "ready" | "error"
 
 export interface ManagerState {
   status: ManagerStatus
@@ -86,7 +86,7 @@ export class XmtpClientManager {
   private signerBundle: XmtpSignerBundle | null = null
   private state: ManagerState = { status: "idle" }
   private listeners = new Set<Listener>()
-  private bootstrapInFlight: Promise<XmtpClient | null> | null = null
+  private ensureClientInFlight: Promise<XmtpClient | null> | null = null
 
   private constructor(private readonly env: XmtpEnv) {}
 
@@ -113,18 +113,18 @@ export class XmtpClientManager {
   }
 
   /**
-   * Bootstrap the XMTP client for the given Aztec secret. Safe to call
-   * repeatedly — subsequent calls for the same secret return the cached
-   * client without hitting the network.
+   * Ensure an XMTP client is available for the current app account. Safe to
+   * call repeatedly: once initialized, it returns the cached client without
+   * touching the network. Concurrent callers share the same in-flight setup.
    */
-  async bootstrap(secret: Fr): Promise<XmtpClient | null> {
+  async ensureClient(secret: Fr): Promise<XmtpClient | null> {
     if (this.client) return this.client
-    if (this.bootstrapInFlight) return this.bootstrapInFlight
+    if (this.ensureClientInFlight) return this.ensureClientInFlight
 
-    this.bootstrapInFlight = this.doBootstrap(secret).finally(() => {
-      this.bootstrapInFlight = null
+    this.ensureClientInFlight = this.initializeClient(secret).finally(() => {
+      this.ensureClientInFlight = null
     })
-    return this.bootstrapInFlight
+    return this.ensureClientInFlight
   }
 
   /** Tear down the in-memory client. Does NOT wipe on-disk XMTP state. */
@@ -255,8 +255,8 @@ export class XmtpClientManager {
 
   // ── Internal ────────────────────────────────────────────────────────────
 
-  private async doBootstrap(secret: Fr): Promise<XmtpClient | null> {
-    this.setState({ status: "bootstrapping" })
+  private async initializeClient(secret: Fr): Promise<XmtpClient | null> {
+    this.setState({ status: "initializing" })
     try {
       const signerBundle = createXmtpSignerFromSecret(secret)
       this.signerBundle = signerBundle
@@ -281,7 +281,7 @@ export class XmtpClientManager {
       return client
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
-      console.error("[XmtpClientManager] bootstrap failed:", err)
+      console.error("[XmtpClientManager] client initialization failed:", err)
       this.setState({ status: "error", error: message })
       return null
     }
@@ -319,7 +319,7 @@ export class XmtpClientManager {
 
   private requireClient(): XmtpClient {
     if (!this.client) {
-      throw new Error("XMTP client not ready — call bootstrap(secret) first")
+      throw new Error("XMTP client not ready — call ensureClient(secret) first")
     }
     return this.client
   }
