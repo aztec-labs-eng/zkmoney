@@ -30,7 +30,6 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
-export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 export const SENDER_DISCOVERY_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ??
     `http://localhost:${SERVICE_PORTS.senderDiscovery}`,

@@ -42,7 +42,7 @@ deployed.
 | A    | Initialization | Connect to Aztec node, create ContractService, load registry                               |
 | C    | Admin Account  | Create or load admin Schnorr account                                                       |
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
-| D2   | ObsidionFPC    | Deploy ObsidionFPC (requires `--operatorPrivateKey`)                                       |
+| D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy emailRegistry, obsidionAccount, etc.                                                |
 | F0   | L1 Bridge      | Deploy L1 contracts: MockERC20, TokenPortal, StealthDepositFactory (requires `--deployL1`) |
 | F    | Tokens         | Deploy token bridge + USDC on L2 (requires `--deployTokens` or `--tokens`)                 |
@@ -81,7 +81,6 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `--l1ChainId`           | L1 chain ID                                                  | per network                                |
 | `--adminSecretKey`      | Admin account secret key (hex)                               | from env                                   |
 | `--adminSalt`           | Salt for admin account derivation                            | Fr.ONE                                     |
-| `--operatorPrivateKey`  | Operator Grumpkin key for ObsidionFPC (32-byte hex)          | from env                                   |
 | `--portalAddress`       | L1 TokenPortal address for bridge constructor                | from registry                              |
 | `--depositorAddress`    | L1 address to receive minted test USDC + ETH                 | -                                          |
 | `--sponsoredFpcAddress` | Override Aztec's SponsoredFPC address for bootstrapping      | -                                          |
@@ -94,7 +93,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | Contract              | Description                                                 |
 | --------------------- | ----------------------------------------------------------- |
 | `sponsorFPC`          | Sponsored Fee Payment Contract (L1 fee juice bridging)      |
-| `obsidionFPC`         | Obsidion FPC with operator Schnorr + AppAttest verification |
+| `obsidionFPC`         | Obsidion FPC with sponsor-zk App Attest verification        |
 | `emailRegistry`       | Email-based identity verification (Google/Apple JWT)        |
 | `obsidionAccount`     | Obsidion account contract (class registration)              |
 | `obsidionTokenBridge` | L2 token bridge (minter for USDC)                           |
@@ -111,7 +110,6 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)          | Optional                                     |
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
 | `BACKEND_URL`                  | Backend URL for email registry                     | Default: https://registry.obsidion.xyz/email |
-| `OBSIDION_FPC_OPERATOR_KEY`    | Operator private key for ObsidionFPC               | For obsidionFPC                              |
 | `DEPOSITOR_ADDRESS`            | L1 address to receive test tokens on sandbox       | Optional                                     |
 | `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Optional                                     |
 | `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Optional                                     |
@@ -136,13 +134,6 @@ export L1_PRIVATE_KEY="0x..."
 export GOOGLE_CLIENT_ID="..."
 
 pnpm run:deploy -n testnet --version 0.9.0
-```
-
-### Deploy with ObsidionFPC
-
-```bash
-export OBSIDION_FPC_OPERATOR_KEY="0x..."
-pnpm run:deploy -n sandbox --version 0.9.0 --operatorPrivateKey $OBSIDION_FPC_OPERATOR_KEY
 ```
 
 ### Partial Deployment

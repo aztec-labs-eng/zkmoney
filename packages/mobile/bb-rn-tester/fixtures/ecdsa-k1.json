@@ -1,0 +1,53 @@
+{
+  "category": "ecdsa-k1",
+  "version": "v4.3.0-nightly.20260421",
+  "generatedAt": "2026-05-06T11:58:18.821Z",
+  "tests": [
+    {
+      "name": "ecdsaK1ComputePublicKey_key1",
+      "method": "ecdsaSecp256k1ComputePublicKey",
+      "input": {
+        "privateKey": "0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      "output": {
+        "publicKey": {
+          "x": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "y": "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+        }
+      }
+    },
+    {
+      "name": "ecdsaK1VerifySignature_wasm_signed",
+      "method": "ecdsaSecp256k1VerifySignature",
+      "input": {
+        "message": "62622d726e2d746573746572206563647361206b312074657374",
+        "publicKey": {
+          "x": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "y": "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+        },
+        "r": "4d7f49189d6435cac8697fb9bd7acb19b2e0cdca9f8fa17b8f181f1378e36868",
+        "s": "6d619f5efc5565e0e66d3bb332b63df52d378fb73989be26e4ef80a602eac117",
+        "v": 27
+      },
+      "output": {
+        "verified": true
+      }
+    },
+    {
+      "name": "ecdsaK1RecoverPublicKey_wasm_signed",
+      "method": "ecdsaSecp256k1RecoverPublicKey",
+      "input": {
+        "message": "62622d726e2d746573746572206563647361206b312074657374",
+        "r": "4d7f49189d6435cac8697fb9bd7acb19b2e0cdca9f8fa17b8f181f1378e36868",
+        "s": "6d619f5efc5565e0e66d3bb332b63df52d378fb73989be26e4ef80a602eac117",
+        "v": 27
+      },
+      "output": {
+        "publicKey": {
+          "x": "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+          "y": "483ada7726a3c4655da4fbfc0e1108a8fd17b448a68554199c47d08ffb10d4b8"
+        }
+      }
+    }
+  ]
+}
