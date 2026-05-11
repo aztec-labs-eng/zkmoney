@@ -195,28 +195,6 @@ pub contract ObsidionFPC {
         self.context.end_setup();
     }
 
-    //////////////////////////Sponsor Call Functions//////////////////////////
-
-    #[internal("private")]
-    fn _call_sponsored_fn(call: FunctionCall) {
-        if call.is_public {
-            self.context.call_public_function_with_calldata_hash(
-                call.target_address,
-                call.args_hash,
-                call.is_static,
-                call.hide_msg_sender,
-            );
-        } else {
-            assert(!call.hide_msg_sender, "hide_msg_sender is only available for public calls");
-            let _result = self.context.call_private_function_with_args_hash(
-                call.target_address,
-                call.function_selector,
-                call.args_hash,
-                call.is_static,
-            );
-        }
-    }
-
     //////////////////////////Utility Functions//////////////////////////
 
     #[external("utility")]
