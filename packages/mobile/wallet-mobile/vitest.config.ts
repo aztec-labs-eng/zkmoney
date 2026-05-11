@@ -43,6 +43,10 @@ export default defineConfig({
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+      "@obsidion/react-native-keys": path.resolve(
+        __dirname,
+        "./test/shims/reactNativeKeys.ts",
+      ),
       "react-native": path.resolve(__dirname, "./test/shims/reactNative.ts"),
     },
   },

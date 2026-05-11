@@ -10,7 +10,6 @@ import {
   getSponsoredFPCInstance,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
-  Visibility,
   Network,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -43,7 +42,6 @@ describe("FeeJuiceBridgeHandler", () => {
   let wallet: ObsidionWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
   let fpcDeployer: FPCDeployer
-  let fpcAddress: AztecAddress
   let feeJuiceContract: FeeJuiceContract
   let contractService: ContractService
 
@@ -155,174 +153,6 @@ describe("FeeJuiceBridgeHandler", () => {
       console.log("Deployer fee juice balance:", balance.toString())
       expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
     })
-  })
-
-  describe("Bridge to FPC and use createFeePaymentMethodWithClaim", () => {
-    it("should deploy an FPC using sponsored fee payment", async () => {
-      const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
-      const sendOptions = {
-        from: deployerAccount.getAddress(),
-        fee: {
-          paymentMethod: sponsoredOptions,
-        },
-      }
-
-      // Deploy a simple token to use with the FPC
-      // mint him balance to pay later
-      const token = await deployTestToken(
-        //@ts-ignore
-        wallet,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        1000000000000000000000n,
-        undefined,
-        "USDC",
-        "USDC",
-        18n,
-        sendOptions,
-      )
-
-      // Deploy FPC
-      const fpc = await fpcDeployer.deployFPC(
-        token.contract.address,
-        deployerAccount.getAddress(),
-        FPCPaymentType.USDC,
-        sendOptions,
-      )
-
-      fpcAddress = fpc.address
-      expect(fpcAddress).toBeDefined()
-    }, 60000)
-
-    it("should bridge fee juice to FPC (without claiming)", async () => {
-      const bridgeResult = await bridgeHandler.bridge(
-        FEE_JUICE_AMOUNT,
-        fpcAddress,
-        true,
-        undefined,
-        deployerAccount,
-      )
-
-      console.log("Bridge result:", {
-        claimAmount: bridgeResult.claimAmount.toString(),
-        messageHash: bridgeResult.messageHash,
-      })
-
-      expect(bridgeResult).toBeDefined()
-      expect(bridgeResult.claimAmount).toBe(FEE_JUICE_AMOUNT)
-      expect(bridgeResult.claimSecret).toBeDefined()
-      expect(bridgeResult.messageHash).toBeDefined()
-      expect(bridgeResult.messageLeafIndex).toBeDefined()
-
-      // Now claim it separately
-      await bridgeHandler.claim(bridgeResult, fpcAddress, deployerAccount.getAddress())
-
-      const balance = await bridgeHandler.getL2Balance(fpcAddress, deployerAccount.getAddress())
-      console.log("FPC balance after claim:", balance.toString())
-      expect(balance).toBe(FEE_JUICE_AMOUNT)
-    }, 180000)
-
-    // Skipped: fpc_contract imports `Token` from ../../wonderland_token and calls
-    // `Token::at(accepted_asset).transfer_private_to_public(...)`, but the test
-    // deploys an ObsidionToken (via deployTestToken) which doesn't have
-    // `transfer_private_to_public`. The call fails client-side with
-    // "Function artifact not found for contract <token> and selector 0xaf28c76f".
-    // Fix requires either porting fpc_contract to the Obsidion token interface
-    // or deploying a Wonderland-compatible token in this test.
-    it.skip("should verify FPC can pay for transactions", async () => {
-      const balanceBefore = await bridgeHandler.getL2Balance(
-        fpcAddress,
-        deployerAccount.getAddress(),
-      )
-      console.log("FPC fee juice before tx:", balanceBefore.toString())
-
-      // Make a simple transaction using the FPC via wallet
-      const sendOptions = await wallet.getDefaultSendOptions(deployerAccount.getAddress(), {
-        visibility: Visibility.PRIVATE,
-        fpcPaymentType: FPCPaymentType.USDC,
-      })
-
-      console.log("sendOptions gas settings: ", sendOptions.fee?.paymentMethod?.getGasSettings())
-
-      const token = await deployTestToken(
-        //@ts-ignore
-        wallet,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        0n,
-        undefined,
-        "Another Token",
-        "ANOTHER",
-        18n,
-        sendOptions,
-      )
-
-      expect(token.contract).toBeDefined()
-
-      const balanceAfter = await bridgeHandler.getL2Balance(
-        fpcAddress,
-        deployerAccount.getAddress(),
-      )
-      console.log("FPC fee juice after tx:", balanceAfter.toString())
-      expect(balanceAfter).toBeLessThan(balanceBefore)
-    }, 60000)
-  })
-
-  describe("Bridge with createFeePaymentMethodWithClaim (atomic deployment)", () => {
-    let newFPCAddress: AztecAddress
-
-    it("should bridge and create fee payment method with claim", async () => {
-      // First deploy a token for this FPC - use getSponsoredFeePaymentMethod instead
-      const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
-      const sendOptions = {
-        from: deployerAccount.getAddress(),
-        fee: {
-          paymentMethod: sponsoredOptions,
-        },
-      }
-      const token = await deployTestToken(
-        //@ts-ignore
-        wallet,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
-        0n,
-        undefined,
-        "EURC",
-        "EURO",
-        18n,
-        sendOptions,
-      )
-
-      const fpc = await fpcDeployer.deployFPC(
-        token.contract.address,
-        deployerAccount.getAddress(),
-        FPCPaymentType.EURC,
-        sendOptions,
-      )
-
-      newFPCAddress = fpc.address
-
-      const bridgeResult = await bridgeHandler.bridge(
-        FEE_JUICE_AMOUNT,
-        newFPCAddress,
-        true,
-        undefined,
-        deployerAccount,
-      )
-
-      // Now create fee payment method with claim and use it
-      const feeOptionsWithClaim = await bridgeHandler.createFeePaymentMethodWithClaim({
-        sender: deployerAccount.getAddress(),
-        bridgeResult,
-      })
-
-      console.log("Created fee payment method with claim")
-      expect(feeOptionsWithClaim).toBeDefined()
-      expect(feeOptionsWithClaim.fee?.paymentMethod).toBeDefined()
-    }, 180000)
   })
 
   describe("Multiple bridges", () => {

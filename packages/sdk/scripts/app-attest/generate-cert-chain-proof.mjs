@@ -18,7 +18,7 @@ import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..", "..")
-const fixtureDir = join(root, "test", "cert-chain")
+const fixtureDir = join(root, "test", "fixtures", "cert-chain")
 const circuitsDir = join(root, "..", "contracts", "circuits")
 
 /**
@@ -30,22 +30,29 @@ function toTomlHexArray(arr) {
   return `[${hexStrings.join(", ")}]`
 }
 
+function circuitFields(fixture) {
+  return [
+    `apple_root_key_x = ${toTomlHexArray(fixture.apple_root_key_x)}`,
+    `apple_root_key_y = ${toTomlHexArray(fixture.apple_root_key_y)}`,
+    `intermediate_key_x = ${toTomlHexArray(fixture.intermediate_key_x)}`,
+    `intermediate_key_y = ${toTomlHexArray(fixture.intermediate_key_y)}`,
+    `intermediate_tbs = ${toTomlHexArray(fixture.intermediate_tbs)}`,
+    `intermediate_sig = ${toTomlHexArray(fixture.intermediate_sig)}`,
+    `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
+    `credential_sig = ${toTomlHexArray(fixture.credential_sig)}`,
+    `auth_data = ${toTomlHexArray(fixture.auth_data)}`,
+    `client_data = ${toTomlHexArray(fixture.client_data)}`,
+  ]
+}
+
 const SUB_CIRCUITS = {
+  // TODO(production): Switch full back to cert-chain-valid_prod.json when the circuit
+  // uses APP_ATTEST_ENV_PRODUCTION (see app_attest_chain/src/main.nr).
   full: {
     name: "app_attest_chain",
-    description: "Full circuit (all steps)",
-    fields: (fixture) => [
-      `apple_root_key_x = ${toTomlHexArray(fixture.apple_root_key_x)}`,
-      `apple_root_key_y = ${toTomlHexArray(fixture.apple_root_key_y)}`,
-      `intermediate_key_x = ${toTomlHexArray(fixture.intermediate_key_x)}`,
-      `intermediate_key_y = ${toTomlHexArray(fixture.intermediate_key_y)}`,
-      `intermediate_tbs = ${toTomlHexArray(fixture.intermediate_tbs)}`,
-      `intermediate_sig = ${toTomlHexArray(fixture.intermediate_sig)}`,
-      `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
-      `credential_sig = ${toTomlHexArray(fixture.credential_sig)}`,
-      `auth_data = ${toTomlHexArray(fixture.auth_data)}`,
-      `client_data = ${toTomlHexArray(fixture.client_data)}`,
-    ],
+    description: "Full circuit - development AAGUID (all steps)",
+    fixture: "cert-chain-valid_dev.json",
+    fields: circuitFields,
   },
 }
 
@@ -101,10 +108,7 @@ async function proveViaBbjs(circuitName, targetDir) {
     for (let i = 0; i < proof.length; i += 32) {
       proofHex.push(uint8ToHex(proof.subarray(i, i + 32)))
     }
-    writeFileSync(
-      join(proofDir, "proof.json"),
-      JSON.stringify({ proof: proofHex }, null, 2),
-    )
+    writeFileSync(join(proofDir, "proof.json"), JSON.stringify({ proof: proofHex }, null, 2))
     writeFileSync(
       join(proofDir, "public_inputs.json"),
       JSON.stringify({ public_inputs: publicInputs }, null, 2),
@@ -191,17 +195,6 @@ async function runSubCircuit(key, fixture, { prove = false } = {}) {
 }
 
 async function main() {
-  // Read fixture
-  const fixturePath = join(fixtureDir, "cert-chain-valid_dev.json")
-  if (!existsSync(fixturePath)) {
-    console.error(`Fixture not found: ${fixturePath}`)
-    console.error("Run generate-cert-chain-fixtures.mjs first.")
-    process.exit(1)
-  }
-
-  console.log(`Reading fixture: ${fixturePath}`)
-  const fixture = JSON.parse(readFileSync(fixturePath, "utf-8"))
-
   // Parse args: [circuit_name] [--prove]
   const args = process.argv.slice(2)
   const prove = args.includes("--prove")
@@ -224,9 +217,18 @@ async function main() {
     console.log("Mode: compile + execute only (use --prove to generate proofs)")
   }
 
-  // Run each circuit and collect results
+  // Run each circuit with its own fixture
   const results = {}
   for (const key of circuitKeys) {
+    const circuit = SUB_CIRCUITS[key]
+    const fixturePath = join(fixtureDir, circuit.fixture)
+    if (!existsSync(fixturePath)) {
+      console.error(`Fixture not found: ${fixturePath}`)
+      console.error("Run generate-cert-chain-fixtures.mjs first.")
+      process.exit(1)
+    }
+    console.log(`Reading fixture: ${fixturePath}`)
+    const fixture = JSON.parse(readFileSync(fixturePath, "utf-8"))
     results[key] = await runSubCircuit(key, fixture, { prove })
   }
 

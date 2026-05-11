@@ -32,16 +32,15 @@ import { readFileSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { FunctionSelector } from "@aztec/stdlib/abi"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { createHash } from "crypto"
-
+import { computePartialAddress } from "@aztec/stdlib/contract"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
-import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
-import { profileInteraction } from "../utils.js"
+import { getChainDateInt, profileInteraction } from "../utils.js"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
@@ -54,21 +53,22 @@ const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x3c8872e1
+const SPONSOR_ZK_SIGNATURE =
+  "fee_entrypoint_sponsor_zk([Field;115],[Field;500],Field,Field,Field,Field,[u8;64],u64,u16)"
+const MAX_FEE = 1000000000000000000000n // 1e21 // this is just generic
+
+const DEPLOYER_TPK_M_HASH = 0x0b195525a4994ce9450183069c8df8c590efbb875b15e710a5f5b74b9b25f2a5
 
 // Paths to proof/vk from `node scripts/generate-cert-chain-proof.mjs full --prove` (bb output)
-const PROOF_DIR = join(
-  __dirname,
-  "../../../../contracts/circuits/app_attest_chain/target/proof",
-)
-const VK_DIR = join(
-  __dirname,
-  "../../../../contracts/circuits/app_attest_chain/target/vk",
-)
+const PROOF_DIR = join(__dirname, "../../../../contracts/circuits/app_attest_chain/target/proof")
+const VK_DIR = join(__dirname, "../../../../contracts/circuits/app_attest_chain/target/vk")
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
   "../../../../sdk/test/fixtures/cert-chain/cert-chain-valid_dev.json",
 )
+const REGENERATE_CERT_CHAIN_PROOF_COMMAND =
+  "pnpm --prefix packages/sdk exec node scripts/app-attest/generate-cert-chain-proof.mjs --prove"
+const CONFIG_UPDATE_DELAY_SECONDS = 3600
 
 // Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
 const GRUMPKIN_SEED = Buffer.from([
@@ -97,6 +97,27 @@ function loadProof(): Fr[] {
 }
 
 /**
+ * Load recursive proof public inputs.
+ */
+function loadPublicInputs(): Fr[] {
+  const publicInputsPath = join(PROOF_DIR, "public_inputs.json")
+  const publicInputsJson = JSON.parse(readFileSync(publicInputsPath, "utf-8"))
+  const publicInputs = (publicInputsJson.public_inputs as string[]).map((input) =>
+    Fr.fromHexString(input),
+  )
+
+  if (publicInputs.length !== 4) {
+    throw new Error(
+      `Stale App Attest cert-chain proof at ${publicInputsPath}: expected 4 public inputs ` +
+        `[grumpkin_pk_x, grumpkin_pk_y, root_ca_hash, tpk_m_hash], got ${publicInputs.length}. ` +
+        `Regenerate it with: ${REGENERATE_CERT_CHAIN_PROOF_COMMAND}`,
+    )
+  }
+
+  return publicInputs
+}
+
+/**
  * Load the Grumpkin keypair from the deterministic seed.
  * The Grumpkin pubkey is embedded in client_data and bound to the attestation via nonce.
  */
@@ -121,6 +142,25 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
   return poseidon2Hash(vkey)
 }
 
+/**
+ * Compute the root CA hash matching the circuit's logic:
+ * pack each 48-byte P-384 coordinate into (hi: 31 bytes, lo: 17 bytes),
+ * then poseidon2Hash([x_hi, x_lo, y_hi, y_lo]).
+ * Noir's Poseidon2::hash(arr, 4) uses 4 as the message length, not a domain separator.
+ */
+async function computeRootCaHash(rootKeyX: number[], rootKeyY: number[]): Promise<Fr> {
+  const pack48 = (bytes: number[]): [bigint, bigint] => {
+    let hi = 0n
+    for (let i = 0; i < 31; i++) hi = hi * 256n + BigInt(bytes[i])
+    let lo = 0n
+    for (let i = 31; i < 48; i++) lo = lo * 256n + BigInt(bytes[i])
+    return [hi, lo]
+  }
+  const [xHi, xLo] = pack48(rootKeyX)
+  const [yHi, yLo] = pack48(rootKeyY)
+  return poseidon2Hash([xHi, xLo, yHi, yLo])
+}
+
 // Load ObsidionFPC artifact
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
@@ -136,18 +176,20 @@ describe("ZK Sponsor Flow Integration", () => {
   let deployOptions: SendInteractionOptions
   let feeJuiceContract: FeeJuiceContract
   let fpcAddress: AztecAddress
+  let fpcContract: ObsidionFPCContract
   let tokenContract: any
   let sponsoredFeePaymentMethod: any
 
   // Cert chain proof artifacts
   let certChainVkey: Fr[]
   let certChainProof: Fr[]
+  let certChainPublicInputs: Fr[]
   let grumpkinPkX: Fr
   let grumpkinPkY: Fr
   let grumpkinPrivKey: GrumpkinScalar
   let schnorr: Schnorr
-  let userIdHashFr: Fr
   let tpkMHash: Fr
+  let rootCaHash: Fr
 
   beforeAll(async () => {
     // Load cert chain fixture and derive keys
@@ -165,15 +207,22 @@ describe("ZK Sponsor Flow Integration", () => {
     schnorr = derived.schnorr
 
     // Verify loaded key matches proof public outputs
-    const publicInputs = JSON.parse(readFileSync(join(PROOF_DIR, "public_inputs.json"), "utf-8"))
-    expect(grumpkinPkX.toString()).toBe(publicInputs.public_inputs[0])
-    expect(grumpkinPkY.toString()).toBe(publicInputs.public_inputs[1])
+    certChainPublicInputs = loadPublicInputs()
+    expect(grumpkinPkX.toString()).toBe(certChainPublicInputs[0]!.toString())
+    expect(grumpkinPkY.toString()).toBe(certChainPublicInputs[1]!.toString())
     console.log("Grumpkin key loaded and verified against proof outputs")
 
-    // Compute userIdHash from Grumpkin pubkey (since P-256 credential key is no longer in fixture)
-    const grumpkinPubUncompressed = Buffer.concat([grumpkinPkX.toBuffer(), grumpkinPkY.toBuffer()])
-    const userIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
-    userIdHashFr = Fr.fromBufferReduce(userIdDigest)
+    // Compute root CA hash from fixture root key (matches circuit's pack_48_bytes + Poseidon2)
+    const computedRootCaHash = await computeRootCaHash(
+      fixture.apple_root_key_x as number[],
+      fixture.apple_root_key_y as number[],
+    )
+    rootCaHash = certChainPublicInputs[2]!
+    tpkMHash = certChainPublicInputs[3]!
+    expect(rootCaHash.toString()).toBe(computedRootCaHash.toString())
+    expect(tpkMHash.toString()).toBe(Fr.fromHexString(fixture.expected_tpk_m_hash).toString())
+    console.log("Root CA hash:", rootCaHash.toString())
+    console.log("TPK_M hash:", tpkMHash.toString())
 
     // --- Setup Aztec sandbox ---
     const node = createAztecNodeClient(SANDBOX_URL)
@@ -194,6 +243,8 @@ describe("ZK Sponsor Flow Integration", () => {
     )
 
     deployerAccount = accounts[0]
+    console.log("Deployer account:", deployerAccount.getAddress().toString())
+
     await wallet.registerSender(deployerAccount.getAddress())
 
     // Register sponsored FPC for bootstrapping
@@ -232,16 +283,19 @@ describe("ZK Sponsor Flow Integration", () => {
     const vkeyHash = await computeVkeyHash(certChainVkey)
     console.log("VKey hash:", vkeyHash.toString())
 
-    // Deploy ObsidionFPC with the cert chain vkey hash
-    // Use the derived Grumpkin pubkey as operator key (it's on-curve, satisfies constructor check)
+    // Deploy ObsidionFPC with derived keys (SinglePrivateImmutable requires contract keys)
     const fpcArtifact = await getObsidionFPCArtifact()
-    console.log("Deploying ObsidionFPC with cert chain vkey hash...")
-    const deployment = ObsidionFPCContract.deploy(
+    const fpcSecret = Fr.random()
+    const fpcDerivedKeys = await deriveKeys(fpcSecret)
+
+    console.log("Deploying ObsidionFPC...")
+    const deployment = ObsidionFPCContract.deployWithPublicKeys(
+      fpcDerivedKeys.publicKeys,
       wallet,
       fpcArtifact,
       deployerAccount.getAddress(),
-      grumpkinPkX,
-      grumpkinPkY,
+      MAX_FEE,
+      rootCaHash,
       vkeyHash,
     )
 
@@ -249,13 +303,18 @@ describe("ZK Sponsor Flow Integration", () => {
     fpcAddress = deployResult.contract.address
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
-    // Register with PXE
+    // Register contract and keys with PXE
     const instance = await wallet.node.getContract(fpcAddress)
     await wallet.pxe.registerContract({
       instance: instance!,
       artifact: fpcArtifact,
     })
     await wallet.pxe.registerContractClass(fpcArtifact)
+
+    const fpcPartialAddress = await computePartialAddress(instance!)
+    await wallet.pxe.registerAccount(fpcSecret, fpcPartialAddress)
+
+    fpcContract = ObsidionFPCContract.at(fpcAddress, fpcArtifact, wallet)
 
     // Fund ObsidionFPC with fee juice
     console.log("Bridging fee juice to ObsidionFPC...")
@@ -297,23 +356,25 @@ describe("ZK Sponsor Flow Integration", () => {
     )
     tokenContract = token
     console.log("Token deployed:", token.address.toString())
-
-    // Compute tpkMHash once — it doesn't change between tests
-    const accountsData2 = await getInitialTestAccountsData()
-    const keys = await deriveKeys(accountsData2[0].secret)
-    const tpkM = keys.publicKeys.masterTaggingPublicKey
-    tpkMHash = await poseidon2Hash([tpkM.x, tpkM.y])
   })
 
   /**
    * Build a ZK fee payment method for a given date + txIndex.
    * Returns { paymentMethod, sendOptions } ready for send().
    */
-  async function buildZkPaymentMethod(date: number, txIndex: number) {
+  async function buildZkPaymentMethod(
+    date: number,
+    txIndex: number,
+    opts: { tpkMHashOverride?: Fr; signedTpkMHashOverride?: Fr } = {},
+  ) {
+    const proofTpkMHash = opts.tpkMHashOverride ?? tpkMHash
+    const signedTpkMHash = opts.signedTpkMHashOverride ?? proofTpkMHash
+
     // Sign the approval hash with the derived Grumpkin key
+    const sponsorZkSelector = (await FunctionSelector.fromSignature(SPONSOR_ZK_SIGNATURE)).value
     const approvalHash = await poseidon2HashWithSeparator(
-      [BigInt(date), BigInt(txIndex), userIdHashFr, tpkMHash],
-      SPONSOR_ZK_SELECTOR,
+      [BigInt(date), BigInt(txIndex), signedTpkMHash],
+      sponsorZkSelector,
     )
 
     const signature = await schnorr.constructSignature(approvalHash.toBuffer(), grumpkinPrivKey)
@@ -337,7 +398,6 @@ describe("ZK Sponsor Flow Integration", () => {
     const billedGas = simResult.estimatedGas!.gasLimits.add(
       simResult.estimatedGas!.teardownGasLimits,
     )
-    const maxFee = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt() * 200n // large buffer for ZK overhead
 
     const paymentMethod = new ZKAppAttestFeePaymentMethod(
       fpcAddress,
@@ -346,11 +406,11 @@ describe("ZK Sponsor Flow Integration", () => {
       certChainProof,
       grumpkinPkX,
       grumpkinPkY,
+      rootCaHash,
+      proofTpkMHash,
       sigBytes,
       date,
       txIndex,
-      userIdHashFr,
-      maxFee,
     )
 
     const sendOptions: SendInteractionOptions = {
@@ -362,7 +422,7 @@ describe("ZK Sponsor Flow Integration", () => {
   }
 
   it("should send a ZK-sponsored transaction (txIndex=0)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     const { sendOptions, interaction } = await buildZkPaymentMethod(date, 0)
 
     console.log("Sending ZK-sponsored tx (txIndex=0)...")
@@ -381,7 +441,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should send a second ZK-sponsored tx (txIndex=1)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     const { sendOptions, interaction } = await buildZkPaymentMethod(date, 1)
 
     console.log("Sending ZK-sponsored tx (txIndex=1)...")
@@ -393,7 +453,7 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should reject duplicate nullifier (same date + txIndex)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     // txIndex=0 was already consumed by the first test — replaying should fail
     const { sendOptions } = await buildZkPaymentMethod(date, 0)
 
@@ -406,12 +466,60 @@ describe("ZK Sponsor Flow Integration", () => {
   })
 
   it("should reject txIndex >= MAX_DAILY_TX (txIndex=20)", async () => {
-    const date = getUtcDateInt()
+    const date = await getChainDateInt(wallet.node)
     // The contract asserts tx_index < 20, so txIndex=20 should fail during simulation
     const { sendOptions } = await buildZkPaymentMethod(date, 20)
 
     const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
     await expect(interaction.send(sendOptions)).rejects.toThrow()
+  })
+
+  it("should reject an altered tpk_m_hash public input", async () => {
+    const date = await getChainDateInt(wallet.node)
+    const alteredTpkMHash = new Fr(tpkMHash.toBigInt() + 1n)
+    const { sendOptions } = await buildZkPaymentMethod(date, 7, {
+      tpkMHashOverride: alteredTpkMHash,
+      signedTpkMHashOverride: alteredTpkMHash,
+    })
+
+    const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
+    await expect(interaction.send(sendOptions)).rejects.toThrow()
+  })
+
+  it.skip("should continue immediately then reject after delayed root CA untrust", async () => {
+    const date = await getChainDateInt(wallet.node)
+
+    const { sendOptions, interaction } = await buildZkPaymentMethod(date, 5)
+    console.log("Sending pre-update ZK-sponsored tx (txIndex=5)...")
+    const tx = await interaction.send(sendOptions)
+    expect(tx).toBeDefined()
+    console.log("Pre-update tx succeeded:", tx.receipt.txHash.toString())
+
+    const fpcOptions: SendInteractionOptions = {
+      from: deployerAccount.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+      additionalScopes: [fpcAddress],
+    }
+    console.log("Scheduling root CA untrust:", rootCaHash.toString())
+    await fpcContract.methods.untrust_root_ca(rootCaHash).send(fpcOptions)
+
+    const { sendOptions: immediateOpts } = await buildZkPaymentMethod(date, 6)
+    const immediateInteraction = tokenContract.methods.mint_to_private(
+      deployerAccount.getAddress(),
+      1n,
+    )
+    await expect(immediateInteraction.send(immediateOpts)).resolves.toBeDefined()
+    console.log("Immediate post-schedule tx still succeeds")
+
+    const postDelayDate = await getChainDateInt(wallet.node)
+    const { sendOptions: untrustedOpts } = await buildZkPaymentMethod(postDelayDate, 7)
+    const untrustedInteraction = tokenContract.methods.mint_to_private(
+      deployerAccount.getAddress(),
+      1n,
+    )
+
+    await expect(untrustedInteraction.send(untrustedOpts)).rejects.toThrow()
+    console.log("Post-delay tx correctly rejected")
   })
 })

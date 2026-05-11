@@ -39,21 +39,24 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
 
   for (const [name, def] of Object.entries(globals)) {
     let placeholder: RegExp
-    let replacement: string
 
     if (def.type === "Field") {
-      placeholder = new RegExp(`(pub\\s+)?global ${name}: Field = [0-9a-fA-Fx]+;`)
-      replacement = `global ${name}: Field = ${def.value};`
+      placeholder = new RegExp(
+        `((?:pub\\s+)?global\\s+${name}\\s*:\\s*Field\\s*=\\s*)[0-9a-fA-Fx]+(\\s*;)`,
+      )
     } else {
       placeholder = new RegExp(
-        `(pub\\s+)?global ${name}: ${def.type} = ${def.type}::from_field\\([0-9a-fA-Fx]+\\);`,
+        `((?:pub\\s+)?global\\s+${name}\\s*:\\s*${def.type}\\s*=\\s*${def.type}::from_field\\(\\s*)[0-9a-fA-Fx]+(\\s*,?\\s*\\)\\s*;)`,
       )
-      replacement = `global ${name}: ${def.type} = ${def.type}::from_field(${def.value});`
     }
 
-    if (placeholder.test(source)) {
-      source = source.replace(placeholder, replacement)
+    if (!placeholder.test(source)) {
+      throw new Error(`Could not patch ${name} in ${filePath}`)
     }
+
+    source = source.replace(placeholder, (_match, prefix: string, suffix: string) => {
+      return `${prefix}${def.value}${suffix}`
+    })
   }
 
   writeFileSync(filePath, source)
@@ -83,8 +86,6 @@ export async function patchAndCompilePaylinkEmailZk(
     }
     if (Object.keys(libGlobals).length > 0) {
       patchFile(LIB_SRC, libGlobals)
-      const libSrcAfter = readFileSync(LIB_SRC, "utf-8")
-      const tokenLine = libSrcAfter.match(/global TOKEN_ADDRESS:[^\n]+/)?.[0]
     }
 
     const contractGlobals: Record<string, GlobalDef> = {}
@@ -96,8 +97,6 @@ export async function patchAndCompilePaylinkEmailZk(
     }
     if (Object.keys(contractGlobals).length > 0) {
       patchFile(CONTRACT_SRC, contractGlobals)
-      const contractSrcAfter = readFileSync(CONTRACT_SRC, "utf-8")
-      const regLine = contractSrcAfter.match(/global EMAIL_REGISTRY_ADDRESS:[^\n]+/)?.[0]
     }
 
     const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[

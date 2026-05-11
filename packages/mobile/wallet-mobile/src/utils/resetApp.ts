@@ -1,6 +1,6 @@
 import { Alert, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { SecureKeys } from "@obsidion/react-native-keys"
+import { SecureKeys, SecureGrumpkinKey } from "@obsidion/react-native-keys"
 
 export function resetApp() {
   Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
@@ -13,6 +13,9 @@ export function resetApp() {
           await AsyncStorage.clear()
           try {
             await SecureKeys.deleteMasterSecret()
+          } catch {}
+          try {
+            await SecureGrumpkinKey.deleteGrumpkinKey()
           } catch {}
           // Wipe PXE SQLite databases by deleting files directly
           // (opening a second connection while PXE is alive causes SIGABRT)

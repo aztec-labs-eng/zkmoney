@@ -1,24 +1,23 @@
 use aztec::{
+    context::PrivateContext,
     macros::notes::note,
+    note::{lifecycle::destroy_note, note_getter::get_note},
+    oracle::logging::debug_log_format,
     protocol::{
         address::AztecAddress,
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
-    context::PrivateContext,
-    note::{
-        lifecycle::destroy_note,
-        note_getter::get_note,
-    },
-    oracle::logging::debug_log_format,
     utils::comparison::Comparator,
 };
-use poseidon::poseidon2::Poseidon2;
 use obsidion_token::ObsidionToken;
+use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
 
 // Hardcoded addresses -- patched at compile time by test/utils/patchPaylinkEmail.ts
 // Shared across all paylink flavors (email, twitter, zkpassport, etc.)
-pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x285a979707d914112981849ef8a1069d2a8469357e3f42d66ac75e40ce13e819);
+pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(
+    0x0851a47224221a8621a1a3cc27eac3a3709ab6cbed90c8f21cc77ad44261ad6a,
+);
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
@@ -100,14 +99,15 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // =============================================
 
 /// Calls ObsidionToken::transfer_private_to_private.
-pub fn transfer(
-    from: AztecAddress,
-    to: AztecAddress,
-    amount: u128,
-    context: &mut PrivateContext,
-) {
-    debug_log_format("[PAYLINK_TRANSFER] from={0} to={1}", [from.to_field(), to.to_field()]);
-    debug_log_format("[PAYLINK_TRANSFER] amount={0} token={1}", [amount as Field, TOKEN_ADDRESS.to_field()]);
+pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mut PrivateContext) {
+    debug_log_format(
+        "[PAYLINK_TRANSFER] from={0} to={1}",
+        [from.to_field(), to.to_field()],
+    );
+    debug_log_format(
+        "[PAYLINK_TRANSFER] amount={0} token={1}",
+        [amount as Field, TOKEN_ADDRESS.to_field()],
+    );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
     ObsidionToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
@@ -166,10 +166,7 @@ pub fn execute_refund(
 
 /// Reads the paylink note and pushes a nullifier to prevent replay.
 /// A second call with the same storage_slot will fail due to duplicate nullifier.
-pub fn _get_note(
-    context: &mut PrivateContext,
-    storage_slot: Field,
-) -> PaylinkNote {
+pub fn _get_note(context: &mut PrivateContext, storage_slot: Field) -> PaylinkNote {
     let note = get_note(context, Option::none(), storage_slot).note;
 
     let nullifier = Poseidon2::hash([context.this_address().to_field(), storage_slot], 2);

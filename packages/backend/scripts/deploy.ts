@@ -19,7 +19,6 @@
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
- *   --operatorPrivateKey  Operator key for ObsidionFPC
  *   --portalAddress       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
@@ -72,7 +71,6 @@ const { values } = parseArgs({
     adminSalt: { type: "string" },
     registryPath: { type: "string" },
     sponsoredFpcAddress: { type: "string" },
-    operatorPrivateKey: { type: "string" },
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
@@ -104,7 +102,6 @@ Options:
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
   --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
@@ -189,7 +186,6 @@ async function main() {
       sponsoredFpcAddress: values.sponsoredFpcAddress
         ? String(values.sponsoredFpcAddress)
         : undefined,
-      operatorPrivateKey: values.operatorPrivateKey ? String(values.operatorPrivateKey) : undefined,
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
       recompilePaylinks: Boolean(values.recompilePaylinks),

@@ -471,8 +471,8 @@ export class ObsidionWallet extends BaseWallet {
 
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
 
-    // Commented out for now as we wait for app attest working
-    // 1. Try FeeService (SponsorZk → Quote fallback)
+    // 1. Try sponsor-zk via FeeService. On failure (not enrolled, daily
+    //    cap reached, etc.) fall through to the regular SponsorFPC path.
     if (this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
       const fpcAddress = await contractService.getContractAddress(
         getFPCContractName(FPCPaymentType.OBSIDION_FPC),
@@ -482,7 +482,6 @@ export class ObsidionWallet extends BaseWallet {
           const paymentMethod = await this.feeService.getFeePaymentMethod(
             from,
             fpcAddress,
-            this,
             gas,
           )
           return { from, fee: { paymentMethod } }

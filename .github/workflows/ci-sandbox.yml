@@ -54,14 +54,14 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
-      # pnpm + dependencies needed only when the contract-artifacts cache misses
-      # and `build_contracts.sh` runs the @aztec/bb.js-backed VK generator for
-      # `app_attest_chain` (see scripts/build_contracts.sh:243). The generator
-      # imports `@aztec/bb.js` from `node_modules`; without `pnpm install`
-      # it fails with `ERR_MODULE_NOT_FOUND`. Sibling jobs that consume the
-      # artifact cache don't need this — they run `pnpm install` themselves.
       - name: Install pnpm
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         uses: pnpm/action-setup@v4
@@ -81,11 +81,13 @@ jobs:
 
       - name: Install dependencies
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: pnpm install --frozen-lockfile
+        # build_contracts.sh derives the app_attest_chain VK via the sdk helper,
+        # which imports @aztec/bb.js from the sdk devDependencies.
+        run: pnpm install --frozen-lockfile --prod=false
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: bash scripts/build_contracts.sh
+        run: pnpm build-contracts
 
   contracts-unit:
     name: Contracts Unit Tests
@@ -111,7 +113,13 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -191,7 +199,13 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -319,7 +333,13 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -405,7 +425,13 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -500,7 +526,13 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml') }}
+            'packages/contracts/circuits/**/Nargo.toml',
+            'scripts/build_contracts.sh',
+            'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
+            'packages/sdk/package.json',
+            'package.json',
+            'pnpm-lock.yaml',
+            'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4

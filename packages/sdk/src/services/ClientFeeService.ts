@@ -1,7 +1,6 @@
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 
 /**
  * Provider for the ZK App Attest sponsor flow (client-side ZK proof).
@@ -17,88 +16,43 @@ export interface SponsorZkProvider {
 }
 
 /**
- * Provider for the quote-based fallback flow.
- * Fetches a signed quote from the backend and returns a QuoteFPCFeePaymentMethod.
- * Returns null if the quote cannot be obtained.
- */
-export interface QuoteProvider {
-  createPaymentMethod(
-    from: AztecAddress,
-    fpcAddress: AztecAddress,
-    wallet: BaseWallet,
-    gasSettings: GasSettings,
-  ): Promise<FeePaymentMethod | null>
-}
-
-/**
- * Client-side fee service that decides which fee payment method to use.
- * Mirrors the backend MergeFPCService pattern:
- *   1. Try SponsorZk (default, up to 20 tx/day)
- *   2. Fall back to Quote (token payment via fee_entrypoint_quote)
+ * Client-side fee service. The wallet supports a single fee path —
+ * sponsor-zk via App Attest. If the sponsor-zk provider is unavailable
+ * (not enrolled, daily cap exceeded, network error, etc.) tx submission
+ * fails with a sponsor-zk-specific error; there is no token-payment
+ * fallback.
  */
 export class ClientFeeService {
   private sponsorZkProvider: SponsorZkProvider | null = null
-  private quoteProvider: QuoteProvider | null = null
 
   setSponsorZkProvider(provider: SponsorZkProvider | null): void {
     this.sponsorZkProvider = provider
   }
 
-  setQuoteProvider(provider: QuoteProvider | null): void {
-    this.quoteProvider = provider
-  }
-
   /**
-   * Get the best available fee payment method.
-   * Tries sponsor ZK first; if it returns null (not enrolled, rate limited, etc),
-   * falls back to the quote provider.
+   * Get the sponsor-zk fee payment method.
+   * Throws if no provider is configured or the provider cannot produce
+   * a method (App Attest not enrolled, daily cap reached, etc.).
    */
   async getFeePaymentMethod(
     from: AztecAddress,
     fpcAddress: AztecAddress,
-    wallet: BaseWallet,
     gasSettings: GasSettings,
   ): Promise<FeePaymentMethod> {
-    // TODO: Re-enable once app attest is working
-    // 1. Try sponsor ZK (free, up to 20 tx/day)
-    if (this.sponsorZkProvider) {
-      try {
-        const method = await this.sponsorZkProvider.createPaymentMethod(
-          from,
-          fpcAddress,
-          gasSettings,
-        )
-        if (method) {
-          return method
-        }
-        console.log("[FeeService] SponsorZk returned null, trying quote fallback")
-      } catch (err) {
-        console.warn("[FeeService] SponsorZk failed, trying quote fallback:", err)
-      }
+    if (!this.sponsorZkProvider) {
+      throw new Error("[FeeService] Sponsor-zk provider not configured")
     }
 
-    // 2. Quote (token payment)
-    if (this.quoteProvider) {
-      try {
-        const method = await this.quoteProvider.createPaymentMethod(
-          from,
-          fpcAddress,
-          wallet,
-          gasSettings,
-        )
-        if (method) {
-          console.log("[FeeService] Using Quote payment method")
-          return method
-        }
-        console.log("[FeeService] Quote returned null")
-      } catch (err) {
-        console.warn("[FeeService] Quote failed:", err)
-      }
-    }
-
-    throw new Error(
-      "[FeeService] No fee payment method available. " +
-        "SponsorZk and Quote providers both failed or are not configured.",
+    const method = await this.sponsorZkProvider.createPaymentMethod(
+      from,
+      fpcAddress,
+      gasSettings,
     )
+    if (!method) {
+      throw new Error(
+        "[FeeService] Sponsor-zk unavailable — App Attest enrollment incomplete or daily cap reached",
+      )
+    }
+    return method
   }
 }
