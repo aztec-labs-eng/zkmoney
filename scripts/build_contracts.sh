@@ -1,8 +1,12 @@
-#Will compile all the contracts, generate the artifacts, and copy them to the contracts folder.
-
-# pnpm run build:contracts
-
 #!/usr/bin/env bash
+# Compiles all Noir contracts + circuits, generates TS artifacts, and copies
+# them to packages/contracts/src/artifacts. Invoked via `pnpm build-contracts`.
+#
+# The shebang MUST stay on line 1 — pnpm spawns this script via /bin/sh, which
+# on Ubuntu CI is dash. Dash doesn't accept the `arr=()` / `shopt` / `[[ ]]`
+# bash syntax used below; without a line-1 shebang the kernel falls back to
+# /bin/sh and the script fails with "Syntax error: '(' unexpected" on the
+# first array declaration. macOS works because /bin/sh = bash there.
 set -e
 
 #make it usable
