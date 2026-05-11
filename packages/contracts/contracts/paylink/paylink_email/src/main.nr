@@ -16,7 +16,7 @@ pub contract PaylinkEmail {
         utils::comparison::Comparator,
     };
 
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x09840289c2b2e7e917861b4c11cd67e1a1ff3ef3d876421c2aa8df55829eff3d);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x226e62980525d44d1c84570772527b4ad7705d01a2dda053f1a6fd241ada64f2);
     global VKEY_HASH: Field = 0x1fa15a99c71fed2ae4383b24d702ba6084c4e67350b03e0558ba1ec09f5bbabb;
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
