@@ -9,6 +9,14 @@ export type { IStorageAdapter } from "../../../../front-core/src/core/storages/a
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
 
+export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
+
+export type { TokenTransaction } from "../../../../front-core/src/types/transactions"
+export type {
+  TokenAction,
+  TokenInTxService,
+} from "../../../../front-core/src/types/tokens"
+
 // XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
 // `wallet-mobile/src/backend/xmtp/` consume these to satisfy the front-core
 // pipeline contract.

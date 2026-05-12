@@ -19,8 +19,14 @@ export type BridgeNotificationTarget =
       l2TxHash?: string
     }
 
+export type TransferNotificationTarget = {
+  type: "transfer.txDetail"
+  txHash: string
+}
+
 export type AppNotificationTarget =
   | BridgeNotificationTarget
+  | TransferNotificationTarget
   | {
       type: string
       [key: string]: unknown
