@@ -55,6 +55,7 @@ export type ReceiverLogger = {
 
 const noopLogger: ReceiverLogger = { warn: () => undefined }
 
+// TODO: make sure this is non-blocking and benchmark in the tests.
 export class TransferReceiver {
   constructor(
     private readonly verifier: ITokenTransferVerifier,
@@ -111,6 +112,8 @@ export class TransferReceiver {
       return rejected("recipient-not-self")
     }
 
+    // TODO: will this be needed, not if we already have the sender registered etc..
+    // TODO: Check this
     // 5. Forward-resolve senderTag → L2 address via the tag registry. The
     //    verifier in step 7 cryptographically confirms this resolution
     //    matches the on-chain `event.from`. If the resolver throws (network

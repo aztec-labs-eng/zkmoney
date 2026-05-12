@@ -9,6 +9,24 @@ export type { IStorageAdapter } from "../../../../front-core/src/core/storages/a
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
 
+// XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
+// `wallet-mobile/src/backend/xmtp/` consume these to satisfy the front-core
+// pipeline contract.
+export type {
+  ContactsByL2,
+  DeferReason,
+  ITagForwardResolver,
+  ITokenTransferVerifier,
+  NewIncomingTokenTx,
+  OffchainTransferEnvelope,
+  ReceiveInput,
+  ReceiveStatus,
+  RejectReason,
+  TransactionStoreWrites,
+  TransferEventClaimsEnvelope,
+  VerifiedTransferEvent,
+} from "../../../../front-core/src/xmtp/receiverTypes"
+
 export { TagService } from "../../../../front-core/src/core/services/TagService"
 export type {
   TagLookupResult,
