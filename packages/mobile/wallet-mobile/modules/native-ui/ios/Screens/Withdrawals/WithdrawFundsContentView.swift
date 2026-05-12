@@ -401,20 +401,47 @@ struct WithdrawFundsContentView: View {
                 // Visibility no longer gates on `provingStage` (the prop is
                 // removed). Cancel is reachable for the entire `sending`
                 // window from Confirm tap through txHash resolution.
-                if viewModel.step == "sending" {
-                    Button(action: { onRequestLocalCancel?() }) {
-                        Text("Cancel")
-                            .font(.appBodyMedium)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(
-                                Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                            )
-                    }
-                    .buttonStyle(ScaleButtonStyle())
-                    .accessibilityIdentifier("withdraw-cancel-during-sending")
+                //
+                // 2026-05-12 fix: always render the button (mirror the
+                // Confirm-button pattern at line 530) instead of inserting
+                // it conditionally. The ancestor
+                // `.animation(.spring, value: viewModel.step)` was animating
+                // the button's INSERTION over ~350-700ms, and SwiftUI's hit
+                // testing during the layout-in-flux window dropped the
+                // user's first 1-4 taps before the button settled.
+                // `.allowsHitTesting` and `.disabled` decouple tap
+                // availability from the opacity transition — taps register
+                // the moment `step` flips to "sending", before any fade-in
+                // animation. `.frame(maxHeight:)` + `.clipped()` collapse
+                // the layout slot so non-sending screens don't show an
+                // empty placeholder.
+                Button(action: {
+                    if viewModel.step != "sending" { return }
+                    onRequestLocalCancel?()
+                }) {
+                    Text("Cancel")
+                        .font(.appBodyMedium)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(
+                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                        )
                 }
+                .buttonStyle(ScaleButtonStyle())
+                .opacity(viewModel.step == "sending" ? 1.0 : 0.0)
+                .disabled(viewModel.step != "sending")
+                .allowsHitTesting(viewModel.step == "sending")
+                .frame(height: viewModel.step == "sending" ? nil : 0)
+                .clipped()
+                // Opt this button out of the ancestor's
+                // `.animation(.spring, value: viewModel.step)` so the
+                // frame collapse / expand is INSTANT — otherwise the
+                // height animation 0 → intrinsic during the
+                // `confirm → sending` transition would reintroduce the
+                // tap-drop window the rest of this fix was meant to close.
+                .animation(nil, value: viewModel.step)
+                .accessibilityIdentifier("withdraw-cancel-during-sending")
             }
         }
         .padding(.horizontal, 24)
