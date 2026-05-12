@@ -82,3 +82,44 @@ xcodebuild -project PreviewApp.xcodeproj -scheme PreviewApp \
 Currently builds clean with warnings only (deprecation notices for
 `onChange(of:perform:)` and a few asset-catalog warnings unrelated to
 this target).
+
+## Optional: render previews from Claude Code (Xcode MCP)
+
+Xcode 26+ ships `xcrun mcpbridge` — Apple's stdio bridge that lets an
+MCP client (like Claude Code) drive a running Xcode instance. With it
+registered, Claude can call `mcp__xcode__RenderPreview` to render the
+SwiftUI Preview canvas for any file and return the snapshot PNG inline
+— useful when iterating on UI with Claude's help.
+
+One-time setup:
+
+```sh
+claude mcp add --transport stdio xcode -- xcrun mcpbridge
+```
+
+The flag `--scope user` (default `local`) makes it available across all
+your projects.
+
+Each session, **before launching Claude Code**:
+
+1. Open `PreviewApp.xcodeproj` in Xcode and let it finish indexing.
+   `mcpbridge` auto-detects the running Xcode process; if no Xcode is
+   running, it exits with an error.
+2. If you have multiple Xcode instances open, pin one via the
+   `MCP_XCODE_PID=<pid>` environment variable before starting Claude
+   Code.
+
+Verify inside the Claude session:
+
+```
+/mcp
+```
+
+`xcode` should be listed as connected. Claude can then drive the build
++ render flow described in the project root `CLAUDE.md` (Mobile
+Architecture → "Rendering previews from Claude Code").
+
+Without this MCP, all the manual workflows above (`open
+PreviewApp.xcodeproj`, hit Resume on the canvas) keep working
+unchanged — the MCP is purely an additive convenience for
+agent-driven iteration.

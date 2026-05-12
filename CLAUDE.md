@@ -456,6 +456,39 @@ screen with its VM still inside the ExpoView file, run the migration helper (or 
 VM into a sibling `*ViewModel.swift` file in the screen folder) — the convention from #3 above
 is enforced socially, not by tooling.
 
+### Rendering previews from Claude Code (Xcode MCP)
+
+If the user has registered `xcrun mcpbridge` (ships with Xcode 26+) as a Claude Code MCP
+server, you can drive Xcode directly to render a SwiftUI Preview canvas and inspect the PNG —
+useful for iterating on UI without asking the user to switch to Xcode and screenshot the
+canvas. See `PreviewApp/README.md` for the one-time `claude mcp add ...` setup.
+
+Tools the bridge exposes: `XcodeListWindows`, `BuildProject`, `RenderPreview`, `XcodeRead`,
+`XcodeWrite`, `XcodeGrep`, `XcodeGlob`, `XcodeListNavigatorIssues`,
+`XcodeRefreshCodeIssuesInFile`, `RunAllTests`, `RunSomeTests`, `GetTestList`, `GetBuildLog`,
+`DocumentationSearch`, `ExecuteSnippet`, and the file-mutation pair `XcodeUpdate` / `XcodeRM` /
+`XcodeMV` / `XcodeMakeDir`. The render workflow is the most useful one:
+
+1. `mcp__xcode__XcodeListWindows` → get the `tabIdentifier` for the open
+   `PreviewApp.xcodeproj` workspace (typically `windowtab1`).
+2. `mcp__xcode__BuildProject` once per cold session to warm the build cache (~15-20s for the
+   ~130-source preview app; subsequent `RenderPreview` calls are fast).
+3. `mcp__xcode__RenderPreview` with:
+   - `tabIdentifier` from step 1
+   - `sourceFilePath` in **Xcode-organizational form**, not the on-disk path — for a vendored
+     screen that's `PreviewApp/NativeUI/Screens/<File>.swift` (note Screens collapses subfolders
+     in the Xcode tree); for files we author (PreviewAppMain.swift etc.) it's
+     `PreviewApp/Sources/<File>.swift`
+   - `previewDefinitionIndexInFile` is the zero-based index of the `#Preview` macro in the
+     file (default 0; use 1, 2, … for files with multiple named previews)
+4. The tool returns a path to a PNG under `/var/folders/.../RenderPreview_result_*.png`. Read
+   it with the built-in `Read` tool — the snapshot renders inline in the conversation.
+
+Xcode must be running with `PreviewApp.xcodeproj` open *before* the Claude Code session starts
+— the bridge auto-detects the running Xcode process and exits with an error if none is found.
+If multiple Xcode instances are open, set `MCP_XCODE_PID` in the environment to pin to a
+specific one.
+
 ### Why packages are forked vs standalone
 
 | Package        | Fork? | Reason                                   |
