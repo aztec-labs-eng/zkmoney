@@ -133,5 +133,21 @@ export function useContactsDirectory() {
     [contacts],
   )
 
-  return { contacts, contactsJson, refresh, lookup }
+  // Address-keyed L2 lookup. Reads from the already-loaded `contacts` list —
+  // no additional storage reads. Case-insensitive defensively; Aztec L2
+  // addresses canonicalize lowercase but a manually-entered contact might
+  // not. L1 contacts are excluded so an ETH/L2 address collision (40 vs 64
+  // hex chars makes this near-impossible anyway) can never confuse the
+  // activity feed.
+  const lookupByAddress = useCallback(
+    (address: string): ContactRow | undefined => {
+      const needle = address.toLowerCase()
+      return contacts.find(
+        (c) => c.addressKind !== "ethereum-l1" && c.address.toLowerCase() === needle,
+      )
+    },
+    [contacts],
+  )
+
+  return { contacts, contactsJson, refresh, lookup, lookupByAddress }
 }

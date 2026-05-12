@@ -37,16 +37,31 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 
-const ADDRESS_TO_NAME: Record<string, string> = {
-  "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138": "Maria Teixeira",
-  "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12": "Theo",
-  "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff": "Niall",
-}
+/**
+ * Resolve a counterparty field to a display string for the activity feed.
+ *
+ * `value` is either an L2 address (sends always carry the address; receives
+ * sometimes do, for non-XMTP paths) or a tag (XMTP receives carry the
+ * resolved tag directly in `tx.from`). Tags never start with `0x`, so the
+ * prefix check cleanly partitions the two cases without needing a regex —
+ * viem's `isAddress` validates 40-hex ETH addresses, which is the wrong
+ * width for the 64-hex Aztec L2 case.
+ *
+ * The optional `resolveTag` callback consults `ContactStorage`; if a tag is
+ * found, it replaces the truncated address. Tag-shaped inputs pass through
+ * unchanged regardless of the resolver.
+ */
+export type CounterpartyResolver = (address: string) => string | undefined
 
-function resolveLabel(address: string | undefined, fallback: string): string {
-  if (!address) return fallback
-  return ADDRESS_TO_NAME[address] ?? truncateMiddle(address, 15)
+function resolveCounterparty(
+  value: string | undefined,
+  resolveTag?: CounterpartyResolver,
+): string {
+  if (!value) return "Unknown"
+  if (!value.startsWith("0x")) return value
+  return resolveTag?.(value) ?? truncateMiddle(value, 15)
 }
 
 function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTransaction {
@@ -160,7 +175,10 @@ function applyBridgeInFlightState(
   return rows.map((row) => inFlightById.get(row.id) ?? row)
 }
 
-export function transformTransactions(transactions: Transaction[]): NativeHomeTransactionDTO[] {
+export function transformTransactions(
+  transactions: Transaction[],
+  resolveTag?: CounterpartyResolver,
+): NativeHomeTransactionDTO[] {
   return transactions.filter(isTokenOrFaucetTx).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
@@ -173,8 +191,8 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
     const counterparty = isFaucet
       ? "Faucet drip"
       : isSend
-      ? resolveLabel(toAddress, "Unknown")
-      : resolveLabel(fromAddress, "Unknown")
+      ? resolveCounterparty(toAddress, resolveTag)
+      : resolveCounterparty(fromAddress, resolveTag)
 
     // Receive + faucet rows render the token amount directly (`+100 USDC`)
     // because the receive pipeline doesn't (yet) populate `tx.token.price`,
@@ -314,6 +332,12 @@ export default function ActivityTab() {
   const walletConnect = useWalletConnect()
   useBottomSheet()
 
+  const { lookupByAddress } = useContactsDirectory()
+  const resolveTag = useCallback(
+    (addr: string) => lookupByAddress(addr)?.tag,
+    [lookupByAddress],
+  )
+
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
@@ -379,11 +403,11 @@ export default function ActivityTab() {
     const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
     const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
     return [
-      ...transformTransactions(transactions),
+      ...transformTransactions(transactions, resolveTag),
       ...applyBridgeInFlightState(transformDeposits(visibleDeposits), inFlightDeposits),
       ...applyBridgeInFlightState(transformWithdrawals(withdrawals), inFlightWithdrawals),
     ]
-  }, [transactions, visibleDeposits, withdrawals, terminalFlashTick])
+  }, [transactions, visibleDeposits, withdrawals, terminalFlashTick, resolveTag])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
 

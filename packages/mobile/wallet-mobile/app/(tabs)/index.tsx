@@ -39,6 +39,7 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { resetApp } from "../../src/utils/resetApp"
 import {
   transformDeposits,
@@ -345,13 +346,19 @@ function HomeWithAccount() {
       }))
   }, [l1WalletContacts, visibleDeposits])
 
+  const { lookupByAddress } = useContactsDirectory()
+  const resolveTag = useCallback(
+    (addr: string) => lookupByAddress(addr)?.tag,
+    [lookupByAddress],
+  )
+
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
-      ...transformTransactions(transactions),
+      ...transformTransactions(transactions, resolveTag),
       ...transformDeposits(visibleDeposits),
       ...transformWithdrawals(withdrawals),
     ],
-    [transactions, visibleDeposits, withdrawals],
+    [transactions, visibleDeposits, withdrawals, resolveTag],
   )
 
   const homeTransactionsJson = useMemo(

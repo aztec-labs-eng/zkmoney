@@ -115,7 +115,9 @@ import {
   transformDeposits,
   transformInFlightDeposits,
   transformInFlightWithdrawals,
+  transformTransactions,
 } from "../../app/(tabs)/activity"
+import type { Transaction } from "@obsidion/front-core"
 
 const NOW = 1_700_000_010_000
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
@@ -265,6 +267,75 @@ describe("transformInFlightWithdrawals", () => {
 
   it("returns an empty array for empty inputs", () => {
     expect(transformInFlightWithdrawals([], NOW)).toEqual([])
+  })
+})
+
+describe("transformTransactions counterparty resolution", () => {
+  const THEO_ADDRESS =
+    "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
+  const UNKNOWN_ADDRESS =
+    "0x9999999999999999999999999999999999999999999999999999999999999999"
+
+  function tokenTx(overrides: {
+    action: "send" | "receive" | "faucet"
+    to?: string
+    from?: string
+    txHash?: string
+  }): Transaction {
+    return {
+      timestamp: 1_700_000_000_000,
+      status: "success",
+      txHash: overrides.txHash ?? "0xtxhash",
+      action: overrides.action,
+      token: { amount: 5, price: 1, symbol: "USDC" },
+      to: overrides.to,
+      from: overrides.from,
+    } as unknown as Transaction
+  }
+
+  it("send with a matching contact renders the tag", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "send", to: THEO_ADDRESS })],
+      (addr) => (addr === THEO_ADDRESS ? "theo" : undefined),
+    )
+    expect(result[0].counterparty).toBe("theo")
+    expect(result[0].kind).toBe("sent")
+  })
+
+  it("send with no resolver falls back to a truncated address", () => {
+    const result = transformTransactions([tokenTx({ action: "send", to: UNKNOWN_ADDRESS })])
+    expect(result[0].counterparty).not.toBe(UNKNOWN_ADDRESS)
+    expect(result[0].counterparty).toMatch(/^0x.+\.\.\.[0-9a-f]+$/)
+  })
+
+  it("send to an address with no contact match falls back to a truncated address", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "send", to: UNKNOWN_ADDRESS })],
+      () => undefined,
+    )
+    expect(result[0].counterparty).toMatch(/^0x.+\.\.\.[0-9a-f]+$/)
+  })
+
+  it("receive with a tag-shaped from passes through unchanged regardless of resolver", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: "theo" })],
+      () => "should-not-be-called",
+    )
+    expect(result[0].counterparty).toBe("theo")
+  })
+
+  it("receive with an address-shaped from resolves to a tag when the contact exists", () => {
+    const result = transformTransactions(
+      [tokenTx({ action: "receive", from: THEO_ADDRESS })],
+      (addr) => (addr === THEO_ADDRESS ? "theo" : undefined),
+    )
+    expect(result[0].counterparty).toBe("theo")
+    expect(result[0].kind).toBe("received")
+  })
+
+  it("faucet rows still render the faucet label", () => {
+    const result = transformTransactions([tokenTx({ action: "faucet" })], () => "ignored")
+    expect(result[0].counterparty).toBe("Faucet drip")
   })
 })
 
