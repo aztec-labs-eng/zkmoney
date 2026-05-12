@@ -821,17 +821,19 @@ describe("TransactionStore", () => {
     }
 
     describe("addIncomingTokenTransaction", () => {
-      it("inserts a receive row with all fields populated", async () => {
-        const inserted = await TransactionStore.addIncomingTokenTransaction(sampleInput)
+      it("inserts a receive row with all fields populated and reports inserted:true", async () => {
+        const result = await TransactionStore.addIncomingTokenTransaction(sampleInput)
 
-        expect(inserted.action).toBe("receive")
-        expect(inserted.from).toBe("alice")
-        expect(inserted.to).toBe("self")
-        expect(inserted.senderL2Address).toBe("0xaliceL2")
-        expect(inserted.memo).toBe("thanks")
-        expect(inserted.xmtpMessageId).toBe("xmtp-msg-1")
-        expect(inserted.txHash).toBe("0xtx-incoming-1")
-        expect(inserted.status).toBe("success")
+        expect(result.inserted).toBe(true)
+        const { tx } = result
+        expect(tx.action).toBe("receive")
+        expect(tx.from).toBe("alice")
+        expect(tx.to).toBe("self")
+        expect(tx.senderL2Address).toBe("0xaliceL2")
+        expect(tx.memo).toBe("thanks")
+        expect(tx.xmtpMessageId).toBe("xmtp-msg-1")
+        expect(tx.txHash).toBe("0xtx-incoming-1")
+        expect(tx.status).toBe("success")
         expect(mockAccountState.transactions).toHaveLength(1)
         expect(mockAccountStorageInstance.updateAccount).toHaveBeenCalledTimes(1)
       })
@@ -859,6 +861,84 @@ describe("TransactionStore", () => {
           "0xb",
           "0xc",
         ])
+      })
+
+      it("is idempotent by txHash: re-insert returns existing row with inserted:false", async () => {
+        const first = await TransactionStore.addIncomingTokenTransaction(sampleInput)
+        expect(first.inserted).toBe(true)
+
+        const second = await TransactionStore.addIncomingTokenTransaction({
+          ...sampleInput,
+          // Different sender data — first-writer wins, second is a no-op.
+          from: "mallory",
+          senderL2Address: "0xmalloryL2",
+          memo: "spoofed",
+        })
+
+        expect(second.inserted).toBe(false)
+        expect(second.tx.from).toBe("alice")
+        expect(second.tx.senderL2Address).toBe("0xaliceL2")
+        expect(second.tx.memo).toBe("thanks")
+        expect(mockAccountState.transactions).toHaveLength(1)
+        expect(mockAccountStorageInstance.updateAccount).toHaveBeenCalledTimes(1)
+      })
+
+      it("two parallel calls with the same txHash produce exactly one row", async () => {
+        const [a, b] = await Promise.all([
+          TransactionStore.addIncomingTokenTransaction({ ...sampleInput, txHash: "0xrace" }),
+          TransactionStore.addIncomingTokenTransaction({ ...sampleInput, txHash: "0xrace" }),
+        ])
+
+        // Exactly one row appended; exactly one updateAccount write.
+        expect(mockAccountState.transactions.filter((t: any) => t.txHash === "0xrace")).toHaveLength(1)
+        expect(mockAccountStorageInstance.updateAccount).toHaveBeenCalledTimes(1)
+        // Exactly one caller observed inserted=true, the other inserted=false.
+        const insertedFlags = [a.inserted, b.inserted].sort()
+        expect(insertedFlags).toEqual([false, true])
+      })
+
+      it("emits receiveWritten exactly once on insert, not on duplicate", async () => {
+        const listener = vi.fn()
+        const { globalEventEmitter } = await import("../../src/core/services/GlobalEventEmitter")
+        globalEventEmitter.onReceiveWritten(listener)
+
+        try {
+          await TransactionStore.addIncomingTokenTransaction(sampleInput)
+          expect(listener).toHaveBeenCalledTimes(1)
+          expect(listener.mock.calls[0][0].txHash).toBe("0xtx-incoming-1")
+
+          // Second call is a duplicate; no emission.
+          await TransactionStore.addIncomingTokenTransaction(sampleInput)
+          expect(listener).toHaveBeenCalledTimes(1)
+        } finally {
+          globalEventEmitter.offReceiveWritten(listener)
+        }
+      })
+
+      it("listener throw inside emit does not poison the lock or fail the write", async () => {
+        const throwingListener = vi.fn(() => {
+          throw new Error("listener boom")
+        })
+        const { globalEventEmitter } = await import("../../src/core/services/GlobalEventEmitter")
+        globalEventEmitter.onReceiveWritten(throwingListener)
+
+        try {
+          const result = await TransactionStore.addIncomingTokenTransaction(sampleInput)
+          // Write still succeeded even though the listener threw.
+          expect(result.inserted).toBe(true)
+          expect(mockAccountState.transactions).toHaveLength(1)
+          expect(throwingListener).toHaveBeenCalledTimes(1)
+
+          // Next caller can still acquire the lock.
+          const next = await TransactionStore.addIncomingTokenTransaction({
+            ...sampleInput,
+            txHash: "0xanother",
+          })
+          expect(next.inserted).toBe(true)
+          expect(mockAccountState.transactions).toHaveLength(2)
+        } finally {
+          globalEventEmitter.offReceiveWritten(throwingListener)
+        }
       })
     })
 

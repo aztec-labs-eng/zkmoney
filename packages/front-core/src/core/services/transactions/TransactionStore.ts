@@ -538,9 +538,19 @@ export class TransactionStore {
   /**
    * Insert a new incoming `TokenTransaction` with `action: "receive"`.
    * `from` is the sender's tag or raw L2 address; `to` is the current
-   * account. The XMTP transfer receiver is the only caller; the produced row
-   * has `status: "success"` because the verifier confirmed on-chain inclusion
-   * before this is called.
+   * account. Produced row has `status: "success"` because the verifier
+   * confirmed on-chain inclusion before this is called.
+   *
+   * Idempotent by `txHash`: a concurrent or repeat call for the same
+   * txHash short-circuits to the existing row and returns
+   * `{ tx, inserted: false }`. First-writer wins — second writer's
+   * sender / memo data is discarded so a malicious peer cannot
+   * overwrite the legitimate sender's attribution.
+   *
+   * On a fresh insert, emits `globalEventEmitter.receiveWritten`
+   * after `updateAccount` resolves. Listener exceptions are caught
+   * and swallowed so listener health is never load-bearing on store
+   * write success.
    */
   public static async addIncomingTokenTransaction(input: {
     txHash: string
@@ -551,10 +561,20 @@ export class TransactionStore {
     timestamp: number
     memo?: string
     xmtpMessageId?: string
-  }): Promise<TokenTransaction> {
+  }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
     return TransactionStore.receiveWriteLock.run(async () => {
       const currentAccount = await AccountStorage.get().getAccount()
       if (!currentAccount) throw new NoAccountError()
+
+      // In-lock idempotency check. Catches the cross-writer race where
+      // two callers (driver + open-DM hook, or two driver paths) both
+      // passed an earlier pre-lock dedup check.
+      const existing = currentAccount.transactions.find(
+        (tx) => tx.action === TokenActionEnum.RECEIVE && tx.txHash === input.txHash,
+      )
+      if (existing) {
+        return { tx: existing as TokenTransaction, inserted: false }
+      }
 
       const transaction: TokenTransaction = {
         action: TokenActionEnum.RECEIVE,
@@ -571,7 +591,19 @@ export class TransactionStore {
 
       currentAccount.transactions.push(transaction)
       await AccountStorage.get().updateAccount(currentAccount)
-      return transaction
+
+      // Emit *after* the persistence resolves so listeners can rely on
+      // the row being readable. Listener errors must not propagate out
+      // of the lock callback — they would otherwise make this function
+      // reject after the row was already written, breaking the caller's
+      // accepted/duplicate accounting.
+      try {
+        globalEventEmitter.emitReceiveWritten(transaction)
+      } catch (err) {
+        console.warn("[TransactionStore] receiveWritten listener threw:", err)
+      }
+
+      return { tx: transaction, inserted: true }
     })
   }
 

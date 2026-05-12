@@ -199,8 +199,11 @@ export class TransferReceiver {
       })
     }
 
-    // 11. Dedup. `findByTxHash` is direction-agnostic by design so a future
-    //     PXE-scan writer plugs in without contract change.
+    // 11. Pre-lock dedup. Skip the verifier-followup work if the row already
+    //     exists. The store's in-lock check is the actual correctness
+    //     guarantee under cross-writer races (driver + open-DM hook); this
+    //     pre-check is an optimization that surfaces `duplicate` status
+    //     without acquiring the receive-write lock.
     const existing = await this.store.findByTxHash(event.txHash)
     if (existing) {
       return { status: "duplicate", txHash: event.txHash }
@@ -213,7 +216,11 @@ export class TransferReceiver {
       rawAmount: event.amount,
     })
 
-    const transaction = await this.store.addIncomingTokenTransaction({
+    // 12. Insert with in-lock idempotency. If the pre-check missed because of
+    //     a race, `inserted: false` tells us another writer beat us to it,
+    //     and we report `duplicate` instead of `accepted` so callers (driver,
+    //     useXmtpConversation) keep correct accounting.
+    const { tx, inserted } = await this.store.addIncomingTokenTransaction({
       txHash: event.txHash,
       from: displayFrom,
       senderL2Address: event.from,
@@ -224,7 +231,10 @@ export class TransferReceiver {
       xmtpMessageId: input.xmtpMessageId,
     })
 
-    return { status: "accepted", txHash: event.txHash, transaction }
+    if (!inserted) {
+      return { status: "duplicate", txHash: event.txHash }
+    }
+    return { status: "accepted", txHash: event.txHash, transaction: tx }
   }
 }
 

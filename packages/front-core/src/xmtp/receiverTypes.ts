@@ -128,10 +128,18 @@ export type ContactsByL2 = {
  * Mobile / web wiring passes the actual store; tests pass a hand-rolled
  * fake. No enrichment in v1 — see plan Decision (pre-production,
  * XMTP-sole-writer posture).
+ *
+ * `addIncomingTokenTransaction` is idempotent by `txHash` inside the
+ * receive-write lock. The return `{ tx, inserted }` shape lets callers
+ * disambiguate "this writer inserted" from "another writer beat us to it"
+ * so they can report `accepted` vs `duplicate` correctly under
+ * cross-writer races.
  */
 export type TransactionStoreWrites = {
   findByTxHash(txHash: string): Promise<TokenTransaction | null>
-  addIncomingTokenTransaction(input: NewIncomingTokenTx): Promise<TokenTransaction>
+  addIncomingTokenTransaction(
+    input: NewIncomingTokenTx,
+  ): Promise<{ tx: TokenTransaction; inserted: boolean }>
 }
 
 /**

@@ -122,8 +122,10 @@ class FakeStore implements TransactionStoreWrites {
   findCalls: string[] = []
   addCalls: NewIncomingTokenTx[] = []
   existingByHash = new Map<string, TokenTransaction>()
-  /** Override the add path (e.g. to simulate NoAccountError). */
-  addImpl?: (input: NewIncomingTokenTx) => Promise<TokenTransaction>
+  /** Override the add path (e.g. to simulate NoAccountError or race). */
+  addImpl?: (
+    input: NewIncomingTokenTx,
+  ) => Promise<{ tx: TokenTransaction; inserted: boolean }>
 
   async findByTxHash(txHash: string) {
     this.findCalls.push(txHash)
@@ -133,6 +135,12 @@ class FakeStore implements TransactionStoreWrites {
   async addIncomingTokenTransaction(input: NewIncomingTokenTx) {
     this.addCalls.push(input)
     if (this.addImpl) return this.addImpl(input)
+    // Default: in-lock idempotency mirrors the real store. If a row exists
+    // for this txHash, return it with inserted:false.
+    const prior = this.existingByHash.get(input.txHash)
+    if (prior) {
+      return { tx: prior, inserted: false }
+    }
     const tx: TokenTransaction = {
       action: "receive",
       token: input.token,
@@ -146,7 +154,7 @@ class FakeStore implements TransactionStoreWrites {
       xmtpMessageId: input.xmtpMessageId,
     }
     this.existingByHash.set(input.txHash, tx)
-    return tx
+    return { tx, inserted: true }
   }
 }
 
@@ -416,6 +424,37 @@ describe("TransferReceiver", () => {
       if (result.status !== "rejected") throw new Error("unreachable")
       expect(result.reason).toBe("claims-mismatch")
       expect(store.addCalls).toHaveLength(0)
+    })
+  })
+
+  describe("cross-writer race", () => {
+    it("reports duplicate when pre-lock check misses but in-lock check returns inserted:false", async () => {
+      // Simulates the race: TransferReceiver's pre-lock findByTxHash returns
+      // null (no row yet), but by the time addIncomingTokenTransaction acquires
+      // the lock, another writer has already inserted the same txHash. The
+      // store returns the existing row with inserted:false; the receiver must
+      // report `duplicate`, not `accepted`.
+      const store = new FakeStore()
+      store.addImpl = async (input) => ({
+        tx: {
+          action: "receive",
+          token: input.token,
+          timestamp: input.timestamp,
+          status: "success",
+          txHash: input.txHash,
+          from: "first-writer",
+          to: input.to,
+          senderL2Address: input.senderL2Address,
+        },
+        inserted: false,
+      })
+
+      const { receiver } = buildReceiver({ store })
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("duplicate")
+      if (result.status !== "duplicate") throw new Error("unreachable")
+      expect(result.txHash).toBe(TX_HASH)
     })
   })
 

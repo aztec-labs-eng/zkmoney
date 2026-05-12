@@ -29,6 +29,7 @@ import {
   PublicIdentity,
   type ConsentState,
   type Conversation,
+  type DecodedMessage,
   type InboxId,
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
@@ -102,6 +103,39 @@ export class XmtpClientManager {
 
   isReady(): boolean {
     return this.state.status === "ready" && this.client !== null
+  }
+
+  /**
+   * Stable XMTP installation id for the current client, or `null` when the
+   * client isn't ready. Used by `XmtpInboxReceiverDriver` to bind the
+   * persisted watermark map to an installation so a backup-restore (which
+   * keeps the inboxId but rotates the installationId) triggers a watermark
+   * reset rather than silently skipping unread messages.
+   */
+  get installationId(): string | null {
+    return this.client?.installationId ?? null
+  }
+
+  /**
+   * Fetch messages newer than the given `sentNs` watermark for a single
+   * conversation. Returns SDK `DecodedMessage` objects in ascending sentNs
+   * order. Callers decide which content types to act on.
+   *
+   * Note: `MessageOrder` enum values are `"ASCENDING" | "DESCENDING"` and
+   * the SDK default is `DESCENDING` — ascending order must be requested
+   * explicitly. Callers may pass `limit` to bound the batch size; omitted
+   * lets the SDK choose.
+   */
+  async messagesAfter(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]> {
+    return conversation.messages({
+      direction: "ASCENDING",
+      afterNs: sentNs,
+      limit,
+    }) as Promise<DecodedMessage<any>[]>
   }
 
   subscribe(listener: Listener): () => void {
