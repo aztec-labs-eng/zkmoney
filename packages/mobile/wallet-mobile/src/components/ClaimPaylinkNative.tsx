@@ -1,23 +1,31 @@
 import React, { useState, useCallback, useEffect, useRef, useMemo } from "react"
-import { StyleSheet } from "react-native"
+import { StyleSheet, Alert } from "react-native"
 import * as AppleAuthentication from "expo-apple-authentication"
 import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
+  TransactionService,
   usePaylinkEmail,
   usePaylink,
   useAccountContext,
   useAssetContext,
+  useAztecContext,
   usePaylinkRegistryContext,
 } from "@obsidion/front-core"
-import { PaylinkService } from "@obsidion/sdk"
+import {
+  nextOperationId,
+  PaylinkActionEnum,
+  PaylinkService,
+  QueueStatus,
+} from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
+import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
-type ClaimStep = "input" | "claiming" | "success" | "error"
+type ClaimStep = "input" | "claiming" | "cleaning-up" | "success" | "error"
 
 interface ClaimPaylinkNativeProps {
   visible: boolean
@@ -46,10 +54,35 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
+  // U5 cancel-refactor: the {queueId, operationId} for the in-flight claim
+  // attempt. Stored AFTER `startTrackingTx` mints queueId AND the post-await
+  // Symbol guard passes. handleBack's ids-first ordering keys off
+  // `claimIdsRef.current !== null` to choose the post-dispatch cancel path
+  // (delegate to `useInFlowCancel.cancel()`) vs. the pre-dispatch path
+  // (invalidate Symbol + reset to "input").
+  const claimIdsRef = useRef<{ queueId: string; operationId: string } | null>(null)
+  // U5: per-attempt ownership token minted synchronously at the top of every
+  // claim handler. Captured via closure; checked after each await before any
+  // side effect that touches refs or dispatches. A Back tap during a pre-
+  // dispatch await (`startTrackingTx`, OAuth, proof-cache load) invalidates
+  // this ref so the resuming closure bails before the SDK is touched.
+  const inFlightAttemptRef = useRef<symbol | null>(null)
+  // U5: synchronous predicate read by the hooks' `isCancelled` callback. A
+  // Back tap during the post-`startTrackingTx` / pre-`consumeNote` window
+  // flips this to true so the hook's pre-dispatch gate AND the SDK-layer
+  // `isCancelled` gate both fire.
+  const cancelRequestedRef = useRef<boolean>(false)
+  // U5: guards the operation-context-change release effect against firing
+  // during the SDK pre-dispatch abort window. `withProvingScope` never
+  // opened in that window so the context is already `undefined`; without
+  // this guard, the release effect would clear refs before the hook's
+  // catch terminalizes the row.
+  const awaitingPreDispatchAbortRef = useRef<boolean>(false)
 
   const { obsidionAccount } = useAccountContext()
+  const { obsidionWallet } = useAztecContext()
   const { assets } = useAssetContext()
-  const { claimPayment, claimZkPayment } = usePaylinkEmail()
+  const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
   const { emailRegistryService } = usePaylinkRegistryContext()
 
@@ -66,6 +99,13 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     })
   }, [emailRegistryService, obsidionAccount])
 
+  // Tracks current step for the visibility-reset effect — reads the latest
+  // value without needing to subscribe step as a dep.
+  const stepRef = useRef<ClaimStep>("input")
+  useEffect(() => {
+    stepRef.current = step
+  }, [step])
+
   const resetAll = useCallback(() => {
     setStep("input")
     setParsedAmount("")
@@ -79,19 +119,67 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     cachedZkProofRef.current = null
   }, [])
 
-  // Reset state when hidden
+  // Reset state when hidden. Preserve the four cancel-routing refs
+  // (`claimIdsRef`, `inFlightAttemptRef`, `cancelRequestedRef`,
+  // `awaitingPreDispatchAbortRef`) while proving, cancelling, or awaiting a
+  // pre-dispatch abort so a transient hide / backgrounding during any of
+  // those windows doesn't drop the state the cancel orchestrator and the
+  // SDK-layer `isCancelled` gate need. Mirror SendFundsLinkNative.tsx:110-127.
   useEffect(() => {
-    if (!visible) resetAll()
-  }, [visible, resetAll])
+    if (!visible) {
+      setStep("input")
+      setParsedAmount("")
+      setParsedType("")
+      setErrorMessage("")
+      setProvingStage("")
+      setProvingElapsed(0)
+      setCachedEmail("")
+      parsedParamsRef.current = null
+      nonceRef.current = null
+      cachedZkProofRef.current = null
+      if (stepRef.current !== "claiming" && stepRef.current !== "cleaning-up") {
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        awaitingPreDispatchAbortRef.current = false
+      }
+    }
+  }, [visible])
 
   // Check for interrupted zkJWT proving on mount
   useEffect(() => {
     zkJwtService.checkAndRecoverProving()
   }, [zkJwtService])
 
-  // Listen to proving progress events
+  // Listen to proving progress events. U5: gate updates by our in-flight
+  // operationId — once `claimIdsRef` is set, drop events from prior or
+  // unrelated operations so the cancel windows aren't poisoned by stage
+  // updates that belong to a stale prove.
   useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
+    // Strict gate: only accept stage events that explicitly target this
+    // component's in-flight operation. A null `claimIdsRef.current` means
+    // "no claim in flight here", and a late event from a previous (now-
+    // cancelled or already-handed-off) claim must NOT be allowed to pollute
+    // local state — without this strictness, a Mining event from a prior
+    // attempt's still-unwinding wallet scope would set `provingStage =
+    // "mining"` while the modal is hidden, then surface to the user when
+    // they re-open for a fresh claim (Bug B observed on real device).
+    const matchesOurOp = (eventOpId?: string): boolean => {
+      const ourOp = claimIdsRef.current?.operationId
+      if (ourOp === undefined || eventOpId === undefined) return false
+      return eventOpId === ourOp
+    }
+
+    const handleStageStart = ({
+      stage,
+      startTime,
+      operationId,
+    }: {
+      stage: string
+      startTime: number
+      operationId?: string
+    }) => {
+      if (!matchesOurOp(operationId)) return
       setProvingStage(stage)
       provingStartRef.current = startTime
       setProvingElapsed(0)
@@ -99,9 +187,32 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
+
+      // Auto-handoff at Mining-stage start. Once the wallet has emitted
+      // `emitStageStart(Mining)` (which fires BEFORE `aztecNode.sendTx`),
+      // the tx is in flight and nothing on this modal matters anymore —
+      // the activity feed tracks the rest of the lifecycle. Mirrors the
+      // send-flow handoff at `usePaymentFlow.ts:556-566` (`setFlowStep
+      // ("handed-off"); onSendComplete()`). Skip the handoff if the user
+      // is in the middle of a cancel — the cancel orchestrator's
+      // `onTooLate` callback owns dismissal in that path.
+      if (
+        stage === ProvingStage.Mining &&
+        claimIdsRef.current?.operationId === operationId &&
+        !cancelRequestedRef.current
+      ) {
+        onDone()
+      }
     }
 
-    const handleStageComplete = ({ stage }: { stage: string }) => {
+    const handleStageComplete = ({
+      stage,
+      operationId,
+    }: {
+      stage: string
+      operationId?: string
+    }) => {
+      if (!matchesOurOp(operationId)) return
       if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
@@ -124,6 +235,115 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingProgress.off("reset", handleReset)
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
+  }, [onDone])
+
+  // U5 cancel-refactor: shared cancel state machine + double-tap latch.
+  // The hook owns synchronous-before-async ordering, the writeback-failure
+  // auto-reset of the latch, and the 4-branch state machine. Wrapper-layer
+  // concerns (ids-presence ordering in `handleBack`, the
+  // `inFlightAttemptRef` Symbol guard for the pre-mint / OAuth windows,
+  // the `cancelRequestedRef` predicate threaded into the hook's
+  // `isCancelled`) stay at the call site.
+  const inFlowCancel = useInFlowCancel({
+    wallet: obsidionWallet ?? undefined,
+    kind: "paylink-claim",
+    getIds: useCallback(() => claimIdsRef.current, []),
+    onCleaningUp: useCallback(() => {
+      // Bug A: `handleCancelClaim` / `handleBack` already moved the UI back
+      // to `"input"` synchronously. We intentionally DO NOT transition to a
+      // visible `"cleaning-up"` state — the user wants the modal to dismiss
+      // their loading view immediately on Cancel, even though the wallet's
+      // discarded prove keeps running in the background until bb-rn.js
+      // checks the abort signal. Just clear the pre-dispatch flag so any
+      // downstream effects don't think we're still awaiting a marked
+      // AbortError from the SDK pre-dispatch path.
+      awaitingPreDispatchAbortRef.current = false
+    }, []),
+    onTooLate: useCallback(() => {
+      Alert.alert("Claim submitted", "Claim already submitted — view it in Activity")
+      onDone()
+    }, [onDone]),
+    onWritebackFailed: useCallback((err) => {
+      // Reliability: writeback failed but BB native is still draining the
+      // aborted prove. Stay in cleaning-up; surface the failure inline as
+      // an "error" step with a `"Cancel failed:"` prefix so `handleRetry`
+      // can route into `retryWriteback` instead of the normal reset path.
+      console.warn(
+        "[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:",
+        err,
+      )
+      setErrorMessage(
+        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      )
+      setStep("error")
+    }, []),
+    onWalletMissing: useCallback(() => {
+      setStep("input")
+      Alert.alert("Wallet not initialized", "Please try again")
+    }, []),
+  })
+
+  // U5: release effect #1 — drop the hook's double-tap latch whenever the
+  // step is not `"cleaning-up"`. Without this, the latch persists across
+  // returns to "input" and the next cancel attempt is suppressed.
+  useEffect(() => {
+    if (step !== "cleaning-up") {
+      inFlowCancel.resetCancelLatch()
+    }
+  }, [step, inFlowCancel])
+
+  // U5: release effect #2 — operation-context-change subscription that
+  // releases `"cleaning-up"` back to `"input"` once BB native finishes
+  // draining the aborted prove. Mirrors SendFundsLinkNative.tsx:201-224.
+  //
+  // Critical edge case: when the cancel happened during the SDK pre-
+  // dispatch window (consumeNote phase), `withProvingScope` never opened,
+  // so `getCurrentOperationContext()` is already `undefined` — releasing
+  // here would clear refs before the hook's catch terminalizes the row.
+  // The `awaitingPreDispatchAbortRef` flag (set by `handleBack`'s ids-
+  // first branch, cleared by the hooks' `onPreDispatchAbortTerminalized`
+  // callback) suppresses the release in that window.
+  useEffect(() => {
+    if (step !== "cleaning-up") return
+    const releaseToInput = () => {
+      claimIdsRef.current = null
+      inFlightAttemptRef.current = null
+      cancelRequestedRef.current = false
+      setStep("input")
+    }
+    const tryRelease = () => {
+      if (awaitingPreDispatchAbortRef.current) return
+      releaseToInput()
+    }
+    if (provingProgress.getCurrentOperationContext() === undefined) {
+      tryRelease()
+      if (stepRef.current !== "cleaning-up") return
+    }
+    const handleContextChange = (ev: { context: unknown }) => {
+      if (ev.context === undefined) tryRelease()
+    }
+    provingProgress.on("operation-context-change", handleContextChange)
+    return () => {
+      provingProgress.off("operation-context-change", handleContextChange)
+    }
+  }, [step])
+
+  // U5: synchronous predicate threaded into the hooks' `isCancelled` opts.
+  // A Back tap during the pre-`consumeNote` await flips this to true so
+  // both the hook's pre-dispatch gate AND the SDK-layer `isCancelled`
+  // gate observe the cancellation request.
+  const isCancelled = useCallback(() => cancelRequestedRef.current, [])
+
+  // U5: hook callback fired after the SDK pre-dispatch abort path
+  // terminalizes the synth row. Synchronously releases the React state
+  // (the operation-context-change release effect won't fire here because
+  // `withProvingScope` never opened in the consumeNote window).
+  const onPreDispatchAbortTerminalized = useCallback(() => {
+    awaitingPreDispatchAbortRef.current = false
+    claimIdsRef.current = null
+    inFlightAttemptRef.current = null
+    cancelRequestedRef.current = false
+    setStep("input")
   }, [])
 
   const computeNonce = useCallback(() => {
@@ -188,9 +408,78 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [formatAmount, obsidionAccount, zkJwtService],
   )
 
-  // Claim via the existing JWT-in-circuit path (paylinkEmail)
+  // U5: small helper used by every handler post-Symbol-mismatch — close the
+  // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
+  // no orphan PROVING row is left behind. Mirror SendFundsLinkNative.tsx:346-352.
+  const closeQueueEntryAsCancelled = useCallback((queueId: string) => {
+    const transactionService = TransactionService.getInstance()
+    transactionService.completeTransaction(
+      queueId,
+      QueueStatus.CANCELLED,
+      undefined,
+      "Cancelled by user before submit",
+    )
+  }, [])
+
+  // U5: mint ids (queueId + operationId) and store them into `claimIdsRef`
+  // AFTER the post-await Symbol check. Returns null on mint failure or
+  // Symbol mismatch (the latter case closes the orphan queue entry first).
+  const mintAndStoreClaimIds = useCallback(
+    async (
+      capturedSymbol: symbol,
+    ): Promise<{ queueId: string; operationId: string } | null> => {
+      if (!paylinkService) {
+        setErrorMessage("Payment service not initialized")
+        setStep("input")
+        inFlightAttemptRef.current = null
+        return null
+      }
+      const transactionService = TransactionService.getInstance()
+      let queueId: string
+      try {
+        queueId = await transactionService.startTrackingTx(
+          PaylinkActionEnum.CLAIM,
+          240000,
+          paylinkService,
+        )
+      } catch (mintErr) {
+        console.log("[ClaimPaylink] startTrackingTx failed:", mintErr)
+        setErrorMessage(
+          mintErr instanceof Error ? mintErr.message : "Failed to start claim",
+        )
+        setStep("input")
+        inFlightAttemptRef.current = null
+        return null
+      }
+      // Post-await Symbol guard. If Back was tapped during the
+      // `startTrackingTx` await, the captured token is no longer current.
+      // Close the orphan queue entry and bail before storing into
+      // claimIdsRef + before dispatching the SDK.
+      if (inFlightAttemptRef.current !== capturedSymbol) {
+        closeQueueEntryAsCancelled(queueId)
+        return null
+      }
+      const operationId = nextOperationId("paylink-claim")
+      const ids = { queueId, operationId }
+      claimIdsRef.current = ids
+      return ids
+    },
+    [paylinkService, closeQueueEntryAsCancelled],
+  )
+
+  // Claim via the existing JWT-in-circuit path (paylinkEmail). U5 signature:
+  // accepts the caller-pre-minted ids + the captured Symbol. The Symbol is
+  // re-checked here AFTER all internal awaits, immediately before the SDK
+  // dispatch, so a Back tap during the proof-cache load (none on this path)
+  // or any future internal await bails before `claimPayment` is invoked.
   const executeClaim = useCallback(
-    async (jwt: string, provider: "google" | "apple", authorizationCode?: string) => {
+    async (
+      claimIds: { queueId: string; operationId: string },
+      capturedSymbol: symbol,
+      jwt: string,
+      provider: "google" | "apple",
+      authorizationCode?: string,
+    ) => {
       const params = parsedParamsRef.current
       const nonce = nonceRef.current
       if (!params || !nonce) {
@@ -205,26 +494,69 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       cachedZkProofRef.current = null
 
       try {
-        const result = await claimPayment(params, jwt, provider, nonce.preimage, authorizationCode)
+        // Final pre-dispatch Symbol check. There are no extra awaits between
+        // here and `claimPayment` for the JWT path, but the symbol is the
+        // last guard before any externally-observable side effect.
+        if (inFlightAttemptRef.current !== capturedSymbol) return
+
+        const result = await claimPayment(
+          claimIds,
+          params,
+          jwt,
+          provider,
+          nonce.preimage,
+          {
+            isCancelled,
+            onPreDispatchAbortTerminalized,
+          },
+          authorizationCode,
+        )
 
         if (result.success) {
+          claimIdsRef.current = null
+          inFlightAttemptRef.current = null
+          cancelRequestedRef.current = false
           setStep("success")
+        } else if (result.error === "AbortError") {
+          // handleBack already wrote CANCELLED (or `onPreDispatchAbort-
+          // Terminalized` did); don't override the cleaning-up / input
+          // state from here.
+          return
         } else {
+          claimIdsRef.current = null
+          inFlightAttemptRef.current = null
+          cancelRequestedRef.current = false
           setErrorMessage(result.error ?? "Claim failed")
           setStep("error")
         }
       } catch (error) {
+        const isAbort =
+          error instanceof Error &&
+          (error.name === "AbortError" || error.message === "AbortError")
+        if (isAbort) return
         console.error("[ClaimPaylink] Claim failed:", error)
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
         setErrorMessage(error instanceof Error ? error.message : "Unknown error")
         setStep("error")
       }
     },
-    [claimPayment],
+    [claimPayment, isCancelled, onPreDispatchAbortTerminalized],
   )
 
-  // Claim via the ZK proof path (paylinkEmail)
+  // Claim via the ZK proof path (paylinkEmail). U5 signature: accepts the
+  // caller-pre-minted ids + the captured Symbol. The Symbol is re-checked
+  // AFTER the zkJWT proof-generation await and AFTER `getCachedZkProof`
+  // — the proof-gen async chain is multi-tick, so a Back tap mid-prove
+  // must bail before the SDK is dispatched.
   const executeZkClaim = useCallback(
-    async (jwt: string, provider: "google" | "apple") => {
+    async (
+      claimIds: { queueId: string; operationId: string },
+      capturedSymbol: symbol,
+      jwt: string,
+      provider: "google" | "apple",
+    ) => {
       const params = parsedParamsRef.current
       const nonce = nonceRef.current
       let zkProof = cachedZkProofRef.current
@@ -270,6 +602,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
             })
           })
 
+          // Post-proof-gen Symbol check. Back during zkJWT proving
+          // invalidates the captured token; bail before loading the
+          // cached proof + dispatching the SDK.
+          if (inFlightAttemptRef.current !== capturedSymbol) return
+
           console.log("[ClaimPaylink] Loading cached proof after generation...")
           const commitmentHex = params.commitment?.toString()
           if (!commitmentHex) {
@@ -284,30 +621,65 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           console.log("[ClaimPaylink] Using cached proof")
         }
 
+        // Final pre-dispatch Symbol check before the SDK call.
+        if (inFlightAttemptRef.current !== capturedSymbol) return
+
         console.log("[ClaimPaylink] Calling claimZkPayment...")
-        const result = await claimZkPayment(params, zkProof)
+        const result = await claimZkPayment(claimIds, params, zkProof, {
+          isCancelled,
+          onPreDispatchAbortTerminalized,
+        })
 
         if (result.success) {
+          claimIdsRef.current = null
+          inFlightAttemptRef.current = null
+          cancelRequestedRef.current = false
           setStep("success")
+        } else if (result.error === "AbortError") {
+          return
         } else {
+          claimIdsRef.current = null
+          inFlightAttemptRef.current = null
+          cancelRequestedRef.current = false
           setErrorMessage(result.error ?? "Claim failed")
           setStep("error")
         }
       } catch (error) {
+        const isAbort =
+          error instanceof Error &&
+          (error.name === "AbortError" || error.message === "AbortError")
+        if (isAbort) return
         console.error("[ClaimPaylink] ZK claim failed:", error)
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
         setErrorMessage(error instanceof Error ? error.message : "Unknown error")
         setStep("error")
       }
     },
-    [claimZkPayment, obsidionAccount, zkJwtService],
+    [claimZkPayment, obsidionAccount, zkJwtService, isCancelled, onPreDispatchAbortTerminalized],
   )
 
   // Direct claim — no authentication needed
   const handleClaimDirect = useCallback(async () => {
+    // U5: synchronous double-tap guard (mirror SendFundsLinkNative:291-293).
+    if (inFlightAttemptRef.current !== null) return
     const params = parsedParamsRef.current
     if (!params) return
 
+    // U5: mint Symbol synchronously at function entry. Reset ALL four
+    // cancel-routing refs immediately so a prior aborted-attempt that
+    // left `cancelRequestedRef = true` (e.g. via a hung SDK call) can't
+    // poison this fresh attempt.
+    const attemptId = Symbol("paylink-claim-direct")
+    inFlightAttemptRef.current = attemptId
+    claimIdsRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
     setStep("claiming")
+
+    const claimIds = await mintAndStoreClaimIds(attemptId)
+    if (claimIds === null) return
 
     // Proving starts: release refs so stale data can't leak into a later session
     parsedParamsRef.current = null
@@ -315,44 +687,90 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     cachedZkProofRef.current = null
 
     try {
-      const result = await claimDirectPaylink(params)
+      // Final pre-dispatch Symbol check.
+      if (inFlightAttemptRef.current !== attemptId) return
+
+      const result = await claimDirectPaylink(claimIds, params, {
+        isCancelled,
+        onPreDispatchAbortTerminalized,
+      })
 
       if (result.success) {
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
         setStep("success")
+      } else if (result.error === "AbortError") {
+        return
       } else {
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
         setErrorMessage(result.error ?? "Claim failed")
         setStep("error")
       }
     } catch (error) {
+      const isAbort =
+        error instanceof Error &&
+        (error.name === "AbortError" || error.message === "AbortError")
+      if (isAbort) return
       console.error("[ClaimPaylink] Direct claim failed:", error)
+      claimIdsRef.current = null
+      inFlightAttemptRef.current = null
+      cancelRequestedRef.current = false
       setErrorMessage(error instanceof Error ? error.message : "Unknown error")
       setStep("error")
     }
-  }, [claimDirectPaylink])
+  }, [claimDirectPaylink, mintAndStoreClaimIds, isCancelled, onPreDispatchAbortTerminalized])
 
   // Cached proof claim — no OAuth needed
   const handleClaimCached = useCallback(async () => {
+    if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current || !cachedZkProofRef.current) return
 
+    const attemptId = Symbol("paylink-claim-cached")
+    inFlightAttemptRef.current = attemptId
+    claimIdsRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
     setStep("claiming")
-    await executeZkClaim("", cachedZkProofRef.current.provider)
-  }, [executeZkClaim])
+
+    const cachedProvider = cachedZkProofRef.current.provider
+    const claimIds = await mintAndStoreClaimIds(attemptId)
+    if (claimIds === null) return
+
+    // Pre-dispatch Symbol check before handing off to executeZkClaim.
+    if (inFlightAttemptRef.current !== attemptId) return
+
+    await executeZkClaim(claimIds, attemptId, "", cachedProvider)
+  }, [executeZkClaim, mintAndStoreClaimIds])
 
   // Apple Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithApple = useCallback(async () => {
+    if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
     const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
+
+    const attemptId = Symbol("paylink-claim-apple")
+    inFlightAttemptRef.current = attemptId
+    claimIdsRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {
       setStep("claiming")
-      await executeZkClaim("", "apple")
+      const claimIds = await mintAndStoreClaimIds(attemptId)
+      if (claimIds === null) return
+      if (inFlightAttemptRef.current !== attemptId) return
+      await executeZkClaim(claimIds, attemptId, "", "apple")
       return
     }
 
     const nonceData = computeNonce()
     if (!nonceData) {
       setErrorMessage("Account not ready")
+      inFlightAttemptRef.current = null
       return
     }
 
@@ -364,14 +782,26 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         nonce: nonceData.nonce,
       })
 
+      // Post-OAuth Symbol check. Back tapped during the Apple sheet
+      // invalidates the captured token; bail before pre-mint.
+      if (inFlightAttemptRef.current !== attemptId) return
+
       if (!credential.identityToken) {
         throw new Error("No identity token received from Apple")
       }
 
+      const claimIds = await mintAndStoreClaimIds(attemptId)
+      if (claimIds === null) return
+
+      // Post-pre-mint Symbol check.
+      if (inFlightAttemptRef.current !== attemptId) return
+
       if (isZk) {
-        await executeZkClaim(credential.identityToken, "apple")
+        await executeZkClaim(claimIds, attemptId, credential.identityToken, "apple")
       } else {
         await executeClaim(
+          claimIds,
+          attemptId,
           credential.identityToken,
           "apple",
           credential.authorizationCode ?? undefined,
@@ -379,35 +809,49 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       }
     } catch (error: unknown) {
       if ((error as { code?: string }).code === "ERR_REQUEST_CANCELED") {
+        inFlightAttemptRef.current = null
         setStep("input")
         return
       }
       console.error("[ClaimPaylink] Apple Sign-In failed:", error)
+      inFlightAttemptRef.current = null
       setErrorMessage(error instanceof Error ? error.message : "Apple Sign-In failed")
       setStep("error")
     }
-  }, [computeNonce, executeClaim, executeZkClaim])
+  }, [computeNonce, executeClaim, executeZkClaim, mintAndStoreClaimIds])
 
   // Google Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithGoogle = useCallback(async () => {
+    if (inFlightAttemptRef.current !== null) return
     if (!parsedParamsRef.current) return
     const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
+
+    const attemptId = Symbol("paylink-claim-google")
+    inFlightAttemptRef.current = attemptId
+    claimIdsRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {
       setStep("claiming")
-      await executeZkClaim("", "google")
+      const claimIds = await mintAndStoreClaimIds(attemptId)
+      if (claimIds === null) return
+      if (inFlightAttemptRef.current !== attemptId) return
+      await executeZkClaim(claimIds, attemptId, "", "google")
       return
     }
 
     const nonceData = computeNonce()
     if (!nonceData) {
       setErrorMessage("Account not ready")
+      inFlightAttemptRef.current = null
       return
     }
 
     if (!GOOGLE_IOS_CLIENT_ID) {
       setErrorMessage("Google Client ID not configured")
+      inFlightAttemptRef.current = null
       setStep("error")
       return
     }
@@ -439,41 +883,123 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         },
       })
 
+      // Post-OAuth Symbol check.
+      if (inFlightAttemptRef.current !== attemptId) return
+
       if (!result.idToken) {
         throw new Error("No id_token received from Google")
       }
 
+      const claimIds = await mintAndStoreClaimIds(attemptId)
+      if (claimIds === null) return
+
+      // Post-pre-mint Symbol check.
+      if (inFlightAttemptRef.current !== attemptId) return
+
       if (isZk) {
-        await executeZkClaim(result.idToken, "google")
+        await executeZkClaim(claimIds, attemptId, result.idToken, "google")
       } else {
-        await executeClaim(result.idToken, "google")
+        await executeClaim(claimIds, attemptId, result.idToken, "google")
       }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes("cancelled") || message.includes("canceled")) {
+        inFlightAttemptRef.current = null
         setStep("input")
         return
       }
       console.error("[ClaimPaylink] Google Sign-In failed:", error)
+      inFlightAttemptRef.current = null
       setErrorMessage(message)
       setStep("error")
     }
-  }, [computeNonce, executeClaim, executeZkClaim])
+  }, [computeNonce, executeClaim, executeZkClaim, mintAndStoreClaimIds])
 
   const handleRetry = useCallback(() => {
+    // U5: writeback-failure path reuses the existing "error" step with a
+    // `"Cancel failed:"`-prefixed message. Route retry into the hook's
+    // `retryWriteback` rather than `resetAll`.
+    if (errorMessage.startsWith("Cancel failed:")) {
+      inFlowCancel.retryWriteback()
+      return
+    }
     resetAll()
-  }, [resetAll])
+  }, [errorMessage, inFlowCancel, resetAll])
 
   const handleBack = useCallback(() => {
-    if (step === "claiming") return
+    // U5: ids-first ordering. The Symbol stays set even after ids land —
+    // checking it first would make the post-dispatch cancel path
+    // unreachable. Mirror SendFundsLinkNative.tsx:575-587.
+    if (step === "claiming") {
+      // (a) Post-dispatch window — ids have landed; delegate to the hook
+      //     and IMMEDIATELY return the UI to "input". The wallet's
+      //     discarded prove continues running in the background and is
+      //     thrown away; the user gets their input view back instantly
+      //     (Bug A on real device — bb-rn.js's proving JSI doesn't check
+      //     the abort signal often enough for the operation-context-
+      //     change-gated cleaning-up release to feel responsive).
+      if (claimIdsRef.current !== null) {
+        cancelRequestedRef.current = true
+        // Fire cancel FIRST so the orchestrator captures ids via
+        // getIds() synchronously (it reads on entry — see
+        // useInFlowCancel.ts:172). Only then clear refs.
+        inFlowCancel.cancel()
+        claimIdsRef.current = null
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        awaitingPreDispatchAbortRef.current = false
+        setStep("input")
+        return
+      }
+      // (b) Pre-dispatch window — Symbol minted but ids not yet stored.
+      // Invalidate the token so the resuming handler closure bails;
+      // synchronously reset to "input".
+      if (inFlightAttemptRef.current !== null) {
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        setStep("input")
+        return
+      }
+    }
+    if (step === "cleaning-up") {
+      // Already cancelling — swallow further Back taps so the user can't
+      // double-fire the latch (the hook latches anyway, but reflecting
+      // this at the UI layer keeps intent crisp).
+      return
+    }
     resetAll()
     onBack()
-  }, [step, onBack, resetAll])
+  }, [step, onBack, resetAll, inFlowCancel])
 
   const handleDone = useCallback(() => {
     resetAll()
     onDone()
   }, [onDone, resetAll])
+
+  // Post-U5 follow-up: dedicated Cancel button affordance during the
+  // `"claiming"` step. Same body as `handleBack`'s ids-first (a) branch —
+  // immediately returns the UI to "input" while the wallet's discarded
+  // prove continues running in the background (Bug A — bb-rn.js doesn't
+  // honor the abort signal mid-proof). Mirror U6's `handleRefundCancel`.
+  const handleCancelClaim = useCallback(() => {
+    if (step !== "claiming") return
+    if (claimIdsRef.current === null) {
+      // Pre-dispatch window — Symbol minted but ids not yet stored.
+      if (inFlightAttemptRef.current !== null) {
+        inFlightAttemptRef.current = null
+        cancelRequestedRef.current = false
+        setStep("input")
+      }
+      return
+    }
+    cancelRequestedRef.current = true
+    inFlowCancel.cancel()
+    claimIdsRef.current = null
+    inFlightAttemptRef.current = null
+    cancelRequestedRef.current = false
+    awaitingPreDispatchAbortRef.current = false
+    setStep("input")
+  }, [step, inFlowCancel])
 
   return (
     <NativeClaimPaylinkView
@@ -494,6 +1020,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       onClaimCached={handleClaimCached}
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
+      onCancelClaim={handleCancelClaim}
       onDone={handleDone}
       onRetry={handleRetry}
     />

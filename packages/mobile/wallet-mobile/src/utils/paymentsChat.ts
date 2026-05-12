@@ -13,7 +13,7 @@ export interface SelectedContact {
   provenance?: "deposit-attested" | "saved-recipient"
 }
 
-type ChatTransferStatus = "pending" | "confirmed" | "failed"
+type ChatTransferStatus = "pending" | "confirmed" | "failed" | "cancelled"
 
 export interface PaylinkChatItem {
   id: string
@@ -108,6 +108,12 @@ export function buildChatMessages(
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
       if (!("token" in tx) || !tx.token) return false
+      // Off-chain cancel (aborted during prove, never submitted) leaves a row
+      // with detailedStatus=CANCELLED and an empty txHash. The send never
+      // happened on-chain, so there's nothing to show in the chat history.
+      // On-chain cancel (replacement-cancel mined first) keeps the original
+      // txHash and falls through to render as "Cancelled".
+      if (tx.detailedStatus === QueueStatus.CANCELLED && !tx.txHash) return false
       const isSend = tx.action === "send"
       const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
       const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
@@ -175,6 +181,13 @@ function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {
+  // CANCELLED detailedStatus shadows the legacy "failed" status. Off-chain
+  // cancels are filtered upstream via the empty-txHash guard, so any
+  // CANCELLED row reaching this function is an on-chain cancel (replacement
+  // mined first) and should render as "Cancelled" rather than "Failed".
+  if (tx.detailedStatus === QueueStatus.CANCELLED) {
+    return "cancelled"
+  }
   if (tx.status === "failed" || tx.detailedStatus === QueueStatus.FAILED) {
     return "failed"
   }
@@ -194,6 +207,7 @@ function transferRole(
 function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
   if (status === "pending") return "Pending"
   if (status === "failed") return "Failed"
+  if (status === "cancelled") return "Cancelled"
   return formatTimeLabel(timestamp)
 }
 

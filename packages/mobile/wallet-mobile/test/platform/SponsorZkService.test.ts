@@ -5,6 +5,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const TEST_VKEY_HASH = "0xdeadbeef"
 const WRONG_VKEY_HASH = "0xbadbad"
 
+vi.mock("@obsidion/react-native-keys", () => ({
+  SecureGrumpkinKey: {
+    storeGrumpkinKey: vi.fn().mockResolvedValue(undefined),
+    loadGrumpkinKey: vi.fn().mockResolvedValue(null),
+    grumpkinKeyExists: vi.fn().mockResolvedValue(false),
+    deleteGrumpkinKey: vi.fn().mockResolvedValue(true),
+  },
+}))
+
 // Mock native boundary before any imports that transitively load it.
 vi.mock("@obsidion/sdk", () => {
   class ZKAppAttestFeePaymentMethod {
@@ -18,6 +27,12 @@ vi.mock("@aztec/foundation/curves/bn254", () => {
     constructor(public readonly hex: string) {}
     static fromHexString(hex: string) {
       return new Fr(hex)
+    }
+    toString() {
+      return this.hex
+    }
+    toBigInt() {
+      return BigInt(this.hex)
     }
     toBuffer() {
       return Buffer.from(this.hex.replace(/^0x/, ""), "hex")
@@ -71,7 +86,18 @@ function getInternalAppAttest(svc: SponsorZkService): MockedAppAttestService {
 
 const manifest = { bytecode: "bytes", abi: {} } as any
 const vk = "base64-vk"
-const fakeProof = { proof: [], publicInputs: [], vkBytes: new Uint8Array() }
+const taggingPublicKey = { x: {} as any, y: {} as any }
+const fakeField = (hex: string) =>
+  ({
+    toString: () => hex,
+    toBigInt: () => BigInt(hex),
+    toBuffer: () => Buffer.from(hex.replace(/^0x/, ""), "hex"),
+  }) as any
+const fakeProof = {
+  proof: [],
+  publicInputs: [fakeField("0x01"), fakeField("0x02"), fakeField("0x03"), fakeField("0x04")],
+  vkBytes: new Uint8Array(),
+}
 
 async function flushMicrotasks(ticks = 5): Promise<void> {
   for (let i = 0; i < ticks; i++) {
@@ -109,7 +135,7 @@ describe("SponsorZkService", () => {
       const onError = vi.fn()
 
       expect(svc.state).toBe("idle")
-      svc.enrollInBackground(manifest, vk, {
+      svc.enrollInBackground(manifest, vk, taggingPublicKey, {
         onProgress: (p) => progressStages.push(p.stage),
         onComplete,
         onError,
@@ -133,7 +159,7 @@ describe("SponsorZkService", () => {
         stateWhenEnrollCalled = await storage.getEnrollmentState()
         return fakeProof
       })
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       expect(stateWhenEnrollCalled).toBe("enrolling")
     })
@@ -143,7 +169,7 @@ describe("SponsorZkService", () => {
       const aa = getInternalAppAttest(svc)
       const cacheSpy = vi.spyOn(svc, "cacheProof")
       aa.enroll.mockResolvedValue(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       expect(cacheSpy).toHaveBeenCalledWith(fakeProof)
     })
@@ -152,7 +178,7 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockResolvedValue(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await expect(svc.waitForEnrollment()).resolves.toBeUndefined()
     })
   })
@@ -173,13 +199,13 @@ describe("SponsorZkService", () => {
           }),
       )
 
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       // Flush so runEnrollment reaches the aa.enroll() call
       await flushMicrotasks()
 
       // Second/third calls while first is pending should no-op
-      svc.enrollInBackground(manifest, vk)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
 
       expect(aa.enroll).toHaveBeenCalledTimes(1)
       resolveEnroll(fakeProof)
@@ -190,11 +216,11 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockResolvedValue(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       expect(svc.state).toBe("enrolled")
 
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       expect(aa.enroll).toHaveBeenCalledTimes(1)
     })
 
@@ -202,12 +228,12 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockRejectedValueOnce(new Error("boom"))
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       expect(svc.state).toBe("error")
 
       aa.enroll.mockResolvedValueOnce(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       expect(svc.state).toBe("enrolling")
       await svc.waitForEnrollment()
       expect(svc.state).toBe("enrolled")
@@ -227,7 +253,7 @@ describe("SponsorZkService", () => {
       const onComplete = vi.fn()
       aa.enroll.mockRejectedValue(new Error("attestation failed"))
 
-      svc.enrollInBackground(manifest, vk, { onError, onComplete })
+      svc.enrollInBackground(manifest, vk, taggingPublicKey, { onError, onComplete })
       await svc.waitForEnrollment()
 
       expect(svc.state).toBe("error")
@@ -244,7 +270,7 @@ describe("SponsorZkService", () => {
       const onError = vi.fn()
       aa.enroll.mockRejectedValue("string rejection")
 
-      svc.enrollInBackground(manifest, vk, { onError })
+      svc.enrollInBackground(manifest, vk, taggingPublicKey, { onError })
       await svc.waitForEnrollment()
 
       expect(onError).toHaveBeenCalledTimes(1)
@@ -257,7 +283,7 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockRejectedValueOnce(new Error("first"))
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       // waitForEnrollment should be a no-op now, even though state is "error"
       await expect(svc.waitForEnrollment()).resolves.toBeUndefined()
@@ -313,6 +339,7 @@ describe("SponsorZkService", () => {
       tpkMHash: {} as any,
       certChainVkey: [],
       certChainProof: [],
+      certChainPublicInputs: [],
     }
 
     beforeEach(() => {
@@ -403,7 +430,7 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockResolvedValue(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
       expect(svc.state).toBe("enrolled")
 
@@ -417,14 +444,14 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.enroll.mockResolvedValue(fakeProof)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       await svc.waitForEnrollment()
 
       await svc.reset()
       aa.enroll.mockClear()
       aa.enroll.mockResolvedValue(fakeProof)
 
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       expect(svc.state).toBe("enrolling")
       await svc.waitForEnrollment()
       expect(svc.state).toBe("enrolled")
@@ -448,14 +475,46 @@ describe("SponsorZkService", () => {
         vkeyHash: TEST_VKEY_HASH,
         vkeyFields: ["0xaaaa", "0xbbbb"],
         proofFields: ["0x01", "0x02"],
-        publicInputs: ["0x03"],
+        publicInputs: ["0x03", "0x04", "0x05", "0x06"],
       })
 
       const loaded = await svc.loadCachedProof()
       expect(loaded).not.toBeNull()
       expect(loaded!.vkeyFields.length).toBe(2)
       expect(loaded!.proofFields.length).toBe(2)
-      expect(loaded!.publicInputs.length).toBe(1)
+      expect(loaded!.publicInputs.length).toBe(4)
+    })
+
+    it("clears storage and returns null when cached proof public inputs are stale", async () => {
+      const svc = new SponsorZkService()
+      svc["_state"] = "enrolled"
+      await storage.setCachedProof({
+        vkeyHash: TEST_VKEY_HASH,
+        vkeyFields: ["0xaaaa"],
+        proofFields: ["0x01"],
+        publicInputs: ["0x03"],
+      })
+
+      const loaded = await svc.loadCachedProof()
+      expect(loaded).toBeNull()
+      expect(svc.state).toBe("idle")
+      expect(await storage.getCachedProof()).toBeNull()
+    })
+
+    it("clears storage and returns null when cached proof tpk_m_hash mismatches", async () => {
+      const svc = new SponsorZkService()
+      svc["_state"] = "enrolled"
+      await storage.setCachedProof({
+        vkeyHash: TEST_VKEY_HASH,
+        vkeyFields: ["0xaaaa"],
+        proofFields: ["0x01"],
+        publicInputs: ["0x03", "0x04", "0x05", "0x06"],
+      })
+
+      const loaded = await svc.loadCachedProof(fakeField("0x07"))
+      expect(loaded).toBeNull()
+      expect(svc.state).toBe("idle")
+      expect(await storage.getCachedProof()).toBeNull()
     })
 
     it("clears storage and returns null when the vkey hash does not match", async () => {
@@ -473,7 +532,7 @@ describe("SponsorZkService", () => {
         grumpkinPrivKey: "00",
         grumpkinPkX: "0x01",
         grumpkinPkY: "0x02",
-        userIdHash: "0x03",
+        tpkMHash: "0x03",
       })
 
       const loaded = await svc.loadCachedProof()
@@ -493,7 +552,12 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const proofResult = {
         proof: [{ toBuffer: () => Buffer.from("01", "hex") } as any],
-        publicInputs: [{ toBuffer: () => Buffer.from("02", "hex") } as any],
+        publicInputs: [
+          fakeField("0x02"),
+          fakeField("0x03"),
+          fakeField("0x04"),
+          fakeField("0x05"),
+        ],
         vkBytes: new Uint8Array(),
       }
 
@@ -503,7 +567,14 @@ describe("SponsorZkService", () => {
       expect(stored!.vkeyHash).toBe(TEST_VKEY_HASH)
       expect(stored!.vkeyFields).toEqual(["0xaaaa", "0xbbbb"])
       expect(stored!.proofFields).toEqual(["0x01"])
-      expect(stored!.publicInputs).toEqual(["0x02"])
+      expect(stored!.publicInputs).toEqual(["0x02", "0x03", "0x04", "0x05"])
+    })
+
+    it("throws when proof public inputs are not v2", async () => {
+      const svc = new SponsorZkService()
+      await expect(
+        svc.cacheProof({ proof: [], publicInputs: [fakeField("0x02")], vkBytes: new Uint8Array() }),
+      ).rejects.toThrow(/4 public inputs/)
     })
 
   })
@@ -526,7 +597,7 @@ describe("SponsorZkService", () => {
         grumpkinPrivKey: "00",
         grumpkinPkX: "0x01",
         grumpkinPkY: "0x02",
-        userIdHash: "0x03",
+        tpkMHash: "0x03",
       })
 
       const svc = new SponsorZkService()
@@ -542,7 +613,7 @@ describe("SponsorZkService", () => {
         vkeyHash: TEST_VKEY_HASH,
         vkeyFields: ["0xaaaa"],
         proofFields: ["0x01"],
-        publicInputs: ["0x02"],
+        publicInputs: ["0x02", "0x03", "0x04", "0x05"],
       })
       await storage.setEnrollmentState("enrolled")
       const svc = new SponsorZkService()
@@ -569,7 +640,7 @@ describe("SponsorZkService", () => {
           }),
       )
       expect(svc.isEnrolling).toBe(false)
-      svc.enrollInBackground(manifest, vk)
+      svc.enrollInBackground(manifest, vk, taggingPublicKey)
       expect(svc.isEnrolling).toBe(true)
       await flushMicrotasks() // let runEnrollment reach aa.enroll()
       resolveEnroll(fakeProof)

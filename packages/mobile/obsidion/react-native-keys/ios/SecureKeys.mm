@@ -477,6 +477,172 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
+    // storeGrumpkinKey(value: string) -> Promise<void>
+    auto storeGrumpkinKey = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "storeGrumpkinKey"),
+        1,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 1 || !args[0].isString()) {
+                throw jsi::JSError(rt, "storeGrumpkinKey: expected value string");
+            }
+
+            std::string value = args[0].asString(rt).utf8(rt);
+            NSString *nsValue = [NSString stringWithUTF8String:value.c_str()];
+
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker, nsValue](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+
+                    [swiftBridge storeGrumpkinKeyWithValue:nsValue completion:^(BOOL success, NSError * _Nullable error) {
+                        if (error || !success) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value::undefined());
+                            });
+                        }
+                    }];
+
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+
+    // loadGrumpkinKey() -> Promise<string | null>
+    auto loadGrumpkinKey = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "loadGrumpkinKey"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+
+                    [swiftBridge loadGrumpkinKeyWithCompletion:^(NSString * _Nullable value, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, value]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                if (value == nil) {
+                                    resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value::null());
+                                } else {
+                                    resolve->asObject(rt).asFunction(rt).call(
+                                        rt,
+                                        jsi::String::createFromUtf8(rt, value.UTF8String)
+                                    );
+                                }
+                            });
+                        }
+                    }];
+
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+
+    // grumpkinKeyExists() -> Promise<bool>
+    auto grumpkinKeyExists = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "grumpkinKeyExists"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+
+                    [swiftBridge grumpkinKeyExistsWithCompletion:^(BOOL exists, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, exists]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(exists));
+                            });
+                        }
+                    }];
+
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+
+    // deleteGrumpkinKey() -> Promise<bool>
+    auto deleteGrumpkinKey = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "deleteGrumpkinKey"),
+        0,
+        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
+            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
+
+            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
+                rt,
+                jsi::PropNameID::forAscii(rt, "executor"),
+                2,
+                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
+                    jsi::Runtime* runtimePtr = &rt;
+                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
+                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
+
+                    [swiftBridge deleteGrumpkinKeyWithCompletion:^(BOOL success, NSError * _Nullable error) {
+                        if (error) {
+                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                NSString *msg = error.localizedDescription ?: @"Unknown error";
+                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
+                            });
+                        } else {
+                            callInvoker->invokeAsync([resolve, runtimePtr, success]() {
+                                jsi::Runtime& rt = *runtimePtr;
+                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(success));
+                            });
+                        }
+                    }];
+
+                    return jsi::Value::undefined();
+                }
+            ));
+        }
+    );
+
     // Set all functions on the secureKeys object
     secureKeys.setProperty(runtime, "createKeyPair", std::move(createKeyPair));
     secureKeys.setProperty(runtime, "fetchPublicKey", std::move(fetchPublicKey));
@@ -487,7 +653,11 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     secureKeys.setProperty(runtime, "loadMasterSecret", std::move(loadMasterSecret));
     secureKeys.setProperty(runtime, "masterSecretExists", std::move(masterSecretExists));
     secureKeys.setProperty(runtime, "deleteMasterSecret", std::move(deleteMasterSecret));
-    
+    secureKeys.setProperty(runtime, "storeGrumpkinKey", std::move(storeGrumpkinKey));
+    secureKeys.setProperty(runtime, "loadGrumpkinKey", std::move(loadGrumpkinKey));
+    secureKeys.setProperty(runtime, "grumpkinKeyExists", std::move(grumpkinKeyExists));
+    secureKeys.setProperty(runtime, "deleteGrumpkinKey", std::move(deleteGrumpkinKey));
+
     // Install on globalThis
     runtime.global().setProperty(runtime, "__secureKeys", std::move(secureKeys));
 }

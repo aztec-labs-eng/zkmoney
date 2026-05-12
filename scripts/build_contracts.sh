@@ -1,8 +1,12 @@
-#Will compile all the contracts, generate the artifacts, and copy them to the contracts folder.
-
-# pnpm run build:contracts
-
 #!/usr/bin/env bash
+# Compiles all Noir contracts + circuits, generates TS artifacts, and copies
+# them to packages/contracts/src/artifacts. Invoked via `pnpm build-contracts`.
+#
+# The shebang MUST stay on line 1 — pnpm spawns this script via /bin/sh, which
+# on Ubuntu CI is dash. Dash doesn't accept the `arr=()` / `shopt` / `[[ ]]`
+# bash syntax used below; without a line-1 shebang the kernel falls back to
+# /bin/sh and the script fails with "Syntax error: '(' unexpected" on the
+# first array declaration. macOS works because /bin/sh = bash there.
 set -e
 
 #make it usable
@@ -110,6 +114,34 @@ get_nargo_type() {
   awk -F'=' '/^[[:space:]]*type[[:space:]]*=/ {gsub(/[[:space:]"]/, "", $2); print $2; exit}' "$1"
 }
 
+# Retry a command up to N times when it exits non-zero. Used to wrap
+# `aztec compile` and `nargo compile`, both of which shell out to nargo,
+# which fetches every git-based dependency listed in Nargo.toml at compile
+# time (e.g. AztecProtocol/aztec-packages, zkpassport/noir-bignum,
+# madztheo/noir-date.git). Any single transient github.com 5xx during that
+# fetch aborts the build and — under `set -e` — kills the whole script.
+# CI's contract-artifacts cache hides this on alpha; our branch invalidates
+# the cache, so every push has to clone the full nargo dep graph fresh, and
+# any 5xx flake breaks the run. Three attempts with 5s backoff covers the
+# transient class without slowing the steady-state.
+with_retry() {
+  local attempts=3
+  local delay=5
+  local attempt=1
+  while true; do
+    if "$@"; then
+      return 0
+    fi
+    if (( attempt >= attempts )); then
+      echo "ERROR: command failed after ${attempts} attempts: $*"
+      return 1
+    fi
+    echo "WARN: command failed (attempt ${attempt}/${attempts}); retrying in ${delay}s: $*"
+    sleep "$delay"
+    attempt=$((attempt+1))
+  done
+}
+
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
 ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
@@ -176,8 +208,10 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Calculate the depth from packages/contracts/contracts to this folder
     DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
-    # Compile the Noir contract with VERSION environment variable
-    VERSION=$VERSION aztec compile --silence-warnings
+    # Compile the Noir contract with VERSION environment variable.
+    # Retry to absorb transient github.com 5xx during nargo's git fetch of
+    # Aztec / Noir dependencies (see `with_retry` header above).
+    with_retry env VERSION=$VERSION aztec compile --silence-warnings
 
     # Postprocess the Noir contract, generates the VKEYS
     # VERSION=$VERSION aztec-postprocess-contract
@@ -222,8 +256,9 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
   else
     # Circuit path: nargo compile only; no codegen, no transform-artifact.
     # Circuits are single-entry-point, so the injectable-artifact wrapping
-    # the contract codegen produces doesn't apply.
-    if ! nargo compile; then
+    # the contract codegen produces doesn't apply. Retry for the same
+    # transient-fetch reason as the contract branch above.
+    if ! with_retry nargo compile; then
       if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
         echo "ERROR: nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
         exit 1
@@ -317,3 +352,19 @@ else
 fi
 
 echo "Compiled contract outputs are available in: $COMPILED_TARGET_DIR"
+
+# 7) Propagate the freshly-built artifacts (JSON + codegen .ts) into
+# packages/contracts/dist/ so workspace consumers (backend, sdk, mobile) pick
+# them up. `getHardcodedArtifact` in src/services/utils.ts imports the JSON
+# via a relative path, and consumers resolve it through the package's compiled
+# `dist/` output — without this rebuild, `src/artifacts/target/.../foo.json`
+# stays fresh while `dist/artifacts/target/.../foo.json` stays stale, and the
+# backend deploys whichever class id the stale `dist/` JSON describes.
+# Opt out with SKIP_CONTRACTS_DIST_REBUILD=1 (e.g., when CI's outer pipeline
+# runs `pnpm build` immediately after this script anyway).
+if [[ "${SKIP_CONTRACTS_DIST_REBUILD:-0}" != "1" ]]; then
+  echo "============================================================"
+  echo "Rebuilding @obsidion/contracts to propagate artifacts to dist/"
+  echo "============================================================"
+  pnpm --filter @obsidion/contracts build
+fi

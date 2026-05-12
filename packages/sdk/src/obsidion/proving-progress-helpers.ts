@@ -7,10 +7,28 @@ import {
   type ProvingProgressEvent,
 } from "@obsidion/proving-progress"
 
+import { makeAbortError } from "./cancel/abort.js"
+
 type ProveTxFn = (
   txRequest: TxExecutionRequest,
   scopes: AztecAddress[],
 ) => Promise<TxProvingResult>
+
+/**
+ * Defensive abort-check helper used by the wallet's `withProvingScope` body
+ * and by `proveTxWithProgress` at the pre/post `pxe.proveTx` seams (R8).
+ *
+ * If the registered `ProvingOperationContext`'s abort signal fired, throws an
+ * `AbortError` (via {@link makeAbortError}). The wallet's outer `sendTx` catch
+ * recognizes this by `(err as Error).name === "AbortError"` and emits
+ * `terminal-state: cancelled-local` for the `send` kind.
+ */
+export function throwIfCancelled(): void {
+  const ctx = provingProgress.getCurrentOperationContext()
+  if (ctx?.abortController.signal.aborted) {
+    throw makeAbortError()
+  }
+}
 
 /**
  * Wraps a PXE proveTx call so progress emits land at the wallet boundary
@@ -20,6 +38,14 @@ type ProveTxFn = (
  * `simulating` complete + `witgen` + `proving` events fire from the injected
  * prover (BBRNPrivateKernelProver on mobile). On non-mobile, the upstream
  * WASM prover does not emit, so progression is intentionally partial.
+ *
+ * R8: emits an explicit pre- and post-`pxe.proveTx` abort check. The
+ * pre-check rejects the cooperative cancel before any expensive work begins;
+ * the post-check rejects the cancel that arrived during proving so the
+ * caller's submit path is not entered. The mobile prover/simulator (U4)
+ * also throws `AbortError` from inside `proveTx` itself when the signal
+ * fires mid-circuit; this helper handles the cooperative-abort case
+ * (no native injection) symmetrically.
  */
 export async function proveTxWithProgress(
   pxe: { proveTx: ProveTxFn },
@@ -27,9 +53,22 @@ export async function proveTxWithProgress(
   scopes: AztecAddress[],
   _opts?: { perfLog?: boolean; logger?: Logger },
 ): Promise<TxProvingResult> {
-  provingProgress.emitStageStart(ProvingStage.Simulating)
+  // Pass the registered op id so consumers (the synth-row stage-feed bridge,
+  // the per-op stage snapshot) can correlate this stage event to a specific
+  // in-flight tx. Falls back to undefined when called outside a scope (which
+  // doesn't happen on the wallet's main path, but stays defensive).
+  const opId = provingProgress.getCurrentOperationContext()?.operationId
+  provingProgress.emitStageStart(ProvingStage.Simulating, opId)
   try {
-    return await pxe.proveTx(txRequest, scopes)
+    // Pre-prove abort seam (R8). Must run AFTER the stage emit so a UI that
+    // briefly shows "Simulating…" before cancel detection still clears via
+    // the catch-block's `emitReset`.
+    throwIfCancelled()
+    const result = await pxe.proveTx(txRequest, scopes)
+    // Post-prove abort seam (R8). The native prover may have already thrown
+    // its own AbortError; if not, the cooperative-cancel path lands here.
+    throwIfCancelled()
+    return result
   } catch (err) {
     provingProgress.emitReset()
     throw err

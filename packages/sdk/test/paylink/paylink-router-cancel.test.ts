@@ -1,0 +1,232 @@
+/**
+ * Unit tests for the PaylinkService cancel-orchestrator gates (U2).
+ *
+ * - `claimPaylink` router: `isCancelled` returning `true` AFTER
+ *   `reconstructPaylinkContractAndConsumeNote` and BEFORE leaf dispatch
+ *   throws the MARKED `makePaylinkPreDispatchAbortError`, and the
+ *   per-flavor leaf's `claimPayment` is NOT invoked.
+ *
+ * - `refundPaylink`: same gate AFTER consumeNote and BEFORE sendAndWait,
+ *   plus the leaf-spread test (`kind: "paylink-refund"` lands on the
+ *   merged `sendOptions`).
+ */
+import { describe, it, expect, vi, beforeEach } from "vitest"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
+import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+
+// Mock PaylinkStorageClient (same pattern as paylinkService.test.ts).
+vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
+  PaylinkStorageClient: vi.fn().mockImplementation(() => ({
+    storePaylink: vi.fn().mockResolvedValue(undefined),
+    fetchPaylink: vi.fn().mockResolvedValue(""),
+    setBaseUrl: vi.fn(),
+    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+  })),
+}))
+
+function makeStubWallet(): any {
+  return {
+    getDefaultSendOptions: vi.fn(async () => ({})),
+  }
+}
+
+function makeStubSender(): any {
+  const addr = AztecAddress.fromBigInt(11n)
+  return {
+    getAddress: () => addr,
+  }
+}
+
+function makeStubContractInstance(): any {
+  return {
+    address: AztecAddress.fromBigInt(33n),
+    methods: {
+      claim: () => ({}),
+      refund_pre_claim: () => ({}),
+      refund_post_claim: () => ({}),
+    },
+  }
+}
+
+function makeService(): {
+  service: PaylinkService
+  reconstructSpy: ReturnType<typeof vi.fn>
+  prepareSpy: ReturnType<typeof vi.fn>
+  contractInstance: any
+} {
+  const wallet = makeStubWallet()
+  const sender = makeStubSender()
+  const tokenService: any = {}
+  const contractService: any = {}
+  const service = new PaylinkService(wallet, sender, tokenService, contractService)
+  const contractInstance = makeStubContractInstance()
+  const reconstructSpy = vi.fn(async () => contractInstance)
+  ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
+  const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
+  ;(service as any).prepareClaimInputs = prepareSpy
+  return { service, reconstructSpy, prepareSpy, contractInstance }
+}
+
+const sampleClaimParams = {
+  secret: Fr.fromString("0x1"),
+  initHash: Fr.fromString("0x2"),
+  txHash: Fr.fromString("0x3").toString(),
+  paylinkType: DEFAULT_CONTRACTS.paylinkDirect,
+  amount: 1000n,
+  ciphertext: [Fr.fromString("0xaa")],
+}
+
+describe("PaylinkService.claimPaylink — isCancelled gate (U2)", () => {
+  let getClaimServiceSpy: any
+  let leafClaimPayment: any
+
+  beforeEach(() => {
+    leafClaimPayment = vi.fn(async () => ({
+      txPromise: Promise.resolve({ txHash: "0xstub", receipt: {} }),
+      txHash: Promise.resolve("0xstub"),
+    }))
+    getClaimServiceSpy = { claimPayment: leafClaimPayment }
+  })
+
+  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {
+    const { service, reconstructSpy } = makeService()
+    ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
+
+    let err: unknown
+    try {
+      await service.claimPaylink(
+        DEFAULT_CONTRACTS.paylinkDirect,
+        sampleClaimParams,
+        {} as any,
+        { isCancelled: () => true },
+      )
+    } catch (e) {
+      err = e
+    }
+
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(err)).toBe(true)
+    // Gate runs AFTER consumeNote; the reconstruct call should still have happened.
+    expect(reconstructSpy).toHaveBeenCalledTimes(1)
+    // Leaf is NOT invoked.
+    expect(leafClaimPayment).not.toHaveBeenCalled()
+  })
+
+  it("does NOT throw and dispatches to the leaf when isCancelled() returns false", async () => {
+    const { service } = makeService()
+    ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
+
+    await service.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      sampleClaimParams,
+      {} as any,
+      { isCancelled: () => false },
+    )
+    expect(leafClaimPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it("does NOT throw and dispatches to the leaf when options omits isCancelled (back-compat)", async () => {
+    const { service } = makeService()
+    ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
+
+    await service.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      sampleClaimParams,
+      {} as any,
+    )
+    expect(leafClaimPayment).toHaveBeenCalledTimes(1)
+  })
+
+  it("forwards operationId + kind into the leaf's options arg", async () => {
+    const { service } = makeService()
+    ;(service as any).getClaimService = vi.fn(() => getClaimServiceSpy)
+
+    await service.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkDirect,
+      sampleClaimParams,
+      {} as any,
+      { operationId: "op-router-1", kind: "paylink-claim" },
+    )
+    expect(leafClaimPayment).toHaveBeenCalledTimes(1)
+    const leafOpts = leafClaimPayment.mock.calls[0][3]
+    expect(leafOpts.operationId).toBe("op-router-1")
+    expect(leafOpts.kind).toBe("paylink-claim")
+  })
+})
+
+describe("PaylinkService.refundPaylink — isCancelled gate + kind spread (U2)", () => {
+  // Spy on `sendAndWait` to capture the merged sendOptions without driving
+  // the real interaction.send / wallet pipeline.
+  function spySendAndWait(service: any): Array<any> {
+    const calls: Array<any> = []
+    service.sendAndWait = vi.fn((_initFn: any, _buildResult: any, opts: any) => {
+      calls.push(opts)
+      return {
+        txPromise: Promise.resolve({ txHash: "0xstub" }),
+        txHash: Promise.resolve("0xstub"),
+      }
+    })
+    return calls
+  }
+
+  const refundArgs = () =>
+    [
+      DEFAULT_CONTRACTS.paylinkDirect,
+      Fr.fromString("0x1"),
+      Fr.fromString("0x2"),
+      [Fr.fromString("0xaa")],
+      new TxHash(Fr.fromString("0x3")),
+      true, // gracePeriod
+    ] as const
+
+  it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {
+    const { service, reconstructSpy } = makeService()
+    const sendCalls = spySendAndWait(service)
+
+    let err: unknown
+    try {
+      await service.refundPaylink(...refundArgs(), {
+        isCancelled: () => true,
+      })
+    } catch (e) {
+      err = e
+    }
+
+    expect(err).toBeInstanceOf(Error)
+    expect((err as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(err)).toBe(true)
+    expect(reconstructSpy).toHaveBeenCalledTimes(1)
+    // sendAndWait must NOT run.
+    expect(sendCalls).toHaveLength(0)
+  })
+
+  it("forwards operationId + kind: 'paylink-refund' onto sendOptions when caller passes them", async () => {
+    const { service } = makeService()
+    const sendCalls = spySendAndWait(service)
+
+    await service.refundPaylink(...refundArgs(), {
+      operationId: "op-refund-1",
+      kind: "paylink-refund",
+    })
+
+    expect(sendCalls).toHaveLength(1)
+    expect(sendCalls[0].sendOptions.operationId).toBe("op-refund-1")
+    expect(sendCalls[0].sendOptions.kind).toBe("paylink-refund")
+  })
+
+  it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
+    const { service } = makeService()
+    const sendCalls = spySendAndWait(service)
+
+    await service.refundPaylink(...refundArgs())
+
+    expect(sendCalls).toHaveLength(1)
+    expect("operationId" in sendCalls[0].sendOptions).toBe(false)
+    expect("kind" in sendCalls[0].sendOptions).toBe(false)
+  })
+})

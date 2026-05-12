@@ -29,7 +29,7 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
     this.emitInit()
     assert(contractInstance, "Contract instance required")
 
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
 
     const initFn = async () => {
       const interaction = contractInstance.methods.claim!()
@@ -40,6 +40,19 @@ export class PaylinkDirectClaimService extends ServiceBase implements ClaimServi
       txHash: txHash as string,
       receipt: receipt as TxReceipt,
     })
+
+    // Merge caller-supplied operationId / kind onto sendOptions so they reach
+    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
+    // pattern). The wallet override consumes them for op-id minting,
+    // withProvingScope, persistPendingRecord, and the cancelled-local emit.
+    const sendOptions =
+      options?.operationId !== undefined || options?.kind !== undefined
+        ? {
+            ...sendOptionsBase,
+            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
+            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+          }
+        : sendOptionsBase
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions: {

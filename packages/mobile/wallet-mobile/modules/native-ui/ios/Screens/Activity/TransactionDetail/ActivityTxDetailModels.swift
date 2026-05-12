@@ -9,6 +9,29 @@ enum ActivityTxKind {
     case incomingRequest   // contact asking the user to pay — hero shows their avatar
 }
 
+/// Race-leg classification for an activity row (U10).
+///
+/// `'send'` is the original tx the user submitted; `'cancel'` is the
+/// race-leg row the cancel flow persists alongside the original. The
+/// detail sheet renders the legs paired under the original with a smaller,
+/// indented header (see `ActivityTransactionDetailSheet`).
+enum ActivityTxLegKind: String {
+    case send
+    case cancel
+}
+
+/// U7/R6 (Codex round-3): original-flow kind classification.
+///
+/// Drives kind-aware copy in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
+/// `eligibilityMicrocopy`. Distinct from `ActivityTxLegKind` — `flowKind`
+/// is which user flow the row originated in (send / withdraw / paylink),
+/// while `legKind` is original-vs-replacement-leg.
+enum ActivityTxFlowKind: String {
+    case send
+    case withdraw
+    case paylinkCreate = "paylink-create"
+}
+
 enum ActivityTxStepStatus {
     case done
     case active
@@ -26,6 +49,14 @@ enum ActivityTxState {
     case pending(progress: Double, timeRemaining: String)
     case completed
     case awaitingClaim
+    /// User-initiated cancel race resolved — the tx didn't mine. Renders a
+    /// muted gray-red "Cancelled" pill (no-op outcome from the user's
+    /// perspective, mapped from `QueueStatus.CANCELLED`).
+    case cancelled
+    /// Cancel/speed-up race resolved with a successor mining the same effect.
+    /// Renders a green "Replaced" pill (the user's intended outcome was
+    /// satisfied, mapped from `QueueStatus.REPLACED`).
+    case replaced
 }
 
 /// What the bottom of the detail sheet renders. `none` keeps the sheet bare
@@ -60,6 +91,14 @@ struct ActivityTxPaylinkInfo {
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
 }
 
+/// Compact row model for a cancel-leg sibling under the original tx.
+/// Rendered smaller and indented in the detail sheet.
+struct ActivityTxLegRow: Identifiable {
+    let id: String
+    let leg: ActivityTxLegKind
+    let state: ActivityTxState
+}
+
 struct ActivityTxDetail: Identifiable {
     let id: String
     let kind: ActivityTxKind
@@ -85,6 +124,86 @@ struct ActivityTxDetail: Identifiable {
     var bottomAction: ActivityTxBottomAction? = nil
     /// Optional explorer URL for bridge transaction detail CTAs.
     var explorerUrl: String? = nil
+    /// Race-leg classification for this row (U10). `'send'` for the original
+    /// tx, `'cancel'` for the cancel race leg persisted alongside it.
+    /// Defaults to `'send'` so existing callers compile unchanged.
+    var leg: ActivityTxLegKind = .send
+    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
+    /// `eligibilityMicrocopy`. Defaults to `.send` — legacy rows with no
+    /// flow kind on the wire decode to `.send` and continue rendering
+    /// the existing send copy unchanged.
+    var flowKind: ActivityTxFlowKind = .send
+    /// Whether the row should expose the Cancel affordance. Computed React-side
+    /// from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal
+    /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide
+    /// the affordance).
+    var canShowCancel: Bool = false
+    /// Sibling cancel-leg rows to render under the original tx. Empty for
+    /// a row that itself is a leg (no nested legs supported).
+    var legs: [ActivityTxLegRow] = []
+    /// U12 remediation state: drives the activity-row Cancel/Speed Up
+    /// buttons + disclosure sheets + terminal pill. Nil for rows without
+    /// remediation eligibility (no pending record, terminal already
+    /// committed, etc.). Populated by the React-side
+    /// `useActivityRowRemediation` hook and threaded through the bridge.
+    var remediation: RowRemediationState? = nil
+    /// U3 (async-send pill): high-level pill rendered at the top of the
+    /// detail sheet. Pre-derived in `transformTransactions` from
+    /// `detailedStatus`, then overridden by the remediation hook when a race
+    /// terminal lands. Nil for rows without async-send wiring (deposits,
+    /// withdrawals, legacy persisted transfers); the pill falls back to the
+    /// existing `state`-based mapping.
+    var highLevelStatus: ActivityTxHighLevelStatus? = nil
+}
+
+enum ActivityTxHighLevelStatus: String {
+    case pending
+    case successful
+    case failed
+    case cancelled
+    case replaced
+}
+
+/// U12 remediation state. Mirrors the `useActivityRowRemediation` hook
+/// surface so SwiftUI binds directly without re-deriving state.
+struct RowRemediationState {
+    /// 'cancel' | nil. Drives the in-flight spinner UI.
+    var inFlight: ActivityTxLegKind? = nil
+    /// Pre-submit interim state (R13). 'preparing' while the cancel tx is
+    /// locally proven; 'submitting' while node.sendTx is in flight;
+    /// 'racing' once on-chain; nil otherwise. Distinguishes the
+    /// "Preparing cancellation…" copy from "Cancelling…".
+    var provingPhase: ProvingPhase? = nil
+    /// Terminal classification once the race resolves. nil → button + pill
+    /// hidden; non-nil → pill rendered, button hidden.
+    var terminalKind: TxRaceTerminalKind? = nil
+    /// Transitional copy override during racing. Maps from
+    /// TxRaceTransitionalSignal.
+    var transitionalCopy: String? = nil
+    /// "$0.04" estimated fiat fee for the Cancel action (passed into
+    /// CancelConfirmSheet). Empty string falls back to "—" rendering.
+    var cancelFeeEstimate: String = "—"
+    /// Whether the original tx is still pending — gates the Retry button on
+    /// `submit-rejected-other` per plan line 1398.
+    var originalStillPending: Bool = false
+    /// Replacement-leg tx hash. When this row's cancel race terminalized
+    /// as `mined-as-replacement`, the cancel tx that won the race —
+    /// shown in the activity-row detail sheet's info table as a
+    /// "Cancelled by Tx ID" row.
+    var replacementTxHash: String? = nil
+    /// Precise eligibility flag from `useActivityRowRemediation` (post
+    /// pending-record + op-id checks). The Cancel button stays on the
+    /// coarse `canShowCancel` for continuous affordance, but the
+    /// eligibility microcopy under it gates on this so the copy doesn't
+    /// promise an action that's transiently unavailable.
+    var canCancel: Bool = false
+}
+
+enum ProvingPhase: String, Equatable {
+    case preparing
+    case submitting
+    case racing
 }
 
 extension ActivityTxDetail {

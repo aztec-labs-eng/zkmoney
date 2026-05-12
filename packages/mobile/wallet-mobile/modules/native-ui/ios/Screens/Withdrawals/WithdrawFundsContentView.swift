@@ -18,15 +18,23 @@ struct WithdrawFundsContentView: View {
     var onConfirmTap: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
+    /// Smoke-feedback round-1: dedicated Cancel-during-proving callback.
+    /// Fires React's `withdrawFlow.cancel()` directly without dismissing
+    /// the modal, so the SwiftUI side stays mounted while React drives
+    /// the step back to `confirm`.
+    var onRequestLocalCancel: (() -> Void)?
 
     @State private var amountText: String = "0"
 
-    // Synchronous guard against rapid double-tap on Confirm. The `viewModel.step`
-    // propagation crosses DispatchQueue.main.async, so relying on `step == "sending"`
-    // alone leaves a window where two taps both fire onConfirmTap. This local
-    // state flips in the tap handler and resets when the view model leaves
-    // "sending" (via viewModel.step onChange below).
-    @State private var submitInFlight: Bool = false
+    // Smoke-feedback round-2 issue B: dropped the local `@State submitInFlight`.
+    // It used to leak across re-opens of the modal (the SwiftUI view stays
+    // mounted while only `visible` toggles, so @State persists). Now
+    // `isSubmitting` is derived purely from `viewModel.step` — a stale value
+    // can't strand the Confirm button on "Submitting…" between runs.
+    // Synchronous double-tap protection lives in React's
+    // `useWithdrawFlow.submit()` (`inFlightRef` + step guard), which is the
+    // load-bearing barrier; the SwiftUI button is one render-tick behind
+    // React state but the React-side guard catches the second tap regardless.
 
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
@@ -324,8 +332,14 @@ struct WithdrawFundsContentView: View {
 
     private func withdrawConfirmationSheet(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 32) {
+            // U2 cancel-refactor: the X (close) button drives the cancel
+            // surface during the `sending` step. `dismissBack` fires
+            // `onBack`, which the TS layer routes through `handleWithdrawBack`
+            // — during `sending`, that calls `withdrawFlow.cancel()` which
+            // calls `wallet.requestLocalCancel` (abort, not park). On
+            // `aborted-local`, the modal returns to `confirm` immediately
+            // with state intact while BB native drains out-of-band.
             ConfirmationSheetHeader(title: "Withdraw confirmation") {
-                guard viewModel.step != "sending" else { return }
                 dismissBack(animateOut: animateOut)()
             }
 
@@ -360,11 +374,60 @@ struct WithdrawFundsContentView: View {
                     ConfirmationSheetDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
                 }
 
-                if viewModel.step == "sending" && !viewModel.provingStage.isEmpty {
-                    provingProgressView
-                }
-
                 confirmButton
+
+                // Smoke-feedback round-1: explicit Cancel affordance during
+                // sending. Fires `onRequestLocalCancel` directly (NOT
+                // `dismissBack`) so the modal stays mounted while React's
+                // `withdrawFlow.cancel()` aborts the prove and returns the
+                // step to `confirm` with inputs intact. The previous wiring
+                // called `dismissBack` which animated the modal out and
+                // dropped the user back to home.
+                //
+                // Visibility no longer gates on `provingStage` (the prop is
+                // removed). Cancel is reachable for the entire `sending`
+                // window from Confirm tap through txHash resolution.
+                //
+                // 2026-05-12 fix: always render the button (mirror the
+                // Confirm-button pattern at line 530) instead of inserting
+                // it conditionally. The ancestor
+                // `.animation(.spring, value: viewModel.step)` was animating
+                // the button's INSERTION over ~350-700ms, and SwiftUI's hit
+                // testing during the layout-in-flux window dropped the
+                // user's first 1-4 taps before the button settled.
+                // `.allowsHitTesting` and `.disabled` decouple tap
+                // availability from the opacity transition — taps register
+                // the moment `step` flips to "sending", before any fade-in
+                // animation. `.frame(maxHeight:)` + `.clipped()` collapse
+                // the layout slot so non-sending screens don't show an
+                // empty placeholder.
+                Button(action: {
+                    if viewModel.step != "sending" { return }
+                    onRequestLocalCancel?()
+                }) {
+                    Text("Cancel")
+                        .font(.appBodyMedium)
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .background(
+                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .opacity(viewModel.step == "sending" ? 1.0 : 0.0)
+                .disabled(viewModel.step != "sending")
+                .allowsHitTesting(viewModel.step == "sending")
+                .frame(height: viewModel.step == "sending" ? nil : 0)
+                .clipped()
+                // Opt this button out of the ancestor's
+                // `.animation(.spring, value: viewModel.step)` so the
+                // frame collapse / expand is INSTANT — otherwise the
+                // height animation 0 → intrinsic during the
+                // `confirm → sending` transition would reintroduce the
+                // tap-drop window the rest of this fix was meant to close.
+                .animation(nil, value: viewModel.step)
+                .accessibilityIdentifier("withdraw-cancel-during-sending")
             }
         }
         .padding(.horizontal, 24)
@@ -440,14 +503,13 @@ struct WithdrawFundsContentView: View {
     }
 
     private var confirmButton: some View {
-        let isSubmitting = submitInFlight || viewModel.step == "sending"
+        let isSubmitting = viewModel.step == "sending"
         return Button(action: {
-            // Synchronous same-frame guard: flip the local flag before calling
-            // onConfirmTap so a duplicated tap on the next touch event short-
-            // circuits before reaching React. The TS hook has its own
-            // inFlightRef as a second barrier.
-            if submitInFlight || viewModel.step != "confirm" { return }
-            submitInFlight = true
+            // Synchronous same-frame guard: only fire onConfirmTap when in
+            // confirm state. The React-side `useWithdrawFlow.submit` has its
+            // own `inFlightRef` + step early-return that catches double-taps
+            // that slip through SwiftUI's render lag.
+            if viewModel.step != "confirm" { return }
             onConfirmTap?()
         }) {
             HStack(spacing: 8) {
@@ -476,54 +538,6 @@ struct WithdrawFundsContentView: View {
         .disabled(isSubmitting)
         .opacity(isSubmitting ? 0.6 : 1.0)
         .buttonStyle(ScaleButtonStyle())
-        .onChange(of: viewModel.step) { newStep in
-            // Release the local guard once the hook has settled into a
-            // non-in-flight state. Covers both success and failure paths.
-            if newStep != "sending" && newStep != "confirm" {
-                submitInFlight = false
-            } else if newStep == "confirm" {
-                // User navigated back into confirm from a failed attempt —
-                // ready to accept a new tap.
-                submitInFlight = false
-            }
-        }
-    }
-
-    // MARK: - Proving
-
-    private var provingProgressView: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: Color(hex: "#6366f1")))
-                .scaleEffect(0.7)
-            Text(provingStageText)
-                .font(.appBodySmall)
-                .foregroundColor(.white.opacity(0.85))
-        }
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(Color(hex: "#1c203d"))
-        .overlay(
-            RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(Color(hex: "#2a2f4f"), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-    }
-
-    private var provingStageText: String {
-        let elapsed = viewModel.provingElapsed
-        switch viewModel.provingStage {
-        case "simulating":
-            return "Simulating transaction… \(elapsed)s"
-        case "witgen":
-            return "Generating witnesses… \(elapsed)s"
-        case "proving":
-            return "Generating proof… \(elapsed)s"
-        case "mining":
-            return "Submitting to network…"
-        default:
-            return ""
-        }
     }
 
     // MARK: - Failed

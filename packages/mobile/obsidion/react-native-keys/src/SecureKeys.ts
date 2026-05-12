@@ -1,5 +1,5 @@
 import { NativeModules } from "react-native"
-import type { ISecureKeysMSKAPI } from "./types.js"
+import type { ISecureKeysGrumpkinAPI, ISecureKeysMSKAPI } from "./types.js"
 
 // Platform.OS triggers PlatformConstants TurboModule which isn't registered in bridgeless mode.
 // Hardcode since this is an iOS-only app.
@@ -60,12 +60,11 @@ const jsi = (globalThis as any).__secureKeys as
       loadMasterSecret(): Promise<string | null>
       masterSecretExists(): Promise<boolean>
       deleteMasterSecret(): Promise<boolean>
-      // Deprecated signing key operations (still in native bridge but unused)
-      // createKeyPair(alias: string): Promise<{ publicKey: string }>
-      // fetchPublicKey(alias: string): Promise<{ publicKey: string }>
-      // deleteKeyPair(alias: string): Promise<boolean>
-      // sign(alias: string, messageHex: string): Promise<{ r: string; s: string }>
-      // hasKey(alias: string): Promise<boolean>
+      // Grumpkin key operations (active)
+      storeGrumpkinKey(value: string): Promise<void>
+      loadGrumpkinKey(): Promise<string | null>
+      grumpkinKeyExists(): Promise<boolean>
+      deleteGrumpkinKey(): Promise<boolean>
     }
   | undefined
 
@@ -283,6 +282,54 @@ export const SecureMsk = {
 
     const secureKeys = ensureJSI()
     await secureKeys.deleteMasterSecret()
+  },
+}
+
+/**
+ * Grumpkin private key secure storage API.
+ *
+ * Stored in iOS Keychain with kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+ * and NO biometric flags — reads never trigger FaceID. Device-only, no iCloud sync.
+ */
+export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
+  async storeGrumpkinKey(hex: string): Promise<void> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureGrumpkinKey is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    await secureKeys.storeGrumpkinKey(hex)
+  },
+
+  async loadGrumpkinKey(): Promise<string | null> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecureGrumpkinKey is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.loadGrumpkinKey()
+  },
+
+  async grumpkinKeyExists(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    try {
+      const secureKeys = ensureJSI()
+      return await secureKeys.grumpkinKeyExists()
+    } catch {
+      return false
+    }
+  },
+
+  async deleteGrumpkinKey(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.deleteGrumpkinKey()
   },
 }
 

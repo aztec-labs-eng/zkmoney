@@ -7,6 +7,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { TokenService } from "./TokenService.js"
+import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 export class TokenBridgeService extends ServiceContractBase {
   private tokenService: TokenService
@@ -125,12 +126,34 @@ export class TokenBridgeService extends ServiceContractBase {
       authwitNonce,
     )
 
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-    sendOptions.authWitnesses = [...(sendOptions.authWitnesses ?? []), authwit]
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
+    sendOptionsBase.authWitnesses = [...(sendOptionsBase.authWitnesses ?? []), authwit]
+    // Merge caller-supplied operationId / kind onto sendOptions so they reach
+    // `wallet.sendTx` via `interaction.send` (mirrors TokenService's pattern
+    // for sendToken). The wallet override consumes them for op-id minting,
+    // withProvingScope, persistPendingRecord, and the cancelled-local emit.
+    const sendOptions =
+      options?.operationId !== undefined || options?.kind !== undefined
+        ? {
+            ...sendOptionsBase,
+            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
+            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+          }
+        : sendOptionsBase
 
     this.emitInit()
 
     const humanReadableAmount = await this.tokenService.formatAmount(rawAmount)
+
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
+    // in `TokenService.sendToken` and `PaylinkService.claimPaylink` /
+    // `refundPaylink`. Caller (`useWithdrawFlow.submit`) discriminates the
+    // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
+    // seed-record teardown.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
 
     const initFn = async () => {
       const interaction = bridgeContract.methods.exit_to_l1_private(
@@ -162,6 +185,8 @@ export class TokenBridgeService extends ServiceContractBase {
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
       profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
     })
   }
 

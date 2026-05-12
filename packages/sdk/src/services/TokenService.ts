@@ -8,6 +8,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { ContractName, ObsidionTokenContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
+import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 export type Token = {
   address: string
@@ -171,9 +172,28 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+    // Merge the caller-supplied `operationId` (U1: async-send plan) onto the
+    // send options so it lands on `wallet.sendTx`'s opts via `interaction.send`.
+    // `ServiceBase.sendAndWait` spreads `options.sendOptions` into the wallet
+    // call; the op id has to live on the same object that gets spread.
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
+    const sendOptions =
+      options?.operationId !== undefined
+        ? { ...sendOptionsBase, operationId: options.operationId }
+        : sendOptionsBase
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
+
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`withProvingScope` window where a Cancel
+    // tap would otherwise let the wallet dispatch a visibly-cancelled send.
+    // Mirrors the gate in `PaylinkService.claimPaylink` / `refundPaylink`.
+    // Caller (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
+    // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
+    // and owns the synth-row terminalize.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
 
     const initFn = async () => {
       const interaction = tokenContract.methods.transfer_private_to_private(

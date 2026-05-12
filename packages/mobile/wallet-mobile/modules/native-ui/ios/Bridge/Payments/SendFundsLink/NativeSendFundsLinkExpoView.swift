@@ -10,6 +10,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
     let onCancelPaylink = EventDispatcher()
+    let onRefundCancel = EventDispatcher()
     let onDone = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -30,6 +31,7 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 onCopyLink: { [weak self] in self?.onCopyLink() },
                 onShareLink: { [weak self] in self?.onShareLink() },
                 onCancelPaylink: { [weak self] in self?.onCancelPaylink() },
+                onRefundCancel: { [weak self] in self?.onRefundCancel() },
                 onDone: { [weak self] in self?.onDone() }
             )
             let hc = UIHostingController(rootView: contentView)

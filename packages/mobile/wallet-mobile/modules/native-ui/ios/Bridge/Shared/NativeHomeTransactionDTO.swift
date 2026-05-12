@@ -15,6 +15,11 @@ struct NativeHomeTransactionDTO: Decodable {
     var phaseLabel: String? = nil
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
+    /// U10: race-leg classification (`'send'` / `'cancel'`).
+    /// Optional for back-compat — older payloads omit the field.
+    var legKind: String? = nil
+    /// U10: whether to expose the Cancel affordance for this row.
+    var canShowCancel: Bool? = nil
 }
 
 enum NativeHomeTransactionMapper {
@@ -28,7 +33,9 @@ enum NativeHomeTransactionMapper {
             kind: HomeTransactionKind(rawValue: dto.kind) ?? .received,
             avatar: avatar(from: dto.avatar),
             pending: dto.pending,
-            phaseLabel: dto.phaseLabel
+            phaseLabel: dto.phaseLabel,
+            legKind: dto.legKind ?? "send",
+            canShowCancel: dto.canShowCancel ?? false
         )
     }
 
