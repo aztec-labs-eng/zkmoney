@@ -427,3 +427,43 @@ struct ManualTransferContentView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("With Address") {
+    let vm = ManualTransferViewModel()
+    vm.visible = true
+    vm.depositAddress = "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
+    vm.tokenSymbol = "USDC"
+    vm.networkName = "Ethereum (ERC20)"
+    vm.qrPayload = "ethereum:0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ManualTransferContentView(
+            viewModel: vm,
+            onCopyTap: { print("copy") },
+            onShareTap: { print("share") },
+            onRefreshTap: { print("refresh") },
+            onBack: { print("back") }
+        )
+    }
+}
+
+#Preview("Generating") {
+    let vm = ManualTransferViewModel()
+    vm.visible = true
+    vm.depositAddress = ""
+    vm.tokenSymbol = "USDC"
+    vm.networkName = "Ethereum (ERC20)"
+    vm.isGenerating = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ManualTransferContentView(
+            viewModel: vm,
+            onCopyTap: { print("copy") },
+            onShareTap: { print("share") },
+            onRefreshTap: { print("refresh") },
+            onBack: { print("back") }
+        )
+    }
+}

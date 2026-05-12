@@ -411,3 +411,73 @@ class ContactAmountFlowViewModel: ObservableObject {
     /// rendering (held / failed states). Mirrors the U8 hook surface.
     @Published var parkedSendButtonState: ParkedSendButtonState? = nil
 }
+
+// MARK: - Preview
+
+private func makePreviewContactAmountVM(
+    mode: String = "send",
+    step: String = "amount"
+) -> ContactAmountFlowViewModel {
+    let vm = ContactAmountFlowViewModel()
+    vm.visible = true
+    vm.modeKey = mode
+    vm.step = step
+    vm.contact = PaymentContact(
+        id: "alice",
+        name: "Alice Anderson",
+        tag: "@alice",
+        address: nil,
+        addressKind: "aztec-l2",
+        provenance: nil,
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+    )
+    vm.currentUserName = "Honk"
+    vm.currentUserHandle = "@honktheg00se"
+    vm.balance = 1234.56
+    return vm
+}
+
+#Preview("Send - Amount") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(),
+        onBack: { print("back") },
+        onAmountEntered: { _ in print("amount_entered") },
+        onConfirmTap: { print("confirm") },
+        onCancelConfirm: { print("cancel_confirm") },
+        onDone: { print("done") },
+        onRetry: { print("retry") }
+    )
+}
+
+#Preview("Request - Amount") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(mode: "request"),
+        onBack: { print("back") },
+        onAmountEntered: { _ in print("amount_entered") },
+        onDone: { print("done") }
+    )
+}
+
+#Preview("Sending") {
+    let vm = makePreviewContactAmountVM(step: "sending")
+    vm.provingStage = "Generating proof"
+    vm.provingElapsed = 12
+    return ContactAmountFlowContentView(viewModel: vm)
+}
+
+#Preview("Failed") {
+    let vm = makePreviewContactAmountVM(step: "failed")
+    vm.errorMessage = "Transaction failed. Please try again."
+    return ContactAmountFlowContentView(
+        viewModel: vm,
+        onRetry: { print("retry") }
+    )
+}
+
+#Preview("Success") {
+    let vm = makePreviewContactAmountVM(step: "success")
+    return ContactAmountFlowContentView(
+        viewModel: vm,
+        onDone: { print("done") }
+    )
+}

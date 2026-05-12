@@ -196,3 +196,67 @@ class ContactDetailViewModel: ObservableObject {
     @Published var currentUserHandle: String = ""
     @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 }
+
+// MARK: - Preview
+
+private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -> ContactDetailViewModel {
+    let vm = ContactDetailViewModel()
+    vm.visible = true
+    vm.contact = PaymentContact(
+        id: "alice",
+        name: "Alice Anderson",
+        tag: "@alice",
+        address: l1 ? "0x1234abcd5678ef90" : nil,
+        addressKind: l1 ? "ethereum-l1" : "aztec-l2",
+        provenance: nil,
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+    )
+    vm.currentUserName = "Honk"
+    vm.currentUserHandle = "@honktheg00se"
+    if !empty {
+        vm.messages = [
+            ContactChatMessage(
+                id: "1",
+                dateLabel: "02 February",
+                timeLabel: "09:30",
+                amount: "+$15.00",
+                role: .incomingReceive(status: .confirmed)
+            ),
+            ContactChatMessage(
+                id: "2",
+                dateLabel: "03 February",
+                timeLabel: "11:15",
+                amount: "-$25.00",
+                role: .outgoingSend(status: .confirmed)
+            ),
+        ]
+    }
+    return vm
+}
+
+#Preview("With messages") {
+    ContactDetailContentView(
+        viewModel: makePreviewContactDetailVM(),
+        onBack: { print("back") },
+        onSend: { print("send") },
+        onRequest: { print("request") }
+    )
+}
+
+#Preview("Empty") {
+    ContactDetailContentView(
+        viewModel: makePreviewContactDetailVM(empty: true),
+        onBack: { print("back") },
+        onSend: { print("send") },
+        onRequest: { print("request") }
+    )
+}
+
+#Preview("L1 address") {
+    ContactDetailContentView(
+        viewModel: makePreviewContactDetailVM(l1: true),
+        onBack: { print("back") },
+        onDeposit: { print("deposit") },
+        onWithdraw: { print("withdraw") }
+    )
+}

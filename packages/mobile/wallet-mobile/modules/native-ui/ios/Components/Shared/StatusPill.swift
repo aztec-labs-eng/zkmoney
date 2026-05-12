@@ -36,3 +36,18 @@ struct StatusPill: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 16) {
+            StatusPill(label: "Successful", icon: "checkmark.circle.fill", iconColor: AppTheme.accentGreen)
+            StatusPill(label: "Awaiting claim", icon: "clock.fill", iconColor: AppTheme.accentGold)
+            StatusPill(label: "You owe", icon: "exclamationmark.circle.fill", labelColor: AppTheme.accentPink, iconColor: AppTheme.accentPink)
+            StatusPill(label: "Unverified")
+        }
+        .padding(24)
+    }
+}

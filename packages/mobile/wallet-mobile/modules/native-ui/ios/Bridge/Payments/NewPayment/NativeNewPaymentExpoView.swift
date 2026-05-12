@@ -1,12 +1,6 @@
 import ExpoModulesCore
 import SwiftUI
 
-class NewPaymentViewModel: ObservableObject {
-    @Published var visible: Bool = false
-    @Published var contacts: [ContactOption] = []
-    @Published var showBack: Bool = true
-}
-
 public final class NativeNewPaymentExpoView: ExpoView {
     private var hostingController: UIHostingController<NewPaymentContentView>?
     let viewModel = NewPaymentViewModel()

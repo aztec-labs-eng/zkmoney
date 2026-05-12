@@ -1,10 +1,6 @@
 import ExpoModulesCore
 import SwiftUI
 
-class OnchainTransferSheetViewModel: ObservableObject {
-    @Published var visible: Bool = false
-}
-
 public final class NativeOnchainTransferSheetExpoView: ExpoView {
     private var hostingController: UIHostingController<OnchainTransferSheetWrapperView>?
     let viewModel = OnchainTransferSheetViewModel()

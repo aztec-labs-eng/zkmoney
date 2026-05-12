@@ -56,3 +56,28 @@ struct ActivityFilterPills: View {
         .accessibilityIdentifier("activity-filter-\(filter.rawValue)")
     }
 }
+
+// MARK: - Preview
+
+private struct ActivityFilterPillsPreviewHost: View {
+    @State private var activeFilter: ActivityFilter?
+
+    init(initial: ActivityFilter? = nil) {
+        _activeFilter = State(initialValue: initial)
+    }
+
+    var body: some View {
+        ZStack {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            ActivityFilterPills(activeFilter: $activeFilter)
+        }
+    }
+}
+
+#Preview("No Filter") {
+    ActivityFilterPillsPreviewHost()
+}
+
+#Preview("Sent Active") {
+    ActivityFilterPillsPreviewHost(initial: .sent)
+}

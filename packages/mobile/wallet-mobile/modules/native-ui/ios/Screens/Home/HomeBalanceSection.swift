@@ -32,3 +32,31 @@ struct HomeBalanceSection: View {
         .accessibilityIdentifier("home-balance")
     }
 }
+
+// MARK: - Preview
+
+#Preview("Visible") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeBalanceSection(
+            label: "Available Balance",
+            amount: "$1,234.56",
+            isHidden: false,
+            onToggleVisibility: { print("toggle_visibility") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Hidden") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeBalanceSection(
+            label: "Available Balance",
+            amount: "$1,234.56",
+            isHidden: true,
+            onToggleVisibility: { print("toggle_visibility") }
+        )
+        .padding(20)
+    }
+}

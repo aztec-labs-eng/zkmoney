@@ -122,3 +122,22 @@ struct ActivityRecoveryCard: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityRecoveryCard(
+            counterparty: "Alice",
+            timestamp: Date().addingTimeInterval(-3600),
+            amount: "$120.00",
+            avatar: .brandGradientIcon(systemName: "arrow.up"),
+            kind: .outgoingLink,
+            message: "Something went wrong with this transaction. Recover funds",
+            ctaTitle: "Recover funds",
+            onRecover: { print("recover") }
+        )
+        .padding(24)
+    }
+}

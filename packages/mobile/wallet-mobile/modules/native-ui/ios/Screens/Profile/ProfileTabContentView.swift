@@ -121,3 +121,26 @@ struct ProfileTabContentView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    let vm = ProfileTabViewModel()
+    vm.visible = true
+    vm.tag = "honktheg00se"
+    vm.referralEnabled = true
+    vm.referralAmountLabel = "$120"
+    vm.referralPerInviteLabel = "$10 per invite"
+    vm.notificationsEnabled = true
+    vm.appVersion = "1.0.0"
+    vm.securityHasIssues = false
+    return ProfileTabContentView(
+        viewModel: vm,
+        onShowTagQR: { print("show_tag_qr") },
+        onReferralTap: { print("referral") },
+        onAccountPrivacyTap: { print("account_privacy") },
+        onSecurityPrivacyTap: { print("security_privacy") },
+        onNotificationsToggle: { v in print("notifications_\(v)") },
+        onOpenExternalUrl: { kind in print("open_\(kind)") }
+    )
+}

@@ -132,3 +132,21 @@ struct ActivityFailedStatusPill: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Progress Ring") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxProgressRing(progress: 0.45, icon: "arrowshape.turn.up.right.fill")
+            .frame(width: 80, height: 80)
+    }
+}
+
+#Preview("Loading Bar") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxLoadingBar(progress: 0.6, timeRemaining: "3 minutes remaining...")
+            .padding(24)
+    }
+}

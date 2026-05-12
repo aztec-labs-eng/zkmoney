@@ -164,3 +164,36 @@ struct EditTagSheetContentView: View {
             )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Default") {
+    let vm = EditTagSheetViewModel()
+    vm.initialTag = "honktheg00se"
+    vm.input = "honktheg00se"
+    vm.visible = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        EditTagSheetContentView(
+            viewModel: vm,
+            onDismiss: { print("dismiss") },
+            onSubmit: { tag in print("submit_\(tag)") }
+        )
+    }
+}
+
+#Preview("Error") {
+    let vm = EditTagSheetViewModel()
+    vm.initialTag = "honktheg00se"
+    vm.input = "taken"
+    vm.errorMessage = "That tag is already taken."
+    vm.visible = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        EditTagSheetContentView(
+            viewModel: vm,
+            onDismiss: { print("dismiss") },
+            onSubmit: { tag in print("submit_\(tag)") }
+        )
+    }
+}

@@ -119,3 +119,24 @@ struct AccountCreationContentView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Idle") {
+    let vm = AccountCreationViewModel()
+    return AccountCreationContentView(viewModel: vm, onCreateTap: { print("create") })
+}
+
+#Preview("Creating") {
+    let vm = AccountCreationViewModel()
+    vm.isCreating = true
+    vm.status = "Generating keys and creating your private wallet..."
+    vm.progress = 0.4
+    return AccountCreationContentView(viewModel: vm, onCreateTap: { print("create") })
+}
+
+#Preview("Error") {
+    let vm = AccountCreationViewModel()
+    vm.error = "Failed to create wallet. Please check your connection and try again."
+    return AccountCreationContentView(viewModel: vm, onCreateTap: { print("retry") })
+}

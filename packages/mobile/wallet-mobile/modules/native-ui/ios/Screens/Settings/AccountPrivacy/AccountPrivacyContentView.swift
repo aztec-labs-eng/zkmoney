@@ -177,3 +177,27 @@ struct AccountPrivacyContentView: View {
         .accessibilityLabel("Preferences, locked. Language: English, Currency: USD, Theme: Dark.")
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    let vm = AccountPrivacyViewModel()
+    vm.visible = true
+    vm.tag = "honktheg00se"
+    vm.emailMasked = "h***@example.com"
+    vm.zkPassportState = "verified"
+    vm.xAccountState = "linked"
+    vm.xHandle = "@honktheg00se"
+    vm.discoverable = true
+    return AccountPrivacyContentView(
+        viewModel: vm,
+        onBack: { print("back") },
+        onEditAvatar: { print("edit_avatar") },
+        onEditTag: { print("edit_tag") },
+        onEditEmail: { print("edit_email") },
+        onZkPassportTap: { print("zk_passport") },
+        onLinkXAccount: { print("link_x") },
+        onUnlinkXAccount: { print("unlink_x") },
+        onDiscoverabilityToggle: { v in print("discoverable_\(v)") }
+    )
+}

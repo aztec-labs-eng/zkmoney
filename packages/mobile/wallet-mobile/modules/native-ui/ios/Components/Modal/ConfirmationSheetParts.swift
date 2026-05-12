@@ -149,3 +149,76 @@ struct ConfirmationSheetDetailRow: View {
         .padding(.vertical, 4)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Header") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ConfirmationSheetHeader(title: "Confirm send", onClose: { print("close_tapped") })
+            .padding(20)
+    }
+}
+
+#Preview("Section Label") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(alignment: .leading, spacing: 8) {
+            ConfirmationSheetSectionLabel("From")
+            ConfirmationSheetSectionLabel("To")
+        }
+        .padding(20)
+    }
+}
+
+#Preview("Party Card") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 12) {
+            ConfirmationSheetPartyCard(
+                name: "Honk",
+                handle: "@honktheg00se",
+                trailingText: "-$42.00",
+                trailingSubtitle: "42.00",
+                showsTrailingTokenIcon: true,
+                avatar: {
+                    GradientInitialAvatar(
+                        name: "Honk",
+                        colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
+                        size: 40,
+                        ringed: true
+                    )
+                }
+            )
+            ConfirmationSheetPartyCard(
+                name: "Alice",
+                handle: "@alice",
+                trailingText: "+$42.00",
+                nameBadge: "verified",
+                trailingColor: AppTheme.accentGreen,
+                trailingSubtitle: "42.00",
+                showsTrailingTokenIcon: false,
+                avatar: {
+                    GradientInitialAvatar(
+                        name: "Alice",
+                        colors: [AppTheme.accentPink, AppTheme.accentGold],
+                        size: 40
+                    )
+                }
+            )
+        }
+        .padding(20)
+    }
+}
+
+#Preview("Detail Row") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 0) {
+            ConfirmationSheetDetailRow(label: "Network fee", value: "$0.04")
+            ConfirmationSheetDetailRow(label: "Total", value: "$42.04")
+            ConfirmationSheetDetailRow(label: "Memo", value: "Lunch — thanks!")
+        }
+        .padding(20)
+    }
+}

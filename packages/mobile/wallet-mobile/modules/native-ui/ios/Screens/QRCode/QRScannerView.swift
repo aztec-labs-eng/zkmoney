@@ -472,3 +472,12 @@ private final class CameraPreviewUIView: UIView {
     override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
     var videoPreviewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
 }
+
+// MARK: - Preview
+
+#Preview {
+    QRScannerView(
+        onClose: { print("close") },
+        onScanResult: { result in print("scanned_\(result)") }
+    )
+}

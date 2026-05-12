@@ -19,3 +19,37 @@ struct ErrorScreenContentView: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Dismissable") {
+    let vm = ErrorScreenViewModel()
+    vm.primaryText = "Something went wrong"
+    vm.secondaryText = "We couldn't complete your request. Please try again."
+    vm.buttonLabel = "Try again"
+    vm.dismissable = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ErrorScreenContentView(
+            viewModel: vm,
+            onAction: { print("action") },
+            onDismiss: { print("dismiss") }
+        )
+    }
+}
+
+#Preview("Non-Dismissable") {
+    let vm = ErrorScreenViewModel()
+    vm.primaryText = "Network unavailable"
+    vm.secondaryText = "Please check your connection and try again."
+    vm.buttonLabel = "Retry"
+    vm.dismissable = false
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ErrorScreenContentView(
+            viewModel: vm,
+            onAction: { print("action") },
+            onDismiss: { print("dismiss") }
+        )
+    }
+}

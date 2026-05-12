@@ -485,3 +485,47 @@ struct AddContactSheetView: View {
         "\(count) \(singular)\(count == 1 ? "" : "s")"
     }
 }
+
+// MARK: - Preview
+
+#Preview("Empty") {
+    let vm = AddContactSheetViewModel()
+    vm.visible = true
+    return AddContactSheetView(
+        viewModel: vm,
+        onDismiss: { print("dismiss") },
+        onContactTap: { _, _, _ in print("contact_tap") },
+        onDirectoryTap: { _, _, _ in print("directory_tap") },
+        onScanTap: { print("scan") },
+        onSubmit: { _, _ in print("submit") },
+        onPaymentLinkTap: { print("payment_link") },
+        onOnchainTransferTap: { print("onchain_transfer") }
+    )
+}
+
+#Preview("Saved Contacts") {
+    let vm = AddContactSheetViewModel()
+    vm.visible = true
+    vm.savedContacts = [
+        ContactOption(id: "1", name: "Alice Anderson", tag: "@alice", address: nil, addressKind: "aztec-l2"),
+        ContactOption(id: "2", name: "Bob Brown", tag: "@bob", address: nil, addressKind: "aztec-l2"),
+        ContactOption(id: "3", name: "Carol Chen", tag: "@carol", address: nil, addressKind: "aztec-l2"),
+    ]
+    return AddContactSheetView(
+        viewModel: vm,
+        onDismiss: { print("dismiss") }
+    )
+}
+
+#Preview("No Results") {
+    let vm = AddContactSheetViewModel()
+    vm.visible = true
+    vm.searchText = "honktheg00se"
+    return AddContactSheetView(
+        viewModel: vm,
+        onDismiss: { print("dismiss") },
+        onSubmit: { _, _ in print("submit") },
+        onPaymentLinkTap: { print("payment_link") },
+        onOnchainTransferTap: { print("onchain_transfer") }
+    )
+}

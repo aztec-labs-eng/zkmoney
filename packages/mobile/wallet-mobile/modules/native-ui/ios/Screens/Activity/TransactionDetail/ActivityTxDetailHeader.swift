@@ -31,3 +31,16 @@ struct ActivityTxDetailHeader: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxDetailHeader(
+            title: "Transaction details",
+            onClose: { print("close") }
+        )
+        .padding(24)
+    }
+}
