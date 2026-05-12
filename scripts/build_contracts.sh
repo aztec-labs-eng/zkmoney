@@ -352,3 +352,19 @@ else
 fi
 
 echo "Compiled contract outputs are available in: $COMPILED_TARGET_DIR"
+
+# 7) Propagate the freshly-built artifacts (JSON + codegen .ts) into
+# packages/contracts/dist/ so workspace consumers (backend, sdk, mobile) pick
+# them up. `getHardcodedArtifact` in src/services/utils.ts imports the JSON
+# via a relative path, and consumers resolve it through the package's compiled
+# `dist/` output — without this rebuild, `src/artifacts/target/.../foo.json`
+# stays fresh while `dist/artifacts/target/.../foo.json` stays stale, and the
+# backend deploys whichever class id the stale `dist/` JSON describes.
+# Opt out with SKIP_CONTRACTS_DIST_REBUILD=1 (e.g., when CI's outer pipeline
+# runs `pnpm build` immediately after this script anyway).
+if [[ "${SKIP_CONTRACTS_DIST_REBUILD:-0}" != "1" ]]; then
+  echo "============================================================"
+  echo "Rebuilding @obsidion/contracts to propagate artifacts to dist/"
+  echo "============================================================"
+  pnpm --filter @obsidion/contracts build
+fi
