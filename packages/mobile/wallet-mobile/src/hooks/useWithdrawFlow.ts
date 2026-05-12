@@ -19,19 +19,20 @@
  *     isPreSignError — only confirmed pre-sign failures (WebAuthn cancel,
  *     validation throws) remove the seed record. Post-sign failures patch it
  *     to phase='failed' so a potentially-landed burn stays recoverable.
- *   - U2 cancel-refactor: replaces park-for-re-tap with abort-and-discard.
- *     `cancel()` calls `wallet.requestLocalCancel`; on `'aborted-local'`,
- *     writes CANCELLED via the cross-store router (registry routes the
- *     localId to `WithdrawalStorage.cancelByLocalId`) and parks the modal
- *     in `cleaning-up` until BB drains (operation-context-change releases
- *     back to the confirm step with state intact). On `'too-late'`, the L2
- *     burn already submitted — alert + dismiss to home; do NOT corrupt the row.
+ *   - U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): replaces
+ *     park-for-re-tap with abort-and-discard. `cancel()` calls
+ *     `wallet.requestLocalCancel`; on `'aborted-local'`, writes CANCELLED
+ *     via the cross-store router and the hook's `onCleaningUp` synchronously
+ *     returns the modal to the confirm step (recipient + amount preserved).
+ *     BB-drain ref cleanup runs out-of-band via the hook's auto-drain
+ *     subscription + `onAbortDrained`. On `'too-late'`, the L2 burn already
+ *     submitted — alert + dismiss to home; do NOT corrupt the row.
  *   - Stale closures: values that cross the exitToL1Private await (recipient,
  *     amount, alias) are captured into a ref at Confirm tap so the hook can't
  *     read a mutated state mid-flight.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import { isHash, type Address, type Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
@@ -79,12 +80,11 @@ function mapProvingStageToWithdrawStatus(stage: ProvingStage): QueueStatus | und
 }
 
 /**
- * U2 cancel-refactor: `"cleaning-up"` is a transient state entered after a
- * successful `cancelPreSubmitByQueueId` writeback. The modal sits with Cancel
- * disabled while BB native finishes the discarded prove in the background;
- * once `withProvingScope`'s finally clears the operation context, the
- * `operation-context-change` listener releases us back to `"confirm"` with
- * input fields preserved.
+ * `"cleaning-up"` is unreachable after the U2 immediate-dismiss refactor
+ * (post-2026-05-12 plan) — the hook's `onCleaningUp` now synchronously
+ * returns to `"confirm"` without entering this intermediate state. Kept
+ * in the type + SwiftUI render branches as dead code for a follow-up
+ * cleanup PR.
  */
 export type WithdrawStep =
   | "idle"
@@ -157,9 +157,10 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
    *   CANCELLED to `WithdrawalStorage` via the cross-store router (the
    *   row source registered by `recordPreSubmitWithdrawRow` routes the
    *   localId to `WithdrawalStorage.cancelByLocalId`); emit the
-   *   cancelled-local terminal-state event; transition to
-   *   `cleaning-up` and wait for BB drain (operation-context-change releases
-   *   us back to `confirm` with state preserved).
+   *   cancelled-local terminal-state event; the hook's `onCleaningUp`
+   *   synchronously returns the modal to `confirm` with state preserved
+   *   (no visible "cleaning-up" intermediate). BB-drain ref cleanup runs
+   *   out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
    * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
    *   or persist). The L2 burn already submitted; corrupting the row to
    *   CANCELLED would mis-classify a successful withdrawal. Surface alert
@@ -226,12 +227,24 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // prop-disable has not yet propagated via DispatchQueue.main.async. Set
   // synchronously on entry, released in finally so a throw can't strand it.
   const inFlightRef = useRef<boolean>(false)
+  // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
+  // pre-wallet-context window. `pendingDraftRef` is set synchronously
+  // BEFORE the first await, but the wallet's `withProvingScope` doesn't
+  // register an operation context until inside `bridgeService.exitToL1Private`
+  // (after `recordPreSubmitWithdrawRow`). During that window
+  // `wallet.requestLocalCancel()` returns `'no-active-prove'` — silent
+  // no-op that drops the user's visible Cancel tap. The wrapper `cancel`
+  // invalidates this Symbol; the resume check inside `submit` tears down
+  // the seed record before the wallet is dispatched. Mirrors the
+  // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`
+  // and `usePaymentFlow.handleConfirmSend`.
+  const inFlightAttemptRef = useRef<symbol | null>(null)
 
-  // U1 cancel-refactor: shared cancel state machine + double-tap latch.
-  // Hook owns synchronous-before-async ordering, the writeback-failure
-  // auto-reset of the latch, and the 4-branch state machine. Per-flow
-  // wrapper concerns (the step !== "sending" guard, the !draft guard)
-  // stay at the wrapper below.
+  // U1+U2 cancel-refactor: shared cancel state machine + double-tap latch +
+  // immediate-dismiss contract. `onCleaningUp` synchronously returns the
+  // user to the confirm screen (the originating step they tapped Confirm
+  // from); the hook's `onAbortDrained` cleans up the in-flight refs once
+  // BB native drains.
   const inFlowCancel = useInFlowCancel({
     wallet: obsidionWallet ?? undefined,
     kind: "withdraw",
@@ -240,7 +253,19 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       return d ? { queueId: d.localId, operationId: d.operationId } : null
     }, []),
     onCleaningUp: useCallback(() => {
-      setStep("cleaning-up")
+      // U2 immediate-dismiss: return to confirm with recipient + amount
+      // preserved (the user came FROM confirm when they tapped Confirm —
+      // the "back here" target is confirm, not amount).
+      setStep("confirm")
+      setErrorMessage("")
+    }, []),
+    onAbortDrained: useCallback(() => {
+      // U2: BB-drain ref cleanup. pendingDraftRef carries the localId /
+      // operationId / l2TxHash captured at Confirm tap; cleared once BB
+      // finishes draining the aborted prove. inFlightRef is the
+      // reentrance guard for submit().
+      pendingDraftRef.current = null
+      inFlightRef.current = false
     }, []),
     onTooLate: useCallback(() => {
       Alert.alert("Withdrawal sent", "Withdrawal already sent — view it in Activity")
@@ -259,12 +284,12 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       provingProgress.emitReset()
     }, []),
     onWritebackFailed: useCallback((err) => {
-      // Stay in cleaning-up so BB native gets to drain before a re-tap of
-      // Confirm tries to start a new prove (which would throw
-      // LocalProvingInFlight). The error surfaces inline; the cleaning-up
-      // release effect navigates back when the operation context clears.
+      // Surface the failure inline on the confirm screen. The next user
+      // gesture (re-tap Confirm) clears the message via setErrorMessage("")
+      // at the top of submit(). The hook's auto-drain subscription
+      // independently fires onAbortDrained when BB drains to clean refs.
       console.warn(
-        "[useWithdrawFlow] cancelPreSubmitByQueueId failed; staying in cleaning-up for BB drain:",
+        "[useWithdrawFlow] cancelPreSubmitByQueueId failed; surfacing inline error:",
         err,
       )
       setErrorMessage(
@@ -279,41 +304,12 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
   // independent of the React state used by the modal.
 
-  // ─── Cleaning-up state release (U2 cancel-refactor) ───────────────────────
-  //
-  // After a successful CANCELLED writeback, the modal sits in
-  // `step = "cleaning-up"`. BB native finishes the discarded prove in the
-  // background; when `withProvingScope`'s finally fires, the operation
-  // context clears and we navigate back to `step = "confirm"` with input
-  // fields preserved. Mirrors `usePaymentFlow`'s U1 pattern.
-  useEffect(() => {
-    if (step !== "cleaning-up") return
-    const releaseToConfirm = () => {
-      // Reset reentrance guard so a subsequent Confirm tap can re-arm.
-      inFlightRef.current = false
-      pendingDraftRef.current = null
-      // Release the hook's double-tap latch so a fresh cancel attempt
-      // (after the user re-enters and taps Cancel again) can re-acquire it.
-      inFlowCancel.resetCancelLatch()
-      setStep("confirm")
-    }
-    // Immediate-clear race: the context may have cleared between when
-    // `cancel()` set the step and when this effect ran. Check synchronously
-    // before subscribing to avoid hanging in cleaning-up forever.
-    if (provingProgress.getCurrentOperationContext() === undefined) {
-      releaseToConfirm()
-      return
-    }
-    const handleContextChange = (ev: { context: unknown }) => {
-      if (ev.context === undefined) {
-        releaseToConfirm()
-      }
-    }
-    provingProgress.on("operation-context-change", handleContextChange)
-    return () => {
-      provingProgress.off("operation-context-change", handleContextChange)
-    }
-  }, [step, inFlowCancel])
+  // U2 cancel-refactor (immediate-dismiss): the previous cleaning-up
+  // release effect (gated on `step === "cleaning-up"`) is gone.
+  // `useInFlowCancel`'s internal auto-drain subscription owns latch reset
+  // + ref cleanup via the `onAbortDrained` callback wired above. The
+  // "cleaning-up" enum value remains in `WithdrawStep` as dead code for
+  // a follow-up cleanup PR (SwiftUI render branches also untouched).
 
   // ── Actions ────────────────────────────────────────────────────────────────
 
@@ -351,6 +347,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       return
     }
     inFlightRef.current = true
+
+    // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
+    // pre-wallet-context window. Set BEFORE any state changes so a
+    // Cancel tap during the `recordPreSubmitWithdrawRow` await can
+    // invalidate this attempt and the resume check below tears down the
+    // seed record before the wallet is dispatched.
+    const attemptId = Symbol("withdraw-submit")
+    inFlightAttemptRef.current = attemptId
 
     try {
       if (!bridgeService) {
@@ -419,6 +423,28 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         setStep("failed")
         pendingDraftRef.current = null
         lifecycle.unregisterRowSource(draft.localId)
+        return
+      }
+
+      // Round-4 SHOULD-FIX (Codex): if Cancel was tapped during the
+      // `recordPreSubmitWithdrawRow` await, the wrapper `cancel`
+      // invalidated `inFlightAttemptRef`. Tear down the seed record and
+      // bail before dispatching the wallet — closes the
+      // pre-wallet-context silent-drop class (mirrors the post-mint
+      // Symbol gates in `usePaymentFlow.handleConfirmSend` and
+      // `SendFundsLinkNative.handleSendTap`).
+      if (inFlightAttemptRef.current !== attemptId) {
+        try {
+          await store.remove(draft.localId)
+        } catch (removeErr) {
+          console.warn(
+            "[useWithdrawFlow] failed to remove seed record after pre-context cancel:",
+            removeErr,
+          )
+        }
+        lifecycle.unregisterRowSource(draft.localId)
+        pendingDraftRef.current = null
+        // inFlightRef + step already cleared by the wrapper cancel.
         return
       }
 
@@ -586,19 +612,20 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
         })()
       } catch (err) {
-        // U2 cancel-refactor: AbortError early-return. `cancel()` already
-        // wrote CANCELLED via the cross-store router and put the modal in
-        // `cleaning-up`; falling through to the generic-failure writeback
+        // U2 cancel-refactor (immediate-dismiss): AbortError early-return.
+        // `cancel()` already wrote CANCELLED via the cross-store router and
+        // the hook's `onCleaningUp` already returned the modal to `confirm`
+        // synchronously; falling through to the generic-failure writeback
         // would clobber the row's `cancelReason` with a generic error
         // message and flip the modal to `failed`.
         const isAbort =
           err instanceof Error && (err.name === "AbortError" || err.message === "AbortError")
         if (isAbort) {
           detailedStatusOff()
-          // Leave pendingDraftRef intact — the cleaning-up→confirm transition
-          // nulls it. Don't emitReset() either; the wallet's scope finally
-          // owns the operation-context-change emission that releases the
-          // modal back to `confirm`.
+          // pendingDraftRef + inFlightRef are cleared by the hook's
+          // `onAbortDrained` once BB native drains. Don't emitReset() —
+          // the wallet's scope finally owns the operation-context-change
+          // emission that releases the drain subscription.
           return
         }
 
@@ -741,16 +768,19 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   }, [])
 
   /**
-   * U2 cancel-refactor: cancel during the sending step (abort, not park).
+   * U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan):
+   * cancel during the sending step (abort, not park).
    *
    * Calls `wallet.requestLocalCancel`. On `'aborted-local'`, writes
    * CANCELLED to `WithdrawalStorage` via the cross-store router (the
    * row source registered by `recordPreSubmitWithdrawRow` routes the
    * localId to `WithdrawalStorage.cancelByLocalId`), emits the
-   * cancelled-local terminal-state event, and parks the modal in
-   * `cleaning-up` until BB native drains. On `'too-late'`, the L2 burn
-   * already submitted — alert + reset to home (the row tracker continues
-   * normally and the activity-tab bubble surfaces the tx).
+   * cancelled-local terminal-state event, and the hook's `onCleaningUp`
+   * synchronously returns the modal to `confirm` with recipient + amount
+   * preserved. BB-drain ref cleanup runs out-of-band via `onAbortDrained`.
+   * On `'too-late'`, the L2 burn already submitted — alert + reset to
+   * home (the row tracker continues normally and the activity-tab bubble
+   * surfaces the tx).
    */
   const cancel = useCallback(() => {
     if (!obsidionWallet) {
@@ -776,6 +806,18 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setStep("confirm")
       return
     }
+    // Round-4 SHOULD-FIX (Codex): synchronously invalidate the attempt
+    // token + transition UI back to confirm. The submit() resume check
+    // (after `recordPreSubmitWithdrawRow`) tears down the seed record
+    // if invalidated mid-pre-context-window. For the post-context
+    // (proving) window, the hook's `onCleaningUp` also setStep("confirm")
+    // (idempotent) and writes CANCELLED via the cross-store router.
+    // For the no-active-prove / suspended-no-op paths (hook silently
+    // no-ops), the wrapper's transition is the only thing that moves
+    // the UI — closing the silent-drop class.
+    inFlightAttemptRef.current = null
+    setStep("confirm")
+    setErrorMessage("")
     inFlowCancel.cancel()
   }, [obsidionWallet, step, reset, inFlowCancel])
 
