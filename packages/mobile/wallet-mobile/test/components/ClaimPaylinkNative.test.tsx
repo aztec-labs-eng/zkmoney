@@ -459,6 +459,13 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
           resolveClaim = res
         }),
     )
+    // U1 cancel-refactor: keep `getCurrentOperationContext` truthy so the
+    // hook's inline sync-flush does NOT fire on cancel — we want the
+    // normal-order path where writeback `.catch` runs while the latch
+    // still owns its attempt token. Without this, the flush clears the
+    // latch before the rejection lands and `onWritebackFailed` is silently
+    // suppressed (the documented immediate-clear race path).
+    mocks.getCurrentOperationContext.mockReturnValue({ operationId: "op-1" })
     // First writeback rejects; second (the retry) resolves.
     mocks.cancelPreSubmitByQueueId
       .mockImplementationOnce(() => Promise.reject(new Error("storage down")))
