@@ -1,0 +1,442 @@
+/**
+ * XmtpInboxReceiverDriver — foreground-only polling loop that walks all
+ * consented XMTP conversations every 5s and dispatches new
+ * AztecSendTransfer messages to TransferReceiver.
+ *
+ * Why this exists: useXmtpConversation only processes the currently-open
+ * DM. A user who never opens the chat with a contact who paid them never
+ * sees the receive land in TransactionStore at all. This driver runs
+ * independently of any tab / hook so verified incoming transfers are
+ * ingested for every consented conversation, on a single 5s cadence,
+ * while the app is foregrounded.
+ *
+ * Lifecycle is owned by the wiring (app/_layout.tsx):
+ *   - `start()` after PXE + XMTP are both ready (idempotent)
+ *   - `stop()` on AppState "background"
+ *   - `start()` on AppState "active"
+ *   - `inactive` transitions are intentionally ignored
+ *
+ * The driver does NOT touch XmtpClientManager.startStreams / stopStreams —
+ * those no-op placeholders belong to a future XMTP-streaming workstream
+ * unrelated to the receiver loop.
+ *
+ * Correctness invariants:
+ *   - Watermark map is bound to the live xmtpInstallationId. On mismatch
+ *     (backup-restore rotates the installation), all per-conversation
+ *     watermarks reset; the in-lock txHash idempotency at the store layer
+ *     defends against duplicate rows on the reprocess.
+ *   - Watermark advances on accepted | rejected | duplicate. On deferred
+ *     (or a per-message throw), the watermark stays unmoved and the
+ *     message is re-presented on the next cycle.
+ *   - Verifier-call budget is global per pollOnce (50); when exhausted,
+ *     the next cycle resumes from `resumeConversationId` so under
+ *     sustained backlog every conversation is eventually visited.
+ *   - All persistence happens in one AsyncStorage write at end of cycle.
+ *     A mid-cycle crash drops the in-memory advances; reprocessed rows
+ *     hit the store-layer idempotency.
+ */
+
+import type {
+  Conversation,
+  DecodedMessage,
+} from "@xmtp/react-native-sdk"
+
+import {
+  type IStorageAdapter,
+  type ReceiveInput,
+  type ReceiveStatus,
+} from "@obsidion/front-core"
+
+/**
+ * Structural surface the driver consumes from `TransferReceiver`. Using a
+ * tiny structural type (rather than the class) keeps tests trivial — a
+ * hand-rolled fake `{ processMessage: async (...) => ... }` satisfies it,
+ * and the real `TransferReceiver` instance also satisfies it because the
+ * method signature matches.
+ */
+export interface TransferReceiverLike {
+  processMessage(input: ReceiveInput): Promise<ReceiveStatus>
+}
+
+/**
+ * Structural surface from `XmtpClientManager`. Same reasoning as
+ * `TransferReceiverLike` — keeps tests trivial; the real manager
+ * satisfies it because the methods/accessor exist.
+ */
+export interface XmtpClientManagerLike {
+  isReady(): boolean
+  readonly installationId: string | null
+  listConversations(): Promise<Conversation<any>[]>
+  messagesAfter(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]>
+}
+import { type AztecSendTransferContent } from "@obsidion/sdk"
+
+const POLL_INTERVAL_MS = 5_000
+const VERIFIER_BUDGET_PER_CYCLE = 50
+const WATERMARK_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/watermarks/v1"
+
+// Hardcoded to match the string the XMTP RN SDK puts on
+// `DecodedMessage.contentTypeId`. Matches the precedent in
+// useXmtpConversation.ts. Bumping the codec version requires updating
+// this string in both places.
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+
+export interface CurrentAccountInfo {
+  tag: string
+  l2Address: string
+  rollupId: string
+}
+
+interface DriverLogger {
+  log: (...args: unknown[]) => void
+  warn: (...args: unknown[]) => void
+}
+
+interface WatermarkMap {
+  installationId: string | null
+  watermarks: Record<string, number> // conversationId -> lastSentNs
+  resumeConversationId?: string
+}
+
+export interface XmtpInboxReceiverDriverOptions {
+  xmtp: XmtpClientManagerLike
+  receiver: TransferReceiverLike
+  /**
+   * Resolves the current Aztec account context for receiver.processMessage.
+   * Returns null when no account is available (locked / mid-switch); the
+   * driver defers the cycle in that case.
+   */
+  currentAccount: () => Promise<CurrentAccountInfo | null>
+  asyncStorage: IStorageAdapter
+  logger?: DriverLogger
+  /** Override for tests; defaults to POLL_INTERVAL_MS. */
+  pollIntervalMs?: number
+  /** Override for tests; defaults to VERIFIER_BUDGET_PER_CYCLE. */
+  verifierBudgetPerCycle?: number
+}
+
+export class XmtpInboxReceiverDriver {
+  private static instance: XmtpInboxReceiverDriver | null = null
+
+  /**
+   * Process-wide singleton. The wiring constructs exactly once after PXE +
+   * XMTP are ready. Subsequent calls return the existing instance — useful
+   * for hot-reload scenarios where the layout effect may re-run.
+   */
+  static getOrCreate(opts: XmtpInboxReceiverDriverOptions): XmtpInboxReceiverDriver {
+    if (!XmtpInboxReceiverDriver.instance) {
+      XmtpInboxReceiverDriver.instance = new XmtpInboxReceiverDriver(opts)
+    }
+    return XmtpInboxReceiverDriver.instance
+  }
+
+  /** Test-only escape hatch. */
+  static resetInstance(): void {
+    XmtpInboxReceiverDriver.instance?.stop()
+    XmtpInboxReceiverDriver.instance = null
+  }
+
+  private readonly pollIntervalMs: number
+  private readonly verifierBudgetPerCycle: number
+  private intervalHandle: ReturnType<typeof setInterval> | null = null
+  private running = false
+  private state: WatermarkMap = { installationId: null, watermarks: {} }
+  private loaded = false
+
+  constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
+    this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
+    this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
+  }
+
+  /**
+   * Start the polling loop. Idempotent — calling on an already-started
+   * driver is a no-op. Fires `pollOnce()` immediately so foreground
+   * transitions feel responsive, then re-runs every `pollIntervalMs`.
+   */
+  async start(): Promise<void> {
+    if (this.intervalHandle) return
+    await this.loadIfNeeded()
+    // Fire immediately; subsequent ticks are interval-driven.
+    void this.pollOnce()
+    this.intervalHandle = setInterval(() => {
+      void this.pollOnce()
+    }, this.pollIntervalMs)
+  }
+
+  /**
+   * Stop the polling loop. An in-flight `pollOnce()` finishes its current
+   * iteration and exits at the next await boundary.
+   */
+  stop(): void {
+    if (this.intervalHandle !== null) {
+      clearInterval(this.intervalHandle)
+      this.intervalHandle = null
+    }
+  }
+
+  /**
+   * Run one cycle. Public for tests; the timer calls it internally too.
+   * Re-entrant calls are dropped on the floor — see `running` guard.
+   */
+  async pollOnce(): Promise<void> {
+    if (this.running) return
+    this.running = true
+    try {
+      await this.runCycle()
+    } catch (err) {
+      this.warn("pollOnce threw", err)
+    } finally {
+      this.running = false
+    }
+  }
+
+  // ── Internal ──────────────────────────────────────────────────────────
+
+  private async runCycle(): Promise<void> {
+    await this.loadIfNeeded()
+
+    const currentAccount = await this.opts.currentAccount()
+    if (!currentAccount) return
+
+    if (!this.opts.xmtp.isReady()) return
+
+    // installationId mismatch resets all watermarks. Bound to the live
+    // client so a backup-restore (new installationId, same inboxId)
+    // triggers a reset rather than silently skipping unread messages.
+    const liveInstallationId = this.opts.xmtp.installationId
+    if (liveInstallationId && this.state.installationId !== liveInstallationId) {
+      this.log("installationId mismatch — resetting watermark map", {
+        was: this.state.installationId,
+        now: liveInstallationId,
+      })
+      this.state = {
+        installationId: liveInstallationId,
+        watermarks: {},
+      }
+    }
+
+    // Enumerate consented conversations. listConversations doesn't return
+    // consent state inline — it's a per-conversation async call (see
+    // useXmtpInbox.summarize precedent). Treat throw as "unknown" to keep
+    // the conversation eligible.
+    let allConversations: Conversation<any>[]
+    try {
+      allConversations = await this.opts.xmtp.listConversations()
+    } catch (err) {
+      this.warn("listConversations threw", err)
+      return
+    }
+
+    const consented = await this.filterConsented(allConversations)
+    if (consented.length === 0) {
+      await this.persist()
+      return
+    }
+
+    // Round-robin checkpoint: start from `resumeConversationId` if any,
+    // wrap around. If the saved id no longer matches a consented
+    // conversation, start from the beginning.
+    const startIdx = this.findResumeIndex(consented)
+    const ordered: Conversation<any>[] = [
+      ...consented.slice(startIdx),
+      ...consented.slice(0, startIdx),
+    ]
+
+    let verifierBudget = this.verifierBudgetPerCycle
+    let nextResumeId: string | undefined
+
+    for (const conv of ordered) {
+      // Note: we don't pre-bail on budget=0. processConversation handles
+      // it and only marks exhaustedMidConversation when it actually had
+      // a transfer message it couldn't process. A conversation with no
+      // new transfer messages costs 0 budget and shouldn't push the
+      // round-robin checkpoint forward.
+      const result = await this.processConversation(conv, verifierBudget, currentAccount)
+      verifierBudget = result.budgetRemaining
+      if (result.exhaustedMidConversation) {
+        nextResumeId = getConvId(conv)
+        break
+      }
+    }
+
+    this.state.resumeConversationId = nextResumeId
+    await this.persist()
+  }
+
+  private async filterConsented(
+    conversations: Conversation<any>[],
+  ): Promise<Conversation<any>[]> {
+    const out: Conversation<any>[] = []
+    for (const c of conversations) {
+      const asAny = c as unknown as { consentState?: () => Promise<string> }
+      if (typeof asAny.consentState !== "function") {
+        // SDK lacks the call — include defensively (matches useXmtpInbox
+        // fallback for missing updateConsent).
+        out.push(c)
+        continue
+      }
+      try {
+        const state = await asAny.consentState()
+        if (state !== "denied") out.push(c)
+      } catch {
+        // Treat throw as unknown — eligible.
+        out.push(c)
+      }
+    }
+    return out
+  }
+
+  private findResumeIndex(consented: Conversation<any>[]): number {
+    if (!this.state.resumeConversationId) return 0
+    const idx = consented.findIndex((c) => getConvId(c) === this.state.resumeConversationId)
+    return idx >= 0 ? idx : 0
+  }
+
+  /**
+   * Process one conversation's messages newer than its watermark. Advances
+   * the watermark for skipped (non-transfer) messages eagerly so we don't
+   * re-scan text history every cycle. For AztecSendTransfer messages, the
+   * watermark only advances after the receiver returns a terminal status
+   * for that specific message.
+   */
+  private async processConversation(
+    conv: Conversation<any>,
+    budget: number,
+    currentAccount: CurrentAccountInfo,
+  ): Promise<{ budgetRemaining: number; exhaustedMidConversation: boolean }> {
+    const convId = getConvId(conv)
+    const watermark = this.state.watermarks[convId] ?? 0
+
+    let messages: DecodedMessage<any>[]
+    try {
+      messages = await this.opts.xmtp.messagesAfter(conv, watermark)
+    } catch (err) {
+      this.warn("messagesAfter failed", { convId, err })
+      return { budgetRemaining: budget, exhaustedMidConversation: false }
+    }
+
+    // Defensive sort by (sentNs, id) — the SDK should return ascending
+    // order, but we don't rely on it. Ties on sentNs are deduped via the
+    // in-cycle just-seen set keyed by (sentNs, id).
+    messages.sort((a, b) => {
+      if (a.sentNs !== b.sentNs) return a.sentNs - b.sentNs
+      return a.id.localeCompare(b.id)
+    })
+
+    const seen = new Set<string>()
+    let advancedTo = watermark
+    let budgetRemaining = budget
+
+    for (const msg of messages) {
+      const dedupKey = `${msg.sentNs}:${msg.id}`
+      if (seen.has(dedupKey)) continue
+      seen.add(dedupKey)
+
+      if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
+        // Non-transfer content (text, reaction, etc.) — advance watermark
+        // and skip. No verifier budget consumed.
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      if (budgetRemaining === 0) {
+        // Budget exhausted; commit advances so far and bail out of this
+        // conversation. The caller signals next-cycle resume here.
+        this.state.watermarks[convId] = advancedTo
+        return { budgetRemaining: 0, exhaustedMidConversation: true }
+      }
+
+      let content: AztecSendTransferContent
+      try {
+        content = msg.content() as AztecSendTransferContent
+      } catch (err) {
+        this.warn("decoding payment metadata failed", { convId, msgId: msg.id, err })
+        advancedTo = msg.sentNs
+        continue
+      }
+
+      budgetRemaining -= 1
+
+      let result: ReceiveStatus
+      try {
+        result = await this.opts.receiver.processMessage({
+          content,
+          peerAddress: "",
+          xmtpMessageId: msg.id,
+          receivedAtMs: Math.floor(msg.sentNs / 1_000_000),
+          currentAccount,
+        })
+      } catch (err) {
+        // Per-message throw is treated as deferred — leave watermark at
+        // the last successful advance and the message will be re-presented
+        // on the next cycle.
+        this.warn("receiver.processMessage threw", { convId, msgId: msg.id, err })
+        this.state.watermarks[convId] = advancedTo
+        return { budgetRemaining, exhaustedMidConversation: false }
+      }
+
+      if (result.status === "deferred") {
+        // Hold the line at the last successfully-processed message. The
+        // next cycle will re-feed this one and any after it.
+        this.state.watermarks[convId] = advancedTo
+        return { budgetRemaining, exhaustedMidConversation: false }
+      }
+
+      // accepted | rejected | duplicate: terminal for this message; advance.
+      advancedTo = msg.sentNs
+    }
+
+    this.state.watermarks[convId] = advancedTo
+    return { budgetRemaining, exhaustedMidConversation: false }
+  }
+
+  private async loadIfNeeded(): Promise<void> {
+    if (this.loaded) return
+    this.loaded = true
+    try {
+      const json = await this.opts.asyncStorage.getItem(WATERMARK_STORAGE_KEY)
+      if (!json) return
+      const parsed = JSON.parse(json) as WatermarkMap
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        parsed.watermarks &&
+        typeof parsed.watermarks === "object"
+      ) {
+        this.state = {
+          installationId: parsed.installationId ?? null,
+          watermarks: { ...parsed.watermarks },
+          resumeConversationId: parsed.resumeConversationId,
+        }
+      }
+    } catch (err) {
+      this.warn("loading watermark map failed", err)
+    }
+  }
+
+  private async persist(): Promise<void> {
+    try {
+      await this.opts.asyncStorage.setItem(WATERMARK_STORAGE_KEY, JSON.stringify(this.state))
+    } catch (err) {
+      this.warn("persisting watermark map failed", err)
+    }
+  }
+
+  private log(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
+  }
+
+  private warn(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
+    else console.warn("[XmtpInboxReceiverDriver]", ...args)
+  }
+}
+
+function getConvId(c: Conversation<any>): string {
+  return (c as unknown as { id: string }).id
+}
