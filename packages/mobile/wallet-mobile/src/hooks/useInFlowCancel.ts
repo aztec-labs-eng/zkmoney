@@ -49,7 +49,7 @@
  * machine itself.
  */
 
-import { useCallback, useRef } from "react"
+import { useCallback, useEffect, useRef } from "react"
 import { TxLifecycleService } from "@obsidion/front-core"
 import type { ObsidionWallet } from "@obsidion/sdk"
 import { provingProgress, type OriginalFlowKind } from "@obsidion/proving-progress"
@@ -83,10 +83,18 @@ export interface UseInFlowCancelInputs {
   getIds: () => InFlightCancelIds | null
   /**
    * Sync callback the hook fires AFTER `requestLocalCancel` returns
-   * `'aborted-local'` and BEFORE the phased emit. Wires each flow's
-   * `setStep("cleaning-up")`. Receives the captured ids if present, or
-   * `null` for the pre-context window (consumer can decide whether to
-   * show a different message in that case — usually no).
+   * `'aborted-local'` and BEFORE the phased emit. Consumers wire their
+   * per-flow sync dismiss to the input/confirm/success step here:
+   *   (a) `setStep(<input-step>)` — return the user to the originating
+   *       screen immediately so the loading state disappears on tap;
+   *   (b) clear visible `errorMessage` / inline error state;
+   *   (c) preserve user input fields (recipient, amount) so a re-tap
+   *       works without re-entry.
+   * Receives the captured ids if present, or `null` for the pre-context
+   * window (consumer can decide whether to show a different message — usually no).
+   * The hook subscribes to `operation-context-change` internally to
+   * auto-reset the latch and fire optional `onAbortDrained` for refs
+   * that must persist until BB drain.
    */
   onCleaningUp: (ids: InFlightCancelIds | null) => void
   /**
@@ -107,10 +115,41 @@ export interface UseInFlowCancelInputs {
    * Optional async callback fired in the `cancelPreSubmitByQueueId.then`
    * branch — primarily for `retryWriteback`. The hook fires the phased
    * emit FIRST, then invokes this callback. Most consumers can ignore it;
-   * usePaymentFlow uses it to drive `setFlowStep("cleaning-up")` after a
-   * successful retry.
+   * usePaymentFlow uses it to drive the synchronous ref cleanup +
+   * `setFlowStep("amount")` transition after a successful retry-cancel.
    */
   onWritebackSucceeded?: (ids: InFlightCancelIds) => void
+  /**
+   * Optional async callback fired when the BB-native prove has finished
+   * draining the aborted proof — i.e., when `provingProgress` emits
+   * `operation-context-change` with `context: undefined` while a cancel
+   * is in flight on this hook instance. Consumers wire their per-flow
+   * "clear in-flight refs" logic here (refs that must outlive the sync
+   * dismiss because post-await SDK closures still read them).
+   *
+   * Firing contract:
+   *   - Fires exactly once per acquired-then-drained cancel attempt.
+   *   - Does NOT fire on normal-tx-completion drains where no cancel was
+   *     issued (gated internally on `drainPendingRef !== null`).
+   *   - May fire synchronously inside `cancel()` for the immediate-clear
+   *     race (`getCurrentOperationContext() === undefined` at the post-
+   *     `onCleaningUp` check), OR asynchronously when the event arrives.
+   *
+   * `ids` null semantics: `ids` may be `null` if the cancel fired in
+   * the pre-context window (before `withProvingScope` registered an
+   * operation context — e.g., during `startTrackingTx` await). Consumers
+   * MUST branch on null before dereferencing — null means no queueId /
+   * operationId was captured for this cancel, so storage lookups or
+   * writebacks keyed by id are not available. For typical consumers
+   * that only clear local refs in `onAbortDrained`, receiving null is
+   * harmless.
+   *
+   * Idempotency: if the consumer also clears the same refs in
+   * `onWritebackSucceeded` (the retry-success path), `onAbortDrained`
+   * may fire with the same ids after the refs are already null. The
+   * consumer body should be idempotent (ref-clear naturally is).
+   */
+  onAbortDrained?: (ids: InFlightCancelIds | null) => void
   /**
    * Optional sync callback for the `wallet === undefined` branch. Wires
    * each flow's legacy reset behavior. If omitted, the hook silently no-ops.
@@ -133,10 +172,16 @@ export interface UseInFlowCancelResult {
    */
   retryWriteback: () => void
   /**
-   * Releases the synchronous double-tap latch so a fresh cancel attempt
-   * can re-acquire it. Consumers MUST wire this into their cleaning-up
-   * release effect — without it, the latch persists across the user
-   * returning to amount step and the next cancel is suppressed. Idempotent.
+   * Releases the synchronous double-tap latch AND the drain-pending
+   * sentinel. The hook also auto-releases both refs on
+   * `operation-context-change` → undefined (BB drain), so consumers
+   * using the standard immediate-dismiss pattern do NOT need to call
+   * this — `onAbortDrained` covers the common case. Retained as an
+   * escape hatch for consumers that manage their own ref lifecycle
+   * outside the standard pattern (e.g., `ClaimPaylinkNative`'s legacy
+   * handleBack which clears refs synchronously). Calling this skips
+   * firing `onAbortDrained` (manual reset is "I no longer want the
+   * drain callback"). Idempotent.
    */
   resetCancelLatch: () => void
 }
@@ -149,6 +194,7 @@ export function useInFlowCancel({
   onTooLate,
   onWritebackFailed,
   onWritebackSucceeded,
+  onAbortDrained,
   onWalletMissing,
 }: UseInFlowCancelInputs): UseInFlowCancelResult {
   // Doubles as the synchronous double-tap latch (non-null = held) AND a
@@ -158,11 +204,81 @@ export function useInFlowCancel({
   // follow-up cancel re-acquires the latch before the older writeback
   // rejects, so a pure "is held?" check would let the stale .catch pass.
   const cancelAttemptRef = useRef<symbol | null>(null)
+  // "BB drain still expected" sentinel — distinct from the double-tap
+  // latch (Codex round-1+2). Set on 'aborted-local' to a wrapper object
+  // `{ ids }`. The wrapper distinguishes "no drain pending" (ref is
+  // null) from "drain pending with null ids" (ref is `{ ids: null }`).
+  // Survives writeback failure (the .catch only clears cancelAttemptRef,
+  // not this ref), so the eventual drain still fires onAbortDrained
+  // and releases the latch for the next cancel. Cleared by
+  // flushAbortDrainedIfPending() or resetCancelLatch().
+  const drainPendingRef = useRef<{ ids: InFlightCancelIds | null } | null>(null)
   // Stores the (queueId, operationId) of the LAST failed writeback so
   // `retryWriteback` can re-issue against the same row even if the
   // consumer's `getIds()` ref has rotated to a different in-flight row.
   // `null` means no pending failed writeback (retry is a no-op).
   const writebackFailedIdsRef = useRef<InFlightCancelIds | null>(null)
+  // Latest-callback ref pattern: the auto-drain subscription has empty
+  // deps (subscribes once on mount), but the consumer's `onAbortDrained`
+  // callback may change identity across renders. Store the latest via
+  // ref so the captured handler always invokes the current callback
+  // without resubscribing to provingProgress on every render.
+  //
+  // Round-2 SHOULD-FIX (Codex): assign during render rather than in a
+  // passive effect. A passive `useEffect` leaves a window between commit
+  // and effect flush where an externally-triggered
+  // `operation-context-change` (the EventEmitter is decoupled from
+  // React's render cycle) would invoke the stale callback captured on
+  // the previous render. Render-body assignment closes that window —
+  // ref is up-to-date by the time the new tree is mounted, and React
+  // tolerates ref mutation in render (refs are not reactive).
+  const onAbortDrainedRef = useRef(onAbortDrained)
+  onAbortDrainedRef.current = onAbortDrained
+
+  // Single source of truth for drain completion. Called by the
+  // auto-drain subscription handler AND inline inside cancel() for the
+  // immediate-clear race. Gated on `drainPendingRef !== null` so it's
+  // a no-op when called without a pending drain (e.g., subscription
+  // fires on normal-tx-completion). Always reads live refs; safe to
+  // capture in stale closures.
+  //
+  // Refs are cleared BEFORE invoking the consumer callback so a throwing
+  // onAbortDrained cannot poison subsequent cancels with a stuck latch.
+  // The callback itself is wrapped in try/catch (mirrors onCleaningUp at
+  // line 295) so an exception cannot propagate through the EventEmitter
+  // synchronous emit chain or escape the React event handler when fired
+  // from the inline immediate-clear path inside cancel().
+  const flushAbortDrainedIfPending = useCallback(() => {
+    const pending = drainPendingRef.current
+    if (pending === null) return
+    drainPendingRef.current = null
+    cancelAttemptRef.current = null
+    try {
+      onAbortDrainedRef.current?.(pending.ids)
+    } catch (err) {
+      console.error(
+        "[useInFlowCancel] onAbortDrained threw — refs already cleared, suppressing",
+        err,
+      )
+    }
+  }, [])
+
+  // Auto-drain subscription. Subscribes once on mount; handler delegates
+  // to the helper (which guards on drainPendingRef). The double gate
+  // (event-shape check + drain-pending check) keeps the helper callable
+  // from any path without firing the consumer callback on irrelevant
+  // events (normal-tx-completion clears, registerOperationContext events
+  // with a non-undefined context, etc.).
+  useEffect(() => {
+    const handler = (ev: { context: unknown }) => {
+      if (ev.context !== undefined) return
+      flushAbortDrainedIfPending()
+    }
+    provingProgress.on("operation-context-change", handler)
+    return () => {
+      provingProgress.off("operation-context-change", handler)
+    }
+  }, [flushAbortDrainedIfPending])
 
   const cancel = useCallback(() => {
     if (!wallet) {
@@ -183,9 +299,14 @@ export function useInFlowCancel({
       // identity match — see the .catch body for the rationale.
       const attemptToken = Symbol("cancel-attempt")
       cancelAttemptRef.current = attemptToken
+      // Wrapper sentinel: `{ ids }` distinguishes "drain pending" from
+      // "no drain pending"; even when ids is null (pre-context window),
+      // wrapping in `{ ids: null }` keeps the gate truthy so the
+      // eventual drain releases the latch.
+      drainPendingRef.current = { ids }
 
-      // STEP 1 — sync (consumer transitions step to "cleaning-up"). Wrap
-      // in a try so a throwing setter does NOT strand an aborted prove
+      // STEP 1 — sync (consumer transitions step to input/confirm/success).
+      // Wrap in a try so a throwing setter does NOT strand an aborted prove
       // without the phased emit + writeback. The wallet's abort already
       // fired at requestLocalCancel(); skipping the rest would leave the
       // row in pre-submit state forever.
@@ -198,9 +319,24 @@ export function useInFlowCancel({
         )
       }
 
+      // Immediate-clear race: the wallet's withProvingScope may have
+      // already cleared the operation context by the time we got here
+      // (e.g., the prove drained inline during requestLocalCancel's
+      // call). The subscription handler only fires on the next
+      // `operation-context-change` emit; if the context is already
+      // undefined, no further emit will arrive. Drive the helper
+      // synchronously to release the latch + fire onAbortDrained.
+      // Placement is BEFORE the null-ids early return so this
+      // catches both null and non-null id paths.
+      if (provingProgress.getCurrentOperationContext() === undefined) {
+        flushAbortDrainedIfPending()
+      }
+
       // No queueId → skip emit + writeback. The wallet's outer-catch will
       // still emit `cancelled-local` once the prove rejects (or never, if
-      // there was no active prove — pre-context window).
+      // there was no active prove — pre-context window). The drain-pending
+      // sentinel above ensures the eventual drain (via subscription)
+      // releases the latch even on this path.
       if (ids === null) return
 
       // STEP 2 — sync (phased terminal-state emit beats the wallet's
@@ -229,7 +365,8 @@ export function useInFlowCancel({
           // boolean true even though A is stale.
           //
           // Stale outcomes:
-          //   - cancelAttemptRef.current === null     → consumer released.
+          //   - cancelAttemptRef.current === null     → consumer released
+          //     (manual resetCancelLatch OR immediate-clear flush).
           //   - cancelAttemptRef.current === otherSym → newer cancel acquired.
           //   - cancelAttemptRef.current === attemptToken → still ours; proceed.
           //
@@ -239,8 +376,19 @@ export function useInFlowCancel({
           // ids` would erase the newer row's recoverability. The storage
           // write was attempted; whatever shape `cancelPreSubmitByQueueId`
           // left A's row in is an accepted limitation of single-failed-
-          // row tracking.
-          if (cancelAttemptRef.current !== attemptToken) return
+          // row tracking. Log the suppression so the post-cancel
+          // immediate-clear race (BB drained before writeback rejected;
+          // see R4 of the immediate-cancel-dismiss plan) doesn't go
+          // entirely silent — production telemetry will surface the
+          // queueId so the synth row can be inspected if it surfaces in
+          // the activity feed as stuck pre-submit.
+          if (cancelAttemptRef.current !== attemptToken) {
+            console.warn(
+              "[useInFlowCancel] cancelPreSubmitByQueueId rejected after stale-owner gate; suppression intentional, row may be stranded:",
+              { queueId: ids.queueId, operationId: ids.operationId, err },
+            )
+            return
+          }
 
           // Normal path: this attempt still owns the latch. Clear the
           // token (auto-release) BEFORE invoking the consumer callback so
@@ -269,6 +417,7 @@ export function useInFlowCancel({
     onTooLate,
     onWritebackFailed,
     onWalletMissing,
+    flushAbortDrainedIfPending,
   ])
 
   const retryWriteback = useCallback(() => {
@@ -324,7 +473,13 @@ export function useInFlowCancel({
     // flight attempt's late .catch (it will see `current !== captured`
     // and skip). This is what makes the consumer's release effect
     // reliable as the "user moved on" signal.
+    // Also clear the drain-pending sentinel so a subsequent BB drain
+    // does NOT fire onAbortDrained for this attempt — manual reset is
+    // semantically "I no longer want the drain callback." Calling
+    // flushAbortDrainedIfPending() here would fire the callback; we
+    // skip it deliberately.
     cancelAttemptRef.current = null
+    drainPendingRef.current = null
   }, [])
 
   return { cancel, retryWriteback, resetCancelLatch }

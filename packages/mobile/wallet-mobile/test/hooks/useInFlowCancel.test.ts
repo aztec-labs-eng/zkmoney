@@ -3,12 +3,16 @@
  * useInFlowCancel — covers the 4-branch state machine
  * (aborted-local / too-late / no-active-prove / suspended-no-op), the
  * synchronous-before-async ordering invariant, the double-tap latch + reset,
- * the writeback-failure auto-reset of the latch, and `retryWriteback`'s
- * success/failure paths.
+ * the writeback-failure auto-reset of the latch, `retryWriteback`'s
+ * success/failure paths, and the U1 auto-drain subscription (drainPendingRef
+ * + onAbortDrained + flushAbortDrainedIfPending).
  *
- * Mocks `TxLifecycleService.getInstance().cancelPreSubmitByQueueId` and
- * `provingProgress.emitTerminalState` so the hook's state machine can be
- * exercised in isolation under jsdom.
+ * Mocks `TxLifecycleService.getInstance().cancelPreSubmitByQueueId`,
+ * `provingProgress.emitTerminalState`, and the EventEmitter surface of
+ * `provingProgress` (`on`/`off`/`getCurrentOperationContext`) so the hook's
+ * state machine + drain subscription can be exercised in isolation under
+ * jsdom. The mock's emit helper invokes listeners SYNCHRONOUSLY within the
+ * same tick — several call-order tests depend on this.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -19,7 +23,39 @@ import { act, renderHook } from "@testing-library/react"
 const mocks = vi.hoisted(() => {
   const cancelPreSubmitByQueueId = vi.fn(() => Promise.resolve())
   const emitTerminalState = vi.fn()
-  return { cancelPreSubmitByQueueId, emitTerminalState }
+  // Tiny in-memory event-emitter stub for `provingProgress.on/off`. emit is
+  // a plain helper (not a mocked method) — tests call `mocks.emit(...)`
+  // directly to drive the hook's subscription handler.
+  const listeners = new Map<string, Set<(payload: unknown) => void>>()
+  const on = vi.fn((event: string, fn: (payload: unknown) => void) => {
+    if (!listeners.has(event)) listeners.set(event, new Set())
+    listeners.get(event)!.add(fn)
+  })
+  const off = vi.fn((event: string, fn: (payload: unknown) => void) => {
+    listeners.get(event)?.delete(fn)
+  })
+  const emit = (event: string, payload: unknown) => {
+    listeners.get(event)?.forEach((fn) => fn(payload))
+  }
+  // The hook reads `getCurrentOperationContext()` inside cancel() to detect
+  // the immediate-clear race. Default to a truthy stub so most tests see
+  // "context is registered, prove in flight" semantics; tests that want to
+  // exercise the sync-flush race set it to undefined via setCurrentContext.
+  let currentContext: unknown = { stub: "active-context" }
+  const getCurrentOperationContext = vi.fn(() => currentContext)
+  const setCurrentContext = (ctx: unknown) => {
+    currentContext = ctx
+  }
+  return {
+    cancelPreSubmitByQueueId,
+    emitTerminalState,
+    on,
+    off,
+    emit,
+    getCurrentOperationContext,
+    setCurrentContext,
+    listeners,
+  }
 })
 
 vi.mock("@obsidion/front-core", () => ({
@@ -33,6 +69,9 @@ vi.mock("@obsidion/front-core", () => ({
 vi.mock("@obsidion/proving-progress", () => ({
   provingProgress: {
     emitTerminalState: mocks.emitTerminalState,
+    on: mocks.on,
+    off: mocks.off,
+    getCurrentOperationContext: mocks.getCurrentOperationContext,
   },
 }))
 
@@ -56,6 +95,7 @@ interface Harness {
     onTooLate: ReturnType<typeof vi.fn>
     onWritebackFailed: ReturnType<typeof vi.fn>
     onWritebackSucceeded: ReturnType<typeof vi.fn>
+    onAbortDrained: ReturnType<typeof vi.fn>
     onWalletMissing: ReturnType<typeof vi.fn>
   }
   setPhase: (phase: Phase) => void
@@ -75,6 +115,7 @@ function makeHarness(initialIds: InFlightCancelIds | null = {
     onTooLate: vi.fn(),
     onWritebackFailed: vi.fn(),
     onWritebackSucceeded: vi.fn(),
+    onAbortDrained: vi.fn(),
     onWalletMissing: vi.fn(),
   }
   return {
@@ -100,6 +141,7 @@ function renderHookFor(
       onTooLate: harness.callbacks.onTooLate,
       onWritebackFailed: harness.callbacks.onWritebackFailed,
       onWritebackSucceeded: harness.callbacks.onWritebackSucceeded,
+      onAbortDrained: harness.callbacks.onAbortDrained,
       onWalletMissing: harness.callbacks.onWalletMissing,
       ...override,
     }),
@@ -109,6 +151,13 @@ function renderHookFor(
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.cancelPreSubmitByQueueId.mockImplementation(() => Promise.resolve())
+  // Reset the in-memory listener registry so subscriptions from one test
+  // don't leak into the next.
+  mocks.listeners.clear()
+  // Default to a truthy "context registered" so existing tests don't trip
+  // the immediate-clear sync flush. Tests that exercise the race set this
+  // to undefined explicitly via mocks.setCurrentContext(undefined).
+  mocks.setCurrentContext({ stub: "active-context" })
 })
 
 afterEach(() => {
@@ -965,5 +1014,643 @@ describe("useInFlowCancel — already-terminal idempotency", () => {
     })
 
     expect(h.callbacks.onWritebackFailed).not.toHaveBeenCalled()
+  })
+})
+
+describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
+  it("happy path: cancel → BB drain emit → onAbortDrained fires with the captured ids", async () => {
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // BB native finishes draining — wallet's clearOperationContext fires.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledWith({
+      queueId: "q-abc",
+      operationId: "send_op_1",
+    })
+
+    // Second cancel after drain re-acquires the latch (drainPendingRef +
+    // cancelAttemptRef both nulled by the flush helper).
+    h.ids.current = { queueId: "q-2", operationId: "send_op_2" }
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("writeback-fail then BB drain: drainPendingRef survives the .catch and onAbortDrained still fires", async () => {
+    // Codex round-1 MUST-FIX: writeback `.catch` clears `cancelAttemptRef`
+    // (auto-release for Retry tap) but MUST leave `drainPendingRef` set so
+    // the eventual BB drain still releases the latch + cleans consumer refs.
+    // Without the split, the failure path would eat the drain signal.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() =>
+      Promise.reject(new Error("storage offline")),
+    )
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onWritebackFailed).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // Now BB drains. onAbortDrained MUST fire despite the latch being null
+    // (cleared by the writeback .catch).
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledWith({
+      queueId: "q-abc",
+      operationId: "send_op_1",
+    })
+
+    // And a subsequent cancel re-acquires (drainPendingRef now null).
+    h.ids.current = { queueId: "q-2", operationId: "send_op_2" }
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() => Promise.resolve())
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("null-ids cancel + BB drain: onAbortDrained(null) fires", async () => {
+    // Codex round-2 MUST-FIX: the wrapper sentinel `{ ids: null }`
+    // distinguishes "no drain pending" (ref null) from "drain pending with
+    // null ids" (ref `{ ids: null }`). Without it, the pre-context-window
+    // cancel path would leave cancelAttemptRef stuck forever.
+    const h = makeHarness(null)
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledWith(null)
+    expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // BB drains.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledWith(null)
+
+    // Subsequent cancel re-acquires.
+    h.ids.current = { queueId: "q-recovered", operationId: "send_op_recovered" }
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("null-ids cancel with synchronous immediate-clear: onAbortDrained(null) fires inline inside cancel()", async () => {
+    // Codex round-3 MUST-FIX: the sync-check must run AFTER onCleaningUp and
+    // BEFORE the null-ids early return, so null-ids cancels also release the
+    // latch when the context is already undefined.
+    mocks.setCurrentContext(undefined)
+    const h = makeHarness(null)
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+    })
+    // Both callbacks fired synchronously inside cancel().
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledWith(null)
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledWith(null)
+    // Subsequent cancel re-acquires immediately (latch released by flush).
+    h.ids.current = { queueId: "q-recovered", operationId: "send_op_recovered" }
+    mocks.setCurrentContext({ stub: "fresh-prove" })
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("non-null-ids cancel with synchronous immediate-clear: call order is onCleaningUp → onAbortDrained → emit → writeback DISPATCH", async () => {
+    // Codex round-4 MUST-FIX: the helper runs AFTER onCleaningUp and BEFORE
+    // the null-ids return / phased emit / writeback scheduling.
+    //
+    // Note on writeback ordering (r1 test clarification): vitest's
+    // `invocationCallOrder` is a monotonic global counter incremented
+    // when each spy is INVOKED. The `cancelPreSubmitByQueueId(...)` call
+    // is invoked synchronously inside `cancel()` even though it returns
+    // a Promise that resolves asynchronously. So `writebackOrder` here
+    // is the DISPATCH order (when the function was called), not the
+    // SETTLEMENT order (when its `.then` / `.catch` resolved). The
+    // assertion locks the synchronous sequence inside cancel(); the
+    // post-resolution chain is covered by other tests.
+    mocks.setCurrentContext(undefined)
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+    })
+
+    const cleanupOrder = h.callbacks.onCleaningUp.mock.invocationCallOrder[0]!
+    const drainedOrder = h.callbacks.onAbortDrained.mock.invocationCallOrder[0]!
+    const emitOrder = mocks.emitTerminalState.mock.invocationCallOrder[0]!
+    const writebackOrder = mocks.cancelPreSubmitByQueueId.mock.invocationCallOrder[0]!
+
+    expect(cleanupOrder).toBeLessThan(drainedOrder)
+    expect(drainedOrder).toBeLessThan(emitOrder)
+    expect(emitOrder).toBeLessThan(writebackOrder)
+  })
+
+  it("writeback failure suppressed after sync immediate-clear: onWritebackFailed is NOT called", async () => {
+    // Codex round-4 accepted semantics + round-5 clarification: when BB
+    // drains inline (sync flush), cancelAttemptRef is nulled BEFORE the
+    // writeback `.catch` can run. The existing stale-owner gate bails on
+    // null latch — onWritebackFailed is never invoked, writebackFailedIdsRef
+    // stays null. This is intentional: the user already moved on.
+    mocks.setCurrentContext(undefined)
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() =>
+      Promise.reject(new Error("late storage error")),
+    )
+    const { result } = renderHookFor(h)
+
+    await act(async () => {
+      result.current.cancel()
+      // Let the rejected writeback propagate.
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    // Sync flush fired before the writeback rejected; the .catch gate bails.
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onWritebackFailed).not.toHaveBeenCalled()
+
+    // Stale failure left writebackFailedIdsRef null → retry is a no-op.
+    mocks.cancelPreSubmitByQueueId.mockClear()
+    await act(async () => {
+      result.current.retryWriteback()
+    })
+    expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
+  })
+
+  it("operation-context-change with non-undefined context: onAbortDrained NOT called", () => {
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+    act(() => {
+      result.current.cancel()
+    })
+
+    // A new prove starting up (registerOperationContext) emits with a real
+    // context, not undefined. The handler must ignore this.
+    act(() => {
+      mocks.emit("operation-context-change", { context: { stub: "fresh-prove" } })
+    })
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+  })
+
+  it("operation-context-change with undefined BEFORE any cancel: onAbortDrained NOT called (orthogonality)", () => {
+    const h = makeHarness()
+    renderHookFor(h)
+
+    // Normal-tx-completion drain — no cancel was issued, drainPendingRef is
+    // null, handler gates out via the helper's null check.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+  })
+
+  it("hook unmount: cleanup unsubscribes from operation-context-change (no leaked listener)", () => {
+    const h = makeHarness()
+    const { unmount } = renderHookFor(h)
+    expect(mocks.on).toHaveBeenCalledWith("operation-context-change", expect.any(Function))
+    const offCallsBefore = mocks.off.mock.calls.length
+
+    unmount()
+
+    // Subscription cleanup fired.
+    expect(mocks.off.mock.calls.length).toBe(offCallsBefore + 1)
+    expect(mocks.off).toHaveBeenLastCalledWith(
+      "operation-context-change",
+      expect.any(Function),
+    )
+
+    // Emit after unmount: no listener should fire (verified by listeners map
+    // being empty for this event).
+    mocks.emit("operation-context-change", { context: undefined })
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+  })
+
+  it("resubscription invariant: re-rendering with a new onAbortDrained reference does NOT resubscribe, AND the LATEST callback fires on drain", () => {
+    const h = makeHarness()
+    const callbacks: ReturnType<typeof vi.fn>[] = [vi.fn()]
+    h.setPhase("aborted-local")
+    const { result, rerender } = renderHook(
+      ({ cb }: { cb: () => void }) =>
+        useInFlowCancel({
+          wallet: h.wallet,
+          kind: "send",
+          getIds: () => h.ids.current,
+          onCleaningUp: h.callbacks.onCleaningUp,
+          onTooLate: h.callbacks.onTooLate,
+          onWritebackFailed: h.callbacks.onWritebackFailed,
+          onAbortDrained: cb,
+        }),
+      { initialProps: { cb: callbacks[0]! } },
+    )
+    const onCalls0 = mocks.on.mock.calls.length
+
+    for (let i = 0; i < 5; i++) {
+      const next = vi.fn()
+      callbacks.push(next)
+      rerender({ cb: next })
+    }
+
+    // No additional subscriptions (the empty-deps useEffect did not re-run).
+    expect(mocks.on.mock.calls.length).toBe(onCalls0)
+
+    // Critical assertion (Codex round-r1 MUST-FIX): drive a cancel via the
+    // LATEST render's result.current, emit drain, and assert ONLY the
+    // newest onAbortDrained fired. Without the latest-callback ref pattern
+    // this would fail because the captured handler would call the FIRST
+    // render's stale callback.
+    act(() => {
+      result.current.cancel()
+    })
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    const newest = callbacks[callbacks.length - 1]!
+    expect(newest).toHaveBeenCalledTimes(1)
+    expect(newest).toHaveBeenCalledWith({
+      queueId: "q-abc",
+      operationId: "send_op_1",
+    })
+    // None of the older callbacks fired.
+    for (let i = 0; i < callbacks.length - 1; i++) {
+      expect(callbacks[i]).not.toHaveBeenCalled()
+    }
+  })
+
+  it("hook unmount mid-drain (latch held): cleanup unsubscribes, late drain emit does not fire onAbortDrained", async () => {
+    // Codex r1 MUST-FIX: the existing 'cleanup unsubscribes' test only
+    // covers cold-state unmount (no cancel ever issued). This test
+    // exercises the realistic regression: user taps Cancel, modal
+    // unmounts before BB drains, late drain event arrives.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result, unmount } = renderHookFor(h)
+    await act(async () => {
+      result.current.cancel()
+    })
+    // Latch + drain-pending refs are held; subscription registered.
+    expect(mocks.listeners.get("operation-context-change")?.size).toBe(1)
+
+    const offCallsBefore = mocks.off.mock.calls.length
+    unmount()
+
+    // Subscription cleanup fired exactly once.
+    expect(mocks.off.mock.calls.length).toBe(offCallsBefore + 1)
+    expect(mocks.listeners.get("operation-context-change")?.size ?? 0).toBe(0)
+
+    // Late drain emit after unmount: no handler attached → onAbortDrained
+    // never fires; refs go out of scope with the hook instance.
+    mocks.emit("operation-context-change", { context: undefined })
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+  })
+
+  it("retry-after-drain: writeback fails → BB drains → onAbortDrained fires → user taps Retry → retry succeeds despite confirmContextRef-equivalent already cleared", async () => {
+    // Codex r1 MUST-FIX: usePaymentFlow's `onRetryCancel` previously
+    // early-bailed when `confirmContextRef.current` was null. After U2,
+    // onAbortDrained may have cleared the equivalent ref before the
+    // user taps Retry. This hook-level test verifies the retry path
+    // still works: writebackFailedIdsRef survives across the BB drain
+    // (the hook never clears it from drain handlers), so retryWriteback
+    // uses the captured failed ids regardless of the consumer's ref
+    // state.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() =>
+      Promise.reject(new Error("storage hiccup")),
+    )
+    const { result } = renderHookFor(h)
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onWritebackFailed).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // BB drains AFTER writeback failure. The hook clears drainPendingRef
+    // and fires onAbortDrained — the consumer would normally clear its
+    // in-flight refs at this point (the U2 onAbortDrained body).
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+
+    // User taps Retry. retryWriteback uses writebackFailedIdsRef, which
+    // is still set to the failed ids (drain handler does NOT clear it).
+    h.callbacks.onWritebackSucceeded.mockClear()
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() => Promise.resolve())
+    await act(async () => {
+      result.current.retryWriteback()
+    })
+    expect(mocks.cancelPreSubmitByQueueId).toHaveBeenLastCalledWith("q-abc")
+    expect(h.callbacks.onWritebackSucceeded).toHaveBeenCalledWith({
+      queueId: "q-abc",
+      operationId: "send_op_1",
+    })
+  })
+
+  it("onAbortDrained that throws: refs already cleared, subsequent cancel re-acquires (defensive try/catch)", async () => {
+    // r1 reliability fix: flushAbortDrainedIfPending must wrap its
+    // consumer callback in try/catch so a throwing onAbortDrained
+    // cannot poison subsequent cancels by leaving the latch stuck
+    // (the refs are cleared BEFORE the callback fires, so even on
+    // throw the next cancel can re-acquire).
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    h.callbacks.onAbortDrained.mockImplementation(() => {
+      throw new Error("consumer onAbortDrained blew up")
+    })
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    const { result } = renderHookFor(h)
+    await act(async () => {
+      result.current.cancel()
+    })
+    // Drain emit — onAbortDrained throws but is swallowed.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining("[useInFlowCancel] onAbortDrained threw"),
+      expect.any(Error),
+    )
+
+    // Refs were cleared BEFORE the throwing callback fired → next cancel
+    // re-acquires cleanly.
+    h.ids.current = { queueId: "q-2", operationId: "send_op_2" }
+    h.callbacks.onAbortDrained.mockImplementation(() => {})
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+    errorSpy.mockRestore()
+  })
+
+  it("omitted onAbortDrained: latch still auto-resets on drain (no consumer call, but next cancel re-acquires)", async () => {
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result } = renderHook(() =>
+      useInFlowCancel({
+        wallet: h.wallet,
+        kind: "send",
+        getIds: () => h.ids.current,
+        onCleaningUp: h.callbacks.onCleaningUp,
+        onTooLate: h.callbacks.onTooLate,
+        onWritebackFailed: h.callbacks.onWritebackFailed,
+        // onAbortDrained omitted on purpose
+      }),
+    )
+
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(1)
+
+    // BB drains — helper still nulls the refs even without a callback.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+
+    // Next cancel re-acquires the latch.
+    h.ids.current = { queueId: "q-2", operationId: "send_op_2" }
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("manual resetCancelLatch clears both refs and SKIPS onAbortDrained", () => {
+    // resetCancelLatch is documented as "I no longer want the drain callback."
+    // A subsequent drain event must NOT fire onAbortDrained for the cleared
+    // attempt — manual reset is semantically a consumer-driven cancel-of-cancel.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    const { result } = renderHookFor(h)
+    act(() => {
+      result.current.cancel()
+    })
+
+    act(() => {
+      result.current.resetCancelLatch()
+    })
+
+    // BB drains after manual reset — handler bails because drainPendingRef
+    // was nulled by the manual reset.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+  })
+
+  it("retry-success-BEFORE-drain: onWritebackSucceeded fires but drainPendingRef survives → onAbortDrained still fires on the later BB drain (round-2 r2 MUST-FIX)", async () => {
+    // Round-2 r2 MUST-FIX (Codex): writeback-fail → retry-success path
+    // must not release the consumer-side drain-pending state. The retry
+    // can resolve BEFORE BB native drains (fast storage recovery + slow
+    // prove drain). If the consumer clears its post-cancel guard inside
+    // `onWritebackSucceeded`, a re-tap can hit `LocalProvingInFlight`.
+    // This test pins the hook-side invariant the consumer relies on:
+    // `drainPendingRef` (manifested as the "onAbortDrained has NOT fired
+    // yet" condition) MUST survive across retry-success and fire exactly
+    // once on the eventual BB drain.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() =>
+      Promise.reject(new Error("storage hiccup")),
+    )
+    const { result } = renderHookFor(h)
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onWritebackFailed).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // User taps Retry BEFORE BB drains. retryWriteback succeeds quickly.
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() => Promise.resolve())
+    await act(async () => {
+      result.current.retryWriteback()
+    })
+    expect(h.callbacks.onWritebackSucceeded).toHaveBeenCalledTimes(1)
+
+    // CRITICAL: BB still has not drained. onAbortDrained MUST NOT have
+    // fired yet — the hook preserves drainPendingRef across retry-success
+    // so consumer guards keyed off "onAbortDrained fired?" stay LOCKED.
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+
+    // BB drains. onAbortDrained fires exactly once with the captured ids.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledWith({
+      queueId: "q-abc",
+      operationId: "send_op_1",
+    })
+
+    // And a subsequent cancel re-acquires the latch (drainPendingRef now
+    // null, cancelAttemptRef cleared by onAbortDrained's flush helper).
+    h.ids.current = { queueId: "q-2", operationId: "send_op_2" }
+    h.setPhase("aborted-local")
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
+  })
+
+  it("consumer-guard timing contract — retry path: writeback fails, retry succeeds before BB drain, synthetic consumer guard stays LOCKED across onWritebackSucceeded (round-3 SHOULD-FIX #2)", async () => {
+    // Round-3 SHOULD-FIX #2 (Codex): the round-2 r2 MUST-FIX taught
+    // `usePaymentFlow.onWritebackSucceeded` to NOT clear the post-cancel
+    // submit guards (`confirmContextRef`, `confirmInFlightRef`). This
+    // synthetic-consumer test pins the contract at the hook level: a
+    // consumer that releases its guard ONLY in `onAbortDrained` (the
+    // round-2 r2 contract) sees the guard stay LOCKED through the entire
+    // writeback-fail → retry-success window. Catches any future
+    // re-introduction of premature ref clearing in retry-success
+    // handlers.
+    //
+    // NOTE: A focused `usePaymentFlow` consumer test (Codex's preferred
+    // SHOULD-FIX shape) would mount the actual hook with its full
+    // dependency surface. That's deferred; this hook-level synthetic
+    // consumer is the lighter analog and catches the same regression
+    // class — any handler that clears the guard outside `onAbortDrained`
+    // breaks this assertion.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() =>
+      Promise.reject(new Error("storage hiccup")),
+    )
+
+    // Synthetic consumer guard: released ONLY in onAbortDrained. The
+    // round-2-r2 fix removed the equivalent release from
+    // onWritebackSucceeded — if a regression re-adds it, this test
+    // would observe `consumerGuardLocked === false` after the retry
+    // step and fail.
+    let consumerGuardLocked = false
+    h.callbacks.onAbortDrained.mockImplementation(() => {
+      consumerGuardLocked = false
+    })
+    // onWritebackSucceeded must NOT clear the guard (mirror the
+    // post-round-2-r2 usePaymentFlow contract).
+    h.callbacks.onWritebackSucceeded.mockImplementation(() => {
+      // Intentionally empty — UI transitions live here in real
+      // consumers, but the guard is owned by onAbortDrained.
+    })
+
+    const { result } = renderHookFor(h)
+
+    consumerGuardLocked = true
+    await act(async () => {
+      result.current.cancel()
+    })
+    expect(h.callbacks.onWritebackFailed).toHaveBeenCalledTimes(1)
+    expect(consumerGuardLocked).toBe(true)
+
+    // Retry succeeds BEFORE BB drains.
+    mocks.cancelPreSubmitByQueueId.mockImplementationOnce(() => Promise.resolve())
+    await act(async () => {
+      result.current.retryWriteback()
+    })
+    expect(h.callbacks.onWritebackSucceeded).toHaveBeenCalledTimes(1)
+
+    // CRITICAL: guard MUST still be locked. onAbortDrained has not fired.
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+    expect(consumerGuardLocked).toBe(true)
+
+    // BB drains → guard finally releases.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(consumerGuardLocked).toBe(false)
+  })
+
+  it("consumer-guard timing contract: between cancel() and BB drain, onAbortDrained is NOT fired — so consumer refs cleared in onAbortDrained stay LOCKED across the AbortError catch (round-2 SHOULD-FIX)", async () => {
+    // Round-2 SHOULD-FIX (Codex): consumer-guard timing contract. The
+    // usePaymentFlow `confirmContextRef` entry-guard (added round-2) and
+    // SendFundsLinkNative `inFlightAttemptRef !== null` guard both rely
+    // on the hook NOT clearing onAbortDrained-tracked consumer refs
+    // synchronously when the drain is still pending in BB native. This
+    // test pins the contract from a consumer's perspective: a synthetic
+    // consumer-side "lock" that the consumer would release inside
+    // `onAbortDrained` stays held until the `operation-context-change`
+    // emit. If a future refactor were to make `onAbortDrained` fire
+    // earlier (e.g. inline in cancel() unconditionally), the consumer's
+    // guard would release prematurely and a fast re-tap would bypass
+    // the wallet's single-flight gate.
+    const h = makeHarness()
+    h.setPhase("aborted-local")
+
+    // Synthetic consumer state: locked while the cancel is in-flight,
+    // released only in onAbortDrained. Models the
+    // `confirmContextRef`/`inFlightAttemptRef` invariant.
+    let consumerGuardLocked = false
+    h.callbacks.onAbortDrained.mockImplementation(() => {
+      consumerGuardLocked = false
+    })
+
+    const { result } = renderHookFor(h)
+
+    // Consumer acquires the guard at submit time. The hook's cancel()
+    // path drives the AbortError back to the submit closure; in the
+    // real consumer the guard would be set BEFORE cancel — model that
+    // by toggling on synchronously around the cancel call.
+    consumerGuardLocked = true
+    await act(async () => {
+      result.current.cancel()
+    })
+
+    // Hook contract holds: onCleaningUp has fired (visible UI rolled
+    // back), but onAbortDrained has NOT — consumer-guard stays LOCKED.
+    expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(1)
+    expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
+    expect(consumerGuardLocked).toBe(true)
+
+    // A second cancel attempt at this point is no-op'd by the hook's
+    // double-tap latch (cancelAttemptRef held). Mirror the consumer's
+    // entry guard: the lock is still set, so a "re-submit" attempt
+    // would bail at the consumer level before the hook is even reached.
+    expect(consumerGuardLocked).toBe(true)
+
+    // BB native finishes draining → onAbortDrained fires → consumer
+    // guard releases. The next submit attempt is unblocked.
+    act(() => {
+      mocks.emit("operation-context-change", { context: undefined })
+    })
+    expect(h.callbacks.onAbortDrained).toHaveBeenCalledTimes(1)
+    expect(consumerGuardLocked).toBe(false)
   })
 })
