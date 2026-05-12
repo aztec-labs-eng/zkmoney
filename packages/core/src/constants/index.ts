@@ -104,6 +104,7 @@ export enum AUTH_TYPE {
 
 export enum TokenActionEnum {
   SEND = "send",
+  RECEIVE = "receive",
 }
 
 export enum EmailPaymentActionEnum {

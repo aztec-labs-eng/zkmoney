@@ -17,6 +17,7 @@ export const TRANSACTION_PROGRESS = {
 export const TOKEN_ACTIONS = {
   // Token actions
   SEND: TokenActionEnum.SEND,
+  RECEIVE: TokenActionEnum.RECEIVE,
 } as const
 
 export const TRANSACTION_ACTIONS = {

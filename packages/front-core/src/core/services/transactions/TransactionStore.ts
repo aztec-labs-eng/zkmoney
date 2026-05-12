@@ -183,7 +183,10 @@ export class TransactionStore {
     hasUnknownAmount?: boolean,
   ) {
     assert(token, "Token must be provided")
-    assert(action === TokenActionEnum.SEND, "Action must be a valid token action")
+    assert(
+      action === TokenActionEnum.SEND || action === TokenActionEnum.RECEIVE,
+      "Action must be a valid token action",
+    )
 
     console.log(`${LOG_PREFIX} Adding token transaction:`, {
       action,

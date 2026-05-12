@@ -57,6 +57,7 @@ export class TransactionService {
   ): Promise<string> {
     const descriptions = {
       [TokenActionEnum.SEND]: "Sending Token",
+      [TokenActionEnum.RECEIVE]: "Receiving Token",
       [FaucetActionEnum.FAUCET]: "Receiving from Faucet",
       [EmailPaymentActionEnum.PAY]: "Paying to Email",
       [EmailPaymentActionEnum.CLAIM]: "Claiming from Email",
@@ -188,7 +189,7 @@ export class TransactionService {
    * Helper function to check if an action is a token action
    */
   private isTokenAction(action: Action): boolean {
-    return action === TokenActionEnum.SEND
+    return action === TokenActionEnum.SEND || action === TokenActionEnum.RECEIVE
   }
 
   private isFaucetAction(action: Action): boolean {

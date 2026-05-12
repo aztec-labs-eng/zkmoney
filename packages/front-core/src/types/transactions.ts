@@ -30,12 +30,22 @@ export type BaseTransaction = {
   description?: string
 }
 
-// Token-related transaction
+// Token-related transaction.
+//
+// For `action: "send"`, `to` holds the recipient and `from` is the local user.
+// For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
+// `to` is the local user. The receive-only fields below are populated by the
+// XMTP transfer receiver (see packages/front-core/src/xmtp/TransferReceiver.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService
   from?: string
   to?: string
+  // Receive-only display metadata. Populated when ingesting an incoming
+  // transfer over XMTP; unset for outgoing transactions.
+  memo?: string
+  senderL2Address?: string
+  xmtpMessageId?: string
 }
 
 export type ContractCallTransaction = BaseTransaction & {
