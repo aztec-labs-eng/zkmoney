@@ -28,6 +28,8 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { SANDBOX_URL } from "./constants.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
+import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
 // Local imports
@@ -296,6 +298,26 @@ export async function mintTokensToPrivate(
   }
 
   await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options)
+}
+
+/**
+ * Wait for a paylink deposit's tx to land on-chain after
+ * `PaylinkService.createPaylinkContract` returns.
+ *
+ * createPaylinkContract submits via `wallet.sendTx({ wait: NO_WAIT })` (the
+ * cancel-tx PR2 design — keeps the synth row in MINING + canShowCancel=true
+ * during the mempool window so on-chain cancel can race). Tests that
+ * immediately call `claimPaylink` / `refundPaylink` need to wait for the
+ * deposit to actually mine, otherwise `PaylinkService.consumeNote` calls
+ * `node.getTxEffect(depositTxHash)` and gets undefined, throwing
+ * "No tx effect data found".
+ */
+export async function waitForPaylinkDepositMined(
+  node: AztecNode,
+  paylinkParams: { txHash: string },
+): Promise<void> {
+  const txHash = new TxHash(Fr.fromString(paylinkParams.txHash))
+  await waitForTx(node, txHash)
 }
 
 export function calculateTotalGates(profileResult: any): number {

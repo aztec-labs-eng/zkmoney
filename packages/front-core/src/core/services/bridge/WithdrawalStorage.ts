@@ -18,8 +18,18 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
-import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalPhase, type WithdrawalRecord } from "./types"
+import {
+  WITHDRAWAL_TERMINAL_PHASES,
+  type WithdrawalCancelReason,
+  type WithdrawalPhase,
+  type WithdrawalRecord,
+} from "./types"
 import { RecordStorage } from "./RecordStorage"
+
+const CANCEL_REASON_ERROR_MESSAGES: Record<WithdrawalCancelReason, string> = {
+  "before-signing": "Cancelled before signing",
+  "via-on-chain-race": "Cancelled via on-chain race",
+}
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
@@ -187,6 +197,47 @@ export class WithdrawalStorage {
     const stored = await this.store.setRecord(keyForRecord(next), next)
     this.indexReplace(existing.l2TxHash, stored)
     return stored
+  }
+
+  /**
+   * Cancel an in-flight withdrawal by stable `localId`. Patches `phase` to
+   * `"failed"` with `cancelReason` set so the activity-row presenter can
+   * distinguish a user-driven cancel from a generic L1-redeem failure. The
+   * existing `error` field carries a descriptive message; consumers reading
+   * `error` directly continue to see human copy.
+   *
+   * Late-event guard: a `cancelByLocalId` firing AFTER the row reached
+   * `done` (L1 redeem succeeded) is silently no-op'd, returning the
+   * existing record. `patch()` does NOT go through `mergeWithdrawalRecords`,
+   * so without this guard a late race-terminal subscriber event could flip a
+   * successful withdrawal to `"failed"` — which would be a regression in the
+   * UX (a completed withdrawal must never retroactively appear cancelled).
+   */
+  async cancelByLocalId(
+    localId: string,
+    cancelReason: WithdrawalCancelReason,
+  ): Promise<WithdrawalRecord> {
+    await this.load()
+    const existing = this.get(localId)
+    if (!existing) {
+      throw new Error(`WithdrawalStorage.cancelByLocalId: no record for key ${localId}`)
+    }
+    // Late-event guard: a `done` row outranks any cancel.
+    if (existing.phase === "done") return existing
+    // Codex round-1 SHOULD-FIX: idempotence guard for already-cancelled rows.
+    // Without this, a stale pre-submit cancel route arriving after a
+    // `via-on-chain-race` race-terminal would clobber the canonical
+    // race cancelReason with `before-signing`, scrambling the UI's
+    // "Cancelled (cancellation-tx)" vs "Cancelled (off-chain)" copy.
+    // The first cancel wins; subsequent cancels return the existing row.
+    if (existing.phase === "failed" && existing.cancelReason !== undefined) {
+      return existing
+    }
+    return this.patch(localId, {
+      phase: "failed",
+      cancelReason,
+      error: CANCEL_REASON_ERROR_MESSAGES[cancelReason],
+    })
   }
 
   async remove(currentKey: string): Promise<void> {

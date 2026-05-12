@@ -3,19 +3,22 @@ import {
   TokenInTxService,
   TokenAction,
   FaucetAction,
-  EmailPaymentAction,
+  PaylinkAction,
   TokenTransaction,
   FaucetTransaction,
-  EmailPaymentTransaction,
+  PaylinkTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
   AccountActions,
 } from "src/types"
 import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
 
+// ACTION.paylink resolves to the persisted field name
+// `emailPaymentAction`, kept unchanged for back-compat with rows persisted
+// before the EmailPayment→Paylink rename.
 export enum ACTION {
   action = "action",
-  emailPayment = "emailPaymentAction",
+  paylink = "emailPaymentAction",
 }
 
 // Define a discriminated union of all params variants
@@ -23,7 +26,7 @@ type TxParams =
   | ({ action: AccountCreationAction } & Partial<AccountCreationTransaction>)
   | ({ action: TokenAction } & Partial<TokenTransaction>)
   | ({ action: FaucetAction } & Partial<FaucetTransaction>)
-  | ({ emailPaymentAction: EmailPaymentAction } & Partial<EmailPaymentTransaction>)
+  | ({ emailPaymentAction: PaylinkAction } & Partial<PaylinkTransaction>)
 
 // Type guards and factories for each transaction type
 
@@ -85,17 +88,28 @@ function makeFaucetTx(params: Partial<FaucetTransaction>): FaucetTransaction {
   } as FaucetTransaction
 }
 
-// Email Payment Transaction
-const isEmailPayment = (params: Partial<TxParams>): params is Partial<EmailPaymentTransaction> => {
-  return ACTION.emailPayment in params
+// Paylink Transaction (formerly EmailPayment) — discriminated by presence of
+// the legacy-named `emailPaymentAction` field. Direct vs email flavor is
+// carried on the row's `flavor` field, not the action enum.
+const isPaylink = (params: Partial<TxParams>): params is Partial<PaylinkTransaction> => {
+  return ACTION.paylink in params
 }
 
-function makeEmailPayment(params: Partial<EmailPaymentTransaction>): EmailPaymentTransaction {
+function makePaylink(params: Partial<PaylinkTransaction>): PaylinkTransaction {
+  // `flavor` is required on the type but the surrounding factory dispatch
+  // accepts `Partial<PaylinkTransaction>` and the trailing `as PaylinkTransaction`
+  // would otherwise let a row through with no discriminator. Producing such a
+  // row would force the read-time recipient-shape projection to take a guess
+  // it can't reliably make on a fresh write. Fail loudly at the boundary instead.
+  if (params.flavor !== "direct" && params.flavor !== "email" && params.flavor !== "zk") {
+    console.error(`${LOG_PREFIX} Paylink transaction missing flavor discriminator`)
+    throw new Error("Paylink transaction requires a flavor: 'direct' | 'email' | 'zk'")
+  }
   return {
     ...params,
-    action: params.emailPaymentAction as EmailPaymentAction,
+    action: params.emailPaymentAction as PaylinkAction,
     emailPaymentAction: params.emailPaymentAction,
-  } as EmailPaymentTransaction
+  } as PaylinkTransaction
 }
 
 // Factory interface
@@ -109,7 +123,7 @@ export const transactionFactories: TransactionFactory[] = [
   { guard: isAccountCreation, maker: makeAccountCreation },
   { guard: isTokenTx, maker: makeTokenTx },
   { guard: isFaucetTx, maker: makeFaucetTx },
-  { guard: isEmailPayment, maker: makeEmailPayment },
+  { guard: isPaylink, maker: makePaylink },
 ]
 
 // Main factory function

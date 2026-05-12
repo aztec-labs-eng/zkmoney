@@ -209,6 +209,14 @@ struct ContactChatBubble: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(AppTheme.accentPink)
+            case .cancelled:
+                Text("Cancelled")
+                    .font(.appMicro)
+                    .tracking(-0.121)
+                    .foregroundColor(AppTheme.secondaryText)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.secondaryText)
             }
         }
         .padding(.horizontal, 4)
@@ -251,17 +259,27 @@ struct ContactChatBubble: View {
     }
 
     private func transferPillColor(_ status: ContactChatMessage.Status) -> Color {
-        status == .failed ? AppTheme.accentPink : .white
+        switch status {
+        case .failed:    return AppTheme.accentPink
+        case .cancelled: return AppTheme.secondaryText
+        case .confirmed, .pending: return .white
+        }
     }
 
     @ViewBuilder
     private func incomingTransferBackground(status: ContactChatMessage.Status) -> some View {
-        if status == .failed {
+        switch status {
+        case .failed:
             bubbleBackground(
                 corners: .incomingShape,
                 fill: AppTheme.accentPink.opacity(0.12)
             )
-        } else {
+        case .cancelled:
+            bubbleBackground(
+                corners: .incomingShape,
+                fill: AppTheme.primaryText.opacity(0.06)
+            )
+        case .confirmed, .pending:
             bubbleBackground(
                 corners: .incomingShape,
                 fill: AppTheme.primaryText.opacity(0.1)
@@ -271,12 +289,18 @@ struct ContactChatBubble: View {
 
     @ViewBuilder
     private func outgoingTransferBackground(status: ContactChatMessage.Status) -> some View {
-        if status == .failed {
+        switch status {
+        case .failed:
             bubbleBackground(
                 corners: .outgoingShape,
                 fill: AppTheme.accentPink.opacity(0.12)
             )
-        } else {
+        case .cancelled:
+            bubbleBackground(
+                corners: .outgoingShape,
+                fill: AppTheme.primaryText.opacity(0.06)
+            )
+        case .confirmed, .pending:
             bubbleBackground(
                 corners: .outgoingShape,
                 fill: AppTheme.purpleCyanGradient

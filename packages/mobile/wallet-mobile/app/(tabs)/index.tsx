@@ -493,9 +493,52 @@ function HomeWithAccount() {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
   }, [])
 
+  // Re-derive the open detail-sheet DTO on every render so status writebacks
+  // (Pending → Successful, L2 confirmed → Proven, etc.) flip the sheet live
+  // without the user having to close and reopen it.
+  //
+  // Two re-derivation paths, keyed off `selectedTx.kind`:
+  //
+  // - Bridge rows (deposit/withdrawal): look the record back up in
+  //   `visibleDeposits`/`withdrawals` and rebuild via `buildBridgeTxDetailDTO`
+  //   so alpha's bridge-specific fields (`infoRows`, `steps`, `bottomAction`,
+  //   `explorerUrl`, phase-driven `state.progress` + `timeRemaining`) survive
+  //   the re-derive. Routing a bridge row through `buildTxDetailDTO` below
+  //   would silently strip those fields and the sheet would render the
+  //   token/faucet default (Created on + Transaction ID only).
+  //
+  // - Token/faucet transfer rows: match by operationId / queueId / id (see
+  //   activity.tsx for the rationale). If the row has dropped out of
+  //   `mergedTransactions` entirely (terminal + evicted), keep the frozen
+  //   snapshot so the sheet doesn't go blank.
+  const liveSelectedTx = useMemo(() => {
+    const sel = topOverlay.selectedTx
+    if (!sel) return null
+    if (sel.kind === "deposit") {
+      const d = visibleDeposits.find(
+        (record) => record.depositAddress.toLowerCase() === sel.id.toLowerCase(),
+      )
+      return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : sel
+    }
+    if (sel.kind === "withdrawal") {
+      const w = withdrawals.find(
+        (record) => (record.l2TxHash ?? record.localId) === sel.id,
+      )
+      return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : sel
+    }
+    const live = mergedTransactions.find((t) => {
+      if (sel.operationId && t.operationId === sel.operationId) return true
+      if (sel.queueId && t.queueId === sel.queueId) return true
+      if (sel.id && t.id === sel.id) return true
+      return false
+    })
+    if (!live) return sel
+    return buildTxDetailDTO(live)
+  }, [topOverlay.selectedTx, mergedTransactions, visibleDeposits, withdrawals])
+
   const selectedTxJson = useMemo(
-    () => (topOverlay.selectedTx ? JSON.stringify(topOverlay.selectedTx) : ""),
-    [topOverlay.selectedTx],
+    () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
+    [liveSelectedTx],
   )
 
   // ─── Wallet-mode contact thread (post-deposit landing) ───────────────────

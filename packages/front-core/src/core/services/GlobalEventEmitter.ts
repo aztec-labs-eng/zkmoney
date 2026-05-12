@@ -2,6 +2,7 @@ import { EventEmitter } from "eventemitter3"
 
 export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
+  transactionsUpdated: () => void
 }
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
@@ -28,6 +29,18 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
 
   public offAccountUpdated(listener: (detail?: { accountId: string }) => void): void {
     this.off("accountUpdated", listener)
+  }
+
+  public emitTransactionsUpdated(): void {
+    this.emit("transactionsUpdated")
+  }
+
+  public onTransactionsUpdated(listener: () => void): void {
+    this.on("transactionsUpdated", listener)
+  }
+
+  public offTransactionsUpdated(listener: () => void): void {
+    this.off("transactionsUpdated", listener)
   }
 
   public cleanup(): void {

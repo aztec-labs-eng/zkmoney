@@ -31,7 +31,7 @@ const mocks = vi.hoisted(() => {
     submit: vi.fn(() => Promise.resolve()),
     retry: vi.fn(() => Promise.resolve()),
     reset: vi.fn(),
-    cancelBeforeSign: vi.fn(() => Promise.resolve()),
+    cancel: vi.fn(() => Promise.resolve()),
   }
   const flowState = { step: "idle" as FlowStep }
   return { alert, openURL, setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState }
@@ -73,8 +73,6 @@ vi.mock("../../src/hooks/useWithdrawFlow", () => ({
     amount: "",
     tokenSymbol: "USDC",
     errorMessage: "",
-    provingStage: "",
-    provingElapsed: 0,
     l1TxHash: "",
     activeKey: null,
   }),

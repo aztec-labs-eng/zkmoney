@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { TransactionStore, TransactionQueueManager, globalEventEmitter } from "src/core"
+import { TransactionStorage, TransactionTracker, globalEventEmitter } from "src/core"
 import type { Transaction } from "src/types"
 
 /**
@@ -12,7 +12,7 @@ export function useTransactions(account: { getAddress: () => unknown } | null | 
 
   const loadTransactions = useCallback(async () => {
     try {
-      const txs = await TransactionStore.getTransactions()
+      const txs = await TransactionStorage.get().getTransactions()
       setTransactions(txs)
     } catch {
       setTransactions([])
@@ -38,19 +38,19 @@ export function useTransactions(account: { getAddress: () => unknown } | null | 
     const handleQueueUpdate = () => {
       if (isActive.current) loadTransactions()
     }
-    const handleAccountUpdate = () => {
+    const handleTransactionsUpdate = () => {
       if (isActive.current) loadTransactions()
     }
 
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
     queueManager.on("queueUpdated", handleQueueUpdate)
-    globalEventEmitter.onAccountUpdated(handleAccountUpdate)
+    globalEventEmitter.onTransactionsUpdated(handleTransactionsUpdate)
 
     return () => {
       isActive.current = false
       clearInterval(refreshInterval)
       queueManager.off("queueUpdated", handleQueueUpdate)
-      globalEventEmitter.offAccountUpdated(handleAccountUpdate)
+      globalEventEmitter.offTransactionsUpdated(handleTransactionsUpdate)
     }
   }, [account, loadTransactions])
 

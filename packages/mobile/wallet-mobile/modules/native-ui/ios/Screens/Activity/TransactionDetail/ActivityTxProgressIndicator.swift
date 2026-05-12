@@ -64,3 +64,71 @@ struct ActivityTxLoadingBar: View {
         }
     }
 }
+
+// MARK: - U10 status pills (Cancelled / Replaced)
+//
+// Mirrors the existing `StatusPill` look used for Successful / Awaiting claim:
+// a small `[icon] [label]` pill with a translucent fill. The CANCELLED pill
+// uses the destructive accent (muted gray-red) to read as "no-op outcome";
+// REPLACED uses the success-green accent because a successor tx mined the
+// same effect.
+
+struct ActivityCancelledStatusPill: View {
+    var body: some View {
+        StatusPill(
+            label: "Cancelled",
+            icon: "xmark.octagon.fill",
+            labelColor: AppTheme.accentPink,
+            iconColor: AppTheme.accentPink
+        )
+    }
+}
+
+struct ActivityReplacedStatusPill: View {
+    var body: some View {
+        StatusPill(
+            label: "Replaced",
+            icon: "arrow.triangle.2.circlepath",
+            labelColor: AppTheme.accentGreen,
+            iconColor: AppTheme.accentGreen
+        )
+    }
+}
+
+// U3 (async-send pill): explicit pills for the high-level status reading. The
+// "Pending" pill is the same look-and-feel as Awaiting Claim — a clock icon
+// with the gold accent so the row reads as in-progress without implying any
+// numeric progress (the per-stage loading bar is the source of truth for
+// progress).
+struct ActivityPendingStatusPill: View {
+    var body: some View {
+        StatusPill(
+            label: "Pending",
+            icon: "clock.fill",
+            labelColor: AppTheme.accentGold,
+            iconColor: AppTheme.accentGold
+        )
+    }
+}
+
+struct ActivitySuccessfulStatusPill: View {
+    var body: some View {
+        StatusPill(
+            label: "Successful",
+            icon: "checkmark.seal.fill",
+            labelColor: AppTheme.accentGreen,
+            iconColor: AppTheme.accentGreen
+        )
+    }
+}
+
+struct ActivityFailedStatusPill: View {
+    var body: some View {
+        StatusPill(
+            label: "Failed",
+            icon: "exclamationmark.triangle.fill",
+            labelColor: AppTheme.accentPink,
+            iconColor: AppTheme.accentPink
+        )
+    }
+}

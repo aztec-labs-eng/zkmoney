@@ -19,6 +19,7 @@ import {
   buildZkPaymentMethod,
   getChainDateInt,
   ObsidionFPCFixture,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -249,6 +250,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
         functionName: "deposit",
@@ -347,6 +350,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",

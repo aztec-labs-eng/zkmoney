@@ -22,7 +22,7 @@ import {
   getAppAttestVkBase64,
 } from "../platform/appAttest/appAttestCircuit"
 import type { PackagedCircuit } from "../../modules/noir-prover"
-import { IS_SIMULATOR } from "../config"
+import { USE_SPONSOR_FPC } from "../config"
 import { decideAutoEnrollAction } from "./autoEnroll"
 
 export interface EnrollmentContextValue {
@@ -41,7 +41,11 @@ const EnrollmentCtx = createContext<EnrollmentContextValue | null>(null)
 export function EnrollmentProvider({ children }: { children: React.ReactNode }) {
   const { accountExists, obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
-  const service = useMemo(() => (IS_SIMULATOR ? null : new SponsorZkService()), [])
+  // Skip the App Attest / ZK Sponsor enrollment when `USE_SPONSOR_FPC`
+  // is on (simulator OR `EXPO_PUBLIC_USE_SPONSOR_FPC=true`). The
+  // FeeServiceContext picks up the same gate and routes to the simple
+  // sponsorFPC path, so there's no enrollment work to do.
+  const service = useMemo(() => (USE_SPONSOR_FPC ? null : new SponsorZkService()), [])
   const [state, setState] = useState<SponsorZkState>("idle")
   const [progress, setProgress] = useState<EnrollmentProgress | null>(null)
   const [error, setError] = useState<string | null>(null)

@@ -61,6 +61,13 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
     const { cancellable, txNonce, feePaymentMethodOptions } = options
 
+    // Defensive: setup txs (entrypoint_setup / entrypoint_setup_with_intent)
+    // MUST NOT be cancellable — the cancel nullifier path is not wired into
+    // the setup branch, and the wallet caller should never set both flags.
+    // Force the bit off here so a future caller bug cannot smuggle
+    // `cancellable=true` into a setup entrypoint ABI arg list. (U3)
+    const effectiveCancellable = isSetup ? false : !!cancellable
+
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
     const appEncodedCallsHash = await appEncodedCalls.hash()
 
@@ -83,7 +90,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         appEncodedCalls,
         feePaymentMethodOptions,
         intentHashes,
-        !!cancellable,
+        effectiveCancellable,
         isSetup,
         setupParams,
       )
@@ -104,7 +111,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       const abiArgs = this.buildArgs(
         appEncodedCalls,
         feePaymentMethodOptions,
-        !!cancellable,
+        effectiveCancellable,
         isSetup,
         setupParams,
       )

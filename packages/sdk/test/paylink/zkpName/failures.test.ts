@@ -14,6 +14,7 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -150,6 +151,8 @@ describe("PaylinkZKPName: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const { proof } = await bundleNameProofFromFixture()
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -181,6 +184,8 @@ describe("PaylinkZKPName: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const refundResult = await receiverPaylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -216,6 +221,8 @@ describe("PaylinkZKPName: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
@@ -245,6 +252,8 @@ describe("PaylinkZKPName: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
