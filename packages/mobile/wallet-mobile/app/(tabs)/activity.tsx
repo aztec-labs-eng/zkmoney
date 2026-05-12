@@ -67,18 +67,26 @@ function resolveLabel(address: string | undefined, fallback: string): string {
 }
 
 /**
- * U6: which Transaction rows show up in the cancellable-activity feed.
- * Admits sends, faucets, and paylink-create rows (PAY action). CLAIM /
- * REFUND / CLAIMED paylink rows are filtered out — those are claim-side
- * actions, not cancellable creates. Account-creation rows are filtered
- * because the activity tab doesn't show them.
+ * Which Transaction rows are admitted into the Activity feed (and the Home
+ * tab's recent-transactions card, which uses the same projection). Admits
+ * sends, faucets, paylink-create (PAY), paylink-claim (CLAIM, all flavors),
+ * and paylink-refund (CLAIM_BACK) rows. Account-creation rows are filtered
+ * because the activity tab doesn't show them; terminal status sub-states
+ * (CLAIMED, REFUNDED) live on rows that already carry CLAIM / CLAIM_BACK,
+ * so they don't need their own admission entry.
+ *
+ * Cancellability is enforced downstream in `transformTransactions` (claim
+ * and refund rows have `canShowCancel === false` regardless of pending-
+ * record / threshold state), not in this predicate.
  */
-function isCancellableActivityRow(
+function isVisibleActivityRow(
   tx: Transaction,
 ): tx is TokenTransaction | FaucetTransaction | PaylinkTransaction {
   if (!("token" in tx) || tx.token == null) return false
   if (tx.action === "send" || tx.action === "faucet") return true
   if (tx.action === PaylinkActionEnum.PAY) return true
+  if (tx.action === PaylinkActionEnum.CLAIM) return true
+  if (tx.action === PaylinkActionEnum.CLAIM_BACK) return true
   return false
 }
 
@@ -88,21 +96,24 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 /**
- * Narrow `Transaction["kind"]` (now `OriginalFlowKind | undefined` — `"send"`,
- * `"withdraw"`, `"paylink-create"`) to the bridge DTO's `legKind`
- * (`"send" | "cancel"`). `legKind` encodes original-vs-replacement-leg, NOT
- * flow kind — race-leg rows aren't persisted as Transaction records, so the
- * mapper sees only original-flow kinds. All of them map to `"send"` legKind;
- * flow-specific copy (Cancel button text, terminal pill copy) keys on a
- * separate `flowKind` DTO field, not `legKind`. Anything outside the expected
- * set (defensive, e.g. legacy data) gets dev-warned and falls back to "send".
+ * Narrow `Transaction["kind"]` (`OriginalFlowKind | undefined` — `"send"`,
+ * `"withdraw"`, `"paylink-create"`, `"paylink-claim"`, `"paylink-refund"`)
+ * to the bridge DTO's `legKind` (`"send" | "cancel"`). `legKind` encodes
+ * original-vs-replacement-leg, NOT flow kind — race-leg rows aren't
+ * persisted as Transaction records, so the mapper sees only original-flow
+ * kinds. All of them map to `"send"` legKind; flow-specific copy (Cancel
+ * button text, terminal pill copy) keys on a separate `flowKind` DTO
+ * field, not `legKind`. Anything outside the expected set (defensive,
+ * e.g. legacy data) gets dev-warned and falls back to "send".
  */
 function toNativeLegKind(kind: Transaction["kind"]): "send" | "cancel" {
   if (
     kind === undefined ||
     kind === "send" ||
     kind === "withdraw" ||
-    kind === "paylink-create"
+    kind === "paylink-create" ||
+    kind === "paylink-claim" ||
+    kind === "paylink-refund"
   ) {
     return "send"
   }
@@ -265,10 +276,12 @@ export function transformTransactions(
     now: Date.now(),
   },
 ): NativeHomeTransactionDTO[] {
-  return transactions.filter(isCancellableActivityRow).map((tx) => {
+  return transactions.filter(isVisibleActivityRow).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
     const isPaylinkCreate = tx.action === PaylinkActionEnum.PAY
+    const isPaylinkClaim = tx.action === PaylinkActionEnum.CLAIM
+    const isPaylinkRefund = tx.action === PaylinkActionEnum.CLAIM_BACK
     const toAddress: string | undefined =
       isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
     const fromAddress: string | undefined =
@@ -276,26 +289,41 @@ export function transformTransactions(
         ? tx.from
         : undefined
 
-    // U6: paylink-create rows project to `outgoingLink` (which the kindMap
-    // routes to `transferSent` on the SwiftUI side, so the mount gate's
-    // existing transferSent admission covers them). Counterparty branches
-    // on flavor: direct → "Paylink (link)"; email → "Paylink to <recipient>".
+    // paylink-create rows project to `outgoingLink` (kindMap routes to
+    // `transferSent` SwiftUI-side). Counterparty branches on flavor: direct
+    // → "Paylink (link)"; email → "Paylink to <recipient>". paylink-claim
+    // and paylink-refund rows project to `received` (kindMap →
+    // `transferReceived`); their counterparty includes the flavor so
+    // repeated claims aren't visually indistinguishable.
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
         ? "sent"
         : "received"
-    const paylinkFlavor = isPaylinkCreate ? (tx as PaylinkTransaction).flavor : undefined
+    const paylinkFlavor =
+      isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
+        ? (tx as PaylinkTransaction).flavor
+        : undefined
     const paylinkRecipient = isPaylinkCreate ? (tx as PaylinkTransaction).to : undefined
+    // Map `flavor` to a user-facing suffix. `direct` → `link` keeps the
+    // existing "Paylink (link)" label used on the send side for non-email
+    // paylink-creates, so terminology stays consistent across send / claim
+    // / refund surfaces.
+    const flavorSuffix =
+      paylinkFlavor === "email" ? "email" : paylinkFlavor === "zk" ? "zk" : "link"
     const counterparty = isPaylinkCreate
       ? paylinkFlavor === "email" && paylinkRecipient
         ? `Paylink to ${paylinkRecipient}`
         : "Paylink (link)"
-      : isFaucet
-        ? "Faucet drip"
-        : isSend
-          ? resolveLabel(toAddress, "Unknown")
-          : resolveLabel(fromAddress, "Unknown")
+      : isPaylinkClaim
+        ? `Paylink (${flavorSuffix})`
+        : isPaylinkRefund
+          ? `Paylink refund (${flavorSuffix})`
+          : isFaucet
+            ? "Faucet drip"
+            : isSend
+              ? resolveLabel(toAddress, "Unknown")
+              : resolveLabel(fromAddress, "Unknown")
 
     const pending = tx.status === "pending"
     const txHashKey = (tx.txHash ?? "").toLowerCase()
@@ -350,8 +378,18 @@ export function transformTransactions(
     // `legKind` (original-vs-replacement-leg) — `flowKind` is the original
     // tx's flow kind, sourced from `tx.kind`. Defaults to `"send"` when the
     // row was written before the `kind` field existed (legacy data).
-    const flowKind: "send" | "withdraw" | "paylink-create" =
-      tx.kind === "withdraw" || tx.kind === "paylink-create" ? tx.kind : "send"
+    // paylink-claim / paylink-refund rows omit `flowKind` (undefined) —
+    // the Swift `ActivityTxFlowKind` enum has no case for them, and every
+    // user-visible flowKind consumer is unreachable for these rows (Cancel
+    // surface gated by canShowCancel=false; terminal pill gated indirectly
+    // by TxRaceRecord presence, which a row with hidden Cancel can never
+    // create). See plan 2026-05-12-002 Key Technical Decisions.
+    const flowKind: "send" | "withdraw" | "paylink-create" | undefined =
+      isPaylinkClaim || isPaylinkRefund
+        ? undefined
+        : tx.kind === "withdraw" || tx.kind === "paylink-create"
+          ? tx.kind
+          : "send"
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -361,7 +399,14 @@ export function transformTransactions(
       pending,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
-      canShowCancel: flags.canShowCancel,
+      // paylink-claim and paylink-refund rows are never cancellable from
+      // the Activity surface. `persistPendingRecord` writes a
+      // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
+      // `hasPendingRecord` becomes true past the visibility threshold and
+      // `computeRowVisibilityFlags` would otherwise surface the Cancel
+      // affordance for these rows. The override is necessary, not
+      // redundant. See plan 2026-05-12-002 R3.
+      canShowCancel: isPaylinkClaim || isPaylinkRefund ? false : flags.canShowCancel,
       // U1+U5: synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
       // for the detail sheet. `txHash` is the real on-chain hash (empty
