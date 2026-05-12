@@ -28,31 +28,24 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 // underlying Swift case is kept as dead code for follow-up cleanup per plan
 // docs/plans/2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
 //
-// U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): the
-// previous `"cleaning-up"` intermediate state is unreachable. On cancel,
+// U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): on cancel,
 // the hook's `onCleaningUp` synchronously returns the modal to `"amount"`
 // with the user's input fields preserved; BB-drain ref cleanup runs
 // out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
-// The enum value + SwiftUI render branch are kept as dead code for a
-// follow-up cleanup PR.
 //
 // U6 cancel-refactor (+U2 immediate-dismiss): `"refunding"` is entered
 // after "Cancel paylink" on the success sheet triggers a refund. Its
 // dedicated Cancel button is wired to the second `useInFlowCancel` mount
 // (`kind: "paylink-refund"`); cancel synchronously returns to `"success"`
-// (URL/QR remain visible). The `"refund-cleaning-up"` enum value is now
-// unreachable but kept in the type + SwiftUI render branches as dead code
-// for the same follow-up cleanup PR.
+// (URL/QR remain visible).
 type SendLinkStep =
   | "intro"
   | "amount"
   | "confirm"
   | "sending"
-  | "cleaning-up"
   | "success"
   | "share"
   | "refunding"
-  | "refund-cleaning-up"
 
 interface SendFundsLinkNativeProps {
   visible: boolean
@@ -158,10 +151,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // protected windows so refund can complete or return to the
       // success screen with intact data.
       //
-      // U2 cancel-refactor (immediate-dismiss): after onCleaningUp moves
-      // the step to "amount" / "success" synchronously, the prior
-      // "cleaning-up" / "refund-cleaning-up" branches are unreachable
-      // from React state — gates dropped accordingly.
+      // U2 cancel-refactor (immediate-dismiss): onCleaningUp moves the
+      // step to "amount" / "success" synchronously; gates rely on the
+      // active terminal-state phase, not an intermediate enum value.
       const isCreateProtected = linkStepRef.current === "sending"
       // Codex round-1 MUST-FIX: refund must ALSO be protected while a
       // refund cancel is in flight (refundCancelRequestedRef === true) or
@@ -385,13 +377,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   // `isCancelled` gate observe the cancellation request.
   const refundIsCancelled = useCallback(() => refundCancelRequestedRef.current, [])
 
-  // U2 cancel-refactor (immediate-dismiss): the three cleaning-up release
-  // effects (create + two refund) that used to live here are gone.
-  // `useInFlowCancel`'s internal auto-drain subscription now owns latch
-  // reset + ref cleanup via the `onAbortDrained` callbacks wired on each
-  // mount. The visible "cleaning-up" + "refund-cleaning-up" steps are
-  // unreachable from this component (kept in `SendLinkStep` + SwiftUI
-  // render branches as dead code, removable in a follow-up cleanup PR).
+  // U2 cancel-refactor (immediate-dismiss): `useInFlowCancel`'s internal
+  // auto-drain subscription owns latch reset + ref cleanup via the
+  // `onAbortDrained` callbacks wired on each mount.
 
   const formatTimestamp = (date: Date): string => {
     const pad = (n: number) => n.toString().padStart(2, "0")
@@ -585,10 +573,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         }
 
         if (!result?.success || !result.paymentLink) {
-          // U3: handleBack already wrote CANCELLED + put the modal in
-          // cleaning-up; AbortError reaches us here as `result.error ===
-          // "AbortError"`. Don't override the cleaning-up state with
-          // a return-to-amount.
+          // U3: handleBack already wrote CANCELLED + the hook's onCleaningUp
+          // returned the modal to "amount"; AbortError reaches us here as
+          // `result.error === "AbortError"`. Don't override the
+          // already-restored amount step with a redundant return-to-amount.
           if (result?.error === "AbortError") {
             return
           }
@@ -685,8 +673,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         }
       } catch (error) {
         // U3: AbortError early-return. handleBack already wrote CANCELLED
-        // and set linkStep = "cleaning-up"; falling through would override
-        // it with "amount" before BB native finished draining.
+        // and the hook's onCleaningUp already returned linkStep to "amount";
+        // falling through would clobber error/state cleanup with a redundant
+        // "amount" set after BB native finishes draining.
         const isAbort =
           error instanceof Error &&
           (error.name === "AbortError" || error.message === "AbortError")

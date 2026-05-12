@@ -21,7 +21,7 @@ struct WithdrawFundsContentView: View {
     /// Smoke-feedback round-1: dedicated Cancel-during-proving callback.
     /// Fires React's `withdrawFlow.cancel()` directly without dismissing
     /// the modal, so the SwiftUI side stays mounted while React drives
-    /// the step transitions through cleaning-up → confirm.
+    /// the step back to `confirm`.
     var onRequestLocalCancel: (() -> Void)?
 
     @State private var amountText: String = "0"
@@ -61,7 +61,7 @@ struct WithdrawFundsContentView: View {
             VStack(spacing: 0) {
                 ZStack {
                     switch viewModel.step {
-                    case "confirm", "sending", "cleaning-up":
+                    case "confirm", "sending":
                         confirmView(animateOut: animateOut)
                             .transition(.asymmetric(
                                 insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -337,8 +337,8 @@ struct WithdrawFundsContentView: View {
             // `onBack`, which the TS layer routes through `handleWithdrawBack`
             // — during `sending`, that calls `withdrawFlow.cancel()` which
             // calls `wallet.requestLocalCancel` (abort, not park). On
-            // `aborted-local`, the modal transitions to `cleaning-up` while
-            // BB native drains, then returns to confirm with state intact.
+            // `aborted-local`, the modal returns to `confirm` immediately
+            // with state intact while BB native drains out-of-band.
             ConfirmationSheetHeader(title: "Withdraw confirmation") {
                 dismissBack(animateOut: animateOut)()
             }
@@ -374,29 +374,15 @@ struct WithdrawFundsContentView: View {
                     ConfirmationSheetDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
                 }
 
-                // Smoke-feedback round-1: per-stage proving UI removed.
-                // The cleaning-up indicator stays so the user sees feedback
-                // after a Cancel tap.
-                if viewModel.step == "cleaning-up" {
-                    cleaningUpView
-                        .transition(.opacity)
-                }
-
-                // Swift/iOS round-1 P2: hide the Confirm button during
-                // `cleaning-up` so the user doesn't see a contradictory
-                // "Submitting…" CTA stacked under the "Cancelling…" pill.
-                if viewModel.step != "cleaning-up" {
-                    confirmButton
-                }
+                confirmButton
 
                 // Smoke-feedback round-1: explicit Cancel affordance during
                 // sending. Fires `onRequestLocalCancel` directly (NOT
                 // `dismissBack`) so the modal stays mounted while React's
-                // `withdrawFlow.cancel()` aborts the prove and transitions
-                // step to cleaning-up → confirm. The previous wiring called
-                // `dismissBack` which animated the modal out and dropped
-                // the user back to home, instead of returning them to the
-                // confirm screen with their inputs intact.
+                // `withdrawFlow.cancel()` aborts the prove and returns the
+                // step to `confirm` with inputs intact. The previous wiring
+                // called `dismissBack` which animated the modal out and
+                // dropped the user back to home.
                 //
                 // Visibility no longer gates on `provingStage` (the prop is
                 // removed). Cancel is reachable for the entire `sending`
@@ -517,12 +503,7 @@ struct WithdrawFundsContentView: View {
     }
 
     private var confirmButton: some View {
-        // Smoke-feedback round-2: derive isSubmitting purely from
-        // `viewModel.step`. The `cleaning-up` branch is also "submitting-like"
-        // for predicate purposes, but the surrounding `if step != "cleaning-up"
-        // { confirmButton }` gate already hides the whole button during
-        // cleaning-up, so the predicate only matters for `sending`.
-        let isSubmitting = viewModel.step == "sending" || viewModel.step == "cleaning-up"
+        let isSubmitting = viewModel.step == "sending"
         return Button(action: {
             // Synchronous same-frame guard: only fire onConfirmTap when in
             // confirm state. The React-side `useWithdrawFlow.submit` has its
@@ -557,25 +538,6 @@ struct WithdrawFundsContentView: View {
         .disabled(isSubmitting)
         .opacity(isSubmitting ? 0.6 : 1.0)
         .buttonStyle(ScaleButtonStyle())
-    }
-
-    // U2 cancel-refactor: post-abort intermediate state. Modal sits here
-    // while BB native drains the discarded prove; the React side returns
-    // to `confirm` once `operation-context-change` fires.
-    private var cleaningUpView: some View {
-        HStack(spacing: 10) {
-            ProgressView()
-                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                .scaleEffect(0.7)
-            Text("Cancelling…")
-                .font(.appBodySmall)
-                .foregroundColor(.white.opacity(0.85))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 10)
-        .padding(.horizontal, 14)
-        .background(AppTheme.divider)
-        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 
     // MARK: - Failed

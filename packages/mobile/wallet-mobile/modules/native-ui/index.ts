@@ -200,7 +200,7 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   recipientAlias?: string
   /** "deposit-attested" (verified by a prior deposit) vs "saved-recipient" (user-pasted). */
   recipientProvenance?: "deposit-attested" | "saved-recipient"
-  step: "amount" | "confirm" | "sending" | "cleaning-up" | "success" | "failed"
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
   amount: string
   balance?: string
   balanceRaw?: number
@@ -395,12 +395,8 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   /** "send" | "request" — drives the chip labels, CTA copy, and confirmation sheet variant. */
   mode: "send" | "request"
   /**
-   * "amount" | "confirm" | "sending" | "cleaning-up" | "handed-off" | "success" | "failed".
+   * "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed".
    * React-driven.
-   * - "cleaning-up" (U1 cancel-refactor): post-cancel intermediate state
-   *   waiting for BB native to drain. Confirm button disabled, copy is
-   *   "Cancelling…". Modal stays mounted until React transitions back to
-   *   "amount" (driven by `operation-context-change` clear).
    * - "handed-off" (U1 cancel-refactor): wallet's `result.txHash` resolved
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
@@ -409,7 +405,6 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
     | "amount"
     | "confirm"
     | "sending"
-    | "cleaning-up"
     | "handed-off"
     | "success"
     | "failed"
@@ -618,26 +613,19 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
    * `share` is the legacy step kept for backward compatibility; it is no
    * longer entered on the happy path.
-   * `cleaning-up` is the U3 cancel-refactor intermediate state — entered
-   * after a Cancel-during-proving aborts the in-flight prove; the modal
-   * sits here while BB native drains, then transitions back to `amount`.
-   * `refunding` and `refund-cleaning-up` are the U6 cancel-refactor states
-   * for the post-mine refund flow — entered after the user taps "Cancel
-   * paylink" on the success sheet (which triggers a refund); the modal
-   * sits in `refunding` during the refund prove (with its own Cancel
-   * button) and transitions to `refund-cleaning-up` while BB native drains
-   * an aborted refund prove.
+   * `refunding` is the U6 cancel-refactor state for the post-mine refund
+   * flow — entered after the user taps "Cancel paylink" on the success
+   * sheet (which triggers a refund); the modal sits in `refunding` during
+   * the refund prove (with its own Cancel button).
    */
   step:
     | "intro"
     | "amount"
     | "confirm"
     | "sending"
-    | "cleaning-up"
     | "success"
     | "share"
     | "refunding"
-    | "refund-cleaning-up"
   amount: string
   provingStage: string
   provingElapsed: number

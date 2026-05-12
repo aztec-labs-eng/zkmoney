@@ -4,8 +4,7 @@ import SwiftUI
 /// Recaps the From / To parties, the signed amount, estimated time, and fees.
 /// Stays mounted from Confirm tap through `result.txHash` resolution per the
 /// U1 cancel-refactor — the same modal renders the proving-stage + Cancel
-/// (sheetState `.sending`), the Cancelling… spinner (sheetState `.cleaningUp`),
-/// and the failure UI (sheetState `.failed`).
+/// (sheetState `.sending`) and the failure UI (sheetState `.failed`).
 struct ContactConfirmationSheet: View {
     enum Mode: String {
         case send
@@ -23,7 +22,6 @@ struct ContactConfirmationSheet: View {
     enum SheetState {
         case confirm
         case sending
-        case cleaningUp
         case failed
     }
 
@@ -56,12 +54,12 @@ struct ContactConfirmationSheet: View {
         VStack(spacing: 32) {
             // Adversarial round-1 HIGH (Codex/adversarial): the X-close
             // button bypasses `interactiveDismissDisabled` (which only
-            // gates swipe-to-dismiss). During `.sending` and `.cleaningUp`,
-            // forcibly dismissing forces React to setFlowStep("amount")
-            // while BB native is still draining the prove. A re-tap of
-            // Confirm then throws `LocalProvingInFlight`. Only render the
-            // close button on terminal-ish states (`confirm`, `failed`)
-            // — during proving / cleaning the modal is locked.
+            // gates swipe-to-dismiss). During `.sending`, forcibly
+            // dismissing forces React to setFlowStep("amount") while BB
+            // native is still draining the prove. A re-tap of Confirm
+            // then throws `LocalProvingInFlight`. Only render the close
+            // button on terminal-ish states (`confirm`, `failed`) — during
+            // proving the modal is locked.
             if sheetState == .confirm || sheetState == .failed {
                 ConfirmationSheetHeader(title: "Transaction confirmation", onClose: onClose)
             } else {
@@ -93,19 +91,12 @@ struct ContactConfirmationSheet: View {
             PrimaryGradientButton(title: "Confirm", action: onConfirm)
         case .sending:
             sendingArea
-        case .cleaningUp:
-            cleaningUpArea
         case .failed:
             failedArea
         }
     }
 
     private var sendingArea: some View {
-        // Swift/iOS round-1 P3: removed the `cancelTerminalState ==
-        // "cancelled-local"` branch — after the U1 cancel-refactor, the
-        // cancel flow goes directly `sending → cleaning-up` (handled by
-        // the dedicated `.cleaningUp` SheetState above). The pill flash
-        // path is no longer reachable; the prop is no longer wired.
         VStack(spacing: 12) {
             HStack(spacing: 12) {
                 RotatingSpinnerIcon(size: 18, color: .white)
@@ -137,21 +128,6 @@ struct ContactConfirmationSheet: View {
             }
             .accessibilityIdentifier("send-cancel-during-sending")
         }
-    }
-
-    private var cleaningUpArea: some View {
-        HStack(spacing: 12) {
-            RotatingSpinnerIcon(size: 18, color: .white)
-            Text("Cancelling…")
-                .font(.appBody)
-                .foregroundColor(.white)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 14)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(AppTheme.divider)
-        )
     }
 
     private var failedArea: some View {

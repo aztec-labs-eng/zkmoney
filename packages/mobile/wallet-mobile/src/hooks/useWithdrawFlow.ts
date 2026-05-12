@@ -80,19 +80,11 @@ function mapProvingStageToWithdrawStatus(stage: ProvingStage): QueueStatus | und
   }
 }
 
-/**
- * `"cleaning-up"` is unreachable after the U2 immediate-dismiss refactor
- * (post-2026-05-12 plan) — the hook's `onCleaningUp` now synchronously
- * returns to `"confirm"` without entering this intermediate state. Kept
- * in the type + SwiftUI render branches as dead code for a follow-up
- * cleanup PR.
- */
 export type WithdrawStep =
   | "idle"
   | "amount"
   | "confirm"
   | "sending"
-  | "cleaning-up"
   | "success"
   | "failed"
 
@@ -159,9 +151,9 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
    *   row source registered by `recordPreSubmitWithdrawRow` routes the
    *   localId to `WithdrawalStorage.cancelByLocalId`); emit the
    *   cancelled-local terminal-state event; the hook's `onCleaningUp`
-   *   synchronously returns the modal to `confirm` with state preserved
-   *   (no visible "cleaning-up" intermediate). BB-drain ref cleanup runs
-   *   out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
+   *   synchronously returns the modal to `confirm` with state preserved.
+   *   BB-drain ref cleanup runs out-of-band via the hook's auto-drain
+   *   subscription + `onAbortDrained`.
    * - `'too-late'` → ctx.submitStarted=true (we're inside `aztecNode.sendTx`
    *   or persist). The L2 burn already submitted; corrupting the row to
    *   CANCELLED would mis-classify a successful withdrawal. Surface alert
@@ -305,12 +297,9 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
   // independent of the React state used by the modal.
 
-  // U2 cancel-refactor (immediate-dismiss): the previous cleaning-up
-  // release effect (gated on `step === "cleaning-up"`) is gone.
-  // `useInFlowCancel`'s internal auto-drain subscription owns latch reset
-  // + ref cleanup via the `onAbortDrained` callback wired above. The
-  // "cleaning-up" enum value remains in `WithdrawStep` as dead code for
-  // a follow-up cleanup PR (SwiftUI render branches also untouched).
+  // U2 cancel-refactor (immediate-dismiss): `useInFlowCancel`'s internal
+  // auto-drain subscription owns latch reset + ref cleanup via the
+  // `onAbortDrained` callback wired above.
 
   // ── Actions ────────────────────────────────────────────────────────────────
 

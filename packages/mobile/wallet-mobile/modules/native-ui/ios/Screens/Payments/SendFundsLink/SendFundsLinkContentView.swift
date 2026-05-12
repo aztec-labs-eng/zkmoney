@@ -44,24 +44,11 @@ struct SendFundsLinkContentView: View {
                     case "sending":
                         sendingView
                             .transition(.opacity)
-                    case "cleaning-up":
-                        // U3 cancel-refactor: post-abort intermediate state.
-                        // Same shell as `sendingView` but the Cancel button
-                        // is replaced with a "Cancelling…" indicator while
-                        // BB native drains the discarded prove.
-                        cleaningUpView
-                            .transition(.opacity)
                     case "refunding":
                         // U6 cancel-refactor: refund proving state with an
                         // explicit Cancel button that fires `onRefundCancel`.
                         // Mirrors `sendingView` shell but with refund copy.
                         refundingView
-                            .transition(.opacity)
-                    case "refund-cleaning-up":
-                        // U6 cancel-refactor: post-abort intermediate state
-                        // for the refund flow. Mirrors `cleaningUpView` with
-                        // refund-specific copy.
-                        refundCleaningUpView
                             .transition(.opacity)
                     case "success":
                         successView()
@@ -258,9 +245,9 @@ struct SendFundsLinkContentView: View {
                 // U3 cancel-refactor: explicit Cancel affordance during the
                 // proving stage. Fires `onBack` which the React layer's
                 // `handleBack` routes through `wallet.requestLocalCancel`
-                // (abort, not park). On `aborted-local`, React transitions
-                // the modal to `cleaning-up` while BB drains, then back to
-                // `amount` with inputs preserved.
+                // (abort, not park). On `aborted-local`, React returns the
+                // modal to `amount` immediately with inputs preserved while
+                // BB drains out-of-band.
                 Button(action: { onBack?() }) {
                     Text("Cancel")
                         .font(.appBodyMedium)
@@ -274,51 +261,6 @@ struct SendFundsLinkContentView: View {
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityIdentifier("paylink-cancel-during-sending")
                 .padding(.top, 8)
-            }
-
-            Spacer()
-        }
-    }
-
-    // U3 cancel-refactor: post-abort intermediate view. Mirrors
-    // `sendingView`'s layout but swaps the Cancel button for a
-    // "Cancelling…" indicator and leaves the heading copy as a hint that
-    // proving is still draining in the background.
-    private var cleaningUpView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("Send Funds Via Link")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-                Spacer()
-            }
-            .padding(.vertical, 13)
-            .padding(.horizontal, 16)
-
-            Spacer()
-
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(width: 80, height: 80)
-
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(1.2)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Cancelling…")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
-
-                    Text("Cleaning up the in-flight proof…")
-                        .font(.appBodyMedium)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
             }
 
             Spacer()
@@ -384,49 +326,6 @@ struct SendFundsLinkContentView: View {
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityIdentifier("paylink-cancel-during-refunding")
                 .padding(.top, 8)
-            }
-
-            Spacer()
-        }
-    }
-
-    // U6 cancel-refactor: post-abort intermediate view for the refund
-    // flow. Mirrors `cleaningUpView` with refund-specific copy.
-    private var refundCleaningUpView: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("Cancel Payment Link")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-                Spacer()
-            }
-            .padding(.vertical, 13)
-            .padding(.horizontal, 16)
-
-            Spacer()
-
-            VStack(spacing: 24) {
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.12))
-                        .frame(width: 80, height: 80)
-
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(1.2)
-                }
-
-                VStack(spacing: 8) {
-                    Text("Cancelling refund…")
-                        .font(.system(size: 22, weight: .bold))
-                        .foregroundColor(.white)
-
-                    Text("Cleaning up the in-flight proof…")
-                        .font(.appBodyMedium)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
             }
 
             Spacer()

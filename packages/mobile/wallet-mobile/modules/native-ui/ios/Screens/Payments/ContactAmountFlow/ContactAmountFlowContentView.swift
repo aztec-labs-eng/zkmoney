@@ -5,12 +5,11 @@ import SwiftUI
 /// numpad-driven amount field. Step transitions are React-driven; this view
 /// just renders the right surface per `step`:
 ///
-/// - `amount`        → cards + decimal-pad keyboard
-/// - `confirm`       → cards + ContactConfirmationSheet (mode: .confirm)
-/// - `sending`       → cards + ContactConfirmationSheet (mode: .sending)
-/// - `cleaning-up`   → cards + ContactConfirmationSheet (mode: .cleaningUp)
-/// - `failed`        → cards + ContactConfirmationSheet (mode: .failed)
-/// - `success`       → SendSuccessView covering everything
+/// - `amount`   → cards + decimal-pad keyboard
+/// - `confirm`  → cards + ContactConfirmationSheet (mode: .confirm)
+/// - `sending`  → cards + ContactConfirmationSheet (mode: .sending)
+/// - `failed`   → cards + ContactConfirmationSheet (mode: .failed)
+/// - `success`  → SendSuccessView covering everything
 ///
 /// U1 cancel-refactor: the modal stays mounted from Confirm tap through
 /// `result.txHash` resolution, with `mode`-driven rendering replacing the
@@ -109,24 +108,22 @@ struct ContactAmountFlowContentView: View {
             )
             .modifier(
                 ConfirmSheetPresentationModifier(
-                    interactiveDismissDisabled:
-                        viewModel.step == "sending" || viewModel.step == "cleaning-up"
+                    interactiveDismissDisabled: viewModel.step == "sending"
                 )
             )
         }
     }
 
     /// U1 cancel-refactor: the modal stays mounted across confirm/sending/
-    /// cleaning-up/failed states. The SET handler only fires `onCancelConfirm`
-    /// when step is "confirm" — during the other states a swipe-down is
-    /// disabled by `interactiveDismissDisabled` (sending/cleaning-up) or
-    /// flows through the failed-state CTAs (failed).
+    /// failed states. The SET handler only fires `onCancelConfirm` when
+    /// step is "confirm" — during the other states a swipe-down is disabled
+    /// by `interactiveDismissDisabled` (sending) or flows through the
+    /// failed-state CTAs (failed).
     private var confirmBinding: Binding<Bool> {
         Binding(
             get: {
                 viewModel.step == "confirm"
                     || viewModel.step == "sending"
-                    || viewModel.step == "cleaning-up"
                     || viewModel.step == "failed"
             },
             set: { newValue in
@@ -140,7 +137,6 @@ struct ContactAmountFlowContentView: View {
     private var sheetState: ContactConfirmationSheet.SheetState {
         switch viewModel.step {
         case "sending": return .sending
-        case "cleaning-up": return .cleaningUp
         case "failed": return .failed
         default: return .confirm
         }
@@ -342,13 +338,13 @@ struct ContactAmountFlowContentView: View {
 
     // U1 cancel-refactor: the proving-overlay block is removed. The modal
     // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
-    // cleaning-up/failed states and renders the proving-stage text +
-    // Cancel button + failed-state CTAs inline via its `sheetState` prop.
+    // failed states and renders the proving-stage text + Cancel button +
+    // failed-state CTAs inline via its `sheetState` prop.
 }
 
-/// `interactiveDismissDisabled` is set during sending + cleaning-up so a
-/// swipe-down gesture can't tear the modal off the screen mid-prove. Without
-/// this gate, the sheet's `presentationDragIndicator(.visible)` lets the user
+/// `interactiveDismissDisabled` is set during sending so a swipe-down
+/// gesture can't tear the modal off the screen mid-prove. Without this
+/// gate, the sheet's `presentationDragIndicator(.visible)` lets the user
 /// swipe-dismiss during proving, violating the modal-stays-mounted contract.
 private struct ConfirmSheetPresentationModifier: ViewModifier {
     let interactiveDismissDisabled: Bool

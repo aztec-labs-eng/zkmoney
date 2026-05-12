@@ -34,18 +34,10 @@ import { useInFlowCancel } from "./useInFlowCancel"
 // "handed-off" (U1 cancel-refactor): the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
 // row already exists and tracks mining via the polling loop.
-//
-// "cleaning-up" (U1 cancel-refactor): the user tapped Cancel during proving;
-// the abort signal fired and the storage CANCELLED writeback succeeded, but
-// BB native is still finishing the discarded prove. The modal stays mounted
-// with Confirm disabled + "Cancelling…" copy until the wallet's
-// `withProvingScope` finally clears the operation context — at that point we
-// can navigate back to the originating step without `LocalProvingInFlight`.
 export type FlowStep =
   | "amount"
   | "confirm"
   | "sending"
-  | "cleaning-up"
   | "handed-off"
   | "success"
   | "failed"
@@ -198,9 +190,9 @@ interface UsePaymentFlowArgs {
  * background and the resulting proof is discarded). On `'aborted-local'`,
  * the synth row is written CANCELLED via the cross-store router; the
  * hook's `onCleaningUp` synchronously returns the modal to
- * `flowStep = "amount"` so the user sees their input screen immediately
- * (no visible "cleaning-up" intermediate). BB-drain refs cleanup runs
- * out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
+ * `flowStep = "amount"` so the user sees their input screen immediately.
+ * BB-drain refs cleanup runs out-of-band via the hook's auto-drain
+ * subscription + `onAbortDrained`.
  * On `'too-late'` (the wallet is inside
  * `aztecNode.sendTx` already), the row is left at MINING and the modal
  * dismisses to home — corrupting the row to CANCELLED would mis-classify
@@ -278,9 +270,9 @@ export function usePaymentFlow({
   // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
   // the writeback-failure auto-reset of the latch, the auto-drain
   // subscription on `operation-context-change`, and the retry-writeback
-  // success/failure paths. `onCleaningUp` now synchronously returns the user
-  // to the amount step (no visible "cleaning-up" intermediate); the hook's
-  // `onAbortDrained` cleans up the in-flight refs once BB native drains.
+  // success/failure paths. `onCleaningUp` synchronously returns the user to
+  // the amount step; the hook's `onAbortDrained` cleans up the in-flight
+  // refs once BB native drains.
   const inFlowCancel = useInFlowCancel({
     wallet,
     kind: "send",
@@ -397,13 +389,6 @@ export function usePaymentFlow({
       provingProgress.off("parked-prove-status", handleParkedStatus)
     }
   }, [])
-
-  // U2 cancel-refactor: the cleaning-up release effect that used to live
-  // here is gone. `useInFlowCancel`'s internal auto-drain subscription now
-  // owns the latch reset + ref cleanup via the consumer's `onAbortDrained`
-  // callback wired above. The visible "cleaning-up" step is unreachable
-  // from this hook (kept in the FlowStep enum + SwiftUI render branches as
-  // dead code, removable in a follow-up cleanup PR).
 
   // ─── Imperative API ──────────────────────────────────────────────────────
 
