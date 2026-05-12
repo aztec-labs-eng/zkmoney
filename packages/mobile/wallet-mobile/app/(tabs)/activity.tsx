@@ -176,11 +176,20 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
       ? resolveLabel(toAddress, "Unknown")
       : resolveLabel(fromAddress, "Unknown")
 
+    // Receive + faucet rows render the token amount directly (`+100 USDC`)
+    // because the receive pipeline doesn't (yet) populate `tx.token.price`,
+    // and a fiat-formatted `+$0.00` row reads like a bug. Send rows keep
+    // the existing fiat format — `tokenService.sendToken` records the
+    // current price on the outgoing row, so fiat is meaningful there.
+    const amountFormatted = isSend
+      ? formatFiat(tx.token.amount, tx.token.price, "-")
+      : `+${tx.token.amount} ${tx.token.symbol}`
+
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
       timestampMs: tx.timestamp,
-      amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
+      amountFormatted,
       kind,
       pending: tx.status === "pending",
     }

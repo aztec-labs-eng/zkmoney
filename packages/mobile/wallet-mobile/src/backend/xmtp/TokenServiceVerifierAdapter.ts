@@ -31,6 +31,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxHash } from "@aztec/stdlib/tx"
 import type {
+  ObsidionWallet,
   TokenService,
   TokenTransferEventClaims,
   TokenTransferEventMessage,
@@ -43,7 +44,7 @@ import type {
 } from "@obsidion/front-core"
 
 export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
-  constructor(private readonly tokenService: TokenService) {}
+  constructor(private readonly tokenService: TokenService, private wallet: ObsidionWallet) {}
 
   async verify(
     envelope: OffchainTransferEnvelope,
@@ -81,7 +82,27 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
     }
 
     try {
+      // Register the sender with PXE BEFORE consume. Without this, PXE will
+      // decrypt the event for `getPrivateEvents` (so the verifier match
+      // succeeds and consume returns true) but will silently refuse to
+      // ingest the spendable note via `offchain_receive`. The result is
+      // an "accepted" receive whose balance never moves.
+      //
+      // Same pattern as `TokenBridgeService.ts:35` registers the relayer
+      // and `SenderDiscoveryService.ts:107` registers discovered senders.
+      // Idempotent on PXE side; cheap to repeat.
+      try {
+        // await this.tokenService.registerSender(sdkClaims.sender)
+        await this.wallet.pxe.registerSender(sdkClaims.sender)
+      } catch (err) {
+        console.warn(
+          "[TokenServiceVerifierAdapter] registerSender failed; consume will still run but the note may not ingest",
+          err,
+        )
+      }
+
       const ok = await this.tokenService.consumeTransferEventAndVerifyClaims(message, sdkClaims)
+
       if (!ok) return { ok: false, reason: "rejected" }
       return {
         ok: true,

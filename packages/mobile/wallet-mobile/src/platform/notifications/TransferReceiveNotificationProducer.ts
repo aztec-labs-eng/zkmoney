@@ -234,6 +234,7 @@ export function buildReceiveTxDetailDTO(tx: TokenTransaction): NativeTxDetailDTO
     createdOn: formatCreatedOn(tx.timestamp),
     transactionId: tx.txHash,
     state: { kind: "completed" },
+    steps: [],
     bottomAction: "none",
   }
 }

@@ -27,7 +27,7 @@ struct NativeTxDetailDTO: Decodable {
     let createdOn: String
     let transactionId: String
     let state: NativeTxDetailStateDTO
-    var steps: [NativeTxDetailStepDTO] = []
+    var steps: [NativeTxDetailStepDTO]? = nil
     var infoRows: [NativeTxDetailInfoRowDTO]? = nil
     var bottomAction: String? = nil
     var explorerUrl: String? = nil
@@ -126,7 +126,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             return .completed
         }()
 
-        let steps: [ActivityTxStep] = dto.steps.map { stepDTO in
+        let steps: [ActivityTxStep] = dto.steps?.map { stepDTO in
             let status: ActivityTxStepStatus = {
                 switch stepDTO.status {
                 case "done": return .done
@@ -135,7 +135,7 @@ public final class NativeTxDetailExpoView: ExpoView {
                 }
             }()
             return ActivityTxStep(label: stepDTO.label, status: status, trailing: stepDTO.trailing)
-        }
+        } ?? []
 
         let infoRows = dto.infoRows?.map { rowDTO in
             ActivityTxInfoRow(

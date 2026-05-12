@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
@@ -7,6 +7,7 @@ import {
   TokenStorage,
   NetworkStorage,
 } from "src/core"
+import { globalEventEmitter } from "src/core/services/GlobalEventEmitter"
 import {
   TokenService,
   TokenBridgeService,
@@ -444,6 +445,58 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     return allTokens
   }
+
+  // Refresh balances when an incoming XMTP-driven transfer is written into
+  // the local store. `receiveWritten` fires from
+  // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
+  // write, by which point the recipient's PXE has already ingested the
+  // spendable note (via the verifier adapter's `offchain_receive` simulate
+  // + `registerSender` setup). Without this subscription, the home/asset
+  // balance stays at whatever the last `loadAssets` call cached, and the
+  // user has to pull-to-refresh or restart to see the new amount.
+  //
+  // Routed through a ref because `loadAssets` is re-created on every render
+  // (it's a plain function, not memoised). Without the ref, the effect
+  // would re-subscribe on every render and the off-listener cleanup would
+  // remove the wrong handler.
+  const loadAssetsRef = useRef(loadAssets)
+  useEffect(() => {
+    loadAssetsRef.current = loadAssets
+  })
+  useEffect(() => {
+    if (!tokenService) return
+    const handler = () => {
+      // Pass the token the receive landed in explicitly — matches the
+      // cold-start path (`initialTokens`) and avoids the empty-TokenStorage
+      // case on sandbox/dev where `loadAssets` falls back to
+      // `TokenStorage.get().getTokens()` (empty because
+      // `addFaucetAssetsOnTestnet` only runs under `isProd()`), produces
+      // `tokensToLoad.length === 0`, and clobbers `assets` to `[]`.
+      const symbol = "USDC"
+      const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+      const tokenAddress = tokenService.tokenAddress?.toString()
+      const tokensToUpdateBalance =
+        tokenAddress && constEntry
+          ? [
+              {
+                address: tokenAddress,
+                name: constEntry.name,
+                symbol: constEntry.symbol,
+                decimals: constEntry.decimals,
+              },
+            ]
+          : undefined
+      void loadAssetsRef.current({
+        bypassLoadingCheck: true,
+        tokensToUpdateBalance,
+      })
+    }
+    globalEventEmitter.onReceiveWritten(handler)
+    console.log("onReceiveWritten registered")
+    return () => {
+      globalEventEmitter.offReceiveWritten(handler)
+    }
+  }, [tokenService])
 
   return {
     // services
