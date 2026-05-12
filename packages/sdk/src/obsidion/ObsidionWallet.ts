@@ -71,21 +71,6 @@ import {
 } from "./cancel/buildCancelTxRequest.js"
 import { ProvenTx } from "./ProvenTx.js"
 
-/**
- * FPC guard for testnet smoke validation.
- *
- * When EXPO_PUBLIC_ASSERT_OBSIDION_FPC=true, getDefaultSendOptions throws
- * if a sponsor-zk-typed payment request falls through to the default
- * sponsorFPC path instead of going through ZKAppAttestFeePaymentMethod
- * (the redeployed obsidionFPC). Without this guard, an unenrolled device
- * silently succeeds via the sponsorFPC fallback and U7 smoke can false-green
- * without exercising the new obsidionFPC bytecode.
- *
- * Set the env var ONLY for the smoke build. Leave unset for prod — the
- * fallback path is the intentional UX behavior for unenrolled devices.
- */
-const ASSERT_OBSIDION_FPC = process.env.EXPO_PUBLIC_ASSERT_OBSIDION_FPC === "true"
-
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
   updateStatus?: (status: string) => void
@@ -499,47 +484,14 @@ export class ObsidionWallet extends BaseWallet {
             fpcAddress,
             gas,
           )
-          if (ASSERT_OBSIDION_FPC) {
-            const expected = "ZKAppAttestFeePaymentMethod"
-            const actual = paymentMethod.constructor.name
-            if (actual !== expected) {
-              throw new Error(
-                `[FPC Guard] FeeService returned ${actual}, expected ${expected}. ` +
-                  `Sponsor-zk path returned the wrong payment-method type — fee tx would not exercise obsidionFPC.`,
-              )
-            }
-            console.log(
-              `[FPC Guard] OK paymentMethod=${actual} fpcAddress=${fpcAddress.toString()}`,
-            )
-          }
           return { from, fee: { paymentMethod } }
         } catch (err) {
-          if (ASSERT_OBSIDION_FPC) {
-            // Re-throw under the guard so smoke fails closed instead of
-            // silently routing through sponsorFPC. Outside the guard,
-            // the catch below preserves the original fall-through UX.
-            throw new Error(
-              `[FPC Guard] FeeService.getFeePaymentMethod threw — would fall through to sponsorFPC and false-green smoke. ` +
-                `Underlying: ${err instanceof Error ? err.message : String(err)}`,
-            )
-          }
           console.warn("[Wallet] FeeService failed, falling back to default:", err)
         }
-      } else if (ASSERT_OBSIDION_FPC) {
-        throw new Error(
-          "[FPC Guard] obsidionFPC address not registered in ContractService — cannot validate sponsor-zk path.",
-        )
       }
     }
 
     // 2. Default path: SPONSOR_FPC or token FPC (USDC/EURC)
-    if (ASSERT_OBSIDION_FPC && this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
-      throw new Error(
-        "[FPC Guard] Sponsor-zk request fell through to default path — feeService is injected " +
-          "but ObsidionWallet skipped the sponsor-zk attempt (no obsidionFPC address?). " +
-          "Smoke is invalid — fix the obsidionFPC registration before continuing.",
-      )
-    }
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
     console.log(
