@@ -30,6 +30,7 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type NetworkType,
+  type TokenTransferEventMessage,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -52,13 +53,19 @@ export interface AztecWallet {
   drip(amount: string): Promise<{ txHash: string }>
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 USDC). Returns the L2 tx hash plus the parsed atomic
-   * amount so the XMTP metadata can reference both.
+   * (e.g. "10" for 10 USDC). Returns the L2 tx hash, the parsed atomic
+   * amount, and the encrypted offchain transfer event (when the SDK emitted
+   * one for this tx) so the XMTP metadata can carry the payload the recipient
+   * needs to drive `offchain_receive` + verify on-chain inclusion.
    */
   transferToTag(args: {
     recipientL2Address: string
     amount: string
-  }): Promise<{ txHash: string; amountAtomic: bigint }>
+  }): Promise<{
+    txHash: string
+    amountAtomic: bigint
+    transferEventMessage: TokenTransferEventMessage | undefined
+  }>
   /** Private balance in atomic units. */
   getBalance(): Promise<bigint>
 }
@@ -202,8 +209,13 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       log.info("transfer landed", {
         txHash: settled.txHash,
         amountAtomic: settled.amount.toString(),
+        hasOffchainEvent: settled.transferEventMessage !== undefined,
       })
-      return { txHash: settled.txHash, amountAtomic: settled.amount }
+      return {
+        txHash: settled.txHash,
+        amountAtomic: settled.amount,
+        transferEventMessage: settled.transferEventMessage,
+      }
     },
     async getBalance() {
       return tokenService.getBalance()

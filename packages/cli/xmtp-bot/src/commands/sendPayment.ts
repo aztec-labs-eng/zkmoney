@@ -54,11 +54,20 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     amount: opts.amount,
     token: wallet.defaultTokenAddress,
   })
-  const { txHash, amountAtomic } = await wallet.transferToTag({
+  const { txHash, amountAtomic, transferEventMessage } = await wallet.transferToTag({
     recipientL2Address: recipient.l2Address,
     amount: opts.amount,
   })
   log.info("transfer confirmed", { txHash, amountAtomic: amountAtomic.toString() })
+
+  if (!transferEventMessage) {
+    throw new Error(
+      "send-payment aborted: TokenService.sendToken did not emit an offchain " +
+        "transfer event for this tx. Without it the recipient's receiver " +
+        "pipeline rejects on the offchainEvent-presence gate. Use " +
+        "send-bad-metadata if you intentionally want to exercise that path.",
+    )
+  }
 
   const content = buildAztecSendTransfer({
     senderTag: identity.persisted.tag,
@@ -69,6 +78,7 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     },
     amountAtomic: amountAtomic.toString(),
     networkId: `aztec-${opts.config.network}`,
+    offchainEvent: transferEventMessage,
   })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
