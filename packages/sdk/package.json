@@ -83,6 +83,7 @@
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",
     "@vitest/coverage-v8": "2.1.9",
+    "@xmtp/node-sdk": "^4.5.0",
     "fake-indexeddb": "^6.2.3",
     "jsonwebtoken": "^9.0.2",
     "tsx": "^4.21.0"
