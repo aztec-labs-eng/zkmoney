@@ -19,7 +19,6 @@ describe("AztecSendTransferCodec", () => {
     const codec = new AztecSendTransferCodec()
     const content = buildAztecSendTransfer({
       senderTag: "sandbox-bot",
-      noteHash: "0x" + "ab".repeat(32),
       token: { address: "0x" + "cd".repeat(32), symbol: "USDC", decimals: 6 },
       amountAtomic: "100000",
       networkId: "aztec-sandbox",
