@@ -1,36 +1,22 @@
 import { z } from "zod"
 
 /**
- * Aztec fund-transfer content carried by the custom XMTP content type
- * `obsidion.xyz/aztec-fund-transfer:1.0`.
+ * Aztec send-transfer content carried by the custom XMTP content type
+ * `obsidion.xyz/aztec-send-transfer:1.1`.
  *
- * Emitted by the sender after a tag-to-tag transfer has been confirmed
- * on their PXE. The recipient verifies the claimed `noteHash` (or
- * `paylinkCommitment`) against their local PXE state before rendering
- * this as a payment bubble.
+ * Emitted by the sender after a tag-to-tag transfer has been confirmed on
+ * their PXE. When the optional `offchainEvent` is present, the recipient can
+ * hydrate it via `toTransferEventMessage` and feed it to
+ * `TokenService.consumeTransferEventAndVerifyClaims` to drive the on-chain
+ * `offchain_receive` call and surface the transfer in their activity feed
+ * without polling.
+ *
+ * Paylink claims are delivered through a separate channel and do not flow
+ * through this codec.
  */
-export const AztecFundTransferContentSchema = z.object({
+export const AztecSendTransferContentSchema = z.object({
   /** Sender's Aztec tag (normalized form, e.g. `"alice"`) */
   senderTag: z.string().min(1),
-
-  /** Optional human-facing name the sender has chosen to share */
-  senderDisplayName: z.string().max(100).optional(),
-
-  /**
-   * Hex-encoded reference to the note or commitment the recipient can verify
-   * against their local PXE. For direct tag-to-tag sends this is the note
-   * commitment / hash; for paylinks it's the paylink commitment.
-   */
-  noteHash: z
-    .string()
-    .regex(/^0x[0-9a-fA-F]+$/)
-    .min(4),
-
-  /** Optional paylink commitment for paylink-backed sends */
-  paylinkCommitment: z
-    .string()
-    .regex(/^0x[0-9a-fA-F]+$/)
-    .optional(),
 
   /** Token contract address (Aztec address, hex) */
   token: z
@@ -58,9 +44,44 @@ export const AztecFundTransferContentSchema = z.object({
    * Keeps messages from different networks unambiguous on the recipient side.
    */
   networkId: z.string().min(1),
+
+  /**
+   * Optional encrypted offchain transfer event. JSON-safe encoding of
+   * `TokenTransferEventMessage` from `@obsidion/sdk`:
+   *   - `ciphertext`: array of `Fr` values rendered via `Fr.toString()`
+   *   - `recipient` / `contractAddress`: `AztecAddress.toString()`
+   *   - `txHash`: `TxHash.toString()`
+   *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
+   *     precision loss)
+   *   - `blockNumber`: safe-integer block number
+   *
+   * When present, the recipient hydrates this via `toTransferEventMessage`
+   * and calls `TokenService.consumeTransferEventAndVerifyClaims`.
+   */
+  offchainEvent: z
+    .object({
+      ciphertext: z
+        .array(z.string().regex(/^0x[0-9a-fA-F]+$/))
+        .min(1),
+      recipient: z
+        .string()
+        .regex(/^0x[0-9a-fA-F]+$/)
+        .min(4),
+      contractAddress: z
+        .string()
+        .regex(/^0x[0-9a-fA-F]+$/)
+        .min(4),
+      txHash: z
+        .string()
+        .regex(/^0x[0-9a-fA-F]+$/)
+        .min(4),
+      anchorBlockTimestamp: z.string().regex(/^[0-9]+$/),
+      blockNumber: z.number().int().nonnegative(),
+    })
+    .optional(),
 })
 
-export type AztecFundTransferContent = z.infer<typeof AztecFundTransferContentSchema>
+export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSchema>
 
 /**
  * Error thrown by the codec when a payload cannot be decoded.

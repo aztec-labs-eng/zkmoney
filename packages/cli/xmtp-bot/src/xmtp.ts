@@ -2,10 +2,10 @@ import { Client, type DecodedMessage, type Signer, type XmtpEnv } from "@xmtp/no
 import type { ContentCodec } from "@xmtp/content-type-primitives"
 import { hexToBytes } from "@noble/hashes/utils"
 import {
-  AztecFundTransferCodec,
-  AztecFundTransferContentTypeId,
+  AztecSendTransferCodec,
+  AztecSendTransferContentTypeId,
   signEip191,
-  type AztecFundTransferContent,
+  type AztecSendTransferContent,
 } from "@obsidion/sdk"
 import type { Identity } from "./identity.ts"
 
@@ -53,15 +53,15 @@ export function buildSigner(identity: Identity): Signer {
 
 /**
  * Create or resume an XMTP client backed by the persisted identity.
- * Registers `AztecFundTransferCodec` so verified payment metadata is decoded
+ * Registers `AztecSendTransferCodec` so verified payment metadata is decoded
  * end-to-end without a separate codec wrapper.
  */
 export async function createXmtpClient(opts: CreateXmtpClientOptions) {
   const signer = buildSigner(opts.identity)
-  // The SDK's codec is generic over `AztecFundTransferContent`; the node-sdk's
+  // The SDK's codec is generic over `AztecSendTransferContent`; the node-sdk's
   // codec list is `ContentCodec<unknown>[]`. Cast is safe — wire format and
   // runtime behavior are identical, only the static parameter differs.
-  const codec = new AztecFundTransferCodec() as unknown as ContentCodec
+  const codec = new AztecSendTransferCodec() as unknown as ContentCodec
   const client = await Client.create(signer, {
     env: opts.env,
     dbEncryptionKey: opts.identity.dbEncryptionKey,
@@ -94,21 +94,21 @@ export async function sendText(
 export async function sendPaymentMetadata(
   client: Client<unknown>,
   recipientXmtpAddress: string,
-  content: AztecFundTransferContent,
+  content: AztecSendTransferContent,
 ): Promise<string> {
   const convo = await getOrCreateDm(client, recipientXmtpAddress)
   // Cast: client is typed `Client<unknown>` due to the codec cast in createXmtpClient,
   // so `convo.send`'s static parameter is restrictive. Wire-level encoding is correct
   // because we pass the explicit contentType.
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (convo as any).send(content, AztecFundTransferContentTypeId)
+  return (convo as any).send(content, AztecSendTransferContentTypeId)
 }
 
 export interface StreamHandlers {
   onText: (msg: { senderInboxId: string; body: string; sentAt: Date }) => void
   onPayment: (msg: {
     senderInboxId: string
-    content: AztecFundTransferContent
+    content: AztecSendTransferContent
     sentAt: Date
   }) => void
   onUnknown: (msg: { senderInboxId: string; contentType: string; sentAt: Date }) => void
@@ -147,10 +147,10 @@ export async function streamAllMessages(
           body: msg.content,
           sentAt: msg.sentAt,
         })
-      } else if (ct.sameAs(AztecFundTransferContentTypeId)) {
+      } else if (ct.sameAs(AztecSendTransferContentTypeId)) {
         handlers.onPayment({
           senderInboxId: msg.senderInboxId,
-          content: msg.content as AztecFundTransferContent,
+          content: msg.content as AztecSendTransferContent,
           sentAt: msg.sentAt,
         })
       } else {

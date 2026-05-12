@@ -22,7 +22,7 @@ export type TokenTransferEventMessage = {
   ciphertext: Fr[]
   recipient: AztecAddress
   contractAddress: AztecAddress
-  txHash: string
+  txHash: TxHash
   anchorBlockTimestamp: bigint
   blockNumber: number
 }
@@ -32,7 +32,7 @@ export type TokenTransferEventClaims = {
   recipient: AztecAddress
   amount: string | number | bigint
   blockNumber: number | bigint
-  txHash?: string
+  txHash?: TxHash
   recipientAccount?: Account
   useRawAmount?: boolean
 }
@@ -229,7 +229,7 @@ export class TokenService extends ServiceContractBase {
       transferEventMessage: this.buildTransferEventMessage({
         offchainMessages,
         recipient,
-        txHash,
+        txHash: TxHash.fromString(txHash),
         receipt,
       }),
     })
@@ -263,7 +263,7 @@ export class TokenService extends ServiceContractBase {
             ciphertext: message.ciphertext,
             recipient: message.recipient,
             // eslint-disable-next-line camelcase
-            tx_hash: TxHash.fromString(message.txHash).hash,
+            tx_hash: message.txHash.hash,
             // eslint-disable-next-line camelcase
             anchor_block_timestamp: message.anchorBlockTimestamp,
           },
@@ -274,7 +274,7 @@ export class TokenService extends ServiceContractBase {
         ObsidionTokenContract.events.TransferEvent,
         {
           contractAddress: this.requireTokenAddress(),
-          txHash: TxHash.fromString(expectedTxHash),
+          txHash: expectedTxHash,
           fromBlock: BlockNumber(expectedBlock),
           toBlock: BlockNumber(expectedBlock + 1),
           scopes: [claims.recipient],
@@ -434,7 +434,7 @@ export class TokenService extends ServiceContractBase {
   }: {
     offchainMessages: OffchainMessage[]
     recipient: AztecAddress
-    txHash: string
+    txHash: TxHash
     receipt: TxReceipt
   }): TokenTransferEventMessage | undefined {
     const blockNumber = receipt.blockNumber
@@ -462,6 +462,7 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
+  // TODO: These should be generic helpers, could just be asserts
   private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
     const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
     if (typeof equals === "function") {
@@ -476,8 +477,8 @@ export class TokenService extends ServiceContractBase {
     return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
   }
 
-  private txHashesEqual(left: string, right: string): boolean {
-    return TxHash.fromString(left).equals(TxHash.fromString(right))
+  private txHashesEqual(left: TxHash, right: TxHash): boolean {
+    return left.equals(right)
   }
 
   // ============================================================

@@ -1,10 +1,12 @@
 /**
- * Custom XMTP content type carrying Aztec fund-transfer metadata.
+ * Custom XMTP content type carrying Aztec send-transfer metadata.
  *
- * Receiving clients should verify the claimed `noteHash` / `paylinkCommitment`
- * against their local PXE state before rendering this as a payment bubble.
- * Unverified payloads are hidden by the rendering policy (see R10/R11 in the
- * XMTP brainstorm requirements doc).
+ * Receiving clients should hydrate the optional `offchainEvent` via
+ * `toTransferEventMessage` and verify the claim against their local PXE
+ * state (typically by calling `TokenService.consumeTransferEventAndVerifyClaims`)
+ * before rendering this as a payment bubble. Unverified payloads are hidden
+ * by the rendering policy (see R10/R11 in the XMTP brainstorm requirements
+ * doc).
  *
  * Payload encoding: UTF-8 JSON (easy to log, small dep footprint). Bumped to
  * binary msgpack later if payload size becomes a concern.
@@ -17,34 +19,34 @@ import type {
 } from "@xmtp/content-type-primitives"
 
 import {
-  AztecFundTransferContentSchema,
+  AztecSendTransferContentSchema,
   CodecDecodeError,
-  type AztecFundTransferContent,
+  type AztecSendTransferContent,
 } from "./types.js"
 
 /**
- * Content type identifier for Aztec fund transfers.
- * Rendered as `"obsidion.xyz/aztec-fund-transfer:1.0"` by the XMTP SDK.
+ * Content type identifier for Aztec send transfers.
+ * Rendered as `"obsidion.xyz/aztec-send-transfer:1.1"` by the XMTP SDK.
  */
-export const AztecFundTransferContentTypeId = new ContentTypeId({
+export const AztecSendTransferContentTypeId = new ContentTypeId({
   authorityId: "obsidion.xyz",
-  typeId: "aztec-fund-transfer",
+  typeId: "aztec-send-transfer",
   versionMajor: 1,
-  versionMinor: 0,
+  versionMinor: 1,
 })
 
 /**
- * Codec for `AztecFundTransferContent`. Implements XMTP's `ContentCodec`
+ * Codec for `AztecSendTransferContent`. Implements XMTP's `ContentCodec`
  * interface so it can be registered with `Client.create({ codecs: [...] })`
  * in any XMTP SDK (browser / node / react-native).
  */
-export class AztecFundTransferCodec implements ContentCodec<AztecFundTransferContent> {
-  readonly contentType = AztecFundTransferContentTypeId
+export class AztecSendTransferCodec implements ContentCodec<AztecSendTransferContent> {
+  readonly contentType = AztecSendTransferContentTypeId
 
-  encode(content: AztecFundTransferContent): EncodedContent {
+  encode(content: AztecSendTransferContent): EncodedContent {
     // Validate on encode so a malformed payload surfaces at send time, not on
     // the recipient after network delivery.
-    const parsed = AztecFundTransferContentSchema.parse(content)
+    const parsed = AztecSendTransferContentSchema.parse(content)
     const json = JSON.stringify(parsed)
     const bytes = new TextEncoder().encode(json)
     return {
@@ -55,7 +57,7 @@ export class AztecFundTransferCodec implements ContentCodec<AztecFundTransferCon
     }
   }
 
-  decode(encoded: EncodedContent): AztecFundTransferContent {
+  decode(encoded: EncodedContent): AztecSendTransferContent {
     let rawText: string
     try {
       rawText = new TextDecoder().decode(encoded.content)
@@ -70,10 +72,10 @@ export class AztecFundTransferCodec implements ContentCodec<AztecFundTransferCon
       throw new CodecDecodeError("Failed to parse payload as JSON", cause)
     }
 
-    const result = AztecFundTransferContentSchema.safeParse(parsedJson)
+    const result = AztecSendTransferContentSchema.safeParse(parsedJson)
     if (!result.success) {
       throw new CodecDecodeError(
-        `Payload did not match AztecFundTransferContent schema: ${result.error.message}`,
+        `Payload did not match AztecSendTransferContent schema: ${result.error.message}`,
         result.error,
       )
     }
@@ -86,13 +88,13 @@ export class AztecFundTransferCodec implements ContentCodec<AztecFundTransferCon
    * short (no memo, no sender identity) to avoid leaking information to
    * non-Obsidion clients.
    */
-  fallback(content: AztecFundTransferContent): string {
+  fallback(content: AztecSendTransferContent): string {
     const symbol = content.tokenSymbol ?? "tokens"
     return `Sent ${formatAmount(content.amount, content.decimals)} ${symbol} on Aztec`
   }
 
   /** Trigger push delivery at notification-server level when push is wired up. */
-  shouldPush = (_content: AztecFundTransferContent): boolean => true
+  shouldPush = (_content: AztecSendTransferContent): boolean => true
 }
 
 /**

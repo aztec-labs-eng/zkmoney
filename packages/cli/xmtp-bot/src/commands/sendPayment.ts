@@ -1,6 +1,6 @@
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { buildAztecFundTransfer } from "@obsidion/sdk"
+import { buildAztecSendTransfer } from "@obsidion/sdk"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
@@ -60,9 +60,8 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   })
   log.info("transfer confirmed", { txHash, amountAtomic: amountAtomic.toString() })
 
-  const content = buildAztecFundTransfer({
+  const content = buildAztecSendTransfer({
     senderTag: identity.persisted.tag,
-    noteHash: txHash,
     token: {
       address: wallet.defaultTokenAddress,
       symbol: wallet.tokenSymbol,

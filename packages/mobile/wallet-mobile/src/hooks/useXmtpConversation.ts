@@ -19,9 +19,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import {
-  AztecFundTransferCodec,
+  AztecSendTransferCodec,
   CodecDecodeError,
-  type AztecFundTransferContent,
+  type AztecSendTransferContent,
 } from "@obsidion/sdk"
 
 import { normalizeTag, useAztecContext } from "@obsidion/front-core"
@@ -34,7 +34,7 @@ import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { ENS_GATEWAY_URL } from "../config"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
-const AZTEC_FUND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-fund-transfer:1.0"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
 
 const REFRESH_INTERVAL_MS = 5_000
 
@@ -51,7 +51,7 @@ export type XmtpRawMessage =
       messageId: string
       timestamp: number
       direction: "incoming" | "outgoing"
-      content: AztecFundTransferContent
+      content: AztecSendTransferContent
     }
   | {
       kind: "unknown"
@@ -74,7 +74,7 @@ export interface UseXmtpConversationApi {
   refresh: () => Promise<void>
   sendText: (body: string) => Promise<string | null>
   sendTransfer: (
-    content: AztecFundTransferContent,
+    content: AztecSendTransferContent,
   ) => Promise<string | null>
 }
 
@@ -102,7 +102,7 @@ export function useXmtpConversation(
     messages: [],
   })
   const dmRef = useRef<Dm<any> | null>(null)
-  const codecRef = useRef(new AztecFundTransferCodec())
+  const codecRef = useRef(new AztecSendTransferCodec())
   const peerXmtpAddressRef = useRef<string | undefined>(undefined)
 
   // Track XMTP manager readiness so the open-DM effect waits for a warm
@@ -251,7 +251,7 @@ export function useXmtpConversation(
     }
   }, [refresh])
 
-  const sendTransfer = useCallback(async (content: AztecFundTransferContent) => {
+  const sendTransfer = useCallback(async (content: AztecSendTransferContent) => {
     const peerAddress = peerXmtpAddressRef.current
     if (!peerAddress) {
       console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
@@ -280,7 +280,7 @@ export function useXmtpConversation(
 function toRawMessage(
   m: DecodedMessage<any>,
   myInboxId: string | undefined,
-  codec: AztecFundTransferCodec,
+  codec: AztecSendTransferCodec,
 ): XmtpRawMessage {
   const timestamp = Math.floor(m.sentNs / 1_000_000)
   const direction: "incoming" | "outgoing" =
@@ -297,12 +297,12 @@ function toRawMessage(
     }
   }
 
-  if (m.contentTypeId === AZTEC_FUND_TRANSFER_TYPE_ID) {
+  if (m.contentTypeId === AZTEC_SEND_TRANSFER_TYPE_ID) {
     try {
       // DecodedMessage.content() uses the registered codec; we can also
       // decode directly off nativeContent.encoded if present. Prefer the
       // codec path for safety.
-      const decoded = m.content() as AztecFundTransferContent
+      const decoded = m.content() as AztecSendTransferContent
       return {
         kind: "payment-metadata",
         messageId: m.id,

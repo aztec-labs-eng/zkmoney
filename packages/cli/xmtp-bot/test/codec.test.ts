@@ -1,23 +1,23 @@
 import { describe, expect, test } from "vitest"
 import {
-  AztecFundTransferCodec,
-  AztecFundTransferContentTypeId,
-  buildAztecFundTransfer,
+  AztecSendTransferCodec,
+  AztecSendTransferContentTypeId,
+  buildAztecSendTransfer,
 } from "@obsidion/sdk"
 
-describe("AztecFundTransferCodec", () => {
-  test("contentType identifier matches the canonical xyz.obsidion / aztec-fund-transfer / 1.0", () => {
-    const codec = new AztecFundTransferCodec()
+describe("AztecSendTransferCodec", () => {
+  test("contentType identifier matches the canonical xyz.obsidion / aztec-send-transfer / 1.1", () => {
+    const codec = new AztecSendTransferCodec()
     expect(codec.contentType.authorityId).toBe("obsidion.xyz")
-    expect(codec.contentType.typeId).toBe("aztec-fund-transfer")
+    expect(codec.contentType.typeId).toBe("aztec-send-transfer")
     expect(codec.contentType.versionMajor).toBe(1)
-    expect(codec.contentType.versionMinor).toBe(0)
-    expect(AztecFundTransferContentTypeId).toBe(AztecFundTransferContentTypeId)
+    expect(codec.contentType.versionMinor).toBe(1)
+    expect(AztecSendTransferContentTypeId).toBe(AztecSendTransferContentTypeId)
   })
 
   test("encode/decode round-trip preserves content", () => {
-    const codec = new AztecFundTransferCodec()
-    const content = buildAztecFundTransfer({
+    const codec = new AztecSendTransferCodec()
+    const content = buildAztecSendTransfer({
       senderTag: "sandbox-bot",
       noteHash: "0x" + "ab".repeat(32),
       token: { address: "0x" + "cd".repeat(32), symbol: "USDC", decimals: 6 },

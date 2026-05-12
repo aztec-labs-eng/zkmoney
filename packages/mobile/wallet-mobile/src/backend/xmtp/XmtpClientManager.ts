@@ -33,7 +33,7 @@ import {
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 
-import { AztecFundTransferContentTypeId, type AztecFundTransferContent } from "@obsidion/sdk"
+import { AztecSendTransferContentTypeId, type AztecSendTransferContent } from "@obsidion/sdk"
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
@@ -157,19 +157,19 @@ export class XmtpClientManager {
   }
 
   /**
-   * Send an `AztecFundTransferContent` payload to `peerAddress` as a DM.
+   * Send an `AztecSendTransferContent` payload to `peerAddress` as a DM.
    * Returns the XMTP message id. Throws if the client isn't ready or if the
    * peer has no XMTP inbox (use `canMessage` first to short-circuit with a
    * user-facing fallback).
    */
-  async sendTransfer(peerAddress: string, content: AztecFundTransferContent): Promise<string> {
+  async sendTransfer(peerAddress: string, content: AztecSendTransferContent): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
     console.log("[XmtpClientManager] sendTransfer", {
       peerAddress,
       dmId: (dm as any).id,
       clientInboxId: this.state.inboxId,
     })
-    return dm.send(content, { contentType: AztecFundTransferContentTypeId })
+    return dm.send(content, { contentType: AztecSendTransferContentTypeId })
   }
 
   /**

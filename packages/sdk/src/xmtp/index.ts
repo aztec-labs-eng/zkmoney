@@ -7,20 +7,26 @@ export {
 } from "./xmtpCrypto.js"
 
 export {
-  AztecFundTransferCodec,
-  AztecFundTransferContentTypeId,
-} from "./AztecFundTransferCodec.js"
+  AztecSendTransferCodec,
+  AztecSendTransferContentTypeId,
+} from "./AztecSendTransferCodec.js"
 
 export {
-  AztecFundTransferContentSchema,
+  AztecSendTransferContentSchema,
   CodecDecodeError,
-  type AztecFundTransferContent,
+  type AztecSendTransferContent,
 } from "./types.js"
 
 export {
-  buildAztecFundTransfer,
-  type BuildAztecFundTransferArgs,
-} from "./buildAztecFundTransfer.js"
+  buildAztecSendTransfer,
+  type BuildAztecSendTransferArgs,
+} from "./buildAztecSendTransfer.js"
+
+export {
+  fromTransferEventMessage,
+  toTransferEventMessage,
+  type EncodedOffchainEvent,
+} from "./offchainEventMapping.js"
 
 export {
   verifyFundTransfer,

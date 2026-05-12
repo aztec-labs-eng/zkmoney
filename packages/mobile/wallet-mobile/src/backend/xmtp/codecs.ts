@@ -1,5 +1,5 @@
 /**
- * Adapter from `@obsidion/sdk`'s `AztecFundTransferCodec` (implemented against
+ * Adapter from `@obsidion/sdk`'s `AztecSendTransferCodec` (implemented against
  * `@xmtp/content-type-primitives`) to `@xmtp/react-native-sdk`'s
  * `JSContentCodec<T>` shape.
  *
@@ -16,17 +16,17 @@
 import type { JSContentCodec } from "@xmtp/react-native-sdk"
 
 import {
-  AztecFundTransferCodec as PrimitivesCodec,
-  type AztecFundTransferContent,
+  AztecSendTransferCodec as PrimitivesCodec,
+  type AztecSendTransferContent,
 } from "@obsidion/sdk"
 
 const primitivesCodec = new PrimitivesCodec()
 
-export const aztecFundTransferCodec: JSContentCodec<AztecFundTransferContent> = {
-  contentType: primitivesCodec.contentType as unknown as JSContentCodec<AztecFundTransferContent>["contentType"],
+export const aztecSendTransferCodec: JSContentCodec<AztecSendTransferContent> = {
+  contentType: primitivesCodec.contentType as unknown as JSContentCodec<AztecSendTransferContent>["contentType"],
   encode(content) {
     return primitivesCodec.encode(content) as unknown as ReturnType<
-      JSContentCodec<AztecFundTransferContent>["encode"]
+      JSContentCodec<AztecSendTransferContent>["encode"]
     >
   },
   decode(encoded) {
@@ -50,6 +50,6 @@ export const aztecFundTransferCodec: JSContentCodec<AztecFundTransferContent> = 
  * is typed as a mutable array — passing a readonly tuple widens to a type
  * that doesn't satisfy `ContentCodec<any>[]`.
  */
-export const xmtpCodecs: JSContentCodec<AztecFundTransferContent>[] = [
-  aztecFundTransferCodec,
+export const xmtpCodecs: JSContentCodec<AztecSendTransferContent>[] = [
+  aztecSendTransferCodec,
 ]

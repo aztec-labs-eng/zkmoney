@@ -1,35 +1,23 @@
 /**
- * Builder for the `AztecFundTransferContent` payload sent by the sender's
+ * Builder for the `AztecSendTransferContent` payload sent by the sender's
  * app immediately after a tag-to-tag transfer confirms.
  *
  * Pure function — no side effects, no I/O — so it can be unit-tested in
  * Node without a running XMTP client or PXE. The validated content is handed
- * to the XMTP codec (`AztecFundTransferCodec.encode`) by the caller, which
+ * to the XMTP codec (`AztecSendTransferCodec.encode`) by the caller, which
  * performs a second Zod validation on encode.
  */
 
 import {
-  AztecFundTransferContentSchema,
-  type AztecFundTransferContent,
+  AztecSendTransferContentSchema,
+  type AztecSendTransferContent,
 } from "./types.js"
+import { fromTransferEventMessage } from "./offchainEventMapping.js"
+import type { TokenTransferEventMessage } from "../services/TokenService.js"
 
-export interface BuildAztecFundTransferArgs {
+export interface BuildAztecSendTransferArgs {
   /** Normalized Aztec tag of the sender (e.g. `"alice"`). */
   senderTag: string
-  /** Optional display name the sender opts to share. */
-  senderDisplayName?: string
-
-  /**
-   * Hex reference that the recipient can check against their local PXE
-   * state to verify the claim. For MVP this is the Aztec L2 transaction
-   * hash — the verifier (Unit 7) confirms a note landed in the recipient's
-   * account whose source tx matches. A future iteration can populate an
-   * actual note commitment or paylink commitment instead.
-   */
-  noteHash: string
-
-  /** Optional paylink commitment for paylink-backed sends. */
-  paylinkCommitment?: string
 
   /** The token's on-chain address (hex) and UI metadata. */
   token: {
@@ -53,6 +41,15 @@ export interface BuildAztecFundTransferArgs {
    * a client has touched multiple networks.
    */
   networkId: string
+
+  /**
+   * Optional encrypted offchain transfer event produced by
+   * `TokenService.sendToken(...).transferEventMessage`. When present, the
+   * recipient can hydrate it via `toTransferEventMessage` and feed it to
+   * `consumeTransferEventAndVerifyClaims` to drive `offchain_receive` and
+   * surface the transfer without polling.
+   */
+  offchainEvent?: TokenTransferEventMessage
 }
 
 /**
@@ -62,15 +59,14 @@ export interface BuildAztecFundTransferArgs {
  * memo, negative amount). Callers should treat a throw here as a bug to
  * fix at the call site, not a runtime error to retry.
  */
-export function buildAztecFundTransfer(
-  args: BuildAztecFundTransferArgs,
-): AztecFundTransferContent {
+export function buildAztecSendTransfer(
+  args: BuildAztecSendTransferArgs,
+): AztecSendTransferContent {
   const amountStr =
     typeof args.amountAtomic === "bigint" ? args.amountAtomic.toString() : args.amountAtomic
 
   const draft: Record<string, unknown> = {
     senderTag: args.senderTag,
-    noteHash: normalizeHex(args.noteHash),
     token: normalizeHex(args.token.address),
     amount: amountStr,
     decimals: args.token.decimals,
@@ -79,14 +75,13 @@ export function buildAztecFundTransfer(
 
   // Only include optional fields when they are meaningful — an absent memo
   // should be absent, not an empty string.
-  if (args.senderDisplayName) draft.senderDisplayName = args.senderDisplayName
-  if (args.paylinkCommitment) {
-    draft.paylinkCommitment = normalizeHex(args.paylinkCommitment)
-  }
   if (args.token.symbol) draft.tokenSymbol = args.token.symbol
   if (args.memo) draft.memo = args.memo
+  if (args.offchainEvent) {
+    draft.offchainEvent = fromTransferEventMessage(args.offchainEvent)
+  }
 
-  return AztecFundTransferContentSchema.parse(draft)
+  return AztecSendTransferContentSchema.parse(draft)
 }
 
 function normalizeHex(input: string): string {

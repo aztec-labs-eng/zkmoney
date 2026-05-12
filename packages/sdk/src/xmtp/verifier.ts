@@ -1,5 +1,5 @@
 /**
- * Verifier for incoming `AztecFundTransferContent` messages.
+ * Verifier for incoming `AztecSendTransferContent` messages.
  *
  * The check: does the recipient's local PXE actually contain a confirmed
  * incoming transfer that matches what the sender is claiming (txHash, token,
@@ -10,9 +10,14 @@
  * the recipient's recent incoming transactions via `VerifierContext`.
  * Keeping PXE access out of this module makes the logic unit-testable in
  * Node and keeps the SDK environment-agnostic.
+ *
+ * The authoritative txHash anchor lives inside `content.offchainEvent.txHash`.
+ * Messages with no `offchainEvent` cannot be verified (the offchain event is
+ * what allows the recipient to consume and surface the transfer); the
+ * verifier marks them `unverified` and the rendering policy hides them.
  */
 
-import type { AztecFundTransferContent } from "./types.js"
+import type { AztecSendTransferContent } from "./types.js"
 
 /** Minimal shape the verifier needs from the PXE's transaction history. */
 export interface VerifiableTransaction {
@@ -43,10 +48,14 @@ export interface VerificationResult {
  * Verify the claim in `content` against the recipient's PXE transactions.
  */
 export function verifyFundTransfer(
-  content: AztecFundTransferContent,
+  content: AztecSendTransferContent,
   ctx: VerifierContext,
 ): VerificationResult {
-  const claimTxHash = content.noteHash.toLowerCase()
+  if (!content.offchainEvent) {
+    return { status: "unverified", reason: "no offchain event in payload" }
+  }
+
+  const claimTxHash = content.offchainEvent.txHash.toLowerCase()
   const claimToken = content.token.toLowerCase()
 
   const tx = ctx.incomingTransactions.find(

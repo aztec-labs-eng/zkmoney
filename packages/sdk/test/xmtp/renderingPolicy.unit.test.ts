@@ -1,15 +1,14 @@
 import { describe, it, expect } from "vitest"
 import {
   applyRenderingPolicy,
-  buildAztecFundTransfer,
+  buildAztecSendTransfer,
   type PolicyInput,
-  type BuildAztecFundTransferArgs,
+  type BuildAztecSendTransferArgs,
 } from "../../src/xmtp/index.js"
 
-function content(overrides: Partial<BuildAztecFundTransferArgs> = {}) {
-  return buildAztecFundTransfer({
+function content(overrides: Partial<BuildAztecSendTransferArgs> = {}) {
+  return buildAztecSendTransfer({
     senderTag: "alice",
-    noteHash: "0xabcdef0123456789",
     token: {
       address: "0x0000000000000000000000000000000000000000000000000000000000000beef",
       symbol: "USDC",

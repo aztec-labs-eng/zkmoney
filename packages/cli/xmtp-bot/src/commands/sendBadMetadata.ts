@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
-import { buildAztecFundTransfer } from "@obsidion/sdk"
+import { buildAztecSendTransfer } from "@obsidion/sdk"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
@@ -46,7 +46,7 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
 
   const token = opts.tokenAddress ? { address: opts.tokenAddress, decimals: 6 } : DEFAULT_TOKEN
   const fakeNoteHash = "0x" + randomBytes(32).toString("hex")
-  const content = buildAztecFundTransfer({
+  const content = buildAztecSendTransfer({
     senderTag: identity.persisted.tag,
     noteHash: fakeNoteHash,
     token,

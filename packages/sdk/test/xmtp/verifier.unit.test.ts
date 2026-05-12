@@ -1,31 +1,50 @@
 import { describe, it, expect } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { TxHash } from "@aztec/stdlib/tx"
 import {
   verifyFundTransfer,
-  buildAztecFundTransfer,
+  buildAztecSendTransfer,
   type VerifiableTransaction,
-  type BuildAztecFundTransferArgs,
+  type BuildAztecSendTransferArgs,
 } from "../../src/xmtp/index.js"
+import type { TokenTransferEventMessage } from "../../src/services/TokenService.js"
 
-function content(overrides: Partial<BuildAztecFundTransferArgs> = {}) {
-  return buildAztecFundTransfer({
+const TOKEN = "0x0000000000000000000000000000000000000000000000000000000000000beef"
+const TX = "0x00" + "ab".repeat(31)
+
+function sampleEvent(
+  overrides: Partial<TokenTransferEventMessage> = {},
+): TokenTransferEventMessage {
+  return {
+    ciphertext: [new Fr(0x01n)],
+    recipient: AztecAddress.fromString(
+      "0x00000000000000000000000000000000000000000000000000000000feedface",
+    ),
+    contractAddress: AztecAddress.fromString(TOKEN),
+    txHash: TxHash.fromString(TX),
+    anchorBlockTimestamp: 1715000000n,
+    blockNumber: 12345,
+    ...overrides,
+  }
+}
+
+function content(overrides: Partial<BuildAztecSendTransferArgs> = {}) {
+  return buildAztecSendTransfer({
     senderTag: "alice",
-    noteHash: "0xabcdef0123456789",
-    token: {
-      address: "0x0000000000000000000000000000000000000000000000000000000000000beef",
-      symbol: "USDC",
-      decimals: 6,
-    },
+    token: { address: TOKEN, symbol: "USDC", decimals: 6 },
     amountAtomic: "1000000",
     networkId: "aztec-sandbox",
+    offchainEvent: sampleEvent(),
     ...overrides,
   })
 }
 
 function tx(overrides: Partial<VerifiableTransaction> = {}): VerifiableTransaction {
   return {
-    txHash: "0xabcdef0123456789",
+    txHash: TX,
     type: "received",
-    tokenAddress: "0x0000000000000000000000000000000000000000000000000000000000000beef",
+    tokenAddress: TOKEN,
     amountAtomic: "1000000",
     ...overrides,
   }
@@ -40,19 +59,14 @@ describe("verifyFundTransfer — verified", () => {
 
   it("matches tx hash case-insensitively — PXE-side uppercase, content-side lowercase", () => {
     const result = verifyFundTransfer(content(), {
-      incomingTransactions: [tx({ txHash: "0xABCDEF0123456789" })],
+      incomingTransactions: [tx({ txHash: TX.toUpperCase() })],
     })
     expect(result.status).toBe("verified")
   })
 
   it("matches token address case-insensitively — PXE-side uppercase", () => {
     const result = verifyFundTransfer(content(), {
-      incomingTransactions: [
-        tx({
-          tokenAddress:
-            "0x0000000000000000000000000000000000000000000000000000000000000BEEF",
-        }),
-      ],
+      incomingTransactions: [tx({ tokenAddress: TOKEN.toUpperCase() })],
     })
     expect(result.status).toBe("verified")
   })
@@ -60,8 +74,8 @@ describe("verifyFundTransfer — verified", () => {
   it("picks the matching tx even when the PXE has other transactions", () => {
     const result = verifyFundTransfer(content(), {
       incomingTransactions: [
-        tx({ txHash: "0xdeadbeef" }),
-        tx({ txHash: "0xcafef00d", amountAtomic: "500000" }),
+        tx({ txHash: "0x00" + "11".repeat(31) }),
+        tx({ txHash: "0x00" + "22".repeat(31), amountAtomic: "500000" }),
         tx(), // the one that matches
       ],
     })
@@ -70,10 +84,21 @@ describe("verifyFundTransfer — verified", () => {
 })
 
 describe("verifyFundTransfer — unverified", () => {
-  it("returns unverified when the referenced tx is not in the PXE", () => {
-    const result = verifyFundTransfer(content({ noteHash: "0x1111111111111111" }), {
+  it("returns unverified when the content has no offchainEvent (no txHash anchor)", () => {
+    const result = verifyFundTransfer(content({ offchainEvent: undefined }), {
       incomingTransactions: [tx()],
     })
+    expect(result.status).toBe("unverified")
+    expect(result.reason).toMatch(/no offchain event/i)
+  })
+
+  it("returns unverified when the referenced tx is not in the PXE", () => {
+    const result = verifyFundTransfer(
+      content({
+        offchainEvent: sampleEvent({ txHash: TxHash.fromString("0x00" + "11".repeat(31)) }),
+      }),
+      { incomingTransactions: [tx()] },
+    )
     expect(result.status).toBe("unverified")
     expect(result.reason).toMatch(/tx not seen/i)
   })
@@ -89,7 +114,9 @@ describe("verifyFundTransfer — unverified", () => {
   it("returns unverified on token mismatch", () => {
     const result = verifyFundTransfer(content(), {
       incomingTransactions: [
-        tx({ tokenAddress: "0x0000000000000000000000000000000000000000000000000000000000000dead" }),
+        tx({
+          tokenAddress: "0x0000000000000000000000000000000000000000000000000000000000000dead",
+        }),
       ],
     })
     expect(result.status).toBe("unverified")

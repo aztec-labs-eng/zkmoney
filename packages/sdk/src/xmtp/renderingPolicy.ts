@@ -5,19 +5,19 @@
  * a `RenderedItem` to surface, or `null` to silently drop.
  *
  * Text messages always render. Unknown content types always drop.
- * Fund-transfer metadata renders only when verified; unverified silently
+ * Send-transfer metadata renders only when verified; unverified silently
  * drops — hide-by-default per R11 of the brainstorm doc. Outgoing
- * fund-transfer metadata renders optimistically on the sender's own
+ * send-transfer metadata renders optimistically on the sender's own
  * device (R12).
  */
 
-import type { AztecFundTransferContent } from "./types.js"
+import type { AztecSendTransferContent } from "./types.js"
 import type { VerificationResult } from "./verifier.js"
 
 export type RenderedItem =
   | {
       kind: "payment-metadata"
-      content: AztecFundTransferContent
+      content: AztecSendTransferContent
       direction: "incoming" | "outgoing"
       timestamp: number
       messageId: string
@@ -32,7 +32,7 @@ export type RenderedItem =
 
 export interface IncomingPaymentMetadataInput {
   kind: "payment-metadata"
-  content: AztecFundTransferContent
+  content: AztecSendTransferContent
   direction: "incoming" | "outgoing"
   verification: VerificationResult
   timestamp: number
