@@ -101,7 +101,17 @@ jobs:
         # checks CONTRACT_NAME), so a transient compile or VK-derivation
         # failure surfaces here loudly instead of leaving a stale committed
         # file.
+        #
+        # SKIP_CONTRACTS_DIST_REBUILD=1 disables the post-build
+        # `pnpm --filter @obsidion/contracts build` step, which can't run here
+        # because this workflow compiles ONLY app_attest_chain — the other
+        # contract artifacts (sponsor_fpc, paylinks, etc.) aren't built, and
+        # tsc fails on the JSON imports in src/services/utils.ts. The drift
+        # check only needs the AUTO-GEN block + circuit JSON, both of which
+        # are produced before that step would run.
         timeout-minutes: 20
+        env:
+          SKIP_CONTRACTS_DIST_REBUILD: "1"
         run: pnpm build-contracts -c app_attest_chain
 
       - name: Verify no drift in AUTO-GEN block or circuit JSON
