@@ -8,6 +8,7 @@ import {
   ContractFunctionInteraction,
   DeployMethod,
   DeployOptions,
+  type OffchainOutput,
   SendInteractionOptions,
   SimulateInteractionOptions,
   NO_WAIT,
@@ -199,7 +200,7 @@ export class ServiceBase extends EventEmitter {
   protected sendAndWait<TInit extends { interaction: ContractFunctionInteraction }, TResult>(
     initFn: () => Promise<TInit>,
     buildResult: (
-      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt },
+      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt } & OffchainOutput,
     ) => TResult | Promise<TResult>,
     options?: BaseServiceMethodOptions,
   ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
@@ -240,12 +241,17 @@ export class ServiceBase extends EventEmitter {
           // }
 
           // Send with NO_WAIT to get txHash immediately
-          const { txHash } = await init.interaction.send({
+          const { txHash, offchainMessages, offchainEffects } = await init.interaction.send({
             ...options.sendOptions,
             wait: NO_WAIT,
           })
 
-          return { ...init, txHash: txHash.toString() }
+          return {
+            ...init,
+            txHash: txHash.toString(),
+            offchainMessages: offchainMessages,
+            offchainEffects: offchainEffects,
+          }
         } catch (error) {
           provingProgress.emitReset()
           this.emitFailed(undefined)
@@ -265,7 +271,7 @@ export class ServiceBase extends EventEmitter {
           return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
             txHash: string
             receipt: TxReceipt
-          })
+          } & OffchainOutput)
         } catch (error) {
           provingProgress.emitReset()
           this.emitFailed(init.txHash)
