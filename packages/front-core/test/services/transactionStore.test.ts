@@ -797,4 +797,113 @@ describe("TransactionStore", () => {
       }).rejects.toThrow("Token transaction requires a token object")
     })
   })
+
+  describe("incoming-transfer write API", () => {
+    const sampleToken: TokenInTxService = {
+      name: "Obsidion USDC",
+      symbol: "USDC",
+      decimals: 6,
+      logo: "https://example.com/usdc.png",
+      price: 1,
+      address: "0xtokencontract",
+      amount: 5,
+    }
+
+    const sampleInput = {
+      txHash: "0xtx-incoming-1",
+      from: "alice",
+      senderL2Address: "0xaliceL2",
+      to: "self",
+      token: sampleToken,
+      timestamp: 1_700_000_000_000,
+      memo: "thanks",
+      xmtpMessageId: "xmtp-msg-1",
+    }
+
+    describe("addIncomingTokenTransaction", () => {
+      it("inserts a receive row with all fields populated", async () => {
+        const inserted = await TransactionStore.addIncomingTokenTransaction(sampleInput)
+
+        expect(inserted.action).toBe("receive")
+        expect(inserted.from).toBe("alice")
+        expect(inserted.to).toBe("self")
+        expect(inserted.senderL2Address).toBe("0xaliceL2")
+        expect(inserted.memo).toBe("thanks")
+        expect(inserted.xmtpMessageId).toBe("xmtp-msg-1")
+        expect(inserted.txHash).toBe("0xtx-incoming-1")
+        expect(inserted.status).toBe("success")
+        expect(mockAccountState.transactions).toHaveLength(1)
+        expect(mockAccountStorageInstance.updateAccount).toHaveBeenCalledTimes(1)
+      })
+
+      it("throws NoAccountError when wallet is locked", async () => {
+        mockAccountStorageInstance.getAccount.mockReturnValue(undefined)
+
+        await expect(TransactionStore.addIncomingTokenTransaction(sampleInput)).rejects.toThrow(
+          "No current account",
+        )
+        expect(mockAccountStorageInstance.updateAccount).not.toHaveBeenCalled()
+      })
+
+      it("serializes concurrent writes via the receive-write lock", async () => {
+        // Kick off three concurrent inserts with different txHashes; all should land.
+        await Promise.all([
+          TransactionStore.addIncomingTokenTransaction({ ...sampleInput, txHash: "0xa" }),
+          TransactionStore.addIncomingTokenTransaction({ ...sampleInput, txHash: "0xb" }),
+          TransactionStore.addIncomingTokenTransaction({ ...sampleInput, txHash: "0xc" }),
+        ])
+
+        expect(mockAccountState.transactions).toHaveLength(3)
+        expect(mockAccountState.transactions.map((t: any) => t.txHash).sort()).toEqual([
+          "0xa",
+          "0xb",
+          "0xc",
+        ])
+      })
+    })
+
+    describe("findByTxHash", () => {
+      it("returns a previously inserted receive row", async () => {
+        await TransactionStore.addIncomingTokenTransaction(sampleInput)
+
+        const found = await TransactionStore.findByTxHash("0xtx-incoming-1")
+
+        expect(found).not.toBeNull()
+        expect(found?.action).toBe("receive")
+        expect(found?.txHash).toBe("0xtx-incoming-1")
+      })
+
+      it("returns null when no token row matches the txHash", async () => {
+        await TransactionStore.addIncomingTokenTransaction(sampleInput)
+
+        const found = await TransactionStore.findByTxHash("0xnope")
+        expect(found).toBeNull()
+      })
+
+      it("also matches outgoing rows by txHash", async () => {
+        // Seed an outgoing row directly into the account state.
+        mockAccountState.transactions.push({
+          action: "send",
+          token: sampleToken,
+          timestamp: Date.now(),
+          status: "success",
+          txHash: "0xoutgoing",
+          to: "bob",
+        })
+
+        const found = await TransactionStore.findByTxHash("0xoutgoing")
+        expect(found).not.toBeNull()
+        expect(found?.action).toBe("send")
+      })
+
+      it("throws NoAccountError when wallet is locked", async () => {
+        mockAccountStorageInstance.getAccount.mockReturnValue(undefined)
+
+        await expect(TransactionStore.findByTxHash("0xanything")).rejects.toThrow(
+          "No current account",
+        )
+      })
+    })
+
+  })
 })

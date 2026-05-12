@@ -29,7 +29,47 @@ import { globalEventEmitter } from "../GlobalEventEmitter"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 
+/**
+ * Thrown by the incoming-transfer write methods when no account is currently
+ * unlocked. The XMTP transfer receiver maps this to a deferred status so the
+ * next poll re-attempts the write once the wallet is available again.
+ */
+export class NoAccountError extends Error {
+  constructor() {
+    super("No current account")
+    this.name = "NoAccountError"
+  }
+}
+
+/**
+ * Minimal promise-chain async mutex. Serializes the receive-path
+ * read-modify-write region around `AccountStorage.updateAccount`. Note: only
+ * the three new incoming-transfer methods acquire this lock; the existing
+ * outgoing-write paths (`addTokenTransaction`, `addFaucetTransaction`, etc.)
+ * remain unguarded. Concurrent send + receive can still race through
+ * `AccountStorage` itself — see plan Risks.
+ */
+class AsyncMutex {
+  private chain: Promise<void> = Promise.resolve()
+  async run<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = this.chain
+    let release!: () => void
+    this.chain = new Promise<void>((r) => {
+      release = r
+    })
+    try {
+      await prev
+      return await fn()
+    } finally {
+      release()
+    }
+  }
+}
+
 export class TransactionStore {
+  /** Serializes incoming-transfer writes (see `AsyncMutex` JSDoc above). */
+  private static receiveWriteLock = new AsyncMutex()
+
   public static async getTransactions() {
     const currentAccount = await AccountStorage.get().getAccount()
 
@@ -474,4 +514,65 @@ export class TransactionStore {
         action === AccountActions.CREATE_ACCOUNT ? "Account Created" : "Account Imported",
     })
   }
+
+  /**
+   * Look up a `TokenTransaction` in the current account by `txHash`.
+   * Returns `null` if no matching token row exists.
+   * Acquires the receive-write lock so the read is consistent with concurrent
+   * `addIncomingTokenTransaction` / `enrichIncomingTokenTransaction` writes
+   * from the same process.
+   */
+  public static async findByTxHash(txHash: string): Promise<TokenTransaction | null> {
+    return TransactionStore.receiveWriteLock.run(async () => {
+      const currentAccount = await AccountStorage.get().getAccount()
+      if (!currentAccount) throw new NoAccountError()
+      const match = currentAccount.transactions.find(
+        (tx) =>
+          tx.txHash === txHash &&
+          (tx.action === TokenActionEnum.SEND || tx.action === TokenActionEnum.RECEIVE),
+      )
+      return (match as TokenTransaction | undefined) ?? null
+    })
+  }
+
+  /**
+   * Insert a new incoming `TokenTransaction` with `action: "receive"`.
+   * `from` is the sender's tag or raw L2 address; `to` is the current
+   * account. The XMTP transfer receiver is the only caller; the produced row
+   * has `status: "success"` because the verifier confirmed on-chain inclusion
+   * before this is called.
+   */
+  public static async addIncomingTokenTransaction(input: {
+    txHash: string
+    from: string
+    senderL2Address: string
+    to: string
+    token: TokenInTxService
+    timestamp: number
+    memo?: string
+    xmtpMessageId?: string
+  }): Promise<TokenTransaction> {
+    return TransactionStore.receiveWriteLock.run(async () => {
+      const currentAccount = await AccountStorage.get().getAccount()
+      if (!currentAccount) throw new NoAccountError()
+
+      const transaction: TokenTransaction = {
+        action: TokenActionEnum.RECEIVE,
+        token: input.token,
+        timestamp: input.timestamp,
+        status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+        txHash: input.txHash,
+        from: input.from,
+        to: input.to,
+        senderL2Address: input.senderL2Address,
+        memo: input.memo,
+        xmtpMessageId: input.xmtpMessageId,
+      }
+
+      currentAccount.transactions.push(transaction)
+      await AccountStorage.get().updateAccount(currentAccount)
+      return transaction
+    })
+  }
+
 }
