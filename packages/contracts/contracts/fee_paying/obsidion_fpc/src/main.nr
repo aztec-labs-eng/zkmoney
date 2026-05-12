@@ -56,6 +56,7 @@ pub contract ObsidionFPC {
         initial_vkey_hash: Field,
     ) {
         assert(!admin.is_zero(), "invalid admin");
+        self.storage.admin.initialize(admin);
         self.internal._bootstrap_max_fee(max_fee);
         self.internal._bootstrap_root_trust(initial_root_ca_hash, true);
         self.internal._bootstrap_vkey_trust(initial_vkey_hash, true);
