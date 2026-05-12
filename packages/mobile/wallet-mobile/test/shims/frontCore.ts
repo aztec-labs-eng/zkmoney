@@ -11,7 +11,10 @@ export { ContactStorage } from "../../../../front-core/src/core/storages/Contact
 
 export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
 
-export type { TokenTransaction } from "../../../../front-core/src/types/transactions"
+export type {
+  TokenTransaction,
+  Transaction,
+} from "../../../../front-core/src/types/transactions"
 export type {
   TokenAction,
   TokenInTxService,

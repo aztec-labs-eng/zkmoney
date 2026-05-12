@@ -2,7 +2,12 @@ import type { IStorageAdapter } from "@obsidion/front-core"
 import { RecordStore } from "../storage"
 
 export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"
-export const APP_NOTIFICATION_LIMIT = 50
+// Cap is timestamp-FIFO (oldest evicted first) with no read-state or
+// severity protection. Bumped from the original 50 to 200 to keep
+// headroom now that the bell serves higher-frequency events (verified
+// incoming transfers in addition to bridge flows). 200 entries × ~500
+// bytes ≈ 100KB JSON blob — negligible AsyncStorage cost.
+export const APP_NOTIFICATION_LIMIT = 200
 
 export type AppNotificationSeverity = "info" | "success" | "error"
 

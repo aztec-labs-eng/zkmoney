@@ -401,6 +401,7 @@ function HomeWithAccount() {
   } = useHomeAppNotifications({
     visibleDeposits,
     withdrawals,
+    transactions,
     openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
     openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
   })

@@ -39,7 +39,10 @@ import {
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   MobileContractServiceStorage,
+  TransferReceiveNotificationProducer,
+  registerTransferNotificationTargets,
 } from "../src/platform"
+import { AccountStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
@@ -112,7 +115,57 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             notificationProducers.register(
               BridgeNotificationProducer.get(activityFeed, notificationStore),
             )
+
+            // Transfer-receive notification producer + target resolver.
+            // The producer subscribes to globalEventEmitter.receiveWritten
+            // (emitted by TransactionStore.addIncomingTokenTransaction inside
+            // the receive-write lock) and mints one bell-dot entry per
+            // verified incoming TokenTransaction. Reconciliation pass on
+            // start() catches the failure mode where a receive landed but
+            // the prior AppNotificationStore write failed.
+            registerTransferNotificationTargets()
+            notificationProducers.register(
+              TransferReceiveNotificationProducer.getOrCreate({
+                notificationStore,
+                accountTransactions: async () => {
+                  try {
+                    const account = await AccountStorage.get().getAccount()
+                    return account?.transactions ?? null
+                  } catch {
+                    // Singleton not yet initialized; reconciliation skips and
+                    // the producer still subscribes to live events going
+                    // forward.
+                    return null
+                  }
+                },
+              }),
+            )
+
             notificationProducers.start()
+
+            // TODO(Unit 5b — follow-up): construct + start XmtpInboxReceiverDriver.
+            // The driver class is fully implemented + unit-tested in
+            // `src/backend/xmtp/XmtpInboxReceiverDriver.ts`; what's still
+            // missing is the runtime tie-in:
+            //   - A reachable TransferReceiver instance. Needs TokenService
+            //     (via useAssetContext) + ContactStorage + TagService +
+            //     TransactionStore plus the two adapters in
+            //     src/backend/xmtp/{TokenServiceVerifierAdapter,
+            //     TagForwardResolverAdapter}.ts.
+            //   - currentAccount resolver: tag (from
+            //     XmtpIdentityService.getRegisteredTag — accessor to add),
+            //     l2Address (from useAccountContext().obsidionAccount.getAddress()),
+            //     rollupId (from useAztecContext().rollupAddress).
+            //   - AppState listener: pause on "background", resume on
+            //     "active", ignore "inactive". Mirrors `profile.tsx`'s
+            //     AppState.addEventListener shape.
+            // Because this needs React contexts not reachable from the
+            // PXEInitializer effect's plain async body, the construction
+            // should live in a dedicated component (e.g. a sibling
+            // `<XmtpInboxReceiverDriverMount />`) mounted under the same
+            // providers. The producer above already lights the bell for
+            // the open-DM path via useXmtpConversation; this driver is
+            // the always-on coverage piece.
 
             const depositTracker = DepositTrackingService.get({
               store: depositStore,

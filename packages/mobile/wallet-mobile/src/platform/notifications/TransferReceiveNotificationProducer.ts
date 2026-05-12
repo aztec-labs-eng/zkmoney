@@ -28,7 +28,7 @@
  */
 
 import { globalEventEmitter } from "@obsidion/front-core"
-import type { TokenTransaction } from "@obsidion/front-core"
+import type { TokenTransaction, Transaction } from "@obsidion/front-core"
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { truncateMiddle } from "../../utils/helpers"
 
@@ -239,11 +239,18 @@ export function buildReceiveTxDetailDTO(tx: TokenTransaction): NativeTxDetailDTO
 
 export function resolveTransferNotificationTarget(
   notification: AppNotificationEntry,
-  transactions: TokenTransaction[],
+  transactions: Transaction[],
 ): ResolvedNotificationTarget | null {
   if (!isTransferTarget(notification.target)) return null
   const txHash = notification.target.txHash
-  const tx = transactions.find((t) => t.action === "receive" && t.txHash === txHash)
+  // Narrow the union to TokenTransaction with action: "receive" — the
+  // only shape this resolver knows how to project.
+  const tx = transactions.find(
+    (t): t is TokenTransaction =>
+      "action" in t &&
+      (t as TokenTransaction).action === "receive" &&
+      (t as TokenTransaction).txHash === txHash,
+  )
   if (!tx) return null
   return { type: "txDetail", detail: buildReceiveTxDetailDTO(tx) }
 }

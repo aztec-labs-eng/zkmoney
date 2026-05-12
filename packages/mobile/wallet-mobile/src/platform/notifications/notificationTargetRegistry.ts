@@ -1,7 +1,7 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import type {
   DepositRecord,
-  TokenTransaction,
+  Transaction,
   WithdrawalRecord,
 } from "@obsidion/front-core"
 import type { AppNotificationEntry } from "./AppNotificationStore"
@@ -10,12 +10,13 @@ export interface NotificationTargetResolveContext {
   deposits?: DepositRecord[]
   withdrawals?: WithdrawalRecord[]
   /**
-   * Active account's `TokenTransaction` list. Required by the
-   * `transfer.txDetail` resolver to look up the row matching a given
-   * `txHash`. Optional so existing bridge-only call sites that don't have
-   * transactions in scope continue to typecheck.
+   * Active account's `Transaction` list (full union — token, faucet,
+   * contract-call, etc.). Required by the `transfer.txDetail` resolver
+   * to look up the row matching a given `txHash`; that resolver filters
+   * down to `TokenTransaction` with `action: "receive"` internally.
+   * Optional so existing bridge-only call sites continue to typecheck.
    */
-  transactions?: TokenTransaction[]
+  transactions?: Transaction[]
 }
 
 export type ResolvedNotificationTarget =
