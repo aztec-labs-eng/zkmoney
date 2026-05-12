@@ -41,6 +41,7 @@ import {
   nextOperationId,
   QueueStatus,
   SubmittedPendingRecordPersistError,
+  isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import {
   useAssetContext,
@@ -520,8 +521,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // matching ProvingOperationContext, and tags persisted records with
           // `kind: "withdraw"` so the cancelled-local dedupe key composes
           // correctly.
+          //
+          // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
+          // SDK's pre-dispatch gate inside `TokenBridgeService.exitToL1Private`
+          // can throw the MARKED AbortError on a fresh Cancel tap. The catch
+          // below discriminates via `isPaylinkPreDispatchAbortError`.
           operationId,
           kind: "withdraw",
+          isCancelled: () => inFlightAttemptRef.current !== attemptId,
         })
         // U2 cancel-refactor: `cancel()` uses `wallet.requestLocalCancel`
         // (abort, not park). Cancel during sim/witgen/proving raises
@@ -612,6 +619,27 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
         })()
       } catch (err) {
+        // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
+        // The SDK gate inside `TokenBridgeService.exitToL1Private` fires
+        // when our `isCancelled` predicate returns true — i.e. cancel
+        // happened during SDK prep, BEFORE `withProvingScope` opened. No
+        // L2 burn was submitted; remove the seed record so a refresh
+        // doesn't think the withdrawal is still in flight.
+        if (isPaylinkPreDispatchAbortError(err)) {
+          detailedStatusOff()
+          try {
+            await store.remove(draft.localId)
+          } catch (removeErr) {
+            console.warn(
+              "[useWithdrawFlow] failed to remove seed record after pre-dispatch abort:",
+              removeErr,
+            )
+          }
+          lifecycle.unregisterRowSource(draft.localId)
+          pendingDraftRef.current = null
+          // inFlightRef + step already cleared by the wrapper cancel.
+          return
+        }
         // U2 cancel-refactor (immediate-dismiss): AbortError early-return.
         // `cancel()` already wrote CANCELLED via the cross-store router and
         // the hook's `onCleaningUp` already returned the modal to `confirm`

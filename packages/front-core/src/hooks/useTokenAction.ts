@@ -54,7 +54,20 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     token: Token,
     to: string,
     amount: string,
-    opts?: { operationId?: string },
+    opts?: {
+      operationId?: string
+      /**
+       * Optional cancellation predicate (immediate-cancel-dismiss plan,
+       * 2026-05-12). Forwarded to `TokenService.sendToken`, which checks
+       * it after consumer-side prep awaits but before the wallet's
+       * `withProvingScope` opens. If the predicate returns true, the
+       * service throws `makePaylinkPreDispatchAbortError`; the caller
+       * (`usePaymentFlow.handleConfirmSend`) discriminates via
+       * `isPaylinkPreDispatchAbortError` and owns the synth-row
+       * terminalize.
+       */
+      isCancelled?: () => boolean
+    },
   ): Promise<TokenTransactionResult> => {
     if (!tokenService) {
       const err = new Error("Token service not available")
@@ -82,11 +95,11 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // U1 (async-send): forward the caller-supplied `operationId` so
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
-      const sentTx = await tokenService.sendToken(
-        AztecAddress.fromString(to),
-        amount,
-        opts?.operationId !== undefined ? { operationId: opts.operationId } : undefined,
-      )
+      // Round-6 (immediate-cancel-dismiss): also forward `isCancelled`.
+      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
+        ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
+        ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+      })
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx

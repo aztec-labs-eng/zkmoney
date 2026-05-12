@@ -154,6 +154,19 @@ export const usePaylinkEmail = () => {
       expirationDays: number,
       email: string,
       selectedAsset: Asset,
+      opts?: {
+        /**
+         * Cancellation predicate (immediate-cancel-dismiss plan, 2026-05-12).
+         * Forwarded to `PaylinkService.createPaylinkContract`. Mirrors the
+         * direct-paylink wiring in `usePaylink.createDirectPaylink`.
+         */
+        isCancelled?: () => boolean
+        /**
+         * Callback fired when the create's pre-dispatch abort gate fires.
+         * Consumer owns the synth-row terminalize via this callback.
+         */
+        onPreDispatchAbortTerminalized?: () => void
+      },
     ): Promise<EmailPaymentResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount || !emailRegistryAddress) {
         return { success: false, error: "Payment service not initialized" }
@@ -207,11 +220,28 @@ export const usePaylinkEmail = () => {
           tokenAddress: selectedAsset.address,
         })
 
+        // Pre-dispatch isCancelled gate (round-6, immediate-cancel-dismiss
+        // plan). Closes the front-core-side pre-`createPaylinkContract`
+        // race; the SDK has a second gate after its own prep awaits.
+        if (opts?.isCancelled?.()) {
+          await transactionService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+          opts.onPreDispatchAbortTerminalized?.()
+          return { success: false, error: "AbortError", queueId }
+        }
+
         // Create the paylink contract (deploys escrow, proves tx, sends)
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
           DEFAULT_CONTRACTS.paylinkEmail,
-          { operationId },
+          {
+            operationId,
+            ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+          },
         )
 
         const txHash = paylinkParams.txHash
@@ -246,6 +276,26 @@ export const usePaylinkEmail = () => {
           paylinkParams,
         }
       } catch (error) {
+        // Round-6 (immediate-cancel-dismiss plan): MARKED pre-dispatch
+        // AbortError. Mirrors `usePaylink.createDirectPaylink` — consumer
+        // owns the synth-row terminalize via `onPreDispatchAbortTerminalized`.
+        if (isPaylinkPreDispatchAbortError(error)) {
+          try {
+            await transactionService.completeTransaction(
+              queueId,
+              QueueStatus.CANCELLED,
+              undefined,
+              "Cancelled by user before submit",
+            )
+          } catch (terminalizeErr) {
+            console.warn(
+              "[usePaylinkEmail] completeTransaction CANCELLED failed after pre-dispatch abort:",
+              terminalizeErr,
+            )
+          }
+          opts?.onPreDispatchAbortTerminalized?.()
+          return { success: false, error: "AbortError", queueId }
+        }
         // U3: AbortError early-return. See usePaylink.ts for the rationale.
         const isAbort =
           error instanceof Error &&

@@ -16,6 +16,7 @@ import {
   ObsidionWallet,
   nextOperationId,
   SubmittedPendingRecordPersistError,
+  isPaylinkPreDispatchAbortError,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -150,7 +151,7 @@ interface UsePaymentFlowArgs {
     token: TokenSDK,
     recipient: string,
     amount: string,
-    opts?: { operationId?: string },
+    opts?: { operationId?: string; isCancelled?: () => boolean },
   ) => Promise<{ txHash: Promise<string>; txPromise: Promise<unknown> } | null | undefined>
   rollupAddress: string | null | undefined
   tagService: TagService
@@ -659,8 +660,16 @@ export function usePaymentFlow({
       // `persistPendingRecord` per the wallet's U8 refactor. AbortError /
       // SubmittedPendingRecordPersistError / generic errors all reach our
       // catch via `useTokenAction.sendToken`'s rethrow contract.
+      //
+      // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
+      // SDK's pre-dispatch gate inside `TokenService.sendToken` (after its
+      // own prep awaits, before `wallet.sendTx` opens `withProvingScope`)
+      // can throw the MARKED AbortError on a fresh Cancel tap. The catch
+      // below discriminates via `isPaylinkPreDispatchAbortError` and owns
+      // the synth-row terminalize.
       const result = await sendToken(tokenSDK, recipientAddress, enteredAmount, {
         operationId,
+        isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
       })
 
       if (!result) {
@@ -755,6 +764,26 @@ export function usePaymentFlow({
         }
       })()
     } catch (error) {
+      // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
+      // The SDK gate inside `TokenService.sendToken` fires when our
+      // `isCancelled` predicate returns true — i.e. cancel happened during
+      // SDK prep awaits, BEFORE `withProvingScope` opened. The wallet did
+      // NOT enter the scope, so no `cancelled-local` writeback ran; we own
+      // the synth-row terminalize here. (Discriminated via the
+      // `__paylinkPreDispatch` marker on the Error.)
+      if (isPaylinkPreDispatchAbortError(error)) {
+        if (queueId) {
+          transactionService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+        }
+        confirmContextRef.current = null
+        confirmInFlightRef.current = false
+        return
+      }
       // U1+U2: AbortError early-return BEFORE the generic-failure path. The
       // cancel callback already moved the UI to "amount" synchronously
       // (via onCleaningUp); setting `flowStep = "failed"` here would clobber

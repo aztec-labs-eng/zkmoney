@@ -459,6 +459,19 @@ export class PaylinkService extends ServiceBase {
       authWitnesses: [authwit],
       ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
     })
+
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
+    // in `PaylinkService.claimPaylink` / `refundPaylink` and in
+    // `TokenService.sendToken` / `TokenBridgeService.exitToL1Private`.
+    // Caller (`usePaylink.createDirectPaylink` /
+    // `usePaylinkEmail.createEmailPaylink`) discriminates the resulting
+    // AbortError via `isPaylinkPreDispatchAbortError` and owns the synth-row
+    // terminalize.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
     let extractedCiphertext: Fr[] | undefined
     const sendResult = await this.wallet.sendTx(executionPayload, {
       from: this.sender.getAddress(),

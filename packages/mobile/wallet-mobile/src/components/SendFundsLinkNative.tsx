@@ -531,6 +531,20 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           | Awaited<ReturnType<typeof createEmailPaylink>>
           | undefined
 
+        // Round-6 (immediate-cancel-dismiss): per-attempt cancellation
+        // predicate + terminalize callback. The front-core hooks
+        // (`createDirectPaylink` / `createEmailPaylink`) forward
+        // `isCancelled` to `PaylinkService.createPaylinkContract` and own
+        // the synth-row CANCELLED writeback when the pre-dispatch gate
+        // fires. The terminalize callback synchronously clears the create
+        // refs so a follow-up Send tap is unblocked.
+        const createOpts = {
+          isCancelled: () => inFlightAttemptRef.current !== attemptId,
+          onPreDispatchAbortTerminalized: () => {
+            paylinkIdsRef.current = null
+            inFlightAttemptRef.current = null
+          },
+        }
         if (!protectionEnabled) {
           // Direct paylink — no identity verification.
           result = await createDirectPaylink(
@@ -538,6 +552,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             amount,
             expirationDays,
             usdcAsset,
+            createOpts,
           )
         } else if (validationType === "email") {
           result = await createEmailPaylink(
@@ -546,6 +561,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             expirationDays,
             validationValue,
             usdcAsset,
+            createOpts,
           )
         } else {
           console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)

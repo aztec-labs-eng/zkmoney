@@ -161,6 +161,22 @@ export const usePaylink = () => {
       amount: string,
       expirationDays: number,
       selectedAsset: Asset,
+      opts?: {
+        /**
+         * Cancellation predicate (immediate-cancel-dismiss plan, 2026-05-12).
+         * Forwarded to `PaylinkService.createPaylinkContract`, which checks
+         * it after consumer-side prep awaits but before `wallet.sendTx`.
+         * Mirrors the gate forwarded to `claimPaylink` / `refundPaylink`.
+         */
+        isCancelled?: () => boolean
+        /**
+         * Callback fired when the create's pre-dispatch abort gate fires
+         * (discriminated via `isPaylinkPreDispatchAbortError`). Consumer
+         * (e.g. `SendFundsLinkNative.handleSendTap`) owns the synth-row
+         * terminalize via this callback.
+         */
+        onPreDispatchAbortTerminalized?: () => void
+      },
     ): Promise<PaylinkResult> => {
       if (!paylinkService || !obsidionWallet || !obsidionAccount) {
         return { success: false, error: "Payment service not initialized" }
@@ -208,10 +224,27 @@ export const usePaylink = () => {
           tokenAddress: selectedAsset.address,
         })
 
+        // Pre-dispatch isCancelled gate (round-6, immediate-cancel-dismiss
+        // plan). Closes the front-core-side pre-`createPaylinkContract`
+        // race; the SDK has a second gate after its own prep awaits.
+        if (opts?.isCancelled?.()) {
+          await transactionService.completeTransaction(
+            queueId,
+            QueueStatus.CANCELLED,
+            undefined,
+            "Cancelled by user before submit",
+          )
+          opts.onPreDispatchAbortTerminalized?.()
+          return { success: false, error: "AbortError", queueId }
+        }
+
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
           DEFAULT_CONTRACTS.paylinkDirect,
-          { operationId },
+          {
+            operationId,
+            ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+          },
         )
 
         const txHash = paylinkParams.txHash
@@ -250,6 +283,29 @@ export const usePaylink = () => {
           paylinkParams,
         }
       } catch (error) {
+        // Round-6 (immediate-cancel-dismiss plan): MARKED pre-dispatch
+        // AbortError. The SDK gate inside `paylinkService.createPaylinkContract`
+        // fires when the consumer's `isCancelled` predicate returns true.
+        // Owner-of-terminalize is the consumer; we write CANCELLED to the
+        // synth row and fire the callback so the consumer can clear its
+        // attempt-token state.
+        if (isPaylinkPreDispatchAbortError(error)) {
+          try {
+            await transactionService.completeTransaction(
+              queueId,
+              QueueStatus.CANCELLED,
+              undefined,
+              "Cancelled by user before submit",
+            )
+          } catch (terminalizeErr) {
+            console.warn(
+              "[usePaylink] completeTransaction CANCELLED failed after pre-dispatch abort:",
+              terminalizeErr,
+            )
+          }
+          opts?.onPreDispatchAbortTerminalized?.()
+          return { success: false, error: "AbortError", queueId }
+        }
         // U3: AbortError early-return. The caller's `handleBack` already
         // wrote CANCELLED to the synth row via the cross-store router and
         // moved the modal into `cleaning-up`; falling through to

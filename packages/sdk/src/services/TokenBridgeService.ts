@@ -7,6 +7,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { TokenService } from "./TokenService.js"
+import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 export class TokenBridgeService extends ServiceContractBase {
   private tokenService: TokenService
@@ -143,6 +144,16 @@ export class TokenBridgeService extends ServiceContractBase {
     this.emitInit()
 
     const humanReadableAmount = await this.tokenService.formatAmount(rawAmount)
+
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
+    // in `TokenService.sendToken` and `PaylinkService.claimPaylink` /
+    // `refundPaylink`. Caller (`useWithdrawFlow.submit`) discriminates the
+    // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
+    // seed-record teardown.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
 
     const initFn = async () => {
       const interaction = bridgeContract.methods.exit_to_l1_private(
