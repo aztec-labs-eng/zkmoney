@@ -5,6 +5,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import {
   verifyFundTransfer,
   buildAztecSendTransfer,
+  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
   type VerifiableTransaction,
   type BuildAztecSendTransferArgs,
 } from "../../src/xmtp/index.js"
@@ -13,11 +14,15 @@ import type { TokenTransferEventMessage } from "../../src/services/TokenService.
 const TOKEN = "0x0000000000000000000000000000000000000000000000000000000000000beef"
 const TX = "0x00" + "ab".repeat(31)
 
+function paddedCiphertext(): Fr[] {
+  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) => new Fr(BigInt(i + 1)))
+}
+
 function sampleEvent(
   overrides: Partial<TokenTransferEventMessage> = {},
 ): TokenTransferEventMessage {
   return {
-    ciphertext: [new Fr(0x01n)],
+    ciphertext: paddedCiphertext(),
     recipient: AztecAddress.fromString(
       "0x00000000000000000000000000000000000000000000000000000000feedface",
     ),

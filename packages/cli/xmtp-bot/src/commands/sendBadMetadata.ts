@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto"
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { buildAztecSendTransfer } from "@obsidion/sdk"
@@ -20,6 +19,13 @@ export interface SendBadMetadataOptions {
   config: ResolvedConfig
 }
 
+/**
+ * Sends a send-transfer XMTP payload that has no `offchainEvent`. With the
+ * 1.1 schema, missing offchainEvent is the canonical "unverifiable" shape:
+ * the verifier returns `unverified` ("no offchain event in payload") and the
+ * rendering policy drops the bubble on the recipient side. Use this command
+ * to exercise the recipient's hide-unverified path.
+ */
 export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<void> {
   if (!/^[1-9][0-9]*$/.test(opts.amountAtomic)) {
     throw new Error(`amountAtomic must be a positive integer, got "${opts.amountAtomic}"`)
@@ -45,10 +51,8 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
   })
 
   const token = opts.tokenAddress ? { address: opts.tokenAddress, decimals: 6 } : DEFAULT_TOKEN
-  const fakeNoteHash = "0x" + randomBytes(32).toString("hex")
   const content = buildAztecSendTransfer({
     senderTag: identity.persisted.tag,
-    noteHash: fakeNoteHash,
     token,
     amountAtomic: opts.amountAtomic,
     networkId: `aztec-${opts.config.network}`,
@@ -56,10 +60,9 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
   })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  log.info("sending hand-crafted (unverified) metadata", {
+  log.info("sending unverifiable metadata (no offchainEvent)", {
     from: identity.persisted.tag,
     toXmtpAddress: recipient.xmtpAddress,
-    fakeNoteHash,
     amountAtomic: opts.amountAtomic,
   })
   const messageId = await sendPaymentMetadata(client, recipient.xmtpAddress, content)

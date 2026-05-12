@@ -5,6 +5,7 @@ import { TxHash } from "@aztec/stdlib/tx"
 import {
   fromTransferEventMessage,
   toTransferEventMessage,
+  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
 } from "../../src/xmtp/index.js"
 import type { TokenTransferEventMessage } from "../../src/services/TokenService.js"
 
@@ -15,7 +16,10 @@ const CONTRACT = AztecAddress.fromString(
   "0x00000000000000000000000000000000000000000000000000000000deadbeef",
 )
 const TX = TxHash.fromString("0x00" + "ab".repeat(31))
-const SAMPLE_CIPHERTEXT = Array.from({ length: 15 }, (_, index) => new Fr(BigInt(index + 1)))
+const SAMPLE_CIPHERTEXT = Array.from(
+  { length: OFFCHAIN_EVENT_CIPHERTEXT_LEN },
+  (_, index) => new Fr(BigInt(index + 1)),
+)
 
 function sampleMessage(
   overrides: Partial<TokenTransferEventMessage> = {},
@@ -34,7 +38,7 @@ function sampleMessage(
 describe("fromTransferEventMessage", () => {
   it("encodes Fr ciphertext entries as canonical 0x-prefixed hex", () => {
     const encoded = fromTransferEventMessage(sampleMessage())
-    expect(encoded.ciphertext).toHaveLength(15)
+    expect(encoded.ciphertext).toHaveLength(OFFCHAIN_EVENT_CIPHERTEXT_LEN)
     for (const hex of encoded.ciphertext) {
       expect(hex).toMatch(/^0x[0-9a-f]+$/)
     }
@@ -68,7 +72,7 @@ describe("toTransferEventMessage", () => {
   it("hydrates Fr ciphertext entries from hex strings", () => {
     const encoded = fromTransferEventMessage(sampleMessage())
     const hydrated = toTransferEventMessage(encoded)
-    expect(hydrated.ciphertext).toHaveLength(15)
+    expect(hydrated.ciphertext).toHaveLength(OFFCHAIN_EVENT_CIPHERTEXT_LEN)
     expect(hydrated.ciphertext[0]).toBeInstanceOf(Fr)
     expect(hydrated.ciphertext[0].equals(new Fr(0x01n))).toBe(true)
     expect(hydrated.ciphertext[1].equals(new Fr(0x02n))).toBe(true)

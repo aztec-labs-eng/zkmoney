@@ -62,7 +62,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         decimals: m.content.decimals,
         token: m.content.token,
         tokenSymbol: m.content.tokenSymbol,
-        noteHash: m.content.noteHash,
+        txHash: m.content.offchainEvent?.txHash,
         memo: m.content.memo,
         sentAt: m.sentAt.toISOString(),
       }),

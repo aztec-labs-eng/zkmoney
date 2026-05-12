@@ -1,6 +1,15 @@
 import { z } from "zod"
 
 /**
+ * Fixed length of the encrypted offchain transfer-event ciphertext, in `Fr`
+ * field elements. Matches the upstream Aztec `OffchainMessage.payload` pad
+ * length — `TokenTransferEventMessage` always carries exactly this many
+ * entries, and the recipient's `consumeTransferEventAndVerifyClaims` call
+ * expects the same shape on the way back in.
+ */
+export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
+
+/**
  * Aztec send-transfer content carried by the custom XMTP content type
  * `obsidion.xyz/aztec-send-transfer:1.1`.
  *
@@ -48,7 +57,10 @@ export const AztecSendTransferContentSchema = z.object({
   /**
    * Optional encrypted offchain transfer event. JSON-safe encoding of
    * `TokenTransferEventMessage` from `@obsidion/sdk`:
-   *   - `ciphertext`: array of `Fr` values rendered via `Fr.toString()`
+   *   - `ciphertext`: array of exactly 15 `Fr` values (each rendered via
+   *     `Fr.toString()`) — matches the upstream
+   *     `OffchainMessage.payload` pad-to-15 invariant. Any other length
+   *     would not round-trip through `consumeTransferEventAndVerifyClaims`.
    *   - `recipient` / `contractAddress`: `AztecAddress.toString()`
    *   - `txHash`: `TxHash.toString()`
    *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
@@ -62,7 +74,7 @@ export const AztecSendTransferContentSchema = z.object({
     .object({
       ciphertext: z
         .array(z.string().regex(/^0x[0-9a-fA-F]+$/))
-        .min(1),
+        .length(OFFCHAIN_EVENT_CIPHERTEXT_LEN),
       recipient: z
         .string()
         .regex(/^0x[0-9a-fA-F]+$/)

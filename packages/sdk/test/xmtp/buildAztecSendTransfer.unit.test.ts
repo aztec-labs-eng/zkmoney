@@ -5,9 +5,15 @@ import { TxHash } from "@aztec/stdlib/tx"
 import {
   buildAztecSendTransfer,
   AztecSendTransferCodec,
+  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
   type BuildAztecSendTransferArgs,
 } from "../../src/xmtp/index.js"
 import type { TokenTransferEventMessage } from "../../src/services/TokenService.js"
+
+/** Build a fixture ciphertext padded to the schema-required length. */
+function paddedCiphertext(): Fr[] {
+  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) => new Fr(BigInt(i + 1)))
+}
 
 function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSendTransferArgs {
   return {
@@ -25,7 +31,7 @@ function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSe
 
 function sampleEvent(): TokenTransferEventMessage {
   return {
-    ciphertext: [new Fr(0x01n), new Fr(0xabcdef0123456789n)],
+    ciphertext: paddedCiphertext(),
     recipient: AztecAddress.fromString(
       "0x00000000000000000000000000000000000000000000000000000000feedface",
     ),
@@ -59,10 +65,10 @@ describe("buildAztecSendTransfer — happy path", () => {
     expect(content.offchainEvent?.txHash).toBe("0x00" + "ab".repeat(31))
     expect(content.offchainEvent?.blockNumber).toBe(12345)
     expect(content.offchainEvent?.anchorBlockTimestamp).toBe("1715000000")
-    expect(content.offchainEvent?.ciphertext).toEqual([
-      new Fr(0x01n).toString(),
-      new Fr(0xabcdef0123456789n).toString(),
-    ])
+    expect(content.offchainEvent?.ciphertext).toEqual(
+      paddedCiphertext().map((fr) => fr.toString()),
+    )
+    expect(content.offchainEvent?.ciphertext).toHaveLength(OFFCHAIN_EVENT_CIPHERTEXT_LEN)
   })
 
   it("accepts a bigint amount and serializes to a decimal string", () => {
