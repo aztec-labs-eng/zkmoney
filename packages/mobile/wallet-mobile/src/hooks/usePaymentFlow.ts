@@ -190,15 +190,17 @@ interface UsePaymentFlowArgs {
  * calling `startAmount` / `startConfirm`, and for wiring its own `onBack`
  * handler that calls `cancel()` plus the overlay flip.
  *
- * U2 cancel-refactor: the off-chain Cancel surface (R26/R27). When `wallet`
- * is supplied, `cancel()` calls `wallet.requestLocalCancel(...)` to abort
- * the in-flight prove (cooperative AbortError at JSI await points; BB
- * native drains in background and the resulting proof is discarded). On
- * `'aborted-local'`, the synth row is written CANCELLED via the cross-
- * store router, the modal transitions through `cleaning-up` (gated on
- * `operation-context-change`), and the cleaning-up release effect
- * unconditionally sets `flowStep = "amount"` so the user can re-enter
- * inputs and retry. On `'too-late'` (the wallet is inside
+ * U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): the
+ * off-chain Cancel surface (R26/R27). When `wallet` is supplied, `cancel()`
+ * calls `wallet.requestLocalCancel(...)` to abort the in-flight prove
+ * (cooperative AbortError at JSI await points; BB native drains in
+ * background and the resulting proof is discarded). On `'aborted-local'`,
+ * the synth row is written CANCELLED via the cross-store router; the
+ * hook's `onCleaningUp` synchronously returns the modal to
+ * `flowStep = "amount"` so the user sees their input screen immediately
+ * (no visible "cleaning-up" intermediate). BB-drain refs cleanup runs
+ * out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
+ * On `'too-late'` (the wallet is inside
  * `aztecNode.sendTx` already), the row is left at MINING and the modal
  * dismisses to home — corrupting the row to CANCELLED would mis-classify
  * a successful submit. Walk-away (focus-blur, AppState background, full
@@ -257,19 +259,43 @@ export function usePaymentFlow({
   // teardown. Mirrors the `pendingDraftRef` shape in `useWithdrawFlow`.
   const confirmInFlightRef = useRef<boolean>(false)
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
+  // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the pre-
+  // context window (between `setFlowStep("sending")` and
+  // `confirmContextRef.current = …`, i.e., during the
+  // `transactionService.startTrackingTx` + `tagService.resolveL2` awaits).
+  // During that window `wallet.requestLocalCancel()` returns
+  // `'no-active-prove'` because `withProvingScope` hasn't registered an
+  // operation context yet — the hook silently no-ops and the user's
+  // visible Cancel tap is dropped. The wrapper `cancel` (below) handles
+  // pre-context by invalidating this Symbol + transitioning UI; the
+  // resume checks inside `handleConfirmSend` then tear down the
+  // just-minted synth row before the wallet is dispatched. Mirrors the
+  // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`.
+  const confirmInFlightAttemptRef = useRef<symbol | null>(null)
 
-  // U1 cancel-refactor: shared cancel state machine + double-tap latch.
-  // Hook owns synchronous-before-async ordering, the writeback-failure
-  // auto-reset of the latch, and the retry-writeback success/failure paths.
-  // resetCancelLatch is wired into the cleaning-up release effect below so
-  // a fresh cancel attempt after the modal returns to amount can re-acquire
-  // the latch.
+  // U1+U2 cancel-refactor: shared cancel state machine + double-tap latch +
+  // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
+  // the writeback-failure auto-reset of the latch, the auto-drain
+  // subscription on `operation-context-change`, and the retry-writeback
+  // success/failure paths. `onCleaningUp` now synchronously returns the user
+  // to the amount step (no visible "cleaning-up" intermediate); the hook's
+  // `onAbortDrained` cleans up the in-flight refs once BB native drains.
   const inFlowCancel = useInFlowCancel({
     wallet,
     kind: "send",
     getIds: useCallback(() => confirmContextRef.current, []),
     onCleaningUp: useCallback(() => {
-      setFlowStep("cleaning-up")
+      // U2 immediate-dismiss: synchronously return to the amount screen with
+      // the user's inputs preserved. flowContact + enteredAmount stay so
+      // re-tap works without re-entry; only the failure-state copy clears.
+      setFlowStep("amount")
+      setFlowError("")
+    }, []),
+    onAbortDrained: useCallback(() => {
+      // U2: BB-drain ref cleanup. Clears the in-flight context + reentrance
+      // guard so the next Confirm tap arms cleanly.
+      confirmContextRef.current = null
+      confirmInFlightRef.current = false
     }, []),
     onTooLate: useCallback(() => {
       Alert.alert("Payment sent", "Payment already sent — view it in Activity")
@@ -291,10 +317,27 @@ export function usePaymentFlow({
       setFlowStep("failed")
     }, []),
     onWritebackSucceeded: useCallback(() => {
-      // Used by retryWriteback's success path to mirror the original
-      // onRetryCancel behavior — drive the modal back through cleaning-up
-      // so the operation-context-change release effect runs.
-      setFlowStep("cleaning-up")
+      // U2 retry-success path: clear the stale "Cancel failed" message
+      // and return to amount step. Do NOT clear the submit guards
+      // (`confirmContextRef`, `confirmInFlightRef`) here.
+      //
+      // Round-2 r2 MUST-FIX (Codex): retry can resolve BEFORE BB native
+      // finishes draining (storage hiccup recovers fast, drain is slow).
+      // Clearing `confirmContextRef` here would release the post-cancel
+      // submit guard while the wallet's `withProvingScope` is still
+      // single-flighted, letting a re-tap mint a second row that hits
+      // `LocalProvingInFlight`. Defer ref cleanup to onAbortDrained,
+      // which is the single source of truth for "BB has drained" — that
+      // handles both orderings:
+      //   - BB drained before retry → onAbortDrained already cleared
+      //     refs, retry-success just transitions UI;
+      //   - BB drains after retry  → onAbortDrained clears refs when
+      //     the drain event arrives; the new guard at handleConfirmSend
+      //     blocks re-tap in the interim.
+      // confirmInFlightRef was also cleared by the AbortError catch, so
+      // it stays false regardless.
+      setFlowError("")
+      setFlowStep("amount")
     }, []),
     onWalletMissing: useCallback(() => {
       setFlowStep("amount")
@@ -354,43 +397,12 @@ export function usePaymentFlow({
     }
   }, [])
 
-  // ─── Cleaning-up state release (U1 cancel-refactor) ───────────────────────
-  //
-  // After a successful cancel writeback, the modal sits in `flowStep =
-  // "cleaning-up"` with Confirm disabled. BB native finishes the discarded
-  // prove in the background; when `withProvingScope`'s finally fires, the
-  // operation context clears and we navigate back to `flowStep = "amount"`
-  // with input fields preserved. Without this gate, a re-tap of Confirm
-  // during the BB-still-running window would throw `LocalProvingInFlight`.
-  useEffect(() => {
-    if (flowStep !== "cleaning-up") return
-    const releaseToAmount = () => {
-      // Reset inflight refs so a subsequent Confirm tap can re-arm.
-      confirmInFlightRef.current = false
-      confirmContextRef.current = null
-      // U1 cancel-refactor: release the hook's double-tap latch so the
-      // next legitimate cancel attempt (after the user re-enters and taps
-      // Cancel again) can re-acquire it.
-      inFlowCancel.resetCancelLatch()
-      setFlowStep("amount")
-    }
-    // Immediate-clear race: the context may have cleared between when
-    // `cancel()` set the step and when this effect ran. Check synchronously
-    // before subscribing to avoid hanging in cleaning-up forever.
-    if (provingProgress.getCurrentOperationContext() === undefined) {
-      releaseToAmount()
-      return
-    }
-    const handleContextChange = (ev: { context: unknown }) => {
-      if (ev.context === undefined) {
-        releaseToAmount()
-      }
-    }
-    provingProgress.on("operation-context-change", handleContextChange)
-    return () => {
-      provingProgress.off("operation-context-change", handleContextChange)
-    }
-  }, [flowStep, inFlowCancel])
+  // U2 cancel-refactor: the cleaning-up release effect that used to live
+  // here is gone. `useInFlowCancel`'s internal auto-drain subscription now
+  // owns the latch reset + ref cleanup via the consumer's `onAbortDrained`
+  // callback wired above. The visible "cleaning-up" step is unreachable
+  // from this hook (kept in the FlowStep enum + SwiftUI render branches as
+  // dead code, removable in a follow-up cleanup PR).
 
   // ─── Imperative API ──────────────────────────────────────────────────────
 
@@ -426,7 +438,34 @@ export function usePaymentFlow({
     [],
   )
 
-  const cancel = inFlowCancel.cancel
+  // Round-4 SHOULD-FIX (Codex): wrapper `cancel` that closes the
+  // pre-wallet-context-registered window. The wallet's
+  // `withProvingScope` doesn't register an operation context until
+  // `sendToken` is invoked deep inside the consumer (after
+  // `startTrackingTx` AND `tagService.resolveL2` awaits resolve). During
+  // that window `wallet.requestLocalCancel()` returns `'no-active-prove'`
+  // — a silent hook no-op that drops the user's visible Cancel tap.
+  //
+  // Always invalidate the attempt-token Symbol so the resume checks in
+  // `handleConfirmSend` tear down the just-minted synth row before the
+  // wallet is dispatched. Always synchronously transition to "amount"
+  // so the user sees immediate dismiss regardless of which hook branch
+  // (`aborted-local`, `no-active-prove`, `suspended-no-op`) the wallet
+  // ends up taking — the hook's `onCleaningUp` would also setFlowStep
+  // in `aborted-local`, but it's idempotent. For `too-late`, the hook's
+  // `onTooLate` does its own reset on top (clears enteredAmount +
+  // flowContact too), so the wrapper's transition doesn't conflict.
+  //
+  // Delegate to the hook AFTER the wrapper transition so the
+  // `aborted-local` writeback + emit pipeline runs normally for the
+  // post-wallet-context path.
+  const cancel = useCallback(() => {
+    confirmInFlightAttemptRef.current = null
+    setFlowStep("amount")
+    setFlowError("")
+    confirmInFlightRef.current = false
+    inFlowCancel.cancel()
+  }, [inFlowCancel])
 
   // ─── Internal handlers wired into amountFlowProps ────────────────────────
 
@@ -454,7 +493,7 @@ export function usePaymentFlow({
   //
   // Failure shape:
   // - `AbortError` (cancel) → swallowed; `cancel()` already wrote CANCELLED
-  //   and put the modal in `cleaning-up`.
+  //   and the hook's `onCleaningUp` already returned the modal to "amount".
   // - `SubmittedPendingRecordPersistError` (tx submitted but persist failed)
   //   → distinct UX with copy "Submitted; tracking failed — View in Activity".
   // - Generic non-AbortError → flowStep = "failed" with the error message.
@@ -462,7 +501,17 @@ export function usePaymentFlow({
   const handleConfirmSend = useCallback(async () => {
     // U1: synchronous double-tap guard. Set BEFORE any state updates or awaits
     // so a second tap within the same React tick sees `true` and bails.
-    if (confirmInFlightRef.current) return
+    //
+    // Round-2 MUST-FIX (Codex): also block on `confirmContextRef.current`
+    // because the AbortError catch (below) clears `confirmInFlightRef`
+    // synchronously to free the next-attempt slot, but `confirmContextRef`
+    // is held until `onAbortDrained` fires (~BB drain completes). Between
+    // those two clears, the visible UI is back on "amount" but the wallet's
+    // `withProvingScope` is still single-flighted on the old prove. Letting
+    // a re-tap through here mints a second queueId + synth row that hits
+    // `LocalProvingInFlight` inside `sendToken`, leaving the new row
+    // orphaned in PROVING.
+    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
     confirmInFlightRef.current = true
 
     if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) {
@@ -470,6 +519,15 @@ export function usePaymentFlow({
       confirmInFlightRef.current = false
       return
     }
+
+    // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
+    // pre-context window. Set BEFORE setFlowStep("sending") so a Cancel
+    // tap that arrives between the next state flush and the
+    // `startTrackingTx` resume can invalidate this attempt. The wrapper
+    // `cancel` (below) nulls this ref; the resume check after
+    // `startTrackingTx` then tears down the just-minted synth row.
+    const attemptId = Symbol("send-confirm")
+    confirmInFlightAttemptRef.current = attemptId
 
     setFlowStep("sending")
     setFlowError("")
@@ -487,11 +545,48 @@ export function usePaymentFlow({
         tokenService,
       )
 
+      // Round-4 SHOULD-FIX (Codex): if Cancel was tapped during the
+      // `startTrackingTx` await, the wrapper `cancel` invalidated
+      // `confirmInFlightAttemptRef`. Tear down the just-minted synth row
+      // and bail before storing context / dispatching the wallet — closes
+      // the pre-context-window silent-drop class (mirrors
+      // `SendFundsLinkNative.handleSendTap`'s post-mint Symbol gate).
+      if (confirmInFlightAttemptRef.current !== attemptId) {
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled by user before submit",
+        )
+        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+        return
+      }
+
       // U1: capture {queueId, operationId} into ref so `cancel()` can read
       // them. Mirror of `pendingDraftRef` in `useWithdrawFlow`.
       confirmContextRef.current = { queueId, operationId }
 
       const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
+
+      // Round-4 SHOULD-FIX (Codex): second resume gate. `tagService.resolveL2`
+      // is also a pre-wallet-context await — the wallet's `withProvingScope`
+      // registers the operation context inside `sendToken` (line ~620),
+      // not before. A Cancel tap during this resolve would route through
+      // the wrapper `cancel`'s post-context branch (confirmContextRef is
+      // now set), delegate to the hook → `requestLocalCancel` returns
+      // `'no-active-prove'` → silent no-op. Bail here on attempt mismatch.
+      if (confirmInFlightAttemptRef.current !== attemptId) {
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled by user before submit",
+        )
+        confirmContextRef.current = null
+        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+        return
+      }
+
       if ("retired" in resolveResult) {
         Alert.alert(
           "Tag Changed",
@@ -530,6 +625,27 @@ export function usePaymentFlow({
         token: tokenInTx,
         recipient: recipientAddress,
       })
+
+      // Round-5 MUST-FIX (Codex): third resume gate. `recordPreSubmitSendRow`
+      // is the last awaited pre-wallet-dispatch step before `sendToken`. A
+      // Cancel during this await would land us back here with the wrapper
+      // having already nulled `confirmInFlightAttemptRef` and transitioned
+      // the UI to `"amount"` — without this check, the handler would
+      // proceed directly into `sendToken(...)`, dispatching a visibly-
+      // cancelled send. (`requestLocalCancel` returns `'no-active-prove'`
+      // in this window because `withProvingScope` only registers the
+      // operation context inside `sendToken`.)
+      if (confirmInFlightAttemptRef.current !== attemptId) {
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled by user before submit",
+        )
+        confirmContextRef.current = null
+        // confirmInFlightRef + flowStep already cleared by the wrapper cancel.
+        return
+      }
 
       const tokenSDK: TokenSDK = {
         address: usdcAsset.address,
@@ -639,15 +755,24 @@ export function usePaymentFlow({
         }
       })()
     } catch (error) {
-      // U1: AbortError early-return BEFORE the generic-failure path. The
-      // cancel callback already moved the UI into `cleaning-up`; setting
-      // `flowStep = "failed"` here would override it.
+      // U1+U2: AbortError early-return BEFORE the generic-failure path. The
+      // cancel callback already moved the UI to "amount" synchronously
+      // (via onCleaningUp); setting `flowStep = "failed"` here would clobber
+      // the immediate-dismiss return-to-amount transition.
       const isAbort =
         error instanceof Error &&
         (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) {
+        // Reset reentrance guard immediately for idempotency with
+        // onAbortDrained (which also clears it once BB drains).
+        // confirmContextRef stays non-null until onAbortDrained fires —
+        // the round-2 entry guard above blocks re-tap on that ref, so a
+        // user tap on "amount" between AbortError and onAbortDrained is
+        // silently no-op'd rather than hitting `LocalProvingInFlight`
+        // inside the wallet's single-flight gate. confirmContextRef must
+        // also stay set so a same-tick double-cancel still has the ids
+        // to write CANCELLED against the right row.
         confirmInFlightRef.current = false
-        // confirmContextRef is cleared by the cleaning-up→amount transition
         return
       }
 
@@ -943,19 +1068,17 @@ export function usePaymentFlow({
     onSendComplete()
   }, [onSendComplete])
 
-  // U1 cancel-refactor: "Retry cancel" handler — delegates to the shared
+  // U1+U2 cancel-refactor: "Retry cancel" handler — delegates to the shared
   // hook's `retryWriteback`. The hook fires the phased emit on success and
-  // invokes `onWritebackSucceeded` (drives setStep("cleaning-up")); on
-  // failure it calls `onWritebackFailed` (already wired to setFlowError +
-  // stay-in-failed). When no captured ctx exists (defensive), the hook is
-  // a silent no-op — wrap it here to preserve the existing "fall through
-  // to amount step" recovery from before the refactor.
+  // invokes `onWritebackSucceeded` (now drives synchronous refs cleanup +
+  // setFlowStep("amount")); on failure it calls `onWritebackFailed` (already
+  // wired to setFlowError + stay-in-failed). The previous `!confirmContextRef
+  // .current` early-bail was a bug after U2: `onAbortDrained` may have
+  // already nulled the ref between the initial-cancel failure and the user's
+  // Retry tap, which would route Retry to the silent fall-through and skip
+  // the actual writeback. Now unconditional — the hook's internal
+  // `writebackFailedIdsRef` no-op gate handles "nothing to retry."
   const onRetryCancel = useCallback(() => {
-    if (!confirmContextRef.current) {
-      setFlowStep("amount")
-      setFlowError("")
-      return
-    }
     inFlowCancel.retryWriteback()
   }, [inFlowCancel])
 
