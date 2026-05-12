@@ -18,11 +18,11 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x28c718ee4f98ec5f64a4b01c2532b256880b7dfc57aff4b34ebfba00b031adea",
+        "testnet": "0x1f3ce8182f2926703cb834b4abe5ff60df0d33c7a80535636183a4836438f855",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x08a0d031b424fe9b5aebc50ea125427aae88bf3f98f5ed18d440c0f4205941ec"
+      "artifactHash": "0x24ed312424bfadd144f009d920453c7b58c099f0757e568db5ef5f3bd1cc398a"
     },
     "obsidionTokenBridge": {
       "address": {
