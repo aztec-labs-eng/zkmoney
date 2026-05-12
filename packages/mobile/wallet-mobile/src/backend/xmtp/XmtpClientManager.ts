@@ -125,12 +125,23 @@ export class XmtpClientManager {
    * the SDK default is `DESCENDING` — ascending order must be requested
    * explicitly. Callers may pass `limit` to bound the batch size; omitted
    * lets the SDK choose.
+   *
+   * IMPORTANT: `client.conversations.sync()` only refreshes the conversation
+   * *list*; it does NOT pull message bodies for existing conversations. We
+   * `await conversation.sync()` here so `messages(...)` returns messages
+   * that have actually arrived on the network since the watermark, not just
+   * whatever was previously cached on this installation. Per
+   * `@xmtp/react-native-sdk` 5.7.0 `Conversation.d.ts`:
+   *   "Synchronizes the conversation with the network to fetch the latest
+   *    messages. To get the latest messages from the network, call sync()
+   *    first."
    */
   async messagesAfter(
     conversation: Conversation<any>,
     sentNs: number,
     limit?: number,
   ): Promise<DecodedMessage<any>[]> {
+    await conversation.sync()
     return conversation.messages({
       direction: "ASCENDING",
       afterNs: sentNs,

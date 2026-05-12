@@ -85,4 +85,13 @@ export class XmtpIdentityService {
     if (!tag) return
     await AsyncStorage.setItem(STORAGE_KEY_REGISTERED_TAG, tag)
   }
+
+  /**
+   * Read the tag last persisted via `markRegistered`, or `null` if onboarding
+   * hasn't completed. Used by `XmtpInboxReceiverDriverMount` to build the
+   * `currentAccount.tag` field the receiver needs.
+   */
+  async getRegisteredTag(): Promise<string | null> {
+    return AsyncStorage.getItem(STORAGE_KEY_REGISTERED_TAG)
+  }
 }

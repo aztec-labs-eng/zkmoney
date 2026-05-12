@@ -55,7 +55,7 @@ export interface TransferReceiveNotificationProducerOptions {
    * reconciliation. Returning `null` / empty is fine — the producer
    * skips reconciliation and just subscribes to the event stream.
    */
-  accountTransactions: () => Promise<TokenTransaction[] | null>
+  accountTransactions: () => Promise<Transaction[] | null>
   /** Test seam; defaults to `Date.now`. */
   now?: () => number
 }
@@ -178,7 +178,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   }
 
   private async reconcile(): Promise<void> {
-    let transactions: TokenTransaction[] | null
+    let transactions: Transaction[] | null
     try {
       transactions = await this.opts.accountTransactions()
     } catch (err) {
@@ -189,7 +189,8 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
 
     const cutoff = this.now() - RECONCILIATION_WINDOW_MS
     const recentReceives = transactions.filter(
-      (tx) => tx.action === "receive" && tx.timestamp >= cutoff,
+      (tx): tx is TokenTransaction =>
+        "action" in tx && (tx as TokenTransaction).action === "receive" && tx.timestamp >= cutoff,
     )
 
     for (const tx of recentReceives) {

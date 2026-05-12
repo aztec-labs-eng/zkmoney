@@ -117,6 +117,13 @@ export interface XmtpInboxReceiverDriverOptions {
   pollIntervalMs?: number
   /** Override for tests; defaults to VERIFIER_BUDGET_PER_CYCLE. */
   verifierBudgetPerCycle?: number
+  /**
+   * Verbose per-cycle logging for development. When true, the driver
+   * emits a structured trace of every cycle: current account, conversation
+   * counts, consent filter outcomes, per-conversation message counts +
+   * content type IDs, and per-transfer receiver results. Off in production.
+   */
+  debug?: boolean
 }
 
 export class XmtpInboxReceiverDriver {
@@ -142,6 +149,7 @@ export class XmtpInboxReceiverDriver {
 
   private readonly pollIntervalMs: number
   private readonly verifierBudgetPerCycle: number
+  private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
   private running = false
   private state: WatermarkMap = { installationId: null, watermarks: {} }
@@ -150,6 +158,7 @@ export class XmtpInboxReceiverDriver {
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
     this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
+    this.debugEnabled = opts.debug ?? false
   }
 
   /**
@@ -200,9 +209,15 @@ export class XmtpInboxReceiverDriver {
     await this.loadIfNeeded()
 
     const currentAccount = await this.opts.currentAccount()
-    if (!currentAccount) return
+    if (!currentAccount) {
+      this.debug("cycle skipped — currentAccount returned null")
+      return
+    }
 
-    if (!this.opts.xmtp.isReady()) return
+    if (!this.opts.xmtp.isReady()) {
+      this.debug("cycle skipped — xmtp not ready")
+      return
+    }
 
     // installationId mismatch resets all watermarks. Bound to the live
     // client so a backup-restore (new installationId, same inboxId)
@@ -219,6 +234,12 @@ export class XmtpInboxReceiverDriver {
       }
     }
 
+    this.debug("cycle start", {
+      tag: currentAccount.tag,
+      l2Address: shortenId(currentAccount.l2Address),
+      installationId: shortenId(liveInstallationId),
+    })
+
     // Enumerate consented conversations. listConversations doesn't return
     // consent state inline — it's a per-conversation async call (see
     // useXmtpInbox.summarize precedent). Treat throw as "unknown" to keep
@@ -230,8 +251,13 @@ export class XmtpInboxReceiverDriver {
       this.warn("listConversations threw", err)
       return
     }
+    this.debug("listConversations", { total: allConversations.length })
 
-    const consented = await this.filterConsented(allConversations)
+    const { consented, deniedCount } = await this.filterConsentedDebug(allConversations)
+    this.debug("filterConsented", {
+      eligible: consented.length,
+      denied: deniedCount,
+    })
     if (consented.length === 0) {
       await this.persist()
       return
@@ -265,29 +291,50 @@ export class XmtpInboxReceiverDriver {
 
     this.state.resumeConversationId = nextResumeId
     await this.persist()
+    this.debug("cycle end", {
+      verifierBudgetRemaining: verifierBudget,
+      resumeConversationId: nextResumeId ?? null,
+    })
   }
 
   private async filterConsented(
     conversations: Conversation<any>[],
   ): Promise<Conversation<any>[]> {
-    const out: Conversation<any>[] = []
+    const { consented } = await this.filterConsentedDebug(conversations)
+    return consented
+  }
+
+  /**
+   * Like `filterConsented` but also returns a denied count for debug logs.
+   * Kept as a single source of truth — `filterConsented` just discards
+   * the count for the production hot path.
+   */
+  private async filterConsentedDebug(
+    conversations: Conversation<any>[],
+  ): Promise<{ consented: Conversation<any>[]; deniedCount: number }> {
+    const consented: Conversation<any>[] = []
+    let deniedCount = 0
     for (const c of conversations) {
       const asAny = c as unknown as { consentState?: () => Promise<string> }
       if (typeof asAny.consentState !== "function") {
         // SDK lacks the call — include defensively (matches useXmtpInbox
         // fallback for missing updateConsent).
-        out.push(c)
+        consented.push(c)
         continue
       }
       try {
         const state = await asAny.consentState()
-        if (state !== "denied") out.push(c)
+        if (state === "denied") {
+          deniedCount += 1
+        } else {
+          consented.push(c)
+        }
       } catch {
         // Treat throw as unknown — eligible.
-        out.push(c)
+        consented.push(c)
       }
     }
-    return out
+    return { consented, deniedCount }
   }
 
   private findResumeIndex(consented: Conversation<any>[]): number {
@@ -325,6 +372,13 @@ export class XmtpInboxReceiverDriver {
     messages.sort((a, b) => {
       if (a.sentNs !== b.sentNs) return a.sentNs - b.sentNs
       return a.id.localeCompare(b.id)
+    })
+
+    this.debug("conv messages", {
+      convId: shortenId(convId),
+      watermarkBefore: watermark,
+      messages: messages.length,
+      contentTypeIds: messages.map((m) => m.contentTypeId),
     })
 
     const seen = new Set<string>()
@@ -379,6 +433,13 @@ export class XmtpInboxReceiverDriver {
         return { budgetRemaining, exhaustedMidConversation: false }
       }
 
+      this.debug("receiver result", {
+        convId: shortenId(convId),
+        msgId: shortenId(msg.id),
+        status: result.status,
+        txHash: "txHash" in result ? shortenId(result.txHash) : undefined,
+      })
+
       if (result.status === "deferred") {
         // Hold the line at the last successfully-processed message. The
         // next cycle will re-feed this one and any after it.
@@ -391,6 +452,11 @@ export class XmtpInboxReceiverDriver {
     }
 
     this.state.watermarks[convId] = advancedTo
+    this.debug("conv done", {
+      convId: shortenId(convId),
+      watermarkAfter: advancedTo,
+      budgetRemaining,
+    })
     return { budgetRemaining, exhaustedMidConversation: false }
   }
 
@@ -435,8 +501,25 @@ export class XmtpInboxReceiverDriver {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
     else console.warn("[XmtpInboxReceiverDriver]", ...args)
   }
+
+  /**
+   * No-op when `opts.debug` is false. Wraps console.log under the same
+   * `[XmtpInboxReceiverDriver]` prefix as `log`/`warn` so dev output is
+   * grep-friendly. Drop once the receive flow is exercised end-to-end.
+   */
+  private debug(...args: unknown[]): void {
+    if (!this.debugEnabled) return
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
+  }
 }
 
 function getConvId(c: Conversation<any>): string {
   return (c as unknown as { id: string }).id
+}
+
+/** First 8 chars of a hex/id-like string + "…" — keeps debug logs compact. */
+function shortenId(id: string | null | undefined): string | null {
+  if (!id) return null
+  return id.length > 8 ? `${id.slice(0, 8)}…` : id
 }

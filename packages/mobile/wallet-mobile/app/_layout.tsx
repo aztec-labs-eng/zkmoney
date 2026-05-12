@@ -65,6 +65,7 @@ import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
+import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -143,29 +144,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
             notificationProducers.start()
 
-            // TODO(Unit 5b — follow-up): construct + start XmtpInboxReceiverDriver.
-            // The driver class is fully implemented + unit-tested in
-            // `src/backend/xmtp/XmtpInboxReceiverDriver.ts`; what's still
-            // missing is the runtime tie-in:
-            //   - A reachable TransferReceiver instance. Needs TokenService
-            //     (via useAssetContext) + ContactStorage + TagService +
-            //     TransactionStore plus the two adapters in
-            //     src/backend/xmtp/{TokenServiceVerifierAdapter,
-            //     TagForwardResolverAdapter}.ts.
-            //   - currentAccount resolver: tag (from
-            //     XmtpIdentityService.getRegisteredTag — accessor to add),
-            //     l2Address (from useAccountContext().obsidionAccount.getAddress()),
-            //     rollupId (from useAztecContext().rollupAddress).
-            //   - AppState listener: pause on "background", resume on
-            //     "active", ignore "inactive". Mirrors `profile.tsx`'s
-            //     AppState.addEventListener shape.
-            // Because this needs React contexts not reachable from the
-            // PXEInitializer effect's plain async body, the construction
-            // should live in a dedicated component (e.g. a sibling
-            // `<XmtpInboxReceiverDriverMount />`) mounted under the same
-            // providers. The producer above already lights the bell for
-            // the open-DM path via useXmtpConversation; this driver is
-            // the always-on coverage piece.
+            // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
+            // below — it lives inside ObsidionAppProvider so it can reach
+            // useAssetContext / useAccountContext / useAztecContext for the
+            // TokenService, obsidionAccount, and rollupAddress the driver's
+            // currentAccount resolver needs.
 
             const depositTracker = DepositTrackingService.get({
               store: depositStore,
@@ -264,6 +247,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         senderDiscoveryUrl: SENDER_DISCOVERY_URL,
       }}
     >
+      <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <AppKitProvider instance={appKit}>
