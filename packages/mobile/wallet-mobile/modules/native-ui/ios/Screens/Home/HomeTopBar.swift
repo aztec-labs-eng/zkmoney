@@ -69,6 +69,47 @@ struct HomeTopBar: View {
         .padding(.horizontal, 16)
         .padding(.top, 20)
         .padding(.bottom, 16)
+        .background(alignment: .top) {
+            HomeTopBarBackdrop()
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// Re-paints the AuroraBackground colours behind the top bar so the violet wash
+/// stays visible above the scroll content, then fades to clear at the bottom so
+/// scrolling content dissolves into the bar instead of showing through it.
+private struct HomeTopBarBackdrop: View {
+    var body: some View {
+        ZStack {
+            AppTheme.surfaceDark
+
+            RadialGradient(
+                colors: [Color(hex: "#9907FF").opacity(0.5), Color.clear],
+                center: UnitPoint(x: 0.55, y: 0.05),
+                startRadius: 0,
+                endRadius: 480
+            )
+
+            RadialGradient(
+                colors: [Color(hex: "#5349FF").opacity(0.4), Color.clear],
+                center: UnitPoint(x: 0.50, y: 0.30),
+                startRadius: 0,
+                endRadius: 480
+            )
+        }
+        .mask(
+            LinearGradient(
+                stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.7),
+                    .init(color: .clear, location: 1.0),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
     }
 }
 
@@ -76,7 +117,21 @@ struct HomeTopBar: View {
 
 #Preview {
     ZStack(alignment: .top) {
-        AppTheme.backgroundGradient.ignoresSafeArea()
+        AuroraBackground()
+
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 12) {
+                ForEach(0..<30, id: \.self) { index in
+                    Text("Scroll content row \(index)")
+                        .font(.appTitleSmall)
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                }
+            }
+            .padding(.top, 8)
+        }
+
         HomeTopBar(
             userName: "Honk",
             userHandle: "@honktheg00se",
@@ -87,4 +142,5 @@ struct HomeTopBar: View {
             onNotificationTap: { print("notification_tap") }
         )
     }
+    .colorScheme(.dark)
 }
