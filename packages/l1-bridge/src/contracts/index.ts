@@ -170,17 +170,38 @@ export const ObsidionTokenPortalAbi = [
   },
 
   // Functions
+  //
+  // Phase C: portal entry points match oxide `TEEPortal`.
+  //   deposit(bytes32,uint256,bytes)                                       -> 0x1acc8486
+  //   withdraw(address,uint256,uint256,uint256,bytes32[],bytes)            -> 0x016cb283
+  // The trailing `bytes` arguments are the §5 / §8.4 follow-up seams and
+  // accept empty bytes today.
   {
-    name: "depositToAztec",
+    name: "deposit",
     type: "function",
     inputs: [
       { name: "recipientHash", type: "bytes32" },
       { name: "amount", type: "uint256" },
+      { name: "_predicateAuth", type: "bytes" },
     ],
     outputs: [
       { name: "key", type: "bytes32" },
       { name: "index", type: "uint256" },
     ],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "withdraw",
+    type: "function",
+    inputs: [
+      { name: "recipient", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "checkpointNumber", type: "uint256" },
+      { name: "leafIndex", type: "uint256" },
+      { name: "path", type: "bytes32[]" },
+      { name: "_teeSignature", type: "bytes" },
+    ],
+    outputs: [],
     stateMutability: "nonpayable",
   },
 
@@ -202,13 +223,21 @@ export const ObsidionTokenPortalAbi = [
 
   // Events
   {
-    name: "DepositToAztec",
+    name: "Deposit",
     type: "event",
     inputs: [
       { name: "recipientHash", type: "bytes32", indexed: true },
       { name: "amount", type: "uint256", indexed: false },
       { name: "key", type: "bytes32", indexed: false },
       { name: "index", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    name: "WithdrawFromAztec",
+    type: "event",
+    inputs: [
+      { name: "recipient", type: "address", indexed: true },
+      { name: "amount", type: "uint256", indexed: false },
     ],
   },
 

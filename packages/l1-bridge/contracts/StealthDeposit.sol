@@ -45,7 +45,9 @@ contract StealthDeposit {
 
         if (balance > 0) {
             token.forceApprove(_portal, balance);
-            IObsidionTokenPortal(_portal).depositToAztec(_recipientHash, balance);
+            // Phase C: oxide-shape `deposit(bytes32,uint256,bytes)`. Pass empty
+            // predicateAuth — the IPredicate gate is a pass-through today (§5).
+            IObsidionTokenPortal(_portal).deposit(_recipientHash, balance, "");
         }
     }
 

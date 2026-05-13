@@ -6,33 +6,45 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 /**
  * @title IObsidionTokenPortal
  * @notice Interface for the Obsidion Token Portal
+ *
+ *         Phase C of the oxide-interop refactor pins the surface to match
+ *         oxide's `TEEPortal` selectors and event topics. Two trailing
+ *         arguments — `_predicateAuth` on deposit and `_teeSignature` on
+ *         withdraw — are plumbed for the §5 / §8.4 follow-up seams and
+ *         ignored today.
  */
 interface IObsidionTokenPortal {
     /**
      * @notice Deposit tokens to Aztec using recipient hash authorization
-     * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
+     * @dev Selector matches oxide `deposit(bytes32,uint256,bytes)` = 0x1acc8486.
+     * @param recipientHash Hash of (DOMAIN || chainId || portal || stealth_tag)
      * @param amount Amount of tokens to deposit
+     * @param _predicateAuth Reserved for IPredicate.verify() — pass empty bytes today.
      * @return key The message key
      * @return index The message leaf index
      */
-    function depositToAztec(bytes32 recipientHash, uint256 amount) external returns (bytes32 key, uint256 index);
+    function deposit(bytes32 recipientHash, uint256 amount, bytes calldata _predicateAuth)
+        external
+        returns (bytes32 key, uint256 index);
 
     /**
      * @notice Withdraw tokens from the portal to an L1 recipient
+     * @dev Trailing `_teeSignature` is the §8.4 TEE-attestation seam — pass
+     *      empty bytes today. Selector after Phase C is 0x016cb283.
      * @param recipient The L1 recipient address
      * @param amount The amount to withdraw
-     * @param withCaller Whether to bind msg.sender as the expected L1 caller
      * @param checkpointNumber The checkpoint number containing the message
      * @param leafIndex The leaf index of the message
      * @param path The merkle proof path
+     * @param _teeSignature Reserved for TEE attestation — pass empty bytes today.
      */
     function withdraw(
         address recipient,
         uint256 amount,
-        bool withCaller,
         uint256 checkpointNumber,
         uint256 leafIndex,
-        bytes32[] calldata path
+        bytes32[] calldata path,
+        bytes calldata _teeSignature
     ) external;
 
     /**

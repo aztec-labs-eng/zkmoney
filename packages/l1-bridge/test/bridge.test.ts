@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { toFunctionSelector, toEventSelector, type AbiFunction, type AbiEvent } from "viem"
 
 import {
   deriveMnemonicFromSecretKey,
@@ -9,6 +10,7 @@ import {
   computeClaimContentHash,
   computeSalt,
   CONSTANT_SECRET_HASH,
+  ObsidionTokenPortalAbi,
 } from "../src/index.js"
 
 describe("L1 Bridge", () => {
@@ -157,6 +159,89 @@ describe("L1 Bridge", () => {
       expect(CONSTANT_SECRET_HASH).toBe(
         "0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250",
       )
+    })
+  })
+
+  // ── Phase C parity: viem-side ABI typings must match oxide ─────────────────
+  //
+  // Source-of-truth selectors and topic0s — computed via `cast sig` /
+  // `cast sig-event` against oxide's `TEEPortal.sol`:
+  //
+  //   deposit(bytes32,uint256,bytes)             -> 0x1acc8486
+  //   Deposit(bytes32,uint256,bytes32,uint256)   -> topic0 0x8154af7b...
+  //   WithdrawFromAztec(address,uint256)         -> topic0 0xa0685fcd...
+  //
+  // Phase C trailing-bytes seam for the §8.4 TEE attestation argument:
+  //
+  //   withdraw(address,uint256,uint256,uint256,bytes32[],bytes) -> 0x016cb283
+  //
+  // Phase C renamed `depositToAztec` → `deposit`, `DepositToAztec` → `Deposit`,
+  // dropped `bool withCaller`, and added a trailing `bytes _teeSignature` to
+  // `withdraw`. These tests pin the new shape so a regression re-breaks them.
+
+  const findFn = (name: string): AbiFunction => {
+    const entry = ObsidionTokenPortalAbi.find(
+      (item) => item.type === "function" && item.name === name,
+    )
+    if (!entry) throw new Error(`Function ${name} missing from ObsidionTokenPortalAbi`)
+    return entry as AbiFunction
+  }
+
+  const findEvent = (name: string): AbiEvent => {
+    const entry = ObsidionTokenPortalAbi.find(
+      (item) => item.type === "event" && item.name === name,
+    )
+    if (!entry) throw new Error(`Event ${name} missing from ObsidionTokenPortalAbi`)
+    return entry as AbiEvent
+  }
+
+  describe("Portal ABI parity with oxide", () => {
+    it("ObsidionTokenPortalAbi exposes deposit(bytes32,uint256,bytes) matching oxide", () => {
+      const deposit = findFn("deposit")
+      expect(toFunctionSelector(deposit)).toBe("0x1acc8486")
+    })
+
+    it("ObsidionTokenPortalAbi exposes Deposit event with oxide topic0", () => {
+      const event = findEvent("Deposit")
+      expect(toEventSelector(event)).toBe(
+        "0x8154af7b1b360f500640de68c82af19c52c4ad4189d7a7c7a41506e19a1fdd6c",
+      )
+    })
+
+    it("ObsidionTokenPortalAbi does NOT expose legacy depositToAztec entrypoint", () => {
+      const legacy = ObsidionTokenPortalAbi.find(
+        (item) => item.type === "function" && item.name === "depositToAztec",
+      )
+      expect(legacy).toBeUndefined()
+    })
+
+    it("ObsidionTokenPortalAbi does NOT expose legacy DepositToAztec event", () => {
+      const legacy = ObsidionTokenPortalAbi.find(
+        (item) => item.type === "event" && item.name === "DepositToAztec",
+      )
+      expect(legacy).toBeUndefined()
+    })
+
+    it("ObsidionTokenPortalAbi exposes WithdrawFromAztec event with oxide topic0", () => {
+      const event = findEvent("WithdrawFromAztec")
+      expect(toEventSelector(event)).toBe(
+        "0xa0685fcd734c51b121db96373b45a08eb1334de2ca5464b4c78210885dbfc430",
+      )
+    })
+
+    it("ObsidionTokenPortalAbi exposes withdraw with trailing bytes _teeSignature", () => {
+      const withdraw = findFn("withdraw")
+      expect(toFunctionSelector(withdraw)).toBe("0x016cb283")
+
+      // Trailing parameter must be `bytes` (the §8.4 TEE attestation seam).
+      const lastParam = withdraw.inputs[withdraw.inputs.length - 1]
+      expect(lastParam.type).toBe("bytes")
+
+      // `bool withCaller` must be gone — Phase A silenced it; Phase C removes it.
+      const hasWithCaller = withdraw.inputs.some(
+        (input) => input.type === "bool" && input.name === "withCaller",
+      )
+      expect(hasWithCaller).toBe(false)
     })
   })
 })

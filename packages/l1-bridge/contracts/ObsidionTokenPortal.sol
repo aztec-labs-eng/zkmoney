@@ -13,7 +13,7 @@ import {OxideHash} from "./OxideHash.sol";
  * @dev This portal differs from Aztec's standard TokenPortal:
  *      - Uses NO_SECRET design with dual-layer protection
  *      - recipientHash = sha256ToField(DOMAIN_MAGIC || chainId(32) || portal(32) || stealth_tag(32))
- *        (oxide-aligned 112-byte preimage; see lib/OxideHash.sol)
+ *        (oxide-aligned 112-byte preimage; see ./OxideHash.sol)
  *      - L2 claim verifies contentHash matches (recipientHash, amount)
  *
  * Content hash format (must match L2 exactly):
@@ -46,7 +46,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
   // ============ Events ============
 
-  event DepositToAztec(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+  /// @notice Phase C: emitted on every successful L1 -> L2 deposit message.
+  /// @dev Topic and shape match oxide's `TEEPortal.Deposit`.
+  event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+
   event WithdrawFromAztec(address indexed recipient, uint256 amount);
   event Paused(address indexed triggeredBy, address canonicalRollup, address cachedRollup);
   event Unpaused(address indexed admin, bytes32 l2Bridge, uint256 rollupVersion);
@@ -237,22 +240,30 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
    *      rollup (and adminOverride is not active), the portal pauses itself and returns
    *      early (no-op). The pause state write persists because we return instead of reverting.
    *
-   * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
+   *      Phase C: signature matches oxide `deposit(bytes32,uint256,bytes)`. The
+   *      `_predicateAuth` trailing bytes argument is the §5 IPredicate gate seam —
+   *      ignored today; a future Predicate adoption fills it in without re-shape.
+   *
+   * @param recipientHash Hash of (DOMAIN || chainId || portal || stealth_tag)
    * @param amount Amount of tokens to deposit
+   * @param _predicateAuth Reserved for IPredicate.verify() — pass empty bytes today.
    * @return key The message key
    * @return index The message leaf index
    */
-  function depositToAztec(
+  function deposit(
     bytes32 recipientHash,
-    uint256 amount
+    uint256 amount,
+    bytes calldata _predicateAuth
   ) external override returns (bytes32 key, uint256 index) {
     if (!initialized) revert NotInitialized();
     if (_autoPauseIfRegistryMismatch()) return (bytes32(0), 0);
 
+    // §5: IPredicate gate is a pass-through during this refactor. Argument is
+    // accepted on the wire so a future Predicate adoption is mechanical.
+    _predicateAuth; // explicitly unused
+
     // Phase A.2: route through the oxide-aligned hash library. Layout
-    // unchanged from the previous inline call (already byte-for-byte with
-    // oxide). The library swap makes Phase C's portal-shape rewrite a
-    // mechanical change.
+    // byte-for-byte with oxide's `claim(bytes32,uint256)` content hash.
     bytes32 contentHash = OxideHash.computeClaimContentHash(recipientHash, amount);
 
     // Hold the tokens in the portal
@@ -265,7 +276,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
       CONSTANT_SECRET_HASH
     );
 
-    emit DepositToAztec(recipientHash, amount, key, index);
+    emit Deposit(recipientHash, amount, key, index);
   }
 
   /**
@@ -277,35 +288,35 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
    *      rollup (and adminOverride is not active), the portal pauses itself and returns
    *      early (no-op). The pause state write persists because we return instead of reverting.
    *
+   *      Phase C: `bool withCaller` is removed (oxide's portal is permissionless and
+   *      the L2 emit no longer carries a caller binding — already enforced in the
+   *      content hash since Phase A). The trailing `_teeSignature` bytes argument is
+   *      the §8.4 TEE-attestation seam — accepted but ignored today; the relayer
+   *      passes empty bytes. When the TEE infrastructure is stood up, only the
+   *      relayer's data source for that field changes.
+   *
    * @param recipient The L1 recipient address to receive withdrawn tokens
    * @param amount The amount to withdraw
-   * @param withCaller Whether to bind `msg.sender` as the expected L1 caller (otherwise caller=address(0))
    * @param checkpointNumber The L2 checkpoint number containing the message
    * @param leafIndex The message leaf index in the outbox tree
    * @param path The merkle proof path for the message
+   * @param _teeSignature Reserved for TEE attestation — pass empty bytes today.
    */
   function withdraw(
     address recipient,
     uint256 amount,
-    bool withCaller,
     uint256 checkpointNumber,
     uint256 leafIndex,
-    bytes32[] calldata path
+    bytes32[] calldata path,
+    bytes calldata _teeSignature
   ) external {
     if (!initialized) revert NotInitialized();
     if (_autoPauseIfRegistryMismatch()) return;
 
-    // TBD: what we gonna verify here on top of l2-l1 message?
-    // 1. p256 signature of app attest keypair
-    // 2. merkle inclusion of app attest keypair
+    // §8.4: TEE-attestation seam. Argument is plumbed end-to-end so a future
+    // TEE-signed bytes source can fill it in without re-shaping callers.
+    _teeSignature; // explicitly unused
 
-    // Phase A.2: drop the trailing `caller_on_l1` block from the withdraw
-    // content hash -- oxide's portal is permissionless (relayer-driven),
-    // and the L2 emit no longer carries a caller binding. The `withCaller`
-    // parameter is retained on the function surface for ABI compatibility
-    // and is silenced here; Phase C removes it along with the rest of the
-    // portal shape refactor.
-    withCaller; // explicitly unused
     DataStructures.L2ToL1Msg memory message = DataStructures.L2ToL1Msg({
       sender: DataStructures.L2Actor({actor: l2Bridge, version: rollupVersion}),
       recipient: DataStructures.L1Actor({actor: address(this), chainId: block.chainid}),
