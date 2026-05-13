@@ -17,6 +17,7 @@
       "@aztec/noir-noirc_abi": "workspace:*",
       "@aztec/simulator": "v4.3.0-nightly.20260421",
       "@aztec/stdlib": "v4.3.0-nightly.20260421",
+      "@obsidion/proving-progress": "link:../../../proving-progress",
       "tslib": "^2.4.0"
     },
     "devDependencies": {

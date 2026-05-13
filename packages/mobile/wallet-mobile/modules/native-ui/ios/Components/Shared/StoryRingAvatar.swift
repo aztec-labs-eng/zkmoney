@@ -48,3 +48,18 @@ struct StoryRingAvatar: View {
         .frame(width: outerSize, height: outerSize)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HStack(spacing: 20) {
+            StoryRingAvatar(name: "Honk")
+            StoryRingAvatar(name: "Alice", hasUnviewedStory: false)
+            StoryRingAvatar(name: "Bob", showNotificationDot: true)
+            StoryRingAvatar(name: "Carol", size: 64)
+        }
+        .padding(24)
+    }
+}

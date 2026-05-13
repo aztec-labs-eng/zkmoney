@@ -7,7 +7,7 @@
  *
  * Enrollment (once per device):
  *   1. Generate random Grumpkin keypair
- *   2. Embed Grumpkin pubkey in client_data
+ *   2. Embed Grumpkin pubkey + tagging pubkey in client_data
  *   3. Call AppAttest.attestKey() to bind it to Apple attestation
  *   4. Parse attestation → build circuit inputs → generate witness → prove
  *   5. Cache proof + keys
@@ -21,11 +21,11 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FunctionSelector } from "@aztec/stdlib/abi"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { poseidon2HashPacked } from "./appAttestCrypto"
-import { sha256 } from "@noble/hashes/sha2"
 
 import {
   setupCircuit,
@@ -38,19 +38,27 @@ import {
 import { AppAttest } from "../../../modules/app-attest"
 
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
+import { SecureGrumpkinKey } from "@obsidion/react-native-keys"
 
 import { AppAttestStorage } from "./AppAttestStorage"
 import type { AppAttestEnrollment } from "./AppAttestStorage"
-import { SPONSOR_ZK_SELECTOR } from "./appAttestConstants"
+import { SPONSOR_ZK_SELECTOR_SIGNATURE } from "./appAttestConstants"
 import {
   parseAppleKeyAttestation,
   buildClientData,
   buildCircuitInputs,
-  getPublicKeyCoordinates,
+  getAsn1ElementLength,
 } from "./appAttestUtils"
+
+export interface TaggingPublicKey {
+  x: Fr
+  y: Fr
+}
+
 export class AppAttestService {
   private schnorr = new Schnorr()
   private enrollmentData: AppAttestEnrollment | null = null
+  private sponsorZkSelector: number | null = null
 
   /**
    * Check if the device supports App Attest.
@@ -74,7 +82,11 @@ export class AppAttestService {
    * @param vk Base64-encoded verification key
    * @returns Structured proof result with proof fields, public inputs, and VK bytes
    */
-  async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<ProofResult> {
+  async enroll(
+    circuitManifest: PackagedCircuit,
+    vk: string,
+    taggingPublicKey: TaggingPublicKey,
+  ): Promise<ProofResult> {
     try {
       // 1. Generate random Grumpkin keypair
       const grumpkinPrivKey = GrumpkinScalar.random()
@@ -83,13 +95,22 @@ export class AppAttestService {
       const grumpkinPkX = pubKeyBuf.subarray(0, 32)
       const grumpkinPkY = pubKeyBuf.subarray(32, 64)
 
-      // 2. Build client_data with Grumpkin pubkey
-      const clientData = buildClientData(new Uint8Array(grumpkinPkX), new Uint8Array(grumpkinPkY))
+      const tpkMX = taggingPublicKey.x.toBuffer()
+      const tpkMY = taggingPublicKey.y.toBuffer()
+      const tpkMHash = await poseidon2Hash([taggingPublicKey.x, taggingPublicKey.y])
+
+      // 2. Build client_data with Grumpkin pubkey and tagging pubkey
+      const clientData = buildClientData(
+        new Uint8Array(grumpkinPkX),
+        new Uint8Array(grumpkinPkY),
+        new Uint8Array(tpkMX),
+        new Uint8Array(tpkMY),
+      )
 
       // 3. Hash client_data for App Attest using Poseidon2 (matching the circuit's nonce verification)
       // The circuit computes: nonce = SHA256(auth_data || Poseidon2_packed(client_data))
       // So we must pass Poseidon2_packed(client_data) as the clientDataHash to attestKey()
-      const clientDataLen = 2 + clientData[1] // ASN.1: tag + length byte + content
+      const clientDataLen = getAsn1ElementLength(clientData)
       const clientDataHashField = await poseidon2HashPacked(clientData, clientDataLen)
       const clientDataHash = clientDataHashField.toBuffer()
       const clientDataHashB64 = btoa(String.fromCharCode(...new Uint8Array(clientDataHash)))
@@ -109,23 +130,21 @@ export class AppAttestService {
 
       const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
       const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
+      this.validateProofPublicInputs(
+        proofResult.publicInputs,
+        grumpkinPkXFr,
+        grumpkinPkYFr,
+        tpkMHash,
+      )
 
-      // 11. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
-      const credentialDer = attestation.attStmt.x5c[0]!
-      const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
-      const p256Uncompressed = new Uint8Array(1 + 32 + 32)
-      p256Uncompressed[0] = 0x04
-      p256Uncompressed.set(credPkX.slice(0, 32), 1)
-      p256Uncompressed.set(credPkY.slice(0, 32), 33)
-      const userIdDigest = sha256(p256Uncompressed)
-      const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
+      // Store private key in Keychain — never in AsyncStorage
+      await SecureGrumpkinKey.storeGrumpkinKey(grumpkinPrivKey.toBuffer().toString("hex"))
 
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
-        grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
         grumpkinPkX: grumpkinPkXFr.toString(),
         grumpkinPkY: grumpkinPkYFr.toString(),
-        userIdHash: userIdHash.toString(),
+        tpkMHash: tpkMHash.toString(),
       }
 
       await AppAttestStorage.get().saveEnrollment(data)
@@ -164,24 +183,39 @@ export class AppAttestService {
     txIndex: number
     certChainVkey: Fr[]
     certChainProof: Fr[]
-    maxFee?: bigint
+    certChainPublicInputs: Fr[]
   }): Promise<ZKAppAttestFeePaymentMethod> {
     const data = await this.loadEnrollmentData()
 
-    const userIdHash = Fr.fromHexString(data.userIdHash)
-    const grumpkinPkX = Fr.fromHexString(data.grumpkinPkX)
-    const grumpkinPkY = Fr.fromHexString(data.grumpkinPkY)
-    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(data.grumpkinPrivKey, "hex"))
+    if (params.certChainPublicInputs.length !== 4) {
+      throw new Error("AppAttestService: cert-chain proof must expose 4 public inputs.")
+    }
+
+    const storedGrumpkinPkX = Fr.fromHexString(data.grumpkinPkX)
+    const storedGrumpkinPkY = Fr.fromHexString(data.grumpkinPkY)
+    const storedTpkMHash = Fr.fromHexString(data.tpkMHash)
+    const grumpkinPkX = params.certChainPublicInputs[0]!
+    const grumpkinPkY = params.certChainPublicInputs[1]!
+    const rootCaHash = params.certChainPublicInputs[2]!
+    const provenTpkMHash = params.certChainPublicInputs[3]!
+
+    this.assertFrEqual(grumpkinPkX, storedGrumpkinPkX, "cached proof grumpkin_pk_x mismatch")
+    this.assertFrEqual(grumpkinPkY, storedGrumpkinPkY, "cached proof grumpkin_pk_y mismatch")
+    this.assertFrEqual(provenTpkMHash, storedTpkMHash, "cached proof tpk_m_hash mismatch")
+    this.assertFrEqual(provenTpkMHash, params.tpkMHash, "requested tpk_m_hash mismatch")
+
+    // Always read from Keychain — never from the in-memory cache
+    const grumpkinKeyHex = await SecureGrumpkinKey.loadGrumpkinKey()
+    if (!grumpkinKeyHex) {
+      throw new Error("AppAttestService: Grumpkin private key not found in Keychain.")
+    }
+    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(grumpkinKeyHex, "hex"))
 
     // Sign the approval hash with the Grumpkin key
+    const sponsorZkSelector = await this.getSponsorZkSelector()
     const approvalHash = await poseidon2HashWithSeparator(
-      [
-        BigInt(params.date),
-        BigInt(params.txIndex),
-        userIdHash.toBigInt(),
-        params.tpkMHash.toBigInt(),
-      ],
-      SPONSOR_ZK_SELECTOR,
+      [BigInt(params.date), BigInt(params.txIndex), provenTpkMHash.toBigInt()],
+      sponsorZkSelector,
     )
 
     const signature = await this.schnorr.constructSignature(
@@ -197,12 +231,38 @@ export class AppAttestService {
       params.certChainProof,
       grumpkinPkX,
       grumpkinPkY,
+      rootCaHash,
+      provenTpkMHash,
       sigBytes,
       params.date,
       params.txIndex,
-      userIdHash,
-      params.maxFee,
     )
   }
 
+  private validateProofPublicInputs(
+    publicInputs: Fr[],
+    grumpkinPkX: Fr,
+    grumpkinPkY: Fr,
+    tpkMHash: Fr,
+  ) {
+    if (publicInputs.length !== 4) {
+      throw new Error("AppAttestService: generated proof must expose 4 public inputs.")
+    }
+    this.assertFrEqual(publicInputs[0]!, grumpkinPkX, "generated proof grumpkin_pk_x mismatch")
+    this.assertFrEqual(publicInputs[1]!, grumpkinPkY, "generated proof grumpkin_pk_y mismatch")
+    this.assertFrEqual(publicInputs[3]!, tpkMHash, "generated proof tpk_m_hash mismatch")
+  }
+
+  private async getSponsorZkSelector(): Promise<number> {
+    if (this.sponsorZkSelector !== null) return this.sponsorZkSelector
+    const selector = await FunctionSelector.fromSignature(SPONSOR_ZK_SELECTOR_SIGNATURE)
+    this.sponsorZkSelector = Number(selector.toField().toBigInt())
+    return this.sponsorZkSelector
+  }
+
+  private assertFrEqual(actual: Fr, expected: Fr, message: string) {
+    if (actual.toString() !== expected.toString()) {
+      throw new Error(`AppAttestService: ${message}`)
+    }
+  }
 }

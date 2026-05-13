@@ -111,3 +111,19 @@ struct QRCodeView: View {
         .padding(.top, 60)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    QRCodeView(
+        userName: "Honk",
+        userHandle: "@honktheg00se",
+        payload: "https://obsidion.app/pay/honktheg00se",
+        displayLabel: "obsidion.app/honktheg00se",
+        onBack: { print("back") },
+        onHelp: { print("help") },
+        onShare: { print("share") },
+        onScan: { print("scan") },
+        onScanResult: { result in print("result_\(result)") }
+    )
+}

@@ -16,3 +16,16 @@ struct SheetDragHandle: View {
             .frame(width: 36, height: 4)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 24) {
+            SheetDragHandle()
+            SheetDragHandle(opacity: 0.3)
+            SheetDragHandle(opacity: 0.6)
+        }
+    }
+}

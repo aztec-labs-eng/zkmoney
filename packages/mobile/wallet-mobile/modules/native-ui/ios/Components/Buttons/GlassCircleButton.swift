@@ -52,3 +52,30 @@ private struct AccessibilityLabelModifier: ViewModifier {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Tappable") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GlassCircleButton(
+            action: { print("glass_circle_tapped") },
+            accessibilityLabel: "Close"
+        ) {
+            Image(systemName: "xmark")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.white)
+        }
+    }
+}
+
+#Preview("Decorative") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GlassCircleButton {
+            Image(systemName: "person.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.white)
+        }
+    }
+}

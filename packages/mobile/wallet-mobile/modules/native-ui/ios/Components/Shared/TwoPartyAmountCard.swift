@@ -139,3 +139,66 @@ struct TwoPartyAmountCard<Amount: View>: View {
         return formatter.string(from: NSNumber(value: value)) ?? "$0"
     }
 }
+
+// MARK: - Preview
+
+#Preview("Standalone") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        TwoPartyAmountCard(
+            role: .youSend,
+            person: TwoPartyAmountPerson(
+                name: "Honk",
+                handle: "@honktheg00se",
+                avatarColors: [Color(hex: "#9907FF"), Color(hex: "#2E6DFE")],
+                ringed: true
+            ),
+            balance: 1234.56,
+            cornerStyle: .allRounded,
+            amount: {
+                Text("$25.00")
+                    .font(.appCardTitle)
+                    .foregroundColor(AppTheme.primaryText)
+            }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Stacked pair") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 4) {
+            TwoPartyAmountCard(
+                role: .youSend,
+                person: TwoPartyAmountPerson(
+                    name: "Honk",
+                    handle: "@honktheg00se",
+                    avatarColors: [Color(hex: "#9907FF"), Color(hex: "#2E6DFE")]
+                ),
+                balance: 1234.56,
+                cornerStyle: .roundedTop,
+                amount: {
+                    Text("$25.00")
+                        .font(.appCardTitle)
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            )
+            TwoPartyAmountCard(
+                role: .receive,
+                person: TwoPartyAmountPerson(
+                    name: "Alice",
+                    handle: "@alice.zk",
+                    avatarColors: [Color(hex: "#FF6B6B"), Color(hex: "#FFA61E")]
+                ),
+                cornerStyle: .roundedBottom,
+                amount: {
+                    Text("25 USDC")
+                        .font(.appCardTitle)
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            )
+        }
+        .padding(20)
+    }
+}

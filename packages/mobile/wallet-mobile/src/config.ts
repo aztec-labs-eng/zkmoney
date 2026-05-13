@@ -10,7 +10,41 @@ import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
+// Defense-in-depth: refuse to run a release binary that ships with
+// `EXPO_PUBLIC_IS_TEST_ACCOUNT=true`. `EXPO_PUBLIC_*` vars are inlined
+// at Metro bundle time, so `.env` (which currently hardcodes
+// `=true` for local Maestro / on-device test runs) could be carried
+// into a release bundle if the EAS profile doesn't override it. The
+// test path uses ECDSA K256 (plain AsyncStorage) and
+// `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage) instead of
+// the production WebAuthn + Keychain path — that is appropriate for
+// test mode but unsafe in release. Crash loudly at module load so the
+// failure is visible in TestFlight/App Store crash logs rather than a
+// silently-wrong-behavior shipping. See
+// docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md
+// (R9, U4) for rationale.
+if (IS_TEST_ACCOUNT && !__DEV__) {
+  throw new Error(
+    "EXPO_PUBLIC_IS_TEST_ACCOUNT=true must not ship in a release build. " +
+      "Set the EAS production profile to override it, then rebuild. " +
+      "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md (R9, U4).",
+  )
+}
+
 export const IS_SIMULATOR = !Device.isDevice
+
+/**
+ * When true, the wallet skips the App Attest / ZK Sponsor enrollment flow
+ * and uses Obsidion's simple sponsorFPC (`fee_entrypoint_private`) as the
+ * default fee payer — same path the simulator takes. Useful for testing
+ * the send pipeline on a physical device without grinding through the
+ * App Attest circuit at boot or hitting the daily SponsorZk rate limit.
+ *
+ * Implicitly true on the simulator (App Attest doesn't work there at all).
+ * Set `EXPO_PUBLIC_USE_SPONSOR_FPC=true` in `.env` to enable on device.
+ */
+export const USE_SPONSOR_FPC =
+  IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
 export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
 
@@ -30,7 +64,6 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
-export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 export const SENDER_DISCOVERY_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ??
     `http://localhost:${SERVICE_PORTS.senderDiscovery}`,

@@ -105,3 +105,42 @@ struct PaymentCard<Content: View>: View {
             .cardContainer()
     }
 }
+
+// MARK: - Preview
+
+#Preview("Active row") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        PaymentCard {
+            ListRow(
+                title: "Send by handle",
+                subtitle: "Pay any zk.money tag instantly",
+                leading: {
+                    MethodIcon {
+                        Image(systemName: "at")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                },
+                trailing: { ChevronRight() }
+            )
+        }
+        .padding(20)
+    }
+}
+
+#Preview("Coming soon row") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        PaymentCard {
+            ListRow(
+                title: "Pay by SMS",
+                subtitle: "Send to a phone number",
+                disabled: true,
+                leading: { DimMethodIcon(systemName: "message.fill") },
+                trailing: { ComingSoonPill() }
+            )
+        }
+        .padding(20)
+    }
+}

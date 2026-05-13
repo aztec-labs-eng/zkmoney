@@ -6,6 +6,8 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Alert,
+  AppState,
+  type AppStateStatus,
   DevSettings,
 } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -24,6 +26,11 @@ import {
   ActivityFeed,
   WithdrawalStorage,
   WithdrawalTrackingService,
+  TxLifecycleService,
+  TxRaceStorage,
+  EncryptedStorageAdapter,
+  PendingTxStore,
+  TestAlphaAuthService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -44,6 +51,14 @@ import {
 } from "../src/platform"
 import { AccountStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
+import {
+  handleWithdrawRaceTerminal,
+  replayTerminalRaceRecords,
+} from "../src/wallet/withdrawRaceHandlers"
+import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
+import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
+import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -87,6 +102,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const initPXE = async () => {
+      // FIX-CRIT1 (cancel-tx review round-2): do NOT gate boot on the
+      // React-tree `useAuthenticator` hook — that creates a circular
+      // dependency (auth waits on wallet, wallet waits on PXE init,
+      // PXE init waits on auth) and bricks cold launch. The mobile
+      // auth service is a process-wide singleton (`MobileAlphaAuthService.get()`)
+      // that pure-constructs without touching the keychain, so it is
+      // safe to acquire eagerly here.
       if (currentNetwork !== null && !pxeInitRef.current) {
         pxeInitRef.current = true
         setPxeError(null)
@@ -100,7 +122,56 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             { dataDirectory: currentNetwork.name },
             storeLogger,
           )
-          await initializePXE(prover, store, simulator)
+
+          // Construct the encrypted PendingTxStore + TxRaceStorage
+          // singletons BEFORE wallet construction so the wallet's
+          // `pendingTxStore` write path lands on the same instance the
+          // lifecycle service later observes. Both modes wire derived
+          // keys through the auth service's `getDerivedKey`, so the
+          // encrypted-store wiring works identically.
+          //
+          // Test mode (`IS_TEST_ACCOUNT=true`) uses
+          // `TestModeAsyncStorageMasterKeyVault` — plain AsyncStorage,
+          // no biometric prompt on simulator or physical device.
+          // Production mode constructs `MobileAlphaAuthService.get()`
+          // below, which still gates MSK reads behind Face ID via
+          // `SecureKeysMasterKeyVault` (iOS Keychain).
+          // U6: cross-mode Keychain contamination guard. The Keychain MSK
+          // slot is shared across modes; a tester who ran an old test build
+          // (MSK in Keychain) and now switches to a production build can
+          // hit `MobileAlphaAuthService.createPasskey`'s "skip-store-if-
+          // exists" branch (MobileAlphaAuthService.ts:183-187), silently
+          // inheriting the stale test MSK as a production MSK. The probe
+          // uses RAW `AsyncStorage.getItem` (NOT `asyncStorageAdapter`)
+          // because the adapter falls back to an empty in-memory map on
+          // backing-store failure (AsyncStorageAdapter.ts:24-38) — that
+          // would falsely report "no residue" and let production proceed
+          // onto possibly-contaminated Keychain. This guard must fail
+          // closed: rejection here propagates into PXEInitializer's
+          // existing catch, sets `pxeError`, and the loading screen flips
+          // to the Reset App error UI.
+          if (!IS_TEST_ACCOUNT) {
+            const testResidue = await AsyncStorage.getItem("test_k256_private_key")
+            if (testResidue !== null) {
+              throw new Error(
+                "TestModeResidueDetected: Reset App before running production-mode on this install",
+              )
+            }
+          }
+          const authService = IS_TEST_ACCOUNT
+            ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
+            : MobileAlphaAuthService.get()
+          const cryptoProvider = new MskDerivedCryptoProvider(authService)
+          const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
+          const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+          // Side effect: also construct the TxRaceStorage singleton so
+          // TxLifecycleBoot picks up the same instance.
+          TxRaceStorage.get(encryptedAdapter)
+          // Build a MasterKeyProvider that derives ovsk + tsk from the
+          // unlocked MSK via the same recovery helpers used by
+          // `recover_account`.
+          const masterKeyProvider = new MobileMasterKeyProvider(authService)
+          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
 
           // Activity/bridge bootstrap: initialize singletons + start notification
@@ -250,6 +321,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
+          <TxLifecycleBoot />
           <AppKitProvider instance={appKit}>
             <WalletConnectProvider>
               {children}
@@ -260,6 +332,183 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       </EnrollmentProvider>
     </ObsidionAppProvider>
   )
+}
+
+/**
+ * Wires the `TxLifecycleService` once the wallet is available.
+ *
+ * The encrypted `PendingTxStore` and `TxRaceStorage` singletons are
+ * constructed during PXE init in `PXEInitializer` so the wallet is built
+ * with the same `pendingTxStore` instance this lifecycle service later
+ * observes. By the time `TxLifecycleBoot` runs, both singletons already
+ * exist — we just re-acquire them via the no-arg getter.
+ *
+ * BOTH modes (test + production) construct the encrypted singletons;
+ * the test path uses `TestAlphaAuthService` with
+ * `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage), and the
+ * production path uses `MobileAlphaAuthService` directly (Keychain via
+ * `SecureKeysMasterKeyVault`). Both satisfy the
+ * `Pick<AlphaAuthService, "getDerivedKey" | "getSecretKey">` shapes the
+ * crypto + master-key providers expect.
+ *
+ * Boot ordering:
+ *   1. Wait for `obsidionWallet` (PXE init done).
+ *   2. Acquire the already-constructed encrypted `PendingTxStore` +
+ *      `TxRaceStorage` singletons.
+ *   3. Construct `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
+ *      which attaches `pendingTxStore.onUpdated` synchronously BEFORE
+ *      returning so any subsequent wallet write fires the listener.
+ *   4. Call `txLifecycleService.resumeAll()` to walk both storages and
+ *      reconcile any record that landed before the listener attached.
+ *   5. Re-invoke `resumeAll()` on `AppState.change → 'active'`.
+ */
+function TxLifecycleBoot() {
+  const { obsidionWallet } = useAztecContext()
+  const lifecycleRef = useRef<TxLifecycleService | null>(null)
+
+  useEffect(() => {
+    if (!obsidionWallet) return
+
+    // After U7 unification: PXEInitializer constructs the encrypted
+    // PendingTxStore + TxRaceStorage singletons in BOTH modes (test and
+    // production), so the no-singleton branch is no longer reachable.
+    // Children of PXEInitializer only mount after `pxeReady`, which
+    // means PendingTxStore.get() / TxRaceStorage.get() are guaranteed
+    // to resolve to the singletons constructed above. The
+    // proving-progress bridge wires inside TxLifecycleService.attach()
+    // (driven by the get(opts) call below) for both modes.
+    let cancelled = false
+    let raceTerminalUnsub: (() => void) | undefined
+    ;(async () => {
+      try {
+        const pendingTxStore = PendingTxStore.get()
+        const raceStorage = TxRaceStorage.get()
+
+        // 3. Construct the lifecycle service. `get(...)` attaches
+        //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent
+        //    wallet write fires the listener. Records that landed before
+        //    are caught by `resumeAll()` in step 4.
+        //
+        // The `node` argument: `TxLifecycleService.NodeLike` accepts
+        // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
+        // takes a `TxHash`. We adapt the call shape here — the lifecycle
+        // service only ever passes hash strings extracted from records.
+        //
+        // Note: TxLifecycleService is a singleton; on a wallet identity
+        // change the second `.get(...)` call returns the existing instance
+        // and ignores the new opts (its `node` closure captures the first
+        // wallet). The race-terminal subscriber below re-registers fresh
+        // on every effect run so handlers never close over a stale wallet,
+        // even though the lifecycle service's polling loop does. Mid-session
+        // wallet swap is a rare path; the documented mitigation is the
+        // re-registration pattern here, not full singleton reset.
+        const lifecycle = TxLifecycleService.get({
+          pendingTxStore,
+          raceStorage,
+          node: {
+            getTxReceipt: async (txHash: string) =>
+              obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
+                typeof obsidionWallet.node.getTxReceipt
+              >[0]),
+          },
+        })
+        lifecycleRef.current = lifecycle
+
+        // 4. Walk both storages once to catch boot-race writes.
+        await lifecycle.resumeAll()
+
+        if (cancelled) return
+
+        // 5. U5: Race-terminal subscriber for withdraw rows. Boot-only
+        //    registration site: a component-mount registration would (a)
+        //    miss the activity-tab cold-launch case where WithdrawFlow page
+        //    isn't mounted, and (b) double-fire branches if both boot and
+        //    the component register subscribers concurrently. Single
+        //    registration site = boot. Re-registers on `obsidionWallet`
+        //    change so handlers never reference a stale wallet identity.
+        const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
+        const tracker = WithdrawalTrackingService.get({
+          store: withdrawalStorage,
+          relayerUrl: RELAYER_URL,
+        })
+
+        // Codex round-1 SHOULD-FIX: do NOT gate subscriber registration on
+        // the storage load succeeding. A transient `load()` rejection used
+        // to leave the entire session without a race-terminal handler.
+        // Register the subscriber FIRST so events fire reliably; the
+        // handler's `getByL2TxHash` lookup will fail with a clean console
+        // warn if the index isn't built yet (storage load typically retries
+        // on next read), and a separate-best-effort load runs in parallel.
+        if (cancelled) return
+
+        raceTerminalUnsub = lifecycle.subscribe((event) => {
+          if (event.type !== "race-terminal") return
+          void handleWithdrawRaceTerminal(event, {
+            storage: withdrawalStorage,
+            tracker,
+          }).catch((err) => {
+            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+          })
+        })
+
+        // Best-effort load to build the l2TxHash secondary index. A failure
+        // here is non-blocking — the subscriber is already wired and the
+        // next `getByL2TxHash` read inside the handler will return null
+        // on a missing index, which the handler gracefully no-ops.
+        //
+        // Codex round-3 SHOULD-FIX: after load, replay any already-terminal
+        // race records persisted from a prior session through the handler.
+        // The polling loop only emits race-terminal events on FRESH
+        // terminalizations; a record that terminalized in a prior session
+        // (and whose writeback didn't land before the app died) needs an
+        // explicit replay or it stays stuck. The handler is idempotent
+        // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
+        // so replay is safe.
+        withdrawalStorage
+          .load()
+          .then(async () => {
+            if (cancelled) return
+            const terminalRaces = raceStorage
+              .list()
+              .filter((r) => r.terminalState !== undefined)
+            await replayTerminalRaceRecords(
+              terminalRaces,
+              { storage: withdrawalStorage, tracker },
+              () => cancelled,
+            )
+          })
+          .catch((err) => {
+            console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
+          })
+      } catch (err) {
+        console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      raceTerminalUnsub?.()
+    }
+  }, [obsidionWallet])
+
+  // 5. Foreground re-invocation: every `AppState.change → 'active'` triggers
+  // another `resumeAll()` to pick up any record that arrived while the app
+  // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next !== "active") return
+      const lifecycle = lifecycleRef.current
+      if (!lifecycle) return
+      lifecycle.resumeAll().catch((err) => {
+        console.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
+      })
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  return null
 }
 
 export default function RootLayout() {

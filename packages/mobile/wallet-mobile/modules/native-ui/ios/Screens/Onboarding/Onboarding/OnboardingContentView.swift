@@ -521,3 +521,76 @@ struct OnboardingContentView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Splash") {
+    let vm = OnboardingViewModel()
+    vm.step = "splash"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}
+
+#Preview("Intro Page 1") {
+    let vm = OnboardingViewModel()
+    vm.step = "page1"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}
+
+#Preview("Login") {
+    let vm = OnboardingViewModel()
+    vm.step = "login"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}
+
+#Preview("Create Account") {
+    let vm = OnboardingViewModel()
+    vm.step = "createAccount"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}
+
+#Preview("Claim Tag") {
+    let vm = OnboardingViewModel()
+    vm.step = "claimTag"
+    vm.tagInput = "honktheg00se"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}

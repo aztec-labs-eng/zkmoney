@@ -128,3 +128,43 @@ private struct ConfirmAvatar: View {
         .frame(width: 44, height: 44)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Unprotected") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaymentLinkConfirmSheet(
+            draft: PaymentLinkDraft(
+                amount: 25,
+                senderName: "Honk",
+                senderHandle: "@honktheg00se",
+                isProtected: false,
+                bindingType: .email,
+                bindingValue: "",
+                expiration: .sevenDays
+            ),
+            onClose: { print("close") },
+            onCreateAndCopy: { print("create_and_copy") }
+        )
+    }
+}
+
+#Preview("Protected (email)") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaymentLinkConfirmSheet(
+            draft: PaymentLinkDraft(
+                amount: 100,
+                senderName: "Honk",
+                senderHandle: "@honktheg00se",
+                isProtected: true,
+                bindingType: .email,
+                bindingValue: "alice@example.com",
+                expiration: .thirtyDays
+            ),
+            onClose: { print("close") },
+            onCreateAndCopy: { print("create_and_copy") }
+        )
+    }
+}

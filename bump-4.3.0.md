@@ -6,7 +6,7 @@ Working notes and status for the in-progress upgrade. Excludes mobile and pxe wo
 
 All active contracts compile with the new toolchain (17 of 17, including `email_registry`, `paylink_email`, and the `zkJWT` circuit). `account_modules/` and `account/` stay excluded as legacy contracts that the alpha branch deprecated.
 All TypeScript packages (`contracts`, `sdk`, `front-core`, `backend`, plus their transitive `l1-bridge`) build cleanly.
-`email_registry` / `paylink_email` / `zkJWT` were unblocked by consolidating the breaking Noir lib deps under `libs/vendor-noir-libs/` — see the [Vendored libs](#vendored-libs--libsvendor-noir-libs) section for the per-lib rationale and cleanup path.
+`email_registry` / `paylink_email` / `zkJWT` were unblocked by consolidating the breaking Noir lib deps under `libs/vendor-noir-libs/` — that vendor chain has since been **fully retired** as upstream tags caught up (final lib: `noir_base64 v0.5.0` shipped 2026-05-11). See the [Vendored libs](#vendored-libs--libsvendor-noir-libs-retired) section for the historical rationale.
 
 | Target | Status |
 |---|---|
@@ -63,9 +63,11 @@ Running `pnpm bump` appeared to succeed but the next `pnpm build-contracts` blew
 - **`noir-lang/poseidon`** — bumped `v0.1.1` → `v0.3.0` in 8 Nargo.toml files (`libs/jwt`, `libs/paylink_note`, `libs/att_verifier_lib`, `fee_paying/obsidion_fpc`, `paylink/paylink_direct`, `paylink/paylink_email`, `paylink/paylink_twitter`, `paylink/paylink_zkp_name`). v0.1.1 used a `RATE` comptime global that the new nargo rejects in runtime contexts.
 - **`noir-lang/schnorr`** — bumped `v0.1.3` → `v0.2.0` in `libs/fpc/Nargo.toml`. v0.1.3 accesses `EmbeddedCurvePoint.is_infinite` as a struct field, which Noir dropped; v0.2.0 uses the `.is_infinite()` method instead.
 
-### Vendored libs — `libs/vendor-noir-libs/`
+### Vendored libs — `libs/vendor-noir-libs/` (RETIRED)
 
-All external Noir libs that don't have a clean upstream tag for current Noir are consolidated under `packages/contracts/contracts/libs/vendor-noir-libs/`. See `vendor-noir-libs/README.md` for the per-lib rationale. Contents:
+> **Status (2026-05-12):** All vendored libs are retired and the directory is deleted. `noir-lang/noir_base64 v0.5.0` (released 2026-05-11) ships the `u1 → u8` generic-bound fix that prompted the last vendor; consumers (`libs/jwt`, `alpha/alpha_account`) repoint at `{ tag = "v0.5.0", git = "..." }`. Section preserved below as historical record of why the vendor chain existed and what each patch was for.
+
+All external Noir libs that don't have a clean upstream tag for current Noir were consolidated under `packages/contracts/contracts/libs/vendor-noir-libs/`. Per-lib rationale below:
 
 | Dir | Upstream source | Patch |
 |---|---|---|
@@ -90,7 +92,7 @@ Anything that imports these transitively (e.g. `email_registry`, `paylink_email`
 
 When upstream publishes fixes that obviate each workaround, drop the vendor dir and repoint consumers back at the git tag. Signals to watch for, per lib:
 
-- **`noir_base64`** — any `noir-lang/noir_base64` tag after `v0.4.2` will almost certainly include the `u1 → u8` fix. Check `git ls-remote --tags https://github.com/noir-lang/noir_base64`. When present: update `libs/jwt`, `alpha/alpha_account`, `account_modules/auth/webauthn` back to `{ tag = "vX.Y.Z", git = "..." }`, then delete `vendor-noir-libs/noir_base64/`.
+- **`noir_base64`** — **RETIRED 2026-05-12.** `v0.5.0` (released 2026-05-11, commit `4200d5ffb1d4416f336c392ed7f3f729facbc2ad`) ships the `u1 → u8` fix and has no transitive deps. Consumers (`libs/jwt`, `alpha/alpha_account`) now use `{ tag = "v0.5.0", git = "https://github.com/noir-lang/noir_base64" }`. Vendor dir deleted.
 - **`noir_bignum`** — watch for any `noir-lang/noir-bignum` tag after `v0.9.2` that bumps its internal `poseidon` to `v0.3.0+`. Inspect with `git show vX.Y.Z:Nargo.toml` on the remote. When present: drop `vendor-noir-libs/noir_bignum/`, repoint `vendor-noir-libs/noir_rsa/Nargo.toml`'s `bignum` dep back to the git tag (or if `noir_rsa` is also retired, the whole chain dissolves).
 - **`noir_rsa`** — watch `zkpassport/noir_rsa` remote for a real `v0.10.0+` tag whose Nargo.toml pins `sha512 v0.2.0+` and `bignum v0.9.2+` (a tag that compiles against current Noir). When present: drop `vendor-noir-libs/noir_rsa/` and `vendor-noir-libs/sha512/`, repoint `libs/jwt/Nargo.toml`'s `rsa` dep back to `{ tag = "...", git = "..." }`.
 - **`nodash`** — nothing to retire; this one is already back on an upstream tag (`v0.45.0`). If a future Noir bump breaks it again, bump the tag in `libs/jwt/Nargo.toml` directly.

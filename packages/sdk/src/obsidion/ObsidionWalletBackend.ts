@@ -5,7 +5,7 @@ import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@azt
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWallet } from "./ObsidionWallet.js"
+import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
@@ -37,8 +37,8 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   /** Our own Sponsored FPC address (set after deployment) */
   private ownSponsorFPCAddress: AztecAddress | null = null
 
-  constructor(pxe: PXE, node: AztecNode) {
-    super(pxe, node)
+  constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
+    super(pxe, node, walletOpts)
   }
 
   /**
@@ -60,6 +60,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     node: AztecNode,
     overridePXEConfig?: Partial<PXEConfig>,
     options: PXECreationOptions = { loggers: {} },
+    walletOpts?: ObsidionWalletOptions,
   ): Promise<ObsidionWalletBackend> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
@@ -72,7 +73,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
-    return new ObsidionWalletBackend(pxe, node)
+    return new ObsidionWalletBackend(pxe, node, walletOpts)
   }
 
   /**

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { DepositRecord } from "@obsidion/front-core"
+import type { DepositRecord, PaylinkTransaction } from "@obsidion/front-core"
 import type { WithdrawalRecord } from "@obsidion/front-core"
+import { PaylinkActionEnum } from "@obsidion/core/constants"
 
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
@@ -52,6 +53,35 @@ vi.mock("@obsidion/front-core", () => ({
   registerAwaitingFundsDeposit: vi.fn(),
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),
+  // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
+  // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
+  // degrades to false when this is undefined, which would mask every
+  // past-threshold test assertion. Pin to a small positive value so
+  // threshold-crossing scenarios are actually exercised.
+  CANCEL_VISIBLE_THRESHOLD_MS: 5_000,
+  // Hooks / classes that `app/(tabs)/activity.tsx` imports at module load
+  // time. None of them are invoked by the pure transform functions
+  // under test; the stubs just prevent ReferenceError at module
+  // evaluation.
+  usePendingTxList: () => ({ pendingTxHashes: new Set(), pendingRecordsByHash: new Map() }),
+  useAztecContext: () => ({ obsidionWallet: null, obsidionAccount: null }),
+  TxLifecycleService: {
+    getInstance: vi.fn(() => ({
+      onListChanged: vi.fn(() => vi.fn()),
+    })),
+  },
+  TxRaceStorage: {
+    get: vi.fn(() => ({
+      list: () => [],
+      onChanged: vi.fn(() => vi.fn()),
+    })),
+  },
+  PendingTxStore: {
+    get: vi.fn(() => ({
+      list: vi.fn(async () => []),
+      onUpdated: vi.fn(() => vi.fn()),
+    })),
+  },
 }))
 
 vi.mock("../../modules/native-ui", () => ({
@@ -361,5 +391,159 @@ describe("bridge in-flight progression", () => {
 
     expect(transformInFlightDeposits(records, NOW + 1_499)).toHaveLength(2)
     expect(transformInFlightDeposits(records, NOW + 1_500)).toEqual([])
+  })
+})
+
+const USDC = {
+  address: "0x0000000000000000000000000000000000000010",
+  name: "USD Coin",
+  symbol: "USDC",
+  decimals: 6,
+  logo: "",
+  amount: 1.5,
+  price: 1,
+}
+
+function paylinkClaim(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
+  return {
+    timestamp: NOW,
+    status: "pending",
+    txHash: "0xclaim000000000000000000000000000000000000000000000000000000000001",
+    action: PaylinkActionEnum.CLAIM,
+    emailPaymentAction: PaylinkActionEnum.CLAIM,
+    flavor: "email",
+    token: USDC,
+    kind: "paylink-claim",
+    ...overrides,
+  }
+}
+
+function paylinkRefund(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
+  return {
+    timestamp: NOW,
+    status: "pending",
+    txHash: "0xrefund00000000000000000000000000000000000000000000000000000000001",
+    action: PaylinkActionEnum.CLAIM_BACK,
+    emailPaymentAction: PaylinkActionEnum.CLAIM_BACK,
+    flavor: "email",
+    token: USDC,
+    kind: "paylink-refund",
+    ...overrides,
+  }
+}
+
+function paylinkCreate(overrides: Partial<PaylinkTransaction> = {}): PaylinkTransaction {
+  return {
+    timestamp: NOW,
+    status: "pending",
+    txHash: "0xcreate00000000000000000000000000000000000000000000000000000000001",
+    action: PaylinkActionEnum.PAY,
+    emailPaymentAction: PaylinkActionEnum.PAY,
+    flavor: "email",
+    token: USDC,
+    kind: "paylink-create",
+    ...overrides,
+  }
+}
+
+const DEFAULT_OPTS = {
+  pendingTxHashes: new Set<string>(),
+  pendingRecordsByHash: new Map(),
+  now: NOW,
+}
+
+describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
+  it("admits a paylink-claim (email flavor) and projects as received with flavor-suffixed counterparty", () => {
+    const [dto] = transformTransactions([paylinkClaim()], DEFAULT_OPTS)
+    expect(dto).toBeDefined()
+    expect(dto!.kind).toBe("received")
+    expect(dto!.counterparty).toBe("Paylink (email)")
+    expect(dto!.amountFormatted.startsWith("+")).toBe(true)
+    expect(dto!.flowKind).toBeUndefined()
+    expect(dto!.canShowCancel).toBe(false)
+    expect(dto!.legKind).toBe("send")
+  })
+
+  it("admits a paylink-claim (zk flavor) and renders the zk suffix", () => {
+    const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], DEFAULT_OPTS)
+    expect(dto!.counterparty).toBe("Paylink (zk)")
+    expect(dto!.kind).toBe("received")
+  })
+
+  it("admits a paylink-claim (direct flavor) and renders the link suffix", () => {
+    const [dto] = transformTransactions([paylinkClaim({ flavor: "direct" })], DEFAULT_OPTS)
+    expect(dto!.counterparty).toBe("Paylink (link)")
+    expect(dto!.kind).toBe("received")
+  })
+
+  it("admits a paylink-refund and projects as received with refund counterparty", () => {
+    const [dto] = transformTransactions([paylinkRefund({ flavor: "email" })], DEFAULT_OPTS)
+    expect(dto!.kind).toBe("received")
+    expect(dto!.counterparty).toBe("Paylink refund (email)")
+    expect(dto!.amountFormatted.startsWith("+")).toBe(true)
+    expect(dto!.flowKind).toBeUndefined()
+    expect(dto!.canShowCancel).toBe(false)
+  })
+
+  it("renders the pre-submit synth-row state: empty txHash falls back to queueId for id", () => {
+    const synth = paylinkClaim({
+      txHash: "",
+      queueId: "claim-q-1",
+      operationId: "claim-op-1",
+    })
+    const [dto] = transformTransactions([synth], DEFAULT_OPTS)
+    expect(dto!.id).toBe("claim-q-1")
+    expect(dto!.txHash).toBeUndefined()
+    expect(dto!.queueId).toBe("claim-q-1")
+    expect(dto!.operationId).toBe("claim-op-1")
+    expect(dto!.kind).toBe("received")
+    expect(dto!.canShowCancel).toBe(false)
+  })
+
+  it("forces canShowCancel=false on claim rows even when a pending record exists past the visibility threshold", () => {
+    // Without the override, computeRowVisibilityFlags would return true:
+    // pending + hasPendingRecord + (now - submittedAt) >= threshold.
+    const txHash = "0xclaim2000000000000000000000000000000000000000000000000000000000"
+    const row = paylinkClaim({
+      txHash,
+      startTime: NOW - 10_000, // 10s > 5s mocked threshold
+      status: "pending",
+    })
+    const opts = {
+      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
+      pendingRecordsByHash: new Map(),
+      now: NOW,
+    }
+    const [dto] = transformTransactions([row], opts)
+    expect(dto!.canShowCancel).toBe(false)
+  })
+
+  it("forces canShowCancel=false on refund rows even when a pending record exists past the visibility threshold", () => {
+    const txHash = "0xrefund2000000000000000000000000000000000000000000000000000000000"
+    const row = paylinkRefund({
+      txHash,
+      startTime: NOW - 10_000,
+      status: "pending",
+    })
+    const opts = {
+      pendingTxHashes: new Set<string>([txHash.toLowerCase()]),
+      pendingRecordsByHash: new Map(),
+      now: NOW,
+    }
+    const [dto] = transformTransactions([row], opts)
+    expect(dto!.canShowCancel).toBe(false)
+  })
+
+  it("filters out a claim row that has no token (existing token-presence guard)", () => {
+    const row = paylinkClaim()
+    delete row.token
+    expect(transformTransactions([row], DEFAULT_OPTS)).toHaveLength(0)
+  })
+
+  it("regression: paylink-create still projects as outgoingLink with '-' sign", () => {
+    const [dto] = transformTransactions([paylinkCreate()], DEFAULT_OPTS)
+    expect(dto!.kind).toBe("outgoingLink")
+    expect(dto!.amountFormatted.startsWith("-")).toBe(true)
+    expect(dto!.flowKind).toBe("paylink-create")
   })
 })

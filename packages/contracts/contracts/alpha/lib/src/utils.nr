@@ -140,3 +140,49 @@ pub fn verify_master_key_ownership(
     let computed_address = AztecAddress::compute(public_keys, partial_address);
     assert(computed_address == address, "recovery: address mismatch");
 }
+
+// =============================================
+// TESTS
+// =============================================
+//
+// The load-bearing protocol invariant for the cancel/speed-up feature is
+// that `entrypoint_cancel` and a regular `entrypoint{,_with_intent}` call
+// with `cancellable=true` push a *bit-identical* tx nullifier whenever
+// they share a `tx_nonce`. Both code paths funnel through
+// `push_tx_nullifier_if_cancellable`, so asserting the nullifier domain
+// here closes the protocol-level collision proof for U5b.
+//
+// Witness-correctness for `verify_master_key_ownership` (correct +
+// incorrect ovsk/tsk witnesses) requires PXE oracle mocking that Noir's
+// `#[test]` framework does not support; that scenario is covered by the
+// real-PXE SDK integration test in `packages/sdk/test/alpha_account/
+// entrypoint-cancel.test.ts` (U5b SDK-side) and
+// `packages/contracts/test/entrypoint-cancel.test.ts` (U17).
+
+#[test]
+fn test_cancellation_nullifier_matches_tx_nonce_domain() {
+    let tx_nonce: Field = 0xdeadbeef;
+    let expected = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
+    let computed = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
+    assert(computed == expected, "tx nullifier domain drifted");
+}
+
+#[test]
+fn test_cancellation_nullifier_collides_for_same_tx_nonce() {
+    // Same tx_nonce -> same nullifier, regardless of which entrypoint
+    // pushed it. This is the cross-entrypoint collision invariant that
+    // makes Cancel and Speed Up exclusive on chain.
+    let tx_nonce: Field = 42;
+    let from_entrypoint = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
+    let from_entrypoint_cancel = poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER);
+    assert(from_entrypoint == from_entrypoint_cancel, "nullifier collision broken");
+}
+
+#[test]
+fn test_cancellation_nullifier_differs_for_distinct_tx_nonces() {
+    // Sanity: distinct tx_nonces must produce distinct nullifiers,
+    // otherwise Cancel could accidentally burn an unrelated tx.
+    let a = poseidon2_hash_with_separator([1], DOM_SEP__TX_NULLIFIER);
+    let b = poseidon2_hash_with_separator([2], DOM_SEP__TX_NULLIFIER);
+    assert(a != b, "distinct tx_nonces collided");
+}

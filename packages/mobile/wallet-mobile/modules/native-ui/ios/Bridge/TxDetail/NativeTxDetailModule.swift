@@ -8,6 +8,7 @@ public class NativeTxDetailModule: Module {
             Events(
                 "onClose",
                 "onDelete",
+                "onRequestRowCancel",
                 "onOpenExplorer"
             )
 

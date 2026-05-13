@@ -42,3 +42,28 @@ private struct OptionalAccessibilityIdentifier: ViewModifier {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Default") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        DestructiveActionButton(
+            title: "Delete transaction",
+            action: { print("delete_tapped") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Cancel & Reclaim") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        DestructiveActionButton(
+            title: "Cancel & reclaim funds",
+            icon: "xmark.circle.fill",
+            action: { print("cancel_reclaim_tapped") }
+        )
+        .padding(20)
+    }
+}

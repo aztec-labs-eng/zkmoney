@@ -48,3 +48,28 @@ struct ActivityTxInfoTable: View {
         .padding(.vertical, 6)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Default") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxInfoTable(
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1"
+        )
+        .padding(24)
+    }
+}
+
+#Preview("Custom Rows") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxInfoTable(rows: [
+            ActivityTxInfoRow(label: "From", value: "Alice"),
+            ActivityTxInfoRow(label: "Claim method", value: "X handle"),
+            ActivityTxInfoRow(label: "Transaction ID", value: "0x8f…a3b1", opensExplorer: true),
+        ])
+        .padding(24)
+    }
+}

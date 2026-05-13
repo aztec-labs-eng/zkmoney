@@ -11,6 +11,9 @@ public final class NativeContactAmountFlowExpoView: ExpoView {
     let onCancelConfirm = EventDispatcher()
     let onDone = EventDispatcher()
     let onRetry = EventDispatcher()
+    let onRequestLocalCancel = EventDispatcher()
+    let onViewActivity = EventDispatcher()
+    let onRetryCancel = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -24,7 +27,10 @@ public final class NativeContactAmountFlowExpoView: ExpoView {
                 onConfirmTap: { [weak self] in self?.onConfirmTap() },
                 onCancelConfirm: { [weak self] in self?.onCancelConfirm() },
                 onDone: { [weak self] in self?.onDone() },
-                onRetry: { [weak self] in self?.onRetry() }
+                onRetry: { [weak self] in self?.onRetry() },
+                onRequestLocalCancel: { [weak self] in self?.onRequestLocalCancel() },
+                onViewActivity: { [weak self] in self?.onViewActivity() },
+                onRetryCancel: { [weak self] in self?.onRetryCancel() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

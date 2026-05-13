@@ -37,6 +37,17 @@ enum AppTheme {
     /// Translucent pink fill used as a destructive-button or error-banner background.
     static let pinkSurface = Color(hex: "#E6657E").opacity(0.1)
 
+    /// Amber accent — used by U12 `TxRaceTerminalPill` for the
+    /// `mined-as-original` (cancel) and `already-mined-skip` (cancel) cases
+    /// where the payment went through despite the user's cancellation attempt.
+    /// Picked distinct from `accentGold` (warning/awaiting) by leaning warmer.
+    static let accentAmber = Color(hex: "#F5A524")
+
+    /// Cool blue/grey accent — used by U12 `TxRaceTerminalPill` for the
+    /// `mined-as-original` / `already-mined-skip` (speedup) cases where the
+    /// race was redundant but caused no harm (informational, not warning).
+    static let accentBlueGrey = Color(hex: "#7AA8C7")
+
     /// Deep near-black used as a card / modal base. Aliases the radial-stop `#070908`.
     static let surfaceDark = Color(hex: "#070707")
 

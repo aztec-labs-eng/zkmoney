@@ -35,7 +35,12 @@ class FakeSponsorZkService {
     return false
   }
 
-  enrollInBackground(_m: unknown, _vk: string, cbs?: FakeCallbacks) {
+  enrollInBackground(
+    _m: unknown,
+    _vk: string,
+    _taggingPublicKey: unknown,
+    cbs?: FakeCallbacks,
+  ) {
     this.enrollCalls++
     this.currentState = "enrolling"
     this.lastCallbacks = cbs ?? null
@@ -64,12 +69,29 @@ let latestService: FakeSponsorZkService | null = null
 // ------------------------------------------------------------------------
 
 const accountState: { accountExists: boolean | undefined } = { accountExists: undefined }
+const mockAddress = { equals: () => true }
+const mockTaggingPublicKey = { x: {}, y: {} }
+const mockObsidionAccount = { getAddress: () => mockAddress }
+const mockObsidionWallet = {
+  pxe: {
+    getRegisteredAccounts: vi.fn().mockResolvedValue([
+      {
+        address: mockAddress,
+        publicKeys: { masterTaggingPublicKey: mockTaggingPublicKey },
+      },
+    ]),
+  },
+}
 
 vi.mock("@obsidion/front-core", () => ({
-  useAccountContext: () => ({ accountExists: accountState.accountExists }),
+  useAccountContext: () => ({
+    accountExists: accountState.accountExists,
+    obsidionAccount: accountState.accountExists ? mockObsidionAccount : null,
+  }),
+  useAztecContext: () => ({ obsidionWallet: mockObsidionWallet }),
 }))
 
-vi.mock("../../src/config", () => ({ IS_SIMULATOR: false }))
+vi.mock("../../src/config", () => ({ IS_SIMULATOR: false, USE_SPONSOR_FPC: false }))
 
 vi.mock("../../src/platform/appAttest/appAttestCircuit", () => ({
   getAppAttestCircuitManifest: () => ({ bytecode: "b", abi: {} }),

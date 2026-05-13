@@ -1,4 +1,4 @@
-import { AccountState, WebAuthnData } from "src/types"
+import { AccountState, Transaction, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { globalEventEmitter } from "../services"
@@ -52,8 +52,7 @@ export class AccountStorage {
     const candidate = parsed as Record<string, unknown>
     if (
       typeof candidate.completeAddress !== "string" ||
-      typeof candidate.name !== "string" ||
-      !Array.isArray(candidate.transactions)
+      typeof candidate.name !== "string"
     ) {
       await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
       return undefined
@@ -84,7 +83,81 @@ export class AccountStorage {
       }
     }
 
-    return parsed as AccountState
+    delete (candidate as Record<string, unknown>).transactions
+    return candidate as unknown as AccountState
+  }
+
+  /**
+   * One-time migration helper: read the legacy `transactions[]` field off
+   * the persisted account blob NON-DESTRUCTIVELY. Returns the array, or
+   * `undefined` if there is nothing to migrate. The caller is expected to
+   * persist these rows into the new transaction storage key first, then
+   * call `stripLegacyTransactions()` to remove the field from the account
+   * blob (Codex round-6 atomicity fix).
+   *
+   * Called by `TransactionStorage` on first load when its own key is empty.
+   * Repeated calls return the same legacy rows until `stripLegacyTransactions`
+   * runs.
+   */
+  public async consumeLegacyTransactions(): Promise<Transaction[] | undefined> {
+    const raw = await this.storage.getItem(ACCOUNT_STORAGE_KEY)
+    if (raw === null) return undefined
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return undefined
+    }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return undefined
+    }
+
+    const candidate = parsed as Record<string, unknown>
+    if (!Array.isArray(candidate.transactions)) return undefined
+
+    const legacy = candidate.transactions as Transaction[]
+    return legacy
+  }
+
+  /**
+   * Strip the legacy `transactions` field from the persisted account blob.
+   * Caller must have already persisted the legacy rows into the new
+   * transaction storage key. Splitting this from `consumeLegacyTransactions`
+   * makes the migration atomic: the new key is written first, the old
+   * field is stripped second.
+   *
+   * Failure semantics (Codex round-6 MUST-FIX):
+   * - If `consumeLegacyTransactions` rejects, no data has moved — the next
+   *   load retries from the still-readable account blob.
+   * - If the new-key write rejects, the migration gate clears and the next
+   *   load retries from the still-readable account blob.
+   * - If THIS strip rejects after the new-key write succeeded, the
+   *   migration result is durable (new key has the rows). Later loads
+   *   short-circuit on the now-non-null new key and do NOT retry strip;
+   *   the legacy field on the account blob is harmless residue.
+   */
+  public async stripLegacyTransactions(): Promise<void> {
+    const raw = await this.storage.getItem(ACCOUNT_STORAGE_KEY)
+    if (raw === null) return
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return
+    }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return
+    }
+
+    const candidate = parsed as Record<string, unknown>
+    if (!Array.isArray(candidate.transactions)) return
+
+    delete candidate.transactions
+    await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(candidate))
   }
 
   /** Returns the stored account, or `undefined` if none exists yet. */
@@ -127,7 +200,6 @@ export class AccountStorage {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
       },
-      transactions: [],
     })
   }
 

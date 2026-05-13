@@ -64,3 +64,17 @@ struct HomeBalanceErrorTab: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeBalanceErrorTab(
+            message: "We couldn't load your balance. Please try again.",
+            onClose: { print("close") },
+            onReport: { print("report") }
+        )
+        .padding(20)
+    }
+}

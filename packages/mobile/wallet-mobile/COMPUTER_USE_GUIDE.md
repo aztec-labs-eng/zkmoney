@@ -299,13 +299,13 @@ biometric prompts.
 
 ## Test Account Mode vs Normal Mode
 
-| Component        | Normal mode                         | Test mode (simulator)               |
+| Component        | Normal mode                         | Test mode                           |
 | ---------------- | ----------------------------------- | ----------------------------------- |
 | Wallet class     | `ObsidionWallet`                    | `ObsidionAlphaTestWallet`           |
 | Auth service     | `MobileAlphaAuthService` (WebAuthn) | `TestAlphaAuthService` (ECDSA K256) |
 | Contract         | `obsidionAccountAlpha`              | `obsidionAccountAlphaTest`          |
-| Key storage      | iOS Keychain (SecureKeys JSI)       | AsyncStorage (plain)                |
-| Biometric prompt | Yes (blocks automation)             | No                                  |
+| Key storage      | iOS Keychain (SecureKeys JSI)       | Plain AsyncStorage (`TestModeAsyncStorageMasterKeyVault` for MSK at `test_msk_hex` + the existing `test_k256_private_key` for K256). No biometric gating at any layer. |
+| Biometric prompt | Yes (blocks automation)             | Never — neither simulator nor physical device prompts in test mode. Maestro / on-device automation works without `#if targetEnvironment(simulator)` workarounds. |
 
 ## Recommended Test Sequence
 

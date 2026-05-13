@@ -209,6 +209,14 @@ struct ContactChatBubble: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(AppTheme.accentPink)
+            case .cancelled:
+                Text("Cancelled")
+                    .font(.appMicro)
+                    .tracking(-0.121)
+                    .foregroundColor(AppTheme.secondaryText)
+                Image(systemName: "xmark.circle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.secondaryText)
             }
         }
         .padding(.horizontal, 4)
@@ -251,17 +259,27 @@ struct ContactChatBubble: View {
     }
 
     private func transferPillColor(_ status: ContactChatMessage.Status) -> Color {
-        status == .failed ? AppTheme.accentPink : .white
+        switch status {
+        case .failed:    return AppTheme.accentPink
+        case .cancelled: return AppTheme.secondaryText
+        case .confirmed, .pending: return .white
+        }
     }
 
     @ViewBuilder
     private func incomingTransferBackground(status: ContactChatMessage.Status) -> some View {
-        if status == .failed {
+        switch status {
+        case .failed:
             bubbleBackground(
                 corners: .incomingShape,
                 fill: AppTheme.accentPink.opacity(0.12)
             )
-        } else {
+        case .cancelled:
+            bubbleBackground(
+                corners: .incomingShape,
+                fill: AppTheme.primaryText.opacity(0.06)
+            )
+        case .confirmed, .pending:
             bubbleBackground(
                 corners: .incomingShape,
                 fill: AppTheme.primaryText.opacity(0.1)
@@ -271,12 +289,18 @@ struct ContactChatBubble: View {
 
     @ViewBuilder
     private func outgoingTransferBackground(status: ContactChatMessage.Status) -> some View {
-        if status == .failed {
+        switch status {
+        case .failed:
             bubbleBackground(
                 corners: .outgoingShape,
                 fill: AppTheme.accentPink.opacity(0.12)
             )
-        } else {
+        case .cancelled:
+            bubbleBackground(
+                corners: .outgoingShape,
+                fill: AppTheme.primaryText.opacity(0.06)
+            )
+        case .confirmed, .pending:
             bubbleBackground(
                 corners: .outgoingShape,
                 fill: AppTheme.purpleCyanGradient
@@ -300,6 +324,91 @@ struct ContactChatBubble: View {
         } else {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(fill)
+        }
+    }
+}
+
+// MARK: - Preview
+
+private let previewChatContact = PaymentContact(
+    id: "alice",
+    name: "Alice Anderson",
+    tag: "@alice",
+    address: nil,
+    addressKind: "aztec-l2",
+    provenance: nil,
+    avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+)
+
+#Preview("All bubble states") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ScrollView {
+            VStack(spacing: 16) {
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "1",
+                        dateLabel: "03 February",
+                        timeLabel: "11:15",
+                        amount: "+$25.23",
+                        role: .incomingReceive(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "2",
+                        dateLabel: "03 February",
+                        timeLabel: "Pending",
+                        amount: "+$10.00",
+                        role: .incomingReceive(status: .pending)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "3",
+                        dateLabel: "03 February",
+                        timeLabel: "11:18",
+                        amount: "-$23.57",
+                        role: .outgoingSend(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "4",
+                        dateLabel: "03 February",
+                        timeLabel: "11:20",
+                        amount: "-$5.00",
+                        role: .outgoingSend(status: .failed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "5",
+                        dateLabel: "03 February",
+                        timeLabel: "11:25",
+                        amount: "$50.00",
+                        role: .outgoingRequest
+                    ),
+                    contact: previewChatContact,
+                    onTap: { print("cancel_request") }
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "6",
+                        dateLabel: "03 February",
+                        timeLabel: "11:30",
+                        amount: "$75.00",
+                        role: .incomingRequest
+                    ),
+                    contact: previewChatContact,
+                    onTap: { print("view_request") }
+                )
+            }
+            .padding(16)
         }
     }
 }

@@ -10,7 +10,8 @@ public class NativeWithdrawFundsModule: Module {
                 "onAmountEntered",
                 "onConfirmTap",
                 "onDone",
-                "onRetry"
+                "onRetry",
+                "onRequestLocalCancel"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -55,14 +56,6 @@ public class NativeWithdrawFundsModule: Module {
 
             Prop("errorMessage") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.errorMessage = value ?? "" }
-            }
-
-            Prop("provingStage") { (view, value: String?) in
-                DispatchQueue.main.async { view.viewModel.provingStage = value ?? "" }
-            }
-
-            Prop("provingElapsed") { (view, value: Int?) in
-                DispatchQueue.main.async { view.viewModel.provingElapsed = value ?? 0 }
             }
 
             Prop("l1TxHash") { (view, value: String?) in

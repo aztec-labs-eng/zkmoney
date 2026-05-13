@@ -115,3 +115,20 @@ struct TransactionKindChip: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(alignment: .leading, spacing: 12) {
+            TransactionKindChip(kind: .received)
+            TransactionKindChip(kind: .sent)
+            TransactionKindChip(kind: .deposit)
+            TransactionKindChip(kind: .withdraw)
+            TransactionKindChip(kind: .incomingRequest)
+            TransactionKindChip(kind: .outgoingLink)
+        }
+        .padding(24)
+    }
+}

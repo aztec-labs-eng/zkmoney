@@ -1,5 +1,4 @@
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { Transaction } from "./transactions"
 
 export type WebAuthnData = {
   credentialId: string
@@ -16,7 +15,6 @@ export type AccountState = {
   name: string
   completeAddress: string
   signKeyConfig: SignKeyConfig
-  transactions: Transaction[]
 }
 
 export type Account = {

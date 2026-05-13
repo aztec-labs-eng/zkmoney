@@ -6,6 +6,29 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 
+/**
+ * Returns the current UTC date as a packed YYYYMMDD integer (e.g., 20260318).
+ */
+export function getUtcDateInt(): number {
+  const now = new Date()
+  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+}
+
+/**
+ * Returns the packed YYYYMMDD date derived from the latest L2 block timestamp.
+ * This aligns with the contract's `assert_fresh_app_attest_approval`, which reads
+ * the anchor block header timestamp (sourced from Anvil/L1).
+ */
+export async function getChainDateInt(
+  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
+): Promise<number> {
+  const block = await node.getBlock("latest")
+  if (!block) throw new Error("No L2 block found — is the sandbox running?")
+  const ts = Number(block.timestamp)
+  const d = new Date(ts * 1000)
+  return d.getUTCFullYear() * 10000 + (d.getUTCMonth() + 1) * 100 + d.getUTCDate()
+}
+
 export async function profileInteraction(
   interaction: ContractFunctionInteraction | DeployMethod,
   options: SimulateInteractionOptions,

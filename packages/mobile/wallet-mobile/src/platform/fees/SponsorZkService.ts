@@ -11,7 +11,7 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import type { GasSettings } from "@aztec/stdlib/gas"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import { AppAttestService } from "../appAttest/AppAttestService"
+import { AppAttestService, type TaggingPublicKey } from "../appAttest/AppAttestService"
 import { AppAttestStorage } from "../appAttest/AppAttestStorage"
 import { computeAppAttestVkeyHash, getAppAttestVkey } from "../appAttest/appAttestCircuit"
 import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
@@ -97,6 +97,7 @@ export class SponsorZkService {
   enrollInBackground(
     circuitManifest: PackagedCircuit,
     vk: string,
+    taggingPublicKey: TaggingPublicKey,
     callbacks?: EnrollmentCallbacks,
   ): void {
     if (this._state === "enrolling" || this._state === "enrolled") {
@@ -104,7 +105,7 @@ export class SponsorZkService {
     }
 
     this._state = "enrolling"
-    this.enrollmentPromise = this.runEnrollment(circuitManifest, vk, callbacks)
+    this.enrollmentPromise = this.runEnrollment(circuitManifest, vk, taggingPublicKey, callbacks)
   }
 
   /**
@@ -120,6 +121,7 @@ export class SponsorZkService {
   private async runEnrollment(
     circuitManifest: PackagedCircuit,
     vk: string,
+    taggingPublicKey: TaggingPublicKey,
     callbacks?: EnrollmentCallbacks,
   ): Promise<void> {
     const emit = (stage: EnrollmentStage, detail?: string) => {
@@ -136,7 +138,7 @@ export class SponsorZkService {
       emit("generating-key")
 
       // Run the full enrollment (key gen → attest → parse → prove → cache)
-      const proofResult = await this.appAttest.enroll(circuitManifest, vk)
+      const proofResult = await this.appAttest.enroll(circuitManifest, vk, taggingPublicKey)
 
       // Cache the consolidated proof blob (vkey + proof + publicInputs)
       await this.cacheProof(proofResult)
@@ -172,7 +174,7 @@ export class SponsorZkService {
     tpkMHash: Fr
     certChainVkey: Fr[]
     certChainProof: Fr[]
-    maxFee?: bigint
+    certChainPublicInputs: Fr[]
   }): Promise<ZKAppAttestFeePaymentMethod> {
     if (this._state !== "enrolled") {
       const enrolled = await this.isEnrolled()
@@ -222,6 +224,9 @@ export class SponsorZkService {
   async checkAndRecoverEnrollment(): Promise<boolean> {
     const storage = AppAttestStorage.get()
 
+    // Migrate Grumpkin private key from AsyncStorage to Keychain (idempotent)
+    await storage.migrateGrumpkinKeyToKeychain()
+
     // Detect a proof cache bound to a different circuit version (e.g. app upgrade
     // shipped a new vkey). Clear everything so auto-enroll regenerates silently.
     const cached = await storage.getCachedProof()
@@ -259,7 +264,7 @@ export class SponsorZkService {
    * On version mismatch the cache is cleared so the auto-enroll loop picks
    * it up and silently regenerates.
    */
-  async loadCachedProof(): Promise<LoadedCachedProof | null> {
+  async loadCachedProof(expectedTpkMHash?: Fr): Promise<LoadedCachedProof | null> {
     const storage = AppAttestStorage.get()
     const cached = await storage.getCachedProof()
     if (!cached) return null
@@ -271,7 +276,33 @@ export class SponsorZkService {
       return null
     }
 
+    const parsed = this.parseCachedProof(cached)
+    if (!parsed) {
+      await storage.clearAll()
+      this._state = "idle"
+      return null
+    }
+
+    if (expectedTpkMHash && frToHex(parsed.publicInputs[3]!) !== frToHex(expectedTpkMHash)) {
+      console.warn("[SponsorZkService] Cached proof tpk_m_hash mismatch; clearing.")
+      await storage.clearAll()
+      this._state = "idle"
+      return null
+    }
+
+    return parsed
+  }
+
+  private parseCachedProof(cached: {
+    vkeyFields: string[]
+    proofFields: string[]
+    publicInputs: string[]
+  }): LoadedCachedProof | null {
     try {
+      if (cached.publicInputs.length !== 4) {
+        console.warn("[SponsorZkService] Cached proof has stale public inputs")
+        return null
+      }
       return {
         vkeyFields: cached.vkeyFields.map((h) => Fr.fromHexString(h)),
         proofFields: cached.proofFields.map((h) => Fr.fromHexString(h)),
@@ -290,6 +321,10 @@ export class SponsorZkService {
    * built against a prior circuit version (post-upgrade re-enroll trigger).
    */
   async cacheProof(proofResult: ProofResult): Promise<void> {
+    if (proofResult.publicInputs.length !== 4) {
+      throw new Error("SponsorZkService: cert-chain proof must expose 4 public inputs.")
+    }
+
     const vkeyFields = getAppAttestVkey()
     const vkeyHash = await computeAppAttestVkeyHash()
 

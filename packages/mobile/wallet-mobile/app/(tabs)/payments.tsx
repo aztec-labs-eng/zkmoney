@@ -55,7 +55,7 @@ const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 export default function PaymentsTab() {
   const { obsidionAccount } = useAccountContext()
-  const { rollupAddress } = useAztecContext()
+  const { rollupAddress, obsidionWallet } = useAztecContext()
   const { usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
@@ -227,6 +227,10 @@ export default function PaymentsTab() {
     // if the gateway hasn't responded yet so we still try to ship a bubble
     // when the profile is hot.
     senderTag: senderUserTag || normalizeTag(currentUserHandle),
+    // Off-chain Cancel surface (U1 cancel-refactor). Without this prop,
+    // `paymentFlow.cancel()` falls into the no-wallet fallback that just
+    // clears UI state — proving keeps running and the proven tx submits.
+    wallet: obsidionWallet,
   })
 
   // ─── Cross-hook glue handlers ────────────────────────────────────────────

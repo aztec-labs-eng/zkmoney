@@ -11,7 +11,8 @@
   "description": "React Native native prover for Aztec Protocol using Barretenberg native bindings",
   "scripts": {
     "build": "tsc -b",
-    "clean": "rm -rf ./dest"
+    "clean": "rm -rf ./dest",
+    "test": "vitest run"
   },
   "dependencies": {
     "@aztec/bb.js": "workspace:*",
@@ -31,7 +32,8 @@
   },
   "devDependencies": {
     "@types/node": "^22.15.17",
-    "typescript": "^5.3.3"
+    "typescript": "^5.3.3",
+    "vitest": "^2.1.5"
   }
 }
 

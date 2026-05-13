@@ -18,6 +18,7 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
@@ -173,6 +174,8 @@ describe("PaylinkDirect: deposit flows", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     benchmarkResults.push({
       flowName: "paylink-direct",
       functionName: "deposit",
@@ -245,6 +248,8 @@ describe("PaylinkDirect: deposit flows", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     benchmarkResults.push({
       flowName: "paylink-direct",
       functionName: "deposit (refund_pre_claim)",
@@ -302,6 +307,8 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     benchmarkResults.push({
       flowName: "paylink-direct",

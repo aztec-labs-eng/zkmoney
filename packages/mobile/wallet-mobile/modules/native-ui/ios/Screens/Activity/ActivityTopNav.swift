@@ -17,3 +17,16 @@ struct ActivityTopNav: View {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack(alignment: .top) {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTopNav(
+            title: "Activity",
+            onBack: { print("back") },
+            onFilter: { print("filter") }
+        )
+    }
+}

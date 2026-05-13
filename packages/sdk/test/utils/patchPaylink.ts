@@ -47,13 +47,16 @@ const DIR_TO_CONTRACT_NAME: Record<string, ContractName> = {
 function patchTokenAddress(filePath: string, tokenAddress: string) {
   let source = readFileSync(filePath, "utf-8")
 
-  const placeholder = /global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-  const replacement = `global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${tokenAddress});`
+  const placeholder =
+    /((?:pub\s+)?global\s+TOKEN_ADDRESS\s*:\s*AztecAddress\s*=\s*AztecAddress::from_field\(\s*)[0-9a-fA-Fx]+(\s*,?\s*\)\s*;)/
 
-  if (placeholder.test(source)) {
-    source = source.replace(placeholder, replacement)
+  if (!placeholder.test(source)) {
+    throw new Error(`Could not patch TOKEN_ADDRESS in ${filePath}`)
   }
 
+  source = source.replace(placeholder, (_match, prefix: string, suffix: string) => {
+    return `${prefix}${tokenAddress}${suffix}`
+  })
   writeFileSync(filePath, source)
 }
 

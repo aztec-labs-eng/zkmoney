@@ -120,3 +120,26 @@ struct NumpadView: View {
         }
     }
 }
+
+// MARK: - Preview
+
+private struct NumpadPreviewHost: View {
+    @State private var amount: String = "0"
+
+    var body: some View {
+        ZStack {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            VStack(spacing: 24) {
+                Text(formatDisplayAmount(amount))
+                    .font(.system(size: 56, weight: .semibold))
+                    .foregroundColor(.white)
+                NumpadView(amountText: $amount)
+                    .padding(.horizontal, 20)
+            }
+        }
+    }
+}
+
+#Preview {
+    NumpadPreviewHost()
+}

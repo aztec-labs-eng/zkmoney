@@ -366,3 +366,45 @@ private let AnyShapeFillLinearGradientDisabled = LinearGradient(
     startPoint: .leading,
     endPoint: .trailing
 )
+
+// MARK: - Preview
+
+#Preview("Empty") {
+    let vm = AddressEntrySheetViewModel()
+    vm.visible = true
+    vm.title = "Withdraw to L1"
+    vm.subtitle = "Send your funds to any Ethereum address."
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            AddressEntrySheetContentView(
+                viewModel: vm,
+                onSubmit: { addr, alias in print("submit_\(addr)_\(alias)") },
+                onCancel: { print("cancel") }
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
+#Preview("Filled") {
+    let vm = AddressEntrySheetViewModel()
+    vm.visible = true
+    vm.title = "Withdraw to L1"
+    vm.subtitle = "Send your funds to any Ethereum address."
+    vm.address = "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0"
+    vm.alias = "Cold wallet"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            AddressEntrySheetContentView(
+                viewModel: vm,
+                onSubmit: { addr, alias in print("submit_\(addr)_\(alias)") },
+                onCancel: { print("cancel") }
+            )
+        }
+        .ignoresSafeArea()
+    }
+}

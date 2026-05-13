@@ -71,3 +71,28 @@ struct ModalContainerView<Content: View>: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ModalContainerView(isVisible: .constant(true)) { animateOut in
+        VStack(spacing: 20) {
+            Text("Modal contents")
+                .font(.appTitleMedium)
+                .foregroundColor(.white)
+            Button(action: {
+                print("dismiss_tapped")
+                animateOut()
+            }) {
+                Text("Close")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 12)
+                    .background(Capsule().fill(Color.white.opacity(0.1)))
+            }
+        }
+        .padding(40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

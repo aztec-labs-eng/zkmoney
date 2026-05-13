@@ -29,6 +29,7 @@ import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import type { OriginalFlowKind } from "@obsidion/proving-progress"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -38,6 +39,30 @@ export interface BaseServiceMethodOptions {
   sendOptions?: SendInteractionOptions
   /** If true, profile the transaction before sending (logs gate counts) */
   profile?: boolean
+  /**
+   * Caller-supplied operation id (U1: async send + dual-cancel plan). When
+   * the React-side `usePaymentFlow` mints a fresh op id at Confirm tap, it
+   * threads the id through here so `wallet.sendTx` sees it on the merged
+   * send options. The wallet's `withProvingScope` then registers the
+   * provided id instead of generating one — keeping the synth row's op id
+   * in sync with proving-progress events.
+   */
+  operationId?: string
+  /**
+   * Original-flow kind (U3 + U5: cancel-tx parity). Threaded through
+   * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
+   * their proving-progress events, persisted record, and `cancelled-local`
+   * emission with the right discriminator. Defaults to `"send"` at the
+   * wallet boundary when omitted.
+   */
+  kind?: OriginalFlowKind
+  /**
+   * Optional cancellation predicate. Routers (PaylinkService.claimPaylink,
+   * refundPaylink) check this AFTER consumeNote and BEFORE leaf dispatch;
+   * if true, throw `makePaylinkPreDispatchAbortError`. Per-flavor leaves do
+   * NOT consume this — it is router-only.
+   */
+  isCancelled?: () => boolean
 }
 
 /**
