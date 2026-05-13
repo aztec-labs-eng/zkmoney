@@ -124,7 +124,7 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("happy path", () => {
-    it("processes AztecSendTransfer messages and advances watermarks per conversation", async () => {
+    it("processes AztecSendTransfer messages and advances cursors per conversation", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -150,12 +150,12 @@ describe("XmtpInboxReceiverDriver", () => {
       await driver.pollOnce()
 
       expect(receiver.processMessage).toHaveBeenCalledTimes(3)
-      // Both conversations' watermarks advanced.
+      // Both conversations' cursors advanced.
       const stored = JSON.parse(
-        storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!,
+        storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!,
       )
-      expect(stored.watermarks.convA).toBe(200)
-      expect(stored.watermarks.convB).toBe(150)
+      expect(stored.cursors.convA).toBe(200)
+      expect(stored.cursors.convB).toBe(150)
       expect(stored.installationId).toBe("install-A")
     })
 
@@ -180,7 +180,7 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("status handling", () => {
-    it("keeps watermark unmoved on deferred and re-feeds the message next cycle", async () => {
+    it("keeps cursor unmoved on deferred and re-feeds the message next cycle", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -207,16 +207,16 @@ describe("XmtpInboxReceiverDriver", () => {
       const driver = buildDriver({ xmtp, receiver, storage })
 
       await driver.pollOnce()
-      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      // Watermark stuck at m1.sentNs because m2 deferred.
-      expect(after1.watermarks.convA).toBe(100)
+      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      // Cursor stuck at m1.sentNs because m2 deferred.
+      expect(after1.cursors.convA).toBe(100)
 
       await driver.pollOnce()
       // m2 fed again.
       expect(calls.filter((c) => c === "m2").length).toBe(2)
     })
 
-    it("advances watermark on rejected and duplicate", async () => {
+    it("advances cursor on rejected and duplicate", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -241,11 +241,11 @@ describe("XmtpInboxReceiverDriver", () => {
 
       await driver.pollOnce()
 
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBe(300)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(300)
     })
 
-    it("treats per-message throw from receiver as deferred (watermark unmoved)", async () => {
+    it("treats per-message throw from receiver as deferred (cursor unmoved)", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -264,13 +264,13 @@ describe("XmtpInboxReceiverDriver", () => {
       const driver = buildDriver({ xmtp, receiver, storage })
 
       await driver.pollOnce()
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBe(100)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(100)
     })
   })
 
   describe("content type filtering", () => {
-    it("advances watermark for non-transfer content without calling receiver", async () => {
+    it("advances cursor for non-transfer content without calling receiver", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           {
@@ -292,8 +292,8 @@ describe("XmtpInboxReceiverDriver", () => {
       await driver.pollOnce()
 
       expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBe(300)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(300)
     })
   })
 
@@ -352,14 +352,14 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("installationId binding", () => {
-    it("resets watermark map on installationId mismatch", async () => {
+    it("resets cursor map on installationId mismatch", async () => {
       const storage = new InMemoryStorage()
-      // Pre-seed with a different installationId and a populated watermark.
+      // Pre-seed with a different installationId and a populated cursor.
       await storage.setItem(
-        "@obsidion/xmtp-inbox-driver/watermarks/v1",
+        "@obsidion/xmtp-inbox-driver/cursors/v1",
         JSON.stringify({
           installationId: "install-OLD",
-          watermarks: { convA: 999 },
+          cursors: { convA: 999 },
         }),
       )
 
@@ -380,9 +380,9 @@ describe("XmtpInboxReceiverDriver", () => {
 
       // The reset clears the stale 999, so m1 (sentNs=100) is reprocessed.
       expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.installationId).toBe("install-NEW")
-      expect(stored.watermarks.convA).toBe(100)
+      expect(stored.cursors.convA).toBe(100)
     })
   })
 
@@ -417,22 +417,22 @@ describe("XmtpInboxReceiverDriver", () => {
       // First cycle processes a1, a2 — budget exhausts mid-convA.
       await driver.pollOnce()
       expect(receiver.processMessage).toHaveBeenCalledTimes(2)
-      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBe(200)
+      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(200)
       expect(stored.resumeConversationId).toBe("convA")
 
       // Second cycle resumes at convA, processes a3, then convB b1 — exhausts again.
       await driver.pollOnce()
-      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBe(300)
-      expect(stored.watermarks.convB).toBe(110)
+      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(300)
+      expect(stored.cursors.convB).toBe(110)
       expect(stored.resumeConversationId).toBe("convB")
 
       // Third cycle: starts at convB (b2), continues to convC (c1) — done.
       await driver.pollOnce()
-      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convB).toBe(220)
-      expect(stored.watermarks.convC).toBe(120)
+      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convB).toBe(220)
+      expect(stored.cursors.convC).toBe(120)
       expect(stored.resumeConversationId).toBeUndefined()
     })
   })
@@ -471,7 +471,7 @@ describe("XmtpInboxReceiverDriver", () => {
       expect(receiver.processMessage).not.toHaveBeenCalled()
     })
 
-    it("messagesAfter throw on one conversation leaves its watermark unmoved and continues", async () => {
+    it("messagesAfter throw on one conversation leaves its cursor unmoved and continues", async () => {
       const xmtp = buildFakeXmtp({
         conversations: [
           { id: "convA", messages: [transferMsg("m1", 100)] },
@@ -492,9 +492,9 @@ describe("XmtpInboxReceiverDriver", () => {
       await driver.pollOnce()
 
       expect(receiver.processMessage).toHaveBeenCalledTimes(1)
-      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/watermarks/v1")!)
-      expect(stored.watermarks.convA).toBeUndefined()
-      expect(stored.watermarks.convB).toBe(200)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBeUndefined()
+      expect(stored.cursors.convB).toBe(200)
     })
 
     it("listConversations throw aborts the cycle silently", async () => {

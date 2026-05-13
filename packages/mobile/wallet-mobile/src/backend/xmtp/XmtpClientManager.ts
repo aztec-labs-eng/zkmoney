@@ -108,8 +108,8 @@ export class XmtpClientManager {
   /**
    * Stable XMTP installation id for the current client, or `null` when the
    * client isn't ready. Used by `XmtpInboxReceiverDriver` to bind the
-   * persisted watermark map to an installation so a backup-restore (which
-   * keeps the inboxId but rotates the installationId) triggers a watermark
+   * persisted cursor map to an installation so a backup-restore (which
+   * keeps the inboxId but rotates the installationId) triggers a cursor
    * reset rather than silently skipping unread messages.
    */
   get installationId(): string | null {
@@ -117,7 +117,7 @@ export class XmtpClientManager {
   }
 
   /**
-   * Fetch messages newer than the given `sentNs` watermark for a single
+   * Fetch messages newer than the given `sentNs` cursor for a single
    * conversation. Returns SDK `DecodedMessage` objects in ascending sentNs
    * order. Callers decide which content types to act on.
    *
@@ -129,7 +129,7 @@ export class XmtpClientManager {
    * IMPORTANT: `client.conversations.sync()` only refreshes the conversation
    * *list*; it does NOT pull message bodies for existing conversations. We
    * `await conversation.sync()` here so `messages(...)` returns messages
-   * that have actually arrived on the network since the watermark, not just
+   * that have actually arrived on the network since the cursor, not just
    * whatever was previously cached on this installation. Per
    * `@xmtp/react-native-sdk` 5.7.0 `Conversation.d.ts`:
    *   "Synchronizes the conversation with the network to fetch the latest

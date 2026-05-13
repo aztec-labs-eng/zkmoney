@@ -21,12 +21,12 @@
  * unrelated to the receiver loop.
  *
  * Correctness invariants:
- *   - Watermark map is bound to the live xmtpInstallationId. On mismatch
+ *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
  *     (backup-restore rotates the installation), all per-conversation
- *     watermarks reset; the in-lock txHash idempotency at the store layer
+ *     cursors reset; the in-lock txHash idempotency at the store layer
  *     defends against duplicate rows on the reprocess.
- *   - Watermark advances on accepted | rejected | duplicate. On deferred
- *     (or a per-message throw), the watermark stays unmoved and the
+ *   - Cursor advances on accepted | rejected | duplicate. On deferred
+ *     (or a per-message throw), the cursor stays unmoved and the
  *     message is re-presented on the next cycle.
  *   - Verifier-call budget is global per pollOnce (50); when exhausted,
  *     the next cycle resumes from `resumeConversationId` so under
@@ -77,7 +77,7 @@ import { type AztecSendTransferContent } from "@obsidion/sdk"
 
 const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
-const WATERMARK_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/watermarks/v1"
+const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
 // Hardcoded to match the string the XMTP RN SDK puts on
 // `DecodedMessage.contentTypeId`. Matches the precedent in
@@ -96,9 +96,9 @@ interface DriverLogger {
   warn: (...args: unknown[]) => void
 }
 
-interface WatermarkMap {
+interface CursorMap {
   installationId: string | null
-  watermarks: Record<string, number> // conversationId -> lastSentNs
+  cursors: Record<string, number> // conversationId -> lastSentNs
   resumeConversationId?: string
 }
 
@@ -152,7 +152,7 @@ export class XmtpInboxReceiverDriver {
   private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
   private running = false
-  private state: WatermarkMap = { installationId: null, watermarks: {} }
+  private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
 
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
@@ -219,18 +219,18 @@ export class XmtpInboxReceiverDriver {
       return
     }
 
-    // installationId mismatch resets all watermarks. Bound to the live
+    // installationId mismatch resets all cursors. Bound to the live
     // client so a backup-restore (new installationId, same inboxId)
     // triggers a reset rather than silently skipping unread messages.
     const liveInstallationId = this.opts.xmtp.installationId
     if (liveInstallationId && this.state.installationId !== liveInstallationId) {
-      this.log("installationId mismatch — resetting watermark map", {
+      this.log("installationId mismatch — resetting cursor map", {
         was: this.state.installationId,
         now: liveInstallationId,
       })
       this.state = {
         installationId: liveInstallationId,
-        watermarks: {},
+        cursors: {},
       }
     }
 
@@ -344,10 +344,10 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * Process one conversation's messages newer than its watermark. Advances
-   * the watermark for skipped (non-transfer) messages eagerly so we don't
+   * Process one conversation's messages newer than its cursor. Advances
+   * the cursor for skipped (non-transfer) messages eagerly so we don't
    * re-scan text history every cycle. For AztecSendTransfer messages, the
-   * watermark only advances after the receiver returns a terminal status
+   * cursor only advances after the receiver returns a terminal status
    * for that specific message.
    */
   private async processConversation(
@@ -356,11 +356,11 @@ export class XmtpInboxReceiverDriver {
     currentAccount: CurrentAccountInfo,
   ): Promise<{ budgetRemaining: number; exhaustedMidConversation: boolean }> {
     const convId = getConvId(conv)
-    const watermark = this.state.watermarks[convId] ?? 0
+    const cursor = this.state.cursors[convId] ?? 0
 
     let messages: DecodedMessage<any>[]
     try {
-      messages = await this.opts.xmtp.messagesAfter(conv, watermark)
+      messages = await this.opts.xmtp.messagesAfter(conv, cursor)
     } catch (err) {
       this.warn("messagesAfter failed", { convId, err })
       return { budgetRemaining: budget, exhaustedMidConversation: false }
@@ -376,13 +376,13 @@ export class XmtpInboxReceiverDriver {
 
     this.debug("conv messages", {
       convId: shortenId(convId),
-      watermarkBefore: watermark,
+      cursorBefore: cursor,
       messages: messages.length,
       contentTypeIds: messages.map((m) => m.contentTypeId),
     })
 
     const seen = new Set<string>()
-    let advancedTo = watermark
+    let advancedTo = cursor
     let budgetRemaining = budget
 
     for (const msg of messages) {
@@ -391,7 +391,7 @@ export class XmtpInboxReceiverDriver {
       seen.add(dedupKey)
 
       if (msg.contentTypeId !== AZTEC_SEND_TRANSFER_TYPE_ID) {
-        // Non-transfer content (text, reaction, etc.) — advance watermark
+        // Non-transfer content (text, reaction, etc.) — advance cursor
         // and skip. No verifier budget consumed.
         advancedTo = msg.sentNs
         continue
@@ -400,7 +400,7 @@ export class XmtpInboxReceiverDriver {
       if (budgetRemaining === 0) {
         // Budget exhausted; commit advances so far and bail out of this
         // conversation. The caller signals next-cycle resume here.
-        this.state.watermarks[convId] = advancedTo
+        this.state.cursors[convId] = advancedTo
         return { budgetRemaining: 0, exhaustedMidConversation: true }
       }
 
@@ -425,11 +425,11 @@ export class XmtpInboxReceiverDriver {
           currentAccount,
         })
       } catch (err) {
-        // Per-message throw is treated as deferred — leave watermark at
+        // Per-message throw is treated as deferred — leave cursor at
         // the last successful advance and the message will be re-presented
         // on the next cycle.
         this.warn("receiver.processMessage threw", { convId, msgId: msg.id, err })
-        this.state.watermarks[convId] = advancedTo
+        this.state.cursors[convId] = advancedTo
         return { budgetRemaining, exhaustedMidConversation: false }
       }
 
@@ -443,7 +443,7 @@ export class XmtpInboxReceiverDriver {
       if (result.status === "deferred") {
         // Hold the line at the last successfully-processed message. The
         // next cycle will re-feed this one and any after it.
-        this.state.watermarks[convId] = advancedTo
+        this.state.cursors[convId] = advancedTo
         return { budgetRemaining, exhaustedMidConversation: false }
       }
 
@@ -451,10 +451,10 @@ export class XmtpInboxReceiverDriver {
       advancedTo = msg.sentNs
     }
 
-    this.state.watermarks[convId] = advancedTo
+    this.state.cursors[convId] = advancedTo
     this.debug("conv done", {
       convId: shortenId(convId),
-      watermarkAfter: advancedTo,
+      cursorAfter: advancedTo,
       budgetRemaining,
     })
     return { budgetRemaining, exhaustedMidConversation: false }
@@ -464,31 +464,31 @@ export class XmtpInboxReceiverDriver {
     if (this.loaded) return
     this.loaded = true
     try {
-      const json = await this.opts.asyncStorage.getItem(WATERMARK_STORAGE_KEY)
+      const json = await this.opts.asyncStorage.getItem(CURSOR_STORAGE_KEY)
       if (!json) return
-      const parsed = JSON.parse(json) as WatermarkMap
+      const parsed = JSON.parse(json) as CursorMap
       if (
         parsed &&
         typeof parsed === "object" &&
-        parsed.watermarks &&
-        typeof parsed.watermarks === "object"
+        parsed.cursors &&
+        typeof parsed.cursors === "object"
       ) {
         this.state = {
           installationId: parsed.installationId ?? null,
-          watermarks: { ...parsed.watermarks },
+          cursors: { ...parsed.cursors },
           resumeConversationId: parsed.resumeConversationId,
         }
       }
     } catch (err) {
-      this.warn("loading watermark map failed", err)
+      this.warn("loading cursor map failed", err)
     }
   }
 
   private async persist(): Promise<void> {
     try {
-      await this.opts.asyncStorage.setItem(WATERMARK_STORAGE_KEY, JSON.stringify(this.state))
+      await this.opts.asyncStorage.setItem(CURSOR_STORAGE_KEY, JSON.stringify(this.state))
     } catch (err) {
-      this.warn("persisting watermark map failed", err)
+      this.warn("persisting cursor map failed", err)
     }
   }
 

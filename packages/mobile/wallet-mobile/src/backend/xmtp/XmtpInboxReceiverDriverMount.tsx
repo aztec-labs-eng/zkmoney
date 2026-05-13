@@ -215,7 +215,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // (`[TransferReceiver] verifier rejected { reason }`, etc.) surface
       // in the Metro console. Without this, the default noopLogger swallows
       // them and a rejected receive looks indistinguishable from a
-      // never-received message — the watermark advances, no row appears,
+      // never-received message — the cursor advances, no row appears,
       // and there's no breadcrumb explaining why.
       const receiverLogger = {
         warn: (message: string, context?: Record<string, unknown>) => {
