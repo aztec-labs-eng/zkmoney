@@ -23,7 +23,7 @@ import {
   EnsGatewayXmtpClient,
   type XmtpPeerRecord,
 } from "../backend/xmtp/EnsGatewayXmtpClient"
-import { ENS_GATEWAY_URL } from "../config"
+import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
 
 const REFRESH_INTERVAL_MS = 5_000
 
@@ -168,7 +168,7 @@ async function summarize(
 
   const peerXmtpAddress = await manager.getDmPeerAddress(conversation)
   const peerRecord = peerXmtpAddress
-    ? await ensClient.resolveByXmtpAddress(peerXmtpAddress).catch(() => null)
+    ? await ensClient.resolveByXmtpAddress(peerXmtpAddress, ROLLUP_ID).catch(() => null)
     : null
 
   let lastMessagePreview: string | null = null

@@ -40,14 +40,11 @@ export interface OwnerRecord {
 
 /**
  * Returned when reverse-resolving an XMTP Ethereum-format address to its
- * owning tag and canonical identity bundle. Rollup is optional — when not
- * supplied, the store returns the most-recently-active L2 binding.
+ * owning tag and L2 address on a specific rollup.
  */
 export interface XmtpResolution {
   tag: string
   l2Address: string
-  rollupId: string
-  taggingPublicKey: string
   xmtpAddress: string
 }
 
@@ -84,10 +81,13 @@ export interface IUserStore {
   // ── XMTP queries ───────────────────────────────────────────────────────
 
   /**
-   * Reverse-resolve an xmtp_address to the owning tag + canonical identity
-   * bundle. Case-insensitive on the input.
+   * Reverse-resolve an xmtp_address to the owning tag + rollup-scoped L2
+   * address. Case-insensitive on the input.
    */
-  resolveByXmtpAddress(xmtpAddress: string): Promise<XmtpResolution | undefined>
+  resolveByXmtpAddress(
+    xmtpAddress: string,
+    rollupId: string,
+  ): Promise<XmtpResolution | undefined>
 
   // ── Mutations ─────────────────────────────────────────────────────────
 

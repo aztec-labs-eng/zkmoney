@@ -6,11 +6,13 @@ createResolveXmtpRouter GET /:xmtpAddress
 │   │   └── it should respond 400 with validation failed error
 │   └── when address contains non-hex characters
 │       └── it should respond 400 with validation failed error
+├── given address is valid but rollup query is missing or invalid
+│   ├── it should respond 400 when rollup is missing
+│   └── it should respond 400 when rollup is too long
 ├── given address is valid but not found
 │   └── it should respond 404
 ├── given address is found
-│   ├── it should respond 200 with the full identity bundle
-│   ├── it passes the mixed-case input through to the store for case-insensitive lookup
-│   └── it renders null xmtpInboxId when the store has none
+│   ├── it should respond 200 with the tag and rollup-scoped L2 binding
+│   └── it passes the mixed-case input through to the store for case-insensitive lookup
 └── given userStore.resolveByXmtpAddress throws
     └── it should respond 500 with the error message

@@ -28,8 +28,7 @@ import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createLogger } from "@aztec/foundation/log"
-import { foundry, mainnet, sepolia } from "viem/chains"
-import type { Chain } from "viem"
+import { foundry, sepolia } from "viem/chains"
 import type { Address, Hex } from "viem"
 import { JobQueue } from "./src/JobQueue.js"
 import { BridgeService } from "./src/BridgeService.js"
@@ -105,27 +104,10 @@ export function createApp(
 ): Express {
   const app: Express = express()
 
-  // CORS: `origin: true` reflects whatever Origin the caller sends back, so
-  // combined with `credentials: true` it's effectively open. Drive the
-  // allowlist from env (comma-separated) so production can lock this down.
-  // Default falls back to `origin: true` ONLY when RELAYER_ALLOWED_ORIGINS
-  // is unset AND NODE_ENV !== "production" — easier local development.
-  const allowedOrigins = (process.env.RELAYER_ALLOWED_ORIGINS ?? "")
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean)
-  const prod = process.env.NODE_ENV === "production"
-  const corsOrigin: boolean | string | string[] =
-    allowedOrigins.length > 0
-      ? allowedOrigins
-      : prod
-      ? false // production without an allowlist = reject all cross-origin
-      : true
-
   app.use(
     cors({
       credentials: true,
-      origin: corsOrigin,
+      origin: true,
       methods: ["GET", "POST", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
       preflightContinue: false,

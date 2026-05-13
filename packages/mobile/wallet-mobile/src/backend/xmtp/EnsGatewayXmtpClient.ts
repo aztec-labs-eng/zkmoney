@@ -3,7 +3,8 @@
  * resolver surface (Unit 2 of the XMTP identity consolidation plan).
  *
  * Reverse-resolve (`/resolve-xmtp/:address`) answers "who owns this XMTP
- * address?", returning the canonical tag + L2 binding or null on 404.
+ * address?", returning the canonical tag + L2 binding for a rollup or null
+ * on 404.
  * Forward-resolve (`/resolve-l2/:tag`) is already covered by TagService in
  * @obsidion/front-core; this module wraps only the reverse path plus a
  * convenience forward helper so hooks depend on a single import.
@@ -12,8 +13,6 @@
 export interface XmtpPeerRecord {
   tag: string
   l2Address: string
-  rollupId: string
-  taggingPublicKey: string
   xmtpAddress: string
 }
 
@@ -26,8 +25,13 @@ export class EnsGatewayXmtpClient {
    * other network / 5xx errors — callers that must degrade silently should
    * wrap in try/catch.
    */
-  async resolveByXmtpAddress(xmtpAddress: string): Promise<XmtpPeerRecord | null> {
-    const url = `${this.trimmedBase()}/resolve-xmtp/${encodeURIComponent(xmtpAddress)}`
+  async resolveByXmtpAddress(
+    xmtpAddress: string,
+    rollupId: string,
+  ): Promise<XmtpPeerRecord | null> {
+    const url =
+      `${this.trimmedBase()}/resolve-xmtp/${encodeURIComponent(xmtpAddress)}` +
+      `?rollup=${encodeURIComponent(rollupId)}`
     const res = await fetch(url)
     if (res.status === 404) return null
     if (!res.ok) {

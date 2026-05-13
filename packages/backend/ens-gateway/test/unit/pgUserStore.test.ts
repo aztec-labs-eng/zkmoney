@@ -130,18 +130,29 @@ describe("users table — identity anchored on tagging public key", () => {
 // ── XMTP reverse resolution ──────────────────────────────────────────────────
 
 describe("resolveByXmtpAddress — reverse lookup", () => {
-  it("returns full identity bundle for a bound xmtp address", async () => {
+  it("returns tag and L2 address for a bound xmtp address on the requested rollup", async () => {
     await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
       xmtpAddress: ALICE_XMTP,
     })
 
-    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP, ROLLUP_A)
     expect(res).toBeDefined()
     expect(res!.tag).toBe("alice")
     expect(res!.l2Address).toBe(ALICE_ADDR)
-    expect(res!.rollupId).toBe(ROLLUP_A)
-    expect(res!.taggingPublicKey).toBe(ALICE_TPK)
     expect(res!.xmtpAddress).toBe(ALICE_XMTP)
+  })
+
+  it("uses the requested rollup to choose the L2 binding", async () => {
+    const addrB = "0x" + "dd".repeat(32)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+    await store.registerL2Address(ALICE_TPK, addrB, ROLLUP_B)
+
+    const resA = await store.resolveByXmtpAddress(ALICE_XMTP, ROLLUP_A)
+    const resB = await store.resolveByXmtpAddress(ALICE_XMTP, ROLLUP_B)
+    expect(resA!.l2Address).toBe(ALICE_ADDR)
+    expect(resB!.l2Address).toBe(addrB)
   })
 
   it("is case-insensitive on input", async () => {
@@ -149,8 +160,8 @@ describe("resolveByXmtpAddress — reverse lookup", () => {
       xmtpAddress: ALICE_XMTP,
     })
 
-    const lower = await store.resolveByXmtpAddress(ALICE_XMTP.toLowerCase())
-    const upper = await store.resolveByXmtpAddress(ALICE_XMTP.toUpperCase())
+    const lower = await store.resolveByXmtpAddress(ALICE_XMTP.toLowerCase(), ROLLUP_A)
+    const upper = await store.resolveByXmtpAddress(ALICE_XMTP.toUpperCase(), ROLLUP_A)
     expect(lower).toBeDefined()
     expect(upper).toBeDefined()
     expect(lower!.tag).toBe("alice")
@@ -158,10 +169,18 @@ describe("resolveByXmtpAddress — reverse lookup", () => {
   })
 
   it("returns undefined for an unbound xmtp address", async () => {
-    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP, ROLLUP_A)
     expect(res).toBeUndefined()
   })
 
+  it("returns undefined when the xmtp address has no binding on the requested rollup", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP, ROLLUP_B)
+    expect(res).toBeUndefined()
+  })
 })
 
 // ── name_bindings table tests ───────────────────────────────────────────────

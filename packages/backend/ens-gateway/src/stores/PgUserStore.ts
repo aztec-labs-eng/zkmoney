@@ -164,22 +164,24 @@ export class PgUserStore implements IUserStore {
 
   // ── XMTP queries ────────────────────────────────────────────────────────
 
-  async resolveByXmtpAddress(xmtpAddress: string): Promise<XmtpResolution | undefined> {
+  async resolveByXmtpAddress(
+    xmtpAddress: string,
+    rollupId: string,
+  ): Promise<XmtpResolution | undefined> {
     // Case-insensitive lookup; response carries the stored casing.
     const result = await this.pool.query(
       `SELECT
-         u.tagging_public_key,
          u.xmtp_address,
          nb.name AS tag,
-         lb.l2_address,
-         lb.rollup_id
+         lb.l2_address
        FROM users u
        JOIN name_bindings nb ON nb.user_id = u.id AND nb.is_active = true
        JOIN l2_bindings lb ON lb.user_id = u.id AND lb.is_active = true
        WHERE lower(u.xmtp_address) = lower($1)
+         AND lb.rollup_id = $2
        ORDER BY lb.created_at DESC
        LIMIT 1`,
-      [xmtpAddress],
+      [xmtpAddress, rollupId],
     )
 
     if (result.rows.length === 0) return undefined
@@ -188,8 +190,6 @@ export class PgUserStore implements IUserStore {
     return {
       tag: row.tag,
       l2Address: row.l2_address,
-      rollupId: row.rollup_id,
-      taggingPublicKey: row.tagging_public_key,
       xmtpAddress: row.xmtp_address,
     }
   }
