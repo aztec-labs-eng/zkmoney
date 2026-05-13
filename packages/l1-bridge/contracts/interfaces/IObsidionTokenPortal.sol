@@ -7,11 +7,10 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
  * @title IObsidionTokenPortal
  * @notice Interface for the Obsidion Token Portal
  *
- *         Phase C of the oxide-interop refactor pins the surface to match
- *         oxide's `TEEPortal` selectors and event topics. Two trailing
- *         arguments — `_predicateAuth` on deposit and `_teeSignature` on
- *         withdraw — are plumbed for the §5 / §8.4 follow-up seams and
- *         ignored today.
+ *         The surface matches oxide's `TEEPortal` selectors and event topics.
+ *         Two trailing arguments — `_predicateAuth` on deposit and
+ *         `_teeSignature` on withdraw — are plumbed for the IPredicate and
+ *         TEE-attestation follow-up seams and ignored today.
  */
 interface IObsidionTokenPortal {
     /**
@@ -29,8 +28,8 @@ interface IObsidionTokenPortal {
 
     /**
      * @notice Withdraw tokens from the portal to an L1 recipient
-     * @dev Trailing `_teeSignature` is the §8.4 TEE-attestation seam — pass
-     *      empty bytes today. Selector after Phase C is 0x016cb283.
+     * @dev Trailing `_teeSignature` is the TEE-attestation seam — pass empty
+     *      bytes today. Selector is 0x016cb283.
      * @param recipient The L1 recipient address
      * @param amount The amount to withdraw
      * @param checkpointNumber The checkpoint number containing the message

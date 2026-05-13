@@ -49,11 +49,9 @@ export interface L2ClaimerConfig {
 /**
  * Parameters for claiming tokens on L2.
  *
- * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
- * §3.2) drops `stealthTag` and `nonce` from the contract surface: the bridge's
- * `claim(recipient, amount, shared_secret, message_leaf_index)` recomputes the
- * stealth tag internally from `(shared_secret, recipient)`. Consumers no
- * longer thread these fields end-to-end.
+ * The bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`,
+ * so `stealthTag` and `nonce` are not threaded through the call.
  */
 export interface ClaimParams {
   /** L2 recipient address */

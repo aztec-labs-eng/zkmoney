@@ -161,8 +161,8 @@ describe("Stealth Tag Computation", () => {
 })
 
 describe("Stealth Recipient Hash", () => {
-  // Phase A.2 collapsed the recipient_hash signature onto the oxide shape:
-  // `(sharedSecret, recipient, portal, l1ChainId)`. Nonce no longer feeds the
+  // recipient_hash signature matches the oxide shape:
+  // `(sharedSecret, recipient, portal, l1ChainId)`. Nonce doesn't feed the
   // on-chain commitment; per-deposit uniqueness comes from sharedSecret freshness.
   const SAMPLE_RECIPIENT = AztecAddress.fromString(TEST_RECIPIENT)
 

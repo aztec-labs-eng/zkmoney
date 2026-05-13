@@ -42,10 +42,9 @@ contract MockERC20 is IERC20 {
     }
 }
 
-// Minimal mock portal that records deposits.
-// Phase C: matches oxide `deposit(bytes32,uint256,bytes)` and records the
-// trailing predicateAuth blob so we can assert StealthDeposit passes the
-// empty bytes value.
+// Minimal mock portal that records deposits. Matches oxide
+// `deposit(bytes32,uint256,bytes)` and records the trailing predicateAuth
+// blob so we can assert StealthDeposit passes the empty bytes value.
 contract MockPortal {
     IERC20 public underlying;
     bytes32 public lastRecipientHash;
@@ -126,7 +125,7 @@ contract StealthDepositTest is Test {
         assertEq(portal.lastAmount(), amount, "portal should have correct amount");
     }
 
-    // ── Phase C: StealthDeposit calls oxide-shape deposit() with empty predicateAuth ──
+    // ── StealthDeposit calls oxide-shape deposit() with empty predicateAuth ──
 
     function test_ConstructorCallsDepositWithEmptyPredicateAuth() public {
         bytes32 recipientHash = bytes32(uint256(0xCAFE));
@@ -140,8 +139,8 @@ contract StealthDepositTest is Test {
 
         factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
 
-        // Phase C: StealthDeposit must invoke `deposit(bytes32,uint256,bytes)` and
-        // pass empty bytes for `_predicateAuth` (no predicate gating yet — §5 seam).
+        // StealthDeposit must invoke `deposit(bytes32,uint256,bytes)` and pass
+        // empty bytes for `_predicateAuth` (no predicate gating yet — IPredicate seam).
         assertEq(portal.lastPredicateAuth().length, 0, "predicateAuth should be empty bytes");
     }
 

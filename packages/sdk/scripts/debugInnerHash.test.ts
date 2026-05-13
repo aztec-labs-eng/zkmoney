@@ -1,16 +1,8 @@
 /**
- * Phase E — selector parity for the oxide-aligned bridge content hashes.
+ * Selector parity for the oxide-aligned bridge content hashes.
  *
- * Before the oxide-interop refactor (docs/plans/oxide-interop-refactor.md),
- * this file used `computeInnerAuthWitHash` to probe legacy authwit-driven
- * paylink burn flows against `burn_private`, `exit_to_l1_private`, and
- * `transfer_private_to_private` selectors. After Phase B consolidated the
- * bridge and Phase C/D ripped the authwit nonce out of the L2 withdraw,
- * those selectors are gone — the bridge owns balances directly and burns
- * inline from `withdraw`, with no cross-contract authwit roundtrip.
- *
- * What stays load-bearing is the *content-hash* selector strings, which
- * appear byte-for-byte inside the L1↔L2 message commitments (plan §3.3):
+ * The content-hash selector strings appear byte-for-byte inside the L1↔L2
+ * message commitments:
  *
  *   claim_content_hash             ← keccak256("claim(bytes32,uint256)")[:4]
  *   withdraw_content_hash          ← keccak256("withdraw(address,uint256)")[:4]

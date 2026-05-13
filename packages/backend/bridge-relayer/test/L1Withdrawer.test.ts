@@ -421,12 +421,11 @@ describe("L1Withdrawer withdrawFunds path", () => {
     expect(hasMessageBeenConsumedAtEpoch).toHaveBeenCalledTimes(2)
   })
 
-  it("calls portal.withdraw with the post-Phase-C 6-arg surface (no withCaller; trailing _teeSignature)", async () => {
-    // Phase C of the oxide-interop refactor pinned portal.withdraw to
-    // (recipient, amount, checkpoint, leafIndex, path, _teeSignature) —
-    // the `bool withCaller` slot was dropped and a trailing empty bytes
-    // `_teeSignature` was appended. Phase D plumbs `"0x"` for the seam
-    // until TEE infrastructure lands.
+  it("calls portal.withdraw with the 6-arg surface (no withCaller; trailing _teeSignature)", async () => {
+    // portal.withdraw is (recipient, amount, checkpoint, leafIndex, path,
+    // _teeSignature). There is no `bool withCaller`; the trailing empty
+    // `_teeSignature` is the TEE-attestation seam, plumbed as `"0x"` until
+    // TEE infrastructure lands.
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()
     const outbox = makeOutboxContract(
@@ -451,7 +450,7 @@ describe("L1Withdrawer withdrawFunds path", () => {
     expect(typeof callArgs[3]).toBe("bigint")
     // [4] sibling path — array of hex strings
     expect(Array.isArray(callArgs[4])).toBe(true)
-    // [5] _teeSignature — trailing empty bytes per §8.4 seam
+    // [5] _teeSignature — trailing empty bytes for the TEE-attestation seam
     expect(callArgs[5]).toBe("0x")
   })
 

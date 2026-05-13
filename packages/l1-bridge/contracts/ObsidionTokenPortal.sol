@@ -46,7 +46,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
   // ============ Events ============
 
-  /// @notice Phase C: emitted on every successful L1 -> L2 deposit message.
+  /// @notice Emitted on every successful L1 -> L2 deposit message.
   /// @dev Topic and shape match oxide's `TEEPortal.Deposit`.
   event Deposit(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
 
@@ -240,8 +240,8 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
    *      rollup (and adminOverride is not active), the portal pauses itself and returns
    *      early (no-op). The pause state write persists because we return instead of reverting.
    *
-   *      Phase C: signature matches oxide `deposit(bytes32,uint256,bytes)`. The
-   *      `_predicateAuth` trailing bytes argument is the §5 IPredicate gate seam —
+   *      Signature matches oxide `deposit(bytes32,uint256,bytes)`. The
+   *      `_predicateAuth` trailing bytes argument is the IPredicate gate seam —
    *      ignored today; a future Predicate adoption fills it in without re-shape.
    *
    * @param recipientHash Hash of (DOMAIN || chainId || portal || stealth_tag)
@@ -258,12 +258,12 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     if (!initialized) revert NotInitialized();
     if (_autoPauseIfRegistryMismatch()) return (bytes32(0), 0);
 
-    // §5: IPredicate gate is a pass-through during this refactor. Argument is
-    // accepted on the wire so a future Predicate adoption is mechanical.
+    // IPredicate gate is a pass-through today. Argument is accepted on the
+    // wire so a future Predicate adoption is mechanical.
     _predicateAuth; // explicitly unused
 
-    // Phase A.2: route through the oxide-aligned hash library. Layout
-    // byte-for-byte with oxide's `claim(bytes32,uint256)` content hash.
+    // Route through the oxide-aligned hash library. Layout is byte-for-byte
+    // with oxide's `claim(bytes32,uint256)` content hash.
     bytes32 contentHash = OxideHash.computeClaimContentHash(recipientHash, amount);
 
     // Hold the tokens in the portal
@@ -288,12 +288,12 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
    *      rollup (and adminOverride is not active), the portal pauses itself and returns
    *      early (no-op). The pause state write persists because we return instead of reverting.
    *
-   *      Phase C: `bool withCaller` is removed (oxide's portal is permissionless and
-   *      the L2 emit no longer carries a caller binding — already enforced in the
-   *      content hash since Phase A). The trailing `_teeSignature` bytes argument is
-   *      the §8.4 TEE-attestation seam — accepted but ignored today; the relayer
-   *      passes empty bytes. When the TEE infrastructure is stood up, only the
-   *      relayer's data source for that field changes.
+   *      There is no `bool withCaller` (oxide's portal is permissionless and the
+   *      L2 emit carries no caller binding — the content hash enforces this).
+   *      The trailing `_teeSignature` bytes argument is the TEE-attestation
+   *      seam — accepted but ignored today; the relayer passes empty bytes.
+   *      When the TEE infrastructure is stood up, only the relayer's data
+   *      source for that field changes.
    *
    * @param recipient The L1 recipient address to receive withdrawn tokens
    * @param amount The amount to withdraw
@@ -313,7 +313,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     if (!initialized) revert NotInitialized();
     if (_autoPauseIfRegistryMismatch()) return;
 
-    // §8.4: TEE-attestation seam. Argument is plumbed end-to-end so a future
+    // TEE-attestation seam. Argument is plumbed end-to-end so a future
     // TEE-signed bytes source can fill it in without re-shaping callers.
     _teeSignature; // explicitly unused
 

@@ -171,11 +171,11 @@ export const ObsidionTokenPortalAbi = [
 
   // Functions
   //
-  // Phase C: portal entry points match oxide `TEEPortal`.
+  // Portal entry points match oxide `TEEPortal`.
   //   deposit(bytes32,uint256,bytes)                                       -> 0x1acc8486
   //   withdraw(address,uint256,uint256,uint256,bytes32[],bytes)            -> 0x016cb283
-  // The trailing `bytes` arguments are the §5 / §8.4 follow-up seams and
-  // accept empty bytes today.
+  // The trailing `bytes` arguments are the IPredicate and TEE-attestation
+  // follow-up seams; pass empty bytes today.
   {
     name: "deposit",
     type: "function",

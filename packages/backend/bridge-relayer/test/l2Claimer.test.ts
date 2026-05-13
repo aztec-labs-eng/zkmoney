@@ -59,7 +59,7 @@ function createMockAdminAccount() {
  * Creates a mock bridge contract where `.methods.claim(...).send()`
  * behavior is controlled by the provided `sendFn`.
  *
- * Post Phase D the bridge surface is `claim(recipient, amount, shared_secret,
+ * The bridge surface is `claim(recipient, amount, shared_secret,
  * message_leaf_index)` — the stealth tag is recomputed internally.
  */
 function createMockBridge(sendFn: (opts: any) => Promise<any>) {
@@ -226,7 +226,7 @@ describe("L2Claimer retry + fee bump", () => {
     expect(opts2.fee.gasSettings.maxFeesPerGas.feePerDaGas).toBe(10n)
   })
 
-  it("calls bridge.claim (not claim_private) with the post-Phase-D 4-arg surface", async () => {
+  it("calls bridge.claim (not claim_private) with the 4-arg surface", async () => {
     const sendSpy = vi.fn().mockResolvedValue({
       receipt: { txHash: { toString: () => "0xargs" } },
     })
@@ -236,9 +236,8 @@ describe("L2Claimer retry + fee bump", () => {
 
     const bridgeContract = (claimer as any).bridgeContract
     expect(bridgeContract.methods.claim).toHaveBeenCalledTimes(1)
-    // Post-Phase-D `claim` is exactly 4 args: (recipient, amount, sharedSecret, leafIndex).
-    // The dropped `stealthTag` and `nonce` arguments must not be plumbed
-    // through anymore.
+    // `claim` is exactly 4 args: (recipient, amount, sharedSecret, leafIndex).
+    // `stealthTag` and `nonce` are not plumbed through.
     const args = bridgeContract.methods.claim.mock.calls[0]
     expect(args).toHaveLength(4)
     expect(args[0]).toBe(MOCK_ADDRESS) // recipient
@@ -250,9 +249,9 @@ describe("L2Claimer retry + fee bump", () => {
   })
 
   it("ClaimParams type does not carry dropped stealthTag / nonce fields", () => {
-    // Type-narrowing test (Phase D): the post-refactor shape MUST NOT include
-    // these fields. If a future change re-adds either to the interface, this
-    // file fails to compile. The runtime assertion below is a guardrail.
+    // Type-narrowing test: the shape MUST NOT include these fields. If a
+    // future change re-adds either to the interface, this file fails to
+    // compile. The runtime assertion below is a guardrail.
     const params = makeClaimParams()
     expect("stealthTag" in params).toBe(false)
     expect("nonce" in params).toBe(false)

@@ -2,12 +2,10 @@
 // Re-run whenever the fixture changes:
 //   node scripts/gen-parity-tests.mjs
 //
-// The Noir test file calls `compute_stealth_tag`, `compute_stealth_recipient_hash`
-// (via the `parity_recipient_hash` wrapper that drops the obsidion-only `nonce`),
-// `get_claim_content_hash`, `get_withdraw_content_hash`, and the Phase A.2
-// stub-target `get_register_signer_content_hash`. Phase A.1 RED expects all
-// five hashes to mismatch except `stealth_tag` and `claim_content_hash` (which
-// are already byte-aligned with oxide).
+// The Noir test file calls `compute_stealth_tag`, `compute_stealth_recipient_hash`,
+// `get_claim_content_hash`, `get_withdraw_content_hash`, and
+// `get_register_signer_content_hash`, asserting each output matches the
+// oxide-computed expected value baked into the JSON fixture.
 
 import { readFileSync, writeFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
@@ -27,18 +25,13 @@ const ident = (s) => s.replace(/[^a-zA-Z0-9]/g, "_")
 
 const hexLit = (h) => h // already 0x-prefixed
 
-const header = `// Phase A.1 RED -- Noir parity tests against oxide hash outputs.
+const header = `// Noir parity tests against oxide hash outputs.
 //
 // AUTO-GENERATED from packages/l1-bridge/test/oxide-parity.vectors.json by
 // scripts/gen-parity-tests.mjs. Do not edit by hand -- re-run the generator.
 //
 // Each test calls one obsidion hash helper on the input vector and asserts the
 // output equals the oxide-computed expected value baked into the JSON fixture.
-//
-// Wrappers below adapt obsidion's current API (nonce-bearing
-// compute_stealth_recipient_hash) onto the oxide-shaped target API (no nonce).
-// Phase A.2 GREEN deletes the wrappers and tests call the refactored helpers
-// directly.
 
 use aztec::protocol::{
     address::{AztecAddress, EthAddress},

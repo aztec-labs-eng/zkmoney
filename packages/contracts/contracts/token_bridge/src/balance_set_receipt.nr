@@ -1,11 +1,10 @@
 // Balance-set helper for the consolidated bridge.
 //
-// Phase B of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
-// section 8.2) collapses the previous separate `obsidion_token` contract into
-// the bridge. The bridge now owns `balances` directly. This module preserves
-// obsidion's existing note format (`UintNote`) and balance arithmetic; the
-// storage *slot* matches oxide (slot 3) but the *internals* stay obsidion's
-// during this refactor -- swapping in oxide's `AssertedNote` is a follow-up.
+// The bridge owns `balances` directly (no separate `obsidion_token` contract).
+// This module preserves obsidion's existing note format (`UintNote`) and
+// balance arithmetic; the storage *slot* matches oxide (slot 3) but the
+// *internals* stay obsidion's -- swapping in oxide's `AssertedNote` is a
+// follow-up.
 use aztec::{
     context::{PrivateContext, UtilityContext},
     note::{

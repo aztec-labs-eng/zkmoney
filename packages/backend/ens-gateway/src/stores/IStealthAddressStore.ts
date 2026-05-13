@@ -15,11 +15,10 @@ export type StealthAddressStatus = "pending" | "sweeping" | "swept" | "failed"
 /**
  * Persisted record for a generated stealth deposit address.
  *
- * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
- * §3.2 / §D.2) drops the `stealthTag` field — the L2 bridge `claim`
- * recomputes the tag internally from `(shared_secret, recipient)`. The
- * `nonce` field stays on the record so the gateway can keep deterministic
- * ephemeral-key + refund-address derivation across restarts.
+ * The L2 bridge `claim` recomputes the stealth tag internally from
+ * `(shared_secret, recipient)`, so `stealthTag` is not on the record.
+ * `nonce` stays so the gateway can keep deterministic ephemeral-key +
+ * refund-address derivation across restarts.
  */
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */

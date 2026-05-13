@@ -78,15 +78,15 @@ describe("PgStealthAddressStore", () => {
       expect(fetched!.retries).toBe(0)
       // createdAt round-trips through Postgres TIMESTAMPTZ — allow 1 second tolerance
       expect(Math.abs(fetched!.createdAt - now)).toBeLessThan(1000)
-      // Phase D dropped `stealth_tag` — the row should not surface the field.
+      // The row must not surface a `stealth_tag` field.
       expect("stealthTag" in fetched!).toBe(false)
     })
 
-    it("does not surface a stealth_tag column on the underlying row (Phase D migration 004)", async () => {
+    it("does not surface a stealth_tag column on the underlying row (migration 004)", async () => {
       // Probes the schema directly — the migration must have dropped the
       // column. Catches the "TS types updated but SQL migration missing"
-      // failure mode where a Phase B/C deploy would still create new rows
-      // with a NOT NULL `stealth_tag` and break inserts at runtime.
+      // failure mode where a stale deploy would still create new rows with
+      // a NOT NULL `stealth_tag` and break inserts at runtime.
       const { rows } = await getPool().query(
         `SELECT column_name FROM information_schema.columns
          WHERE table_name = 'stealth_addresses' AND column_name = 'stealth_tag'`,

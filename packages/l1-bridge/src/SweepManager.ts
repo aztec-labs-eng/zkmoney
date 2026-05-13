@@ -217,7 +217,7 @@ export class SweepManager {
       throw new Error(`Stealth sweep failed: ${txHash}`)
     }
 
-    // Parse Deposit event from the portal (oxide-aligned, Phase C).
+    // Parse Deposit event from the portal (oxide-aligned).
     const portalLogs = parseEventLogs({
       abi: ObsidionTokenPortalAbi,
       logs: receipt.logs,

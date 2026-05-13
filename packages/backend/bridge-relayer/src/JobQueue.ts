@@ -23,10 +23,9 @@ export type JobPhase = "sweeping" | "claiming" | "mining"
 /**
  * Typed parameters for a stealth CREATE2 sweep+claim job.
  *
- * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
- * §3.2) drops `stealthTag` and `nonce` from the job surface: the L2 bridge's
- * `claim(recipient, amount, shared_secret, message_leaf_index)` recomputes
- * the stealth tag internally from `(shared_secret, recipient)`.
+ * The L2 bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`, so
+ * the job surface carries neither `stealthTag` nor `nonce`.
  */
 export interface SweepJobParams {
   /** CREATE2 salt used to derive the stealth deposit address */

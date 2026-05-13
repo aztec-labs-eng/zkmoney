@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config"
 
-// Coverage gate (plan §E.3).
+// Coverage gate.
 //
 // The SDK's substantive tests live under `test/` and require a running Aztec
 // sandbox (TokenBridgeService, PaylinkService, ObsidionWallet — all spin up
@@ -11,8 +11,8 @@ import { defineConfig } from "vitest/config"
 // Two consequences:
 //   1. Coverage measured from `pnpm test:coverage` (sandbox-free) is
 //      naturally low — most of `src/` is sandbox-gated.
-//   2. The plan's 80% target is meaningful only when sandbox-driven runs
-//      contribute to the metric, which is a follow-up (CI sandbox harness).
+//   2. The 80% target is meaningful only when sandbox-driven runs contribute
+//      to the metric, which requires a CI sandbox harness.
 //
 // We wire the gate infrastructure here so `--coverage` works and produces a
 // report, but don't enforce thresholds yet. Bump these in lockstep with
@@ -30,8 +30,8 @@ export default defineConfig({
         "src/**/*.d.ts",
         "src/test.ts",
       ],
-      // No `thresholds` block — see comment above. The plan's 80% target
-      // is tracked as a Phase E follow-up.
+      // No `thresholds` block — see comment above. Enforcing the 80% target
+      // depends on adding sandbox-driven coverage to CI.
     },
   },
 })

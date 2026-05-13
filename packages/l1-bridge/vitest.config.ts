@@ -1,8 +1,8 @@
 import { defineConfig } from "vitest/config";
 
-// Coverage gate (plan §E.3): every touched package must report >=80% line +
-// branch coverage. Thresholds are enforced — `--coverage` builds fail when
-// undercut, so adding code without tests is caught at the gate.
+// Coverage gate: this package enforces >=80% line + branch coverage.
+// Thresholds are enforced — `--coverage` builds fail when undercut, so adding
+// code without tests is caught at the gate.
 export default defineConfig({
   test: {
     globals: true,

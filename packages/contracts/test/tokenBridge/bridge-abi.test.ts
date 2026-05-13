@@ -1,8 +1,8 @@
 /**
- * ObsidionTokenBridge — ABI shape parity tests (Phase B of oxide-interop refactor).
+ * ObsidionTokenBridge — ABI shape parity tests.
  *
  * Asserts the L2 bridge contract's compiled artifact exposes the oxide-aligned
- * surface from `docs/plans/oxide-interop-refactor.md` §3.2:
+ * surface:
  *
  *   - constructor(portal_address: EthAddress)
  *   - claim(recipient: AztecAddress, amount: u128, shared_secret: Field, message_leaf_index: Field)
@@ -19,11 +19,8 @@
  *   - set_token (no separate token contract anymore)
  *   - get_token / get_config / get_admin (config struct removed)
  *
- * Storage layout (§3.2):
+ * Storage layout:
  *   - balances occupies slot 3
- *
- * This is a RED-first test: it must fail against the current (pre-Phase-B)
- * artifact and pass once main.nr is rewritten and codegen has regenerated.
  */
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
@@ -98,7 +95,7 @@ const slotOf = (entries: StorageSlotEntry[], fieldName: string): number => {
   return slotHex ? parseInt(slotHex, 16) : -1
 }
 
-describe("ObsidionTokenBridge artifact — oxide-aligned surface (Phase B)", () => {
+describe("ObsidionTokenBridge artifact — oxide-aligned surface", () => {
   it("contract name is ObsidionTokenBridge", () => {
     const a = loadArtifact()
     expect(a.name).toBe("ObsidionTokenBridge")

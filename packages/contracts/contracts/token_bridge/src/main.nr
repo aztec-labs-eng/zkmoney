@@ -4,12 +4,11 @@ mod parity_tests;
 
 /// Obsidion Token Bridge -- consolidated L2 bridge + token.
 ///
-/// Phase B of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
-/// section 8.2) consolidates the previous separate `obsidion_token` contract
-/// into this bridge. The bridge now owns `balances` directly at storage slot 3
-/// (matching oxide's `AssertedTokenContract`). Function signatures and storage
-/// layout match oxide; internal note format stays obsidion's `UintNote` during
-/// this refactor -- swapping to oxide's `AssertedNote` is a follow-up.
+/// The bridge owns `balances` directly at storage slot 3 (matching oxide's
+/// `AssertedTokenContract`); there is no separate `obsidion_token` contract.
+/// Function signatures and storage layout match oxide; internal note format
+/// stays obsidion's `UintNote` -- swapping to oxide's `AssertedNote` is a
+/// follow-up.
 ///
 /// ## NO_SECRET design
 /// L1 -> L2 messages use `CONSTANT_SECRET = 0`. Security comes from the
@@ -55,7 +54,7 @@ pub contract ObsidionTokenBridge {
     /// private balance. The caller must know `shared_secret` -- the depositor
     /// derived `recipientHash` from the same secret, so a wrong secret yields
     /// a content hash that does not exist in the inbox and
-    /// `consume_l1_to_l2_message` reverts. See section 3.3 of the plan.
+    /// `consume_l1_to_l2_message` reverts.
     #[external("private")]
     fn claim(
         recipient: AztecAddress,
@@ -144,15 +143,14 @@ pub contract ObsidionTokenBridge {
     }
 
     // =========================================================================
-    // L1 -> L2 signer registration (STUB -- Phase B leaves the surface in
-    // place; body lands with the TEE attestation follow-up per section 5)
+    // L1 -> L2 signer registration (STUB -- surface is in place; body lands
+    // with the TEE attestation follow-up)
     // =========================================================================
 
     /// Consume an L1->L2 registration message emitted by `TEEPortal.addTee`
     /// and approve `(pub_key_x, pub_key_y)` as an L2 signer. Stub for now --
     /// the function exists with the correct signature so codegen + ABI stay
-    /// stable (plan section 5). Body will land alongside the TEE attestation
-    /// work.
+    /// stable. Body will land alongside the TEE attestation work.
     #[external("public")]
     fn consume_signer_registration(
         tee: EthAddress,

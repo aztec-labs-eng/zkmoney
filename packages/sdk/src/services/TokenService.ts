@@ -23,12 +23,10 @@ export type Token = {
 }
 
 /**
- * Static token metadata. Phase B of the oxide-interop refactor
- * (docs/plans/oxide-interop-refactor.md section 8.2) consolidates the bridge
- * + token into a single contract. The consolidated bridge does not expose
- * `name()` / `symbol()` / `decimals()` on-chain; metadata is sourced from
- * this table per `ContractName`. USDC / DAI / WETH all share the same
- * bridge artifact and are distinguished by their deployed address.
+ * Static token metadata. The consolidated bridge does not expose `name()` /
+ * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
+ * per `ContractName`. USDC / DAI / WETH all share the same bridge artifact
+ * and are distinguished by their deployed address.
  */
 const TOKEN_METADATA: Record<string, Omit<Token, "address">> = {
   USDC: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
@@ -48,8 +46,8 @@ const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
 
 /**
  * TokenService — user-facing wrapper around the consolidated L2 bridge for
- * private balance + transfer operations (Phase B of the oxide-interop
- * refactor). Talks to `ObsidionTokenBridgeContract` directly.
+ * private balance + transfer operations. Talks to
+ * `ObsidionTokenBridgeContract` directly.
  */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
@@ -149,7 +147,7 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Token metadata. Post-consolidation (Phase B) the bridge does not expose
+   * Token metadata. The consolidated bridge does not expose
    * name/symbol/decimals on-chain; we source these from a static table keyed
    * by `ContractName`. The address comes from `requireTokenAddress()`.
    */
@@ -219,9 +217,9 @@ export class TokenService extends ServiceContractBase {
     }
 
     const initFn = async () => {
-      // Phase B (section 8.2): consolidated bridge owns balances directly, so
-      // private transfer routes through `transfer(from, to, amount)` on the
-      // bridge contract — no `nonce`, no cross-contract authwit path.
+      // The consolidated bridge owns balances directly, so private transfer
+      // routes through `transfer(from, to, amount)` on the bridge contract —
+      // no `nonce`, no cross-contract authwit path.
       const interaction = bridgeContract.methods.transfer(
         userAccount.getAddress(),
         recipient,
@@ -263,10 +261,9 @@ export class TokenService extends ServiceContractBase {
 
   /**
    * Deploy a fresh bridge instance under this `TokenService`'s configured
-   * `ContractName`. Phase B (section 8.2) consolidates token + bridge; the
-   * resulting contract IS the token from the SDK's point of view. Decimals /
-   * name / symbol are sourced from the static metadata table — they are not
-   * stored on-chain.
+   * `ContractName`. Token + bridge are consolidated; the resulting contract
+   * IS the token from the SDK's point of view. Decimals / name / symbol are
+   * sourced from the static metadata table — they are not stored on-chain.
    */
   public async deployToken(
     portal: EthAddress,
@@ -337,20 +334,19 @@ export class TokenService extends ServiceContractBase {
   }
 
   // ============================================================
-  // PAYLINK CONSTRUCTION HELPERS (Phase B compat seam — see docs/plans/
-  // oxide-interop-refactor.md section 5: paylink-driven transfer needs a
-  // contract-side redesign in a follow-up phase. The consolidated bridge's
-  // `transfer` asserts `from == msg_sender`, so the authwit produced here
-  // will not satisfy on-chain checks for cross-contract paylink flows. The
-  // method stays on the surface for compile-time compatibility; PaylinkService
-  // migration is Phase D scope.)
+  // PAYLINK CONSTRUCTION HELPERS — paylink-driven transfer needs a
+  // contract-side redesign. The consolidated bridge's `transfer` asserts
+  // `from == msg_sender`, so the authwit produced here will not satisfy
+  // on-chain checks for cross-contract paylink flows. The method stays on the
+  // surface for compile-time compatibility; replace with a paylink-redesign
+  // path when `PaylinkService` migrates.
   // ============================================================
 
   /**
-   * @deprecated Post-consolidation the bridge's `transfer(from, to, amount)`
-   * requires `from == msg_sender`, so this authwit will not validate when
-   * called from a different contract. Retained for Phase B build compatibility
-   * with `PaylinkService`; replace with a paylink-redesign path in Phase D.
+   * @deprecated The bridge's `transfer(from, to, amount)` requires
+   * `from == msg_sender`, so this authwit will not validate when called from
+   * a different contract. Retained for build compatibility with
+   * `PaylinkService`; replace with a paylink-redesign path.
    */
   public async constructTransferCallAuthwit(
     amount: bigint,

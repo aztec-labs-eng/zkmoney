@@ -340,10 +340,9 @@ export class SweepPoller {
     try {
       await this.store.updateStatus(record.depositAddress, "sweeping")
 
-      // Phase D of the oxide-interop refactor dropped `stealthTag` and `nonce`
-      // from the /sweep payload — the L2 bridge `claim` recomputes the stealth
-      // tag internally from `(shared_secret, recipient)`. See
-      // docs/plans/oxide-interop-refactor.md §3.2 / §D.2.
+      // The /sweep payload carries neither `stealthTag` nor `nonce` — the L2
+      // bridge `claim` recomputes the stealth tag internally from
+      // `(shared_secret, recipient)`.
       const response = await fetch(`${this.config.relayerUrl}/sweep`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

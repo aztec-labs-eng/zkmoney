@@ -10,16 +10,14 @@ import { TokenService } from "./TokenService.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 /**
- * Service wrapping the consolidated L2 bridge contract (Phase B of the
- * oxide-interop refactor, docs/plans/oxide-interop-refactor.md sections 3.2 /
- * 8.2). The bridge now owns the token balance state directly. This service
- * exposes the L1<->L2 cross-chain surface; the in-L2 transfer / balance
- * surface lives on `TokenService`, which talks to the same contract.
+ * Service wrapping the consolidated L2 bridge contract. The bridge owns the
+ * token balance state directly. This service exposes the L1<->L2 cross-chain
+ * surface; the in-L2 transfer / balance surface lives on `TokenService`,
+ * which talks to the same contract.
  */
 export class TokenBridgeService extends ServiceContractBase {
-  // Retained for parity with the prior surface; the bridge holds balance state
-  // directly post-consolidation so `tokenService` is no longer used by this
-  // class for burn-authwit construction. Kept as a property so existing
+  // The bridge holds balance state directly, so `tokenService` isn't used by
+  // this class for burn-authwit construction. Kept as a property so existing
   // construction sites stay green and downstream consumers can still reach
   // TokenService through the bridge service if needed.
   private tokenService: TokenService
@@ -64,10 +62,10 @@ export class TokenBridgeService extends ServiceContractBase {
    * Exit tokens from L2 private balance to L1.
    * Burns tokens on L2 and emits an L2->L1 message for withdrawal on L1.
    *
-   * Phase B (section 8.3 of the plan): post-consolidation the bridge holds the
-   * balance state directly, so there is no cross-contract burn and no
-   * `authwit_nonce`. The bridge's `withdraw(from, l1_recipient, amount)`
-   * performs the burn internally and emits the L2->L1 message.
+   * The consolidated bridge holds the balance state directly, so there is no
+   * cross-contract burn and no `authwit_nonce`. The bridge's
+   * `withdraw(from, l1_recipient, amount)` performs the burn internally and
+   * emits the L2->L1 message.
    */
   public async exitToL1Private(
     l1Recipient: EthAddress,
@@ -149,9 +147,9 @@ export class TokenBridgeService extends ServiceContractBase {
   }
 
   /**
-   * Deploy a fresh bridge instance. The post-consolidation bridge takes only
-   * the L1 portal address; chain id is read from `context.chain_id()` at call
-   * time (matches oxide). Returned bridge owns balance storage directly.
+   * Deploy a fresh bridge instance. The consolidated bridge takes only the L1
+   * portal address; chain id is read from `context.chain_id()` at call time
+   * (matches oxide). Returned bridge owns balance storage directly.
    */
   public async deployBridge(
     portal: EthAddress,

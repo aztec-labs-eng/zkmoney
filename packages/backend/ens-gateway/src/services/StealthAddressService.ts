@@ -38,12 +38,11 @@ export interface ValidateStealthKeysInput {
 /**
  * Result returned by `StealthAddressService.generate`.
  *
- * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
- * §3.2 / §D.2) drops `stealthTag` and `nonce` from this surface: the L2
- * bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
- * recomputes the stealth tag internally from `(shared_secret, recipient)`,
- * so the gateway no longer threads either field to the relayer. `nonce` is
- * still tracked internally for deterministic ephemeral-key derivation and
+ * Neither `stealthTag` nor `nonce` is on this surface: the L2 bridge's
+ * `claim(recipient, amount, shared_secret, message_leaf_index)` recomputes
+ * the stealth tag internally from `(shared_secret, recipient)`, so the
+ * gateway no longer threads either field to the relayer. `nonce` is still
+ * tracked internally for deterministic ephemeral-key derivation and
  * deterministic refund-address derivation.
  */
 export interface GeneratedStealthAddress {

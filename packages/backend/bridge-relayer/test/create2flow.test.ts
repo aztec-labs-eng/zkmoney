@@ -152,8 +152,8 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   let resolverAddress: Address
 
   // L2 addresses / contracts
-  // Post Phase-B consolidation, the bridge IS the token. We keep a single
-  // bridge handle and use it for both claim-target and balance_of_private.
+  // The consolidated bridge IS the token. We keep a single bridge handle
+  // and use it for both claim-target and balance_of_private.
   let l2BridgeAddress: AztecAddress
   let l2Bridge: ObsidionTokenBridgeContract
 
@@ -310,9 +310,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(`   L2 Bridge: ${l2BridgeAddress.toString()}`)
 
     // -- Initialize L2 claimer + L1 portal -----------------------------------
-    // Phase B consolidated balances into the bridge — there is no longer a
-    // separate L2 token contract and no `setToken` on-chain call. Just point
-    // the claimer at the bridge for `balance_of_private` lookups.
+    // Balances live on the consolidated bridge — there is no separate L2
+    // token contract and no `setToken` on-chain call. Just point the claimer
+    // at the bridge for `balance_of_private` lookups.
     console.log("\n" + "=".repeat(60))
     console.log("INITIALIZING L2 CLAIMER & L1 PORTAL")
     console.log("=".repeat(60))
@@ -641,7 +641,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect((result.result as any).amount).toBe(DEPOSIT_AMOUNT.toString())
 
     // Step e: Verify Alice's L2 balance_of_private = DEPOSIT_AMOUNT
-    // Post Phase-B consolidation, balances live on the bridge directly.
+    // Balances live on the consolidated bridge directly.
     const aliceBalance = await l2Bridge.methods
       .balance_of_private(aliceL2Address)
       .simulate({ from: aliceL2Address })

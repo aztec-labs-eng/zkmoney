@@ -1,7 +1,7 @@
 // Branch-coverage tests for the encoding helpers inside `src/hash.ts`. Each
 // production hash function relies on `be32`, `u128Slot`, and address padding;
 // the parity test fixture exercises the happy path. The tests here exercise the
-// error branches so coverage stays above 80% once coverage gates land in Phase E.
+// error branches so branch coverage stays above the gate.
 
 import { describe, it, expect } from "vitest"
 import { AztecAddress } from "@aztec/aztec.js/addresses"

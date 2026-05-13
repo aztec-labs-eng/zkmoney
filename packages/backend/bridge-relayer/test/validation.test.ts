@@ -21,9 +21,9 @@ const VALID_ADDRESS = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12"
 const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address string
 
 /**
- * Phase D of the oxide-interop refactor drops `stealthTag` and `nonce` from
- * the /sweep payload; the bridge `claim` recomputes the stealth tag
- * internally from `(shared_secret, recipient)`.
+ * The /sweep payload carries neither `stealthTag` nor `nonce`; the bridge
+ * `claim` recomputes the stealth tag internally from `(shared_secret,
+ * recipient)`.
  */
 const validSweep = {
   salt: VALID_BYTES32,
@@ -49,10 +49,10 @@ describe("sweepRequestSchema", () => {
     expect(result.success).toBe(true)
   })
 
-  it("strips legacy stealthTag and nonce fields (Phase D dropped fields)", () => {
-    // Old clients (pre-Phase-D) may still send `stealthTag` and `nonce`.
-    // Strip-mode parsing silently drops them rather than rejecting the
-    // request, so a rolling deploy doesn't break inflight sweeps.
+  it("strips legacy stealthTag and nonce fields", () => {
+    // Old clients may still send `stealthTag` and `nonce`. Strip-mode
+    // parsing silently drops them rather than rejecting the request, so a
+    // rolling deploy doesn't break inflight sweeps.
     const withLegacy = {
       ...validSweep,
       stealthTag: "0x" + "11".repeat(32),

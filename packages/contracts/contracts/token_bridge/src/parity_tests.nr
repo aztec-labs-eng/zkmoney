@@ -1,15 +1,10 @@
-// Phase A.1 RED -- Noir parity tests against oxide hash outputs.
+// Noir parity tests against oxide hash outputs.
 //
 // AUTO-GENERATED from packages/l1-bridge/test/oxide-parity.vectors.json by
 // scripts/gen-parity-tests.mjs. Do not edit by hand -- re-run the generator.
 //
 // Each test calls one obsidion hash helper on the input vector and asserts the
 // output equals the oxide-computed expected value baked into the JSON fixture.
-//
-// Wrappers below adapt obsidion's current API (nonce-bearing
-// compute_stealth_recipient_hash) onto the oxide-shaped target API (no nonce).
-// Phase A.2 GREEN deletes the wrappers and tests call the refactored helpers
-// directly.
 
 use aztec::protocol::{
     address::{AztecAddress, EthAddress},

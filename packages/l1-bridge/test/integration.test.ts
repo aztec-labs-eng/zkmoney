@@ -48,11 +48,9 @@ import {
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 // Helper: build a recipientHash from a per-test `derivationIndex` re-used as a
-// `sharedSecret` (the only purpose here is to produce a unique, deterministic
-// recipient hash per test case). The pre-oxide-refactor code used
-// `computeRecipientHash(portal, recipient, derivationIndex, chainId)` against
-// a back-compat shim; integration tests don't actually care which one we use,
-// they just need distinct hashes per scenario.
+// `sharedSecret`. The only purpose here is to produce a unique, deterministic
+// recipient hash per test case — integration tests don't care which API call
+// produces it.
 function recipientHashFor(
   portal: `0x${string}`,
   recipient: `0x${string}`,

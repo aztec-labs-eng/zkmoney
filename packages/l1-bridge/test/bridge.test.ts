@@ -180,7 +180,7 @@ describe("L1 Bridge", () => {
     })
   })
 
-  // ── Phase C parity: viem-side ABI typings must match oxide ─────────────────
+  // ── Portal ABI parity with oxide ──────────────────────────────────────────
   //
   // Source-of-truth selectors and topic0s — computed via `cast sig` /
   // `cast sig-event` against oxide's `TEEPortal.sol`:
@@ -189,13 +189,13 @@ describe("L1 Bridge", () => {
   //   Deposit(bytes32,uint256,bytes32,uint256)   -> topic0 0x8154af7b...
   //   WithdrawFromAztec(address,uint256)         -> topic0 0xa0685fcd...
   //
-  // Phase C trailing-bytes seam for the §8.4 TEE attestation argument:
+  // Trailing-bytes seam for the TEE attestation argument:
   //
   //   withdraw(address,uint256,uint256,uint256,bytes32[],bytes) -> 0x016cb283
   //
-  // Phase C renamed `depositToAztec` → `deposit`, `DepositToAztec` → `Deposit`,
-  // dropped `bool withCaller`, and added a trailing `bytes _teeSignature` to
-  // `withdraw`. These tests pin the new shape so a regression re-breaks them.
+  // These tests pin the shape so a regression in deposit/Deposit naming,
+  // `bool withCaller` reappearing, or the trailing `bytes _teeSignature`
+  // dropping re-breaks them.
 
   const findFn = (name: string): AbiFunction => {
     const entry = ObsidionTokenPortalAbi.find(
@@ -251,11 +251,11 @@ describe("L1 Bridge", () => {
       const withdraw = findFn("withdraw")
       expect(toFunctionSelector(withdraw)).toBe("0x016cb283")
 
-      // Trailing parameter must be `bytes` (the §8.4 TEE attestation seam).
+      // Trailing parameter must be `bytes` (the TEE attestation seam).
       const lastParam = withdraw.inputs[withdraw.inputs.length - 1]
       expect(lastParam.type).toBe("bytes")
 
-      // `bool withCaller` must be gone — Phase A silenced it; Phase C removes it.
+      // `bool withCaller` must be absent.
       const hasWithCaller = withdraw.inputs.some(
         (input) => input.type === "bool" && input.name === "withCaller",
       )

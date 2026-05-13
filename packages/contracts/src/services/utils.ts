@@ -37,10 +37,8 @@ export const getHardcodedArtifact = async (
     contract === DEFAULT_CONTRACTS.DAI ||
     contract === DEFAULT_CONTRACTS.WETH
   ) {
-    // Phase B of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
-    // §8.2) consolidates the previous ObsidionToken into the bridge. USDC / DAI /
-    // WETH all resolve to the consolidated ObsidionTokenBridge artifact now;
-    // there is no separate token contract per asset.
+    // USDC / DAI / WETH all resolve to the consolidated ObsidionTokenBridge
+    // artifact; there is no separate token contract per asset.
     artifactJson = ObsidionTokenBridgeArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {

@@ -21,7 +21,7 @@ export const DOMAIN_MAGIC_HEX = "0x4f584944455f4252494447455f563100" as const
 export const L1_DERIVATION_PATH_PREFIX = "m/44'/60'/0'/0/"
 
 /**
- * Phase C: matches oxide `TEEPortal.Deposit` event. Topic0:
+ * Matches oxide `TEEPortal.Deposit` event. Topic0:
  *   0x8154af7b1b360f500640de68c82af19c52c4ad4189d7a7c7a41506e19a1fdd6c
  */
 export const DEPOSIT_EVENT = {

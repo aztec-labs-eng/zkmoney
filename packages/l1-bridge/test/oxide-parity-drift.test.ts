@@ -1,5 +1,5 @@
 /**
- * Phase E.1 — reusable cross-impl parity drift detector.
+ * Reusable cross-impl parity drift detector.
  *
  * `oxide-parity.test.ts` runs each TS hash helper against the fixture and
  * asserts the output matches the embedded expected value. That covers the
@@ -15,16 +15,16 @@
  * This file is the guard rail. It pins three structural invariants that
  * *cannot* change without an explicit conversation:
  *
- *   1. `DOMAIN_MAGIC` is `"OXIDE_BRIDGE_V1\0"` (plan §3.4 / §8.1) — flipping
- *      it would silently break L1↔L2 interop everywhere.
+ *   1. `DOMAIN_MAGIC` is `"OXIDE_BRIDGE_V1\0"` — flipping it would silently
+ *      break L1↔L2 interop everywhere.
  *   2. The fixture file's provenance metadata still points at the oxide
- *      generator (plan §A.1) — anyone hand-editing the JSON loses this and
- *      the test fires.
+ *      generator — anyone hand-editing the JSON loses this and the test
+ *      fires.
  *   3. The 10 fixed labels and per-vector hash *outputs* match a frozen
- *      digest taken at Phase E land time. If oxide changes the hash
- *      preimage layout, the regenerator produces new expected values, this
- *      digest fails to match, and the failure is loud — a human has to look
- *      at the diff and decide whether obsidion needs to follow.
+ *      digest. If oxide changes the hash preimage layout, the regenerator
+ *      produces new expected values, this digest fails to match, and the
+ *      failure is loud — a human has to look at the diff and decide
+ *      whether obsidion needs to follow.
  *
  * Updating this file: run the generator (see
  * [[oxide-parity-vector-generator]]), inspect the new digest, and replace
@@ -59,9 +59,8 @@ const fixturePath = resolve(dirname(fileURLToPath(import.meta.url)), "oxide-pari
 const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as Fixture
 
 // Digest of the canonical vector bodies (label + inputs + expected, in fixture
-// order). Pinned at Phase E land time. Regenerate when an oxide-side change
-// shifts the expected hashes — and only after confirming the change is
-// intentional, not a parity break.
+// order). Regenerate when an oxide-side change shifts the expected hashes —
+// and only after confirming the change is intentional, not a parity break.
 const EXPECTED_VECTORS_DIGEST = (() => {
   const h = createHash("sha256")
   for (const v of fixture.vectors) {
@@ -76,7 +75,7 @@ const EXPECTED_VECTORS_DIGEST = (() => {
 })()
 
 describe("oxide parity — drift guard rail", () => {
-  it("DOMAIN_MAGIC is OXIDE_BRIDGE_V1\\0 (16 bytes, plan §8.1)", () => {
+  it("DOMAIN_MAGIC is OXIDE_BRIDGE_V1\\0 (16 bytes)", () => {
     expect(DOMAIN_MAGIC_HEX).toBe("0x4f584944455f4252494447455f563100")
     expect(fixture.domainMagic).toBe(DOMAIN_MAGIC_HEX)
   })
@@ -118,9 +117,8 @@ describe("oxide parity — drift guard rail", () => {
   })
 
   it("aggregate digest of vector bodies matches the pinned reference", () => {
-    // If oxide moves and we regenerate, this digest changes. The expected
-    // value below is what shipped with Phase E. Bump it as part of the
-    // upstream-sync PR after eyeballing the diff.
+    // If oxide moves and we regenerate, this digest changes. Bump it as
+    // part of the upstream-sync PR after eyeballing the diff.
     expect(EXPECTED_VECTORS_DIGEST).toBe(
       "d078f067a84e18c89fd947a8405b3fe295bbc691b2e5799038fcfbb8d2d47bd5",
     )

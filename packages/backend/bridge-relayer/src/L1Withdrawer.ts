@@ -21,12 +21,11 @@ import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
-// Phase D: use ObsidionTokenPortalAbi (which Phase C pinned to oxide's
-// `TEEPortal` surface) rather than @aztec/l1-artifacts/TokenPortalAbi (the
-// generic Aztec sample portal). They had the same shape pre-Phase-C; post-C
-// the withdraw signature differs: ours is
+// Use ObsidionTokenPortalAbi (pinned to oxide's `TEEPortal` surface) rather
+// than @aztec/l1-artifacts/TokenPortalAbi (the generic Aztec sample portal).
+// Our withdraw signature is
 // `(address, uint256, uint256, uint256, bytes32[], bytes)` — the trailing
-// `bytes _teeSignature` is the §8.4 seam.
+// `bytes _teeSignature` is the TEE-attestation seam.
 import { ObsidionTokenPortalAbi } from "@obsidion/l1-bridge"
 import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
 import type { EpochNumber } from "@aztec/foundation/schemas"
@@ -307,13 +306,12 @@ export class L1Withdrawer {
 
     // Call function on L1 contract to consume the message.
     //
-    // Phase C aligned the L1 portal `withdraw` surface with oxide's
-    // `TEEPortal.withdraw`: the `bool withCaller` slot was dropped and a
-    // trailing `bytes _teeSignature` was appended (the §8.4 TEE-attestation
-    // seam from docs/plans/oxide-interop-refactor.md). Today the relayer
-    // drives the consumption itself with no TEE attestation, so we pass
-    // `"0x"` empty bytes. When TEE infrastructure is wired up, only the
-    // data source for this argument changes — call shape stays put.
+    // The L1 portal `withdraw` surface matches oxide's `TEEPortal.withdraw`:
+    // there is no `bool withCaller`, and the trailing `bytes _teeSignature`
+    // is the TEE-attestation seam. Today the relayer drives the consumption
+    // itself with no TEE attestation, so we pass `"0x"` empty bytes. When
+    // TEE infrastructure is wired up, only the data source for this argument
+    // changes — call shape stays put.
     const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
       recipient.toString(),
       amount,

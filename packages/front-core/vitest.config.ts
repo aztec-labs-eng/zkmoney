@@ -20,9 +20,8 @@ export default defineConfig({
         resources: "usable",
       },
     },
-    // Coverage gate (plan §E.3). Thresholds pinned to current measured
-    // baseline; bump in lockstep with new tests, never lower. Target is
-    // 80/80 line+branch.
+    // Coverage gate. Thresholds pinned to current measured baseline; bump in
+    // lockstep with new tests, never lower. Target is 80/80 line+branch.
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],

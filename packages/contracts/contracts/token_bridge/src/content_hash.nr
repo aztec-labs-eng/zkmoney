@@ -133,8 +133,8 @@ pub fn get_withdraw_content_hash(l1_recipient: EthAddress, amount: u128) -> Fiel
 /// Layout (100 bytes): `selector(4) || tee(32) || pub_key_x(32) || pub_key_y(32)`
 /// `selector = keccak256("register_signer(address,bytes32,bytes32)")[0:4]`
 ///
-/// Phase A.2 promoted this from the RED stub to the real implementation; the
-/// L2 `consume_signer_registration` body stays unimplemented until Phase B.
+/// The L2 `consume_signer_registration` body remains unimplemented; only the
+/// content hash is wired up here for now.
 pub fn get_register_signer_content_hash(
     tee: EthAddress,
     pub_key_x: Field,

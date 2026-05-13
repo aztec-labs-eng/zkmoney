@@ -53,13 +53,12 @@ export interface BridgeServiceConfig {
 /**
  * Parameters for deploying the L2 bridge.
  *
- * Phase B / §3.2 of the oxide-interop refactor reduced the bridge constructor
- * to `constructor(portal_address)`. `adminAddress` and `tokenAddress` are
- * kept on this interface as ignored fields so out-of-tree callers don't
- * break — they're no longer plumbed to the constructor.
+ * The bridge constructor is `constructor(portal_address)`. `adminAddress` and
+ * `tokenAddress` are kept on this interface as ignored fields so out-of-tree
+ * callers don't break — they're no longer plumbed to the constructor.
  */
 export interface DeployL2BridgeParams {
-  /** @deprecated bridge constructor no longer takes admin (Phase B consolidation). */
+  /** @deprecated bridge constructor no longer takes admin. */
   adminAddress?: AztecAddress
   /** @deprecated bridge consolidated balances; no separate token contract. */
   tokenAddress?: AztecAddress
@@ -123,8 +122,8 @@ export class BridgeService extends ServiceContractBase {
   ): Promise<ObsidionTokenBridgeContract> {
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
-    // Phase B / §3.2: bridge constructor is `constructor(portal_address)` —
-    // the legacy admin/chainId args are no longer plumbed (see DeployL2BridgeParams).
+    // Bridge constructor is `constructor(portal_address)` — legacy admin/chainId
+    // args are no longer plumbed (see DeployL2BridgeParams).
     const deployed = await this.deployContract(
       [EthAddress.fromString(params.portalAddress)],
       sendOptions,
@@ -140,10 +139,9 @@ export class BridgeService extends ServiceContractBase {
   }
 
   /**
-   * Phase B / §8.2 of the oxide-interop refactor consolidated balance state
-   * into the bridge itself: there is no longer a separate token contract,
-   * and the bridge contract has no `set_token` method. This call is now a
-   * relayer-local bookkeeping step — it records the L2 token address so
+   * Balance state lives on the consolidated bridge itself: there is no separate
+   * token contract, and the bridge has no `set_token` method. This call is now
+   * a relayer-local bookkeeping step — it records the L2 token address so
    * `initializeL2Claimer` can fill in `L2ClaimerConfig.tokenAddress`. It is
    * kept as a method (rather than inlined into `initializeL2ClaimerWithToken`)
    * so existing call sites in `setup-local.ts` and `deploy.ts` stay green.

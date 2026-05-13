@@ -106,7 +106,7 @@ export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress)
  *
  * The on-chain stealth identifier carried inside the L1→L2 message. Field
  * widths are 32-byte field-aligned — `chainId` and `portal` are NOT packed
- * (no 8-byte chain id, no 20-byte address; see plan §3.3).
+ * (no 8-byte chain id, no 20-byte address).
  *
  * Stealth tag is computed internally from `(sharedSecret, recipient)`, matching
  * oxide's `computeStealthRecipientHash` signature so the swap is mechanical.
@@ -130,10 +130,10 @@ export function computeStealthRecipientHash(
 /**
  * Backward-compat shim — pre-stealth recipient hash with `derivationIndex`.
  *
- * Phase A.2 collapses the legacy `(portal, recipient, derivationIndex, chainId)`
- * shape onto the oxide-shaped `computeStealthRecipientHash`, treating
- * `derivationIndex` as a degenerate `sharedSecret`. Phase D removes this entirely
- * when the call sites in `bridge.test.ts` and `integration.test.ts` migrate.
+ * Maps the legacy `(portal, recipient, derivationIndex, chainId)` shape onto
+ * the oxide-shaped `computeStealthRecipientHash`, treating `derivationIndex`
+ * as a degenerate `sharedSecret`. Slated for removal once `bridge.test.ts`
+ * and `integration.test.ts` migrate.
  *
  * @deprecated Use `computeStealthRecipientHash` directly.
  */
@@ -204,8 +204,8 @@ export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint)
 /**
  * `register_signer_content_hash = sha256ToField(selector("register_signer(address,bytes32,bytes32)") || tee(32) || pubKeyX(32) || pubKeyY(32))`
  *
- * Used by the future TEE-attested signer registration flow (Phase B stub on
- * the L2 side). Layout pinned now so the seam is stable.
+ * Used by the future TEE-attested signer registration flow (L2 side has a
+ * matching stub). Layout pinned now so the seam is stable.
  */
 export function computeRegisterSignerContentHash(
   tee: Address,
