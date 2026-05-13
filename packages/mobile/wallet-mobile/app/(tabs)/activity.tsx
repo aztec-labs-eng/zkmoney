@@ -53,7 +53,7 @@ import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { ENS_GATEWAY_URL } from "../../src/config"
+import { ENS_GATEWAY_URL, USE_SPONSOR_FPC } from "../../src/config"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 
 /**
@@ -72,10 +72,7 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
  */
 export type CounterpartyResolver = (address: string) => string | undefined
 
-function resolveCounterparty(
-  value: string | undefined,
-  resolveTag?: CounterpartyResolver,
-): string {
+function resolveCounterparty(value: string | undefined, resolveTag?: CounterpartyResolver): string {
   if (!value) return "Unknown"
   if (!value.startsWith("0x")) return value
   return resolveTag?.(value) ?? truncateMiddle(value, 15)
@@ -98,7 +95,7 @@ function isVisibleActivityRow(
   tx: Transaction,
 ): tx is TokenTransaction | FaucetTransaction | PaylinkTransaction {
   if (!("token" in tx) || tx.token == null) return false
-  if (tx.action === "send" || tx.action === "faucet") return true
+  if (tx.action === "send" || tx.action === "receive" || tx.action === "faucet") return true
   if (tx.action === PaylinkActionEnum.PAY) return true
   if (tx.action === PaylinkActionEnum.CLAIM) return true
   if (tx.action === PaylinkActionEnum.CLAIM_BACK) return true
@@ -276,10 +273,8 @@ function applyBridgeInFlightState(
 }
 
 export function transformTransactions(
-  
   transactions: Transaction[],
   resolveTag?: CounterpartyResolver,
-,
   opts: {
     pendingTxHashes: ReadonlySet<string>
     /** H1 (cancel-tx review): per-hash pending record map so threshold math
@@ -316,8 +311,8 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-        ? "sent"
-        : "received"
+      ? "sent"
+      : "received"
     const paylinkFlavor =
       isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
         ? (tx as PaylinkTransaction).flavor
@@ -334,23 +329,24 @@ export function transformTransactions(
         ? `Paylink to ${paylinkRecipient}`
         : "Paylink (link)"
       : isPaylinkClaim
-        ? `Paylink (${flavorSuffix})`
-        : isPaylinkRefund
-          ? `Paylink refund (${flavorSuffix})`
-          : isFaucet
-            ? "Faucet drip"
-            : isSend
-              ? resolveCounterparty(toAddress, resolveTag)
-              : resolveCounterparty(fromAddress, resolveTag)
+      ? `Paylink (${flavorSuffix})`
+      : isPaylinkRefund
+      ? `Paylink refund (${flavorSuffix})`
+      : isFaucet
+      ? "Faucet drip"
+      : isSend
+      ? resolveCounterparty(toAddress, resolveTag)
+      : resolveCounterparty(fromAddress, resolveTag)
 
     // Receive + faucet rows render the token amount directly (`+100 USDC`)
     // because the receive pipeline doesn't (yet) populate `tx.token.price`,
     // and a fiat-formatted `+$0.00` row reads like a bug. Send rows keep
     // the existing fiat format — `tokenService.sendToken` records the
     // current price on the outgoing row, so fiat is meaningful there.
-    const amountFormatted = isSend || isPaylinkCreate
-      ? formatFiat(tx.token.amount, tx.token.price, "-")
-      : `+${tx.token.amount} ${tx.token.symbol}`
+    const amountFormatted =
+      isSend || isPaylinkCreate
+        ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
+        : `+${tx.token?.amount ?? 0} ${tx.token?.symbol ?? ""}`
 
     const pending = tx.status === "pending"
     const txHashKey = (tx.txHash ?? "").toLowerCase()
@@ -360,10 +356,8 @@ export function transformTransactions(
     // first taps Confirm). On long-prove paths the gap between the two
     // can exceed 30s; threshold-driven affordances should reference the
     // submit time, not the user-tap time.
-    const submittedAtMs =
-      pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
-    const hasPendingRecord =
-      txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
+    const submittedAtMs = pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
+    const hasPendingRecord = txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
     // Send synth row: any pending send row that still carries a `queueId`
     // (cleared only at terminal by `updateTransactionCompletion` /
     // `updateByTxHash`). This is the COARSE VISIBILITY flag — Cancel
@@ -415,8 +409,8 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-          ? tx.kind
-          : "send"
+        ? tx.kind
+        : "send"
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -653,9 +647,7 @@ function buildTxDetailDTO(
     tx.highLevelStatus === "failed" ||
     tx.highLevelStatus === "cancelled" ||
     tx.highLevelStatus === "replaced"
-  const showAsPending = tx.highLevelStatus
-    ? tx.highLevelStatus === "pending"
-    : tx.pending
+  const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
     kind: kindMap[tx.kind],
@@ -666,10 +658,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-        ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
+      : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
@@ -893,20 +885,17 @@ function TxDetailWithRemediation(props: {
               flowKind: baseDetail.flowKind,
               reason: remediation.errorReason,
             }
-          : remediation.terminalLeg !== undefined &&
-              baseDetail.highLevelStatus === "successful"
-            ? {
-                state: "minedAsOriginal" as const,
-                leg: remediation.terminalLeg,
-                flowKind: baseDetail.flowKind,
-                reason: undefined,
-              }
-            : null,
+          : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
+          ? {
+              state: "minedAsOriginal" as const,
+              leg: remediation.terminalLeg,
+              flowKind: baseDetail.flowKind,
+              reason: undefined,
+            }
+          : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
-          (remediation.inFlight ?? remediation.terminalLeg) === "cancel"
-            ? "cancel"
-            : undefined,
+          (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
         ),
         originalStillPending: remediation.isStillPending,
         // U12-followup #2/#7: surface the cancel tx hash so the SwiftUI
@@ -932,24 +921,13 @@ function TxDetailWithRemediation(props: {
     [baseDetail, remediation, layeredHighLevelStatus],
   )
 
-  const detailJson = useMemo(
-    () => JSON.stringify(detailWithRemediation),
-    [detailWithRemediation],
-  )
+  const detailJson = useMemo(() => JSON.stringify(detailWithRemediation), [detailWithRemediation])
 
   const onRequestRowCancel = useCallback(() => {
     remediation
       .requestCancel()
-      .catch((err) =>
-        console.error("[Cancel] requestCancel rejected (unhandled)", err),
-      )
-  }, [
-    remediation,
-    baseDetail.operationId,
-    baseDetail.queueId,
-    liveDetailedStatus,
-    liveTxHash,
-  ])
+      .catch((err) => console.error("[Cancel] requestCancel rejected (unhandled)", err))
+  }, [remediation, baseDetail.operationId, baseDetail.queueId, liveDetailedStatus, liveTxHash])
 
   return (
     <NativeTxDetailView
@@ -1022,7 +1000,13 @@ function friendlyTransitionalCopy(
  */
 function mapTerminalForNative(
   terminal: import("@obsidion/proving-progress").TxRaceTerminalState,
-): "cancelledLocal" | "minedAsReplacement" | "minedAsOriginal" | "alreadyMinedSkip" | "bothFailed" | "submitError" {
+):
+  | "cancelledLocal"
+  | "minedAsReplacement"
+  | "minedAsOriginal"
+  | "alreadyMinedSkip"
+  | "bothFailed"
+  | "submitError" {
   switch (terminal) {
     case "cancelled-local":
       return "cancelledLocal"
@@ -1048,10 +1032,7 @@ export default function ActivityTab() {
   useBottomSheet()
 
   const { lookupByAddress } = useContactsDirectory()
-  const resolveTag = useCallback(
-    (addr: string) => lookupByAddress(addr)?.tag,
-    [lookupByAddress],
-  )
+  const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
@@ -1075,14 +1056,11 @@ export default function ActivityTab() {
     [pendingRecords],
   )
   // H1: per-hash record map so threshold math uses node-submit time.
-  const pendingRecordsByHash = useMemo<ReadonlyMap<string, PendingTxRecord>>(
-    () => {
-      const m = new Map<string, PendingTxRecord>()
-      for (const r of pendingRecords) m.set(r.txHash.toLowerCase(), r)
-      return m
-    },
-    [pendingRecords],
-  )
+  const pendingRecordsByHash = useMemo<ReadonlyMap<string, PendingTxRecord>>(() => {
+    const m = new Map<string, PendingTxRecord>()
+    for (const r of pendingRecords) m.set(r.txHash.toLowerCase(), r)
+    return m
+  }, [pendingRecords])
 
   useEffect(() => {
     let cancelled = false
@@ -1164,7 +1142,8 @@ export default function ActivityTab() {
     withdrawals,
     pendingTxHashes,
     pendingRecordsByHash,
-    terminalFlashTick, resolveTag,
+    terminalFlashTick,
+    resolveTag,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
@@ -1218,8 +1197,7 @@ export default function ActivityTab() {
       return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : selectedTx
     }
     const live = mergedTransactions.find((t) => {
-      if (selectedTx.operationId && t.operationId === selectedTx.operationId)
-        return true
+      if (selectedTx.operationId && t.operationId === selectedTx.operationId) return true
       if (selectedTx.queueId && t.queueId === selectedTx.queueId) return true
       if (selectedTx.id && t.id === selectedTx.id) return true
       return false
@@ -1447,13 +1425,9 @@ export default function ActivityTab() {
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
     isTransferKind &&
-    (
-      (liveSelectedTx.state.kind === "pending" &&
-        (hasLivePendingRecord ||
-          hasActiveSynthRow ||
-          liveSelectedTx.canShowCancel === true)) ||
-      isTerminalRaceState
-    )
+    ((liveSelectedTx.state.kind === "pending" &&
+      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+      isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 

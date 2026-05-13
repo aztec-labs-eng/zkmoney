@@ -49,7 +49,7 @@ import {
   TransferReceiveNotificationProducer,
   registerTransferNotificationTargets,
 } from "../src/platform"
-import { AccountStorage } from "@obsidion/front-core"
+import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import {
   handleWithdrawRaceTerminal,
@@ -201,8 +201,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                 notificationStore,
                 accountTransactions: async () => {
                   try {
-                    const account = await AccountStorage.get().getAccount()
-                    return account?.transactions ?? null
+                    return await TransactionStorage.get(asyncStorageAdapter).getTransactions()
                   } catch {
                     // Singleton not yet initialized; reconciliation skips and
                     // the producer still subscribes to live events going
