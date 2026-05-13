@@ -11,7 +11,6 @@ packages:
   - packages/backend/ens-gateway
   - packages/backend/fees
   - packages/backend/paylinkStorage
-  - packages/backend/sender-discovery
   - packages/cli/xmtp-bot
   - packages/l1-bridge
   - packages/web-bench
