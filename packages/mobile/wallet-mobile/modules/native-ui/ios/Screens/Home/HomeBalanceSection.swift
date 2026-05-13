@@ -14,7 +14,7 @@ struct HomeBalanceSection: View {
                     .foregroundColor(AppTheme.secondaryText)
 
                 Image(systemName: isHidden ? "eye.slash.fill" : "eye.fill")
-                    .font(.appBody)
+                    .font(.system(size: 18))
                     .foregroundColor(AppTheme.secondaryText)
             }
 

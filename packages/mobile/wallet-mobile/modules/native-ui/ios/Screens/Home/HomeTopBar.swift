@@ -22,7 +22,9 @@ struct HomeTopBar: View {
                     StoryRingAvatar(
                         name: userName,
                         size: 48,
-                        hasUnviewedStory: hasUnviewedStory
+                        hasUnviewedStory: false,
+                        showNotificationDot: hasUnviewedStory,
+                        notificationDotColor: AppTheme.accentPink
                     )
                 }
                 .buttonStyle(.plain)
@@ -36,7 +38,7 @@ struct HomeTopBar: View {
                         .foregroundStyle(nameGradient)
                     Text(userHandle)
                         .font(.appBodyMedium)
-                        .foregroundColor(Color(hex: "#BAB7C0"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
             }
 
