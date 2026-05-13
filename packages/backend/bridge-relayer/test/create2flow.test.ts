@@ -35,8 +35,6 @@ import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { bigIntToBytes } from "../../../l1-bridge/src/utils.js"
 
-import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-
 import {
   deployBridgeContracts,
   initializePortal,
@@ -55,7 +53,7 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
-  TokenContract,
+  ObsidionTokenBridgeContract,
   Network,
 } from "@obsidion/sdk"
 
@@ -154,9 +152,10 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   let resolverAddress: Address
 
   // L2 addresses / contracts
-  let l2TokenAddress: AztecAddress
+  // Post Phase-B consolidation, the bridge IS the token. We keep a single
+  // bridge handle and use it for both claim-target and balance_of_private.
   let l2BridgeAddress: AztecAddress
-  let l2Token: TokenContract
+  let l2Bridge: ObsidionTokenBridgeContract
 
   // Services
   let bridgeService: BridgeService
@@ -303,47 +302,22 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount)
 
-    const l2Bridge = await bridgeService.deployL2Bridge(
-      { tokenAddress: AztecAddress.ZERO, portalAddress },
+    l2Bridge = (await bridgeService.deployL2Bridge(
+      { portalAddress },
       { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
-    )
+    )) as ObsidionTokenBridgeContract
     l2BridgeAddress = l2Bridge.address
     console.log(`   L2 Bridge: ${l2BridgeAddress.toString()}`)
 
-    // -- Deploy L2 Token ------------------------------------------------------
+    // -- Initialize L2 claimer + L1 portal -----------------------------------
+    // Phase B consolidated balances into the bridge — there is no longer a
+    // separate L2 token contract and no `setToken` on-chain call. Just point
+    // the claimer at the bridge for `balance_of_private` lookups.
     console.log("\n" + "=".repeat(60))
-    console.log("DEPLOYING L2 TOKEN")
+    console.log("INITIALIZING L2 CLAIMER & L1 PORTAL")
     console.log("=".repeat(60))
 
-    const tokenDeploy = await deployTestToken(
-      //@ts-ignore
-      obsidionWallet as unknown as ObsidionWalletTest,
-      adminAccount.getAddress(),
-      l2BridgeAddress,
-      adminAccount.getAddress(),
-      0n,
-      undefined,
-      "BridgeTestToken",
-      "BTT",
-      6n,
-      {
-        from: adminAccount.getAddress(),
-        fee: { paymentMethod: sponsoredFeePaymentMethod },
-      },
-    )
-    l2TokenAddress = tokenDeploy.contract.address
-    l2Token = tokenDeploy.contract
-    console.log(`   L2 Token: ${l2TokenAddress.toString()}`)
-
-    // -- Set token on bridge + initialize L1 portal ---------------------------
-    console.log("\n" + "=".repeat(60))
-    console.log("SETTING TOKEN ON BRIDGE & INITIALIZING L1 PORTAL")
-    console.log("=".repeat(60))
-
-    await bridgeService.setToken(l2TokenAddress, {
-      from: adminAccount.getAddress(),
-      fee: { paymentMethod: sponsoredFeePaymentMethod },
-    })
+    await bridgeService.initializeL2ClaimerWithToken(l2BridgeAddress)
 
     await initializePortal(
       relayerWallet,
@@ -667,7 +641,8 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect((result.result as any).amount).toBe(DEPOSIT_AMOUNT.toString())
 
     // Step e: Verify Alice's L2 balance_of_private = DEPOSIT_AMOUNT
-    const aliceBalance = await l2Token.methods
+    // Post Phase-B consolidation, balances live on the bridge directly.
+    const aliceBalance = await l2Bridge.methods
       .balance_of_private(aliceL2Address)
       .simulate({ from: aliceL2Address })
     expect(aliceBalance.result).toBe(DEPOSIT_AMOUNT)

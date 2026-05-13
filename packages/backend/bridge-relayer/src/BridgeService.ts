@@ -6,7 +6,6 @@
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
@@ -52,11 +51,18 @@ export interface BridgeServiceConfig {
 }
 
 /**
- * Parameters for deploying the L2 bridge
+ * Parameters for deploying the L2 bridge.
+ *
+ * Phase B / §3.2 of the oxide-interop refactor reduced the bridge constructor
+ * to `constructor(portal_address)`. `adminAddress` and `tokenAddress` are
+ * kept on this interface as ignored fields so out-of-tree callers don't
+ * break — they're no longer plumbed to the constructor.
  */
 export interface DeployL2BridgeParams {
+  /** @deprecated bridge constructor no longer takes admin (Phase B consolidation). */
   adminAddress?: AztecAddress
-  tokenAddress: AztecAddress
+  /** @deprecated bridge consolidated balances; no separate token contract. */
+  tokenAddress?: AztecAddress
   portalAddress: Address
 }
 
@@ -115,16 +121,12 @@ export class BridgeService extends ServiceContractBase {
     params: DeployL2BridgeParams,
     sendOptions?: SendInteractionOptions,
   ): Promise<ObsidionTokenBridgeContract> {
-    const adminAddress = params.adminAddress ?? this.adminAccount.getAddress()
-
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
+    // Phase B / §3.2: bridge constructor is `constructor(portal_address)` —
+    // the legacy admin/chainId args are no longer plumbed (see DeployL2BridgeParams).
     const deployed = await this.deployContract(
-      [
-        adminAddress,
-        EthAddress.fromString(params.portalAddress),
-        new Fr(this.serviceConfig.l1ChainId),
-      ],
+      [EthAddress.fromString(params.portalAddress)],
       sendOptions,
     )
 
