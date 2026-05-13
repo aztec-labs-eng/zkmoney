@@ -49,18 +49,10 @@ import { TRANSACTIONS_STORAGE_KEY } from "./constants"
  * surviving `transactions[]` field off the persisted `AccountState` blob via
  * `AccountStorage.consumeLegacyTransactions` and seed it here.
  */
+
 /**
  * Thrown by the incoming-transfer write methods when the receive pipeline
- * runs against a wallet that has no usable account. Retained as an exported
- * symbol because `TransferReceiver`'s outer catch uses `instanceof
- * NoAccountError` to map the failure to a `deferred("no-account")` status
- * so the next poll re-attempts the write once the wallet is available.
- *
- * The current `TransactionStorage` is no longer account-keyed, so the new
- * receive-write methods do not actually throw this — but the symbol stays
- * exported so the receiver's pattern remains a no-op rather than a build
- * error, and so any future account-aware guard can throw it without
- * touching consumers.
+ * runs against a wallet that has no usable account.
  */
 export class NoAccountError extends Error {
   constructor() {
@@ -569,7 +561,7 @@ export class TransactionStorage {
    * First-writer wins — the second writer's sender / memo data is discarded
    * so a malicious peer cannot overwrite the legitimate sender's attribution.
    *
-   * On a fresh insert, emits `globalEventEmitter.receiveWritten` *after* the
+   * On a fresh insert, emits `globalEventEmitter.incomingTransfer` *after* the
    * persistence resolves so listeners can rely on the row being readable.
    */
   public async addIncomingTokenTransaction(input: {
@@ -614,9 +606,9 @@ export class TransactionStorage {
 
     if (result.inserted) {
       try {
-        globalEventEmitter.emitReceiveWritten(result.tx)
+        globalEventEmitter.emitIncomingTransfer(result.tx)
       } catch (err) {
-        console.warn(`${LOG_PREFIX} receiveWritten listener threw:`, err)
+        console.warn(`${LOG_PREFIX} incomingTransfer listener threw:`, err)
       }
     }
 

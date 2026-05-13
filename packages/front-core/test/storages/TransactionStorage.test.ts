@@ -878,10 +878,10 @@ describe("TransactionStorage", () => {
       expect(insertedFlags).toEqual([false, true])
     })
 
-    it("emits receiveWritten exactly once on insert, not on duplicate", async () => {
+    it("emits incomingTransfer exactly once on insert, not on duplicate", async () => {
       const { transactions } = setup()
       const listener = vi.fn()
-      globalEventEmitter.onReceiveWritten(listener)
+      globalEventEmitter.onIncomingTransfer(listener)
 
       try {
         await transactions.addIncomingTokenTransaction(sampleIncoming())
@@ -891,7 +891,7 @@ describe("TransactionStorage", () => {
         await transactions.addIncomingTokenTransaction(sampleIncoming())
         expect(listener).toHaveBeenCalledTimes(1)
       } finally {
-        globalEventEmitter.offReceiveWritten(listener)
+        globalEventEmitter.offIncomingTransfer(listener)
       }
     })
 
@@ -900,7 +900,7 @@ describe("TransactionStorage", () => {
       const throwingListener = vi.fn(() => {
         throw new Error("listener boom")
       })
-      globalEventEmitter.onReceiveWritten(throwingListener)
+      globalEventEmitter.onIncomingTransfer(throwingListener)
 
       try {
         const first = await transactions.addIncomingTokenTransaction(sampleIncoming())
@@ -917,7 +917,7 @@ describe("TransactionStorage", () => {
         ) as Transaction[]
         expect(persisted).toHaveLength(2)
       } finally {
-        globalEventEmitter.offReceiveWritten(throwingListener)
+        globalEventEmitter.offIncomingTransfer(throwingListener)
       }
     })
 

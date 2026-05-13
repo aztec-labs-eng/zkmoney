@@ -7,7 +7,7 @@
  *     deposits / withdrawals go through pending → in-progress → done
  *     (multiple events per record).
  *   - Receives are one event per record by design — the producer
- *     subscribes directly to `globalEventEmitter.receiveWritten`,
+ *     subscribes directly to `globalEventEmitter.incomingTransfer`,
  *     emitted from `TransactionStore.addIncomingTokenTransaction`
  *     after the lock-protected write. `AppNotificationStore.createIfAbsent`
  *     id-keyed dedup keeps duplicate emissions idempotent.
@@ -123,7 +123,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   }
 
   private readonly opts: TransferReceiveNotificationProducerOptions
-  private readonly handleReceiveWritten: (tx: TokenTransaction) => void
+  private readonly handleIncomingTransfer: (tx: TokenTransaction) => void
   private subscribed = false
   private processChain: Promise<void> = Promise.resolve()
   private now: () => number
@@ -132,21 +132,21 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
     this.opts = opts
     this.now = opts.now ?? Date.now
     // Stable reference so eventemitter3.off can remove by identity.
-    this.handleReceiveWritten = (tx: TokenTransaction) => {
+    this.handleIncomingTransfer = (tx: TokenTransaction) => {
       this.enqueue(() => this.mintFromTransaction(tx))
     }
   }
 
   /**
-   * Subscribe to `receiveWritten` and run startup reconciliation.
+   * Subscribe to `incomingTransfer` and run startup reconciliation.
    * Idempotent — calling on an already-started producer is a no-op.
    */
   start(): void {
     if (this.subscribed) return
     this.subscribed = true
-    globalEventEmitter.onReceiveWritten(this.handleReceiveWritten)
+    globalEventEmitter.onIncomingTransfer(this.handleIncomingTransfer)
     // Reconciliation runs once per start(), enqueued behind any later
-    // emissions so a real receiveWritten during the catch-up still gets
+    // emissions so a real incomingTransfer during the catch-up still gets
     // serialized.
     this.enqueue(() => this.reconcile())
   }
@@ -154,7 +154,7 @@ export class TransferReceiveNotificationProducer implements NotificationProducer
   stop(): void {
     if (!this.subscribed) return
     this.subscribed = false
-    globalEventEmitter.offReceiveWritten(this.handleReceiveWritten)
+    globalEventEmitter.offIncomingTransfer(this.handleIncomingTransfer)
   }
 
   /** For test orchestration — drain any pending enqueued work. */

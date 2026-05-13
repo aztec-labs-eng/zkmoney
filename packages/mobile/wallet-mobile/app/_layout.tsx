@@ -188,7 +188,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             )
 
             // Transfer-receive notification producer + target resolver.
-            // The producer subscribes to globalEventEmitter.receiveWritten
+            // The producer subscribes to globalEventEmitter.incomingTransfer
             // (emitted by TransactionStore.addIncomingTokenTransaction inside
             // the receive-write lock) and mints one bell-dot entry per
             // verified incoming TokenTransaction. Reconciliation pass on

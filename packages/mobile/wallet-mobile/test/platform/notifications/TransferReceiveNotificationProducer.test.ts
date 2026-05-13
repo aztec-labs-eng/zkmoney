@@ -85,13 +85,13 @@ describe("TransferReceiveNotificationProducer", () => {
   })
 
   describe("event subscription", () => {
-    it("mints an entry on receiveWritten with the expected shape", async () => {
+    it("mints an entry on incomingTransfer with the expected shape", async () => {
       const { producer, notificationStore } = buildProducer()
       producer.start()
       await producer.flush()
 
       const tx = buildReceiveTx()
-      globalEventEmitter.emitReceiveWritten(tx)
+      globalEventEmitter.emitIncomingTransfer(tx)
       await producer.flush()
 
       const entries = notificationStore.list()
@@ -113,7 +113,7 @@ describe("TransferReceiveNotificationProducer", () => {
       await producer.flush()
 
       const sendTx = buildReceiveTx({ action: "send" as any })
-      globalEventEmitter.emitReceiveWritten(sendTx)
+      globalEventEmitter.emitIncomingTransfer(sendTx)
       await producer.flush()
 
       expect(notificationStore.list()).toHaveLength(0)
@@ -125,8 +125,8 @@ describe("TransferReceiveNotificationProducer", () => {
       await producer.flush()
 
       const tx = buildReceiveTx()
-      globalEventEmitter.emitReceiveWritten(tx)
-      globalEventEmitter.emitReceiveWritten(tx)
+      globalEventEmitter.emitIncomingTransfer(tx)
+      globalEventEmitter.emitIncomingTransfer(tx)
       await producer.flush()
 
       expect(notificationStore.list()).toHaveLength(1)
@@ -138,7 +138,7 @@ describe("TransferReceiveNotificationProducer", () => {
       await producer.flush()
       producer.stop()
 
-      globalEventEmitter.emitReceiveWritten(buildReceiveTx())
+      globalEventEmitter.emitIncomingTransfer(buildReceiveTx())
       await producer.flush()
 
       expect(notificationStore.list()).toHaveLength(0)
@@ -150,7 +150,7 @@ describe("TransferReceiveNotificationProducer", () => {
       producer.start()
       await producer.flush()
 
-      globalEventEmitter.emitReceiveWritten(buildReceiveTx())
+      globalEventEmitter.emitIncomingTransfer(buildReceiveTx())
       await producer.flush()
 
       // If double-subscribed, createIfAbsent would still dedup — but we check
@@ -165,7 +165,7 @@ describe("TransferReceiveNotificationProducer", () => {
       producer.start()
       await producer.flush()
 
-      globalEventEmitter.emitReceiveWritten(buildReceiveTx({ from: "alice" }))
+      globalEventEmitter.emitIncomingTransfer(buildReceiveTx({ from: "alice" }))
       await producer.flush()
 
       expect(notificationStore.list()[0]!.description).toBe("+5 USDC from alice")
@@ -180,7 +180,7 @@ describe("TransferReceiveNotificationProducer", () => {
         from: "0x1234567890abcdef1234567890abcdef12345678",
         senderL2Address: "0x1234567890abcdef1234567890abcdef12345678",
       })
-      globalEventEmitter.emitReceiveWritten(tx)
+      globalEventEmitter.emitIncomingTransfer(tx)
       await producer.flush()
 
       const desc = notificationStore.list()[0]!.description
@@ -255,7 +255,7 @@ describe("TransferReceiveNotificationProducer", () => {
       expect(notificationStore.list()).toHaveLength(0)
     })
 
-    it("a receiveWritten emission during reconciliation still produces an entry", async () => {
+    it("an incomingTransfer emission during reconciliation still produces an entry", async () => {
       const now = 2_000_000_000_000
       const reconcileTx = buildReceiveTx({ txHash: "0xreconcile", timestamp: now - 1_000 })
 
@@ -265,7 +265,7 @@ describe("TransferReceiveNotificationProducer", () => {
       })
       producer.start()
       // Fire an emission immediately after start (before flush).
-      globalEventEmitter.emitReceiveWritten(
+      globalEventEmitter.emitIncomingTransfer(
         buildReceiveTx({ txHash: "0xlive", timestamp: now - 500 }),
       )
       await producer.flush()

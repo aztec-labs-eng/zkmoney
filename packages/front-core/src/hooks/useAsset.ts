@@ -623,7 +623,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   }
 
   // Refresh balances when an incoming XMTP-driven transfer is written into
-  // the local store. `receiveWritten` fires from
+  // the local store. `incomingTransfer` fires from
   // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
   // write, by which point the recipient's PXE has already ingested the
   // spendable note (via the verifier adapter's `offchain_receive` simulate
@@ -667,10 +667,10 @@ export const useAsset = (options?: UseAssetOptions) => {
         tokensToUpdateBalance,
       })
     }
-    globalEventEmitter.onReceiveWritten(handler)
-    console.log("onReceiveWritten registered")
+    globalEventEmitter.onIncomingTransfer(handler)
+    console.log("onIncomingTransfer registered")
     return () => {
-      globalEventEmitter.offReceiveWritten(handler)
+      globalEventEmitter.offIncomingTransfer(handler)
     }
   }, [tokenService])
 

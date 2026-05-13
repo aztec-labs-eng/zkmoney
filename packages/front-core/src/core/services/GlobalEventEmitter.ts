@@ -4,7 +4,7 @@ import type { TokenTransaction } from "../../types/transactions"
 
 export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
-  receiveWritten: (tx: TokenTransaction) => void
+  incomingTransfer: (tx: TokenTransaction) => void
   transactionsUpdated: () => void
 }
 
@@ -46,16 +46,16 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
     this.off("transactionsUpdated", listener)
   }
 
-  public emitReceiveWritten(tx: TokenTransaction): void {
-    this.emit("receiveWritten", tx)
+  public emitIncomingTransfer(tx: TokenTransaction): void {
+    this.emit("incomingTransfer", tx)
   }
 
-  public onReceiveWritten(listener: (tx: TokenTransaction) => void): void {
-    this.on("receiveWritten", listener)
+  public onIncomingTransfer(listener: (tx: TokenTransaction) => void): void {
+    this.on("incomingTransfer", listener)
   }
 
-  public offReceiveWritten(listener: (tx: TokenTransaction) => void): void {
-    this.off("receiveWritten", listener)
+  public offIncomingTransfer(listener: (tx: TokenTransaction) => void): void {
+    this.off("incomingTransfer", listener)
   }
 
   public cleanup(): void {
