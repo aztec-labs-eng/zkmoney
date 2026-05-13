@@ -9,7 +9,19 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { TokenService } from "./TokenService.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
+/**
+ * Service wrapping the consolidated L2 bridge contract (Phase B of the
+ * oxide-interop refactor, docs/plans/oxide-interop-refactor.md sections 3.2 /
+ * 8.2). The bridge now owns the token balance state directly. This service
+ * exposes the L1<->L2 cross-chain surface; the in-L2 transfer / balance
+ * surface lives on `TokenService`, which talks to the same contract.
+ */
 export class TokenBridgeService extends ServiceContractBase {
+  // Retained for parity with the prior surface; the bridge holds balance state
+  // directly post-consolidation so `tokenService` is no longer used by this
+  // class for burn-authwit construction. Kept as a property so existing
+  // construction sites stay green and downstream consumers can still reach
+  // TokenService through the bridge service if needed.
   private tokenService: TokenService
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenService: TokenService) {
@@ -26,7 +38,7 @@ export class TokenBridgeService extends ServiceContractBase {
     const service = new TokenBridgeService(wallet, account, tokenService)
 
     // Fetch the relayer's L2 sender address and register it so the PXE
-    // can discover incoming claim_private notes from the bridge-relayer.
+    // can discover incoming claim notes from the bridge-relayer.
     if (relayerUrl) {
       try {
         const res = await fetch(`${relayerUrl}/relayer-address`)
@@ -34,7 +46,10 @@ export class TokenBridgeService extends ServiceContractBase {
           const { address } = await res.json()
           if (address) {
             await wallet.pxe.registerSender(AztecAddress.fromString(address))
-            console.log("[TokenBridgeService] Registered relayer as sender:", address.slice(0, 10) + "...")
+            console.log(
+              "[TokenBridgeService] Registered relayer as sender:",
+              address.slice(0, 10) + "...",
+            )
           }
         }
       } catch (err) {
@@ -45,57 +60,14 @@ export class TokenBridgeService extends ServiceContractBase {
     return service
   }
 
-  public async setToken(
-    tokenAddress: AztecAddress,
-    options?: MethodOptions<{
-      userAccount?: Account
-    }>,
-  ) {
-    await this.ensureContractsRegistered()
-    const userAccount = options?.userAccount ?? this.account
-    const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-    await bridgeContract.methods.set_token(tokenAddress).send(sendOptions)
-  }
-
-  public async dripToken(
-    amount: string,
-    options?: MethodOptions<{
-      userAccount?: Account
-    }>,
-  ) {
-    await this.ensureContractsRegistered()
-
-    const numAmount = Number(amount)
-    if (isNaN(numAmount) || numAmount <= 0) {
-      throw new Error("Drip amount must be greater than zero")
-    }
-
-    const userAccount = options?.userAccount ?? this.account
-
-    const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
-
-    const rawAmount = await this.tokenService.parseAmount(amount)
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-
-    this.emitInit()
-
-    const initFn = async () => {
-      const interaction = bridgeContract.methods.drip_to_private(rawAmount)
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash }: { txHash: string }) => ({ txHash })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
-  }
-
   /**
    * Exit tokens from L2 private balance to L1.
-   * Burns tokens on L2 and emits an L2→L1 message for withdrawal on L1.
+   * Burns tokens on L2 and emits an L2->L1 message for withdrawal on L1.
+   *
+   * Phase B (section 8.3 of the plan): post-consolidation the bridge holds the
+   * balance state directly, so there is no cross-contract burn and no
+   * `authwit_nonce`. The bridge's `withdraw(from, l1_recipient, amount)`
+   * performs the burn internally and emits the L2->L1 message.
    */
   public async exitToL1Private(
     l1Recipient: EthAddress,
@@ -113,25 +85,11 @@ export class TokenBridgeService extends ServiceContractBase {
     const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
     const rawAmount = useRawAmount ? BigInt(amount) : await this.tokenService.parseAmount(amount)
 
-    // Fresh nonce per call — the authwit's nullifier is derived from the inner
-    // hash of the burn call, so reusing nonce=0 across two identical-amount
-    // withdrawals emits a duplicate nullifier and the second tx reverts with
-    // "Existing nullifier". Must match between the authwit and the bridge call.
-    const authwitNonce = Fr.random()
-
-    const authwit = await this.tokenService.constructBurnCallAuthwit(
-      userAccount.getAddress(),
-      rawAmount,
-      bridgeContract.address,
-      authwitNonce,
-    )
-
-    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
-    sendOptionsBase.authWitnesses = [...(sendOptionsBase.authWitnesses ?? []), authwit]
     // Merge caller-supplied operationId / kind onto sendOptions so they reach
     // `wallet.sendTx` via `interaction.send` (mirrors TokenService's pattern
     // for sendToken). The wallet override consumes them for op-id minting,
     // withProvingScope, persistPendingRecord, and the cancelled-local emit.
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined || options?.kind !== undefined
         ? {
@@ -156,10 +114,10 @@ export class TokenBridgeService extends ServiceContractBase {
     }
 
     const initFn = async () => {
-      const interaction = bridgeContract.methods.exit_to_l1_private(
+      const interaction = bridgeContract.methods.withdraw(
+        userAccount.getAddress(),
         l1Recipient,
         rawAmount,
-        authwitNonce,
       )
       return { interaction, amount: rawAmount, humanReadableAmount }
     }
@@ -190,10 +148,13 @@ export class TokenBridgeService extends ServiceContractBase {
     })
   }
 
+  /**
+   * Deploy a fresh bridge instance. The post-consolidation bridge takes only
+   * the L1 portal address; chain id is read from `context.chain_id()` at call
+   * time (matches oxide). Returned bridge owns balance storage directly.
+   */
   public async deployBridge(
-    admin: AztecAddress,
     portal: EthAddress,
-    l1ChainId: bigint,
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
@@ -207,17 +168,11 @@ export class TokenBridgeService extends ServiceContractBase {
       const bridgeArtifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.obsidionTokenBridge,
       )
-      const deployMethod = ObsidionTokenBridgeContract.deploy(
-        this.wallet,
-        bridgeArtifact,
-        admin,
-        portal,
-        l1ChainId,
-      )
+      const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await this.deployContract([admin, portal, l1ChainId], {
+    const bridge = await this.deployContract([portal], {
       ...sendOptions,
       contractAddressSalt: Fr.random(),
       universalDeploy: true,

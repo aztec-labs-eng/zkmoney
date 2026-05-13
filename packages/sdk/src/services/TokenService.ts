@@ -1,13 +1,17 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract } from "@aztec/aztec.js/contracts"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
+import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { ContractName, ObsidionTokenContract } from "@obsidion/contracts"
+import {
+  ContractName,
+  DEFAULT_CONTRACTS,
+  ObsidionTokenBridgeContract,
+} from "@obsidion/contracts"
+import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 export type Token = {
@@ -18,9 +22,38 @@ export type Token = {
   logo?: string
 }
 
+/**
+ * Static token metadata. Phase B of the oxide-interop refactor
+ * (docs/plans/oxide-interop-refactor.md section 8.2) consolidates the bridge
+ * + token into a single contract. The consolidated bridge does not expose
+ * `name()` / `symbol()` / `decimals()` on-chain; metadata is sourced from
+ * this table per `ContractName`. USDC / DAI / WETH all share the same
+ * bridge artifact and are distinguished by their deployed address.
+ */
+const TOKEN_METADATA: Record<string, Omit<Token, "address">> = {
+  USDC: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
+  DAI: { name: "Dai Stablecoin", symbol: "DAI", decimals: DEFAULT_DECIMALS },
+  WETH: { name: "Wrapped Ether", symbol: "WETH", decimals: DEFAULT_DECIMALS },
+}
+
+const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
+  return (
+    TOKEN_METADATA[name] ?? {
+      name: String(name),
+      symbol: String(name),
+      decimals: DEFAULT_DECIMALS,
+    }
+  )
+}
+
+/**
+ * TokenService — user-facing wrapper around the consolidated L2 bridge for
+ * private balance + transfer operations (Phase B of the oxide-interop
+ * refactor). Talks to `ObsidionTokenBridgeContract` directly.
+ */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private tokenContract?: ObsidionTokenContract
+  private bridgeContract?: ObsidionTokenBridgeContract
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
     super(tokenName, wallet)
@@ -88,13 +121,13 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  private async requireTokenContract(): Promise<ObsidionTokenContract> {
-    if (!this.tokenContract) {
+  private async requireBridgeContract(): Promise<ObsidionTokenBridgeContract> {
+    if (!this.bridgeContract) {
       const address = this.requireTokenAddress()
       const contract = await this.getContract(address)
-      this.tokenContract = contract as ObsidionTokenContract
+      this.bridgeContract = contract as ObsidionTokenBridgeContract
     }
-    return this.tokenContract
+    return this.bridgeContract
   }
 
   // ============================================================
@@ -103,8 +136,8 @@ export class TokenService extends ServiceContractBase {
 
   public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
-      const tokenContract = await this.requireTokenContract()
-      const simulationResult = await tokenContract.methods
+      const bridgeContract = await this.requireBridgeContract()
+      const simulationResult = await bridgeContract.methods
         .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
@@ -115,6 +148,11 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
+  /**
+   * Token metadata. Post-consolidation (Phase B) the bridge does not expose
+   * name/symbol/decimals on-chain; we source these from a static table keyed
+   * by `ContractName`. The address comes from `requireTokenAddress()`.
+   */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
       throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
@@ -125,26 +163,11 @@ export class TokenService extends ServiceContractBase {
     }
 
     const address = this.requireTokenAddress()
-    const tokenContract = await this.requireTokenContract()
-    const [nameCall, symbolCall, decimalsCall] = await Promise.all([
-      tokenContract.methods.name().getFunctionCall(),
-      tokenContract.methods.symbol().getFunctionCall(),
-      tokenContract.methods.decimals().getFunctionCall(),
-    ])
-    const results = await this.wallet.simulatePublicCalls([nameCall, symbolCall, decimalsCall])
-    const tokenNameFr = results[0]?.[0]
-    if (!tokenNameFr) throw new Error("Failed to get token name")
-    const decodedName = readFieldCompressedString(tokenNameFr)
-    const tokenSymbolFr = results[1]?.[0]
-    if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
-    const decodedSymbol = readFieldCompressedString(tokenSymbolFr)
-    const parsedDecimals = Number(results[2]?.[0]?.toBigInt() ?? 0)
+    const meta = getStaticTokenMetadata(this.contractName)
 
     this.tokenInfo = {
       address: address.toString(),
-      name: decodedName,
-      symbol: decodedSymbol,
-      decimals: parsedDecimals,
+      ...meta,
     }
 
     return this.tokenInfo
@@ -168,7 +191,7 @@ export class TokenService extends ServiceContractBase {
     const userAccount = options?.userAccount ?? this.account
     const useRawAmount = options?.useRawAmount ?? false
 
-    const tokenContract = await this.requireTokenContract()
+    const bridgeContract = await this.requireBridgeContract()
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
@@ -196,66 +219,15 @@ export class TokenService extends ServiceContractBase {
     }
 
     const initFn = async () => {
-      const interaction = tokenContract.methods.transfer_private_to_private(
+      // Phase B (section 8.2): consolidated bridge owns balances directly, so
+      // private transfer routes through `transfer(from, to, amount)` on the
+      // bridge contract — no `nonce`, no cross-contract authwit path.
+      const interaction = bridgeContract.methods.transfer(
         userAccount.getAddress(),
         recipient,
         rawAmount,
-        0, // nonce
       )
 
-      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
-    }
-
-    const buildResult = ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient,
-    }: {
-      txHash: string
-      receipt: unknown
-      amount: bigint
-      humanReadableAmount: string
-      recipient: AztecAddress
-    }) => ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient: recipient.toString(),
-    })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
-  }
-
-  public async mintToken(
-    recipient: AztecAddress,
-    amount: string,
-    options?: MethodOptions<{
-      userAccount?: Account
-      useRawAmount?: boolean
-    }>,
-  ) {
-    this.assertPositiveAmount(amount, "Mint")
-    this.emitInit()
-
-    const userAccount = options?.userAccount ?? this.account
-    const useRawAmount = options?.useRawAmount ?? false
-
-    const tokenContract = await this.requireTokenContract()
-
-    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
-
-    const humanReadableAmount = await this.formatAmount(rawAmount)
-
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-
-    const initFn = async () => {
-      const interaction = tokenContract.methods.mint_to_private(recipient, rawAmount)
       return { interaction, amount: rawAmount, humanReadableAmount, recipient }
     }
 
@@ -289,47 +261,46 @@ export class TokenService extends ServiceContractBase {
   // PUBLIC DEPLOY OPERATIONS
   // ============================================================
 
+  /**
+   * Deploy a fresh bridge instance under this `TokenService`'s configured
+   * `ContractName`. Phase B (section 8.2) consolidates token + bridge; the
+   * resulting contract IS the token from the SDK's point of view. Decimals /
+   * name / symbol are sourced from the static metadata table — they are not
+   * stored on-chain.
+   */
   public async deployToken(
-    name: string,
-    symbol: string,
-    decimals: number,
+    portal: EthAddress,
     options?: MethodOptions<{
-      minter?: AztecAddress
       deployerAccount?: Account
     }>,
-  ): Promise<ObsidionTokenContract> {
+  ): Promise<ObsidionTokenBridgeContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
-    const minter = options?.minter ?? deployerAccount.getAddress()
-    const admin = deployerAccount.getAddress()
-    const tokenArtifact = await this.contractService.getArtifactForContract(this.contractName)
-
+    const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
-    const deployMethod = Contract.deploy(
-      this.wallet,
-      tokenArtifact,
-      [name, symbol, decimals, minter, admin],
-      "constructor_with_minter",
-    )
-
     if (options?.profile) {
+      const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod.send({
+    const deploy = await ObsidionTokenBridgeContract.deploy(
+      this.wallet,
+      bridgeArtifact,
+      portal,
+    ).send({
       contractAddressSalt: Fr.random(),
       universalDeploy: true,
       ...sendOptions,
     })
 
-    this.tokenContract = deploy.contract as ObsidionTokenContract
-    this.contractAddress = this.tokenContract.address
+    this.bridgeContract = deploy.contract as ObsidionTokenBridgeContract
+    this.contractAddress = this.bridgeContract.address
 
-    await this.contractService.setContractAddress(this.contractName, this.tokenContract.address)
+    await this.contractService.setContractAddress(this.contractName, this.bridgeContract.address)
 
-    return this.tokenContract
+    return this.bridgeContract
   }
 
   // ============================================================
@@ -366,22 +337,29 @@ export class TokenService extends ServiceContractBase {
   }
 
   // ============================================================
-  // PAYLINK CONSTRUCTION HELPERS
+  // PAYLINK CONSTRUCTION HELPERS (Phase B compat seam — see docs/plans/
+  // oxide-interop-refactor.md section 5: paylink-driven transfer needs a
+  // contract-side redesign in a follow-up phase. The consolidated bridge's
+  // `transfer` asserts `from == msg_sender`, so the authwit produced here
+  // will not satisfy on-chain checks for cross-contract paylink flows. The
+  // method stays on the surface for compile-time compatibility; PaylinkService
+  // migration is Phase D scope.)
   // ============================================================
 
+  /**
+   * @deprecated Post-consolidation the bridge's `transfer(from, to, amount)`
+   * requires `from == msg_sender`, so this authwit will not validate when
+   * called from a different contract. Retained for Phase B build compatibility
+   * with `PaylinkService`; replace with a paylink-redesign path in Phase D.
+   */
   public async constructTransferCallAuthwit(
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
   ): Promise<AuthWitness> {
-    const tokenContract = await this.requireTokenContract()
+    const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = tokenContract.methods.transfer_private_to_private(
-      sender,
-      contractAddress,
-      amount,
-      0, // nonce
-    )
+    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount)
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,
@@ -390,26 +368,8 @@ export class TokenService extends ServiceContractBase {
 
     return authwit
   }
-
-  /**
-   * Construct an authwit for a caller to burn_private from a given address.
-   * Used by TokenBridgeService for exit_to_l1_private (bridge calls burn_private on behalf of user).
-   */
-  public async constructBurnCallAuthwit(
-    from: AztecAddress,
-    amount: bigint,
-    caller: AztecAddress,
-    nonce: Fr,
-  ): Promise<AuthWitness> {
-    const tokenContract = await this.requireTokenContract()
-
-    const burnCall = tokenContract.methods.burn_private(from, amount, nonce)
-
-    const authwit = await this.wallet.createAuthWit(from, {
-      caller,
-      call: await burnCall.getFunctionCall(),
-    })
-
-    return authwit
-  }
 }
+
+// Re-export for parity with the prior surface — callers that imported
+// `DEFAULT_CONTRACTS` from this module still resolve.
+export { DEFAULT_CONTRACTS }

@@ -34,7 +34,7 @@ export class ObsidionTokenBridgeContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, portal_address: EthAddressLike) {
     return new DeployMethod<ObsidionTokenBridgeContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class ObsidionTokenBridgeContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike,
+    artifact: ContractArtifact, portal_address: EthAddressLike,
   ) {
     return new DeployMethod<ObsidionTokenBridgeContract>(
       publicKeys,
@@ -95,44 +95,35 @@ export class ObsidionTokenBridgeContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'config' | 'token'> {
+  public static get storage(): ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers'> {
       return {
-        config: {
+        portal_address: {
       slot: new Fr(1n),
     },
-token: {
-      slot: new Fr(5n),
+balances: {
+      slot: new Fr(3n),
+    },
+approved_signers: {
+      slot: new Fr(4n),
     }
-      } as ContractStorageLayout<'config' | 'token'>;
+      } as ContractStorageLayout<'portal_address' | 'balances' | 'approved_signers'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim_private(recipient: struct, amount: integer, shared_secret: field, stealth_tag: field, nonce: integer, message_leaf_index: field) */
-    claim_private: ((recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, stealth_tag: FieldLike, nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** balance_of_private(owner: struct) */
+    balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor(admin: struct, portal: struct, l1_chain_id: field) */
-    constructor: ((admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(recipient: struct, amount: integer, shared_secret: field, message_leaf_index: field) */
+    claim: ((recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** drip_to_private(amount: integer) */
-    drip_to_private: ((amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(portal_address: struct) */
+    constructor: ((portal_address: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** exit_to_l1_private(l1_recipient: struct, amount: integer, authwit_nonce: field) */
-    exit_to_l1_private: ((l1_recipient: EthAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_admin() */
-    get_admin: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_config() */
-    get_config: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_portal() */
-    get_portal: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** get_token() */
-    get_token: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** consume_signer_registration(tee: struct, pub_key_x: field, pub_key_y: field, message_leaf_index: field) */
+    consume_signer_registration: ((tee: EthAddressLike, pub_key_x: FieldLike, pub_key_y: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -140,11 +131,14 @@ token: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** set_token(new_token: struct) */
-    set_token: ((new_token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** transfer(from: struct, to: struct, amount: integer) */
+    transfer: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw(from: struct, l1_recipient: struct, amount: integer) */
+    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

@@ -6,7 +6,6 @@ import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
 import EmailRegistryContractArtifactJson from "../artifacts/target/email_registry/email_registry-EmailRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
-import ObsidionTokenContractArtifactJson from "../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import ObsidionTokenBridgeArtifactJson from "../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
@@ -38,7 +37,11 @@ export const getHardcodedArtifact = async (
     contract === DEFAULT_CONTRACTS.DAI ||
     contract === DEFAULT_CONTRACTS.WETH
   ) {
-    artifactJson = ObsidionTokenContractArtifactJson
+    // Phase B of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
+    // §8.2) consolidates the previous ObsidionToken into the bridge. USDC / DAI /
+    // WETH all resolve to the consolidated ObsidionTokenBridge artifact now;
+    // there is no separate token contract per asset.
+    artifactJson = ObsidionTokenBridgeArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson

@@ -2,7 +2,7 @@
 pragma solidity ^0.8.27;
 
 import {Test} from "forge-std/Test.sol";
-import {OxideHash} from "../contracts/lib/OxideHash.sol";
+import {OxideHash} from "../contracts/OxideHash.sol";
 
 /**
  * @title OxideHashParity
