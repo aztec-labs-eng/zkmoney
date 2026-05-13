@@ -67,7 +67,10 @@ async function getGasSettings(): Promise<GasSettings> {
 }
 
 async function submitRecoveryTx(txRequest: TxExecutionRequest) {
-  const provenTx = await pxe.proveTx(txRequest, [txRequest.origin])
+  const provenTx = await pxe.proveTx(txRequest, {
+    scopes: [txRequest.origin],
+    senderForTags: txRequest.origin,
+  })
   const tx = await provenTx.toTx()
   const txHash = tx.getTxHash()
   await node.sendTx(tx)

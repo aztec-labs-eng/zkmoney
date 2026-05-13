@@ -470,9 +470,10 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Prove the transaction (instrumented with simulating-stage emit)
-          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, [
-            init.txRequest.origin,
-          ])
+          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, {
+            scopes: [init.txRequest.origin],
+            senderForTags: init.txRequest.origin,
+          })
           const tx = provenTx.toTx()
 
           // Send the transaction (mining-stage emit lands here, before node.sendTx)
