@@ -25,7 +25,7 @@ export type WithdrawalCancelReason = "before-signing" | "via-on-chain-race"
 
 export type WithdrawalPhase =
   | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
-  | "l2_mined" // exit_to_l1_private tx included on L2. l2TxHash + blockNumber known.
+  | "l2_mined" // Bridge `withdraw` tx included on L2. l2TxHash + blockNumber known.
   | "awaiting_proven" // POST /withdraw accepted. Relayer is waiting for the L2 block to be proven on L1.
   | "finalizing_l1" // Block proven, relayer is submitting / confirming portal.withdraw() on L1.
   | "done" // L1 tx confirmed. l1TxHash set.
@@ -81,7 +81,7 @@ export interface WithdrawalRecord {
    */
   cancelReason?: WithdrawalCancelReason
 
-  /** L2 tx hash of the exit_to_l1_private call (set at `l2_mined` phase). */
+  /** L2 tx hash of the bridge `withdraw` call (set at `l2_mined` phase). */
   l2TxHash?: Hash
 
   /** L2 block number containing the exit tx (required by the relayer's /withdraw schema). */

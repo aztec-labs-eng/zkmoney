@@ -1,10 +1,11 @@
 /**
- * L1 Withdrawer - Finalizes L2→L1 withdrawals for paylink claims
+ * L1 Withdrawer — Finalizes L2→L1 withdrawals for paylink claims.
  *
- * After L1SendToEmail.claim() calls exit_to_l1_private() on the L2 bridge,
- * tokens are burned on L2 and an L2→L1 message is placed in the Aztec outbox.
- * This module waits for the block to be proven, then submits the outbox proof
- * to ObsidionTokenPortal.withdraw() to release ERC20 to the L1 recipient.
+ * After the L2 bridge `withdraw(from, l1_recipient, amount)` runs, tokens
+ * are burned on L2 and an L2→L1 message is placed in the Aztec outbox.
+ * This module waits for the block to be proven, then submits the outbox
+ * proof to `ObsidionTokenPortal.withdraw` to release ERC20 to the L1
+ * recipient.
  */
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
@@ -20,7 +21,13 @@ import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
-import { TokenPortalAbi } from "@aztec/l1-artifacts/TokenPortalAbi"
+// Phase D: use ObsidionTokenPortalAbi (which Phase C pinned to oxide's
+// `TEEPortal` surface) rather than @aztec/l1-artifacts/TokenPortalAbi (the
+// generic Aztec sample portal). They had the same shape pre-Phase-C; post-C
+// the withdraw signature differs: ours is
+// `(address, uint256, uint256, uint256, bytes32[], bytes)` — the trailing
+// `bytes _teeSignature` is the §8.4 seam.
+import { ObsidionTokenPortalAbi } from "@obsidion/l1-bridge"
 import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
 import type { EpochNumber } from "@aztec/foundation/schemas"
 import type { SiblingPath } from "@aztec/foundation/trees"
@@ -70,7 +77,7 @@ export interface WithdrawParams {
 
 export interface L1Contracts {
   outbox: ViemContract<typeof OutboxAbi>
-  portal: ViemContract<typeof TokenPortalAbi>
+  portal: ViemContract<typeof ObsidionTokenPortalAbi>
 }
 
 /**
@@ -235,7 +242,7 @@ export class L1Withdrawer {
       }),
       portal: getContract({
         address: this.config.portalAddress,
-        abi: TokenPortalAbi,
+        abi: ObsidionTokenPortalAbi,
         client: extendedClient,
       }),
     }
@@ -298,14 +305,22 @@ export class L1Withdrawer {
       )
     }
 
-    // Call function on L1 contract to consume the message
+    // Call function on L1 contract to consume the message.
+    //
+    // Phase C aligned the L1 portal `withdraw` surface with oxide's
+    // `TEEPortal.withdraw`: the `bool withCaller` slot was dropped and a
+    // trailing `bytes _teeSignature` was appended (the §8.4 TEE-attestation
+    // seam from docs/plans/oxide-interop-refactor.md). Today the relayer
+    // drives the consumption itself with no TEE attestation, so we pass
+    // `"0x"` empty bytes. When TEE infrastructure is wired up, only the
+    // data source for this argument changes — call shape stays put.
     const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
       recipient.toString(),
       amount,
-      false,
       BigInt(epochNumber),
       messageIndex,
       siblingPath.toBufferArray().map((buf: Buffer): Hex => `0x${buf.toString("hex")}`),
+      "0x",
     ])
 
     // Hard timeout on the L1 receipt wait so a stuck RPC can't park a worker

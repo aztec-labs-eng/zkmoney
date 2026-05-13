@@ -35,14 +35,23 @@ export interface ValidateStealthKeysInput {
   stealthSignature: string | undefined
 }
 
+/**
+ * Result returned by `StealthAddressService.generate`.
+ *
+ * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
+ * §3.2 / §D.2) drops `stealthTag` and `nonce` from this surface: the L2
+ * bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`,
+ * so the gateway no longer threads either field to the relayer. `nonce` is
+ * still tracked internally for deterministic ephemeral-key derivation and
+ * deterministic refund-address derivation.
+ */
 export interface GeneratedStealthAddress {
   depositAddress: Address
   salt: Hex
   recipientHash: Hex
   ephemeralPublicKey: Hex
   sharedSecret: bigint
-  stealthTag: Hex
-  nonce: bigint
 }
 
 export class StealthAddressService {
@@ -170,7 +179,6 @@ export class StealthAddressService {
       refundAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
       sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
-      stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
       recipient: l2Address as `0x${string}`,
       username,
@@ -186,8 +194,6 @@ export class StealthAddressService {
       recipientHash: stealthParams.recipientHash,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
       sharedSecret: stealthParams.sharedSecret,
-      stealthTag: stealthParams.stealthTag,
-      nonce,
     }
   }
 }

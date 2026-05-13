@@ -637,11 +637,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       recipientHash: stealthRecord!.recipientHash,
       refundAddress: stealthRecord!.refundAddress,
       recipient: stealthRecord!.recipient,
-      stealthTag: stealthRecord!.stealthTag,
       sharedSecret: sharedSecretHex,
-      nonce: stealthRecord!.nonce,
     }
-    console.log(`   Sweep body: salt=${sweepBody.salt.slice(0, 10)}... nonce=${sweepBody.nonce}`)
+    console.log(`   Sweep body: salt=${sweepBody.salt.slice(0, 10)}...`)
 
     // TODO: we have the sweeper polling for resolved addresses, in this case we should not have to call the resolver.
 

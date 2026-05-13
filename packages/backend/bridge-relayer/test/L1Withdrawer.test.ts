@@ -421,6 +421,40 @@ describe("L1Withdrawer withdrawFunds path", () => {
     expect(hasMessageBeenConsumedAtEpoch).toHaveBeenCalledTimes(2)
   })
 
+  it("calls portal.withdraw with the post-Phase-C 6-arg surface (no withCaller; trailing _teeSignature)", async () => {
+    // Phase C of the oxide-interop refactor pinned portal.withdraw to
+    // (recipient, amount, checkpoint, leafIndex, path, _teeSignature) —
+    // the `bool withCaller` slot was dropped and a trailing empty bytes
+    // `_teeSignature` was appended. Phase D plumbs `"0x"` for the seam
+    // until TEE infrastructure lands.
+    const aztecNode = makeAztecNode()
+    const client = makeExtendedClient()
+    const outbox = makeOutboxContract(
+      vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
+    )
+    const portal = makePortalContract()
+    wireSuccessfulWithdrawDownstream(outbox, portal, client)
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
+    await withdrawer.withdrawToL1(makeParams())
+
+    expect(portal.simulate.withdraw).toHaveBeenCalledTimes(1)
+    const callArgs = portal.simulate.withdraw.mock.calls[0][0] as unknown[]
+    expect(callArgs).toHaveLength(6)
+    // [0] recipient — string address
+    expect(typeof callArgs[0]).toBe("string")
+    // [1] amount — bigint
+    expect(typeof callArgs[1]).toBe("bigint")
+    // [2] checkpoint number — bigint
+    expect(typeof callArgs[2]).toBe("bigint")
+    // [3] leafIndex — bigint
+    expect(typeof callArgs[3]).toBe("bigint")
+    // [4] sibling path — array of hex strings
+    expect(Array.isArray(callArgs[4])).toBe(true)
+    // [5] _teeSignature — trailing empty bytes per §8.4 seam
+    expect(callArgs[5]).toBe("0x")
+  })
+
   it("rejects when the post-tx consumption check returns false", async () => {
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()

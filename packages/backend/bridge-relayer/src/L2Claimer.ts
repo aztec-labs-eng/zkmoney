@@ -47,7 +47,13 @@ export interface L2ClaimerConfig {
 }
 
 /**
- * Parameters for claiming tokens on L2
+ * Parameters for claiming tokens on L2.
+ *
+ * Phase D of the oxide-interop refactor (docs/plans/oxide-interop-refactor.md
+ * §3.2) drops `stealthTag` and `nonce` from the contract surface: the bridge's
+ * `claim(recipient, amount, shared_secret, message_leaf_index)` recomputes the
+ * stealth tag internally from `(shared_secret, recipient)`. Consumers no
+ * longer thread these fields end-to-end.
  */
 export interface ClaimParams {
   /** L2 recipient address */
@@ -56,10 +62,6 @@ export interface ClaimParams {
   amount: bigint
   /** ECDH shared secret for stealth verification */
   sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
-  /** Deposit nonce */
-  nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
@@ -178,15 +180,13 @@ export class L2Claimer {
 
     const bridge = await this.getBridgeContract()
 
-    // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
-    // (these 256-bit values may exceed the BN254 field modulus)
+    // Convert secp256k1-derived shared secret to a BN254 field element. The
+    // 256-bit value may exceed the field modulus, so we reduce. The bridge's
+    // `claim` recomputes the stealth tag internally from
+    // `(shared_secret, recipient)`.
     const sharedSecretBigInt = BigInt(params.sharedSecret)
-    const stealthTagBigInt = BigInt(params.stealthTag)
     const sharedSecretFr = Fr.fromBufferReduce(
       Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
-    )
-    const stealthTagFr = Fr.fromBufferReduce(
-      Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
     )
 
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
@@ -214,17 +214,15 @@ export class L2Claimer {
       try {
         const { receipt } = await withTimeout(
           bridge.methods
-            .claim_private(
+            .claim(
               params.recipient,
               params.amount,
               sharedSecretFr,
-              stealthTagFr,
-              params.nonce,
               new Fr(params.messageLeafIndex),
             )
             .send(sendOptions),
           PER_ATTEMPT_TIMEOUT_MS,
-          `claim_private attempt ${attempt + 1}`,
+          `claim attempt ${attempt + 1}`,
         )
 
         this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)

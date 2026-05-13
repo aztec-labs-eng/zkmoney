@@ -137,20 +137,23 @@ export class BridgeService extends ServiceContractBase {
     return deployed as ObsidionTokenBridgeContract
   }
 
-  async setToken(
-    tokenAddress: AztecAddress,
-    sendOptions?: SendInteractionOptions,
-  ): Promise<TxReceipt> {
-    const bridge = await this.getBridgeContract()
-    this.serviceLogger.info(`Setting token on bridge to: ${tokenAddress.toString()}`)
-
-    const { receipt } = await bridge.methods
-      .set_token(tokenAddress)
-      .send(sendOptions ?? { from: this.adminAccount.getAddress() })
-
+  /**
+   * Phase B / §8.2 of the oxide-interop refactor consolidated balance state
+   * into the bridge itself: there is no longer a separate token contract,
+   * and the bridge contract has no `set_token` method. This call is now a
+   * relayer-local bookkeeping step — it records the L2 token address so
+   * `initializeL2Claimer` can fill in `L2ClaimerConfig.tokenAddress`. It is
+   * kept as a method (rather than inlined into `initializeL2ClaimerWithToken`)
+   * so existing call sites in `setup-local.ts` and `deploy.ts` stay green.
+   *
+   * @deprecated Use `initializeL2ClaimerWithToken` for new code.
+   */
+  async setToken(tokenAddress: AztecAddress, _sendOptions?: SendInteractionOptions): Promise<void> {
+    this.serviceLogger.info(
+      `Setting token address on relayer (no on-chain call post-consolidation): ${tokenAddress.toString()}`,
+    )
     this.tokenAddress = tokenAddress
     await this.initializeL2Claimer()
-    return receipt
   }
 
   async initializeL2ClaimerWithToken(tokenAddress: AztecAddress): Promise<void> {
@@ -305,9 +308,9 @@ export class BridgeService extends ServiceContractBase {
     // If a previous attempt actually completed the sweep on-chain but the
     // relayer/gateway crashed before recording it, the StealthDeposit
     // address already has bytecode at it and CREATE2 will revert. We catch
-    // that specific case and recover the historical DepositToAztec event so
-    // we can still run the L2 claim — otherwise the user's funds are
-    // bridged on L1 forever with nobody to claim them.
+    // that specific case and recover the historical `Deposit` event so we
+    // can still run the L2 claim — otherwise the user's funds are bridged
+    // on L1 forever with nobody to claim them.
     await onPhase?.("sweeping")
     const sweepManager = this.getSweepManager()
     let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
@@ -326,7 +329,7 @@ export class BridgeService extends ServiceContractBase {
       }
 
       this.serviceLogger.warn(
-        `Sweep reverted but ${depositAddress} already has bytecode — recovering historical DepositToAztec event for ${recipientHash}`,
+        `Sweep reverted but ${depositAddress} already has bytecode — recovering historical Deposit event for ${recipientHash}`,
       )
       sweep = await sweepManager.findHistoricalDepositEvent(recipientHash)
       // Patch in the deposit address so callers / logs are coherent.

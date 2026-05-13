@@ -25,8 +25,6 @@ function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {
     recipient: MOCK_ADDRESS,
     amount: 1000n,
     sharedSecret: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
-    stealthTag: "0x67890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-    nonce: 0n,
     messageLeafIndex: 100n,
     recipientHash: MOCK_RECIPIENT_HASH,
     ...overrides,
@@ -58,14 +56,17 @@ function createMockAdminAccount() {
 }
 
 /**
- * Creates a mock bridge contract where `.methods.claim_private(...).send()`
+ * Creates a mock bridge contract where `.methods.claim(...).send()`
  * behavior is controlled by the provided `sendFn`.
+ *
+ * Post Phase D the bridge surface is `claim(recipient, amount, shared_secret,
+ * message_leaf_index)` — the stealth tag is recomputed internally.
  */
 function createMockBridge(sendFn: (opts: any) => Promise<any>) {
   return {
     address: MOCK_ADDRESS,
     methods: {
-      claim_private: vi.fn().mockReturnValue({
+      claim: vi.fn().mockReturnValue({
         send: sendFn,
       }),
     },
@@ -176,7 +177,7 @@ describe("L2Claimer retry + fee bump", () => {
     const sendSpy = vi.fn().mockImplementation(async () => {
       attempt++
       if (attempt <= 2) {
-        throw new Error("claim_private attempt 1 timed out after 300000ms")
+        throw new Error("claim attempt 1 timed out after 300000ms")
       }
       return { receipt: { txHash: { toString: () => "0xfinal" } } }
     })
@@ -223,6 +224,38 @@ describe("L2Claimer retry + fee bump", () => {
     // Second attempt: max(5, 1) * 2 = 10
     const opts2 = sendSpy.mock.calls[1][0]
     expect(opts2.fee.gasSettings.maxFeesPerGas.feePerDaGas).toBe(10n)
+  })
+
+  it("calls bridge.claim (not claim_private) with the post-Phase-D 4-arg surface", async () => {
+    const sendSpy = vi.fn().mockResolvedValue({
+      receipt: { txHash: { toString: () => "0xargs" } },
+    })
+
+    const claimer = createClaimer(sendSpy)
+    await claimer.claimPrivate(makeClaimParams())
+
+    const bridgeContract = (claimer as any).bridgeContract
+    expect(bridgeContract.methods.claim).toHaveBeenCalledTimes(1)
+    // Post-Phase-D `claim` is exactly 4 args: (recipient, amount, sharedSecret, leafIndex).
+    // The dropped `stealthTag` and `nonce` arguments must not be plumbed
+    // through anymore.
+    const args = bridgeContract.methods.claim.mock.calls[0]
+    expect(args).toHaveLength(4)
+    expect(args[0]).toBe(MOCK_ADDRESS) // recipient
+    expect(args[1]).toBe(1000n) // amount
+    // Shared secret is converted to an Fr via fromBufferReduce; just check it's an object.
+    expect(args[2]).toBeDefined()
+    // leafIndex wrapped in Fr.
+    expect(args[3]).toBeDefined()
+  })
+
+  it("ClaimParams type does not carry dropped stealthTag / nonce fields", () => {
+    // Type-narrowing test (Phase D): the post-refactor shape MUST NOT include
+    // these fields. If a future change re-adds either to the interface, this
+    // file fails to compile. The runtime assertion below is a guardrail.
+    const params = makeClaimParams()
+    expect("stealthTag" in params).toBe(false)
+    expect("nonce" in params).toBe(false)
   })
 
   it("passes through feePaymentMethod when provided", async () => {
