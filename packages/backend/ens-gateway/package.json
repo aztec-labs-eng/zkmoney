@@ -9,6 +9,7 @@
     "start": "tsx app.ts",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
     "db:up": "docker compose up -d && pnpm db:wait && pnpm db:migrate",
     "db:down": "docker compose down",
     "db:reset": "docker compose up -d && pnpm db:wait && pnpm db:drop && pnpm db:migrate",
@@ -22,10 +23,11 @@
     "local:test-resolve": "tsx scripts/local-ens-setup/test-resolve.ts"
   },
   "devDependencies": {
+    "@peculiar/x509": "^1.12.3",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
-    "@peculiar/x509": "^1.12.3",
     "@types/pg": "^8.11.11",
+    "@vitest/coverage-v8": "^1.6.1",
     "vitest": "^1.6.1"
   },
   "peerDependencies": {
@@ -43,9 +45,9 @@
     "@scure/bip32": "^1.7.0",
     "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
-    "pg": "^8.13.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "pg": "^8.13.1",
     "tsx": "^4.19.3",
     "viem": "^2.21.0",
     "zod": "^3.23.8"

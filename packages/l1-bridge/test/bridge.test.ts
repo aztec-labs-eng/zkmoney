@@ -1,17 +1,35 @@
 import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { toFunctionSelector, toEventSelector, type AbiFunction, type AbiEvent } from "viem"
 
 import {
   deriveMnemonicFromSecretKey,
   deriveL1PrivateKey,
   deriveL1Address,
-  computeRecipientHash,
+  computeStealthRecipientHash,
   computeClaimContentHash,
   computeSalt,
   CONSTANT_SECRET_HASH,
   ObsidionTokenPortalAbi,
 } from "../src/index.js"
+
+// Local helper preserving the legacy `(portal, recipient, derivationIndex,
+// chainId)` shape used by these tests. The `derivationIndex` field is folded
+// back into the oxide-aligned `sharedSecret` slot — see the comment in
+// `integration.test.ts` for why this is sufficient for distinct-output tests.
+const computeRecipientHash = (
+  portal: `0x${string}`,
+  recipient: `0x${string}`,
+  derivationIndex: bigint,
+  chainId: bigint,
+) =>
+  computeStealthRecipientHash(
+    derivationIndex,
+    AztecAddress.fromString(recipient),
+    portal,
+    chainId,
+  ) as `0x${string}`
 
 describe("L1 Bridge", () => {
   const TEST_SECRET_KEY = Fr.random()

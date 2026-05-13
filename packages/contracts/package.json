@@ -14,11 +14,12 @@
   "scripts": {
     "build": "pnpm --filter @obsidion/core build && rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v4.3.0-nightly.20260421",
     "@aztec/accounts": "v4.3.0-nightly.20260421",
+    "@aztec/aztec.js": "v4.3.0-nightly.20260421",
     "@aztec/foundation": "v4.3.0-nightly.20260421",
     "@aztec/pxe": "v4.3.0-nightly.20260421",
     "@aztec/stdlib": "v4.3.0-nightly.20260421",
@@ -26,6 +27,7 @@
     "@obsidion/core": "workspace:*"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^2.1.5",
     "vitest": "^2.1.5"
   }
 }

@@ -89,18 +89,23 @@ const accounts = deriveL1Accounts(secretKey, 10);
 console.log(accounts[0].address); // 0x...
 ```
 
-### Recipient Hash Computation
+### Recipient Hash Computation (oxide-aligned)
 
 ```typescript
-import { computeRecipientHash } from "@obsidion/l1-bridge";
+import { computeStealthRecipientHash } from "@obsidion/l1-bridge";
+import { AztecAddress } from "@aztec/aztec.js/addresses";
 
-const recipientHash = computeRecipientHash(
-  portalAddress,      // L1 portal address
-  aztecRecipient,     // L2 recipient (bytes32)
-  derivationIndex,    // 0n, 1n, 2n, ...
-  chainId             // 1n for mainnet
+const recipientHash = computeStealthRecipientHash(
+  sharedSecret,                          // ECDH(ephemeralPriv, spendingPub).x
+  AztecAddress.fromString(aztecRecipient), // L2 recipient
+  portalAddress,                         // L1 portal address
+  chainId                                // 1n for mainnet
 );
 ```
+
+The legacy `computeRecipientHash(portal, recipient, derivationIndex, chainId)`
+helper is retained as a deprecated shim that maps `derivationIndex` onto
+`sharedSecret`; prefer the new helper in new code.
 
 ### Full Bridge Flow
 
