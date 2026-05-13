@@ -117,6 +117,27 @@ describe("TransactionStorage", () => {
       expect(await adapter.getItem(ACCOUNT_STORAGE_KEY)).toBeNull()
     })
 
+    it("addTokenTransaction accepts a 'receive' action", async () => {
+      const { transactions } = setup()
+
+      await transactions.addTokenTransaction(
+        "receive",
+        sampleToken(),
+        "success",
+        "0xrecvhash",
+        undefined,
+        undefined,
+      )
+
+      const txs = await transactions.getTransactions()
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({
+        action: "receive",
+        status: "success",
+        txHash: "0xrecvhash",
+      })
+    })
+
     it("addFaucetTransaction persists with description", async () => {
       const { transactions } = setup()
 
@@ -367,7 +388,9 @@ describe("TransactionStorage", () => {
         ]),
       )
 
-      const fakeNode = { getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.CHECKPOINTED }) }
+      const fakeNode = {
+        getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.CHECKPOINTED }),
+      }
       vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
 
       const seed = await transactions.getTransactions()
@@ -475,9 +498,7 @@ describe("TransactionStorage", () => {
     it("preserves legacy rows when the new-key write fails, and retries on next load", async () => {
       resetSingletons()
       const adapter = new InMemoryStorageAdapter()
-      const legacyTxs = [
-        { action: "send", status: "success", txHash: "0xfirst" } as any,
-      ]
+      const legacyTxs = [{ action: "send", status: "success", txHash: "0xfirst" } as any]
       await adapter.setItem(
         ACCOUNT_STORAGE_KEY,
         JSON.stringify({ ...seedAccount, transactions: legacyTxs }),
@@ -488,15 +509,15 @@ describe("TransactionStorage", () => {
       // restore on retry) pass through to the real adapter.
       const realSetItem = adapter.setItem.bind(adapter)
       let rejectionsRemaining = 1
-      const setItemSpy = vi.spyOn(adapter, "setItem").mockImplementation(
-        async (key: string, value: string) => {
+      const setItemSpy = vi
+        .spyOn(adapter, "setItem")
+        .mockImplementation(async (key: string, value: string) => {
           if (key === TRANSACTIONS_STORAGE_KEY && rejectionsRemaining > 0) {
             rejectionsRemaining -= 1
             throw new Error("simulated transient storage failure")
           }
           await realSetItem(key, value)
-        },
-      )
+        })
 
       AccountStorage.get(adapter)
       const transactions = TransactionStorage.get(adapter)
@@ -527,25 +548,23 @@ describe("TransactionStorage", () => {
     it("succeeds and survives a strip failure (new-key write already happened)", async () => {
       resetSingletons()
       const adapter = new InMemoryStorageAdapter()
-      const legacyTxs = [
-        { action: "send", status: "success", txHash: "0xfirst" } as any,
-      ]
+      const legacyTxs = [{ action: "send", status: "success", txHash: "0xfirst" } as any]
       await adapter.setItem(
         ACCOUNT_STORAGE_KEY,
         JSON.stringify({ ...seedAccount, transactions: legacyTxs }),
       )
 
       const realSetItem = adapter.setItem.bind(adapter)
-      const setItemSpy = vi.spyOn(adapter, "setItem").mockImplementation(
-        async (key: string, value: string) => {
+      const setItemSpy = vi
+        .spyOn(adapter, "setItem")
+        .mockImplementation(async (key: string, value: string) => {
           // Fail the strip write specifically: after the new-key write,
           // the next ACCOUNT_STORAGE_KEY write is the strip.
           if (key === ACCOUNT_STORAGE_KEY) {
             throw new Error("simulated strip failure")
           }
           await realSetItem(key, value)
-        },
-      )
+        })
 
       AccountStorage.get(adapter)
       const transactions = TransactionStorage.get(adapter)
