@@ -2,7 +2,6 @@
  * XmtpInboxReceiverDriverMount — side-effect-only React component that
  * owns the runtime tie-in for `XmtpInboxReceiverDriver`.
  *
- * Why a component (not a plain singleton constructed in `_layout.tsx`):
  *   - The receiver depends on a live `TokenService`, which is only
  *     reachable from React via `useAssetContext`.
  *   - `currentAccount` needs `obsidionAccount.getAddress()` from

@@ -36,16 +36,9 @@
  *     hit the store-layer idempotency.
  */
 
-import type {
-  Conversation,
-  DecodedMessage,
-} from "@xmtp/react-native-sdk"
+import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
 
-import {
-  type IStorageAdapter,
-  type ReceiveInput,
-  type ReceiveStatus,
-} from "@obsidion/front-core"
+import { type IStorageAdapter, type ReceiveInput, type ReceiveStatus } from "@obsidion/front-core"
 
 /**
  * Structural surface the driver consumes from `TransferReceiver`. Using a
@@ -295,13 +288,6 @@ export class XmtpInboxReceiverDriver {
       verifierBudgetRemaining: verifierBudget,
       resumeConversationId: nextResumeId ?? null,
     })
-  }
-
-  private async filterConsented(
-    conversations: Conversation<any>[],
-  ): Promise<Conversation<any>[]> {
-    const { consented } = await this.filterConsentedDebug(conversations)
-    return consented
   }
 
   /**
