@@ -27,7 +27,7 @@
  * The receiver depends only on `@obsidion/sdk` *types* and the injected
  * adapters / structural collaborators. No React Native, no XMTP SDK, no
  * PXE imports — so the entire pipeline is unit-testable with hand-rolled
- * fakes.
+ * mocks.
  */
 
 import { NoAccountError } from "../core/storages/TransactionStorage"

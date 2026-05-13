@@ -24,7 +24,7 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, validateAddress } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
@@ -61,10 +61,10 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
  *
  * `value` is either an L2 address (sends always carry the address; receives
  * sometimes do, for non-XMTP paths) or a tag (XMTP receives carry the
- * resolved tag directly in `tx.from`). Tags never start with `0x`, so the
- * prefix check cleanly partitions the two cases without needing a regex —
- * viem's `isAddress` validates 40-hex ETH addresses, which is the wrong
- * width for the 64-hex Aztec L2 case.
+ * resolved tag directly in `tx.from`). We discriminate by validating against
+ * the Aztec L2 address format via `validateAddress` (which delegates to
+ * `AztecAddress.fromString`). A `0x` prefix check would be wrong: tags are
+ * user-chosen and may legitimately start with `0x`.
  *
  * The optional `resolveTag` callback consults `ContactStorage`; if a tag is
  * found, it replaces the truncated address. Tag-shaped inputs pass through
@@ -74,7 +74,7 @@ export type CounterpartyResolver = (address: string) => string | undefined
 
 function resolveCounterparty(value: string | undefined, resolveTag?: CounterpartyResolver): string {
   if (!value) return "Unknown"
-  if (!value.startsWith("0x")) return value
+  if (!validateAddress(value)) return value
   return resolveTag?.(value) ?? truncateMiddle(value, 15)
 }
 

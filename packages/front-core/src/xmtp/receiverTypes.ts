@@ -13,6 +13,7 @@
 
 import type { AztecSendTransferContent } from "@obsidion/sdk"
 import type { TokenTransaction } from "../types/transactions"
+import { TokenInTxService } from "src/types/tokens"
 
 // ---------------------------------------------------------------------------
 // Envelopes — primitive shapes exchanged across the verifier seam
@@ -146,16 +147,7 @@ export type ContactsByL2 = {
 }
 
 /**
- * Tight write surface from `TransactionStore` that the receiver consumes.
- * Mobile / web wiring passes the actual store; tests pass a hand-rolled
- * fake. No enrichment in v1 — see plan Decision (pre-production,
- * XMTP-sole-writer posture).
- *
- * `addIncomingTokenTransaction` is idempotent by `txHash` inside the
- * receive-write lock. The return `{ tx, inserted }` shape lets callers
- * disambiguate "this writer inserted" from "another writer beat us to it"
- * so they can report `accepted` vs `duplicate` correctly under
- * cross-writer races.
+ * TransactionStorage writes interfaces needed for the xmtp token transactions.
  */
 export type TransactionStoreWrites = {
   findByTxHash(txHash: string): Promise<TokenTransaction | null>
@@ -173,7 +165,7 @@ export type NewIncomingTokenTx = {
   from: string
   senderL2Address: string
   to: string
-  token: import("../types/tokens").TokenInTxService
+  token: TokenInTxService
   timestamp: number
   memo?: string
   xmtpMessageId?: string
