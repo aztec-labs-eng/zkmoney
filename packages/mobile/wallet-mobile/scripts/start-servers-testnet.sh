@@ -22,7 +22,6 @@ echo ""
 echo "Starting PostgreSQL..."
 (cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 (cd "$BACKEND_DIR/ens-gateway" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
-(cd "$BACKEND_DIR/sender-discovery" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
 sleep 2
 
 # 2. Create tables if needed
@@ -37,7 +36,6 @@ echo "Ensuring DB tables exist..."
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
-(cd "$BACKEND_DIR/sender-discovery" && npx tsx src/db/migrate.ts 2>/dev/null) || echo "  Sender discovery tables already exist"
 
 echo ""
 echo "Starting services..."
@@ -46,12 +44,11 @@ echo "  Email Registry     → localhost:5010 (with JWK sync)"
 echo "  Paylink Storage    → localhost:5020"
 echo "  ENS Gateway        → localhost:5030"
 echo "  Fees Service       → localhost:5040"
-echo "  Sender Discovery   → localhost:5050"
 echo "  Bridge Relayer     → localhost:3457"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 5050 8082 3457; do
+for port in 5010 5020 5030 5040 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -102,11 +99,6 @@ PID_FEES=$!
   npx tsx app.ts) &
 PID_RELAYER=$!
 
-(cd "$BACKEND_DIR/sender-discovery" && \
-  APP_ATTEST_ENABLED=false NETWORK=$NETWORK \
-  npx tsx app.ts) &
-PID_SENDER=$!
-
 echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
@@ -114,10 +106,9 @@ echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
-echo "  Sender Discovery PID: $PID_SENDER"
 echo "  Bridge Relayer   PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_SENDER $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

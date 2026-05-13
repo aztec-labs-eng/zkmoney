@@ -26,8 +26,6 @@ import {
   type ParkedProveStatus as ParkedProveStatusEvent,
 } from "@obsidion/proving-progress"
 
-import { SENDER_DISCOVERY_URL } from "../config"
-import { announceTransfer } from "../utils/senderDiscovery"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
 import {
@@ -699,16 +697,6 @@ export function usePaymentFlow({
       void (async () => {
         try {
           const sendResolved = (await result.txPromise) as SendTokenResolvedPayload
-
-          if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
-            const myAddress = obsidionAccount.getAddress()!.toString()
-            announceTransfer(
-              myAddress,
-              recipientAddress,
-              resolveResult.taggingPublicKey,
-              SENDER_DISCOVERY_URL,
-            ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
-          }
 
           // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
           // while this send was in flight, skip the eager terminal write

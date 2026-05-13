@@ -15,9 +15,8 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
+import { IS_TEST_ACCOUNT } from "../../src/config"
 import { useUserTag } from "../../src/hooks/useUserTag"
-import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
@@ -161,28 +160,6 @@ function HomeWithAccount() {
       )
     }
   }, [rollupAddress])
-
-  useEffect(() => {
-    if (!obsidionAccount || !SENDER_DISCOVERY_URL) return
-
-    const ensureRegistered = async () => {
-      try {
-        const registered = await isDeviceRegistered()
-        if (registered) return
-
-        const senderAddress = obsidionAccount.getAddress().toString()
-        await registerDevice(
-          senderAddress,
-          "dGVzdA==",
-          `device-${Date.now()}`,
-          SENDER_DISCOVERY_URL,
-        )
-      } catch (err) {
-        console.warn("[SenderDiscovery] Device registration failed:", err)
-      }
-    }
-    ensureRegistered()
-  }, [obsidionAccount])
 
   const userTag = useUserTag(obsidionAccount)
 

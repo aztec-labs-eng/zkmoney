@@ -2,7 +2,6 @@ import {
   AZTEC_NODE_URL,
   L1_RPC_URL as CORE_L1_RPC_URL,
   Network,
-  SERVICE_PORTS,
   TESTNET_NODE_URL,
 } from "@obsidion/sdk"
 import * as Device from "expo-device"
@@ -64,10 +63,6 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
-export const SENDER_DISCOVERY_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ??
-    `http://localhost:${SERVICE_PORTS.senderDiscovery}`,
-)
 
 // XMTP identity is served from ens-gateway after the consolidation
 // (docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md).

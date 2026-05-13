@@ -72,7 +72,6 @@ import {
   NODE_URL,
   L1_RPC_URL,
   RELAYER_URL,
-  SENDER_DISCOVERY_URL,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -314,7 +313,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       assetOptions={{
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
-        senderDiscoveryUrl: SENDER_DISCOVERY_URL,
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />

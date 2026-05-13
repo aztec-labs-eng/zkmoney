@@ -88,8 +88,7 @@ export class TokenServiceVerifierAdapter implements ITokenTransferVerifier {
       // ingest the spendable note via `offchain_receive`. The result is
       // an "accepted" receive whose balance never moves.
       //
-      // Same pattern as `TokenBridgeService.ts:35` registers the relayer
-      // and `SenderDiscoveryService.ts:107` registers discovered senders.
+      // Same pattern as `TokenBridgeService.ts:35` registers the relayer.
       // Idempotent on PXE side; cheap to repeat.
       try {
         // await this.tokenService.registerSender(sdkClaims.sender)

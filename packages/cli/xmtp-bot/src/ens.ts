@@ -37,7 +37,7 @@ export interface RegisterTagResult {
 
 /**
  * Build a Schnorr signature over the canonical register-tag message using the
- * identity's tagging secret key (same key derivation as sender-discovery).
+ * identity's tagging secret key.
  */
 async function signRegisterMessage(
   identity: Identity,
