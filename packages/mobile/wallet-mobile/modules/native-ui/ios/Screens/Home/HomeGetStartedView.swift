@@ -41,6 +41,7 @@ struct HomeGetStartedView: View {
                         isHidden: balanceHidden,
                         onToggleVisibility: { balanceHidden.toggle() }
                     )
+                    .padding(.top, 12)
                     .padding(.bottom, balanceError != nil ? 12 : (userHasFunded ? 24 : 12))
 
                     if let balanceError {
@@ -59,7 +60,7 @@ struct HomeGetStartedView: View {
                             HomeQuickAction(title: "Receive", assetName: "action-receive", action: { onReceiveTap?() }),
                             HomeQuickAction(title: "More", assetName: "action-more", action: { onMoreTap?() }),
                         ])
-                        .padding(.bottom, 12)
+                        .padding(.bottom, 32)
                     }
 
                     if showInviteCard {
@@ -72,7 +73,7 @@ struct HomeGetStartedView: View {
                             onInviteTap: { _ in onInviteTap?() },
                             onDismiss: { onInviteDismiss?() }
                         )
-                        .padding(.bottom, 24)
+                        .padding(.bottom, 32)
                     }
 
                     HomeTransactionsCard(
