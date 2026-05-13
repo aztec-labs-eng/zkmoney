@@ -68,6 +68,20 @@ export interface AztecWallet {
   }>
   /** Private balance in atomic units. */
   getBalance(): Promise<bigint>
+  /**
+   * Drive `TokenService.consumeTransferEventAndVerifyClaims` against a
+   * hydrated `TokenTransferEventMessage` and bubble metadata. Returns
+   * the boolean the SDK returns (true iff the on-chain `TransferEvent`
+   * could be decrypted and matches the claimed sender/recipient/amount).
+   *
+   * Used by the `listen` command to exercise the full receive path —
+   * the bot doesn't otherwise need this in production.
+   */
+  verifyOffchainEvent(args: {
+    senderL2Address: string
+    amountAtomic: string | bigint
+    message: TokenTransferEventMessage
+  }): Promise<boolean>
 }
 
 export interface GetOrCreateWalletOptions {
@@ -219,6 +233,20 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     },
     async getBalance() {
       return tokenService.getBalance()
+    },
+    async verifyOffchainEvent(args) {
+      return tokenService.consumeTransferEventAndVerifyClaims(args.message, {
+        sender: AztecAddress.fromString(args.senderL2Address),
+        recipient: account.getAddress(),
+        amount: args.amountAtomic,
+        blockNumber: args.message.blockNumber,
+        txHash: args.message.txHash,
+        recipientAccount: account,
+        // Bubble amount is already atomic (`m.content.amount` is a stringified
+        // atomic bigint per the codec schema), so skip TokenService's
+        // human-readable parse.
+        useRawAmount: true,
+      })
     },
   }
 }

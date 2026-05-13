@@ -15,7 +15,8 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
+import { IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
+import { useUserTag } from "../../src/hooks/useUserTag"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
@@ -183,17 +184,7 @@ function HomeWithAccount() {
     ensureRegistered()
   }, [obsidionAccount])
 
-  const [userTag, setUserTag] = useState("")
-  useEffect(() => {
-    if (!obsidionAccount) return
-    const l2Address = obsidionAccount.getAddress().toString()
-    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.tag) setUserTag(data.tag)
-      })
-      .catch(() => {})
-  }, [obsidionAccount])
+  const userTag = useUserTag(obsidionAccount)
 
   const handleResetApp = useCallback(() => resetApp(), [])
 

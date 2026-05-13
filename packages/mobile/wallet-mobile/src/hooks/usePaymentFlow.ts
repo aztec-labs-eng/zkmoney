@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import {
   TransactionService,
+  TransferBroadcaster,
   getEstTime,
   ASSET_CONSTANTS,
   type TagService,
@@ -12,6 +13,12 @@ import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 import { SENDER_DISCOVERY_URL } from "../config"
 import { announceTransfer } from "../utils/senderDiscovery"
+import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
+import {
+  broadcastSendResult,
+  type SendTokenResolvedPayload,
+} from "../backend/xmtp/broadcastSendResult"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 
@@ -44,6 +51,12 @@ interface UsePaymentFlowArgs {
   addOutgoingRequest: (args: AddOutgoingArgs) => Promise<PaymentRequest>
   onSendComplete: () => void
   onRequestComplete: () => void
+  /**
+   * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
+   * broadcast. Pass `""` if not yet resolved — the broadcast still fires
+   * and the recipient bubble carries an empty senderTag.
+   */
+  senderTag: string
 }
 
 /**
@@ -72,7 +85,21 @@ export function usePaymentFlow({
   addOutgoingRequest,
   onSendComplete,
   onRequestComplete,
+  senderTag,
 }: UsePaymentFlowArgs) {
+  // Keep the latest senderTag in a ref so the async send pipeline never
+  // reads a stale closure if the gateway resolves the tag mid-flight.
+  const senderTagRef = useRef(senderTag)
+  useEffect(() => {
+    senderTagRef.current = senderTag
+  }, [senderTag])
+
+  // Memoize the broadcaster once over the XmtpClientManager singleton.
+  // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
+  const transferBroadcaster = useMemo(
+    () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
   const [flowStep, setFlowStep] = useState<FlowStep>("amount")
   const [enteredAmount, setEnteredAmount] = useState("")
@@ -203,6 +230,13 @@ export function usePaymentFlow({
         decimals: usdcAsset.decimals,
       }
 
+      console.log("[Send] confirmSend starting", {
+        recipientTag: flowContact.tag,
+        amount: enteredAmount,
+        token: token.symbol,
+        senderTag: senderTagRef.current,
+      })
+
       const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
       if ("retired" in resolveResult) {
         Alert.alert(
@@ -215,10 +249,17 @@ export function usePaymentFlow({
       }
       const recipientAddress = resolveResult.l2Address
 
+      console.log("[Send] tag resolved", {
+        recipientL2Address: recipientAddress,
+        recipientXmtpAddress: resolveResult.xmtpAddress ?? null,
+        hasTaggingPublicKey: Boolean(resolveResult.taggingPublicKey),
+      })
+
       const result = await sendToken(token, recipientAddress, enteredAmount)
 
       if (result) {
         const txHash = await result.txHash
+        console.log("[Send] sendToken txHash returned", { txHash })
 
         if (txHash && queueId) {
           transactionService.recordTransaction(queueId, txHash, "send", {
@@ -235,7 +276,12 @@ export function usePaymentFlow({
           })
         }
 
-        await result.txPromise
+        const sendResolved = (await result.txPromise) as SendTokenResolvedPayload
+        console.log("[Send] tx mined", {
+          txHash,
+          amountAtomic: sendResolved.amount?.toString?.(),
+          hasOffchainEvent: sendResolved.transferEventMessage !== undefined,
+        })
 
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress()!.toString()
@@ -246,6 +292,23 @@ export function usePaymentFlow({
             SENDER_DISCOVERY_URL,
           ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
         }
+
+        broadcastSendResult({
+          broadcaster: transferBroadcaster,
+          senderTag: senderTagRef.current,
+          recipientXmtpAddress: resolveResult.xmtpAddress,
+          sendResolved: {
+            txHash,
+            amount: sendResolved.amount,
+            transferEventMessage: sendResolved.transferEventMessage,
+          },
+          token: {
+            address: usdcAsset.address,
+            symbol: usdcAsset.symbol,
+            decimals: usdcAsset.decimals,
+          },
+          networkId: rollupAddress ?? "",
+        })
 
         if (queueId) {
           transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)

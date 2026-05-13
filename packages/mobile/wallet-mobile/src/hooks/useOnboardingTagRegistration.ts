@@ -51,9 +51,11 @@ export function useOnboardingTagRegistration() {
 
       const tagAttestService = new TagAttestService()
       const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey, xmtpAddress)
+
+      // TODO: there is a race condition here, attest assertion is not always avaialble
       const { attestAssertion, attestKeyId } = await tagAttestService
         .generateTagAssertion(Buffer.from(msgHash))
-        .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+        .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
       const stealth = deriveStealthKeys(secretKey.toBigInt())
       const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())

@@ -41,6 +41,7 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
+import { useUserTag } from "../../src/hooks/useUserTag"
 import { asyncStorageAdapter } from "../../src/platform"
 import {
   DepositStorage,
@@ -204,6 +205,12 @@ export default function PaymentsTab() {
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
 
+  // ENS-gateway-backed user tag. Profile-store-backed `useSenderIdentity()`
+  // isn't always hydrated by the time the user taps Send, and the XMTP
+  // codec's Zod schema rejects an empty `senderTag` — so resolve directly
+  // from the gateway here (same source the home tab uses for its handle).
+  const senderUserTag = useUserTag(obsidionAccount)
+
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
     usdcAsset,
@@ -216,6 +223,10 @@ export default function PaymentsTab() {
     addOutgoingRequest: paymentRequests.addOutgoing,
     onSendComplete,
     onRequestComplete,
+    // Prefer the gateway-resolved tag; fall back to the profile-store tag
+    // if the gateway hasn't responded yet so we still try to ship a bubble
+    // when the profile is hot.
+    senderTag: senderUserTag || normalizeTag(currentUserHandle),
   })
 
   // ─── Cross-hook glue handlers ────────────────────────────────────────────
