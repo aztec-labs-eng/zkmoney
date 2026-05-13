@@ -50,6 +50,26 @@ import { TRANSACTIONS_STORAGE_KEY } from "./constants"
  * `AccountStorage.consumeLegacyTransactions` and seed it here.
  */
 /**
+ * Thrown by the incoming-transfer write methods when the receive pipeline
+ * runs against a wallet that has no usable account. Retained as an exported
+ * symbol because `TransferReceiver`'s outer catch uses `instanceof
+ * NoAccountError` to map the failure to a `deferred("no-account")` status
+ * so the next poll re-attempts the write once the wallet is available.
+ *
+ * The current `TransactionStorage` is no longer account-keyed, so the new
+ * receive-write methods do not actually throw this — but the symbol stays
+ * exported so the receiver's pattern remains a no-op rather than a build
+ * error, and so any future account-aware guard can throw it without
+ * touching consumers.
+ */
+export class NoAccountError extends Error {
+  constructor() {
+    super("No current account")
+    this.name = "NoAccountError"
+  }
+}
+
+/**
  * Recipient-shape heuristic used to project a `flavor` field onto legacy
  * paylink rows persisted before the EmailPayment→Paylink rename. Email-bound
  * paylinks store the recipient as an email string in `to`; direct paylinks
@@ -64,9 +84,7 @@ const PAYLINK_EMAIL_RECIPIENT_REGEX = /^[^@\s]+@[^@\s]+$/
  * back-compat), not the `action` value or the type-level union tag.
  */
 function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
-  return (
-    typeof (tx as { emailPaymentAction?: unknown }).emailPaymentAction === "string"
-  )
+  return typeof (tx as { emailPaymentAction?: unknown }).emailPaymentAction === "string"
 }
 
 /**
@@ -80,10 +98,7 @@ function isPaylinkRow(tx: Transaction): tx is PaylinkTransaction {
 function projectTransaction(tx: Transaction): Transaction {
   const withKind: Transaction =
     tx.kind === undefined ? ({ ...tx, kind: "send" } as Transaction) : tx
-  if (
-    isPaylinkRow(withKind) &&
-    (withKind as { flavor?: unknown }).flavor === undefined
-  ) {
+  if (isPaylinkRow(withKind) && (withKind as { flavor?: unknown }).flavor === undefined) {
     const recipient = withKind.to
     const looksLikeEmail =
       typeof recipient === "string" &&
@@ -329,9 +344,7 @@ export class TransactionStorage {
    * SUCCESS maps to "success", FAILED to "failed".
    */
   private static legacyStatusFor(status: QueueStatus): TransactionStatus {
-    return status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
-      ? "success"
-      : "failed"
+    return status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
   }
 
   /**
@@ -349,11 +362,7 @@ export class TransactionStorage {
    */
   public async updateByTxHash(
     txHash: string,
-    status:
-      | QueueStatus.SUCCESS
-      | QueueStatus.FAILED
-      | QueueStatus.CANCELLED
-      | QueueStatus.REPLACED,
+    status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
   ): Promise<{ matched: boolean; queueId?: string }> {
     // U1 (async-send synth-row): pre-submit rows persist with `txHash: ""` until the real
@@ -364,9 +373,7 @@ export class TransactionStorage {
     const target = txHash.toLowerCase()
     const result = await this.withSerializedTransactions(
       (transactions) => {
-        const idx = transactions.findIndex(
-          (tx) => (tx.txHash ?? "").toLowerCase() === target,
-        )
+        const idx = transactions.findIndex((tx) => (tx.txHash ?? "").toLowerCase() === target)
         if (idx < 0) return { matched: false, save: false }
 
         const existing = transactions[idx]
@@ -523,6 +530,97 @@ export class TransactionStorage {
       endTime: queueItem?.endTime,
       estimatedDuration: queueItem?.estimatedDuration,
     })
+  }
+
+  /**
+   * Look up a token-action transaction (`send` or `receive`) by `txHash`. The
+   * XMTP receive pipeline calls this for a pre-lock dedup check before
+   * invoking the verifier; the in-lock check inside
+   * `addIncomingTokenTransaction` catches any cross-writer race that slips
+   * past this read.
+   *
+   * Returns `null` when nothing matches. Runs through the writer mutex chain
+   * so the snapshot is consistent with any in-flight write in the same
+   * process. Never throws.
+   */
+  public async findByTxHash(txHash: string): Promise<TokenTransaction | null> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const match = transactions.find(
+          (tx) =>
+            tx.txHash === txHash &&
+            (tx.action === TokenActionEnum.SEND || tx.action === TokenActionEnum.RECEIVE),
+        )
+        return (match as TokenTransaction | undefined) ?? null
+      },
+      () => false,
+    )
+  }
+
+  /**
+   * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
+   * XMTP transfer receiver. `from` is the sender's tag or raw L2 address
+   * (display value); `senderL2Address` is the proven on-chain sender; `to`
+   * is the current account. The row carries `status: "success"` because the
+   * verifier confirmed on-chain inclusion before this is called.
+   *
+   * Idempotent by `txHash`. A concurrent or repeat call for the same hash
+   * short-circuits to the existing row and returns `{ tx, inserted: false }`.
+   * First-writer wins — the second writer's sender / memo data is discarded
+   * so a malicious peer cannot overwrite the legitimate sender's attribution.
+   *
+   * On a fresh insert, emits `globalEventEmitter.receiveWritten` *after* the
+   * persistence resolves so listeners can rely on the row being readable.
+   */
+  public async addIncomingTokenTransaction(input: {
+    txHash: string
+    from: string
+    senderL2Address: string
+    to: string
+    token: TokenInTxService
+    timestamp: number
+    memo?: string
+    xmtpMessageId?: string
+  }): Promise<{ tx: TokenTransaction; inserted: boolean }> {
+    const result = await this.withSerializedTransactions<{
+      tx: TokenTransaction
+      inserted: boolean
+    }>(
+      (transactions) => {
+        const existing = transactions.find(
+          (tx) => tx.action === TokenActionEnum.RECEIVE && tx.txHash === input.txHash,
+        ) as TokenTransaction | undefined
+        if (existing) {
+          return { tx: existing, inserted: false }
+        }
+
+        const transaction: TokenTransaction = {
+          action: TokenActionEnum.RECEIVE,
+          token: input.token,
+          timestamp: input.timestamp,
+          status: TRANSACTION_STATUS.SUCCESS as TransactionStatus,
+          txHash: input.txHash,
+          from: input.from,
+          to: input.to,
+          senderL2Address: input.senderL2Address,
+          memo: input.memo,
+          xmtpMessageId: input.xmtpMessageId,
+        }
+        transactions.push(transaction)
+        return { tx: transaction, inserted: true }
+      },
+      (r) => r.inserted,
+    )
+
+    if (result.inserted) {
+      try {
+        globalEventEmitter.emitReceiveWritten(result.tx)
+      } catch (err) {
+        console.warn(`${LOG_PREFIX} receiveWritten listener threw:`, err)
+      }
+    }
+
+    return result
   }
 
   /**
@@ -718,10 +816,7 @@ export class TransactionStorage {
    * `CANCELLED`/`REPLACED`, a later `SUCCESS`/`FAILED` write is a no-op
    * (the eager hook write of CANCELLED is the source of truth).
    */
-  public async patchDetailedStatusForQueue(
-    queueId: string,
-    status: QueueStatus,
-  ): Promise<boolean> {
+  public async patchDetailedStatusForQueue(queueId: string, status: QueueStatus): Promise<boolean> {
     const isTerminal =
       status === QueueStatus.SUCCESS ||
       status === QueueStatus.FAILED ||
@@ -743,8 +838,7 @@ export class TransactionStorage {
         const existingDetailed = tx.detailedStatus as QueueStatus | undefined
         if (
           (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) &&
-          (existingDetailed === QueueStatus.CANCELLED ||
-            existingDetailed === QueueStatus.REPLACED)
+          (existingDetailed === QueueStatus.CANCELLED || existingDetailed === QueueStatus.REPLACED)
         ) {
           return { matched: true, save: false }
         }
@@ -892,9 +986,7 @@ export class TransactionStorage {
         // successor tx took its place). The richer `detailedStatus` field carries
         // the precise QueueStatus for screens that wire R6/R7 rendering (U10).
         const legacyStatus: TransactionStatus =
-          status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
-            ? "success"
-            : "failed"
+          status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
 
         transactions[txIndex].timestamp = completionTime
         transactions[txIndex].endTime = completionTime
@@ -1056,10 +1148,7 @@ export class TransactionStorage {
 
   private async _addTransaction(
     params: Partial<
-      | TokenTransaction
-      | FaucetTransaction
-      | PaylinkTransaction
-      | AccountCreationTransaction
+      TokenTransaction | FaucetTransaction | PaylinkTransaction | AccountCreationTransaction
     >,
   ): Promise<void> {
     try {

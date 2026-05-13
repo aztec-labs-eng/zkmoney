@@ -30,7 +30,7 @@
  * fakes.
  */
 
-import { NoAccountError } from "../core/services/transactions/TransactionStore"
+import { NoAccountError } from "../core/storages/TransactionStorage"
 
 import type {
   ContactsByL2,

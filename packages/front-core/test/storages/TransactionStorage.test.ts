@@ -774,4 +774,185 @@ describe("TransactionStorage", () => {
       }
     })
   })
+
+  describe("incoming-transfer write API", () => {
+    const sampleIncoming = (overrides: Partial<Parameters<TransactionStorage["addIncomingTokenTransaction"]>[0]> = {}) => ({
+      txHash: "0xtx-incoming-1",
+      from: "alice",
+      senderL2Address: "0xaliceL2",
+      to: "self",
+      token: sampleToken({
+        name: "Obsidion USDC",
+        symbol: "USDC",
+        decimals: 6,
+        address: "0xtokencontract",
+        amount: 5,
+      }),
+      timestamp: 1_700_000_000_000,
+      memo: "thanks",
+      xmtpMessageId: "xmtp-msg-1",
+      ...overrides,
+    })
+
+    it("inserts a receive row with all fields populated and reports inserted:true", async () => {
+      const { transactions, adapter } = setup()
+
+      const result = await transactions.addIncomingTokenTransaction(sampleIncoming())
+
+      expect(result.inserted).toBe(true)
+      expect(result.tx.action).toBe("receive")
+      expect(result.tx.from).toBe("alice")
+      expect(result.tx.to).toBe("self")
+      expect(result.tx.senderL2Address).toBe("0xaliceL2")
+      expect(result.tx.memo).toBe("thanks")
+      expect(result.tx.xmtpMessageId).toBe("xmtp-msg-1")
+      expect(result.tx.txHash).toBe("0xtx-incoming-1")
+      expect(result.tx.status).toBe("success")
+
+      const raw = await adapter.getItem(TRANSACTIONS_STORAGE_KEY)
+      const persisted = JSON.parse(raw!) as Transaction[]
+      expect(persisted).toHaveLength(1)
+      expect(persisted[0]).toMatchObject({
+        action: "receive",
+        txHash: "0xtx-incoming-1",
+        senderL2Address: "0xaliceL2",
+        xmtpMessageId: "xmtp-msg-1",
+      })
+    })
+
+    it("serializes concurrent writes via the writer mutex chain", async () => {
+      const { transactions, adapter } = setup()
+
+      await Promise.all([
+        transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xa" })),
+        transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xb" })),
+        transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xc" })),
+      ])
+
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as Transaction[]
+      expect(persisted).toHaveLength(3)
+      expect(persisted.map((t) => t.txHash).sort()).toEqual(["0xa", "0xb", "0xc"])
+    })
+
+    it("is idempotent by txHash: re-insert returns existing row with inserted:false", async () => {
+      const { transactions, adapter } = setup()
+
+      const first = await transactions.addIncomingTokenTransaction(sampleIncoming())
+      expect(first.inserted).toBe(true)
+
+      const second = await transactions.addIncomingTokenTransaction(
+        sampleIncoming({
+          from: "mallory",
+          senderL2Address: "0xmalloryL2",
+          memo: "spoofed",
+        }),
+      )
+
+      expect(second.inserted).toBe(false)
+      expect(second.tx.from).toBe("alice")
+      expect(second.tx.senderL2Address).toBe("0xaliceL2")
+      expect(second.tx.memo).toBe("thanks")
+
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as Transaction[]
+      expect(persisted).toHaveLength(1)
+    })
+
+    it("two parallel calls with the same txHash produce exactly one row", async () => {
+      const { transactions, adapter } = setup()
+
+      const [a, b] = await Promise.all([
+        transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xrace" })),
+        transactions.addIncomingTokenTransaction(sampleIncoming({ txHash: "0xrace" })),
+      ])
+
+      const persisted = JSON.parse(
+        (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+      ) as Transaction[]
+      expect(persisted.filter((t) => t.txHash === "0xrace")).toHaveLength(1)
+
+      const insertedFlags = [a.inserted, b.inserted].sort()
+      expect(insertedFlags).toEqual([false, true])
+    })
+
+    it("emits receiveWritten exactly once on insert, not on duplicate", async () => {
+      const { transactions } = setup()
+      const listener = vi.fn()
+      globalEventEmitter.onReceiveWritten(listener)
+
+      try {
+        await transactions.addIncomingTokenTransaction(sampleIncoming())
+        expect(listener).toHaveBeenCalledTimes(1)
+        expect(listener.mock.calls[0][0].txHash).toBe("0xtx-incoming-1")
+
+        await transactions.addIncomingTokenTransaction(sampleIncoming())
+        expect(listener).toHaveBeenCalledTimes(1)
+      } finally {
+        globalEventEmitter.offReceiveWritten(listener)
+      }
+    })
+
+    it("listener throw inside emit does not poison the chain or fail the write", async () => {
+      const { transactions, adapter } = setup()
+      const throwingListener = vi.fn(() => {
+        throw new Error("listener boom")
+      })
+      globalEventEmitter.onReceiveWritten(throwingListener)
+
+      try {
+        const first = await transactions.addIncomingTokenTransaction(sampleIncoming())
+        expect(first.inserted).toBe(true)
+        expect(throwingListener).toHaveBeenCalledTimes(1)
+
+        const second = await transactions.addIncomingTokenTransaction(
+          sampleIncoming({ txHash: "0xanother" }),
+        )
+        expect(second.inserted).toBe(true)
+
+        const persisted = JSON.parse(
+          (await adapter.getItem(TRANSACTIONS_STORAGE_KEY))!,
+        ) as Transaction[]
+        expect(persisted).toHaveLength(2)
+      } finally {
+        globalEventEmitter.offReceiveWritten(throwingListener)
+      }
+    })
+
+    it("findByTxHash returns a previously inserted receive row", async () => {
+      const { transactions } = setup()
+      await transactions.addIncomingTokenTransaction(sampleIncoming())
+
+      const found = await transactions.findByTxHash("0xtx-incoming-1")
+      expect(found).not.toBeNull()
+      expect(found?.action).toBe("receive")
+      expect(found?.txHash).toBe("0xtx-incoming-1")
+    })
+
+    it("findByTxHash returns null when no token row matches", async () => {
+      const { transactions } = setup()
+      await transactions.addIncomingTokenTransaction(sampleIncoming())
+
+      const found = await transactions.findByTxHash("0xnope")
+      expect(found).toBeNull()
+    })
+
+    it("findByTxHash also matches outgoing rows by txHash", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "success",
+        "0xoutgoing",
+        "bob",
+        undefined,
+      )
+
+      const found = await transactions.findByTxHash("0xoutgoing")
+      expect(found).not.toBeNull()
+      expect(found?.action).toBe("send")
+    })
+  })
 })

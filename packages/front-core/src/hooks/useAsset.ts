@@ -11,7 +11,6 @@ import {
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import { globalEventEmitter } from "src/core/services/GlobalEventEmitter"
 import {
   TokenService,
   TokenBridgeService,

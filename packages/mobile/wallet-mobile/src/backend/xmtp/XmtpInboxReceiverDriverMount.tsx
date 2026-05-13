@@ -23,7 +23,7 @@ import { AppState, type AppStateStatus } from "react-native"
 import {
   ContactStorage,
   TagService,
-  TransactionStore,
+  TransactionStorage,
   TransferReceiver,
   useAccountContext,
   useAssetContext,
@@ -206,9 +206,15 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
       }
 
+      // `.get(asyncStorage)` is idempotent: if app bootstrap already
+      // constructed the singleton, this returns the existing instance and
+      // ignores the adapter; otherwise it initializes here so the receive
+      // pipeline doesn't depend on bootstrap ordering.
+      const transactionStorage = TransactionStorage.get(asyncStorage)
       const store: TransactionStoreWrites = {
-        findByTxHash: (txHash) => TransactionStore.findByTxHash(txHash),
-        addIncomingTokenTransaction: (input) => TransactionStore.addIncomingTokenTransaction(input),
+        findByTxHash: (txHash) => transactionStorage.findByTxHash(txHash),
+        addIncomingTokenTransaction: (input) =>
+          transactionStorage.addIncomingTokenTransaction(input),
       }
 
       // Real logger so `TransferReceiver`'s rejection / decoder warns

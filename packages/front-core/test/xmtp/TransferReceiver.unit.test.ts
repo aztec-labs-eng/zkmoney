@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { OFFCHAIN_EVENT_CIPHERTEXT_LEN } from "@obsidion/sdk"
 
 import { TransferReceiver } from "../../src/xmtp/TransferReceiver"
-import { NoAccountError } from "../../src/core/services/transactions/TransactionStore"
+import { NoAccountError } from "../../src/core/storages/TransactionStorage"
 import type {
   ContactsByL2,
   ITagForwardResolver,
