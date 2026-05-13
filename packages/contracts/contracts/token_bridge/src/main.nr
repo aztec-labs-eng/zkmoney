@@ -1,5 +1,6 @@
 mod config;
 mod content_hash;
+mod parity_tests;
 
 /// Obsidion Token Bridge - L2 contract for claiming bridged tokens
 ///
@@ -136,10 +137,16 @@ pub contract ObsidionTokenBridge {
         let expected_tag = compute_stealth_tag(shared_secret, recipient);
         assert(expected_tag == stealth_tag, "invalid stealth proof");
 
+        // Phase A.2: `compute_stealth_recipient_hash` now matches the oxide
+        // shape `(shared_secret, recipient, portal, chain_id)` and recomputes
+        // the stealth tag internally. The `nonce` and `stealth_tag` params on
+        // `claim_private` are dropped in Phase B; for now they remain on the
+        // surface but no longer feed the on-chain commitment.
+        let _ = nonce; // retained on the function signature; consumed in Phase B
         let recipient_hash = compute_stealth_recipient_hash(
+            shared_secret,
+            recipient,
             config.portal,
-            expected_tag,
-            nonce,
             config.l1_chain_id,
         );
 

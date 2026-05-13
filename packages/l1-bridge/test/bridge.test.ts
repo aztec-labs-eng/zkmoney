@@ -50,7 +50,7 @@ describe("L1 Bridge", () => {
   describe("Recipient Hash", () => {
     it("should compute consistent recipient hash", () => {
       const portal = "0x1234567890123456789012345678901234567890" as const
-      const recipient = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipient = ("0x" + "2a".repeat(32)) as `0x${string}`
       const derivationIndex = 0n
       const chainId = 1n
 
@@ -63,7 +63,7 @@ describe("L1 Bridge", () => {
 
     it("should produce different hashes for different inputs", () => {
       const portal = "0x1234567890123456789012345678901234567890" as const
-      const recipient = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipient = ("0x" + "2a".repeat(32)) as `0x${string}`
       const chainId = 1n
 
       const hash0 = computeRecipientHash(portal, recipient, 0n, chainId)
@@ -74,7 +74,7 @@ describe("L1 Bridge", () => {
 
     it("should produce field-compatible hash (top byte is 0)", () => {
       const portal = "0x1234567890123456789012345678901234567890" as const
-      const recipient = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipient = ("0x" + "2a".repeat(32)) as `0x${string}`
       const derivationIndex = 0n
       const chainId = 1n
 
@@ -87,7 +87,7 @@ describe("L1 Bridge", () => {
 
   describe("Content Hash", () => {
     it("should compute consistent claim content hash", () => {
-      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
       const amount = 1000000n // 1e6
 
       const hash1 = computeClaimContentHash(recipientHash, amount)
@@ -98,7 +98,7 @@ describe("L1 Bridge", () => {
     })
 
     it("should produce different hashes for different amounts", () => {
-      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
 
       const hash1 = computeClaimContentHash(recipientHash, 1000n)
       const hash2 = computeClaimContentHash(recipientHash, 2000n)
@@ -107,7 +107,7 @@ describe("L1 Bridge", () => {
     })
 
     it("should produce field-compatible hash (top byte is 0)", () => {
-      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
       const amount = 1000000000000000000n
 
       const hash = computeClaimContentHash(recipientHash, amount)
@@ -119,7 +119,7 @@ describe("L1 Bridge", () => {
 
   describe("CREATE2 Salt", () => {
     it("should compute deterministic salt", () => {
-      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
       const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
@@ -141,7 +141,7 @@ describe("L1 Bridge", () => {
     })
 
     it("should produce different salts for different refund addresses", () => {
-      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const recipientHash = ("0x" + "2a".repeat(32)) as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
       const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)

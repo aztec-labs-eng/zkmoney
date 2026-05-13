@@ -1,31 +1,18 @@
 /**
- * Domain magic for recipientHash computation
- * "OBSIDION_BRIDGE\0" = 16 bytes
- * Must match BridgePolicy.sol and L2 bridge contract
+ * Domain magic for recipientHash computation.
+ *
+ * `"OXIDE_BRIDGE_V1\0"` = 16 bytes. Must stay byte-for-byte identical with
+ * oxide's L1 portal, L2 Noir bridge (`content_hash.nr` `DOMAIN_MAGIC`), and
+ * `oxide/yarn-project/tee/src/oxide/content_hash.ts`.
  */
 export const DOMAIN_MAGIC = new Uint8Array([
-  0x4f,
-  0x42,
-  0x53,
-  0x49,
-  0x44,
-  0x49,
-  0x4f,
-  0x4e, // "OBSIDION"
-  0x5f,
-  0x42,
-  0x52,
-  0x49,
-  0x44,
-  0x47,
-  0x45,
-  0x00, // "_BRIDGE\0"
+  0x4f, 0x58, 0x49, 0x44, 0x45, 0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x5f, 0x56, 0x31, 0x00,
 ])
 
 /**
- * Domain magic as hex string for Solidity compatibility
+ * Domain magic as hex string (e.g. for Solidity comparisons).
  */
-export const DOMAIN_MAGIC_HEX = "0x4f4253494449f4e5f4252494447450" as const
+export const DOMAIN_MAGIC_HEX = "0x4f584944455f4252494447455f563100" as const
 
 /**
  * BIP-44 derivation path prefix for L1 deposit addresses

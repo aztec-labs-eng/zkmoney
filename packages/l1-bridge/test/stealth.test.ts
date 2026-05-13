@@ -39,6 +39,7 @@ import {
   computeStealthRecipientHash as hashComputeStealthRecipientHash,
 } from "../src/hash.js"
 import { computeSalt } from "../src/create2.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const TEST_SECRET_KEY = 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn
 const TEST_PORTAL = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
@@ -160,28 +161,29 @@ describe("Stealth Tag Computation", () => {
 })
 
 describe("Stealth Recipient Hash", () => {
-  it("stealth.ts and hash.ts produce the same recipientHash", () => {
-    const stealthTag = "0x00abcdef00000000000000000000000000000000000000000000000000000001" as `0x${string}`
-    const nonce = 42n
+  // Phase A.2 collapsed the recipient_hash signature onto the oxide shape:
+  // `(sharedSecret, recipient, portal, l1ChainId)`. Nonce no longer feeds the
+  // on-chain commitment; per-deposit uniqueness comes from sharedSecret freshness.
+  const SAMPLE_RECIPIENT = AztecAddress.fromString(TEST_RECIPIENT)
 
-    const hash1 = computeStealthRecipientHash(TEST_PORTAL, stealthTag, nonce, TEST_CHAIN_ID)
-    const hash2 = hashComputeStealthRecipientHash(TEST_PORTAL, stealthTag, nonce, TEST_CHAIN_ID)
+  it("stealth.ts and hash.ts produce the same recipientHash", () => {
+    const sharedSecret = 0xfeedfacecafebeefn
+
+    const hash1 = computeStealthRecipientHash(sharedSecret, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
+    const hash2 = hashComputeStealthRecipientHash(sharedSecret, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
 
     expect(hash1).toBe(hash2)
   })
 
-  it("different nonces produce different hashes", () => {
-    const stealthTag = "0x00abcdef00000000000000000000000000000000000000000000000000000001" as `0x${string}`
-
-    const hash1 = computeStealthRecipientHash(TEST_PORTAL, stealthTag, 0n, TEST_CHAIN_ID)
-    const hash2 = computeStealthRecipientHash(TEST_PORTAL, stealthTag, 1n, TEST_CHAIN_ID)
+  it("different shared secrets produce different hashes", () => {
+    const hash1 = computeStealthRecipientHash(0x1111n, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
+    const hash2 = computeStealthRecipientHash(0x2222n, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
 
     expect(hash1).not.toBe(hash2)
   })
 
   it("output is a valid Field (starts with 0x00)", () => {
-    const stealthTag = "0x00abcdef00000000000000000000000000000000000000000000000000000001" as `0x${string}`
-    const hash = computeStealthRecipientHash(TEST_PORTAL, stealthTag, 0n, TEST_CHAIN_ID)
+    const hash = computeStealthRecipientHash(0xdeadbeefn, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
 
     // sha256ToField truncates the top byte to ensure < 2^254
     expect(hash).toMatch(/^0x00/)
@@ -298,8 +300,13 @@ describe("Full Stealth Flow", () => {
     const recomputedTag = computeStealthTag(recovered, TEST_RECIPIENT)
     expect(recomputedTag).toBe(deposit.stealthTag)
 
-    // Verify recipientHash matches
-    const recomputedHash = computeStealthRecipientHash(TEST_PORTAL, deposit.stealthTag, 7n, TEST_CHAIN_ID)
+    // Verify recipientHash matches (recompute via the new oxide-shaped signature)
+    const recomputedHash = computeStealthRecipientHash(
+      recovered,
+      AztecAddress.fromString(TEST_RECIPIENT),
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
+    )
     expect(recomputedHash).toBe(deposit.recipientHash)
   })
 })

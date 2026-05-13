@@ -63,7 +63,7 @@ const L1_CHAIN_ID = 31337n
 const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 
 // Mock recipient (Aztec-style bytes32)
-const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
+const MOCK_RECIPIENT = ("0x" + "2a".repeat(32)) as `0x${string}`
 
 /**
  * Load a test contract artifact from Foundry test output
