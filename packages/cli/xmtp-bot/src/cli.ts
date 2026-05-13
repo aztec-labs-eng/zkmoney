@@ -10,7 +10,6 @@ import {
 } from "./config.ts"
 import { log } from "./log.ts"
 import { runRegister } from "./commands/register.ts"
-import { runSendText } from "./commands/sendText.ts"
 import { runSendPayment } from "./commands/sendPayment.ts"
 import { runSendBadMetadata } from "./commands/sendBadMetadata.ts"
 import { runListen } from "./commands/listen.ts"
@@ -69,16 +68,10 @@ program
   })
 
 program
-  .command("send-text <recipient> <message>")
-  .description("Send a plain-text XMTP DM to <recipient> (tag)")
-  .action(async (recipient: string, message: string) => {
-    const { tag, config } = await buildConfig(program)
-    await runSendText({ tag, recipient, message, config })
-  })
-
-program
   .command("send-payment <recipient> <amount>")
-  .description("Send <amount> USDC (human-readable, e.g. 10) to <recipient> with verified XMTP metadata")
+  .description(
+    "Send <amount> USDC (human-readable, e.g. 10) to <recipient> with verified XMTP metadata",
+  )
   .action(async (recipient: string, amount: string) => {
     const { tag, config } = await buildConfig(program)
     await runSendPayment({ tag, recipient, amount, config })

@@ -217,15 +217,6 @@ export class XmtpClientManager {
     return dm.send(content, { contentType: AztecSendTransferContentTypeId })
   }
 
-  /**
-   * Send a plain-text reply to `peerAddress`. Returns the XMTP message id.
-   * Used by the Contact Payment History chat input — see Unit 8.
-   */
-  async sendText(peerAddress: string, text: string): Promise<string> {
-    const dm = await this.findOrCreateDm(peerAddress)
-    return dm.send(text)
-  }
-
   // ── Inbox / consent ─────────────────────────────────────────────────────
 
   /**

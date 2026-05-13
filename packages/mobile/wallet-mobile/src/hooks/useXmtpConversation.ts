@@ -8,7 +8,7 @@
  *   - Expose decoded messages as a raw `XmtpRawMessage[]` (verification +
  *     rendering policy live upstream — the consuming screen owns the PXE
  *     context needed for verification)
- *   - Provide `sendText` and `sendTransfer` helpers bound to the DM
+ *   - Provide `sendTransfer` helpers bound to the DM
  *   - Poll for new messages on a light interval (streaming comes in Unit 7+)
  *
  * Degrades silently when the registry can't resolve, the client isn't
@@ -18,10 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import {
-  CodecDecodeError,
-  type AztecSendTransferContent,
-} from "@obsidion/sdk"
+import { CodecDecodeError, type AztecSendTransferContent } from "@obsidion/sdk"
 
 import { normalizeTag, useAztecContext, type TransferReceiver } from "@obsidion/front-core"
 import type { Dm } from "@xmtp/react-native-sdk"
@@ -96,10 +93,7 @@ export interface UseXmtpConversationState {
 export interface UseXmtpConversationApi {
   state: UseXmtpConversationState
   refresh: () => Promise<void>
-  sendText: (body: string) => Promise<string | null>
-  sendTransfer: (
-    content: AztecSendTransferContent,
-  ) => Promise<string | null>
+  sendTransfer: (content: AztecSendTransferContent) => Promise<string | null>
 }
 
 export interface UseXmtpConversationParams {
@@ -175,9 +169,7 @@ export function useXmtpConversation(
   // client. Without this, opening a chat before XmtpClientManager.bootstrap
   // completes leaves the hook in `status: "failed"` permanently because no
   // dependency ever changes to retrigger openDm.
-  const [managerReady, setManagerReady] = useState(
-    () => XmtpClientManager.getInstance().isReady(),
-  )
+  const [managerReady, setManagerReady] = useState(() => XmtpClientManager.getInstance().isReady())
   useEffect(() => {
     const unsubscribe = XmtpClientManager.getInstance().subscribe((s) => {
       setManagerReady(s.status === "ready")
@@ -327,8 +319,7 @@ export function useXmtpConversation(
               deferCountsRef.current.set(r.messageId, deferCount)
 
               if (result.reason === "verifier-rejected-transient") {
-                const transientCount =
-                  (transientCountsRef.current.get(r.messageId) ?? 0) + 1
+                const transientCount = (transientCountsRef.current.get(r.messageId) ?? 0) + 1
                 transientCountsRef.current.set(r.messageId, transientCount)
                 if (transientCount > RECEIVER_SOFT_RETRY_BUDGET) {
                   // The wiring owns this synthesis — the receiver itself
@@ -410,49 +401,36 @@ export function useXmtpConversation(
     return () => clearInterval(interval)
   }, [state.status, refresh])
 
-  const sendText = useCallback(async (body: string) => {
-    const dm = dmRef.current
-    if (!dm || !body.trim()) return null
-    try {
-      const messageId = await dm.send(body)
-      await refresh()
-      return messageId
-    } catch (err) {
-      console.warn("[useXmtpConversation] sendText failed:", err)
-      return null
-    }
-  }, [refresh])
+  const sendTransfer = useCallback(
+    async (content: AztecSendTransferContent) => {
+      const peerAddress = peerXmtpAddressRef.current
+      if (!peerAddress) {
+        console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
+        return null
+      }
+      try {
+        const manager = XmtpClientManager.getInstance()
+        console.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
+        const messageId = await manager.sendTransfer(peerAddress, content)
+        console.log("[useXmtpConversation] sendTransfer ok", { messageId })
+        await refresh()
+        return messageId
+      } catch (err) {
+        console.warn("[useXmtpConversation] sendTransfer failed:", err)
+        return null
+      }
+    },
+    [refresh],
+  )
 
-  const sendTransfer = useCallback(async (content: AztecSendTransferContent) => {
-    const peerAddress = peerXmtpAddressRef.current
-    if (!peerAddress) {
-      console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
-      return null
-    }
-    try {
-      const manager = XmtpClientManager.getInstance()
-      console.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
-      const messageId = await manager.sendTransfer(peerAddress, content)
-      console.log("[useXmtpConversation] sendTransfer ok", { messageId })
-      await refresh()
-      return messageId
-    } catch (err) {
-      console.warn("[useXmtpConversation] sendTransfer failed:", err)
-      return null
-    }
-  }, [refresh])
-
-  return { state, refresh, sendText, sendTransfer }
+  return { state, refresh, sendTransfer }
 }
 
 // ────────────────────────────────────────────────────────────────────────────
 // Internal helpers
 // ────────────────────────────────────────────────────────────────────────────
 
-function toRawMessage(
-  m: DecodedMessage<any>,
-  myInboxId: string | undefined,
-): XmtpRawMessage {
+function toRawMessage(m: DecodedMessage<any>, myInboxId: string | undefined): XmtpRawMessage {
   const timestamp = Math.floor(m.sentNs / 1_000_000)
   const direction: "incoming" | "outgoing" =
     myInboxId && m.senderInboxId === myInboxId ? "outgoing" : "incoming"

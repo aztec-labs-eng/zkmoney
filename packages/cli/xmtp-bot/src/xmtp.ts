@@ -82,15 +82,6 @@ export async function getOrCreateDm(client: Client<unknown>, recipientXmtpAddres
   return client.conversations.newDmWithIdentifier(xmtpAddressIdentifier(recipientXmtpAddress))
 }
 
-export async function sendText(
-  client: Client<unknown>,
-  recipientXmtpAddress: string,
-  message: string,
-): Promise<string> {
-  const convo = await getOrCreateDm(client, recipientXmtpAddress)
-  return convo.send(message)
-}
-
 export async function sendPaymentMetadata(
   client: Client<unknown>,
   recipientXmtpAddress: string,
