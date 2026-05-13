@@ -18,7 +18,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import { Contract, ContractBase, ContractFunctionInteraction, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
@@ -46,6 +46,7 @@ import {
   PaylinkTwitterClaimService,
   PaylinkZKPNameClaimService,
 } from "./index.js"
+import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -257,6 +258,17 @@ export class PaylinkService extends ServiceBase {
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
 
+    // Pre-leaf cancel gate (U2). Closes the seconds-long window between
+    // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
+    // `withProvingScope` finally opens. An ids-first Back during this window
+    // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
+    // gate the hook silent-no-ops while the leaf continues and submits.
+    // Throws the MARKED variant so U4's hook catch can distinguish
+    // hook-owned terminalize from orchestrator-owned terminalize.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
@@ -318,6 +330,14 @@ export class PaylinkService extends ServiceBase {
       txHash,
     )
 
+    // Pre-leaf cancel gate (U2). PaylinkService is both router AND leaf for
+    // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
+    // throw the MARKED AbortError so U4's hook catch routes the
+    // terminalize through the hook-owned path.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
       if (gracePeriod) {
@@ -329,7 +349,20 @@ export class PaylinkService extends ServiceBase {
       return { interaction }
     }
 
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
+
+    // Merge caller-supplied operationId / kind onto sendOptions so they reach
+    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
+    // pattern). Refund DOES forward `kind` — PaylinkService acts as both
+    // router and leaf for refund.
+    const sendOptions =
+      options?.operationId !== undefined || options?.kind !== undefined
+        ? {
+            ...sendOptionsBase,
+            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
+            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+          }
+        : sendOptionsBase
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
@@ -400,31 +433,87 @@ export class PaylinkService extends ServiceBase {
       })
     }
 
-    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
-      interaction,
-      authwit,
-      undefined,
-      instance.address,
-      feePaymentMethod,
-    )
+    // U2: route through `wallet.sendTx` with the onProven hook so the deposit
+    // tx becomes (a) cancellable both off-chain (via requestLocalCancel
+    // aborting the prove) and on-chain (via proveCancel which pushes the
+    // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`
+    // so proving-progress events, persistPendingRecord, and the
+    // cancelled-local emit route to this row's synth lifecycle. The
+    // ciphertext extraction that the legacy bypass-the-wallet path did
+    // inline now happens inside the synchronous onProven callback —
+    // the wallet's prove-then-submit-then-persist pipeline is unchanged
+    // except for this one read.
+    //
+    // Fee handling: `interaction.request({ fee: { paymentMethod } })` merges
+    // the FPC fee setup call into the executionPayload BEFORE handing it to
+    // `wallet.sendTx`. Upstream `BaseWallet.completeFeeOptions` does NOT
+    // synthesize a fee payment method on its own (`walletFeePaymentMethod`
+    // is always undefined there) — the caller is responsible for merging the
+    // FPC call into the payload. The send / withdraw paths do this implicitly
+    // through `ServiceBase.sendAndWait` → `interaction.send(sendOptions)`;
+    // here we do it explicitly because we bypass `sendAndWait` to use
+    // `wallet.sendTx`'s onProven hook. Without this, the tx submits with no
+    // fee setup call and the validator rejects with
+    // `Insufficient fee payer balance`.
+    const executionPayload = await interaction.request({
+      authWitnesses: [authwit],
+      ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
+    })
 
-    // send the transaction
-    const sentTx = provenTx.send()
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
+    // in `PaylinkService.claimPaylink` / `refundPaylink` and in
+    // `TokenService.sendToken` / `TokenBridgeService.exitToL1Private`.
+    // Caller (`usePaylink.createDirectPaylink` /
+    // `usePaylinkEmail.createEmailPaylink`) discriminates the resulting
+    // AbortError via `isPaylinkPreDispatchAbortError` and owns the synth-row
+    // terminalize.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
 
-    // TODO: will have to do the good ole promise chain here
-    const tx = await sentTx
+    let extractedCiphertext: Fr[] | undefined
+    const sendResult = await this.wallet.sendTx(executionPayload, {
+      from: this.sender.getAddress(),
+      additionalScopes: [instance.address],
+      operationId: options?.operationId,
+      kind: "paylink-create",
+      wait: NO_WAIT,
+      onProven: (provenTx) => {
+        // Synchronous read of the proven tx's offchain effects. A throw
+        // here aborts the rest of the wallet pipeline (no submit, no
+        // persist) — desired behavior, since a paylink without a valid
+        // ciphertext URL would be unrecoverable for the user (funds
+        // escrowed but link unsharable).
+        const offchain = provenTx.offchainEffects[0]
+        if (!offchain) {
+          throw new Error(
+            "PaylinkService.createPaylinkContract: paylink-deposit tx produced no offchain effects",
+          )
+        }
+        extractedCiphertext = offchain.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
+      },
+    })
 
-    const txHash = tx.txHash.toString()
+    if (extractedCiphertext === undefined) {
+      // Defensive: onProven didn't fire (would only happen if the wallet
+      // skipped the callback site entirely, e.g. via the parked-fast-path
+      // before U2 wires onProven into that branch). Surface as a hard
+      // error so the paylink isn't silently broken.
+      throw new Error(
+        "PaylinkService.createPaylinkContract: ciphertext was not extracted from the proven tx",
+      )
+    }
 
-    // TODO: how much of this is dealt with on the frontend?
-    // we can just return the paylink params
+    const txHash = sendResult.txHash.toString()
+
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
-      txHash: txHash, // TODO: this is the txHash of the constructor transaction
+      txHash: txHash,
       paylinkType: paylinkType,
       amount: args.amount,
-      ciphertext: ciphertext,
+      ciphertext: extractedCiphertext,
       commitment: args.hash,
     }
 

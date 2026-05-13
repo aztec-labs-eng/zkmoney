@@ -60,3 +60,41 @@ struct PrimaryGradientButton: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Gradient") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        PrimaryGradientButton(
+            title: "Continue",
+            trailingIcon: "arrow.right",
+            action: { print("continue_tapped") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Dark") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        PrimaryGradientButton(
+            title: "Skip for now",
+            style: .dark,
+            action: { print("skip_tapped") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Loading") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        PrimaryGradientButton(
+            title: "Submitting…",
+            isLoading: true,
+            action: { print("noop") }
+        )
+        .padding(20)
+    }
+}

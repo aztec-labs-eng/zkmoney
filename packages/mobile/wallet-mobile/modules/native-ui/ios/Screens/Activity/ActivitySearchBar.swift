@@ -48,3 +48,29 @@ struct ActivitySearchBar: View {
         ))
     }
 }
+
+// MARK: - Preview
+
+private struct ActivitySearchBarPreviewHost: View {
+    @State private var text: String
+
+    init(initial: String = "") {
+        _text = State(initialValue: initial)
+    }
+
+    var body: some View {
+        ZStack {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            ActivitySearchBar(text: $text)
+                .padding(24)
+        }
+    }
+}
+
+#Preview("Empty") {
+    ActivitySearchBarPreviewHost()
+}
+
+#Preview("With Text") {
+    ActivitySearchBarPreviewHost(initial: "Alice")
+}

@@ -12,6 +12,7 @@ public class NativeClaimPaylinkModule: Module {
                 "onClaimCached",
                 "onClaimWithApple",
                 "onClaimWithGoogle",
+                "onCancelClaim",
                 "onDone",
                 "onRetry"
             )

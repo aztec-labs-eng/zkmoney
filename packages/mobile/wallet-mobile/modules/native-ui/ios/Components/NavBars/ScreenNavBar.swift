@@ -142,3 +142,50 @@ extension ScreenNavBar where Trailing == EmptyView {
         )
     }
 }
+
+// MARK: - Preview
+
+#Preview("Centered + back") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            ScreenNavBar(
+                title: "Settings",
+                onLeading: { print("back") }
+            )
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+#Preview("Centered + subtitle + close") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            ScreenNavBar(
+                title: "Send",
+                subtitle: "to honktheg00se",
+                leadingIcon: .close,
+                onLeading: { print("close") }
+            )
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+#Preview("Leading-aligned, no leading button") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            ScreenNavBar(
+                title: "Profile",
+                titleAlignment: .leading,
+                onLeading: nil
+            )
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+    }
+}

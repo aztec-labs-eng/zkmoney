@@ -23,6 +23,7 @@ import {
   getChainDateInt,
   ObsidionFPCFixture,
   getChainTimestamp,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -301,6 +302,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         feeOptions,
       )
 
+      await waitForPaylinkDepositMined(node, paylinkParams)
+
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
         functionName: "deposit (google)",
@@ -401,6 +404,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
       )
+
+      await waitForPaylinkDepositMined(node, paylinkParams)
 
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",

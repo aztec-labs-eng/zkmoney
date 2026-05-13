@@ -125,7 +125,11 @@ export class PgStealthAddressStore implements IStealthAddressStore {
       `UPDATE stealth_addresses
        SET status = $2,
            status_updated_at = now(),
-           sweep_job_id = $3
+           sweep_job_id = CASE
+             WHEN $3::text IS NOT NULL THEN $3
+             WHEN $2 = 'swept' THEN sweep_job_id
+             ELSE NULL
+           END
        WHERE deposit_address = LOWER($1)`,
       [depositAddress, status, sweepJobId ?? null],
     )

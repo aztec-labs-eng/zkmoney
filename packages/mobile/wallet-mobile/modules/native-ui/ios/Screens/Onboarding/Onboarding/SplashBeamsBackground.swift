@@ -68,3 +68,9 @@ struct SplashBeamsBackground: View {
         .accessibilityHidden(true)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    SplashBeamsBackground()
+}

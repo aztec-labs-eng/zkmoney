@@ -176,3 +176,39 @@ struct ContactsView: View {
             .padding(.vertical, 24)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Empty") {
+    let vm = ContactsViewModel()
+    vm.visible = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ContactsView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onContactTap: { c in print("contact_\(c.name)") },
+            onAddContactTap: { print("add_contact") }
+        )
+    }
+}
+
+#Preview("With Contacts") {
+    let vm = ContactsViewModel()
+    vm.visible = true
+    vm.contacts = [
+        ContactOption(id: "1", name: "Alice Cooper", tag: "@alice", address: nil, addressKind: nil),
+        ContactOption(id: "2", name: "Bob Smith", tag: "@bob", address: nil, addressKind: nil),
+        ContactOption(id: "3", name: "Carol Lee", tag: "@carol", address: "0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb0", addressKind: "l1"),
+        ContactOption(id: "4", name: "David Kim", tag: "@davidk", address: nil, addressKind: nil),
+    ]
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ContactsView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onContactTap: { c in print("contact_\(c.name)") },
+            onAddContactTap: { print("add_contact") }
+        )
+    }
+}

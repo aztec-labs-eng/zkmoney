@@ -22,3 +22,12 @@ struct ContactDetailEmptyState: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ContactDetailEmptyState()
+    }
+}

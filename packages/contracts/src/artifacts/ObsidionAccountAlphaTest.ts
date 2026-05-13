@@ -116,6 +116,9 @@ intents_hashes: {
     /** entrypoint(app_payload: struct, fee_method: integer, cancellable: boolean) */
     entrypoint: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** entrypoint_cancel(fee_method: integer, fee_call: struct, tx_nonce: field, ovsk_m_hi: field, ovsk_m_lo: field, tsk_m_hi: field, tsk_m_lo: field) */
+    entrypoint_cancel: ((fee_method: (bigint | number), fee_call: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }, tx_nonce: FieldLike, ovsk_m_hi: FieldLike, ovsk_m_lo: FieldLike, tsk_m_hi: FieldLike, tsk_m_lo: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** entrypoint_setup(app_payload: struct, fee_method: integer, cancellable: boolean, pub_key_x: array, pub_key_y: array) */
     entrypoint_setup: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), cancellable: boolean, pub_key_x: (bigint | number)[], pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

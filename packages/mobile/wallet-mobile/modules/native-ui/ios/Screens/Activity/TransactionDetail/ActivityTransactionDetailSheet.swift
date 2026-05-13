@@ -10,11 +10,30 @@ struct ActivityTransactionDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
+    /// U12: user confirmed Cancel in the disclosure sheet. Forwarded to the
+    /// React-side `useActivityRowRemediation.requestCancel`.
+    var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
+
+    /// U4 detail-sheet cleanup: transfer-kind rows (send / receive / paylink-
+    /// create / incoming request) drop the per-stage proving feed + pending-
+    /// status info row + progress ring. Bridge-kind rows (deposit / withdrawal)
+    /// keep them — their L1/L2 phase tracking is meaningful in the sheet.
+    /// `incomingRequest` is treated as transfer-kind because its UX shape is
+    /// the same (no L1/L2 phase tracking).
+    private func isTransferKind(_ kind: ActivityTxKind) -> Bool {
+        switch kind {
+        case .transferSent, .transferReceived, .paylink, .incomingRequest:
+            return true
+        case .deposit, .withdrawal:
+            return false
+        }
+    }
 
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showQR: Bool = false
+    @State private var showCancelSheet: Bool = false
 
     private let dismissThreshold: CGFloat = 120
     private let dismissDuration: Double = 0.25
@@ -53,19 +72,39 @@ struct ActivityTransactionDetailSheet: View {
 
                         infoTable
 
-                        if let status = detail.pendingStatus {
-                            ActivityTxInfoTable(rows: [
-                                ActivityTxInfoRow(label: "Status", value: status)
-                            ])
+                        // U4 detail-sheet cleanup: per-stage status + step
+                        // feed gated to bridge-kind rows. Transfer-kind
+                        // rows lock the user in the in-flow modal during
+                        // proving, so they don't need the sheet's per-stage
+                        // surfaces (the activity feed shows a generic
+                        // "Sending…" chip; the sheet stays terminal-focused).
+                        if !isTransferKind(detail.kind) {
+                            if let status = detail.pendingStatus {
+                                ActivityTxInfoTable(rows: [
+                                    ActivityTxInfoRow(label: "Status", value: status)
+                                ])
+                            }
+
+                            if !detail.steps.isEmpty {
+                                ActivityTxPaymentTracking(steps: detail.steps)
+                            }
                         }
 
-                        if !detail.steps.isEmpty {
-                            ActivityTxPaymentTracking(steps: detail.steps)
+                        if !detail.legs.isEmpty {
+                            legsSection
                         }
+
+                        remediationSection
 
                         bottomActionView
                     }
-                    .padding(.bottom, 32)
+                    // cancel-ui round-1 NICE-TO-HAVE 5: 140pt clears the
+                    // floating tab bar when the sheet has bottom-area
+                    // content (remediation buttons, delete button, accept/
+                    // decline pair, etc.); 32pt is enough for the bare
+                    // `none` case so short receive sheets don't gain
+                    // 100+pt of dead scroll space.
+                    .padding(.bottom, hasBottomAreaContent ? 140 : 32)
                 }
             }
             .padding(.horizontal, 24)
@@ -152,20 +191,33 @@ struct ActivityTransactionDetailSheet: View {
         } else {
             switch detail.state {
             case .pending(let progress, _):
-                ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
-                    .frame(width: 80, height: 80)
-            case .completed, .awaitingClaim:
-                ZStack {
-                    Circle()
-                        .fill(Color.white.opacity(0.03))
-                        .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
-                    Image(systemName: heroSystemIcon)
-                        .font(.appDisplay)
-                        .foregroundColor(.white)
+                // U4 detail-sheet cleanup: transfer-kind rows render the
+                // static icon block while pending — no progress ring,
+                // since the in-flow modal owns the proving UX. Bridge-kind
+                // rows (deposit / withdrawal) keep the ring because their
+                // L1/L2 phase progress is meaningful in the sheet.
+                if isTransferKind(detail.kind) {
+                    staticHeroIconBlock
+                } else {
+                    ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
+                        .frame(width: 80, height: 80)
                 }
-                .frame(width: 80, height: 80)
+            case .completed, .awaitingClaim, .cancelled, .replaced:
+                staticHeroIconBlock
             }
         }
+    }
+
+    private var staticHeroIconBlock: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white.opacity(0.03))
+                .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
+            Image(systemName: heroSystemIcon)
+                .font(.appDisplay)
+                .foregroundColor(.white)
+        }
+        .frame(width: 80, height: 80)
     }
 
     private func heroAvatarView(_ avatar: ActivityTxAvatar) -> some View {
@@ -186,30 +238,68 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var heroPill: some View {
-        switch (detail.kind, detail.state) {
-        case (.incomingRequest, _):
-            StatusPill(
-                label: "You owe",
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
-        case (_, .pending(let progress, let timeRemaining)):
-            ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
-        case (_, .completed):
-            StatusPill(
-                label: "Successful",
-                icon: "checkmark.seal.fill",
-                labelColor: AppTheme.accentGreen,
-                iconColor: AppTheme.accentGreen
-            )
-        case (_, .awaitingClaim):
-            StatusPill(
-                label: "Awaiting claim",
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
+        // U3 (async-send pill): prefer the explicit `highLevelStatus` derived
+        // React-side from `detailedStatus` + race terminal state. The
+        // `state`-based fallback below stays for legacy rows (deposits,
+        // withdrawals, persisted transfers from before async-send).
+        //
+        // U4 detail-sheet cleanup: while pending, transfer-kind rows render
+        // the simple `ActivityPendingStatusPill` instead of the loading bar.
+        // Bridge-kind rows keep the loading bar so L1/L2 phase progress is
+        // visible in the sheet.
+        if let status = detail.highLevelStatus {
+            switch status {
+            case .pending:
+                if isTransferKind(detail.kind) {
+                    ActivityPendingStatusPill()
+                } else if case let .pending(progress, timeRemaining) = detail.state {
+                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+                } else {
+                    ActivityPendingStatusPill()
+                }
+            case .successful:
+                ActivitySuccessfulStatusPill()
+            case .failed:
+                ActivityFailedStatusPill()
+            case .cancelled:
+                ActivityCancelledStatusPill()
+            case .replaced:
+                ActivityReplacedStatusPill()
+            }
+        } else {
+            switch (detail.kind, detail.state) {
+            case (.incomingRequest, _):
+                StatusPill(
+                    label: "You owe",
+                    icon: "clock.fill",
+                    labelColor: AppTheme.accentGold,
+                    iconColor: AppTheme.accentGold
+                )
+            case (_, .pending(let progress, let timeRemaining)):
+                if isTransferKind(detail.kind) {
+                    ActivityPendingStatusPill()
+                } else {
+                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+                }
+            case (_, .completed):
+                StatusPill(
+                    label: "Successful",
+                    icon: "checkmark.seal.fill",
+                    labelColor: AppTheme.accentGreen,
+                    iconColor: AppTheme.accentGreen
+                )
+            case (_, .awaitingClaim):
+                StatusPill(
+                    label: "Awaiting claim",
+                    icon: "clock.fill",
+                    labelColor: AppTheme.accentGold,
+                    iconColor: AppTheme.accentGold
+                )
+            case (_, .cancelled):
+                ActivityCancelledStatusPill()
+            case (_, .replaced):
+                ActivityReplacedStatusPill()
+            }
         }
     }
 
@@ -241,6 +331,8 @@ struct ActivityTransactionDetailSheet: View {
             break
         }
         switch (detail.kind, detail.state) {
+        case (_, .cancelled): return "Cancelled"
+        case (_, .replaced): return "Replaced"
         case (_, .completed):
             switch detail.kind {
             case .deposit: return "Deposited"
@@ -268,11 +360,43 @@ struct ActivityTransactionDetailSheet: View {
         } else if let paylink = detail.paylink {
             ActivityTxInfoTable(rows: paylinkInfoRows(paylink))
         } else {
-            ActivityTxInfoTable(
-                createdOn: detail.createdOn,
-                transactionId: detail.transactionId
-            )
+            ActivityTxInfoTable(rows: defaultInfoRows())
         }
+    }
+
+    /// Default "Created on / Transaction ID" rows, optionally extended with a
+    /// "Cancelled by Tx ID" row when the row's cancel race terminalized as
+    /// `mined-as-replacement`. The replacement-leg hash is already on the
+    /// wire DTO via `RowRemediationState.replacementTxHash`; we only
+    /// render the row when the terminal classification matches so the
+    /// `mined-as-original` path (where the cancel *failed*) doesn't
+    /// mislabel the failed replacement as "Cancelled by".
+    private func defaultInfoRows() -> [ActivityTxInfoRow] {
+        var rows: [ActivityTxInfoRow] = [
+            ActivityTxInfoRow(label: "Created on", value: detail.createdOn),
+            ActivityTxInfoRow(label: "Transaction ID", value: detail.transactionId),
+        ]
+        if let r = detail.remediation,
+           let terminal = r.terminalKind,
+           let hash = r.replacementTxHash, !hash.isEmpty
+        {
+            switch terminal {
+            case .minedAsReplacement:
+                rows.append(
+                    ActivityTxInfoRow(label: "Cancelled by Tx ID", value: shortenedTxId(hash))
+                )
+            default:
+                break
+            }
+        }
+        return rows
+    }
+
+    private func shortenedTxId(_ hash: String) -> String {
+        guard hash.count > 12 else { return hash }
+        let prefix = hash.prefix(6)
+        let suffix = hash.suffix(4)
+        return "\(prefix)…\(suffix)"
     }
 
     private func paylinkInfoRows(_ paylink: ActivityTxPaylinkInfo) -> [ActivityTxInfoRow] {
@@ -286,15 +410,204 @@ struct ActivityTransactionDetailSheet: View {
         return rows
     }
 
+    // MARK: - Cancel legs (U10)
+    //
+    // Render cancel race-leg sibling rows under the original tx, visually
+    // paired: smaller font, indented, header "Cancel attempt". Mirrors the
+    // deposit/withdrawal pairing precedent from BridgeActivityFeed.
+
+    private var legsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(detail.legs) { leg in
+                legRow(leg)
+            }
+        }
+        .padding(.leading, 16)
+    }
+
+    @ViewBuilder
+    private func legRow(_ leg: ActivityTxLegRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(legHeader(for: leg.leg))
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+
+            HStack(spacing: 8) {
+                legStatusPill(for: leg.state)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(AppTheme.cardSurface)
+        )
+    }
+
+    private func legHeader(for leg: ActivityTxLegKind) -> String {
+        switch leg {
+        case .send: return "Original transaction"
+        case .cancel: return "Cancel attempt"
+        }
+    }
+
+    @ViewBuilder
+    private func legStatusPill(for state: ActivityTxState) -> some View {
+        switch state {
+        case .pending(_, let timeRemaining):
+            StatusPill(
+                label: timeRemaining.isEmpty ? "Pending" : timeRemaining,
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
+        case .completed:
+            StatusPill(
+                label: "Successful",
+                icon: "checkmark.seal.fill",
+                labelColor: AppTheme.accentGreen,
+                iconColor: AppTheme.accentGreen
+            )
+        case .awaitingClaim:
+            StatusPill(
+                label: "Awaiting claim",
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
+        case .cancelled:
+            ActivityCancelledStatusPill()
+        case .replaced:
+            ActivityReplacedStatusPill()
+        }
+    }
+
     // MARK: - Bottom action
 
     private var resolvedBottomAction: ActivityTxBottomAction {
         if let action = detail.bottomAction { return action }
         switch (detail.kind, detail.state) {
         case (.paylink, .awaitingClaim): return .cancelReclaim
-        case (_, .completed), (_, .awaitingClaim): return .delete
+        case (_, .completed), (_, .awaitingClaim), (_, .cancelled), (_, .replaced):
+            return .delete
         case (_, .pending): return .none
         }
+    }
+
+    /// True when the sheet renders any bottom-area content that needs
+    /// clearance from the floating tab bar — bottom action button,
+    /// remediation buttons / spinner / terminal pill. Used to gate the
+    /// ScrollView's bottom inset.
+    private var hasBottomAreaContent: Bool {
+        if case .none = resolvedBottomAction {
+            return detail.remediation != nil
+        }
+        return true
+    }
+
+    // MARK: - U12 Remediation (Cancel)
+
+    @ViewBuilder
+    private var remediationSection: some View {
+        if let r = detail.remediation {
+            VStack(spacing: 12) {
+                if let terminal = r.terminalKind {
+                    TxRaceTerminalPill(
+                        kind: terminal,
+                        originalStillPending: r.originalStillPending
+                    )
+                } else if let phase = r.provingPhase, r.inFlight != nil {
+                    inFlightStatusView(phase: phase, transitional: r.transitionalCopy)
+                } else {
+                    remediationButtons(state: r)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showCancelSheet) {
+                CancelConfirmSheet(
+                    estimatedFee: r.cancelFeeEstimate,
+                    // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the
+                    // sheet renders kind-aware copy.
+                    flowKind: detail.flowKind,
+                    onConfirm: {
+                        showCancelSheet = false
+                        onRequestRowCancel()
+                    },
+                    onClose: { showCancelSheet = false }
+                )
+                .modifier(RemediationSheetPresentationModifier(height: 420))
+            }
+        }
+    }
+
+    private func remediationButtons(state r: RowRemediationState) -> some View {
+        VStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 12) {
+                if detail.canShowCancel {
+                    PrimaryGradientButton(
+                        title: "Cancel",
+                        style: .dark,
+                        action: { showCancelSheet = true }
+                    )
+                    .accessibilityIdentifier("activity-row-cancel")
+                }
+            }
+            // cancel-ui round-1 SHOULD-FIX 3: gate the eligibility microcopy
+            // on the PRECISE eligibility (`r.canCancel` from the hook), not
+            // the coarse visibility flag (`detail.canShowCancel`). The
+            // button stays on the coarse flag per the activity-row
+            // visibility-vs-action split (continuous affordance), but the
+            // microcopy must reflect actual actionability so the user isn't
+            // promised an action that's transiently unavailable (e.g. early
+            // MINING window before patchTxHashForQueue, another prove in
+            // flight, TTL-evicted PendingTxRecord).
+            if let copy = eligibilityMicrocopy(state: r) {
+                Text(copy)
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+        }
+    }
+
+    private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
+        // Codex round-3 MUST-FIX (U7/R6): kind-aware microcopy.
+        guard detail.canShowCancel && r.canCancel else { return nil }
+        switch detail.flowKind {
+        case .send:
+            return "You can cancel until your payment mines."
+        case .withdraw:
+            return "You can cancel until your withdrawal mines on L2."
+        case .paylinkCreate:
+            return "You can cancel until your paylink is created on L2."
+        }
+    }
+
+    private func inFlightStatusView(
+        phase: ProvingPhase,
+        transitional: String?
+    ) -> some View {
+        let copy: String
+        if let transitional, !transitional.isEmpty {
+            copy = transitional
+        } else {
+            copy = phase == .preparing ? "Preparing cancellation…" : "Cancelling…"
+        }
+        return HStack(spacing: 10) {
+            RotatingSpinnerIcon(size: 16, color: AppTheme.primaryText)
+            Text(copy)
+                .font(.appBody)
+                .foregroundColor(AppTheme.primaryText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.05))
+        )
     }
 
     @ViewBuilder
@@ -356,4 +669,100 @@ struct ActivityTransactionDetailSheet: View {
             )
         }
     }
+}
+
+/// Presentation modifier for `CancelConfirmSheet`. Mirrors the
+/// `ConfirmSheetPresentationModifier` pattern from the send-screen
+/// ContactAmountFlow.
+private struct RemediationSheetPresentationModifier: ViewModifier {
+    let height: CGFloat
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.background)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents([.height(height)])
+                .presentationDragIndicator(.visible)
+        } else {
+            content
+        }
+    }
+}
+
+// MARK: - Preview
+
+#Preview("Completed Send") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-1",
+            kind: .transferSent,
+            counterparty: "Alice",
+            amount: "$120.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [
+                ActivityTxStep(label: "Submitted", status: .done, trailing: "18:30:02"),
+                ActivityTxStep(label: "Mining on L2", status: .done, trailing: "18:30:18"),
+                ActivityTxStep(label: "Confirmed", status: .done, trailing: "18:30:41"),
+                ActivityTxStep(label: "Completed", status: .done, trailing: "18:30:42"),
+            ]
+        ),
+        onClose: { print("close") },
+        onDelete: { print("delete") }
+    )
+}
+
+#Preview("Pending Deposit") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-2",
+            kind: .deposit,
+            counterparty: "Bridge",
+            amount: "$500.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "Pending",
+            state: .pending(progress: 0.4, timeRemaining: "3 minutes remaining..."),
+            steps: [
+                ActivityTxStep(label: "L1 confirmed", status: .done, trailing: "18:30:02"),
+                ActivityTxStep(label: "Detected", status: .active),
+                ActivityTxStep(label: "Swept", status: .upcoming),
+                ActivityTxStep(label: "Claimed", status: .upcoming),
+                ActivityTxStep(label: "Completed", status: .upcoming),
+            ]
+        ),
+        onClose: { print("close") }
+    )
+}
+
+#Preview("Paylink Awaiting Claim") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-3",
+            kind: .paylink,
+            counterparty: "Alice",
+            amount: "$50.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1",
+            state: .awaitingClaim,
+            steps: [],
+            paylink: ActivityTxPaylinkInfo(
+                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURLSuffix: "(...)",
+                claimMethod: "X handle",
+                claimableBy: "@michaelliot",
+                createdAt: "25-02-2026 20:54:26",
+                expirationStatus: "Expires in 3 days · 16 Feb, 16:42"
+            )
+        ),
+        onClose: { print("close") },
+        onCopyLink: { print("copy") },
+        onShareLink: { print("share") },
+        onCancelReclaim: { print("cancel_reclaim") }
+    )
 }

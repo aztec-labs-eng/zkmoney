@@ -15,9 +15,37 @@ import type {
   ACIRCallback,
   ACIRExecutionResult,
 } from "@aztec/simulator/client"
+import { provingProgress } from "@obsidion/proving-progress"
 
 let __protocolExecCount = 0
 let __protocolExecTotalMs = 0
+
+/**
+ * Locally-defined `AbortError` factory + `checkAbort()` helper for U4 of the
+ * cancel/speed-up plan. Mirrors `makeAbortError()` from
+ * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
+ * here because the SDK's cancel barrel is not yet re-exported and the
+ * mobile simulator should not depend on `@obsidion/sdk`. The wallet's outer
+ * `sendTx` catch path recognizes this by `(err as Error).name === 'AbortError'`.
+ */
+function makeAbortError(): Error {
+  const e = new Error("AbortError")
+  e.name = "AbortError"
+  return e
+}
+
+/**
+ * Cooperative phase-boundary abort check (U4). Reads the wallet's registered
+ * `ProvingOperationContext.abortController.signal` from the proving-progress
+ * singleton and throws `AbortError` if it has fired. Defensive — does not rely
+ * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).
+ */
+function checkAbort(): void {
+  const ctx = provingProgress.getCurrentOperationContext()
+  if (ctx?.abortController.signal.aborted === true) {
+    throw makeAbortError()
+  }
+}
 
 export class ACVMRNSimulator implements CircuitSimulator {
   private bytecodeCache = new Map<string, Uint8Array>()
@@ -27,6 +55,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler | undefined,
   ) {
+    checkAbort()
     if (input instanceof Promise) {
       input = await input
     }
@@ -122,6 +151,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
     artifact: FunctionArtifactWithContractName,
     callback: ACIRCallback,
   ): Promise<ACIRExecutionResult> {
+    checkAbort()
     const funcName = artifact.name
     const t0 = performance.now()
 
@@ -163,6 +193,10 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     // TIME: Oracle loop
     while (!res.done) {
+      // U4: per-iteration cooperative abort boundary. Checked before processing
+      // the next oracle request so a wallet `requestLocalCancel` propagates
+      // out of the loop without firing further oracle calls or JSI resumes.
+      checkAbort()
       oracleCallCount++
       const t_oracle_round_start = performance.now()
 

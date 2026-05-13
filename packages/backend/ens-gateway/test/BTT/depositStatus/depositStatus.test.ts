@@ -257,6 +257,29 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
       expect(body.fundingTxHash).toBe("0x" + "ff".repeat(32))
       expect(body.fundingAmount).toBe("500000")
     })
+
+    it("should respond 200 with phase done when a legacy swept record lost its jobId", async () => {
+      mockGetAddress.mockResolvedValue({
+        ...BASE_RECORD,
+        status: "swept",
+        fundingTxHash: FUNDING_TX_HASH as `0x${string}`,
+        fundingFromAddress: FUNDING_FROM_ADDRESS as `0x${string}`,
+        fundingAmount: "30000000",
+      })
+      const res = await get(VALID_ADDRESS)
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body).toEqual(
+        expect.objectContaining({
+          depositAddress: VALID_ADDRESS,
+          phase: "done",
+          fundingTxHash: FUNDING_TX_HASH,
+          fundingFromAddress: FUNDING_FROM_ADDRESS,
+          fundingAmount: "30000000",
+        }),
+      )
+      expect(body.jobId).toBeUndefined()
+    })
   })
 
   // ── Record: has sweepJobId (relayer proxy) ────────────────────────────

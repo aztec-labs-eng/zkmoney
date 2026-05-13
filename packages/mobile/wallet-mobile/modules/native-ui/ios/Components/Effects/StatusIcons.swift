@@ -40,3 +40,27 @@ struct RotatingSpinnerIcon: View {
             .onAppear { rotate = true }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Double Check") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HStack(spacing: 24) {
+            DoubleCheckIcon()
+            DoubleCheckIcon(color: AppTheme.accentGold, size: 14)
+            DoubleCheckIcon(color: .white, size: 18)
+        }
+    }
+}
+
+#Preview("Rotating Spinner") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HStack(spacing: 24) {
+            RotatingSpinnerIcon()
+            RotatingSpinnerIcon(size: 18, color: .white)
+            RotatingSpinnerIcon(size: 28, color: AppTheme.accentPink, period: 0.8)
+        }
+    }
+}

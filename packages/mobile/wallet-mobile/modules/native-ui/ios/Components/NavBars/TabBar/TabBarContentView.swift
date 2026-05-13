@@ -309,3 +309,27 @@ class TabBarViewModel: ObservableObject {
     @Published var activeTab: String = "index"
     @Published var tabs: [TabConfig] = []
 }
+
+// MARK: - Preview
+
+#Preview {
+    let vm = TabBarViewModel()
+    vm.activeTab = "index"
+    vm.tabs = [
+        TabConfig(name: "index", label: "Home", icon: "house.fill"),
+        TabConfig(name: "send", label: "Send", icon: "paperplane.fill"),
+        TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+    ]
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            TabBarContentView(
+                viewModel: vm,
+                onTabPress: { name in print("tab_press_\(name)") }
+            )
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+    }
+}

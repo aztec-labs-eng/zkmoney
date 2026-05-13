@@ -421,3 +421,65 @@ struct NewPaymentContentView: View {
     }
 
 }
+
+// MARK: - Preview
+
+#Preview("Empty") {
+    let vm = NewPaymentViewModel()
+    vm.visible = true
+    vm.showBack = true
+    vm.contacts = []
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        NewPaymentContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onContactTap: { _ in print("contact_tap") },
+            onAddContactTap: { q in print("add_contact_\(q)") },
+            onGoToContactsTap: { print("go_to_contacts") },
+            onPaymentMethodTap: { id in print("method_\(id)") },
+            onDepositTap: { print("deposit") }
+        )
+    }
+}
+
+#Preview("With Contacts") {
+    let vm = NewPaymentViewModel()
+    vm.visible = true
+    vm.showBack = true
+    vm.contacts = [
+        ContactOption(
+            id: "1",
+            name: "Alice",
+            tag: "@alice",
+            address: "0x1234abcd",
+            addressKind: "tag"
+        ),
+        ContactOption(
+            id: "2",
+            name: "Bob",
+            tag: "@bob",
+            address: "0xdeadbeef",
+            addressKind: "tag"
+        ),
+        ContactOption(
+            id: "3",
+            name: "Carol",
+            tag: "@carol",
+            address: "0xfeedface",
+            addressKind: "tag"
+        ),
+    ]
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        NewPaymentContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onContactTap: { c in print("contact_\(c.tag)") },
+            onAddContactTap: { q in print("add_contact_\(q)") },
+            onGoToContactsTap: { print("go_to_contacts") },
+            onPaymentMethodTap: { id in print("method_\(id)") },
+            onDepositTap: { print("deposit") }
+        )
+    }
+}

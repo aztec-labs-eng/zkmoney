@@ -54,3 +54,24 @@ struct LiquidGlassPill: View {
             .foregroundColor(foreground)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 16) {
+            LiquidGlassPill(label: "Received", icon: "arrowshape.turn.up.left.fill", iconLeading: true)
+            LiquidGlassPill(label: "You sent", icon: "arrowshape.turn.up.right.fill")
+            LiquidGlassPill(
+                label: "You owe",
+                icon: "clock.fill",
+                foreground: AppTheme.accentGold,
+                tint: AppTheme.accentGold,
+                tintOpacity: 0.18,
+                fallbackFill: AppTheme.accentGold.opacity(0.08)
+            )
+        }
+        .padding(24)
+    }
+}

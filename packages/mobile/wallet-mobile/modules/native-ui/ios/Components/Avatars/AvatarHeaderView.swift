@@ -147,3 +147,45 @@ struct AvatarHeaderView: View {
         .disabled(onTagAction == nil)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Claimed") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        AvatarHeaderView(
+            tag: "honktheg00se",
+            showNameAndTag: true,
+            showEditButton: false,
+            onTagAction: { print("tag_action") },
+            onEditAvatarTap: { print("edit_avatar") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Unclaimed + Edit") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        AvatarHeaderView(
+            tag: nil,
+            showNameAndTag: true,
+            showEditButton: true,
+            onTagAction: { print("claim_tag") },
+            onEditAvatarTap: { print("edit_avatar") }
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Avatar Only") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        AvatarHeaderView(
+            tag: "honktheg00se",
+            showNameAndTag: false,
+            showEditButton: false
+        )
+        .padding(20)
+    }
+}

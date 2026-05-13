@@ -10,6 +10,7 @@ struct ClaimPaylinkContentView: View {
     var onClaimCached: (() -> Void)?
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
+    var onCancelClaim: (() -> Void)?
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
 
@@ -19,12 +20,18 @@ struct ClaimPaylinkContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                ScreenNavBar(title: "Claim Payment Link", onLeading: {
+                // U5 cancel-refactor: suppress the persistent back arrow's
+                // tap while `"cleaning-up"` is showing so a confused second
+                // tap can't double-fire (the hook latches anyway, but
+                // hiding the affordance keeps user intent crisp). All
+                // other steps wire the existing animateOut → onBack flow.
+                let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
                     animateOut()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         onBack?()
                     }
-                })
+                }
+                ScreenNavBar(title: "Claim Payment Link", onLeading: leadingAction)
                 .padding(.horizontal, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {
@@ -32,6 +39,8 @@ struct ClaimPaylinkContentView: View {
                         switch viewModel.step {
                         case "claiming":
                             claimingStep
+                        case "cleaning-up":
+                            cleaningUpStep
                         case "success":
                             successStep
                         case "error":
@@ -274,6 +283,56 @@ struct ClaimPaylinkContentView: View {
             }
 
             Spacer()
+
+            // Dedicated Cancel affordance during proving. Routes through
+            // the same ids-first cancel path as the ScreenNavBar back arrow
+            // — the user just gets a clearer, more discoverable button
+            // (parity with U6's refund Cancel button in `refundingView`).
+            Button(action: { onCancelClaim?() }) {
+                Text("Cancel")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 52)
+                    .background(Color.white.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+            }
+            .buttonStyle(ScaleButtonStyle())
+            .padding(.horizontal, 16)
+            .padding(.bottom, 32)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - Cleaning Up Step (U5 cancel-refactor)
+
+    /// Rendered while the cancel orchestrator drains the aborted prove and
+    /// the storage writeback resolves. Mirrors the `claimingStep` shell
+    /// (spinner + elapsed text) but replaces the waiting copy with
+    /// "Cancelling..." and suppresses the claim-amount sub-text — the
+    /// claim isn't going through, so showing the amount as if it were
+    /// would be misleading.
+    private var cleaningUpStep: some View {
+        VStack(spacing: 24) {
+            Spacer().frame(height: 60)
+
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                .scaleEffect(1.5)
+
+            VStack(spacing: 8) {
+                Text("Cancelling...")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+
+                if viewModel.provingElapsed > 0 {
+                    Text("\(viewModel.provingElapsed)s elapsed")
+                        .font(.appBodySmall)
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+            }
+
+            Spacer()
         }
         .frame(maxWidth: .infinity)
     }
@@ -356,5 +415,115 @@ struct ClaimPaylinkContentView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: - Preview
+
+#Preview("Input — Empty") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "input"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Input — Direct Parsed") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "input"
+    vm.parsedAmount = "25.00"
+    vm.parsedType = "Direct"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Claiming") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "claiming"
+    vm.parsedAmount = "25.00"
+    vm.parsedType = "Direct"
+    vm.provingStage = "proving"
+    vm.provingElapsed = 12
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Success") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "success"
+    vm.parsedAmount = "25.00"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Error") {
+    let vm = ClaimPaylinkViewModel()
+    vm.visible = true
+    vm.step = "error"
+    vm.errorMessage = "This paylink has already been claimed."
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ClaimPaylinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onUrlPasted: { url in print("url_\(url)") },
+            onClaimDirect: { print("claim_direct") },
+            onClaimCached: { print("claim_cached") },
+            onClaimWithApple: { print("claim_apple") },
+            onClaimWithGoogle: { print("claim_google") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
     }
 }

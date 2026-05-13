@@ -5,11 +5,15 @@ import SwiftUI
 /// numpad-driven amount field. Step transitions are React-driven; this view
 /// just renders the right surface per `step`:
 ///
-/// - `amount`  → cards + decimal-pad keyboard
-/// - `confirm` → cards + ContactConfirmationSheet (presented as a sheet)
-/// - `sending` → cards + proving overlay (stage + elapsed)
-/// - `success` → SendSuccessView covering everything
-/// - `failed`  → cards + error banner with retry action
+/// - `amount`   → cards + decimal-pad keyboard
+/// - `confirm`  → cards + ContactConfirmationSheet (mode: .confirm)
+/// - `sending`  → cards + ContactConfirmationSheet (mode: .sending)
+/// - `failed`   → cards + ContactConfirmationSheet (mode: .failed)
+/// - `success`  → SendSuccessView covering everything
+///
+/// U1 cancel-refactor: the modal stays mounted from Confirm tap through
+/// `result.txHash` resolution, with `mode`-driven rendering replacing the
+/// previous `confirm` modal + full-screen `provingOverlay` flicker.
 struct ContactAmountFlowContentView: View {
     @ObservedObject var viewModel: ContactAmountFlowViewModel
 
@@ -19,6 +23,15 @@ struct ContactAmountFlowContentView: View {
     var onCancelConfirm: () -> Void = {}
     var onDone: () -> Void = {}
     var onRetry: () -> Void = {}
+    /// User tapped Cancel during the in-flow proving step. Calls
+    /// `wallet.requestLocalCancel()` (U1 cancel-refactor — abort, not park).
+    var onRequestLocalCancel: () -> Void = {}
+    /// User tapped "View in Activity" on the submitted-tracking-failed
+    /// failure UI. Dismisses the modal and navigates to activity tab.
+    var onViewActivity: () -> Void = {}
+    /// User tapped "Retry cancel" on the cancel-failed failure UI. Re-runs
+    /// `cancelPreSubmitByQueueId` for the captured queueId.
+    var onRetryCancel: () -> Void = {}
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
@@ -36,12 +49,12 @@ struct ContactAmountFlowContentView: View {
 
     var body: some View {
         ZStack {
+            // "handed-off" (U1 async-send): the React layer has dispatched the
+            // wallet send and is about to flip `visible` to false so the user
+            // lands on the activity tab. Hide mainContent like "success" so we
+            // don't flash back to the amount-entry view between transitions.
             mainContent
-                .opacity(viewModel.step == "success" ? 0 : 1)
-
-            if viewModel.step == "sending" {
-                provingOverlay
-            }
+                .opacity((viewModel.step == "success" || viewModel.step == "handed-off") ? 0 : 1)
 
             if viewModel.step == "success" {
                 SendSuccessView(
@@ -76,27 +89,57 @@ struct ContactAmountFlowContentView: View {
         .sheet(isPresented: confirmBinding) {
             ContactConfirmationSheet(
                 mode: mode,
+                sheetState: sheetState,
                 contact: viewModel.contact,
                 amount: amountValue,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                provingStage: viewModel.provingStage,
+                provingElapsed: viewModel.provingElapsed,
+                errorMessage: viewModel.errorMessage,
+                failureKind: viewModel.failureKind,
                 onClose: { onCancelConfirm() },
-                onConfirm: { onConfirmTap() }
+                onConfirm: { onConfirmTap() },
+                onCancel: { onRequestLocalCancel() },
+                onRetry: { onRetry() },
+                onViewActivity: { onViewActivity() },
+                onRetryCancel: { onRetryCancel() }
             )
-            .modifier(ConfirmSheetPresentationModifier())
+            .modifier(
+                ConfirmSheetPresentationModifier(
+                    interactiveDismissDisabled: viewModel.step == "sending"
+                )
+            )
         }
     }
 
+    /// U1 cancel-refactor: the modal stays mounted across confirm/sending/
+    /// failed states. The SET handler only fires `onCancelConfirm` when
+    /// step is "confirm" — during the other states a swipe-down is disabled
+    /// by `interactiveDismissDisabled` (sending) or flows through the
+    /// failed-state CTAs (failed).
     private var confirmBinding: Binding<Bool> {
         Binding(
-            get: { viewModel.step == "confirm" },
+            get: {
+                viewModel.step == "confirm"
+                    || viewModel.step == "sending"
+                    || viewModel.step == "failed"
+            },
             set: { newValue in
                 if !newValue && viewModel.step == "confirm" {
                     onCancelConfirm()
                 }
             }
         )
+    }
+
+    private var sheetState: ContactConfirmationSheet.SheetState {
+        switch viewModel.step {
+        case "sending": return .sending
+        case "failed": return .failed
+        default: return .confirm
+        }
     }
 
     // MARK: - Main content (cards + amount entry + bottom CTA)
@@ -228,17 +271,42 @@ struct ContactAmountFlowContentView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            PrimaryGradientButton(title: ctaTitle) {
-                if viewModel.step == "failed" {
-                    onRetry()
-                    return
+            // U9: when the parked-prove hook has surfaced a button state
+            // (held / failed), it overrides the standard CTA. Otherwise
+            // we render the legacy Send / Try again button.
+            if let parkedState = viewModel.parkedSendButtonState {
+                if let reason = parkedState.failedReason, !reason.isEmpty {
+                    Text("Last attempt failed: \(reason)")
+                        .font(.appBodySmall)
+                        .foregroundColor(AppTheme.accentPink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                guard canSubmit else { return }
-                isAmountFocused = false
-                onAmountEntered(amountValue)
+                PrimaryGradientButton(title: parkedState.label) {
+                    guard !parkedState.disabled else { return }
+                    guard canSubmit else { return }
+                    isAmountFocused = false
+                    onAmountEntered(amountValue)
+                }
+                .overlay {
+                    if parkedState.spinner {
+                        RotatingSpinnerIcon(size: 18, color: .white)
+                    }
+                }
+                .opacity(parkedState.disabled ? 0.6 : 1)
+                .disabled(parkedState.disabled || !canSubmit)
+            } else {
+                PrimaryGradientButton(title: ctaTitle) {
+                    if viewModel.step == "failed" {
+                        onRetry()
+                        return
+                    }
+                    guard canSubmit else { return }
+                    isAmountFocused = false
+                    onAmountEntered(amountValue)
+                }
+                .opacity(canSubmit || viewModel.step == "failed" ? 1 : 0.3)
+                .disabled(!(canSubmit || viewModel.step == "failed"))
             }
-            .opacity(canSubmit || viewModel.step == "failed" ? 1 : 0.3)
-            .disabled(!(canSubmit || viewModel.step == "failed"))
 
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
@@ -268,32 +336,19 @@ struct ContactAmountFlowContentView: View {
             )
     }
 
-    // MARK: - Proving overlay (sending step)
-
-    private var provingOverlay: some View {
-        ZStack {
-            Color.black.opacity(0.85).ignoresSafeArea()
-
-            VStack(spacing: 24) {
-                RotatingSpinnerIcon(size: 32, color: .white)
-                    .frame(width: 40, height: 40)
-
-                VStack(spacing: 8) {
-                    Text(viewModel.provingStage.isEmpty ? "Sending..." : viewModel.provingStage)
-                        .font(.appSectionHead)
-                        .foregroundColor(.white)
-                    if viewModel.provingElapsed > 0 {
-                        Text("\(viewModel.provingElapsed)s elapsed")
-                            .font(.appBodySmall)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-                }
-            }
-        }
-    }
+    // U1 cancel-refactor: the proving-overlay block is removed. The modal
+    // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
+    // failed states and renders the proving-stage text + Cancel button +
+    // failed-state CTAs inline via its `sheetState` prop.
 }
 
+/// `interactiveDismissDisabled` is set during sending so a swipe-down
+/// gesture can't tear the modal off the screen mid-prove. Without this
+/// gate, the sheet's `presentationDragIndicator(.visible)` lets the user
+/// swipe-dismiss during proving, violating the modal-stays-mounted contract.
 private struct ConfirmSheetPresentationModifier: ViewModifier {
+    let interactiveDismissDisabled: Bool
+
     func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             content
@@ -301,20 +356,33 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(24)
                 .presentationBackground(AppTheme.background)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.height(500)])
                 .presentationDragIndicator(.visible)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         } else {
             content
+                .interactiveDismissDisabled(interactiveDismissDisabled)
         }
     }
+}
+
+/// U9: matches the U8 hook's `parkedSendButtonState` shape one-for-one.
+/// Optional `failedReason` carries the parked-prove failure message that
+/// renders above the Send button when a prior attempt failed.
+struct ParkedSendButtonState: Equatable {
+    let label: String
+    let disabled: Bool
+    let spinner: Bool
+    let failedReason: String?
 }
 
 class ContactAmountFlowViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var modeKey: String = "send"  // "send" | "request"
-    @Published var step: String = "amount"   // amount | confirm | sending | success | failed
+    @Published var step: String = "amount"   // amount | confirm | sending | handed-off | success | failed
     @Published var contact: PaymentContact = PaymentContact(
         id: "",
         name: "",
@@ -333,4 +401,83 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var provingElapsed: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
+    /// U1 cancel-refactor: failure discriminator for the `.failed` mode of
+    /// `ContactConfirmationSheet`. "generic" → "Try again"; "submitted-tracking-failed"
+    /// → "View in Activity"; "cancel-failed" → "Retry cancel". React drives
+    /// this from `usePaymentFlow` based on the catch-classified error.
+    @Published var failureKind: String = "generic"
+    /// U9: optional override for the Send-button rendering on the
+    /// user-input view. Nil → standard CTA; non-nil → parked-prove
+    /// rendering (held / failed states). Mirrors the U8 hook surface.
+    @Published var parkedSendButtonState: ParkedSendButtonState? = nil
+}
+
+// MARK: - Preview
+
+private func makePreviewContactAmountVM(
+    mode: String = "send",
+    step: String = "amount"
+) -> ContactAmountFlowViewModel {
+    let vm = ContactAmountFlowViewModel()
+    vm.visible = true
+    vm.modeKey = mode
+    vm.step = step
+    vm.contact = PaymentContact(
+        id: "alice",
+        name: "Alice Anderson",
+        tag: "@alice",
+        address: nil,
+        addressKind: "aztec-l2",
+        provenance: nil,
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+    )
+    vm.currentUserName = "Honk"
+    vm.currentUserHandle = "@honktheg00se"
+    vm.balance = 1234.56
+    return vm
+}
+
+#Preview("Send - Amount") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(),
+        onBack: { print("back") },
+        onAmountEntered: { _ in print("amount_entered") },
+        onConfirmTap: { print("confirm") },
+        onCancelConfirm: { print("cancel_confirm") },
+        onDone: { print("done") },
+        onRetry: { print("retry") }
+    )
+}
+
+#Preview("Request - Amount") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(mode: "request"),
+        onBack: { print("back") },
+        onAmountEntered: { _ in print("amount_entered") },
+        onDone: { print("done") }
+    )
+}
+
+#Preview("Sending") {
+    let vm = makePreviewContactAmountVM(step: "sending")
+    vm.provingStage = "Generating proof"
+    vm.provingElapsed = 12
+    return ContactAmountFlowContentView(viewModel: vm)
+}
+
+#Preview("Failed") {
+    let vm = makePreviewContactAmountVM(step: "failed")
+    vm.errorMessage = "Transaction failed. Please try again."
+    return ContactAmountFlowContentView(
+        viewModel: vm,
+        onRetry: { print("retry") }
+    )
+}
+
+#Preview("Success") {
+    let vm = makePreviewContactAmountVM(step: "success")
+    return ContactAmountFlowContentView(
+        viewModel: vm,
+        onDone: { print("done") }
+    )
 }

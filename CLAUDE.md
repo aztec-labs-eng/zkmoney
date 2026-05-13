@@ -355,18 +355,25 @@ packages/mobile/
   wallet-mobile/                  # The React Native Expo app
     app/                          # Expo Router pages (tabs: home, activity)
     modules/native-ui/            # SwiftUI native screens via Expo Modules
-      ios/Bridge/                  # Module + ExpoView wrappers
-      ios/Screens/                 # SwiftUI ContentViews, grouped by feature section
-                                   # (Home, Activity, Profile, Onboarding, Payments,
-                                   #  Deposits, Withdrawals, Settings, Wallets)
+      ios/Bridge/                  # Module + ExpoView wrappers (no business logic)
+      ios/Screens/                 # SwiftUI ContentViews + their colocated ViewModels,
+                                   # grouped by feature section (Home, Activity, Profile,
+                                   #  Onboarding, Payments, Deposits, Withdrawals,
+                                   #  Settings, Wallets)
       ios/Components/              # Shared SwiftUI widgets, grouped by kind
                                    # (Rows, NavBars, Modal, Numpad, Transactions,
                                    #  Effects, Buttons); TabBar lives under NavBars/
       ios/Theme/                   # AppTheme, fonts, typography, button styles
       ios/Shapes/                  # Icon shapes
+      ios/Models/                  # Pure-data structs shared across screens
       ios/Assets.xcassets/         # Image assets
+      ios/Fonts/                   # Bundled TTF fonts (Inter, Sen)
       index.ts                    # TS exports for all native views
       expo-module.config.json     # Module registration
+    PreviewApp/                   # Standalone SwiftUI iOS app for fast Xcode Previews.
+                                   # Folder-references modules/native-ui/ios/{Screens,
+                                   #  Components,Theme,Shapes,Models}; zero RN/Expo/JSI
+                                   #  deps. See PreviewApp/README.md.
     maestro/                      # Maestro E2E automation (see MAESTRO.md)
     src/                          # Hooks, backend adapters, config, polyfills
     ios/                          # Xcode project + CRS files
@@ -388,14 +395,24 @@ await initializePXE(prover, store, simulator)
 ### SwiftUI native UI architecture
 
 The UI uses **SwiftUI screens hosted via Expo Modules**, not React Native components. Each screen
-follows this pattern:
+follows a 5-file pattern:
 
-1. **Module** (`ios/Bridge/Native[Name]Module.swift`) — defines props + events
-2. **ExpoView** (`ios/Bridge/Native[Name]ExpoView.swift`) — ViewModel + UIHostingController
-3. **ContentView** (`ios/Screens/[Section]/[Name]/[Name]ContentView.swift`) — SwiftUI view.
-   Sections with a single screen (Home, Activity, Profile, Withdrawals) collapse the
-   inner folder, so the ContentView lives directly at `ios/Screens/[Section]/`.
-4. **TS export** (`index.ts`) — `requireNativeViewManager` + TypeScript interface
+1. **Module** (`ios/Bridge/Native[Name]Module.swift`) — defines props + events.
+2. **ExpoView** (`ios/Bridge/Native[Name]ExpoView.swift`) — instantiates the VM, hosts the
+   SwiftUI view in a `UIHostingController`, wires `EventDispatcher`s to closures. **Does not
+   define the ViewModel** — see #3.
+3. **ViewModel** (`ios/Screens/[Section]/[Name]/[Name]ViewModel.swift`) — `ObservableObject`
+   with `@Published` props for state pushed from React (and any pure SwiftUI helper structs the
+   screen needs, like `WalletItem`). **Must live alongside the ContentView, not inside the
+   ExpoView file**, and must NOT import `ExpoModulesCore` — colocation is what lets the
+   standalone PreviewApp (below) compile the screen for Xcode Previews.
+4. **ContentView** (`ios/Screens/[Section]/[Name]/[Name]ContentView.swift`) — the SwiftUI view.
+   Sections with a single screen (Home, Activity, Profile, Withdrawals) collapse the inner
+   folder, so ContentView + ViewModel live directly at `ios/Screens/[Section]/`. End the file
+   with one or more `#Preview { ... }` blocks. For views taking `@Binding`s, wrap previews in
+   a private `*PreviewHost: View` helper with `@State` (examples in
+   `Components/Numpad/NumpadView.swift`, `Screens/Activity/ActivityView.swift`).
+5. **TS export** (`index.ts`) — `requireNativeViewManager` + TypeScript interface.
 
 Screens are layered with `StyleSheet.absoluteFill` in the tab pages (`app/(tabs)/index.tsx`),
 toggled via `visible` prop + `pointerEvents`. Navigation state is managed in React, rendering in
@@ -406,6 +423,71 @@ Amount → Confirm Send → Proving → Success → Home
 
 **Test account mode:** `IS_TEST_ACCOUNT = true` in `src/config.ts` swaps WebAuthn for ECDSA K256
 signing, enabling Maestro automation without biometric prompts.
+
+### Standalone Preview App (for iterating on SwiftUI views)
+
+`modules/native-ui/PreviewApp/` is a tiny iOS app that hosts Xcode SwiftUI Previews for every
+view under `modules/native-ui/ios/{Screens,Components,Theme,Shapes,Models}/`. It folder-
+references those sources — edits live in the same on-disk files used by the production
+`NativeUI` pod — but links **zero** React Native / Expo / JSI machinery. Previews load in
+seconds instead of the preview helper crashing in a respawn loop, which is what happens when
+previewing from `walletmobile.xcworkspace` (the preview process tries to initialize the full RN
+runtime and crashes before painting). `Bridge/` is excluded because it imports `ExpoModulesCore`.
+
+Iterate on a SwiftUI view:
+
+```sh
+cd packages/mobile/wallet-mobile/modules/native-ui/PreviewApp
+open PreviewApp.xcodeproj
+# In Xcode: pick a Simulator destination (e.g. iPhone 16 Pro), open any
+# *.swift file under ../ios/{Screens,Components,Theme,Shapes,Models}/,
+# show the canvas (⌥⌘↩), hit Resume (⌥⌘P).
+```
+
+Regenerate the project after adding new `.swift` files anywhere under the vendored folders:
+
+```sh
+ruby generate.rb
+```
+
+See `PreviewApp/README.md` for more, including `migrate_viewmodels.rb` — the one-shot helper
+that originally split the ViewModels out of `Bridge/*ExpoView.swift`. If you ever land a new
+screen with its VM still inside the ExpoView file, run the migration helper (or hand-split the
+VM into a sibling `*ViewModel.swift` file in the screen folder) — the convention from #3 above
+is enforced socially, not by tooling.
+
+### Rendering previews from Claude Code (Xcode MCP)
+
+If the user has registered `xcrun mcpbridge` (ships with Xcode 26+) as a Claude Code MCP
+server, you can drive Xcode directly to render a SwiftUI Preview canvas and inspect the PNG —
+useful for iterating on UI without asking the user to switch to Xcode and screenshot the
+canvas. See `PreviewApp/README.md` for the one-time `claude mcp add ...` setup.
+
+Tools the bridge exposes: `XcodeListWindows`, `BuildProject`, `RenderPreview`, `XcodeRead`,
+`XcodeWrite`, `XcodeGrep`, `XcodeGlob`, `XcodeListNavigatorIssues`,
+`XcodeRefreshCodeIssuesInFile`, `RunAllTests`, `RunSomeTests`, `GetTestList`, `GetBuildLog`,
+`DocumentationSearch`, `ExecuteSnippet`, and the file-mutation pair `XcodeUpdate` / `XcodeRM` /
+`XcodeMV` / `XcodeMakeDir`. The render workflow is the most useful one:
+
+1. `mcp__xcode__XcodeListWindows` → get the `tabIdentifier` for the open
+   `PreviewApp.xcodeproj` workspace (typically `windowtab1`).
+2. `mcp__xcode__BuildProject` once per cold session to warm the build cache (~15-20s for the
+   ~130-source preview app; subsequent `RenderPreview` calls are fast).
+3. `mcp__xcode__RenderPreview` with:
+   - `tabIdentifier` from step 1
+   - `sourceFilePath` in **Xcode-organizational form**, not the on-disk path — for a vendored
+     screen that's `PreviewApp/NativeUI/Screens/<File>.swift` (note Screens collapses subfolders
+     in the Xcode tree); for files we author (PreviewAppMain.swift etc.) it's
+     `PreviewApp/Sources/<File>.swift`
+   - `previewDefinitionIndexInFile` is the zero-based index of the `#Preview` macro in the
+     file (default 0; use 1, 2, … for files with multiple named previews)
+4. The tool returns a path to a PNG under `/var/folders/.../RenderPreview_result_*.png`. Read
+   it with the built-in `Read` tool — the snapshot renders inline in the conversation.
+
+Xcode must be running with `PreviewApp.xcodeproj` open *before* the Claude Code session starts
+— the bridge auto-detects the running Xcode process and exits with an error if none is found.
+If multiple Xcode instances are open, set `MCP_XCODE_PID` in the environment to pin to a
+specific one.
 
 ### Why packages are forked vs standalone
 

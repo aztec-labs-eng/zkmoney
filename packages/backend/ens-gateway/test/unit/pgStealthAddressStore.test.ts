@@ -150,6 +150,28 @@ describe("PgStealthAddressStore", () => {
       expect(fetched!.statusUpdatedAt).toBeGreaterThanOrEqual(before - 100)
       expect(fetched!.statusUpdatedAt).toBeLessThanOrEqual(after + 1000)
     })
+
+    it("preserves sweepJobId when marking a completed sweep as swept", async () => {
+      await store.addAddress(makeRecord())
+      await store.updateStatus(DEPOSIT_ADDR, "sweeping", "job-42")
+
+      await store.updateStatus(DEPOSIT_ADDR, "swept")
+
+      const fetched = await store.getAddress(DEPOSIT_ADDR)
+      expect(fetched!.status).toBe("swept")
+      expect(fetched!.sweepJobId).toBe("job-42")
+    })
+
+    it("clears sweepJobId when resetting status to pending", async () => {
+      await store.addAddress(makeRecord())
+      await store.updateStatus(DEPOSIT_ADDR, "sweeping", "job-42")
+
+      await store.updateStatus(DEPOSIT_ADDR, "pending")
+
+      const fetched = await store.getAddress(DEPOSIT_ADDR)
+      expect(fetched!.status).toBe("pending")
+      expect(fetched!.sweepJobId).toBeUndefined()
+    })
   })
 
   describe("resetForRetry", () => {

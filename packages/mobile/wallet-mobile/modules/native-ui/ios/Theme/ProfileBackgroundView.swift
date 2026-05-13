@@ -97,3 +97,42 @@ struct TitledGlassRowCard<Content: View>: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Background only") {
+    ProfileBackgroundView()
+        .ignoresSafeArea()
+}
+
+#Preview("With cards") {
+    ZStack {
+        ProfileBackgroundView()
+            .ignoresSafeArea()
+        VStack(spacing: 20) {
+            GlassRowCard {
+                SettingsRow(
+                    icon: "person.crop.circle",
+                    label: "Account & Privacy",
+                    onTap: { print("tap_account") },
+                    trailing: { RowChevron() }
+                )
+                SettingsRow(
+                    icon: "lock.shield",
+                    label: "Security",
+                    onTap: { print("tap_security") },
+                    trailing: { RowChevron() }
+                )
+            }
+            TitledGlassRowCard(title: "Socials") {
+                SettingsRow(
+                    icon: "link",
+                    label: "Follow us on X",
+                    onTap: { print("tap_x") },
+                    trailing: { ExternalLinkIcon() }
+                )
+            }
+        }
+        .padding(20)
+    }
+}

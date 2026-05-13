@@ -255,7 +255,18 @@ export function useWithdrawIntegration(
 
   // ── WithdrawFunds screen handlers ────────────────────────────────────────
 
+  // U2 cancel-refactor: when the user taps Back during `sending`, route
+  // to `withdrawFlow.cancel()` (abort, not park). The hook calls
+  // `wallet.requestLocalCancel`; on `aborted-local`, it writes CANCELLED
+  // via the cross-store router and transitions through `cleaning-up`
+  // back to the confirm step. For non-sending steps (`amount`,
+  // `confirm`, `success`, `failed`), the legacy dismiss + reset
+  // semantics apply.
   const handleWithdrawBack = useCallback(() => {
+    if (withdrawFlow.step === "sending") {
+      withdrawFlow.cancel()
+      return
+    }
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
   }, [setWithdrawFundsVisible, withdrawFlow])

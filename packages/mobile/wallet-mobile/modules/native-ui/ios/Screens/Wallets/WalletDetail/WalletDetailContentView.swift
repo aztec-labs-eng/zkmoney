@@ -444,3 +444,49 @@ private struct UnevenTopRoundedRectangle: Shape {
         return path
     }
 }
+
+// MARK: - Preview
+
+#Preview("Default") {
+    let vm = WalletDetailViewModel()
+    vm.visible = true
+    vm.walletName = "Rainbow"
+    vm.walletAddress = "0x1234…abcd"
+    vm.recipientName = "You"
+    vm.recipientHandle = "@honktheg00se"
+    vm.balance = "$1,234.56"
+    vm.balanceLoading = false
+    vm.currency = "USDC"
+    vm.txStatus = "idle"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        WalletDetailContentView(
+            viewModel: vm,
+            onAddFundsTap: { amt in print("add_\(amt)") },
+            onAmountChipTap: { amt in print("chip_\(amt)") },
+            onBack: { print("back") }
+        )
+    }
+}
+
+#Preview("Awaiting Signature") {
+    let vm = WalletDetailViewModel()
+    vm.visible = true
+    vm.walletName = "MetaMask"
+    vm.walletAddress = "0xdead…beef"
+    vm.recipientName = "You"
+    vm.recipientHandle = "@honktheg00se"
+    vm.balance = "$500.00"
+    vm.balanceLoading = false
+    vm.currency = "USDC"
+    vm.txStatus = "awaiting_signature"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        WalletDetailContentView(
+            viewModel: vm,
+            onAddFundsTap: { amt in print("add_\(amt)") },
+            onAmountChipTap: { amt in print("chip_\(amt)") },
+            onBack: { print("back") }
+        )
+    }
+}

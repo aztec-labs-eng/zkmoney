@@ -82,3 +82,12 @@ struct PaymentLinkSheet: View {
         .accessibilityIdentifier("paylink-intro-request-disabled")
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        PaymentLinkSheet(onSendPayment: { print("send_payment") })
+    }
+}

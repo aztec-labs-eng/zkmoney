@@ -38,3 +38,16 @@ struct ContactRowView: View {
         .contentShape(Rectangle())
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 12) {
+            ContactRowView(name: "Honk", tag: "@honktheg00se")
+            ContactRowView(name: "Alice Doe", tag: "@alice.zk")
+        }
+        .padding(20)
+    }
+}

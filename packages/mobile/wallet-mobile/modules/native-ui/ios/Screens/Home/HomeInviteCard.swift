@@ -212,3 +212,21 @@ private struct DotIndicator: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeInviteCard(
+            pages: [
+                InvitePage(message: "Invite friends and earn up to $50.", ctaTitle: "Invite friends"),
+                InvitePage(message: "Verify your identity to unlock higher limits.", ctaTitle: "Verify now"),
+                InvitePage(message: "Set up recovery to keep your account safe.", ctaTitle: "Set up recovery"),
+            ],
+            onInviteTap: { idx in print("invite_tap \(idx)") },
+            onDismiss: { print("invite_dismiss") }
+        )
+        .padding(24)
+    }
+}

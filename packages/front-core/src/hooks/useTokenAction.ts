@@ -37,21 +37,54 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     }
   }
 
+  /**
+   * Send a token transfer. THROWS on failure (U1 cancel-refactor):
+   * - `tokenService` not available → throws Error.
+   * - Invalid recipient or amount → throws Error.
+   * - Service-side rejection (incl. AbortError, SubmittedPendingRecordPersistError) → rethrows.
+   *
+   * The hook still sets `error` state for any other consumers of the hook's
+   * read surface, but the awaiting caller (`usePaymentFlow.handleConfirmSend`)
+   * MUST handle the rejection. The previous shape of returning `undefined` on
+   * failure swallowed typed errors (notably `SubmittedPendingRecordPersistError`
+   * and `AbortError`), which broke the in-flow modal's failure-discriminator
+   * and Cancel paths.
+   */
   const sendToken = async (
     token: Token,
     to: string,
     amount: string,
-  ): Promise<TokenTransactionResult | undefined> => {
-    if (!tokenService) return
+    opts?: {
+      operationId?: string
+      /**
+       * Optional cancellation predicate (immediate-cancel-dismiss plan,
+       * 2026-05-12). Forwarded to `TokenService.sendToken`, which checks
+       * it after consumer-side prep awaits but before the wallet's
+       * `withProvingScope` opens. If the predicate returns true, the
+       * service throws `makePaylinkPreDispatchAbortError`; the caller
+       * (`usePaymentFlow.handleConfirmSend`) discriminates via
+       * `isPaylinkPreDispatchAbortError` and owns the synth-row
+       * terminalize.
+       */
+      isCancelled?: () => boolean
+    },
+  ): Promise<TokenTransactionResult> => {
+    if (!tokenService) {
+      const err = new Error("Token service not available")
+      setError(err.message)
+      throw err
+    }
 
     if (!validateAddress(to)) {
-      setError("Invalid recipient address.")
-      return
+      const err = new Error("Invalid recipient address.")
+      setError(err.message)
+      throw err
     }
 
     if (!validateAmount(amount)) {
-      setError("Invalid amount.")
-      return
+      const err = new Error("Invalid amount.")
+      setError(err.message)
+      throw err
     }
 
     try {
@@ -59,15 +92,20 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount)
-
-      // console.log("sentTx: ", sentTx)
+      // U1 (async-send): forward the caller-supplied `operationId` so
+      // `proving-progress` stage events fire under the right scope and the
+      // synth-row bridge in `TxLifecycleService` can correlate them.
+      // Round-6 (immediate-cancel-dismiss): also forward `isCancelled`.
+      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
+        ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
+        ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+      })
 
       setSendTxHash(sentTx.txHash.toString())
       return sentTx
     } catch (err) {
-      console.log("err: ", err)
       setError(err instanceof Error ? err.message : "Something went wrong")
+      throw err
     } finally {
       setIsLoading(false)
     }

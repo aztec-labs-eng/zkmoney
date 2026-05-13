@@ -25,6 +25,7 @@ import {
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
   getChainTimestamp,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -230,6 +231,8 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
@@ -260,6 +263,8 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -292,6 +297,8 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
@@ -322,6 +329,8 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -376,6 +385,8 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const refundResult = await receiverPaylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -410,6 +421,8 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -439,6 +452,8 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,

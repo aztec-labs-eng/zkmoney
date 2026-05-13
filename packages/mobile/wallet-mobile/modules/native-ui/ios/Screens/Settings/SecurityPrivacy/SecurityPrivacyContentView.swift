@@ -131,3 +131,28 @@ struct SecurityPrivacyContentView: View {
     }
 
 }
+
+// MARK: - Preview
+
+#Preview {
+    let vm = SecurityPrivacyViewModel()
+    vm.visible = true
+    vm.level = .medium
+    vm.authenticationItems = [
+        SecurityItemData(key: "passkey", needsAttention: false, toggleable: false, toggleValue: false),
+        SecurityItemData(key: "email", needsAttention: true, toggleable: false, toggleValue: false),
+        SecurityItemData(key: "biometrics", needsAttention: false, toggleable: true, toggleValue: true)
+    ]
+    vm.backupItems = [
+        SecurityItemData(key: "secret-key", needsAttention: false, toggleable: false, toggleValue: false),
+        SecurityItemData(key: "signing-key", needsAttention: true, toggleable: false, toggleValue: false)
+    ]
+    vm.recoveryStatus = "Recovery in progress..."
+    return SecurityPrivacyContentView(
+        viewModel: vm,
+        onBack: { print("back") },
+        onItemTap: { key in print("tap_\(key)") },
+        onBiometricsToggle: { v in print("biometrics_\(v)") },
+        onBackupAccountTap: { print("backup_account") }
+    )
+}

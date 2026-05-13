@@ -351,38 +351,101 @@ jobs:
           UDID="${{ steps.pick-sim.outputs.udid }}"
           OSLOG=/tmp/bbrn-oslog.log
           STDOUT=/tmp/bbrn-stdout.log
-          : > "$OSLOG"; : > "$STDOUT"
 
-          # Primary: start os_log stream BEFORE launch and give it ~2s to
-          # attach so the START marker is not lost.
-          xcrun simctl spawn "$UDID" \
-            log stream --level=debug \
-            --predicate 'eventMessage CONTAINS "[BBRN_TESTER]"' \
-            >> "$OSLOG" 2>&1 &
-          OSLOG_PID=$!
-          sleep 2
-
-          # Secondary: --console-pty into a backgrounded redirect. Treat as
-          # best-effort — if PTY semantics misbehave under Actions the os_log
-          # stream alone is sufficient for pass/fail.
-          xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" \
-            >> "$STDOUT" 2>&1 &
-          LAUNCH_PID=$!
+          LAUNCH_PID=""
+          OSLOG_PID=""
 
           # Single cleanup path for both background processes — covers every
           # exit (smoke fail, marker fail, parity fail, success, signal).
-          # shellcheck disable=SC2064
-          trap "kill $LAUNCH_PID $OSLOG_PID 2>/dev/null || true" EXIT
+          # Function form so trap fires with the LATEST PIDs after retries.
+          cleanup_capture() {
+            if [ -n "$LAUNCH_PID" ]; then
+              kill "$LAUNCH_PID" 2>/dev/null || true
+            fi
+            if [ -n "$OSLOG_PID" ]; then
+              kill "$OSLOG_PID" 2>/dev/null || true
+            fi
+          }
+          trap cleanup_capture EXIT
 
-          # Smoke gate: the START marker (or any [BBRN_TESTER] line) must
-          # appear in either capture within 90s of launch. Without START,
-          # the next marker is ALL_TESTS_DONE which is many minutes away.
-          for _ in $(seq 1 18); do
-            if grep -q "\[BBRN_TESTER\]" "$OSLOG" "$STDOUT" 2>/dev/null; then break; fi
-            sleep 5
+          # Launch + smoke gate, retried up to 3 times. Most macos-15 sim
+          # flakes are first-launch timing where the app appears to launch
+          # (NSLog from native modules confirms it) but the JS bundle never
+          # mounts the React tree — so [BBRN_TESTER] START never fires.
+          # Killing the wedged launch + cold-launching usually clears it.
+          LAUNCH_ATTEMPTS=3
+          smoke_seen=0
+          for attempt in $(seq 1 "$LAUNCH_ATTEMPTS"); do
+            echo "Launch attempt $attempt of $LAUNCH_ATTEMPTS"
+
+            # Reset captures so an earlier wedged attempt's output (or, more
+            # importantly, the os_log filter-announcement banner — which
+            # contains the literal substring "[BBRN_TESTER]" because that's
+            # the predicate filter — doesn't false-trigger the smoke gate
+            # on the next attempt).
+            : > "$OSLOG"; : > "$STDOUT"
+
+            # Tear down the previous attempt's background processes + the
+            # app itself so the retry gets a clean cold launch.
+            if [ -n "$LAUNCH_PID" ]; then
+              kill "$LAUNCH_PID" 2>/dev/null || true
+            fi
+            if [ -n "$OSLOG_PID" ]; then
+              kill "$OSLOG_PID" 2>/dev/null || true
+            fi
+            xcrun simctl terminate "$UDID" "$BUNDLE_ID" 2>/dev/null || true
+            LAUNCH_PID=""; OSLOG_PID=""
+
+            # Primary: start os_log stream BEFORE launch and give it ~2s to
+            # attach so the START marker is not lost.
+            xcrun simctl spawn "$UDID" \
+              log stream --level=debug \
+              --predicate 'eventMessage CONTAINS "[BBRN_TESTER]"' \
+              >> "$OSLOG" 2>&1 &
+            OSLOG_PID=$!
+            sleep 2
+
+            # Secondary: --console-pty into a backgrounded redirect. Treat
+            # as best-effort — if PTY semantics misbehave under Actions the
+            # os_log stream alone is sufficient for pass/fail.
+            xcrun simctl launch --console-pty "$UDID" "$BUNDLE_ID" \
+              >> "$STDOUT" 2>&1 &
+            LAUNCH_PID=$!
+
+            # Smoke gate: match the actual START marker emitted at the top
+            # of handleRun, not a bare [BBRN_TESTER] substring. The os_log
+            # stream's own filter-announcement banner contains the
+            # substring [BBRN_TESTER] (since that's the predicate it was
+            # configured with), so a substring grep would always match
+            # regardless of whether the app emitted anything — which is
+            # exactly what hid this hang for 25 minutes on the prior run.
+            # Wait up to 120s; that's well past the app's mount-then-1s
+            # setTimeout in App.tsx#L60-65.
+            for _ in $(seq 1 24); do
+              if grep -Eq '\[BBRN_TESTER\] (START|FAIL |ALL_TESTS_DONE)' \
+                "$OSLOG" "$STDOUT" 2>/dev/null; then
+                smoke_seen=1
+                break
+              fi
+              # Bail early on dead background processes — no point waiting
+              # 120s when the app has crashed.
+              if ! kill -0 "$LAUNCH_PID" 2>/dev/null; then
+                echo "Launch attempt $attempt: simctl launch exited before START marker"
+                break
+              fi
+              sleep 5
+            done
+
+            if [ "$smoke_seen" = "1" ]; then
+              echo "Launch attempt $attempt succeeded — [BBRN_TESTER] START observed"
+              break
+            fi
+
+            echo "::warning::Launch attempt $attempt produced no [BBRN_TESTER] marker within 120s"
           done
-          if ! grep -q "\[BBRN_TESTER\]" "$OSLOG" "$STDOUT" 2>/dev/null; then
-            echo "::error::No [BBRN_TESTER] line within 90s — capture pipeline broken or app failed to start"
+
+          if [ "$smoke_seen" != "1" ]; then
+            echo "::error::All $LAUNCH_ATTEMPTS launch attempts failed to produce a [BBRN_TESTER] marker — capture pipeline broken or app wedged at JS-bundle start"
             echo "--- oslog (last 100) ---"; tail -100 "$OSLOG" || true
             echo "--- stdout (last 100) ---"; tail -100 "$STDOUT" || true
             exit 1
@@ -421,8 +484,13 @@ jobs:
             exit 1
           fi
 
-      - name: Upload diagnostics on failure
-        if: failure()
+      - name: Upload diagnostics
+        # Always upload — having a passing run's launch trace on hand makes
+        # diagnosing the next flake much faster (compare known-good vs new
+        # failure rather than guessing what the marker cadence should look
+        # like). The artifact name is conclusion-suffixed so the Actions UI
+        # makes pass-vs-fail obvious without opening the zip.
+        if: always()
         # Logs + Podfile.lock only. Deliberately exclude the built .app
         # bundle (~200-500MB Release build with linked BBRN.xcframework +
         # Hermes + 71MB CRS): the os_log + stdout captures already cover
@@ -430,7 +498,7 @@ jobs:
         # matching simulator runtime and is not the diagnosis path we use.
         uses: actions/upload-artifact@v4
         with:
-          name: bb-rn-tester-failure-${{ github.run_id }}
+          name: bb-rn-tester-${{ job.status }}-${{ github.run_id }}
           path: |
             /tmp/bbrn-oslog.log
             /tmp/bbrn-stdout.log

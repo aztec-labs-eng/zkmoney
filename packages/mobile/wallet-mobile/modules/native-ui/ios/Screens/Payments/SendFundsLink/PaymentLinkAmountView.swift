@@ -370,3 +370,16 @@ struct ExpirationDurationPicker: View {
         .cardContainer()
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    PaymentLinkAmountView(
+        senderName: "Honk",
+        senderHandle: "@honktheg00se",
+        balance: 1234.56,
+        onBack: { print("back") },
+        onHelp: { print("help") },
+        onLinkCreated: { _ in print("link_created") }
+    )
+}

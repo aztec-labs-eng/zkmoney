@@ -74,3 +74,18 @@ struct HomeQuickActionsRow: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HomeQuickActionsRow(actions: [
+            HomeQuickAction(title: "Send", systemIcon: "paperplane.fill", action: { print("send") }),
+            HomeQuickAction(title: "Receive", systemIcon: "qrcode", action: { print("receive") }),
+            HomeQuickAction(title: "Deposit", systemIcon: "arrow.down.circle.fill", action: { print("deposit") }),
+            HomeQuickAction(title: "Withdraw", systemIcon: "arrow.up.circle.fill", action: { print("withdraw") }),
+        ])
+        .padding(20)
+    }
+}

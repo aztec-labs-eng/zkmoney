@@ -262,16 +262,51 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const explorerUrl = withdrawalExplorerUrl(record)
   const linkedWallet = providerLabel(record.walletProvider, record.recipientAlias)
 
+  // U5: state branches on (phase, cancelReason). A cancel-driven failure
+  // ("via-on-chain-race") renders as the dedicated "cancelled" pill; a
+  // generic L1-redeem failure stays as the existing "completed" state and
+  // surfaces the Retry affordance at the row level. Pre-submit cancel
+  // ("before-signing") also routes here once the cancel router patches
+  // phase=failed + cancelReason on the WithdrawalStorage record.
+  const isCancelled = record.phase === "failed" && record.cancelReason !== undefined
+  const state: NativeTxDetailDTO["state"] = isPending
+    ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
+    : isCancelled
+      ? { kind: "cancelled" }
+      : { kind: "completed" }
+
+  // U4 round-1 SHOULD-FIX (Codex): the detail-sheet Cancel button is
+  // post-submit-only after the U5 hook collapse — pre-submit Cancel is
+  // owned by the in-flow modal now. For the withdraw row, that means the
+  // visibility flag must require an `l2TxHash` (proof the L2 burn hit
+  // mempool); without it, `useActivityRowRemediation.requestCancel` would
+  // bail with "tx not yet on-chain" and the visible button would be
+  // misleading. Bridge rows also need to be in the cancel-eligible
+  // pre-finalize window (phase ∈ {submitting, l2_mined}); past
+  // `awaiting_proven`/`finalizing_l1`/`done`/`failed`, the L1 outbox is
+  // settling and a race-tx is meaningless.
+  const inCancelWindow =
+    record.phase === "submitting" || record.phase === "l2_mined"
+  const canShowCancel = inCancelWindow && Boolean(record.l2TxHash)
+  const highLevelStatus: NativeTxDetailDTO["highLevelStatus"] = isPending
+    ? "pending"
+    : record.phase === "done"
+      ? "successful"
+      : isCancelled
+        ? "cancelled"
+        : "failed"
+
   return {
     id: record.l2TxHash ?? record.localId,
     kind: "withdrawal",
+    // Codex round-3 MUST-FIX (U7/R6): withdraw rows carry flowKind=withdraw
+    // for SwiftUI kind-aware copy.
+    flowKind: "withdraw",
     counterparty: linkedWallet,
     amountFormatted: formatCurrency(record.amount, ""),
     createdOn: formatDateTime(record.startTime),
     transactionId: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
-    state: isPending
-      ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
-      : { kind: "completed" },
+    state,
     infoRows: [
       { label: "Linked Wallet", value: linkedWallet, opensExplorer: true },
       { label: "Address", value: truncateMiddle(record.recipient, 12), opensExplorer: true },
@@ -290,6 +325,14 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     ),
     bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
     explorerUrl,
+    // U5: synth-row identifying fields so the cancel router can locate the
+    // WithdrawalRecord by `queueId === localId`. `operationId` is used by
+    // `useActivityRowRemediation` and the cross-store cancel router. The
+    // detail-sheet mount gate widening that consumes these fields lands in U6.
+    canShowCancel,
+    queueId: record.localId,
+    operationId: record.operationId,
+    highLevelStatus,
   }
 }
 

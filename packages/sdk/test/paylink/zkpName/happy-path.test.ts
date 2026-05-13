@@ -18,6 +18,7 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
+  waitForPaylinkDepositMined,
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
@@ -164,6 +165,8 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     // Verify not claimed
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -221,6 +224,8 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
+    await waitForPaylinkDepositMined(node, paylinkParams)
+
     const balanceBefore = await tokenService.getBalance(senderAccount)
 
     const refundResult = await paylinkService.refundPaylink(
@@ -260,6 +265,8 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       { profile },
     )
+
+    await waitForPaylinkDepositMined(node, paylinkParams)
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
 

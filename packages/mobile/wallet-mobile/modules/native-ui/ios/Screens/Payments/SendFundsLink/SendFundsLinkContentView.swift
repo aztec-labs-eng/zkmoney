@@ -10,6 +10,7 @@ struct SendFundsLinkContentView: View {
     var onCopyLink: (() -> Void)?
     var onShareLink: (() -> Void)?
     var onCancelPaylink: (() -> Void)?
+    var onRefundCancel: (() -> Void)?
     var onDone: (() -> Void)?
 
     // Amount-step state lives in PaymentLinkAmountView. The two below are
@@ -42,6 +43,12 @@ struct SendFundsLinkContentView: View {
                             ))
                     case "sending":
                         sendingView
+                            .transition(.opacity)
+                    case "refunding":
+                        // U6 cancel-refactor: refund proving state with an
+                        // explicit Cancel button that fires `onRefundCancel`.
+                        // Mirrors `sendingView` shell but with refund copy.
+                        refundingView
                             .transition(.opacity)
                     case "success":
                         successView()
@@ -234,6 +241,91 @@ struct SendFundsLinkContentView: View {
                             .foregroundColor(AppTheme.secondaryText)
                     }
                 }
+
+                // U3 cancel-refactor: explicit Cancel affordance during the
+                // proving stage. Fires `onBack` which the React layer's
+                // `handleBack` routes through `wallet.requestLocalCancel`
+                // (abort, not park). On `aborted-local`, React returns the
+                // modal to `amount` immediately with inputs preserved while
+                // BB drains out-of-band.
+                Button(action: { onBack?() }) {
+                    Text("Cancel")
+                        .font(.appBodyMedium)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .accessibilityIdentifier("paylink-cancel-during-sending")
+                .padding(.top, 8)
+            }
+
+            Spacer()
+        }
+    }
+
+    // U6 cancel-refactor: refund-proving view. Mirrors `sendingView` but
+    // with refund-specific copy and a Cancel button that fires
+    // `onRefundCancel` (routed through the second `useInFlowCancel` mount
+    // in `SendFundsLinkNative.tsx`).
+    private var refundingView: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Text("Cancel Payment Link")
+                    .font(.appSectionHead)
+                    .foregroundColor(.white)
+                    .tracking(0.3)
+                Spacer()
+            }
+            .padding(.vertical, 13)
+            .padding(.horizontal, 16)
+
+            Spacer()
+
+            VStack(spacing: 24) {
+                ZStack {
+                    Circle()
+                        .fill(purpleCyanGradient)
+                        .frame(width: 80, height: 80)
+
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(1.2)
+                }
+
+                VStack(spacing: 8) {
+                    Text("Processing refund…")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundColor(.white)
+
+                    if !viewModel.provingStage.isEmpty {
+                        Text(provingStageText)
+                            .font(.appBodyMedium)
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                }
+
+                // U6: explicit Cancel affordance during the refund proving
+                // window. Fires `onRefundCancel` which the React layer's
+                // `handleRefundCancel` routes through the second
+                // `useInFlowCancel` mount (kind: "paylink-refund").
+                Button(action: { onRefundCancel?() }) {
+                    Text("Cancel")
+                        .font(.appBodyMedium)
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                        )
+                }
+                .buttonStyle(ScaleButtonStyle())
+                .accessibilityIdentifier("paylink-cancel-during-refunding")
+                .padding(.top, 8)
             }
 
             Spacer()
@@ -617,5 +709,51 @@ private struct GradientTextModifier: ViewModifier {
                 )
                 .mask(content)
             )
+    }
+}
+
+// MARK: - Preview
+
+#Preview("Amount Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "amount"
+    vm.senderName = "Honk"
+    vm.senderHandle = "@honktheg00se"
+    vm.balance = 1234.56
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        SendFundsLinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSendTap: { amount, days, prot, kind, val in
+                print("send \(amount) \(days) \(prot) \(kind) \(val)")
+            },
+            onCopyLink: { print("copy") },
+            onShareLink: { print("share") },
+            onCancelPaylink: { print("cancel") },
+            onDone: { print("done") }
+        )
+    }
+}
+
+#Preview("Sending Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "sending"
+    vm.amount = "25"
+    vm.provingStage = "proving"
+    vm.provingElapsed = 8
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        SendFundsLinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSendTap: { _, _, _, _, _ in },
+            onCopyLink: {},
+            onShareLink: {},
+            onCancelPaylink: {},
+            onDone: {}
+        )
     }
 }

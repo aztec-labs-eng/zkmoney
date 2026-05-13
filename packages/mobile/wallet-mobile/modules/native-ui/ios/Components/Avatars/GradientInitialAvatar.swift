@@ -41,3 +41,40 @@ struct GradientInitialAvatar: View {
         String(name.first.map(String.init) ?? "?").uppercased()
     }
 }
+
+// MARK: - Preview
+
+#Preview("Default") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GradientInitialAvatar(
+            name: "Honk",
+            colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
+            size: 64
+        )
+    }
+}
+
+#Preview("Ringed") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        GradientInitialAvatar(
+            name: "Alice",
+            colors: [AppTheme.accentPink, AppTheme.accentGold],
+            size: 96,
+            ringed: true
+        )
+    }
+}
+
+#Preview("Sizes") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        HStack(spacing: 12) {
+            GradientInitialAvatar(name: "A", colors: [AppTheme.purpleAccent, AppTheme.cyanAccent], size: 32)
+            GradientInitialAvatar(name: "B", colors: [AppTheme.accentGreen, AppTheme.cyanAccent], size: 48)
+            GradientInitialAvatar(name: "C", colors: [AppTheme.accentPink, AppTheme.accentGold], size: 64, ringed: true)
+            GradientInitialAvatar(name: "?", colors: [AppTheme.purpleAccent, AppTheme.accentPink], size: 80)
+        }
+    }
+}
