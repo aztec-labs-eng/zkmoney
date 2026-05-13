@@ -12,11 +12,21 @@ struct HomeInviteCard: View {
 
     @State private var currentIndex: Int = 0
     @State private var dragOffset: CGFloat = 0
+    @State private var leavingCard: LeavingCard? = nil
+    @State private var settlingCardIdx: Int? = nil
 
     private let cardHeight: CGFloat = 130
     private let swipeThreshold: CGFloat = 100
+    private let exitTravel: CGFloat = 700
+    private let exitDuration: Double = 0.35
+    private let returnFadeDuration: Double = 0.22
 
     private let brandGradient = AppTheme.purpleCyanGradient
+
+    private struct LeavingCard: Equatable {
+        let idx: Int
+        let direction: Int
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,7 +36,7 @@ struct HomeInviteCard: View {
                     activeCard(for: pages[idx], at: idx)
                         .frame(height: cardHeight)
                         .padding(.horizontal, app.inset)
-                        .offset(y: app.offsetY)
+                        .offset(x: app.offsetX, y: app.offsetY)
                         .scaleEffect(app.scale)
                         .opacity(app.opacity)
                         .zIndex(-Double(app.slot))
@@ -35,7 +45,7 @@ struct HomeInviteCard: View {
             .frame(height: cardHeight + 40, alignment: .bottom)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
-            .gesture(dragGesture)
+            .highPriorityGesture(dragGesture)
 
             DotIndicator(count: pages.count, activeIndex: currentIndex)
         }
@@ -44,22 +54,52 @@ struct HomeInviteCard: View {
     private var dragGesture: some Gesture {
         DragGesture()
             .onChanged { value in
-                dragOffset = value.translation.height
+                guard leavingCard == nil else { return }
+                dragOffset = value.translation.width
             }
             .onEnded { value in
+                guard leavingCard == nil else { return }
                 let releaseThreshold = swipeThreshold * 0.35
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.85)) {
-                    if value.translation.height < -releaseThreshold {
-                        currentIndex = (currentIndex + 1) % pages.count
-                    } else if value.translation.height > releaseThreshold {
-                        currentIndex = (currentIndex - 1 + pages.count) % pages.count
+
+                if value.translation.width < -releaseThreshold {
+                    performSwap(direction: 1)
+                } else if value.translation.width > releaseThreshold {
+                    performSwap(direction: -1)
+                } else {
+                    withAnimation(.spring(response: 0.42, dampingFraction: 0.85)) {
+                        dragOffset = 0
                     }
-                    dragOffset = 0
                 }
             }
     }
 
+    private func performSwap(direction: Int) {
+        let outgoing = currentIndex
+        withAnimation(.easeOut(duration: exitDuration)) {
+            leavingCard = LeavingCard(idx: outgoing, direction: direction)
+            currentIndex = (currentIndex + direction + pages.count) % pages.count
+            dragOffset = 0
+        }
+
+        // Once the outgoing card has flown off-screen, snap it back to its new
+        // stack slot invisibly (transaction disables animation for the jump),
+        // then fade it in to its peek opacity so the deck cyclically rejoins
+        // without a visible return flight.
+        DispatchQueue.main.asyncAfter(deadline: .now() + exitDuration + 0.05) {
+            var snapTxn = Transaction()
+            snapTxn.disablesAnimations = true
+            withTransaction(snapTxn) {
+                leavingCard = nil
+                settlingCardIdx = outgoing
+            }
+            withAnimation(.easeIn(duration: returnFadeDuration)) {
+                settlingCardIdx = nil
+            }
+        }
+    }
+
     private struct SlotAppearance {
+        let offsetX: CGFloat
         let offsetY: CGFloat
         let scale: CGFloat
         let inset: CGFloat
@@ -68,8 +108,35 @@ struct HomeInviteCard: View {
     }
 
     private func appearance(forPageAt idx: Int) -> SlotAppearance {
+        if let leaving = leavingCard, leaving.idx == idx {
+            return SlotAppearance(
+                offsetX: leaving.direction > 0 ? -exitTravel : exitTravel,
+                offsetY: 0,
+                scale: 1.0,
+                inset: 0,
+                opacity: 0,
+                slot: -1
+            )
+        }
+
         let count = pages.count
         let currentSlotInt = ((idx - currentIndex) % count + count) % count
+
+        // Front card during an interactive drag tracks the finger horizontally
+        // so its exit trajectory continues smoothly into the off-screen flight
+        // on release. Other cards keep their slot-based vertical stack motion.
+        if currentSlotInt == 0 && dragOffset != 0 {
+            let kf = keyframe(at: 0)
+            return SlotAppearance(
+                offsetX: dragOffset,
+                offsetY: kf.offsetY,
+                scale: kf.scale,
+                inset: kf.inset,
+                opacity: 1.0,
+                slot: -1
+            )
+        }
+
         let progress = max(-1, min(1, -dragOffset / swipeThreshold))
         let direction = progress >= 0 ? 1 : -1
         let nextIndex = (currentIndex + direction + count) % count
@@ -81,11 +148,13 @@ struct HomeInviteCard: View {
         let effectiveSlot = currentSlot + (targetSlot - currentSlot) * t
 
         let kf = interpolatedKeyframe(at: effectiveSlot)
+        let opacity = (settlingCardIdx == idx) ? 0 : kf.opacity
         return SlotAppearance(
+            offsetX: 0,
             offsetY: kf.offsetY,
             scale: kf.scale,
             inset: kf.inset,
-            opacity: kf.opacity,
+            opacity: opacity,
             slot: effectiveSlot
         )
     }
