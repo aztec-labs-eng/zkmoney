@@ -11,7 +11,7 @@ import { makeAbortError } from "./cancel/abort.js"
 
 type ProveTxFn = (
   txRequest: TxExecutionRequest,
-  scopes: AztecAddress[],
+  opts: { scopes: AztecAddress[]; senderForTags?: AztecAddress },
 ) => Promise<TxProvingResult>
 
 /**
@@ -64,7 +64,7 @@ export async function proveTxWithProgress(
     // briefly shows "Simulating…" before cancel detection still clears via
     // the catch-block's `emitReset`.
     throwIfCancelled()
-    const result = await pxe.proveTx(txRequest, scopes)
+    const result = await pxe.proveTx(txRequest, { scopes })
     // Post-prove abort seam (R8). The native prover may have already thrown
     // its own AbortError; if not, the cooperative-cancel path lands here.
     throwIfCancelled()

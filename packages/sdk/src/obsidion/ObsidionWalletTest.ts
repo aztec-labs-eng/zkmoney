@@ -240,7 +240,9 @@ export class ObsidionWalletTest extends ObsidionWallet {
       gasSettings: opts.fee?.gasSettings,
     })
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
-    const txProvingResult = await this.pxe.proveTx(txRequest, this.scopesFrom(opts.from))
+    const txProvingResult = await this.pxe.proveTx(txRequest, {
+      scopes: this.scopesFrom(opts.from),
+    })
     return new ProvenTx(
       this.aztecNode,
       await txProvingResult.toTx(),
