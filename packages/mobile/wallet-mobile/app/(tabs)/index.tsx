@@ -109,6 +109,7 @@ function HomeWithAccount() {
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
+    setTabBarHidden,
     setWithdrawFlowStartForLinkedWalletHandler,
     setWithdrawFlowStartHandler,
   } = useBottomSheet()
@@ -391,6 +392,22 @@ function HomeWithAccount() {
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
   const [showInviteCard, setShowInviteCard] = useState(true)
+
+  // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
+  // overlay or sheet is presented over the Home dashboard. Notifications
+  // is intentionally excluded: the user can still navigate elsewhere while
+  // reading their notifications. WithdrawFlow already manages its own
+  // tab-bar visibility via `useWithdrawIntegration`.
+  useEffect(() => {
+    const shouldHide =
+      connectWalletVisible ||
+      depositFlow.depositFlowVisible ||
+      topOverlay.active === "qr" ||
+      topOverlay.active === "story" ||
+      topOverlay.active === "txDetail"
+    setTabBarHidden(shouldHide)
+    return () => setTabBarHidden(false)
+  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
 
   const {
     notificationsJson,

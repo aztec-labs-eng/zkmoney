@@ -1018,7 +1018,7 @@ export default function ActivityTab() {
   const { obsidionWallet } = useAztecContext()
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
-  useBottomSheet()
+  const { setTabBarHidden } = useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
@@ -1204,6 +1204,15 @@ export default function ActivityTab() {
 
   const [showManualTransfer, setShowManualTransfer] = useState(false)
   const [manualIsGenerating, setManualIsGenerating] = useState(false)
+
+  // Single-writer tab-bar sync — hide the tab bar while the Onchain
+  // Deposit revival modal or the transaction-detail sheet is presented
+  // over the Activity list.
+  useEffect(() => {
+    const shouldHide = showManualTransfer || selectedTx !== null
+    setTabBarHidden(shouldHide)
+    return () => setTabBarHidden(false)
+  }, [showManualTransfer, selectedTx, setTabBarHidden])
 
   const manualTransferQrPayload = useMemo(() => {
     const address = walletConnect.depositAddress?.address

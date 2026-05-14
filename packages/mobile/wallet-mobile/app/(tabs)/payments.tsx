@@ -131,7 +131,9 @@ export default function PaymentsTab() {
     amountFlowVisible ||
     sendLinkVisible ||
     claimPaylinkVisible ||
-    onchainTransferVisible
+    onchainTransferVisible ||
+    addContactSheet.sheetProps.visible ||
+    selectedTx !== null
 
   useEffect(() => {
     setTabBarHidden(paymentsOverlayHidesTabBar)
