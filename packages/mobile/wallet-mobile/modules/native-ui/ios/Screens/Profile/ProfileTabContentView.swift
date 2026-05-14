@@ -30,7 +30,7 @@ struct ProfileTabContentView: View {
 
     private var body_: some View {
         ZStack {
-            ProfileBackgroundView().ignoresSafeArea()
+            AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
@@ -69,46 +69,93 @@ struct ProfileTabContentView: View {
 
     private var sectionsCard: some View {
         GlassRowCard {
-            SettingsRow(icon: "person.fill", label: "Account & Privacy", onTap: { onAccountPrivacyTap?() }) {
-                RowChevron()
-            }
-            SettingsRow(icon: "lock.fill", label: "Security", onTap: { onSecurityPrivacyTap?() }) {
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    SolidUserIconShape().fill(Color.white).frame(width: 17, height: 21)
+                }),
+                label: "Account & Privacy",
+                onTap: { onAccountPrivacyTap?() }
+            ) { RowChevron() }
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    MiniLockClosedIconShape().fill(Color.white).frame(width: 17, height: 22)
+                }),
+                label: "Security",
+                onTap: { onSecurityPrivacyTap?() }
+            ) {
                 if viewModel.securityHasIssues { SeverityDots() } else { RowChevron() }
             }
-            SettingsRow(icon: "bell.fill", label: "Notifications") {
-                Toggle("", isOn: Binding(
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    SolidBellIconShape().fill(Color.white).frame(width: 18, height: 20)
+                }),
+                label: "Notifications"
+            ) {
+                GradientToggle(isOn: Binding(
                     get: { viewModel.notificationsEnabled },
                     set: { newValue in onNotificationsToggle?(newValue) }
                 ))
-                .labelsHidden()
-                .tint(Color(hex: "#2E6DFE"))
             }
         }
     }
 
     private var socialLinksCard: some View {
         GlassRowCard {
-            SettingsRow(icon: "xmark", label: "Follow us on X", onTap: { onOpenExternalUrl?("twitter") }) {
-                ExternalLinkIcon()
-            }
-            SettingsRow(icon: "apple.logo", label: "Rate us on App Store", onTap: { onOpenExternalUrl?("app-store") }) {
-                ExternalLinkIcon()
-            }
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    XLogoIconShape().fill(Color.white).frame(width: 20, height: 20)
+                }),
+                label: "Follow us on X",
+                onTap: { onOpenExternalUrl?("twitter") }
+            ) { ExternalLinkIcon() }
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    Image(systemName: "apple.logo")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundColor(.white)
+                }),
+                label: "Rate us on App Store",
+                onTap: { onOpenExternalUrl?("app-store") }
+            ) { ExternalLinkIcon() }
         }
     }
 
     private var supportCard: some View {
         GlassRowCard {
-            SettingsRow(icon: "message.fill", label: "Support", onTap: { onOpenExternalUrl?("support") }) {
-                RowChevron()
-            }
-            SettingsRow(icon: "ant.fill", label: "Report a bug", onTap: { onOpenExternalUrl?("report-bug") }) {
-                RowChevron()
-            }
-            SettingsRow(icon: "diamond.fill", label: "Suggest a feature", onTap: { onOpenExternalUrl?("suggest-feature") }) {
-                RowChevron()
-            }
-            SettingsRow(icon: "info.circle.fill", label: "About us", onTap: { onOpenExternalUrl?("about") }) {
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    SolidChatBubbleIconShape().fill(Color.white).frame(width: 20, height: 19)
+                }),
+                label: "Support",
+                onTap: { onOpenExternalUrl?("support") }
+            ) { RowChevron() }
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    BugFillIconShape().fill(Color.white).frame(width: 20, height: 20)
+                }),
+                label: "Report a bug",
+                onTap: { onOpenExternalUrl?("report-bug") }
+            ) { RowChevron() }
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    VipDiamondFillIconShape().fill(Color.white).frame(width: 20, height: 20)
+                }),
+                label: "Suggest a feature",
+                onTap: { onOpenExternalUrl?("suggest-feature") }
+            ) { RowChevron() }
+
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    MiniInfoCircleIconShape().fill(Color.white).frame(width: 20, height: 20)
+                }),
+                label: "About us",
+                onTap: { onOpenExternalUrl?("about") }
+            ) {
                 HStack(spacing: 8) {
                     if !viewModel.appVersion.isEmpty {
                         Text("V \(viewModel.appVersion)")
