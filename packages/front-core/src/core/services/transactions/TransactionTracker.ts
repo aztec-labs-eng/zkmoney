@@ -16,7 +16,7 @@ export type TransactionQueueItem = {
   type?: TransactionType
 }
 
-// U1 (async-send): exported so the in-memory queue→storage write-through bridge in
+// exported so the in-memory queue→storage write-through bridge in
 // `TxLifecycleService` can subscribe by reference rather than by string literal — matches
 // the existing pattern used by `removeAllListeners`.
 export const QUEUE_UPDATE_EVENT = "queueUpdated"

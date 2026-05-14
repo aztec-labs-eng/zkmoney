@@ -54,25 +54,25 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
-  // U5 cancel-refactor: the {queueId, operationId} for the in-flight claim
+  // the {queueId, operationId} for the in-flight claim
   // attempt. Stored AFTER `startTrackingTx` mints queueId AND the post-await
   // Symbol guard passes. handleBack's ids-first ordering keys off
   // `claimIdsRef.current !== null` to choose the post-dispatch cancel path
   // (delegate to `useInFlowCancel.cancel()`) vs. the pre-dispatch path
   // (invalidate Symbol + reset to "input").
   const claimIdsRef = useRef<{ queueId: string; operationId: string } | null>(null)
-  // U5: per-attempt ownership token minted synchronously at the top of every
+  // per-attempt ownership token minted synchronously at the top of every
   // claim handler. Captured via closure; checked after each await before any
   // side effect that touches refs or dispatches. A Back tap during a pre-
   // dispatch await (`startTrackingTx`, OAuth, proof-cache load) invalidates
   // this ref so the resuming closure bails before the SDK is touched.
   const inFlightAttemptRef = useRef<symbol | null>(null)
-  // U5: synchronous predicate read by the hooks' `isCancelled` callback. A
+  // synchronous predicate read by the hooks' `isCancelled` callback. A
   // Back tap during the post-`startTrackingTx` / pre-`consumeNote` window
   // flips this to true so the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate both fire.
   const cancelRequestedRef = useRef<boolean>(false)
-  // U5: guards the operation-context-change release effect against firing
+  // guards the operation-context-change release effect against firing
   // during the SDK pre-dispatch abort window. `withProvingScope` never
   // opened in that window so the context is already `undefined`; without
   // this guard, the release effect would clear refs before the hook's
@@ -237,7 +237,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
   }, [onDone])
 
-  // U5 cancel-refactor: shared cancel state machine + double-tap latch.
+  // shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
   // auto-reset of the latch, and the 4-branch state machine. Wrapper-layer
   // concerns (ids-presence ordering in `handleBack`, the
@@ -283,7 +283,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }, []),
   })
 
-  // U5: release effect #1 — drop the hook's double-tap latch whenever the
+  // release effect #1 — drop the hook's double-tap latch whenever the
   // step is not `"cleaning-up"`. Without this, the latch persists across
   // returns to "input" and the next cancel attempt is suppressed.
   useEffect(() => {
@@ -292,7 +292,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
   }, [step, inFlowCancel])
 
-  // U5: release effect #2 — operation-context-change subscription that
+  // release effect #2 — operation-context-change subscription that
   // releases `"cleaning-up"` back to `"input"` once BB native finishes
   // draining the aborted prove. Mirrors SendFundsLinkNative.tsx:201-224.
   //
@@ -328,13 +328,13 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
   }, [step])
 
-  // U5: synchronous predicate threaded into the hooks' `isCancelled` opts.
+  // synchronous predicate threaded into the hooks' `isCancelled` opts.
   // A Back tap during the pre-`consumeNote` await flips this to true so
   // both the hook's pre-dispatch gate AND the SDK-layer `isCancelled`
   // gate observe the cancellation request.
   const isCancelled = useCallback(() => cancelRequestedRef.current, [])
 
-  // U5: hook callback fired after the SDK pre-dispatch abort path
+  // hook callback fired after the SDK pre-dispatch abort path
   // terminalizes the synth row. Synchronously releases the React state
   // (the operation-context-change release effect won't fire here because
   // `withProvingScope` never opened in the consumeNote window).
@@ -408,7 +408,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [formatAmount, obsidionAccount, zkJwtService],
   )
 
-  // U5: small helper used by every handler post-Symbol-mismatch — close the
+  // small helper used by every handler post-Symbol-mismatch — close the
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
   // no orphan PROVING row is left behind. Mirror SendFundsLinkNative.tsx:346-352.
   const closeQueueEntryAsCancelled = useCallback((queueId: string) => {
@@ -421,7 +421,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     )
   }, [])
 
-  // U5: mint ids (queueId + operationId) and store them into `claimIdsRef`
+  // mint ids (queueId + operationId) and store them into `claimIdsRef`
   // AFTER the post-await Symbol check. Returns null on mint failure or
   // Symbol mismatch (the latter case closes the orphan queue entry first).
   const mintAndStoreClaimIds = useCallback(
@@ -662,12 +662,12 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
 
   // Direct claim — no authentication needed
   const handleClaimDirect = useCallback(async () => {
-    // U5: synchronous double-tap guard (mirror SendFundsLinkNative:291-293).
+    // synchronous double-tap guard (mirror SendFundsLinkNative:291-293).
     if (inFlightAttemptRef.current !== null) return
     const params = parsedParamsRef.current
     if (!params) return
 
-    // U5: mint Symbol synchronously at function entry. Reset ALL four
+    // mint Symbol synchronously at function entry. Reset ALL four
     // cancel-routing refs immediately so a prior aborted-attempt that
     // left `cancelRequestedRef = true` (e.g. via a hung SDK call) can't
     // poison this fresh attempt.
@@ -916,7 +916,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   }, [computeNonce, executeClaim, executeZkClaim, mintAndStoreClaimIds])
 
   const handleRetry = useCallback(() => {
-    // U5: writeback-failure path reuses the existing "error" step with a
+    // writeback-failure path reuses the existing "error" step with a
     // `"Cancel failed:"`-prefixed message. Route retry into the hook's
     // `retryWriteback` rather than `resetAll`.
     if (errorMessage.startsWith("Cancel failed:")) {
@@ -927,7 +927,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   }, [errorMessage, inFlowCancel, resetAll])
 
   const handleBack = useCallback(() => {
-    // U5: ids-first ordering. The Symbol stays set even after ids land —
+    // ids-first ordering. The Symbol stays set even after ids land —
     // checking it first would make the post-dispatch cancel path
     // unreachable. Mirror SendFundsLinkNative.tsx:575-587.
     if (step === "claiming") {

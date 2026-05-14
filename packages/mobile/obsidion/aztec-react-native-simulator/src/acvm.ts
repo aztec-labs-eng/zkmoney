@@ -35,7 +35,7 @@ function makeAbortError(): Error {
 }
 
 /**
- * Cooperative phase-boundary abort check (U4). Reads the wallet's registered
+ * Cooperative phase-boundary abort check. Reads the wallet's registered
  * `ProvingOperationContext.abortController.signal` from the proving-progress
  * singleton and throws `AbortError` if it has fired. Defensive — does not rely
  * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).
@@ -193,7 +193,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     // TIME: Oracle loop
     while (!res.done) {
-      // U4: per-iteration cooperative abort boundary. Checked before processing
+      // per-iteration cooperative abort boundary. Checked before processing
       // the next oracle request so a wallet `requestLocalCancel` propagates
       // out of the loop without firing further oracle calls or JSI resumes.
       checkAbort()

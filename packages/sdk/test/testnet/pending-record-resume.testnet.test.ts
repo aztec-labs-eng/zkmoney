@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: pending-record resume after process death.
+ * Testnet E2E: pending-record resume after process death.
  *
  * Submit `wait: NO_WAIT` (the wallet writes a `PendingTxRecord` adjacent
  * to `node.sendTx` and returns immediately, NOT polling). Force-discard

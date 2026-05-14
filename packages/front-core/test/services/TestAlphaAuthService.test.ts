@@ -129,7 +129,7 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
     expect(await service.getSecretKey()).toBeUndefined()
   })
 
-  // U5: Make the test-mode upgrade error deterministic on the boot path.
+  // Make the test-mode upgrade error deterministic on the boot path.
   // `useAccount.getAccountContract` calls `getSecretKey` directly, so a
   // tester upgrading from a Keychain-backed test build (K256 already in
   // AsyncStorage but vault.load() returning undefined) must hit the same
@@ -492,7 +492,7 @@ describe("TestAlphaAuthService — clear() during in-flight work", () => {
   })
 })
 
-describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", () => {
+describe("TestAlphaAuthService — pre-slot clear() race", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },

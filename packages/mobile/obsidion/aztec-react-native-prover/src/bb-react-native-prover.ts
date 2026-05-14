@@ -68,7 +68,7 @@ function makeAbortError(): Error {
 }
 
 /**
- * Cooperative phase-boundary abort check (U4). Reads the wallet's registered
+ * Cooperative phase-boundary abort check. Reads the wallet's registered
  * `ProvingOperationContext.abortController.signal` from the proving-progress
  * singleton and throws `AbortError` if it has fired. Defensive — does not rely
  * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).

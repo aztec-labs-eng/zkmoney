@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * ClaimPaylinkNative — U5 cancel-orchestrator wiring tests.
+ * ClaimPaylinkNative — cancel-orchestrator wiring tests.
  *
  * The hook-level `useInFlowCancel` state machine (4-branch, double-tap
  * latch, identity-gated retry) is covered by `test/hooks/useInFlowCancel.test.ts`;
@@ -240,7 +240,7 @@ afterEach(() => {
 
 // ─── Tests ────────────────────────────────────────────────────────────────
 
-describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
+describe("ClaimPaylinkNative — cancel-orchestrator wiring", () => {
   it("ids-first handleBack post-dispatch: transitions to 'cleaning-up' synchronously and calls useInFlowCancel.cancel()", async () => {
     // Block claimDirectPaylink so the in-flight window stays open until the
     // test resolves it. The hook is responsible for writing CANCELLED.
@@ -459,7 +459,7 @@ describe("ClaimPaylinkNative — U5 cancel-orchestrator wiring", () => {
           resolveClaim = res
         }),
     )
-    // U1 cancel-refactor: keep `getCurrentOperationContext` truthy so the
+    // keep `getCurrentOperationContext` truthy so the
     // hook's inline sync-flush does NOT fire on cancel — we want the
     // normal-order path where writeback `.catch` runs while the latch
     // still owns its attempt token. Without this, the flush clears the

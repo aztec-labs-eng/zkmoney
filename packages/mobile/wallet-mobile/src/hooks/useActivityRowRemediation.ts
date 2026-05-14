@@ -1,15 +1,15 @@
 /**
  * `useActivityRowRemediation` — hook powering the activity-row Cancel
- * disclosure sheet (U11).
+ * disclosure sheet.
  *
  * Surface:
  *   - `canCancel`                    — gate flag reflecting (a) the row's
- *     `canShowCancel` (already aged-in by U10), (b) no cancel race already
- *     in flight, (c) no other prove in flight (cross-nonce guard, Codex
- *     round-1 finding #17), and (d) the persisted `PendingTxRecord` not
+ *     `canShowCancel` (already aged in), (b) no cancel race already
+ *     in flight, (c) no other prove in flight (cross-nonce guard),
+ *     and (d) the persisted `PendingTxRecord` not
  *     TTL-evicted.
  *   - `disabledReason`               — when (c) is the reason for `false`,
- *     surface `'another-prove-in-progress' | 'draft-held'` so U12 can pick
+ *     surface `'another-prove-in-progress' | 'draft-held'` so callers can pick
  *     the appropriate copy.
  *   - `requestCancel()`              — call wallet.proveCancel, then hand
  *     off to TxLifecycleService.startRace.
@@ -50,7 +50,7 @@ import {
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
 
-// U5 cancel-refactor: pre-submit Cancel is no longer surfaced through the
+// pre-submit Cancel is no longer surfaced through the
 // activity-row sheet — the in-flow modal owns it. The `PRE_SUBMIT_STATUSES`
 // set, the `preSubmitEligible` memo, and the pre-submit branch in
 // `requestCancel` are gone with this hook collapsing back to post-MINING-
@@ -72,7 +72,7 @@ export interface RemediationError {
 
 export interface ActivityRowRemediationDeps {
   wallet: Pick<ObsidionWallet, "proveCancel" | "pendingTxStore">
-  // U5 cancel-refactor: dropped `cancelPreSubmitByQueueId` from the Pick —
+  // dropped `cancelPreSubmitByQueueId` from the Pick —
   // the pre-submit branch is gone. `claimRaceInPrep` / `releaseRaceInPrep`
   // and `startRace` stay for the post-submit on-chain race path.
   txLifecycleService: Pick<
@@ -83,7 +83,7 @@ export interface ActivityRowRemediationDeps {
     canShowCancel: boolean
     submittedAt: number
     /**
-     * U4+U5: synth-row identifying fields. Present for async-send rows
+     * synth-row identifying fields. Present for async-send rows
      * (synth row written at Confirm tap); absent for legacy rows that
      * pre-date async-send. When absent, only the post-submit branch can
      * fire — the pre-submit branch needs both `queueId` and an op id to
@@ -152,7 +152,7 @@ export function useActivityRowRemediation(
 ): ActivityRowRemediation {
   const { wallet, txLifecycleService, row } = deps
 
-  // ─── Race subscription (U7) ─────────────────────────────────────────────
+  // ─── Race subscription ──────────────────────────────────────────────────
   const {
     record,
     terminalState: rawTerminalState,
@@ -220,7 +220,7 @@ export function useActivityRowRemediation(
 
   // ─── Disabled-reason for the cross-nonce guard ──────────────────────────
   //
-  // U4: ignore the row's OWN context. When the active prove is exactly the
+  // ignore the row's OWN context. When the active prove is exactly the
   // op id this row owns, the context is what enables the pre-submit cancel
   // branch — not a "different prove blocking us" condition. Other op ids
   // still surface as "another-prove-in-progress" / "draft-held".
@@ -239,7 +239,7 @@ export function useActivityRowRemediation(
 
   // ─── Gate flags ────────────────────────────────────────────────────────
   //
-  // U5 cancel-refactor: only the post-submit branch remains. Pre-submit
+  // only the post-submit branch remains. Pre-submit
   // Cancel is owned by the in-flow modal now; this hook gates strictly on
   // the post-submit on-chain race conditions: PendingTxRecord present, no
   // race already running, no other prove in flight, no local in-flight cancel.
@@ -255,7 +255,7 @@ export function useActivityRowRemediation(
 
   // ─── Action: requestCancel ──────────────────────────────────────────────
   //
-  // U5 cancel-refactor: post-submit-only. The pre-submit branch (off-chain
+  // post-submit-only. The pre-submit branch (off-chain
   // abort via `requestLocalCancel` + `cancelPreSubmitByQueueId`) was moved
   // to the in-flow modal in U1/U2/U3. This callback is now a straight
   // shot at the on-chain replacement-tx race.

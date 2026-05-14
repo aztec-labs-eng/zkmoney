@@ -10,12 +10,12 @@ struct ActivityTransactionDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
-    /// U12: user confirmed Cancel in the disclosure sheet. Forwarded to the
+    /// user confirmed Cancel in the disclosure sheet. Forwarded to the
     /// React-side `useActivityRowRemediation.requestCancel`.
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
 
-    /// U4 detail-sheet cleanup: transfer-kind rows (send / receive / paylink-
+    /// transfer-kind rows (send / receive / paylink-
     /// create / incoming request) drop the per-stage proving feed + pending-
     /// status info row + progress ring. Bridge-kind rows (deposit / withdrawal)
     /// keep them — their L1/L2 phase tracking is meaningful in the sheet.
@@ -72,7 +72,7 @@ struct ActivityTransactionDetailSheet: View {
 
                         infoTable
 
-                        // U4 detail-sheet cleanup: per-stage status + step
+                        // per-stage status + step
                         // feed gated to bridge-kind rows. Transfer-kind
                         // rows lock the user in the in-flow modal during
                         // proving, so they don't need the sheet's per-stage
@@ -191,7 +191,7 @@ struct ActivityTransactionDetailSheet: View {
         } else {
             switch detail.state {
             case .pending(let progress, _):
-                // U4 detail-sheet cleanup: transfer-kind rows render the
+                // transfer-kind rows render the
                 // static icon block while pending — no progress ring,
                 // since the in-flow modal owns the proving UX. Bridge-kind
                 // rows (deposit / withdrawal) keep the ring because their
@@ -238,12 +238,12 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var heroPill: some View {
-        // U3 (async-send pill): prefer the explicit `highLevelStatus` derived
+        // prefer the explicit `highLevelStatus` derived
         // React-side from `detailedStatus` + race terminal state. The
         // `state`-based fallback below stays for legacy rows (deposits,
         // withdrawals, persisted transfers from before async-send).
         //
-        // U4 detail-sheet cleanup: while pending, transfer-kind rows render
+        // while pending, transfer-kind rows render
         // the simple `ActivityPendingStatusPill` instead of the loading bar.
         // Bridge-kind rows keep the loading bar so L1/L2 phase progress is
         // visible in the sheet.
@@ -410,7 +410,7 @@ struct ActivityTransactionDetailSheet: View {
         return rows
     }
 
-    // MARK: - Cancel legs (U10)
+    // MARK: - Cancel legs
     //
     // Render cancel race-leg sibling rows under the original tx, visually
     // paired: smaller font, indented, header "Cancel attempt". Mirrors the
@@ -506,7 +506,7 @@ struct ActivityTransactionDetailSheet: View {
         return true
     }
 
-    // MARK: - U12 Remediation (Cancel)
+    // MARK: - Remediation (Cancel)
 
     @ViewBuilder
     private var remediationSection: some View {

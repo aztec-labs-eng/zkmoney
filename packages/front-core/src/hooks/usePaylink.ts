@@ -306,7 +306,7 @@ export const usePaylink = () => {
           opts?.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
         }
-        // U3: AbortError early-return. The caller's `handleBack` already
+        // AbortError early-return. The caller's `handleBack` already
         // wrote CANCELLED to the synth row via the cross-store router and
         // moved the modal into `cleaning-up`; falling through to
         // `completeTransaction(FAILED)` here would clobber the CANCELLED

@@ -332,7 +332,7 @@ struct WithdrawFundsContentView: View {
 
     private func withdrawConfirmationSheet(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 32) {
-            // U2 cancel-refactor: the X (close) button drives the cancel
+            // the X (close) button drives the cancel
             // surface during the `sending` step. `dismissBack` fires
             // `onBack`, which the TS layer routes through `handleWithdrawBack`
             // — during `sending`, that calls `withdrawFlow.cancel()` which

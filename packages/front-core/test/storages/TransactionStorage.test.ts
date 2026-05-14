@@ -196,7 +196,7 @@ describe("TransactionStorage", () => {
       })
     })
 
-    it("createPaylinkTransaction accepts flavor='zk' (U3 widening)", async () => {
+    it("createPaylinkTransaction accepts flavor='zk'", async () => {
       const { transactions } = setup()
       stubTracker([
         {
@@ -485,7 +485,7 @@ describe("TransactionStorage", () => {
       const transactions = TransactionStorage.get(adapter)
       const txs = await transactions.getTransactions()
 
-      // U10 back-compat: legacy records (no `kind` field) default to `kind: 'send'`
+      // Back-compat: legacy records (no `kind` field) default to `kind: 'send'`
       // on read, so the read-back shape is a superset of the seeded one.
       expect(txs).toEqual(newTx.map((tx) => ({ ...tx, kind: "send" })))
     })
@@ -583,7 +583,7 @@ describe("TransactionStorage", () => {
     })
   })
 
-  describe("paylink flavor read-time projection (U1 back-compat)", () => {
+  describe("paylink flavor read-time projection", () => {
     it("projects flavor='email' onto a legacy paylink row whose `to` looks like an email", async () => {
       resetSingletons()
       const adapter = new InMemoryStorageAdapter()

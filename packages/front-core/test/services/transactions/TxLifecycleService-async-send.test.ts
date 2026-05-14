@@ -41,7 +41,7 @@ const sampleToken = (): TokenInTxService => ({
   hasUnknownAmount: false,
 })
 
-describe("TxLifecycleService — U1 async-send synth-row + bridge", () => {
+describe("TxLifecycleService — async-send synth-row + bridge", () => {
   beforeEach(() => {
     resetSingletons()
     provingProgress.emitReset()

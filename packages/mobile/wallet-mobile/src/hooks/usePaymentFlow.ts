@@ -36,7 +36,7 @@ import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 import { useInFlowCancel } from "./useInFlowCancel"
 
-// "handed-off" (U1 cancel-refactor): the wallet's `result.txHash` has resolved
+// "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
 // row already exists and tracks mining via the polling loop.
 export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
@@ -188,8 +188,8 @@ interface UsePaymentFlowArgs {
  * calling `startAmount` / `startConfirm`, and for wiring its own `onBack`
  * handler that calls `cancel()` plus the overlay flip.
  *
- * U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): the
- * off-chain Cancel surface (R26/R27). When `wallet` is supplied, `cancel()`
+ * Immediate-dismiss off-chain Cancel surface. When `wallet` is supplied,
+ * `cancel()`
  * calls `wallet.requestLocalCancel(...)` to abort the in-flight prove
  * (cooperative AbortError at JSI await points; BB native drains in
  * background and the resulting proof is discarded). On `'aborted-local'`,
@@ -242,7 +242,7 @@ export function usePaymentFlow({
   const [provingElapsed, setProvingElapsed] = useState(0)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
 
-  // ─── Parked-prove state (U8) ─────────────────────────────────────────────
+  // ─── Parked-prove state ──────────────────────────────────────────────────
   //
   // `parkedProveStatus` mirrors the wallet's slot status; updated via the
   // `parked-prove-status` event subscription. `originatingStep` records
@@ -258,7 +258,7 @@ export function usePaymentFlow({
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  // ─── In-flow Cancel refs (U1 cancel-refactor) ────────────────────────────
+  // ─── In-flow Cancel refs ─────────────────────────────────────────────────
   //
   // `confirmInFlightRef`: synchronous double-tap guard at the entry of
   // `handleConfirmSend`. A second tap within the same React tick sees `true`
@@ -284,7 +284,7 @@ export function usePaymentFlow({
   // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`.
   const confirmInFlightAttemptRef = useRef<symbol | null>(null)
 
-  // U1+U2 cancel-refactor: shared cancel state machine + double-tap latch +
+  // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
   // the writeback-failure auto-reset of the latch, the auto-drain
   // subscription on `operation-context-change`, and the retry-writeback
@@ -296,14 +296,14 @@ export function usePaymentFlow({
     kind: "send",
     getIds: useCallback(() => confirmContextRef.current, []),
     onCleaningUp: useCallback(() => {
-      // U2 immediate-dismiss: synchronously return to the amount screen with
+      // synchronously return to the amount screen with
       // the user's inputs preserved. flowContact + enteredAmount stay so
       // re-tap works without re-entry; only the failure-state copy clears.
       setFlowStep("amount")
       setFlowError("")
     }, []),
     onAbortDrained: useCallback(() => {
-      // U2: BB-drain ref cleanup. Clears the in-flight context + reentrance
+      // BB-drain ref cleanup. Clears the in-flight context + reentrance
       // guard so the next Confirm tap arms cleanly.
       confirmContextRef.current = null
       confirmInFlightRef.current = false
@@ -326,7 +326,7 @@ export function usePaymentFlow({
       setFlowStep("failed")
     }, []),
     onWritebackSucceeded: useCallback(() => {
-      // U2 retry-success path: clear the stale "Cancel failed" message
+      // clear the stale "Cancel failed" message
       // and return to amount step. Do NOT clear the submit guards
       // (`confirmContextRef`, `confirmInFlightRef`) here.
       //
@@ -392,7 +392,7 @@ export function usePaymentFlow({
     }
   }, [])
 
-  // ─── Parked-prove subscription (U8) ───────────────────────────────────────
+  // ─── Parked-prove subscription ───────────────────────────────────────────
   useEffect(() => {
     const handleParkedStatus = ({ status }: { status: ParkedProveStatusEvent }) => {
       setParkedProveStatus(status)
@@ -477,7 +477,7 @@ export function usePaymentFlow({
     setFlowError("")
   }, [])
 
-  // ─── Send pipeline (U1 cancel-refactor — modal mounted through proving) ──
+  // ─── Send pipeline (modal mounted through proving) ──────────────────────
   //
   // Modal stays mounted from Confirm tap through `result.txHash` resolution
   // (post-submit + post-persist). During the `"sending"` step, `cancel()`
@@ -493,7 +493,7 @@ export function usePaymentFlow({
   // - Generic non-AbortError → flowStep = "failed" with the error message.
 
   const handleConfirmSend = useCallback(async () => {
-    // U1: synchronous double-tap guard. Set BEFORE any state updates or awaits
+    // synchronous double-tap guard. Set BEFORE any state updates or awaits
     // so a second tap within the same React tick sees `true` and bails.
     //
     // Also block on `confirmContextRef.current` because the AbortError
@@ -556,7 +556,7 @@ export function usePaymentFlow({
         return
       }
 
-      // U1: capture {queueId, operationId} into ref so `cancel()` can read
+      // capture {queueId, operationId} into ref so `cancel()` can read
       // them. Mirror of `pendingDraftRef` in `useWithdrawFlow`.
       confirmContextRef.current = { queueId, operationId }
 
@@ -654,7 +654,7 @@ export function usePaymentFlow({
         decimals: usdcAsset.decimals,
       }
 
-      // U1: AWAIT sendToken so the modal stays mounted through prove + submit
+      // AWAIT sendToken so the modal stays mounted through prove + submit
       // + persist. `result.txHash` resolves AFTER `aztecNode.sendTx` AND
       // `persistPendingRecord` per the wallet's U8 refactor. AbortError /
       // SubmittedPendingRecordPersistError / generic errors all reach our
@@ -777,7 +777,7 @@ export function usePaymentFlow({
         confirmInFlightRef.current = false
         return
       }
-      // U1+U2: AbortError early-return BEFORE the generic-failure path. The
+      // AbortError early-return BEFORE the generic-failure path. The
       // cancel callback already moved the UI to "amount" synchronously
       // (via onCleaningUp); setting `flowStep = "failed"` here would clobber
       // the immediate-dismiss return-to-amount transition.
@@ -797,7 +797,7 @@ export function usePaymentFlow({
         return
       }
 
-      // U1: discriminate `SubmittedPendingRecordPersistError` from generic
+      // discriminate `SubmittedPendingRecordPersistError` from generic
       // failures. The tx is on-chain even though local tracking didn't land.
       const isPersistError = error instanceof SubmittedPendingRecordPersistError
       if (isPersistError) {
@@ -909,7 +909,7 @@ export function usePaymentFlow({
     }
   }, [flowMode, refreshTransactions, loadAssets, onSendComplete, onRequestComplete])
 
-  // ─── Equivalence pre-check (U8 / R27) ────────────────────────────────────
+  // ─── Equivalence pre-check ───────────────────────────────────────────────
   //
   // Pure, allocation-free. Recomputed on every input-relevant change but
   // delegates the actual fingerprint comparison to the wallet, which keeps
@@ -1033,7 +1033,7 @@ export function usePaymentFlow({
   }, [flowMode, flowContact])
 
   /**
-   * Send-button derivation (U8 / R27).
+   * Send-button derivation.
    *
    * Mapping (parkedProveStatus, isParkedMatch) → button state:
    *   none    , *      → Send / enabled
@@ -1065,7 +1065,7 @@ export function usePaymentFlow({
     return { label: "Send", disabled: false, spinner: false }
   }, [parkedProveStatus, isParkedMatch])
 
-  // U1 cancel-refactor: failureKind discriminator for the in-modal `.failed`
+  // failureKind discriminator for the in-modal `.failed`
   // SheetState. Derived from the prefix of `flowError` set by `handleConfirmSend`
   // (or `cancel()` for the cancel-failed branch). Default "generic" → "Try again".
   const failureKind: "generic" | "submitted-tracking-failed" | "cancel-failed" =
@@ -1075,7 +1075,7 @@ export function usePaymentFlow({
       ? "cancel-failed"
       : "generic"
 
-  // U1 cancel-refactor: "View in Activity" handler for the
+  // "View in Activity" handler for the
   // submitted-tracking-failed failure UI. Dismisses the modal and routes
   // the user to the activity tab via the existing `onSendComplete` callback
   // (the page wrapper handles the navigation side).
@@ -1086,7 +1086,7 @@ export function usePaymentFlow({
     onSendComplete()
   }, [onSendComplete])
 
-  // U1+U2 cancel-refactor: "Retry cancel" handler — delegates to the shared
+  // "Retry cancel" handler — delegates to the shared
   // hook's `retryWriteback`. The hook fires the phased emit on success and
   // invokes `onWritebackSucceeded` (now drives synchronous refs cleanup +
   // setFlowStep("amount")); on failure it calls `onWritebackFailed` (already
@@ -1125,7 +1125,7 @@ export function usePaymentFlow({
     startAmount,
     startConfirm,
     cancel,
-    // U8 surface — SwiftUI binds directly to these.
+    // Parked-prove surface — SwiftUI binds directly to these.
     parkedProveStatus,
     parkedSendButtonState,
     isParkedMatch,

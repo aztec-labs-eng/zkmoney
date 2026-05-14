@@ -13,7 +13,7 @@ struct NativeTxDetailStepDTO: Decodable {
     var trailing: String? = nil
 }
 
-/// U10: sibling cancel/speedup-leg row attached to the original tx detail.
+/// sibling cancel/speedup-leg row attached to the original tx detail.
 struct NativeTxDetailLegDTO: Decodable {
     let id: String
     let leg: String
@@ -66,7 +66,7 @@ struct NativeTxDetailDTO: Decodable {
     var explorerUrl: String? = nil
 }
 
-/// U12 wire shape for `RowRemediationState`. Mirrors the
+/// Wire shape for `RowRemediationState`. Mirrors the
 /// `useActivityRowRemediation` hook output exactly. All fields optional
 /// for back-compat / partial states.
 struct NativeRowRemediationDTO: Decodable {
@@ -95,7 +95,7 @@ struct NativeRowTerminalDTO: Decodable {
     /// 'send' | 'cancel' for state ∈ {minedAsReplacement,
     /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
     var leg: String? = nil
-    /// U7: original-flow kind passthrough so the terminal
+    /// original-flow kind passthrough so the terminal
     /// pill copy can read flow-aware. Decoded as the rawValue string of
     /// `ActivityTxFlowKind` ('send' | 'withdraw' | 'paylink-create').
     var flowKind: String? = nil

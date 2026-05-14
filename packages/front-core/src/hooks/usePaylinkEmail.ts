@@ -296,7 +296,7 @@ export const usePaylinkEmail = () => {
           opts?.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
         }
-        // U3: AbortError early-return. See usePaylink.ts for the rationale.
+        // AbortError early-return. See usePaylink.ts for the rationale.
         const isAbort =
           error instanceof Error &&
           (error.name === "AbortError" || error.message === "AbortError")
@@ -870,7 +870,7 @@ export const usePaylinkEmail = () => {
   )
 
   /**
-   * U2: gate the recipient notification on the row reaching SUCCESS.
+   * gate the recipient notification on the row reaching SUCCESS.
    * Without this, the email fires post-submit but pre-mine
    * — a later cancel-race win would leave the recipient with a stale link
    * for a paylink the on-chain contract has rejected.

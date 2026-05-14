@@ -1,5 +1,5 @@
 /**
- * Unit tests for the per-flavor paylink claim services (U2 leaf plumbing).
+ * Unit tests for the per-flavor paylink claim services.
  *
  * Verifies that each leaf's `claimPayment` merges caller-supplied
  * `operationId` and `kind` into the `sendOptions` object passed to
@@ -66,7 +66,7 @@ function spySendAndWait(service: any): Array<any> {
   return calls
 }
 
-describe("PaylinkDirectClaimService.claimPayment — sendOptions spread (U2)", () => {
+describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => {
   let wallet: any
   let sender: any
   let recipient: any
@@ -111,7 +111,7 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread (U2)", (
   })
 })
 
-describe("PaylinkEmailClaimService.claimPayment — sendOptions spread (U2)", () => {
+describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
   let wallet: any
   let sender: any
   let recipient: any
@@ -164,7 +164,7 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread (U2)", ()
   })
 })
 
-describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread (U2)", () => {
+describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () => {
   let wallet: any
   let sender: any
   let recipient: any

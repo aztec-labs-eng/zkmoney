@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Tests for `useActivityRowRemediation` (U11).
+ * Tests for `useActivityRowRemediation`.
  *
  * Covers all plan-listed scenarios (lines 1346-1354):
  *  1.  Happy path Cancel immediately.
@@ -218,7 +218,7 @@ function resetState() {
 
 // ─── Tests ────────────────────────────────────────────────────────────────
 
-describe("useActivityRowRemediation (U11)", () => {
+describe("useActivityRowRemediation", () => {
   beforeEach(() => {
     resetState()
   })

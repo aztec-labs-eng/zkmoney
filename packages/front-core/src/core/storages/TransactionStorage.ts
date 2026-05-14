@@ -357,7 +357,7 @@ export class TransactionStorage {
     status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
   ): Promise<{ matched: boolean; queueId?: string }> {
-    // U1 (async-send synth-row): pre-submit rows persist with `txHash: ""` until the real
+    // pre-submit rows persist with `txHash: ""` until the real
     // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
     // synth row in the table — including unrelated in-flight ops — and rewrite their
     // detailedStatus to a terminal value. Bail before that happens.
@@ -402,7 +402,7 @@ export class TransactionStorage {
       },
       (r) => r.save,
     )
-    // U5: surface the matched row's `queueId` so callers
+    // surface the matched row's `queueId` so callers
     // (TxLifecycleService's pending-resolved + race-terminal writers)
     // can free their op-id ↔ queue-id maps and the row-source registry. The
     // row's `queueId` is always the pre-clear value here — the column is
@@ -651,7 +651,7 @@ export class TransactionStorage {
   }
 
   /**
-   * U4: persist a synthetic Pending paylink row at Confirm tap so the activity
+   * persist a synthetic Pending paylink row at Confirm tap so the activity
    * feed shows a Pending paylink row before `wallet.sendTx` returns. Mirrors
    * `addPreSubmitTokenTransaction` for the paylink-create flow. The row holds
    * the visible amount, flavor, and (for email flavor) recipient email but no
@@ -716,7 +716,7 @@ export class TransactionStorage {
   }
 
   /**
-   * U4: patch the post-submit paylink-specific fields onto a synth-row keyed
+   * patch the post-submit paylink-specific fields onto a synth-row keyed
    * by `queueId`. The paylink-create flow writes a placeholder pre-submit row
    * via `addPreSubmitPaylinkTransaction`, then dispatches `wallet.sendTx`
    * which returns `{ txHash, ciphertext, ... }`. This method writes the

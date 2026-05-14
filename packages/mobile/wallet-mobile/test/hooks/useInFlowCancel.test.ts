@@ -506,7 +506,7 @@ describe("useInFlowCancel — double-tap latch", () => {
   })
 })
 
-describe("useInFlowCancel — stale cancel.catch (round-5 SHOULD-FIX)", () => {
+describe("useInFlowCancel — stale cancel.catch", () => {
   it("cancel A's late writeback failure AFTER resetCancelLatch does NOT fire onWritebackFailed (stale-owner gate)", async () => {
     // Sequence:
     //   1. Cancel A → A's writeback dispatched (in flight, will reject).
@@ -1017,7 +1017,7 @@ describe("useInFlowCancel — already-terminal idempotency", () => {
   })
 })
 
-describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
+describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
   it("happy path: cancel → BB drain emit → onAbortDrained fires with the captured ids", async () => {
     const h = makeHarness()
     h.setPhase("aborted-local")
@@ -1477,7 +1477,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
     expect(h.callbacks.onAbortDrained).not.toHaveBeenCalled()
   })
 
-  it("retry-success-BEFORE-drain: onWritebackSucceeded fires but drainPendingRef survives → onAbortDrained still fires on the later BB drain (round-2 r2 MUST-FIX)", async () => {
+  it("retry-success-BEFORE-drain: onWritebackSucceeded fires but drainPendingRef survives → onAbortDrained still fires on the later BB drain", async () => {
     // Writeback-fail → retry-success path
     // must not release the consumer-side drain-pending state. The retry
     // can resolve BEFORE BB native drains (fast storage recovery + slow
@@ -1531,7 +1531,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
     expect(h.callbacks.onCleaningUp).toHaveBeenCalledTimes(2)
   })
 
-  it("consumer-guard timing contract — retry path: writeback fails, retry succeeds before BB drain, synthetic consumer guard stays LOCKED across onWritebackSucceeded (round-3 SHOULD-FIX #2)", async () => {
+  it("consumer-guard timing contract — retry path: writeback fails, retry succeeds before BB drain, synthetic consumer guard stays LOCKED across onWritebackSucceeded", async () => {
     // The earlier writeback-fail → retry-success fix taught
     // `usePaymentFlow.onWritebackSucceeded` to NOT clear the post-cancel
     // submit guards (`confirmContextRef`, `confirmInFlightRef`). This
@@ -1597,7 +1597,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
     expect(consumerGuardLocked).toBe(false)
   })
 
-  it("consumer-guard timing contract: between cancel() and BB drain, onAbortDrained is NOT fired — so consumer refs cleared in onAbortDrained stay LOCKED across the AbortError catch (round-2 SHOULD-FIX)", async () => {
+  it("consumer-guard timing contract: between cancel() and BB drain, onAbortDrained is NOT fired — so consumer refs cleared in onAbortDrained stay LOCKED across the AbortError catch", async () => {
     // Consumer-guard timing contract. The usePaymentFlow
     // `confirmContextRef` entry-guard and SendFundsLinkNative
     // `inFlightAttemptRef !== null` guard both rely

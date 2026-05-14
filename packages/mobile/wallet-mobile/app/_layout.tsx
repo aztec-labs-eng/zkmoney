@@ -135,7 +135,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Production mode constructs `MobileAlphaAuthService.get()`
           // below, which still gates MSK reads behind Face ID via
           // `SecureKeysMasterKeyVault` (iOS Keychain).
-          // U6: cross-mode Keychain contamination guard. The Keychain MSK
+          // cross-mode Keychain contamination guard. The Keychain MSK
           // slot is shared across modes; a tester who ran an old test build
           // (MSK in Keychain) and now switches to a production build can
           // hit `MobileAlphaAuthService.createPasskey`'s "skip-store-if-

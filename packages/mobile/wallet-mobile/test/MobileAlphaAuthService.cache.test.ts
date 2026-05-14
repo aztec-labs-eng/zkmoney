@@ -364,7 +364,7 @@ describe("MobileAlphaAuthService — clear() during in-flight work", () => {
   })
 })
 
-describe("MobileAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", () => {
+describe("MobileAlphaAuthService — pre-slot clear() race", () => {
   beforeEach(async () => {
     loadMasterSecretMock.mockReset()
     const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")

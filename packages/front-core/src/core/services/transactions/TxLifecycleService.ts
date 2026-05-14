@@ -29,7 +29,7 @@ import type { WithdrawalRecord } from "../bridge/types"
 import type { WithdrawalCancelReason } from "../bridge/types"
 
 /**
- * U5: storage class that owns a queueId. Used by the cross-store cancel
+ * storage class that owns a queueId. Used by the cross-store cancel
  * router to dispatch `cancelPreSubmitByQueueId` to the correct store. The
  * `"withdrawal"` route patches `WithdrawalStorage`; everything else
  * (`"transaction"`) goes to `TransactionStorage` (covers send + paylink rows).
@@ -391,7 +391,7 @@ export class TxLifecycleService {
 
     this.ensurePollingStarted()
     this.ensureExpirySweepStarted()
-    // U1: wire the proving-progress bridge in full-account
+    // wire the proving-progress bridge in full-account
     // mode. Test-account boot calls `subscribeToProvingProgress()` directly
     // because it skips `attach()` (no encrypted-store). The method is idempotent.
     this.subscribeToProvingProgress()
@@ -654,10 +654,10 @@ export class TxLifecycleService {
       this.serviceSubscriptions.delete(queueId)
     }
 
-    // U1: drop the op-id ↔ queue-id mapping so the bridge stops routing late
+    // drop the op-id ↔ queue-id mapping so the bridge stops routing late
     // stage events to a now-terminal row.
     this.clearOperationMapping(queueId)
-    // U5: also free the row-source registry entry.
+    // also free the row-source registry entry.
     // Long sessions creating many SUCCESS / FAILED rows would otherwise leak
     // entries indefinitely, allowing stale routing of a future reused queueId.
     this.unregisterRowSource(queueId)
@@ -711,7 +711,7 @@ export class TxLifecycleService {
     if (status === undefined) return
     try {
       const result = await TransactionStorage.get().updateByTxHash(args.txHash, status)
-      // U5: free op-id maps + row-source registry on race-terminal writes,
+      // free op-id maps + row-source registry on race-terminal writes,
       // mirroring the cleanup in `completeTransaction`.
       // Without this, a long session with many race-terminal writes leaks
       // these maps indefinitely.
@@ -739,7 +739,7 @@ export class TxLifecycleService {
       outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
     try {
       const result = await TransactionStorage.get().updateByTxHash(txHash, status)
-      // U5: free op-id maps + row-source registry on the pending-only
+      // free op-id maps + row-source registry on the pending-only
       // terminal write. This is the dominant SUCCESS path
       // for paylink-create rows after the eager `completeTransaction` was
       // dropped — without this cleanup, every successful paylink-create would
@@ -757,11 +757,11 @@ export class TxLifecycleService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // U1 — Async-send synth-row + proving-progress bridge
+  // Async-send synth-row + proving-progress bridge
   // ─────────────────────────────────────────────────────────────────────────
 
   /**
-   * U1: persist a synthetic Pending row at Confirm tap so the activity feed
+   * persist a synthetic Pending row at Confirm tap so the activity feed
    * shows the send before `wallet.sendTx` returns. The row holds the visible
    * recipient + token amount but no `txHash` yet — `patchTxHashForQueue`
    * writes that once submit returns.
@@ -793,7 +793,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U4: persist a synthetic Pending paylink row at Confirm tap so the activity
+   * persist a synthetic Pending paylink row at Confirm tap so the activity
    * feed shows the in-flight paylink-create before the wallet's deposit tx
    * returns. Mirrors `recordPreSubmitSendRow` for paylink flows: registers
    * the operationId ↔ queueId correlation so `subscribeToProvingProgress`'s
@@ -874,7 +874,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U5: register the storage source that owns `queueId`. Called by every
+   * register the storage source that owns `queueId`. Called by every
    * pre-submit synth-row writer (sends/paylinks via `recordPreSubmitSendRow`
    * → `"transaction"`; withdrawals via `recordPreSubmitWithdrawRow` →
    * `"withdrawal"`). The registry is the primary routing input for
@@ -886,7 +886,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U5: free a registry entry on terminalization (CANCELLED / SUCCESS /
+   * free a registry entry on terminalization (CANCELLED / SUCCESS /
    * FAILED). Bounds the registry's lifetime against long sessions. Idempotent.
    */
   unregisterRowSource(queueId: string): void {
@@ -943,7 +943,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U1: write the real `txHash` onto a synth-row keyed by `queueId` after
+   * write the real `txHash` onto a synth-row keyed by `queueId` after
    * `wallet.sendTx` resolves. Informational only — the cancel router's
    * submit-boundary discriminator is `detailedStatus`, not `txHash`. The hash
    * lights up race tracking and "view tx" deep links.
@@ -953,7 +953,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U4: write the post-submit paylink fields (secret, paylink URL, partial
+   * write the post-submit paylink fields (secret, paylink URL, partial
    * address, token address) onto the paylink synth-row created via
    * `recordPreSubmitPaylinkRow`. These are derived from the deployed paylink
    * contract instance (`getContractInstance`) and the proven tx's offchain
@@ -973,7 +973,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U1 + U5: pre-submit Cancel landing point. Called by the cancel router
+   * Pre-submit Cancel landing point. Called by the cancel router
    * after the wallet's `requestLocalCancel` triggers an AbortError out of the
    * prove path. Routes by row source (registry primary, persisted-row probe
    * fallback — see `resolveRowSource`) so withdraw queueIds patch
@@ -1015,7 +1015,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U1: wire the bridge listeners
+   * wire the bridge listeners
    * independently of the race-tracking attach path. Idempotent — safe to call
    * from both `attach()` (full-account boot) and the test-account boot in
    * `_layout.tsx`. Pre/race stores are NOT required.
@@ -1326,7 +1326,7 @@ export class TxLifecycleService {
     this.slowedToFiveSec.clear()
     this.slowedToThirtySec.clear()
     this.rpcErrorSince.clear()
-    // U1 bridge teardown — fires `provingProgress.off` and tracker.off so the
+    // Bridge teardown — fires `provingProgress.off` and tracker.off so the
     // singleton-style global emitter is left clean for the next `get(...)`.
     for (const teardown of this.bridgeTeardowns) {
       try {
@@ -1906,7 +1906,7 @@ function mapTerminalToQueueStatus(
 }
 
 /**
- * U1: map a `ProvingStage` (the wallet's local-prove pipeline event) to its
+ * map a `ProvingStage` (the wallet's local-prove pipeline event) to its
  * `QueueStatus` UI counterpart. Witgen and Proving both surface as `PROVING`
  * because the activity-feed pill / detail-sheet stage feed treats witness
  * generation as part of the prove step from the user's perspective. `Mining`

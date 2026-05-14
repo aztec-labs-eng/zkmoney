@@ -262,7 +262,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   const explorerUrl = withdrawalExplorerUrl(record)
   const linkedWallet = providerLabel(record.walletProvider, record.recipientAlias)
 
-  // U5: state branches on (phase, cancelReason). A cancel-driven failure
+  // state branches on (phase, cancelReason). A cancel-driven failure
   // ("via-on-chain-race") renders as the dedicated "cancelled" pill; a
   // generic L1-redeem failure stays as the existing "completed" state and
   // surfaces the Retry affordance at the row level. Pre-submit cancel
@@ -275,7 +275,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       ? { kind: "cancelled" }
       : { kind: "completed" }
 
-  // U4: the detail-sheet Cancel button is
+  // the detail-sheet Cancel button is
   // post-submit-only after the U5 hook collapse — pre-submit Cancel is
   // owned by the in-flow modal now. For the withdraw row, that means the
   // visibility flag must require an `l2TxHash` (proof the L2 burn hit
@@ -324,7 +324,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     ),
     bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
     explorerUrl,
-    // U5: synth-row identifying fields so the cancel router can locate the
+    // synth-row identifying fields so the cancel router can locate the
     // WithdrawalRecord by `queueId === localId`. `operationId` is used by
     // `useActivityRowRemediation` and the cross-store cancel router. The
     // detail-sheet mount gate widening that consumes these fields lands in U6.

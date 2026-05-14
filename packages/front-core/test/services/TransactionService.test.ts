@@ -240,7 +240,7 @@ describe("TransactionService", () => {
       )
     })
 
-    it("should create paylink transaction with flavor='zk' (U3 widening)", () => {
+    it("should create paylink transaction with flavor='zk'", () => {
       // Locks the third member of the widened flavor union — without this,
       // a future validator narrowing would silently regress ZK claim rows.
       const queueId = "queue-zk"

@@ -1,5 +1,5 @@
 /**
- * U5: Race-terminal handlers for withdraw rows.
+ * Race-terminal handlers for withdraw rows.
  *
  * Pure module-level functions (NOT a hook). Drive the four-branch race-
  * terminal logic for L2 withdraw rows so the cross-store cancel router and
