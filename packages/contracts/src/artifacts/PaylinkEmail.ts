@@ -4,7 +4,7 @@
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type OptionLike, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
-import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
+import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, type DeployInstantiationOptions, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
@@ -15,7 +15,7 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 export class PaylinkEmailContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(address, artifact, wallet)
+    super(address, artifact, wallet);
   }
   
 
@@ -26,72 +26,45 @@ export class PaylinkEmailContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as PaylinkEmailContract
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): PaylinkEmailContract {
+    return Contract.at(address, artifact, wallet) as PaylinkEmailContract;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
+   * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
+   *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
-    return new DeployMethod<PaylinkEmailContract>(
-      PublicKeys.default(),
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
+    return DeployMethod.create<PaylinkEmailContract>(
       wallet,
-      artifact,
-      (instance, w) => PaylinkEmailContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(2),
-    )
-  }
-
-  /**
-   * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
-   */
-  public static deployWithPublicKeys(
-    publicKeys: PublicKeys,
-    wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
-  ) {
-    return new DeployMethod<PaylinkEmailContract>(
-      publicKeys,
-      wallet,
-      artifact,
-      (instance, w) => PaylinkEmailContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(3),
-    )
+      {
+        artifact,
+        postDeployCtor: (instance, wallet) => PaylinkEmailContract.at(instance.address, artifact, wallet),
+        args: [amount, emailhash, from_claimable, until_claimable],
+      },
+      instantiation,
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof PaylinkEmailContract["methods"]>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
+    opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
     ...args: Parameters<PaylinkEmailContract["methods"][M]>
   ) {
-    return new DeployMethod<PaylinkEmailContract>(
-      opts.publicKeys ?? PublicKeys.default(),
+    return DeployMethod.create<PaylinkEmailContract>(
       opts.wallet,
-      opts.artifact,
-      (instance, w) => PaylinkEmailContract.at(instance.address, opts.artifact, w),
-      Array.from(arguments).slice(1),
-      opts.method ?? "constructor",
-    )
-  }
-  
-
-  
-  /**
-   * Returns this contract's artifact.
-   */
-  public static get artifact(): ContractArtifact {
-    return this.artifact
-  }
-
-  /**
-   * Returns this contract's artifact with public bytecode.
-   */
-  public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
+      {
+        artifact: opts.artifact,
+        postDeployCtor: (instance, wallet) => PaylinkEmailContract.at(instance.address, opts.artifact, wallet),
+        args,
+        constructorNameOrArtifact: opts.method ?? "constructor",
+      },
+      opts.instantiation,
+    );
   }
   
 

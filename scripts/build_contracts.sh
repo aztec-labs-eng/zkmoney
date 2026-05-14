@@ -37,7 +37,7 @@ echo "Using version: $VERSION"
 #      and packages/contracts/circuits.
 #   2) Read [package].type from Nargo.toml and dispatch:
 #        - type = "contract"  → aztec compile + codegen + transform-artifact (existing path)
-#        - any other type     → nargo compile (no codegen, no transform)
+#        - any other type     → aztec-nargo compile (no codegen, no transform)
 #   3) For contracts: remove codegenCache.json, run aztec codegen into .../src/artifacts,
 #      and run transform-artifact.js so the artifact is injectable.
 #   4) For circuits: skip codegen / transform — circuits don't have multiple functions
@@ -115,7 +115,7 @@ get_nargo_type() {
 }
 
 # Retry a command up to N times when it exits non-zero. Used to wrap
-# `aztec compile` and `nargo compile`, both of which shell out to nargo,
+# `aztec compile` and `aztec-nargo compile`, both of which shell out to nargo,
 # which fetches every git-based dependency listed in Nargo.toml at compile
 # time (e.g. AztecProtocol/aztec-packages, zkpassport/noir-bignum,
 # madztheo/noir-date.git). Any single transient github.com 5xx during that
@@ -254,16 +254,16 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
       fi
     fi
   else
-    # Circuit path: nargo compile only; no codegen, no transform-artifact.
+    # Circuit path: aztec-nargo compile only; no codegen, no transform-artifact.
     # Circuits are single-entry-point, so the injectable-artifact wrapping
     # the contract codegen produces doesn't apply. Retry for the same
     # transient-fetch reason as the contract branch above.
-    if ! with_retry nargo compile; then
+    if ! with_retry aztec-nargo compile; then
       if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
-        echo "ERROR: nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
+        echo "ERROR: aztec-nargo compile failed for $CONTRACT_DIR — required for app_attest_chain VK SSoT"
         exit 1
       fi
-      echo "WARNING: nargo compile failed for $CONTRACT_DIR (continuing)"
+      echo "WARNING: aztec-nargo compile failed for $CONTRACT_DIR (continuing)"
     fi
 
     # SSoT generator: derive the verification key for the recursively-verified
@@ -273,7 +273,7 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # branch exists to prevent.
     if [[ "$CONTRACT_NAME" == "app_attest_chain" ]]; then
       if [[ ! -f "./target/${CONTRACT_NAME}.json" ]]; then
-        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after nargo compile — cannot derive VK"
+        echo "ERROR: ./target/${CONTRACT_NAME}.json missing after aztec-nargo compile — cannot derive VK"
         exit 1
       fi
       VKEY_GENERATOR="$REPO_ROOT/packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs"

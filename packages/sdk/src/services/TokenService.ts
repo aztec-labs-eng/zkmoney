@@ -393,17 +393,14 @@ export class TokenService extends ServiceContractBase {
       tokenArtifact,
       [name, symbol, decimals, minter, admin],
       "constructor_with_minter",
+      { salt: Fr.random(), universalDeploy: true },
     )
 
     if (options?.profile) {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod.send({
-      contractAddressSalt: Fr.random(),
-      universalDeploy: true,
-      ...sendOptions,
-    })
+    const deploy = await deployMethod.send(sendOptions)
 
     this.tokenContract = deploy.contract as ObsidionTokenContract
     this.contractAddress = this.tokenContract.address

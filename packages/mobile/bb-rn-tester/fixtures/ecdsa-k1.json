@@ -1,7 +1,7 @@
 {
   "category": "ecdsa-k1",
-  "version": "v4.3.0-nightly.20260421",
-  "generatedAt": "2026-05-06T11:58:18.821Z",
+  "version": "v4.3.0-nightly.20260513",
+  "generatedAt": "2026-05-13T10:49:24.204Z",
   "tests": [
     {
       "name": "ecdsaK1ComputePublicKey_key1",

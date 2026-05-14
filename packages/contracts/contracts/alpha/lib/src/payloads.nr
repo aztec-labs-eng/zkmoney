@@ -4,14 +4,14 @@ use aztec::{
     protocol::{
         constants::DOM_SEP__SIGNATURE_PAYLOAD,
         hash::poseidon2_hash_with_separator,
-        traits::{Hash, Serialize},
+        traits::{Deserialize, Hash, Serialize},
     },
 };
 use std::meta::derive;
 
 pub global ACCOUNT_MAX_CALLS: u32 = 5;
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct AppPayload {
     pub function_calls: [FunctionCall; ACCOUNT_MAX_CALLS],
     pub tx_nonce: Field,

@@ -6,6 +6,7 @@ import {
   Contract,
   ContractBase,
   ContractFunctionInteraction,
+  DeployInstantiationOptions,
   DeployMethod,
   DeployOptions,
   type OffchainOutput,
@@ -475,9 +476,10 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Prove the transaction (instrumented with simulating-stage emit)
-          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, [
-            init.txRequest.origin,
-          ])
+          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, {
+            scopes: [init.txRequest.origin],
+            senderForTags: init.txRequest.origin,
+          })
           const tx = provenTx.toTx()
 
           // Send the transaction (mining-stage emit lands here, before node.sendTx)
@@ -615,13 +617,14 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected async deployContract(
     args: any[],
     options?: DeployOptions,
+    instantiation?: DeployInstantiationOptions,
   ): Promise<ContractBase | undefined> {
     if (this.deploymentInProgress) {
       console.log(`Deployment for contract ${this.contractName} already in progress, waiting...`)
       return this.deploymentInProgress
     }
 
-    this.deploymentInProgress = this.deployContractInternal(args, options)
+    this.deploymentInProgress = this.deployContractInternal(args, options, instantiation)
 
     return await this.deploymentInProgress
   }
@@ -629,6 +632,7 @@ export abstract class ServiceContractBase extends ServiceBase {
   private async deployContractInternal(
     args: any[],
     options?: DeployOptions,
+    instantiation?: DeployInstantiationOptions,
   ): Promise<ContractBase | undefined> {
     console.debug(`deploying contract ${this.contractName}...`)
 
@@ -640,7 +644,13 @@ export abstract class ServiceContractBase extends ServiceBase {
         : await this.wallet.getDefaultSendOptions(this.getDeployer())
 
       // Update internal address and store in ContractService
-      const deployed = await Contract.deploy(this.wallet, artifact, args).send(defaultOptions)
+      const deployed = await Contract.deploy(
+        this.wallet,
+        artifact,
+        args,
+        undefined,
+        instantiation,
+      ).send(defaultOptions)
       this.contract = deployed.contract
       this.contractAddress = this.contract.address
 
