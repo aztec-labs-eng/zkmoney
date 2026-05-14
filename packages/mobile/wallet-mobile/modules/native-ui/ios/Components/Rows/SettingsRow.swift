@@ -33,7 +33,7 @@ struct SettingsRow<Trailing: View>: View {
                     IconCircle(systemName: icon)
                 }
                 Text(label)
-                    .font(.sen(labelSize, weight: .medium))
+                    .font(.inter(labelSize, weight: .medium))
                     .foregroundColor(disabled ? .white.opacity(0.4) : AppTheme.primaryText)
                 Spacer()
                 trailing()
@@ -68,18 +68,13 @@ struct ExternalLinkIcon: View {
     }
 }
 
-/// Red warning dot with an exclamation mark — used on Security rows that
-/// need user attention (e.g. unclaimed secret key).
+/// Streamline Remix `Spam-2-Fill` warning sign in `#E6657E` — used on Security
+/// rows that need user attention (e.g. unclaimed secret key). Traced from Figma.
 struct WarningDot: View {
     var body: some View {
-        Circle()
-            .fill(AppTheme.accentPink)
-            .frame(width: 18, height: 18)
-            .overlay(
-                Image(systemName: "exclamationmark")
-                    .font(.appMicro)
-                    .foregroundColor(.white)
-            )
+        Spam2FillIconShape()
+            .fill(Color(hex: "#E6657E"))
+            .frame(width: 24, height: 24)
             .accessibilityLabel("Needs attention")
     }
 }

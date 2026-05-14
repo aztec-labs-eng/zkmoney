@@ -903,6 +903,476 @@ struct GiftFillIconShape: Shape {
     }
 }
 
+// MARK: - Security section icons (Streamline Remix)
+
+/// Streamline Remix Admin-Fill (24x24) — person silhouette + small shield lock.
+/// 4 subpaths: body, head, lock body, lock-shackle cutout. eoFill renders the
+/// shackle as a hole.
+struct AdminFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Body
+        p.move(to: CGPoint(x: 12*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 12*sx, y: 22*sy))
+        p.addLine(to: CGPoint(x: 4*sx, y: 22*sy))
+        p.addCurve(
+            to: CGPoint(x: 12*sx, y: 14*sy),
+            control1: CGPoint(x: 4*sx, y: 17.5817*sy),
+            control2: CGPoint(x: 7.58172*sx, y: 14*sy)
+        )
+        p.closeSubpath()
+
+        // Head
+        p.move(to: CGPoint(x: 12*sx, y: 13*sy))
+        p.addCurve(
+            to: CGPoint(x: 6*sx, y: 7*sy),
+            control1: CGPoint(x: 8.685*sx, y: 13*sy),
+            control2: CGPoint(x: 6*sx, y: 10.315*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 12*sx, y: 1*sy),
+            control1: CGPoint(x: 6*sx, y: 3.685*sy),
+            control2: CGPoint(x: 8.685*sx, y: 1*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 18*sx, y: 7*sy),
+            control1: CGPoint(x: 15.315*sx, y: 1*sy),
+            control2: CGPoint(x: 18*sx, y: 3.685*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 12*sx, y: 13*sy),
+            control1: CGPoint(x: 18*sx, y: 10.315*sy),
+            control2: CGPoint(x: 15.315*sx, y: 13*sy)
+        )
+        p.closeSubpath()
+
+        // Lock body
+        p.move(to: CGPoint(x: 21*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 22*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 22*sx, y: 22*sy))
+        p.addLine(to: CGPoint(x: 14*sx, y: 22*sy))
+        p.addLine(to: CGPoint(x: 14*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 16*sy))
+        p.addCurve(
+            to: CGPoint(x: 18*sx, y: 13*sy),
+            control1: CGPoint(x: 15*sx, y: 14.3431*sy),
+            control2: CGPoint(x: 16.3431*sx, y: 13*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 21*sx, y: 16*sy),
+            control1: CGPoint(x: 19.6569*sx, y: 13*sy),
+            control2: CGPoint(x: 21*sx, y: 14.3431*sy)
+        )
+        p.addLine(to: CGPoint(x: 21*sx, y: 17*sy))
+        p.closeSubpath()
+
+        // Shackle cutout (eoFill hole)
+        p.move(to: CGPoint(x: 19*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 19*sx, y: 16*sy))
+        p.addCurve(
+            to: CGPoint(x: 18*sx, y: 15*sy),
+            control1: CGPoint(x: 19*sx, y: 15.4477*sy),
+            control2: CGPoint(x: 18.5523*sx, y: 15*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 17*sx, y: 16*sy),
+            control1: CGPoint(x: 17.4477*sx, y: 15*sy),
+            control2: CGPoint(x: 17*sx, y: 15.4477*sy)
+        )
+        p.addLine(to: CGPoint(x: 17*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 19*sx, y: 17*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix Mail-Fill (24x24) — envelope with V flap line.
+/// eoFill renders the inner V as a cutout.
+struct MailFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Outer rounded envelope
+        p.move(to: CGPoint(x: 3*sx, y: 3*sy))
+        p.addLine(to: CGPoint(x: 21*sx, y: 3*sy))
+        p.addCurve(
+            to: CGPoint(x: 22*sx, y: 4*sy),
+            control1: CGPoint(x: 21.5523*sx, y: 3*sy),
+            control2: CGPoint(x: 22*sx, y: 3.44772*sy)
+        )
+        p.addLine(to: CGPoint(x: 22*sx, y: 20*sy))
+        p.addCurve(
+            to: CGPoint(x: 21*sx, y: 21*sy),
+            control1: CGPoint(x: 22*sx, y: 20.5523*sy),
+            control2: CGPoint(x: 21.5523*sx, y: 21*sy)
+        )
+        p.addLine(to: CGPoint(x: 3*sx, y: 21*sy))
+        p.addCurve(
+            to: CGPoint(x: 2*sx, y: 20*sy),
+            control1: CGPoint(x: 2.44772*sx, y: 21*sy),
+            control2: CGPoint(x: 2*sx, y: 20.5523*sy)
+        )
+        p.addLine(to: CGPoint(x: 2*sx, y: 4*sy))
+        p.addCurve(
+            to: CGPoint(x: 3*sx, y: 3*sy),
+            control1: CGPoint(x: 2*sx, y: 3.44772*sy),
+            control2: CGPoint(x: 2.44772*sx, y: 3*sy)
+        )
+        p.closeSubpath()
+
+        // Inner V flap (eoFill cutout)
+        p.move(to: CGPoint(x: 12.0606*sx, y: 11.6829*sy))
+        p.addLine(to: CGPoint(x: 5.64722*sx, y: 6.2377*sy))
+        p.addLine(to: CGPoint(x: 4.35278*sx, y: 7.7623*sy))
+        p.addLine(to: CGPoint(x: 12.0731*sx, y: 14.3171*sy))
+        p.addLine(to: CGPoint(x: 19.6544*sx, y: 7.75616*sy))
+        p.addLine(to: CGPoint(x: 18.3456*sx, y: 6.24384*sy))
+        p.addLine(to: CGPoint(x: 12.0606*sx, y: 11.6829*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix Fingerprint-Fill (24x24) — concentric U-curves.
+/// 5 subpaths, all closed; non-zero fill leaves a layered fingerprint look.
+struct FingerprintFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Innermost top cap
+        p.move(to: CGPoint(x: 17.0003*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 17.0003*sx, y: 14*sy))
+        p.addCurve(
+            to: CGPoint(x: 15.0853*sx, y: 21.8455*sy),
+            control1: CGPoint(x: 17.0003*sx, y: 16.7696*sy),
+            control2: CGPoint(x: 16.3364*sx, y: 19.445*sy)
+        )
+        p.addLine(to: CGPoint(x: 14.8585*sx, y: 22.2663*sy))
+        p.addLine(to: CGPoint(x: 13.1116*sx, y: 21.2924*sy))
+        p.addCurve(
+            to: CGPoint(x: 14.9935*sx, y: 14.4559*sy),
+            control1: CGPoint(x: 14.2716*sx, y: 19.2115*sy),
+            control2: CGPoint(x: 14.9211*sx, y: 16.8817*sy)
+        )
+        p.addLine(to: CGPoint(x: 15.0003*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 15.0003*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 17.0003*sx, y: 13*sy))
+        p.closeSubpath()
+
+        // Innermost ring with stem
+        p.move(to: CGPoint(x: 11.0003*sx, y: 10*sy))
+        p.addLine(to: CGPoint(x: 13.0003*sx, y: 10*sy))
+        p.addLine(to: CGPoint(x: 13.0003*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 12.9948*sx, y: 14.3787*sy))
+        p.addCurve(
+            to: CGPoint(x: 10.3038*sx, y: 21.928*sy),
+            control1: CGPoint(x: 12.9153*sx, y: 17.1495*sy),
+            control2: CGPoint(x: 11.9645*sx, y: 19.7731*sy)
+        )
+        p.addLine(to: CGPoint(x: 10.073*sx, y: 22.2189*sy))
+        p.addLine(to: CGPoint(x: 8.52406*sx, y: 20.9536*sy))
+        p.addCurve(
+            to: CGPoint(x: 10.9943*sx, y: 14.3663*sy),
+            control1: CGPoint(x: 10.0408*sx, y: 19.0969*sy),
+            control2: CGPoint(x: 10.9145*sx, y: 16.8017*sy)
+        )
+        p.addLine(to: CGPoint(x: 11.0003*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 11.0003*sx, y: 10*sy))
+        p.closeSubpath()
+
+        // Middle ring
+        p.move(to: CGPoint(x: 12.0003*sx, y: 6*sy))
+        p.addCurve(
+            to: CGPoint(x: 17.0003*sx, y: 11*sy),
+            control1: CGPoint(x: 14.7617*sx, y: 6*sy),
+            control2: CGPoint(x: 17.0003*sx, y: 8.23858*sy)
+        )
+        p.addLine(to: CGPoint(x: 15.0003*sx, y: 11*sy))
+        p.addCurve(
+            to: CGPoint(x: 12.0003*sx, y: 8*sy),
+            control1: CGPoint(x: 15.0003*sx, y: 9.34315*sy),
+            control2: CGPoint(x: 13.6571*sx, y: 8*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 9.00025*sx, y: 11*sy),
+            control1: CGPoint(x: 10.3434*sx, y: 8*sy),
+            control2: CGPoint(x: 9.00025*sx, y: 9.34315*sy)
+        )
+        p.addLine(to: CGPoint(x: 9.00025*sx, y: 14*sy))
+        p.addCurve(
+            to: CGPoint(x: 6.72928*sx, y: 19.9768*sy),
+            control1: CGPoint(x: 9.00025*sx, y: 16.2354*sy),
+            control2: CGPoint(x: 8.1806*sx, y: 18.3444*sy)
+        )
+        p.addLine(to: CGPoint(x: 6.51767*sx, y: 20.2067*sy))
+        p.addLine(to: CGPoint(x: 5.06955*sx, y: 18.8273*sy))
+        p.addCurve(
+            to: CGPoint(x: 6.99381*sx, y: 14.3027*sy),
+            control1: CGPoint(x: 6.23328*sx, y: 17.6056*sy),
+            control2: CGPoint(x: 6.92099*sx, y: 16.0118*sy)
+        )
+        p.addLine(to: CGPoint(x: 7.00025*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 7.00025*sx, y: 11*sy))
+        p.addCurve(
+            to: CGPoint(x: 12.0003*sx, y: 6*sy),
+            control1: CGPoint(x: 7.00025*sx, y: 8.23858*sy),
+            control2: CGPoint(x: 9.23883*sx, y: 6*sy)
+        )
+        p.closeSubpath()
+
+        // Outer ring
+        p.move(to: CGPoint(x: 12.0003*sx, y: 2*sy))
+        p.addCurve(
+            to: CGPoint(x: 21.0003*sx, y: 11*sy),
+            control1: CGPoint(x: 16.9708*sx, y: 2*sy),
+            control2: CGPoint(x: 21.0003*sx, y: 6.02944*sy)
+        )
+        p.addLine(to: CGPoint(x: 21.0003*sx, y: 14*sy))
+        p.addCurve(
+            to: CGPoint(x: 20.4035*sx, y: 18.9903*sy),
+            control1: CGPoint(x: 21.0003*sx, y: 15.6979*sy),
+            control2: CGPoint(x: 20.7985*sx, y: 17.3699*sy)
+        )
+        p.addLine(to: CGPoint(x: 20.2647*sx, y: 19.5285*sy))
+        p.addLine(to: CGPoint(x: 18.3349*sx, y: 19.0032*sy))
+        p.addCurve(
+            to: CGPoint(x: 18.9919*sx, y: 14.5684*sy),
+            control1: CGPoint(x: 18.726*sx, y: 17.5662*sy),
+            control2: CGPoint(x: 18.9475*sx, y: 16.0808*sy)
+        )
+        p.addLine(to: CGPoint(x: 19.0003*sx, y: 14*sy))
+        p.addLine(to: CGPoint(x: 19.0003*sx, y: 11*sy))
+        p.addCurve(
+            to: CGPoint(x: 12.0003*sx, y: 4*sy),
+            control1: CGPoint(x: 19.0003*sx, y: 7.13401*sy),
+            control2: CGPoint(x: 15.8662*sx, y: 4*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 7.80805*sx, y: 5.39364*sy),
+            control1: CGPoint(x: 10.4279*sx, y: 4*sy),
+            control2: CGPoint(x: 8.97663*sx, y: 4.51841*sy)
+        )
+        p.addLine(to: CGPoint(x: 6.38308*sx, y: 3.96769*sy))
+        p.addCurve(
+            to: CGPoint(x: 12.0003*sx, y: 2*sy),
+            control1: CGPoint(x: 7.92267*sx, y: 2.73631*sy),
+            control2: CGPoint(x: 9.87547*sx, y: 2*sy)
+        )
+        p.closeSubpath()
+
+        // Leftmost (bottom-left) curve
+        p.move(to: CGPoint(x: 4.96794*sx, y: 5.38282*sy))
+        p.addLine(to: CGPoint(x: 6.39389*sx, y: 6.8078*sy))
+        p.addCurve(
+            to: CGPoint(x: 5.00431*sx, y: 10.7593*sy),
+            control1: CGPoint(x: 5.5635*sx, y: 7.91652*sy),
+            control2: CGPoint(x: 5.0543*sx, y: 9.27971*sy)
+        )
+        p.addLine(to: CGPoint(x: 4.99961*sx, y: 10.999*sy))
+        p.addLine(to: CGPoint(x: 5.00378*sx, y: 13*sy))
+        p.addCurve(
+            to: CGPoint(x: 4.24263*sx, y: 16.1772*sy),
+            control1: CGPoint(x: 5.00378*sx, y: 14.1195*sy),
+            control2: CGPoint(x: 4.73991*sx, y: 15.2026*sy)
+        )
+        p.addLine(to: CGPoint(x: 4.08648*sx, y: 16.4663*sy))
+        p.addLine(to: CGPoint(x: 2.34961*sx, y: 15.4747*sy))
+        p.addCurve(
+            to: CGPoint(x: 2.99539*sx, y: 13.2924*sy),
+            control1: CGPoint(x: 2.72889*sx, y: 14.8103*sy),
+            control2: CGPoint(x: 2.95077*sx, y: 14.0681*sy)
+        )
+        p.addLine(to: CGPoint(x: 3.00378*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 3.00361*sx, y: 11*sy))
+        p.addCurve(
+            to: CGPoint(x: 4.96794*sx, y: 5.38282*sy),
+            control1: CGPoint(x: 3.00025*sx, y: 8.87522*sy),
+            control2: CGPoint(x: 3.73656*sx, y: 6.92242*sy)
+        )
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix Upload-Cloud-Fill (24x24) — cloud with up arrow inside.
+/// 2 subpaths; eoFill so the arrow reads as a cutout.
+struct UploadCloudFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Cloud
+        p.move(to: CGPoint(x: 7*sx, y: 20.9811*sy))
+        p.addCurve(
+            to: CGPoint(x: 1*sx, y: 14.5*sy),
+            control1: CGPoint(x: 3.64378*sx, y: 20.7257*sy),
+            control2: CGPoint(x: 1*sx, y: 17.9216*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 4.06426*sx, y: 8.9812*sy),
+            control1: CGPoint(x: 1*sx, y: 12.1716*sy),
+            control2: CGPoint(x: 2.22429*sx, y: 10.1291*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 12*sx, y: 2*sy),
+            control1: CGPoint(x: 4.56469*sx, y: 5.044*sy),
+            control2: CGPoint(x: 7.92686*sx, y: 2*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 19.9357*sx, y: 8.9812*sy),
+            control1: CGPoint(x: 16.0731*sx, y: 2*sy),
+            control2: CGPoint(x: 19.4353*sx, y: 5.044*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 23*sx, y: 14.5*sy),
+            control1: CGPoint(x: 21.7757*sx, y: 10.1291*sy),
+            control2: CGPoint(x: 23*sx, y: 12.1716*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 17*sx, y: 20.9811*sy),
+            control1: CGPoint(x: 23*sx, y: 17.9216*sy),
+            control2: CGPoint(x: 20.3562*sx, y: 20.7257*sy)
+        )
+        p.addLine(to: CGPoint(x: 17*sx, y: 21*sy))
+        p.addLine(to: CGPoint(x: 7*sx, y: 21*sy))
+        p.addLine(to: CGPoint(x: 7*sx, y: 20.9811*sy))
+        p.closeSubpath()
+
+        // Up arrow (cutout)
+        p.move(to: CGPoint(x: 13*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 16*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 12*sx, y: 8*sy))
+        p.addLine(to: CGPoint(x: 8*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 13*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 13*sx, y: 17*sy))
+        p.addLine(to: CGPoint(x: 13*sx, y: 13*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix Key-2-Fill (24x24) — diagonal key with ring head + hole.
+/// eoFill so the ring shows the hole.
+struct Key2FillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Key body
+        p.move(to: CGPoint(x: 10.313*sx, y: 11.5656*sy))
+        p.addLine(to: CGPoint(x: 18.253*sx, y: 3.62561*sy))
+        p.addLine(to: CGPoint(x: 20.3744*sx, y: 5.74693*sy))
+        p.addLine(to: CGPoint(x: 18.9602*sx, y: 7.16114*sy))
+        p.addLine(to: CGPoint(x: 21.0815*sx, y: 9.28246*sy))
+        p.addLine(to: CGPoint(x: 17.5459*sx, y: 12.818*sy))
+        p.addLine(to: CGPoint(x: 15.4246*sx, y: 10.6967*sy))
+        p.addLine(to: CGPoint(x: 12.4343*sx, y: 13.687*sy))
+        p.addCurve(
+            to: CGPoint(x: 11.5355*sx, y: 19.5355*sy),
+            control1: CGPoint(x: 13.4182*sx, y: 15.5719*sy),
+            control2: CGPoint(x: 13.1186*sx, y: 17.9524*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 4.46447*sx, y: 19.5355*sy),
+            control1: CGPoint(x: 9.58291*sx, y: 21.4881*sy),
+            control2: CGPoint(x: 6.41709*sx, y: 21.4881*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 4.46447*sx, y: 12.4644*sy),
+            control1: CGPoint(x: 2.51184*sx, y: 17.5829*sy),
+            control2: CGPoint(x: 2.51184*sx, y: 14.4171*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 10.313*sx, y: 11.5656*sy),
+            control1: CGPoint(x: 6.04755*sx, y: 10.8814*sy),
+            control2: CGPoint(x: 8.42809*sx, y: 10.5818*sy)
+        )
+        p.closeSubpath()
+
+        // Ring hole (eoFill cutout)
+        p.move(to: CGPoint(x: 9.41421*sx, y: 17.4142*sy))
+        p.addCurve(
+            to: CGPoint(x: 9.41421*sx, y: 14.5858*sy),
+            control1: CGPoint(x: 10.1953*sx, y: 16.6331*sy),
+            control2: CGPoint(x: 10.1953*sx, y: 15.3668*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.58579*sx, y: 14.5858*sy),
+            control1: CGPoint(x: 8.63316*sx, y: 13.8047*sy),
+            control2: CGPoint(x: 7.36684*sx, y: 13.8047*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.58579*sx, y: 17.4142*sy),
+            control1: CGPoint(x: 5.80474*sx, y: 15.3668*sy),
+            control2: CGPoint(x: 5.80474*sx, y: 16.6331*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 9.41421*sx, y: 17.4142*sy),
+            control1: CGPoint(x: 7.36684*sx, y: 18.1952*sy),
+            control2: CGPoint(x: 8.63316*sx, y: 18.1952*sy)
+        )
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix Spam-2-Fill (24x24, icon centered in original 32x32 viewBox).
+/// Octagonal warning sign with exclamation. 3 subpaths; eoFill cuts the
+/// exclamation bar and dot into the body.
+struct Spam2FillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+
+        // Octagonal body
+        p.move(to: CGPoint(x: 15.936*sx, y: 2.50098*sy))
+        p.addLine(to: CGPoint(x: 21.501*sx, y: 8.06595*sy))
+        p.addLine(to: CGPoint(x: 21.501*sx, y: 15.936*sy))
+        p.addLine(to: CGPoint(x: 15.936*sx, y: 21.501*sy))
+        p.addLine(to: CGPoint(x: 8.06595*sx, y: 21.501*sy))
+        p.addLine(to: CGPoint(x: 2.50098*sx, y: 15.936*sy))
+        p.addLine(to: CGPoint(x: 2.50098*sx, y: 8.06595*sy))
+        p.addLine(to: CGPoint(x: 8.06595*sx, y: 2.50098*sy))
+        p.addLine(to: CGPoint(x: 15.936*sx, y: 2.50098*sy))
+        p.closeSubpath()
+
+        // Exclamation dot
+        p.move(to: CGPoint(x: 11.0002*sx, y: 15.0002*sy))
+        p.addLine(to: CGPoint(x: 11.0002*sx, y: 17.0002*sy))
+        p.addLine(to: CGPoint(x: 13.0002*sx, y: 17.0002*sy))
+        p.addLine(to: CGPoint(x: 13.0002*sx, y: 15.0002*sy))
+        p.addLine(to: CGPoint(x: 11.0002*sx, y: 15.0002*sy))
+        p.closeSubpath()
+
+        // Exclamation bar
+        p.move(to: CGPoint(x: 11.0002*sx, y: 7.00024*sy))
+        p.addLine(to: CGPoint(x: 11.0002*sx, y: 13.0002*sy))
+        p.addLine(to: CGPoint(x: 13.0002*sx, y: 13.0002*sy))
+        p.addLine(to: CGPoint(x: 13.0002*sx, y: 7.00024*sy))
+        p.addLine(to: CGPoint(x: 11.0002*sx, y: 7.00024*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
 // MARK: - Profile section icons (Streamline Remix)
 
 /// Solid user silhouette (16.4983x21 viewBox) — Account & Privacy row.
