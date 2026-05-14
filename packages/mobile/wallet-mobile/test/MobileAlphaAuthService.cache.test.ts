@@ -372,7 +372,7 @@ describe("MobileAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)",
   })
 
   it("clear() racing getDerivedKey BEFORE the body installs its slot does NOT resurrect cache", async () => {
-    // Codex R2 finding: the previous shape did `await this.getSecretKey()`
+    // The previous shape did `await this.getSecretKey()`
     // BEFORE installing the in-flight derived-key slot. If clear() raced
     // during that suspension, the in-flight map was empty (no fence), the
     // continuation installed a fresh derived promise, identity check

@@ -224,7 +224,7 @@ export class WithdrawalStorage {
     }
     // Late-event guard: a `done` row outranks any cancel.
     if (existing.phase === "done") return existing
-    // Codex round-1 SHOULD-FIX: idempotence guard for already-cancelled rows.
+    // Idempotence guard for already-cancelled rows.
     // Without this, a stale pre-submit cancel route arriving after a
     // `via-on-chain-race` race-terminal would clobber the canonical
     // race cancelReason with `before-signing`, scrambling the UI's

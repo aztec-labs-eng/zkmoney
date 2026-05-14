@@ -490,7 +490,7 @@ describe("TransactionStorage", () => {
       expect(txs).toEqual(newTx.map((tx) => ({ ...tx, kind: "send" })))
     })
 
-    // Codex round-6 MUST-FIX regression: if the new-key write rejects after
+    // Regression: if the new-key write rejects after
     // the legacy rows have been read, those rows must NOT be lost. The fix
     // splits the migration into read → new-key write → strip, so a failed
     // new-key write leaves the account blob untouched. A retry on the next

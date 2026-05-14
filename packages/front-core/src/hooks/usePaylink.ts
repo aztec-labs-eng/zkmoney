@@ -30,8 +30,8 @@ export interface PaylinkResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Codex round-5 SHOULD-FIX: typed flag for the
-   * `SubmittedPendingRecordPersistError` path. The deploy tx is on-chain
+   * Typed flag for the `SubmittedPendingRecordPersistError` path. The
+   * deploy tx is on-chain
    * but the wallet's local pending-record persist failed, so callers MUST
    * treat this as a non-retryable submitted state — re-tapping Send would
    * escrow funds a second time. Distinct from `success: false` with a
@@ -224,8 +224,8 @@ export const usePaylink = () => {
           tokenAddress: selectedAsset.address,
         })
 
-        // Pre-dispatch isCancelled gate (round-6, immediate-cancel-dismiss
-        // plan). Closes the front-core-side pre-`createPaylinkContract`
+        // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
+        // Closes the front-core-side pre-`createPaylinkContract`
         // race; the SDK has a second gate after its own prep awaits.
         if (opts?.isCancelled?.()) {
           await transactionService.completeTransaction(
@@ -249,8 +249,8 @@ export const usePaylink = () => {
 
         const txHash = paylinkParams.txHash
 
-        // Codex round-2 SHOULD-FIX: patch txHash + secret + partialAddress
-        // BEFORE generatePaymentLink. If link generation/storage throws
+        // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
+        // If link generation/storage throws
         // (backend rejects), the row already has the real on-chain hash, so
         // the polling loop's later writeTerminalToTransactionStorage can
         // match by hash and reconcile to SUCCESS once the tx mines. The URL
@@ -265,7 +265,7 @@ export const usePaylink = () => {
         await transactionService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
+        // Do NOT eagerly mark the row SUCCESS here.
         // `wallet.sendTx({ wait: NO_WAIT })` returns post-submit but
         // pre-mining (`ObsidionWallet.ts:911-912`); writing SUCCESS now
         // would clear `queueId` and flip `canShowCancel = false`, blocking
@@ -283,8 +283,8 @@ export const usePaylink = () => {
           paylinkParams,
         }
       } catch (error) {
-        // Round-6 (immediate-cancel-dismiss plan): MARKED pre-dispatch
-        // AbortError. The SDK gate inside `paylinkService.createPaylinkContract`
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError. The
+        // SDK gate inside `paylinkService.createPaylinkContract`
         // fires when the consumer's `isCancelled` predicate returns true.
         // Owner-of-terminalize is the consumer; we write CANCELLED to the
         // synth row and fire the callback so the consumer can clear its
@@ -320,7 +320,6 @@ export const usePaylink = () => {
             error: "AbortError",
           }
         }
-        // Codex round-4 MUST-FIX + round-5 correction:
         // `SubmittedPendingRecordPersistError` means `wallet.sendTx`
         // submitted the deploy tx on-chain but `pendingTxStore.create(...)`
         // failed. The paylink contract IS deploying; writing FAILED would

@@ -270,8 +270,8 @@ export function usePaymentFlow({
   // teardown. Mirrors the `pendingDraftRef` shape in `useWithdrawFlow`.
   const confirmInFlightRef = useRef<boolean>(false)
   const confirmContextRef = useRef<{ queueId: string; operationId: string } | null>(null)
-  // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the pre-
-  // context window (between `setFlowStep("sending")` and
+  // Per-attempt Symbol token for the pre-context window (between
+  // `setFlowStep("sending")` and
   // `confirmContextRef.current = …`, i.e., during the
   // `transactionService.startTrackingTx` + `tagService.resolveL2` awaits).
   // During that window `wallet.requestLocalCancel()` returns
@@ -330,8 +330,8 @@ export function usePaymentFlow({
       // and return to amount step. Do NOT clear the submit guards
       // (`confirmContextRef`, `confirmInFlightRef`) here.
       //
-      // Round-2 r2 MUST-FIX (Codex): retry can resolve BEFORE BB native
-      // finishes draining (storage hiccup recovers fast, drain is slow).
+      // Retry can resolve BEFORE BB native finishes draining (storage
+      // hiccup recovers fast, drain is slow).
       // Clearing `confirmContextRef` here would release the post-cancel
       // submit guard while the wallet's `withProvingScope` is still
       // single-flighted, letting a re-tap mint a second row that hits
@@ -432,8 +432,8 @@ export function usePaymentFlow({
     [],
   )
 
-  // Round-4 SHOULD-FIX (Codex): wrapper `cancel` that closes the
-  // pre-wallet-context-registered window. The wallet's
+  // Wrapper `cancel` that closes the pre-wallet-context-registered
+  // window. The wallet's
   // `withProvingScope` doesn't register an operation context until
   // `sendToken` is invoked deep inside the consumer (after
   // `startTrackingTx` AND `tagService.resolveL2` awaits resolve). During
@@ -496,8 +496,8 @@ export function usePaymentFlow({
     // U1: synchronous double-tap guard. Set BEFORE any state updates or awaits
     // so a second tap within the same React tick sees `true` and bails.
     //
-    // Round-2 MUST-FIX (Codex): also block on `confirmContextRef.current`
-    // because the AbortError catch (below) clears `confirmInFlightRef`
+    // Also block on `confirmContextRef.current` because the AbortError
+    // catch (below) clears `confirmInFlightRef`
     // synchronously to free the next-attempt slot, but `confirmContextRef`
     // is held until `onAbortDrained` fires (~BB drain completes). Between
     // those two clears, the visible UI is back on "amount" but the wallet's
@@ -514,8 +514,8 @@ export function usePaymentFlow({
       return
     }
 
-    // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
-    // pre-context window. Set BEFORE setFlowStep("sending") so a Cancel
+    // Per-attempt Symbol token for the pre-context window. Set BEFORE
+    // setFlowStep("sending") so a Cancel
     // tap that arrives between the next state flush and the
     // `startTrackingTx` resume can invalidate this attempt. The wrapper
     // `cancel` (below) nulls this ref; the resume check after
@@ -527,7 +527,7 @@ export function usePaymentFlow({
     setFlowError("")
 
     // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
-    // can reason about identity by op id alone (round-3 NICE-TO-HAVE 1).
+    // can reason about identity by op id alone.
     const operationId = nextOperationId("send")
     const transactionService = TransactionService.getInstance()
     let queueId: string | undefined
@@ -539,8 +539,8 @@ export function usePaymentFlow({
         tokenService,
       )
 
-      // Round-4 SHOULD-FIX (Codex): if Cancel was tapped during the
-      // `startTrackingTx` await, the wrapper `cancel` invalidated
+      // If Cancel was tapped during the `startTrackingTx` await, the
+      // wrapper `cancel` invalidated
       // `confirmInFlightAttemptRef`. Tear down the just-minted synth row
       // and bail before storing context / dispatching the wallet — closes
       // the pre-context-window silent-drop class (mirrors
@@ -562,8 +562,8 @@ export function usePaymentFlow({
 
       const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
 
-      // Round-4 SHOULD-FIX (Codex): second resume gate. `tagService.resolveL2`
-      // is also a pre-wallet-context await — the wallet's `withProvingScope`
+      // Second resume gate. `tagService.resolveL2` is also a
+      // pre-wallet-context await — the wallet's `withProvingScope`
       // registers the operation context inside `sendToken` (line ~620),
       // not before. A Cancel tap during this resolve would route through
       // the wrapper `cancel`'s post-context branch (confirmContextRef is
@@ -626,8 +626,8 @@ export function usePaymentFlow({
         recipient: recipientAddress,
       })
 
-      // Round-5 MUST-FIX (Codex): third resume gate. `recordPreSubmitSendRow`
-      // is the last awaited pre-wallet-dispatch step before `sendToken`. A
+      // Third resume gate. `recordPreSubmitSendRow` is the last awaited
+      // pre-wallet-dispatch step before `sendToken`. A
       // Cancel during this await would land us back here with the wrapper
       // having already nulled `confirmInFlightAttemptRef` and transitioned
       // the UI to `"amount"` — without this check, the handler would
@@ -660,8 +660,8 @@ export function usePaymentFlow({
       // SubmittedPendingRecordPersistError / generic errors all reach our
       // catch via `useTokenAction.sendToken`'s rethrow contract.
       //
-      // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
-      // SDK's pre-dispatch gate inside `TokenService.sendToken` (after its
+      // Immediate-cancel-dismiss: forward `isCancelled` so the SDK's
+      // pre-dispatch gate inside `TokenService.sendToken` (after its
       // own prep awaits, before `wallet.sendTx` opens `withProvingScope`)
       // can throw the MARKED AbortError on a fresh Cancel tap. The catch
       // below discriminates via `isPaylinkPreDispatchAbortError` and owns
@@ -757,8 +757,8 @@ export function usePaymentFlow({
         }
       })()
     } catch (error) {
-      // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
-      // The SDK gate inside `TokenService.sendToken` fires when our
+      // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError. The
+      // SDK gate inside `TokenService.sendToken` fires when our
       // `isCancelled` predicate returns true — i.e. cancel happened during
       // SDK prep awaits, BEFORE `withProvingScope` opened. The wallet did
       // NOT enter the scope, so no `cancelled-local` writeback ran; we own
@@ -787,7 +787,7 @@ export function usePaymentFlow({
         // Reset reentrance guard immediately for idempotency with
         // onAbortDrained (which also clears it once BB drains).
         // confirmContextRef stays non-null until onAbortDrained fires —
-        // the round-2 entry guard above blocks re-tap on that ref, so a
+        // the entry guard above blocks re-tap on that ref, so a
         // user tap on "amount" between AbortError and onAbortDrained is
         // silently no-op'd rather than hitting `LocalProvingInFlight`
         // inside the wallet's single-flight gate. confirmContextRef must
@@ -913,8 +913,8 @@ export function usePaymentFlow({
   //
   // Pure, allocation-free. Recomputed on every input-relevant change but
   // delegates the actual fingerprint comparison to the wallet, which keeps
-  // the hash logic in one place AND avoids re-allocating any fee method
-  // (round-13 MUST-FIX #4). When inputs cannot be canonicalized into a
+  // the hash logic in one place AND avoids re-allocating any fee method.
+  // When inputs cannot be canonicalized into a
   // `ParkedProveInputs` (e.g. recipient unresolved), `isParkedMatch` is
   // false — the wallet's parked-fast-path uses its own canonical key at
   // submission time so a UI false-negative here is harmless.

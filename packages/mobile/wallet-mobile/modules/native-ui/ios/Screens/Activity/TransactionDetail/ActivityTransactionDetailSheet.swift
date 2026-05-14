@@ -527,8 +527,7 @@ struct ActivityTransactionDetailSheet: View {
             .sheet(isPresented: $showCancelSheet) {
                 CancelConfirmSheet(
                     estimatedFee: r.cancelFeeEstimate,
-                    // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the
-                    // sheet renders kind-aware copy.
+                    // Pass flowKind so the sheet renders kind-aware copy.
                     flowKind: detail.flowKind,
                     onConfirm: {
                         showCancelSheet = false
@@ -553,7 +552,7 @@ struct ActivityTransactionDetailSheet: View {
                     .accessibilityIdentifier("activity-row-cancel")
                 }
             }
-            // cancel-ui round-1 SHOULD-FIX 3: gate the eligibility microcopy
+            // Gate the eligibility microcopy
             // on the PRECISE eligibility (`r.canCancel` from the hook), not
             // the coarse visibility flag (`detail.canShowCancel`). The
             // button stays on the coarse flag per the activity-row
@@ -573,7 +572,7 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
-        // Codex round-3 MUST-FIX (U7/R6): kind-aware microcopy.
+        // Kind-aware microcopy.
         guard detail.canShowCancel && r.canCancel else { return nil }
         switch detail.flowKind {
         case .send:

@@ -11,8 +11,8 @@
  * `pendingTxStore.remove(txHash)`, and patches `TransactionStorage`
  * status.
  *
- * Validates the round-6 BLOCKER #2 fix on real network under the merged
- * `TxLifecycleService` design.
+ * Validates the pending-record-resume fix on real network under the
+ * merged `TxLifecycleService` design.
  *
  * **Manual / pre-merge gate.** Skipped via `TESTNET_SKIP=1`.
  */

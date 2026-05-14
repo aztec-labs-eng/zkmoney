@@ -556,7 +556,7 @@ describe("useInFlowCancel — stale cancel.catch (round-5 SHOULD-FIX)", () => {
   })
 
   it("cancel A's late writeback failure AFTER B's cancel STARTED (but before B settles) does NOT clobber (token-identity gate)", async () => {
-    // Codex round-6 MUST-FIX: a boolean cancelLatchRef gate is
+    // A boolean cancelLatchRef gate is
     // insufficient because B's STEP 1 re-acquires the latch BEFORE A's
     // older writeback rejects — A's stale .catch would see latch=true
     // and pass the gate, then clobber B's in-flight ownership. The
@@ -771,7 +771,7 @@ describe("useInFlowCancel — retryWriteback", () => {
   })
 
   it("retryWriteback uses the FAILED row's ids even after the consumer's ref rotated to a different row (multi-row contamination guard)", async () => {
-    // Codex round-2 SHOULD-FIX: a late failure from an older cancel must
+    // A late failure from an older cancel must
     // NOT cause retry to write CANCELLED to a different in-flight row.
     // Sequence:
     //   1. Cancel row A (queueId: q-abc, op: send_op_1) → A's writeback rejects.
@@ -805,7 +805,7 @@ describe("useInFlowCancel — retryWriteback", () => {
   })
 
   it("retry A succeeding AFTER B's cancel failed does NOT clobber B's failed-state (identity-gated clear)", async () => {
-    // Codex round-3 SHOULD-FIX: the retry's .then must NOT
+    // The retry's .then must NOT
     // unconditionally clear writebackFailedIdsRef — between dispatch and
     // resolution, a newer cancel may have failed and written its own ids.
     // Sequence:
@@ -1051,7 +1051,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("writeback-fail then BB drain: drainPendingRef survives the .catch and onAbortDrained still fires", async () => {
-    // Codex round-1 MUST-FIX: writeback `.catch` clears `cancelAttemptRef`
+    // Writeback `.catch` clears `cancelAttemptRef`
     // (auto-release for Retry tap) but MUST leave `drainPendingRef` set so
     // the eventual BB drain still releases the latch + cleans consumer refs.
     // Without the split, the failure path would eat the drain signal.
@@ -1090,7 +1090,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("null-ids cancel + BB drain: onAbortDrained(null) fires", async () => {
-    // Codex round-2 MUST-FIX: the wrapper sentinel `{ ids: null }`
+    // The wrapper sentinel `{ ids: null }`
     // distinguishes "no drain pending" (ref null) from "drain pending with
     // null ids" (ref `{ ids: null }`). Without it, the pre-context-window
     // cancel path would leave cancelAttemptRef stuck forever.
@@ -1122,7 +1122,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("null-ids cancel with synchronous immediate-clear: onAbortDrained(null) fires inline inside cancel()", async () => {
-    // Codex round-3 MUST-FIX: the sync-check must run AFTER onCleaningUp and
+    // The sync-check must run AFTER onCleaningUp and
     // BEFORE the null-ids early return, so null-ids cancels also release the
     // latch when the context is already undefined.
     mocks.setCurrentContext(undefined)
@@ -1147,7 +1147,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("non-null-ids cancel with synchronous immediate-clear: call order is onCleaningUp → onAbortDrained → emit → writeback DISPATCH", async () => {
-    // Codex round-4 MUST-FIX: the helper runs AFTER onCleaningUp and BEFORE
+    // The helper runs AFTER onCleaningUp and BEFORE
     // the null-ids return / phased emit / writeback scheduling.
     //
     // Note on writeback ordering (r1 test clarification): vitest's
@@ -1179,7 +1179,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("writeback failure suppressed after sync immediate-clear: onWritebackFailed is NOT called", async () => {
-    // Codex round-4 accepted semantics + round-5 clarification: when BB
+    // Accepted semantics: when BB
     // drains inline (sync flush), cancelAttemptRef is nulled BEFORE the
     // writeback `.catch` can run. The existing stale-owner gate bails on
     // null latch — onWritebackFailed is never invoked, writebackFailedIdsRef
@@ -1478,7 +1478,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("retry-success-BEFORE-drain: onWritebackSucceeded fires but drainPendingRef survives → onAbortDrained still fires on the later BB drain (round-2 r2 MUST-FIX)", async () => {
-    // Round-2 r2 MUST-FIX (Codex): writeback-fail → retry-success path
+    // Writeback-fail → retry-success path
     // must not release the consumer-side drain-pending state. The retry
     // can resolve BEFORE BB native drains (fast storage recovery + slow
     // prove drain). If the consumer clears its post-cancel guard inside
@@ -1532,18 +1532,17 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("consumer-guard timing contract — retry path: writeback fails, retry succeeds before BB drain, synthetic consumer guard stays LOCKED across onWritebackSucceeded (round-3 SHOULD-FIX #2)", async () => {
-    // Round-3 SHOULD-FIX #2 (Codex): the round-2 r2 MUST-FIX taught
+    // The earlier writeback-fail → retry-success fix taught
     // `usePaymentFlow.onWritebackSucceeded` to NOT clear the post-cancel
     // submit guards (`confirmContextRef`, `confirmInFlightRef`). This
     // synthetic-consumer test pins the contract at the hook level: a
-    // consumer that releases its guard ONLY in `onAbortDrained` (the
-    // round-2 r2 contract) sees the guard stay LOCKED through the entire
-    // writeback-fail → retry-success window. Catches any future
-    // re-introduction of premature ref clearing in retry-success
-    // handlers.
+    // consumer that releases its guard ONLY in `onAbortDrained` sees
+    // the guard stay LOCKED through the entire writeback-fail →
+    // retry-success window. Catches any future re-introduction of
+    // premature ref clearing in retry-success handlers.
     //
-    // NOTE: A focused `usePaymentFlow` consumer test (Codex's preferred
-    // SHOULD-FIX shape) would mount the actual hook with its full
+    // NOTE: A focused `usePaymentFlow` consumer test would mount the
+    // actual hook with its full
     // dependency surface. That's deferred; this hook-level synthetic
     // consumer is the lighter analog and catches the same regression
     // class — any handler that clears the guard outside `onAbortDrained`
@@ -1599,9 +1598,9 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef (U1)", () => {
   })
 
   it("consumer-guard timing contract: between cancel() and BB drain, onAbortDrained is NOT fired — so consumer refs cleared in onAbortDrained stay LOCKED across the AbortError catch (round-2 SHOULD-FIX)", async () => {
-    // Round-2 SHOULD-FIX (Codex): consumer-guard timing contract. The
-    // usePaymentFlow `confirmContextRef` entry-guard (added round-2) and
-    // SendFundsLinkNative `inFlightAttemptRef !== null` guard both rely
+    // Consumer-guard timing contract. The usePaymentFlow
+    // `confirmContextRef` entry-guard and SendFundsLinkNative
+    // `inFlightAttemptRef !== null` guard both rely
     // on the hook NOT clearing onAbortDrained-tracked consumer refs
     // synchronously when the drain is still pending in BB native. This
     // test pins the contract from a consumer's perspective: a synthetic

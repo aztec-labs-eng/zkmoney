@@ -104,8 +104,8 @@ interface PendingDraft {
   recipientProvenance: WithdrawalProvenance
   tokenSymbol: string
   /**
-   * U2 round-1 MUST-FIX (Codex): live L2 tx hash captured the moment the
-   * wallet emits `Mining`. Drives the `lifecycle.isRaceInPrep(liveTxHash)`
+   * Live L2 tx hash captured the moment the wallet emits `Mining`. Drives
+   * the `lifecycle.isRaceInPrep(liveTxHash)`
    * gate in the `exitToL1Private` catch path so a generic post-Mining
    * failure doesn't clobber the race-terminal subscriber's authoritative
    * cancel-related writeback. Mirrors the storage patch in `detailedStatusOff`.
@@ -220,8 +220,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // prop-disable has not yet propagated via DispatchQueue.main.async. Set
   // synchronously on entry, released in finally so a throw can't strand it.
   const inFlightRef = useRef<boolean>(false)
-  // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
-  // pre-wallet-context window. `pendingDraftRef` is set synchronously
+  // Per-attempt Symbol token for the pre-wallet-context window.
+  // `pendingDraftRef` is set synchronously
   // BEFORE the first await, but the wallet's `withProvingScope` doesn't
   // register an operation context until inside `bridgeService.exitToL1Private`
   // (after `recordPreSubmitWithdrawRow`). During that window
@@ -338,8 +338,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     }
     inFlightRef.current = true
 
-    // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
-    // pre-wallet-context window. Set BEFORE any state changes so a
+    // Per-attempt Symbol token for the pre-wallet-context window. Set
+    // BEFORE any state changes so a
     // Cancel tap during the `recordPreSubmitWithdrawRow` await can
     // invalidate this attempt and the resume check below tears down the
     // seed record before the wallet is dispatched.
@@ -416,8 +416,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // Round-4 SHOULD-FIX (Codex): if Cancel was tapped during the
-      // `recordPreSubmitWithdrawRow` await, the wrapper `cancel`
+      // If Cancel was tapped during the `recordPreSubmitWithdrawRow`
+      // await, the wrapper `cancel`
       // invalidated `inFlightAttemptRef`. Tear down the seed record and
       // bail before dispatching the wallet — closes the
       // pre-wallet-context silent-drop class (mirrors the post-mint
@@ -466,8 +466,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
           if (e.stage === ProvingStage.Mining && e.txHash && isHash(e.txHash)) {
             patch.l2TxHash = e.txHash
-            // U2 round-1 MUST-FIX (Codex): also update the live draft so
-            // the catch path's `lifecycle.isRaceInPrep(liveTxHash)` gate
+            // Also update the live draft so the catch path's
+            // `lifecycle.isRaceInPrep(liveTxHash)` gate
             // can see the L2 tx hash for the active in-flight withdrawal.
             // Without this, a cancel race that fires after Mining but
             // before `markMined` resolves would slip through the gate
@@ -823,8 +823,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setStep("confirm")
       return
     }
-    // Round-4 SHOULD-FIX (Codex): synchronously invalidate the attempt
-    // token + transition UI back to confirm. The submit() resume check
+    // Synchronously invalidate the attempt token + transition UI back to
+    // confirm. The submit() resume check
     // (after `recordPreSubmitWithdrawRow`) tears down the seed record
     // if invalidated mid-pre-context-window. For the post-context
     // (proving) window, the hook's `onCleaningUp` also setStep("confirm")

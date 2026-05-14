@@ -275,7 +275,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       ? { kind: "cancelled" }
       : { kind: "completed" }
 
-  // U4 round-1 SHOULD-FIX (Codex): the detail-sheet Cancel button is
+  // U4: the detail-sheet Cancel button is
   // post-submit-only after the U5 hook collapse — pre-submit Cancel is
   // owned by the in-flow modal now. For the withdraw row, that means the
   // visibility flag must require an `l2TxHash` (proof the L2 burn hit
@@ -299,8 +299,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
   return {
     id: record.l2TxHash ?? record.localId,
     kind: "withdrawal",
-    // Codex round-3 MUST-FIX (U7/R6): withdraw rows carry flowKind=withdraw
-    // for SwiftUI kind-aware copy.
+    // Withdraw rows carry flowKind=withdraw for SwiftUI kind-aware copy.
     flowKind: "withdraw",
     counterparty: linkedWallet,
     amountFormatted: formatCurrency(record.amount, ""),

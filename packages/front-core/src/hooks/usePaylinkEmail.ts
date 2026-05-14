@@ -32,8 +32,8 @@ export interface EmailPaymentResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Codex round-5 SHOULD-FIX: typed flag for the
-   * `SubmittedPendingRecordPersistError` path. See `usePaylink.ts` —
+   * Typed flag for the `SubmittedPendingRecordPersistError` path. See
+   * `usePaylink.ts` —
    * caller must treat this as a non-retryable submitted state to avoid
    * double-escrow on Send re-tap.
    */
@@ -220,8 +220,8 @@ export const usePaylinkEmail = () => {
           tokenAddress: selectedAsset.address,
         })
 
-        // Pre-dispatch isCancelled gate (round-6, immediate-cancel-dismiss
-        // plan). Closes the front-core-side pre-`createPaylinkContract`
+        // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
+        // Closes the front-core-side pre-`createPaylinkContract`
         // race; the SDK has a second gate after its own prep awaits.
         if (opts?.isCancelled?.()) {
           await transactionService.completeTransaction(
@@ -246,8 +246,8 @@ export const usePaylinkEmail = () => {
 
         const txHash = paylinkParams.txHash
 
-        // Codex round-2 SHOULD-FIX: patch txHash + secret + partialAddress
-        // BEFORE generatePaymentLink. See usePaylink.ts for rationale —
+        // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
+        // See usePaylink.ts for rationale —
         // the polling loop's terminal write needs to be able to match the
         // row by tx hash even if link generation throws.
         await transactionService.patchTxHashForQueue(queueId, txHash)
@@ -261,7 +261,7 @@ export const usePaylinkEmail = () => {
         await transactionService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
+        // Do NOT eagerly mark the row SUCCESS here.
         // See usePaylink.ts for the rationale — `wait: NO_WAIT` returns
         // pre-mining; writing SUCCESS clears the synth-row state and blocks
         // post-submit cancel during the mempool window. The polling loop's
@@ -276,8 +276,8 @@ export const usePaylinkEmail = () => {
           paylinkParams,
         }
       } catch (error) {
-        // Round-6 (immediate-cancel-dismiss plan): MARKED pre-dispatch
-        // AbortError. Mirrors `usePaylink.createDirectPaylink` — consumer
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError.
+        // Mirrors `usePaylink.createDirectPaylink` — consumer
         // owns the synth-row terminalize via `onPreDispatchAbortTerminalized`.
         if (isPaylinkPreDispatchAbortError(error)) {
           try {
@@ -306,8 +306,8 @@ export const usePaylinkEmail = () => {
             error: "AbortError",
           }
         }
-        // Codex round-4 MUST-FIX + round-5 correction: parity with
-        // `usePaylink.createDirectPaylink`. The deploy tx is on-chain
+        // Parity with `usePaylink.createDirectPaylink`. The deploy tx
+        // is on-chain
         // even though `pendingTxStore.create(...)` failed — writing
         // FAILED would mis-classify a successful submit. We patch the
         // row's on-chain hash so it can be matched against an on-chain
@@ -870,8 +870,8 @@ export const usePaylinkEmail = () => {
   )
 
   /**
-   * Codex round-3 MUST-FIX (U2): gate the recipient notification on the row
-   * reaching SUCCESS. Without this, the email fires post-submit but pre-mine
+   * U2: gate the recipient notification on the row reaching SUCCESS.
+   * Without this, the email fires post-submit but pre-mine
    * — a later cancel-race win would leave the recipient with a stale link
    * for a paylink the on-chain contract has rejected.
    *
@@ -881,7 +881,7 @@ export const usePaylinkEmail = () => {
    * On FAILED/CANCELLED/REPLACED → unsub without firing. Idempotent under
    * duplicate emits via the local `fired` flag.
    *
-   * Codex round-4 SHOULD-FIX: bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
+   * Bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
    * stuck in MINING (lost storage write, disabled lifecycle loop) used to
    * leak the global listener for the rest of the app session. After TTL the
    * scheduler drops the listener regardless of status — the email is lost,

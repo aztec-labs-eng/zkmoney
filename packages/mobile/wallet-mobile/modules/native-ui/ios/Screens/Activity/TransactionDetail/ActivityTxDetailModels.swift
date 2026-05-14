@@ -20,7 +20,7 @@ enum ActivityTxLegKind: String {
     case cancel
 }
 
-/// U7/R6 (Codex round-3): original-flow kind classification.
+/// U7: original-flow kind classification.
 ///
 /// Drives kind-aware copy in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
 /// `eligibilityMicrocopy`. Distinct from `ActivityTxLegKind` — `flowKind`
@@ -128,7 +128,7 @@ struct ActivityTxDetail: Identifiable {
     /// tx, `'cancel'` for the cancel race leg persisted alongside it.
     /// Defaults to `'send'` so existing callers compile unchanged.
     var leg: ActivityTxLegKind = .send
-    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// U7: original-flow kind. Drives kind-aware copy
     /// in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
     /// `eligibilityMicrocopy`. Defaults to `.send` — legacy rows with no
     /// flow kind on the wire decode to `.send` and continue rendering

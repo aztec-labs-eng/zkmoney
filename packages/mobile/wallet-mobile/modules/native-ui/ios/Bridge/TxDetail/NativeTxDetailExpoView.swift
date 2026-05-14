@@ -81,7 +81,7 @@ struct NativeRowRemediationDTO: Decodable {
     /// won — surfaced as a "Cancelled by Tx ID" row in the activity-row
     /// detail sheet's info table.
     var replacementTxHash: String? = nil
-    /// cancel-ui round-1 SHOULD-FIX 3: precise eligibility flag from the
+    /// Precise eligibility flag from the
     /// `useActivityRowRemediation` hook. Distinct from the row-level
     /// `canShowCancel` (coarse visibility); this gates the eligibility
     /// microcopy under the button.
@@ -95,7 +95,7 @@ struct NativeRowTerminalDTO: Decodable {
     /// 'send' | 'cancel' for state ∈ {minedAsReplacement,
     /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
     var leg: String? = nil
-    /// U7/R6 (Codex round-3): original-flow kind passthrough so the terminal
+    /// U7: original-flow kind passthrough so the terminal
     /// pill copy can read flow-aware. Decoded as the rawValue string of
     /// `ActivityTxFlowKind` ('send' | 'withdraw' | 'paylink-create').
     var flowKind: String? = nil
@@ -244,7 +244,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             }
         }()
 
-        // Codex round-3 MUST-FIX (U7/R6): decode `flowKind`. Default to
+        // Decode `flowKind`. Default to
         // `.send` for legacy rows that omit the field — preserves the
         // pre-U7 copy semantics unchanged.
         let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
@@ -297,7 +297,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             default: return .send
             }
         }()
-        // Codex round-3 MUST-FIX (U7/R6): decode flowKind for kind-aware copy.
+        // Decode flowKind for kind-aware copy.
         // Default to `.send` when omitted (legacy + send-flow rows).
         let flow: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
         switch dto.state {

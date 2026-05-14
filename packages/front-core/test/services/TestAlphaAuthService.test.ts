@@ -501,7 +501,7 @@ describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", (
   })
 
   it("clear() racing getDerivedKey BEFORE the body installs its slot does NOT resurrect cache", async () => {
-    // Codex R3 finding: even after slot-install-sync, the deferred body
+    // Even after slot-install-sync, the deferred body
     // calling `await this.getSecretKey()` post-clear would install a
     // fresh MSK slot, load from the vault, and re-cache cachedMSK
     // (resurrecting MSK state after logout even though the derived

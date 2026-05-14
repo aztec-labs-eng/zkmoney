@@ -93,7 +93,7 @@ export class AccountStorage {
    * `undefined` if there is nothing to migrate. The caller is expected to
    * persist these rows into the new transaction storage key first, then
    * call `stripLegacyTransactions()` to remove the field from the account
-   * blob (Codex round-6 atomicity fix).
+   * blob.
    *
    * Called by `TransactionStorage` on first load when its own key is empty.
    * Repeated calls return the same legacy rows until `stripLegacyTransactions`
@@ -128,7 +128,7 @@ export class AccountStorage {
    * makes the migration atomic: the new key is written first, the old
    * field is stripped second.
    *
-   * Failure semantics (Codex round-6 MUST-FIX):
+   * Failure semantics:
    * - If `consumeLegacyTransactions` rejects, no data has moved — the next
    *   load retries from the still-readable account blob.
    * - If the new-key write rejects, the migration gate clears and the next

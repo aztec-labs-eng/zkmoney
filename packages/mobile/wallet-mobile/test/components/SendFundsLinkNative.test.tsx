@@ -447,8 +447,8 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
 
-    // Resolve refund with AbortError. Round-3 SHOULD-FIX (Codex): pre-fix,
-    // the AbortError branch returned without cleaning up — refs stayed
+    // Resolve refund with AbortError. Pre-fix, the AbortError branch
+    // returned without cleaning up — refs stayed
     // stuck because neither onCleaningUp nor onPreDispatchAbortTerminalized
     // fired in the no-active path. Post-fix, the helper terminalizes the
     // synth row and clears the four refund refs.

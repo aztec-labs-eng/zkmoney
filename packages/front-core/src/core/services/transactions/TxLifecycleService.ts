@@ -249,7 +249,7 @@ export class TxLifecycleService {
   /** RPC error first-seen timestamps for the 30s rpc-issue exposure. */
   private rpcErrorSince = new Map<string, number>()
 
-  /** activeExpirations dedupe (Codex round-5 BLOCKER #3). */
+  /** activeExpirations dedupe. */
   private activeExpirations = new Set<string>()
 
   /** activeProbes dedupe for resumeAll. */
@@ -391,7 +391,7 @@ export class TxLifecycleService {
 
     this.ensurePollingStarted()
     this.ensureExpirySweepStarted()
-    // U1 (round-4 MUST-FIX 3): wire the proving-progress bridge in full-account
+    // U1: wire the proving-progress bridge in full-account
     // mode. Test-account boot calls `subscribeToProvingProgress()` directly
     // because it skips `attach()` (no encrypted-store). The method is idempotent.
     this.subscribeToProvingProgress()
@@ -657,7 +657,7 @@ export class TxLifecycleService {
     // U1: drop the op-id ↔ queue-id mapping so the bridge stops routing late
     // stage events to a now-terminal row.
     this.clearOperationMapping(queueId)
-    // U5 (Codex round-1 SHOULD-FIX): also free the row-source registry entry.
+    // U5: also free the row-source registry entry.
     // Long sessions creating many SUCCESS / FAILED rows would otherwise leak
     // entries indefinitely, allowing stale routing of a future reused queueId.
     this.unregisterRowSource(queueId)
@@ -711,8 +711,8 @@ export class TxLifecycleService {
     if (status === undefined) return
     try {
       const result = await TransactionStorage.get().updateByTxHash(args.txHash, status)
-      // U5 / Codex round-2 SHOULD-FIX: free op-id maps + row-source registry on
-      // race-terminal writes, mirroring the cleanup in `completeTransaction`.
+      // U5: free op-id maps + row-source registry on race-terminal writes,
+      // mirroring the cleanup in `completeTransaction`.
       // Without this, a long session with many race-terminal writes leaks
       // these maps indefinitely.
       if (result.queueId !== undefined) {
@@ -739,8 +739,8 @@ export class TxLifecycleService {
       outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
     try {
       const result = await TransactionStorage.get().updateByTxHash(txHash, status)
-      // U5 / Codex round-2 SHOULD-FIX: free op-id maps + row-source registry
-      // on the pending-only terminal write. This is the dominant SUCCESS path
+      // U5: free op-id maps + row-source registry on the pending-only
+      // terminal write. This is the dominant SUCCESS path
       // for paylink-create rows after the eager `completeTransaction` was
       // dropped — without this cleanup, every successful paylink-create would
       // leak an entry in operationToQueueId / rowSourceRegistry.
@@ -1015,7 +1015,7 @@ export class TxLifecycleService {
   }
 
   /**
-   * U1 (round-4 MUST-FIX 3, round-5 MUST-FIX 2): wire the bridge listeners
+   * U1: wire the bridge listeners
    * independently of the race-tracking attach path. Idempotent — safe to call
    * from both `attach()` (full-account boot) and the test-account boot in
    * `_layout.tsx`. Pre/race stores are NOT required.
@@ -1519,7 +1519,7 @@ export class TxLifecycleService {
 
     if (oReceipt.isPending()) return
 
-    // STALE-TICK RACE-CREATION GUARD (round-9 BLOCKER #1):
+    // STALE-TICK RACE-CREATION GUARD:
     // Re-read TxRaceStorage synchronously. If a race entry now exists, the
     // user tapped Cancel/Speed Up while our `getTxReceipt` was awaiting. The
     // pending-only branch must NOT terminalize this tick — the next tick
@@ -1755,7 +1755,7 @@ export class TxLifecycleService {
 
   /**
    * Atomic terminalization sequence for an expired record. Concurrent triggers
-   * dedupe via `activeExpirations` (Codex round-5 BLOCKER #3).
+   * dedupe via `activeExpirations`.
    *
    *   1. Terminalize any TxRaceStorage record → `submit-error: original-tx-expired`.
    *   2. Emit subscriber event (TransactionStorage row patching is wired in U10).

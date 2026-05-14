@@ -42,7 +42,7 @@ export interface NativeHomeTransactionDTO {
    */
   legKind?: "send" | "cancel"
   /**
-   * U7/R6 (Codex round-3): original-flow kind sourced from `tx.kind`. Drives
+   * U7: original-flow kind sourced from `tx.kind`. Drives
    * kind-aware copy in SwiftUI surfaces (CancelConfirmSheet,
    * TxRaceTerminalPill, eligibilityMicrocopy). Distinct from `legKind`,
    * which encodes original-vs-replacement-leg, not flow.
@@ -809,7 +809,7 @@ export interface NativeTxDetailDTO {
    */
   leg?: NativeTxDetailLegKind
   /**
-   * U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy in
+   * U7: original-flow kind. Drives kind-aware copy in
    * SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
    * eligibilityMicrocopy). Distinct from `leg`/`legKind`, which encode
    * original-vs-replacement-leg.
@@ -898,7 +898,7 @@ export interface NativeRowTerminalDTO {
     | "stillPending"
   leg?: NativeTxDetailLegKind
   /**
-   * U7/R6 (Codex round-3): original-flow kind passthrough so the SwiftUI
+   * U7: original-flow kind passthrough so the SwiftUI
    * terminal pill renders flow-aware copy ("Withdrawal cancelled" vs
    * "Payment cancelled" etc.). Omit for legacy rows; SwiftUI defaults to
    * `'send'`.

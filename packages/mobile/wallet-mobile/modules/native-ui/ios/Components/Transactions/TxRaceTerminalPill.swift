@@ -22,7 +22,7 @@ enum TxRaceTerminalKind: Equatable {
     // ─── U12: activity-row terminal states ──────────────────────────────────
 
     /// Cancel replacement leg mined first. Renders "Payment cancelled".
-    /// U7/R6 (Codex round-3): `flow` carries the original-flow kind so the
+    /// U7: `flow` carries the original-flow kind so the
     /// rendered copy reads "Payment cancelled" / "Withdrawal cancelled" /
     /// "Paylink cancelled" depending on the source flow.
     case minedAsReplacement(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
@@ -36,7 +36,7 @@ enum TxRaceTerminalKind: Equatable {
     case alreadyMinedSkip(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
 
     /// Both legs reached non-success terminal state. Top-level state
-    /// (NOT a sub-case of `submit-error` — see Codex round-1 finding #13).
+    /// (NOT a sub-case of `submit-error`).
     /// Red "Something went wrong. Neither your payment nor the cancellation
     /// completed. No funds were moved." with a "View details" link.
     case bothFailed
@@ -95,7 +95,7 @@ struct TxRaceTerminalPill: View {
             )
 
         case .minedAsReplacement(_, let flow):
-            // U7/R6 (Codex round-3): kind-aware copy.
+            // U7: kind-aware copy.
             pillRow(
                 icon: "checkmark.seal.fill",
                 tint: AppTheme.accentGreen,
@@ -262,7 +262,7 @@ struct TxRaceTerminalPill: View {
         .accessibilityIdentifier("tx-race-retry")
     }
 
-    // MARK: - U7/R6 (Codex round-3) kind-aware copy
+    // MARK: - U7 kind-aware copy
     //
     // Static so callers can render identical copy outside this view (e.g.
     // for analytics labels or alerts) without instantiating the pill.

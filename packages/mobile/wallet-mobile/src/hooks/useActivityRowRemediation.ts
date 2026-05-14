@@ -161,7 +161,7 @@ export function useActivityRowRemediation(
     isStillPending: rawIsStillPending,
   } = useTxRace(originalTxHash)
 
-  // Stale-speedup filter (round-3 / round-4 plan decision): front-core's
+  // Stale-speedup filter: front-core's
   // `TxRaceRecord.kind` is intentionally still `'cancel' | 'speedup'` so
   // the SDK's `proveSpeedUp` primitive remains exercised by tests. At
   // the mobile-hook boundary we narrow to cancel-only — any non-cancel

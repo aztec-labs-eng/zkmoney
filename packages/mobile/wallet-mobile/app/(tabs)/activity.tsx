@@ -394,7 +394,7 @@ export function transformTransactions(
     // the row still renders, just without a fiat figure.
     const tokenAmount = tx.token?.amount ?? 0
     const tokenPrice = tx.token?.price ?? 0
-    // Codex round-3 MUST-FIX (U7/R6): emit `flowKind` on the activity row DTO
+    // Emit `flowKind` on the activity row DTO
     // so SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
     // eligibilityMicrocopy) can render kind-aware copy. Distinct from
     // `legKind` (original-vs-replacement-leg) — `flowKind` is the original
@@ -577,7 +577,7 @@ export function transformInFlightWithdrawals(
         // L2 burn is being prepared (`phase === "submitting"`); flips
         // false once the row reaches `l2_mined` or any terminal phase.
         legKind: "send" as const,
-        // Codex round-4 MUST-FIX (U7/R6): emit flowKind so withdraw
+        // Emit flowKind so withdraw
         // activity rows render the right kind-aware copy when the user
         // opens the detail sheet's CancelConfirmSheet / TxRaceTerminalPill
         // / eligibility microcopy. Without this, withdraw rows fall back
@@ -613,7 +613,7 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
       // `canShowCancel === false` (gated on phase === "submitting") so
       // the cancel sheet doesn't surface on already-mined / failed rows.
       legKind: "send" as const,
-      // Codex round-4 MUST-FIX (U7/R6): mirror flowKind onto the
+      // Mirror flowKind onto the
       // post-merge withdraw rows so the detail-sheet wire path renders
       // kind-aware copy uniformly across in-flight + completed rows.
       flowKind: "withdraw" as const,
@@ -669,7 +669,7 @@ function buildTxDetailDTO(
     // affordance renders. `remediation` mirrors the
     // `useActivityRowRemediation` hook output.
     leg: tx.legKind,
-    // Codex round-3 MUST-FIX (U7/R6): forward the original tx flow kind onto
+    // Forward the original tx flow kind onto
     // the detail DTO so SwiftUI surfaces (CancelConfirmSheet,
     // TxRaceTerminalPill, eligibilityMicrocopy) can render kind-aware copy.
     flowKind: tx.flowKind,
@@ -814,7 +814,7 @@ function TxDetailWithRemediation(props: {
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
-      // U4 round-1 MUST-FIX (Codex): only clear `steps` for transfer-kind
+      // U4: only clear `steps` for transfer-kind
       // rows — the modal owns proving UX for those. Bridge-kind rows
       // (deposit/withdrawal) populate `steps` from `buildBridgeTxDetailDTO`
       // and need them preserved so the SwiftUI detail sheet can render
@@ -875,13 +875,13 @@ function TxDetailWithRemediation(props: {
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
-              // FIX-MED2 (cancel-tx review round-2): use the persisted race
+              // FIX-MED2 (cancel-tx review): use the persisted race
               // kind so terminal copy renders the replacement leg even after
               // `inFlight` goes null. `inFlight` is the in-flight indicator
               // and is correctly null once the race is terminal — using it
               // would make every terminal row look like a regular send.
               leg: remediation.terminalLeg ?? baseDetail.leg,
-              // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the SwiftUI
+              // Pass flowKind so the SwiftUI
               // pill renders flow-aware copy.
               flowKind: baseDetail.flowKind,
               reason: remediation.errorReason,
@@ -904,14 +904,14 @@ function TxDetailWithRemediation(props: {
         // non-empty for terminal cancel races that actually submitted a
         // replacement leg.
         replacementTxHash: remediation.replacementTxHash,
-        // U12-followup #8 + cancel-ui round-1 MUST-FIX 2: gate the
+        // U12-followup #8: gate the
         // confirmation-sheet fee copy on the actual fee path. Under
         // `USE_SPONSOR_FPC` the sponsor pays the prove fee → $0 to user.
         // Off sponsor-FPC (SponsorZk + Quote fallback) the user pays a
         // real fee — until we wire a real estimate, fall through to "—"
         // so the copy doesn't lie.
         cancelFeeEstimate: cancelFeeCopy(),
-        // cancel-ui round-1 SHOULD-FIX 3: precise eligibility flag so the
+        // Precise eligibility flag so the
         // SwiftUI microcopy ("You can cancel until your payment mines.")
         // gates on actual eligibility instead of the coarse visibility
         // flag. Buttons stay on the visibility flag for continuous
@@ -946,9 +946,9 @@ function TxDetailWithRemediation(props: {
  * Map a `TxRaceTransitionalSignal` to user-facing copy for the SwiftUI
  * `inFlightStatusView`. The polling loop emits these on per-tick observations
  * that aren't yet terminal. Earlier we returned `null` for the
- * `replacement-tx-*` signals on the assumption they resolve in one tick —
- * Codex (cancel-ui review round-1 MUST-FIX) flagged that these signals can
- * persist (the original may stay pending and the replacement leg may be
+ * `replacement-tx-*` signals on the assumption they resolve in one tick,
+ * but these signals can persist (the original may stay pending and the
+ * replacement leg may be
  * genuinely dead). Suppressing then leaves the sheet stuck on the generic
  * "Cancelling…" copy with no indication that the cancellation died.
  *
@@ -1170,7 +1170,7 @@ export default function ActivityTab() {
       return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : selectedTx
     }
     if (selectedTx.kind === "withdrawal") {
-      // Smoke-feedback round-3 SHOULD-FIX (Codex): match by ANY of the
+      // Match by ANY of the
       // three identifiers the row could have been opened with. The sheet
       // can be opened pre-Mining (id = localId, no l2TxHash on the
       // record) and then U2's `detailedStatusOff` patches `l2TxHash` —

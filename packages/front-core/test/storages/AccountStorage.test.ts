@@ -237,7 +237,7 @@ describe("AccountStorage (single-account flat shape)", () => {
         JSON.stringify({ ...validAccount, transactions: legacy }),
       )
 
-      // Codex round-6 MUST-FIX: consume no longer strips. Caller writes the
+      // Consume no longer strips. Caller writes the
       // legacy rows to the new transaction key first, THEN calls strip. A
       // failure between those two steps must leave the legacy field readable.
       const consumed = await accounts.consumeLegacyTransactions()
