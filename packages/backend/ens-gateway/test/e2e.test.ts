@@ -83,8 +83,9 @@ async function registerUser(
   publicKey: string = USER_PUBLIC_KEY,
   l2Address: string = DUMMY_L2_ADDRESS,
 ): Promise<Response> {
-  // Each registration needs a unique tagging public key
+  // Each registration needs a unique tagging public key and xmtp address
   const tpk = "0x" + (++tpkCounter).toString(16).padStart(64, "0")
+  const xmtpAddress = "0x" + tpkCounter.toString(16).padStart(40, "0")
   return fetch(`${baseUrl}/register-tag`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -94,6 +95,7 @@ async function registerUser(
       taggingPublicKey: tpk,
       rollupId: ROLLUP_ID,
       signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
+      xmtpAddress,
       spendingPublicKey: publicKey,
       viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
       refundBasePublicKey: USER_REFUND_BASE_PUBLIC_KEY,
