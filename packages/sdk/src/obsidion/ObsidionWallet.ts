@@ -621,6 +621,7 @@ export class ObsidionWallet extends BaseWallet {
       skipTxValidation: true,
       skipFeeEnforcement: true,
       scopes: this.scopesFrom(opts.from),
+      senderForTags: this.senderForTagsFrom(opts.from),
     })
 
     const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
@@ -764,7 +765,10 @@ export class ObsidionWallet extends BaseWallet {
         const provePromise = proveTxWithProgress(
           this.pxe,
           txRequest,
-          this.scopesFrom(opts.from, opts.additionalScopes),
+          {
+            scopes: this.scopesFrom(opts.from, opts.additionalScopes),
+            senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+          },
           { perfLog: proveTxPerfLogs, logger: this.log },
         )
         // Pre-attach a guarded rejection handler on the bare promise so a
@@ -1154,7 +1158,10 @@ export class ObsidionWallet extends BaseWallet {
       return await proveTxWithProgress(
         this.pxe,
         txRequest,
-        this.scopesFrom(record.from),
+        {
+          scopes: this.scopesFrom(record.from),
+          senderForTags: this.senderForTagsFrom(record.from),
+        },
       )
     }, "cancel")
 
@@ -1281,7 +1288,10 @@ export class ObsidionWallet extends BaseWallet {
       return await proveTxWithProgress(
         this.pxe,
         txRequest,
-        this.scopesFrom(record.from),
+        {
+          scopes: this.scopesFrom(record.from),
+          senderForTags: this.senderForTagsFrom(record.from),
+        },
       )
     }, "speedup")
 
