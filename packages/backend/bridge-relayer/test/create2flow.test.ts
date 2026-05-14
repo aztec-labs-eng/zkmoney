@@ -36,7 +36,7 @@ import { computeAddress } from "@aztec/stdlib/keys"
 import { bigIntToBytes } from "../../../l1-bridge/src/utils.js"
 
 import {
-  deployBridgeContracts,
+  deployBridgeContractsWithRealNitro,
   initializePortal,
   mintTestTokens,
   loadArtifact,
@@ -48,14 +48,18 @@ import {
   loadStealthDepositBytecode,
   ObsidionStealthResolverAbi,
 } from "@obsidion/l1-bridge"
+import { LocalTEESignerClient, registerTeeSigner } from "../src/tee/index.js"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import {
   getSponsoredFPCInstance,
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   AssertedTokenContract,
+  DEFAULT_CONTRACTS,
   Network,
 } from "@obsidion/sdk"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import {
@@ -271,19 +275,52 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("DEPLOYING L1 CONTRACTS")
     console.log("=".repeat(60))
 
-    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, {
-      registry: registryAddress,
-      rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-      inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-      outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+    // Generate an ephemeral TEE signer for this test run. The Grumpkin pubkey
+    // gets baked into the Nitro fixture below, then mirrored to L2 via
+    // `registerTeeSigner` after portals are deployed.
+    const draftBridgeContext = {
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: L1_CHAIN_ID,
+      l2Bridge: AztecAddress.ZERO,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
-    })
+    }
+    const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
+
+    // Fixture timestamp must use L1 block time, not wall clock — the rollup
+    // setup may warp L1 forward, so a wall-clock timestamp would trip
+    // StaleTEEAttestation in TEERegistrationLib.
+    const l1Block = await publicClient.getBlock()
+
+    const l1Deployment = await deployBridgeContractsWithRealNitro(
+      relayerWallet,
+      publicClient,
+      {
+        registry: registryAddress,
+        rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+        inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+        outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+        rollupVersion: BigInt(nodeInfo.rollupVersion),
+      },
+      {
+        pubKeyX: teeSigner.publicKey.x,
+        pubKeyY: teeSigner.publicKey.y,
+        ethAddress: teeSigner.ethAddress,
+        encryptionPublicKey: teeSigner.encryptionPublicKey,
+      },
+      {
+        relayerPrivateKey: RELAYER_PRIVATE_KEY,
+        l1Chain: foundry,
+        l1RpcUrl: L1_RPC_URL,
+        l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+      },
+    )
     portalAddress = l1Deployment.tokenPortal
     l1TokenAddress = l1Deployment.testToken
     factoryAddress = l1Deployment.stealthDepositFactory!
     console.log(`   TokenPortal: ${portalAddress}`)
     console.log(`   TestERC20: ${l1TokenAddress}`)
     console.log(`   StealthDepositFactory: ${factoryAddress}`)
+    console.log(`   TEE eth: ${teeSigner.ethAddress.toString()}`)
 
     // -- Deploy L2 Bridge (token=ZERO initially) ------------------------------
     console.log("\n" + "=".repeat(60))
@@ -307,7 +344,12 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       network: Network.SANDBOX,
     }
 
-    bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount)
+    bridgeService = new BridgeService(
+      bridgeServiceConfig,
+      obsidionWallet,
+      adminAccount,
+      teeSigner,
+    )
 
     l2Bridge = (await bridgeService.deployL2Bridge(
       { portalAddress },
@@ -324,9 +366,47 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("INITIALIZING L2 CLAIMER & L1 PORTAL")
     console.log("=".repeat(60))
 
+    // Reify the signer with the real bridge context now that the L2 bridge
+    // address is known. Re-init the claimer so it picks up the new signer.
+    const reifiedSigner = teeSigner.withBridgeContext({
+      l1Portal: TeeEthAddress.fromString(portalAddress),
+      l1ChainId: L1_CHAIN_ID,
+      l2Bridge: l2BridgeAddress,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    })
+    await bridgeService.setTeeSigner(reifiedSigner)
     await bridgeService.initializeL2ClaimerWithToken(l2BridgeAddress)
 
     await initializePortal(relayerWallet, publicClient, portalAddress, l2BridgeAddress)
+
+    // Phase 4: register the TEE on L1 + propagate to L2 `approved_signers`.
+    // Without this, AssertedNote::create's seven validation predicates fail
+    // during PXE note discovery and `balance_of_private` would return 0.
+    console.log("\n" + "=".repeat(60))
+    console.log("REGISTERING TEE SIGNER")
+    console.log("=".repeat(60))
+    const bridgeArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
+    )
+    const extendedL1Client = createExtendedL1Client(
+      [L1_RPC_URL],
+      RELAYER_PRIVATE_KEY,
+      foundry,
+    )
+    await registerTeeSigner({
+      signer: reifiedSigner,
+      portal: l1Deployment.portal,
+      fixture: l1Deployment.fixture,
+      nitroValidatorAddress: l1Deployment.nitroValidatorAddress,
+      l2BridgeAddress,
+      bridgeArtifact,
+      wallet: obsidionWallet,
+      relayerAccount: adminAccount,
+      l1Client: extendedL1Client,
+      network: Network.SANDBOX,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+    })
+    console.log(`   TEE registered successfully`)
 
     // -- Alice's stealth identity ---------------------------------------------
     console.log("\n" + "=".repeat(60))

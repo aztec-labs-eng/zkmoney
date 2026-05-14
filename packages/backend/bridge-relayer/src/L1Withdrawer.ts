@@ -3,40 +3,52 @@
  *
  * After the L2 bridge `withdraw(from, l1_recipient, amount)` runs, tokens
  * are burned on L2 and an L2→L1 message is placed in the Aztec outbox.
- * This module waits for the block to be proven, then submits the outbox
- * proof to `TEEPortal.withdraw` to release ERC20 to the L1 recipient.
+ * This module waits for the burn block to be proven, then drives oxide's
+ * `withdrawPublished` helper which:
+ *   1. Fetches the burn tx's `publish_withdrawal` log via
+ *      `fetchPublishedWithdrawal` (yields `(l1Recipient, amount, exitSig,
+ *      anchorBlockHash)`).
+ *   2. Computes the L2→L1 outbox membership witness.
+ *   3. Asks the TEE signer for `signExitFinalization` over
+ *      `buildWithdrawalFinalDigest({ archiveRoot, withdrawalDigest, messageHash })`.
+ *   4. Submits `TEEPortal.withdraw` with the real `_withdrawalDigest` /
+ *      `_teeSignature`.
  *
- * TEEPortal.withdraw requires a TEE-attested ECDSA signature (`_teeSignature`)
- * over a final digest derived from the archive root, `_withdrawalDigest`, and
- * the outbox message hash. Until Phase 4 of `oxide-integration.md` lands, the
- * relayer can build the call but on-chain verification will revert with
- * `UnregisteredTEE` — wire `TEESignerClient` here when the attestation seam
- * is real.
+ * Caller responsibility: fetch `archiveRoot = rollup.archiveAt(epochNumber)`
+ * for the proven epoch the burn lives in, before invoking us. We resolve it
+ * inline here from the existing rollup contract address in the relayer config.
+ *
+ * Retained from the pre-Phase-4 implementation: outer retry loop,
+ * AlreadyConsumedError sentinel, MessageConsumed event scan for recovering
+ * a prior L1 txHash, and `waitForProvenBlock`.
  */
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
 import { TxHash } from "@aztec/stdlib/tx"
+import { computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
 import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
 import { getContract, type Address, type Chain, type Hex } from "viem"
 import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
+import { RollupAbi } from "@aztec/l1-artifacts/RollupAbi"
 // Use the vendored oxide TEEPortal ABI rather than @aztec/l1-artifacts/
 // TokenPortalAbi (the generic Aztec sample portal). The withdraw signature
-// is `(address, uint256, uint256, uint256, bytes32[], uint256, bytes32, bytes)`
-// — the trailing `_withdrawalDigest` + `_teeSignature` are the TEE-attestation
-// seam.
+// is `(address, uint256, uint256, uint256, bytes32[], uint256, bytes32, bytes)`.
 import { TEEPortalAbi } from "@obsidion/l1-bridge"
 import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
 import type { EpochNumber } from "@aztec/foundation/schemas"
 import type { SiblingPath } from "@aztec/foundation/trees"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { TEEPortalContract } from "@oxide/l1-contracts"
+import { withdrawPublished } from "@oxide/oxide-client/l1_operations.js"
+import type { ITEESigner } from "./tee/index.js"
 
 /**
  * Configuration for L1Withdrawer
@@ -116,6 +128,7 @@ export class L1Withdrawer {
     private aztecNode: AztecNode,
     private wallet: ObsidionWalletBackend,
     private adminAccount: BaseAccount,
+    private teeSigner: ITEESigner,
     config: L1WithdrawerConfig,
     logger?: Logger,
   ) {
@@ -255,45 +268,46 @@ export class L1Withdrawer {
   }
 
   /**
-   * Withdraws funds from the portal by consuming an L2 to L1 message. Returns once the tx is mined on L1.
-   * @param amount - Amount to withdraw.
-   * @param recipient - Who will receive the funds.
-   * @param epochNumber - Epoch number of the message.
-   * @param messageIndex - Index of the message.
-   * @param siblingPath - Sibling path of the message.
+   * Drive `TEEPortal.withdraw` via oxide's `withdrawPublished` helper —
+   * fetches the burn tx's `publish_withdrawal` log, builds the outbox
+   * membership witness, asks the TEE for the final-digest ECDSA signature,
+   * and submits the call. Wraps with the already-consumed recovery path.
+   *
+   * @param burnTxHash    Hash of the L2 burn tx that emitted `publish_withdrawal`.
+   * @param l2BridgeAddress L2 AssertedTokenContract address.
+   * @param epochNumber   Outbox epoch the burn lives in; used for the
+   *                      already-consumed precheck and `rollup.archiveAt`.
+   * @param messageIndex  Outbox leaf index of the burn's L2→L1 message.
+   * @param siblingPath   Membership-witness sibling path.
+   * @param extendedClient Pre-built ExtendedViemWalletClient.
    */
   public async withdrawFunds(
-    amount: bigint,
-    recipient: EthAddress,
+    burnTxHash: TxHash,
+    l2BridgeAddress: AztecAddress,
     epochNumber: EpochNumber,
     messageIndex: bigint,
     siblingPath: SiblingPath<number>,
     extendedClient: ExtendedViemWalletClient,
   ): Promise<Hex> {
     this.logger.info(
-      `Sending L1 tx to consume message at epoch ${epochNumber} index ${messageIndex} to withdraw ${amount}`,
+      `Finalizing L2→L1 withdrawal: burn=${burnTxHash.toString()}, epoch=${epochNumber}, index=${messageIndex}`,
     )
     if (!this.contracts) {
       this.contracts = await this.getContracts(extendedClient)
     }
 
+    // Already-consumed precheck — preserves the recovery path so a re-run
+    // after a partial success surfaces as `done` with the prior L1 txHash
+    // rather than reverting.
     const messageLeafId = getL2ToL1MessageLeafId({ leafIndex: messageIndex, siblingPath })
     const isConsumedBefore = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
       BigInt(epochNumber),
       messageLeafId,
     ])
     if (isConsumedBefore) {
-      // A previous withdraw attempt already consumed this message — the
-      // withdrawal succeeded. Resolve the tx hash from the MessageConsumed
-      // event so the client bubble shows "done" with a working Etherscan
-      // link, rather than `failed`. If event lookup fails (log compaction,
-      // RPC issue), fall back to surfacing a distinct "already-consumed"
-      // sentinel so the job worker marks it done with no tx hash.
       this.logger.info(
         `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed; recovering l1 txHash`,
       )
-      // messageLeafId is a bigint; convert to the 32-byte hex the event log
-      // uses. Pad to 64 nibbles so the topic filter matches.
       const messageHashHex: Hex = `0x${messageLeafId.toString(16).padStart(64, "0")}`
       const priorTxHash = await this.findMessageConsumedTxHash(
         extendedClient,
@@ -303,58 +317,63 @@ export class L1Withdrawer {
       if (priorTxHash) {
         return priorTxHash
       }
-      // Last resort: throw a distinguishable error so the worker can decide
-      // whether to mark the job done without an l1TxHash.
       throw new AlreadyConsumedError(
         `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed (prior tx hash unavailable)`,
       )
     }
 
-    // Call `TEEPortal.withdraw(address, uint256, uint256, uint256, bytes32[],
-    // uint256, bytes32, bytes)`. `_epochNumber` is the L2 outbox epoch the
-    // message landed in; `_checkpointNumber` is the proven-rollup checkpoint
-    // (today they coincide — the relayer treats the epoch as the checkpoint).
-    // `_withdrawalDigest` is the per-op identifier the TEE signs off-chain
-    // (Phase 4 of oxide-integration.md); until that wiring lands, pass a
-    // deterministic-but-arbitrary digest (the message leaf id) so the on-chain
-    // replay map is well-keyed. `_teeSignature` is empty bytes — the on-chain
-    // `ECDSA.recover` will revert with `UnregisteredTEE` until a real signer
-    // is plumbed.
-    const withdrawalDigest: Hex = `0x${messageLeafId.toString(16).padStart(64, "0")}`
-    const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
-      recipient.toString(),
-      amount,
-      BigInt(epochNumber),
-      messageIndex,
-      siblingPath.toBufferArray().map((buf: Buffer): Hex => `0x${buf.toString("hex")}`),
-      BigInt(epochNumber),
-      withdrawalDigest,
-      "0x",
-    ])
-
-    // Hard timeout on the L1 receipt wait so a stuck RPC can't park a worker
-    // slot indefinitely. The 180s budget covers the block-time window plus a
-    // few retries; anything longer is a stuck mempool and a human-visible
-    // incident worth surfacing.
-    const RECEIPT_TIMEOUT_MS = 180_000
-    const txHashSent = await extendedClient.writeContract(withdrawRequest)
-    const txReceipt = await extendedClient.waitForTransactionReceipt({
-      hash: txHashSent,
-      timeout: RECEIPT_TIMEOUT_MS,
+    // Resolve the archive root for the burn's checkpoint. The relayer treats
+    // epoch as checkpoint today (1:1 in sandbox); production may diverge.
+    const rollup = getContract({
+      address: this.config.rollupAddress,
+      abi: RollupAbi,
+      client: extendedClient,
     })
-    const txHash = txReceipt.transactionHash
+    const archiveRootHex = (await rollup.read.archiveAt([BigInt(epochNumber)])) as Hex
+    const archiveRoot = Fr.fromString(archiveRootHex)
+    this.logger.info(`Archive root @ checkpoint ${epochNumber}: ${archiveRoot.toString()}`)
 
+    // Build oxide's typed portal wrapper bound to the deployed address.
+    // `withdrawPublished` uses this for the actual `.write.withdraw(...)`.
+    const teePortal = new TEEPortalContract(
+      extendedClient,
+      EthAddress.fromString(this.config.portalAddress),
+    )
+
+    // Call oxide's withdrawPublished — runs the full flow:
+    //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, exitSig, anchorBlockHash)
+    //   signer.signExitFinalization({ archiveRoot, withdrawalDigest, messageHash }) → finalDigest + ECDSA
+    //   portal.withdraw(...) with all 8 args
+    const writeResult = await withdrawPublished(
+      {
+        portal: teePortal,
+        node: this.aztecNode,
+        signer: this.teeSigner,
+        contract: l2BridgeAddress,
+      },
+      { txHash: burnTxHash, archiveRoot },
+      { waitForReceipt: true },
+    )
+
+    if (!writeResult.txHash) {
+      throw new Error(
+        `withdrawPublished returned no L1 txHash (epoch=${epochNumber}, index=${messageIndex})`,
+      )
+    }
+
+    // Post-write integrity check: ensure the message is actually consumed.
+    // (Belt-and-suspenders — withdrawPublished already verified the receipt.)
     const isConsumedAfter = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
       BigInt(epochNumber),
       messageLeafId,
     ])
     if (!isConsumedAfter) {
       throw new Error(
-        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} height ${siblingPath.pathSize} not consumed after withdrawal`,
+        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} not consumed after withdrawal`,
       )
     }
 
-    return txHash
+    return writeResult.txHash
   }
 
   /**
@@ -416,11 +435,11 @@ export class L1Withdrawer {
     }
     this.logger.info(`  Leaf index: ${witness.leafIndex}, Epoch: ${witness.epochNumber}`)
 
-    // Step 5: Call portal.withdraw() inline (mirrors L1TokenPortalManager.withdrawFunds)
-    // so we can capture the tx hash that withdrawFunds discards.
+    // Step 5: Drive `withdrawPublished` via withdrawFunds — fetches the
+    // burn log, signs the final digest with the TEE, submits the L1 call.
     const l1txHash = await this.withdrawFunds(
-      params.amount,
-      EthAddress.fromString(params.recipient),
+      txHash,
+      params.l2BridgeAddress,
       witness.epochNumber,
       witness.leafIndex,
       witness.siblingPath,

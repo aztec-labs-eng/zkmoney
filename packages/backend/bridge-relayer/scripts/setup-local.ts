@@ -18,13 +18,16 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
+import { deployBridgeContractsWithRealNitro, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
+import { LocalTEESignerClient, registerTeeSigner } from "../src/tee/index.js"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { RelayerState } from "../src/RelayerState.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { EmailRegistryService } from "@obsidion/sdk"
+import { EmailRegistryService, Network } from "@obsidion/sdk"
 import {
   AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
   L1_CHAIN_ID as CORE_L1_CHAIN_ID,
@@ -125,18 +128,52 @@ async function main() {
   console.log("STEP 1: Deploy L1 contracts")
   console.log("=".repeat(60))
 
-  // Use `as any` to work around viem type strictness with EIP-7702 authorization
-  const l1Deployment = await deployBridgeContracts(relayerL1Wallet as any, publicClient as any, {
-    registry: l1Addrs.registryAddress.toString() as `0x${string}`,
-    rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-    inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-    outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+  // Build an ephemeral TEE signer for this local-network run. Tests bake the
+  // signer's Grumpkin pubkey into a Nitro fixture before deploying the
+  // portal; production loads keys from env (TEE_GRUMPKIN_SK / TEE_SECP_SK).
+  const draftBridgeContext = {
+    l1Portal: TeeEthAddress.ZERO,
+    l1ChainId: L1_CHAIN_ID,
+    l2Bridge: AztecAddress.ZERO,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
-  })
+  }
+  const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
+  console.log(`  TEE eth address: ${teeSigner.ethAddress.toString()}`)
+  console.log(`  TEE Grumpkin pubkey: (x=${teeSigner.publicKey.x.toString().slice(0, 10)}..., y=${teeSigner.publicKey.y.toString().slice(0, 10)}...)`)
+
+  // L1 block time, not wall clock — the rollup setup warps L1 forward and
+  // wall-clock fixtures would trip StaleTEEAttestation.
+  const l1Block = await publicClient.getBlock()
+
+  // Use `as any` to work around viem type strictness with EIP-7702 authorization
+  const l1Deployment = await deployBridgeContractsWithRealNitro(
+    relayerL1Wallet as any,
+    publicClient as any,
+    {
+      registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+      rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+      inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+      outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    },
+    {
+      pubKeyX: teeSigner.publicKey.x,
+      pubKeyY: teeSigner.publicKey.y,
+      ethAddress: teeSigner.ethAddress,
+      encryptionPublicKey: teeSigner.encryptionPublicKey,
+    },
+    {
+      relayerPrivateKey: RELAYER_PRIVATE_KEY,
+      l1Chain: foundry,
+      l1RpcUrl: L1_RPC_URL,
+      l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+    },
+  )
   const portalAddress = l1Deployment.tokenPortal
   const l1TokenAddress = l1Deployment.testToken
   console.log(`  TokenPortal:  ${portalAddress}`)
   console.log(`  TestERC20:    ${l1TokenAddress}`)
+  console.log(`  NitroValidator: ${l1Deployment.nitroValidatorAddress}`)
 
   // ── STEP 2: Create relayer backend ──────────────────────────────────────
 
@@ -154,6 +191,7 @@ async function main() {
       portalAddress,
       tokenAddress: l1TokenAddress,
       dataDirectory: "pxe-relayer-local",
+      teeSigner,
     },
     new RelayerState(),
   )
@@ -245,6 +283,37 @@ async function main() {
     l2BridgeAddress,
   )
   console.log("  Portal initialized")
+
+  // Reify the signer with the deployed (portal, l2Bridge) tuple, then run
+  // the L1 registerTee → L2 consume_signer_registration sequence. Without
+  // this, the bridge's `validate_note` predicates fail (oxide-integration.md
+  // §172-200) and `balance_of_private` silently returns 0 for every claim.
+  const reifiedSigner = teeSigner.withBridgeContext({
+    l1Portal: TeeEthAddress.fromString(portalAddress),
+    l1ChainId: L1_CHAIN_ID,
+    l2Bridge: l2BridgeAddress,
+    rollupVersion: BigInt(nodeInfo.rollupVersion),
+  })
+  await bridgeService.setTeeSigner(reifiedSigner)
+
+  console.log("\n" + "=".repeat(60))
+  console.log("STEP 5b: Register TEE signer on L1 + L2")
+  console.log("=".repeat(60))
+  const extendedL1Client = createExtendedL1Client([L1_RPC_URL], RELAYER_PRIVATE_KEY, foundry)
+  await registerTeeSigner({
+    signer: reifiedSigner,
+    portal: l1Deployment.portal,
+    fixture: l1Deployment.fixture,
+    nitroValidatorAddress: l1Deployment.nitroValidatorAddress,
+    l2BridgeAddress,
+    bridgeArtifact,
+    wallet: relayer.backend,
+    relayerAccount: adminAccount,
+    l1Client: extendedL1Client,
+    network: Network.SANDBOX,
+    feePaymentMethod: sponsoredFeePaymentMethod,
+  })
+  console.log("  TEE signer registered (L1 + L2)")
 
   // ── STEP 6: Mint test tokens to user wallet ─────────────────────────────
 

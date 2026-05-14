@@ -243,6 +243,52 @@ export const TEEPortalAbi = [
     stateMutability: "nonpayable",
   },
 
+  // TEE signer registration (Phase 4 of oxide-integration.md).
+  // `setApprovedTeePcr0` is admin-only (owner of the portal). `verifyTeeCACert`
+  // is permissionless but cached — the first call walks the cabundle and
+  // stages the result; subsequent calls early-exit. `registerTee` consumes a
+  // Nitro attestation that binds (tee, pubKeyX, pubKeyY, x25519PubKey) to an
+  // approved PCR0 and a verified cert chain. On success it emits `TEEAdded`
+  // and enqueues an L1->L2 `register_signer` message; the L2 bridge consumes
+  // that via `consume_signer_registration`.
+  {
+    name: "setApprovedTeePcr0",
+    type: "function",
+    inputs: [
+      { name: "_pcr0Hash", type: "bytes32" },
+      { name: "_approved", type: "bool" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "verifyTeeCACert",
+    type: "function",
+    inputs: [
+      { name: "_caBundle", type: "bytes" },
+      { name: "_parentCertHash", type: "bytes32" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "registerTee",
+    type: "function",
+    inputs: [
+      { name: "_attestationTbs", type: "bytes" },
+      { name: "_signature", type: "bytes" },
+      { name: "_teePubKeyX", type: "bytes32" },
+      { name: "_teePubKeyY", type: "bytes32" },
+      { name: "_tee", type: "address" },
+      { name: "_x25519PubKey", type: "bytes32" },
+    ],
+    outputs: [
+      { name: "key", type: "bytes32" },
+      { name: "index", type: "uint256" },
+    ],
+    stateMutability: "nonpayable",
+  },
+
   // Events
   {
     name: "Initialized",
@@ -267,6 +313,31 @@ export const TEEPortalAbi = [
       { name: "amount", type: "uint256", indexed: false },
     ],
   },
+  {
+    name: "TEEAdded",
+    type: "event",
+    inputs: [
+      { name: "tee", type: "address", indexed: true },
+      { name: "pubKeyX", type: "bytes32", indexed: false },
+      { name: "pubKeyY", type: "bytes32", indexed: false },
+      { name: "x25519PubKey", type: "bytes32", indexed: false },
+      { name: "messageKey", type: "bytes32", indexed: false },
+      { name: "index", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    name: "TEEPcr0ApprovalUpdated",
+    type: "event",
+    inputs: [
+      { name: "pcr0Hash", type: "bytes32", indexed: true },
+      { name: "approved", type: "bool", indexed: false },
+    ],
+  },
+  {
+    name: "TEECACertVerified",
+    type: "event",
+    inputs: [{ name: "certHash", type: "bytes32", indexed: true }],
+  },
 
   // Errors
   { name: "AlreadyInitialized", type: "error", inputs: [] },
@@ -275,6 +346,9 @@ export const TEEPortalAbi = [
   { name: "WithdrawalAlreadyClaimed", type: "error", inputs: [] },
   { name: "UnregisteredTEE", type: "error", inputs: [] },
   { name: "FrozenPortal", type: "error", inputs: [] },
+  { name: "UnapprovedPcr0", type: "error", inputs: [] },
+  { name: "UnverifiedCACert", type: "error", inputs: [] },
+  { name: "TeeAlreadyRegistered", type: "error", inputs: [] },
 ] as const
 
 export const StealthDepositFactoryAbi = [

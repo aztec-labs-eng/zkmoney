@@ -18,6 +18,8 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { BridgeService, type BridgeServiceConfig } from "./BridgeService.js"
+import { LocalTEESignerClient, type ITEESigner } from "./tee/index.js"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -57,6 +59,10 @@ export interface RelayerBackendConfig {
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
   logScanLookbackBlocks?: number
+  /** Pre-constructed TEE signer (e.g. from `LocalTEESignerClient.ephemeral`
+   *  in tests). If omitted, falls back to `LocalTEESignerClient.fromEnv` which
+   *  requires `TEE_GRUMPKIN_SK` and `TEE_SECP_SK` env vars. */
+  teeSigner?: ITEESigner
 }
 
 export interface RelayerBackendResult {
@@ -171,10 +177,24 @@ export async function createRelayerBackend(
     feePaymentMethod: sponsoredFeePaymentMethod,
   }
 
+  // TEE signer: caller-supplied (test/setup scripts) or constructed from
+  // env vars (production). The bridge context here uses whatever addresses
+  // are known at boot; setup scripts call `bridgeService.setTeeSigner(
+  // signer.withBridgeContext({...}))` once the real L2 bridge is deployed.
+  const draftBridgeContext = {
+    l1Portal: EthAddress.fromString(config.portalAddress),
+    l1ChainId: config.l1ChainId,
+    l2Bridge: config.l2BridgeAddress ?? AztecAddress.ZERO,
+    rollupVersion: 0n,
+  }
+  const teeSigner =
+    config.teeSigner ?? (await LocalTEESignerClient.fromEnv(draftBridgeContext))
+
   const bridgeService = new BridgeService(
     bridgeServiceConfig,
     backend,
     adminAccount as BaseAccount,
+    teeSigner,
     relayerAccount as BaseAccount,
   )
 

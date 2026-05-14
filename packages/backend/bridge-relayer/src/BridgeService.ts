@@ -23,6 +23,7 @@ import { CLAIM_TIMEOUT_MS } from "./constants.js"
 import { withTimeout } from "./utils.js"
 import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
 import type { JobPhase } from "./JobQueue.js"
+import type { ITEESigner } from "./tee/index.js"
 
 /**
  * Configuration for BridgeService
@@ -74,18 +75,21 @@ export class BridgeService extends ServiceContractBase {
   private serviceConfig: BridgeServiceConfig
   private adminAccount: BaseAccount
   private relayerAccount: BaseAccount
+  private teeSigner: ITEESigner
   private tokenAddress?: AztecAddress
 
   constructor(
     config: BridgeServiceConfig,
     wallet: ObsidionWalletBackend,
     adminAccount: BaseAccount,
+    teeSigner: ITEESigner,
     relayerAccount?: BaseAccount,
   ) {
     super("assertedToken", wallet, undefined, adminAccount)
 
     this.serviceConfig = config
     this.adminAccount = adminAccount
+    this.teeSigner = teeSigner
     this.relayerAccount = relayerAccount ?? adminAccount
     this.serviceLogger = createLogger("BridgeService")
     this.publicClient = createPublicClient({
@@ -170,16 +174,21 @@ export class BridgeService extends ServiceContractBase {
     const bridgeAddress = await this.getContractAddress()
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
 
-    this.l2Claimer = new L2Claimer(this.wallet as ObsidionWalletBackend, this.relayerAccount, {
-      bridgeAddress,
-      bridgeArtifact,
-      tokenAddress: this.tokenAddress,
-      portalAddress: this.serviceConfig.l1Config.portalAddress,
-      l1ChainId: this.serviceConfig.l1ChainId,
-      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-      network: this.serviceConfig.network,
-      feePaymentMethod: this.serviceConfig.feePaymentMethod,
-    })
+    this.l2Claimer = new L2Claimer(
+      this.wallet as ObsidionWalletBackend,
+      this.relayerAccount,
+      this.teeSigner,
+      {
+        bridgeAddress,
+        bridgeArtifact,
+        tokenAddress: this.tokenAddress,
+        portalAddress: this.serviceConfig.l1Config.portalAddress,
+        l1ChainId: this.serviceConfig.l1ChainId,
+        timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+        network: this.serviceConfig.network,
+        feePaymentMethod: this.serviceConfig.feePaymentMethod,
+      },
+    )
   }
 
   private async initializeL1Withdrawer(): Promise<void> {
@@ -189,6 +198,7 @@ export class BridgeService extends ServiceContractBase {
       (this.wallet as ObsidionWalletBackend).node,
       this.wallet as ObsidionWalletBackend,
       this.adminAccount,
+      this.teeSigner,
       {
         portalAddress: this.serviceConfig.l1Config.portalAddress,
         tokenAddress: this.serviceConfig.l1Config.tokenAddress,
@@ -241,6 +251,23 @@ export class BridgeService extends ServiceContractBase {
 
   getRelayerAddress(): string {
     return this.relayerAccount.getAddress().toString()
+  }
+
+  /** TEE signer used for L2 note attestation + L1 exit ECDSA. Wired through
+   *  L2Claimer (claim) and L1Withdrawer (withdraw). Setup scripts use this
+   *  to invoke `registerTeeSigner` once the L2 bridge address is known. */
+  getTeeSigner(): ITEESigner {
+    return this.teeSigner
+  }
+
+  /** Override the TEE signer. Useful after bridge deployment to swap in a
+   *  signer bound to the freshly-known `BridgeContext` (l1Portal + l2Bridge
+   *  +rollupVersion). Re-initializes the claimer to pick up the new signer. */
+  async setTeeSigner(signer: ITEESigner): Promise<void> {
+    this.teeSigner = signer
+    if (this.tokenAddress) {
+      await this.initializeL2Claimer()
+    }
   }
 
   // ===========================================================================

@@ -1,9 +1,12 @@
 # Oxide Integration Plan
 
 **Owner:** L1/L2 bridge integration
-**Status:** Phases 0–3 landed (2026-05-14, structural). Phase 3's "Done-when"
-sandbox E2E is blocked on Phase 4 — see Phase 2+3 status notes below. Phases
-4–7 remain.
+**Status:** Phases 0–3 landed (2026-05-14, structural). Phase 4 partially
+landed (2026-05-14): claim path + L1 finalize are wired through real
+oxide-client `submit()` / `withdrawPublished`; TEE signer registration
+choreography is automated. The user-driven L2 burn (TokenBridgeService) and
+in-L2 transfer (TokenService) still call the bridge directly and need a
+ServiceBase rewire — see Phase 4 status notes. Phases 5–7 remain.
 **Date:** 2026-05-13
 
 > ## Status notes — 2026-05-14
@@ -242,6 +245,128 @@ sandbox E2E is blocked on Phase 4 — see Phase 2+3 status notes below. Phases
 > - Sandbox `create2flow.test.ts` test 2 (deposit + claim + recipient
 >   balance) ✗ — L1 + L2 txs land but recipient balance read returns 0,
 >   blocked on Phase 4 per the finding above.
+
+> ## Status notes — 2026-05-14 (Phase 4 partial)
+>
+> The blocker from the Phase 2+3 notes is resolved on the claim + L1 finalize
+> sides. The user-driven L2 burn / transfer paths still go directly to
+> `bridge.methods.X(...).send(...)` and remain broken — those require a
+> non-trivial `ServiceBase.sendAndWait` rewire (proving scope + cancellation
+> + persistence) and are tracked as Phase 4 follow-ups.
+>
+> ### What landed
+>
+> - **Full oxide-client workspace.** Added `tee-attestation`, `l1-contracts`,
+>   `escape-door-proof`, and `oxide-client` to `pnpm-workspace.yaml`.
+>   `build-oxide-tee.mjs` now drives the full upstream build chain
+>   (`yarn install` + 2 `forge build`s in `vendor/oxide/l1-contracts/` +
+>   `gen_abis.mjs` + escape-door-proof JSON stub + topological tsc-build),
+>   gated by sentinel files. Cold build ~90s; subsequent runs short-circuit.
+> - **TEE signer plumbing.** New `packages/backend/bridge-relayer/src/tee/`:
+>   - `ITEESigner` — extends oxide's `TeeSigner` with the ethAddress +
+>     X25519 pubkey + bridge context Phase 4 needs.
+>   - `LocalTEESignerClient.fromEnv` (reads `TEE_GRUMPKIN_SK` / `TEE_SECP_SK`)
+>     and `.ephemeral` (sandbox tests). Wraps oxide's `LocalTeeSigner`.
+>   - `RemoteTEESignerClient` — stub for HTTP-enclave path; throws.
+>   - `registerTeeSigner` — drives the full L1→L2 register choreography
+>     transplanted from oxide's `bridge_factory.ts`.
+> - **`TEEPortalAbi` extended** ([packages/l1-bridge/src/contracts/index.ts](packages/l1-bridge/src/contracts/index.ts))
+>   with `setApprovedTeePcr0`, `verifyTeeCACert`, `registerTee`, three
+>   events (`TEEAdded`, `TEEPcr0ApprovalUpdated`, `TEECACertVerified`), and
+>   three new errors.
+> - **`deployBridgeContractsWithRealNitro`** in
+>   [packages/l1-bridge/src/deploy.ts](packages/l1-bridge/src/deploy.ts).
+>   Deploys `TestCertManager` (seeded with the fixture's root), real
+>   `NitroValidator`, `MockPredicate`, `EscapeDoorVerifier`, and `TEEPortal`
+>   via oxide's deploy helpers. Returns the typed `TEEPortalContract` + the
+>   Nitro attestation fixture pinned to caller-supplied TEE keys. The
+>   pre-existing `deployBridgeContracts` (zero-address path) stays for tests
+>   that don't need registration.
+> - **`L2Claimer.claimPrivate` swap.** Now calls `submit()` from
+>   `@oxide/oxide-client/l2_operations.js`. Drops manual `SEED_CAPSULE_SLOT`
+>   capsule construction — oxide handles seed + strict-mode + signature
+>   capsules + DA capsules + per-tx publish_da. Retry-on-`NullifierConflictError`
+>   /`ClaimTimeoutError` loop preserved; per-attempt fee escalation dropped
+>   (submit doesn't expose it).
+> - **`L1Withdrawer.withdrawToL1` swap.** Now wraps `withdrawPublished` from
+>   `@oxide/oxide-client/l1_operations.js`. Reads `archiveRoot` via
+>   `Rollup.archiveAt(epoch)` on the L1 rollup contract. The
+>   already-consumed precheck + `MessageConsumed` event scan + receipt
+>   timeout are preserved.
+> - **`BridgeService`** now takes a required `teeSigner: ITEESigner` arg,
+>   exposes `getTeeSigner()` / `setTeeSigner()`, threads the signer into both
+>   `L2Claimer` and `L1Withdrawer`.
+> - **`createRelayerBackend`** accepts an optional `teeSigner` (used by tests
+>   for ephemeral keys); falls back to `LocalTEESignerClient.fromEnv` in
+>   production.
+> - **`setup-local.ts`** rewired: generates an ephemeral signer, deploys via
+>   `deployBridgeContractsWithRealNitro`, runs `registerTeeSigner` after
+>   portal initialization. The script is self-contained — no env vars needed
+>   for sandbox.
+> - **`create2flow.test.ts`** test 2 updated to use the real-Nitro deploy +
+>   `registerTeeSigner` + `LocalTEESignerClient.ephemeral`. The structural
+>   pieces of Phase 3's "Done-when" are in place; sandbox E2E run is
+>   deferred to local verification.
+> - **`docs/operations/tee.md`** new — covers signer onboarding, key rotation,
+>   the four DA-capsule tags, sandbox vs testnet attestation, and incident
+>   response.
+> - **`deployed-contracts.json`** — stale `assertedToken.address.testnet`
+>   cleared; needs a redeploy on next testnet push.
+>
+> ### Deviations from the plan body
+>
+> - **Build infrastructure was the irreducible cost.** Adding `@oxide/oxide-client`
+>   to the workspace required threading through Foundry artifacts that
+>   don't ship with the submodule: `vendor/oxide/l1-contracts/` needs
+>   `yarn install` + `forge build`, the nested `nitro-validator` needs
+>   its own `forge build`, and `escape-door-proof` JSON-imports a Phase 6
+>   Noir artifact that doesn't exist. The build script now handles all
+>   four upstream steps with sentinel-file gating; cold build ~90s.
+> - **`viem` unification.** Adding `@aztec/ethereum` as an `l1-bridge`
+>   devDep surfaced a viem mismatch (l1-bridge was on stock `viem@^2.21.0`,
+>   bridge-relayer was on `npm:@aztec/viem@2.38.2`). Pinned l1-bridge to
+>   the @aztec/viem fork.
+> - **Per-attempt fee escalation dropped from L2Claimer.** `submit()` doesn't
+>   take per-call gas settings — it builds a `BatchCall` internally. Retry
+>   on conflict still happens but fees aren't escalated. If prod sees
+>   mempool churn we'll need to hoist the simulation out of the retry loop.
+>
+> ### Phase 4 follow-ups (not landed in this PR)
+>
+> - **`TokenBridgeService.exitToL1Private` rewire** through `submit()`.
+>   Currently calls `bridge.methods.withdraw(...).send(...)` directly with
+>   no DA capsules — the burn tx won't carry the `publish_withdrawal` log
+>   that `L1Withdrawer.withdrawToL1` relies on, so end-to-end user-driven
+>   withdraw is still broken. The rewire needs to push the
+>   simulate→collect→sign flow through `ServiceBase.sendAndWait` (proving
+>   scope, op-id minting, persistence, cancellation gate). Estimated ~150
+>   LoC + careful integration with front-core's `useWithdrawFlow`.
+> - **`TokenService.sendToken` rewire** — same shape as above. In-L2
+>   transfer is broken for the same reason: no DA capsules → `validate_note`
+>   fails → recipient note silently dropped during PXE discovery.
+> - **L1Withdrawer + L2Claimer unit tests** were skipped (`describe.skip`)
+>   with tracking comments — they target the pre-Phase-4 direct-call paths.
+>   Rewrite against mocked `submit()` / `withdrawPublished` is a follow-up.
+> - **Sandbox E2E verification (Phase 3 "Done-when").** `aztec start
+>   --local-network` + the updated `create2flow.test.ts` test 2 should run
+>   `balance_of_private(alice) === DEPOSIT_AMOUNT`. Local verification
+>   pending.
+> - **Mobile build path untested.** Phase 3's mobile-fork concern (Grumpkin
+>   Schnorr signing inside the mobile fork's JSI prover) still applies.
+>   This PR moved that bar — `LocalTEESignerClient` uses Node-only crypto
+>   so the mobile wallet would need a remote-signer flow regardless. Hold
+>   the mobile concern open.
+> - **`RemoteTEESignerClient` is a throwing stub.** Real HTTP enclave
+>   plumbing lands when there's an attested enclave service to talk to.
+>
+> **Verified green after the change set:**
+> - `pnpm install` resolves cleanly.
+> - `pnpm --filter @obsidion/l1-bridge build` ✓.
+> - `pnpm --filter @obsidion/sdk build` ✓.
+> - `pnpm build:backend` (full chain) ✓.
+> - `pnpm test` in `bridge-relayer`: 109 passed, 23 skipped (the
+>   pre-Phase-4 fee-bump + direct-withdraw test suites). 0 failed.
+> - `pnpm test` in `front-core`: 487 passed.
 
 
 

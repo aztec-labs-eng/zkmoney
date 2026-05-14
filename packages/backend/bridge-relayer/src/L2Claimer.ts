@@ -3,28 +3,41 @@
  *
  * This module waits for L1→L2 messages to be consumable and then
  * executes the claim on L2 to mint tokens to the recipient.
+ *
+ * Phase 4 (oxide-integration.md): the claim path runs through
+ * `@oxide/oxide-client/l2_operations.js::submit()`, which:
+ *   1. Simulates the claim with only a seed capsule to collect offchain effects.
+ *   2. Builds a `TokenOperation` (claim has empty `spentNotes`, one `createdNote`,
+ *      one `DepositClaim` with inbox membership witness).
+ *   3. Asks the TEE signer to sign the created note's siloed hash.
+ *   4. Resubmits with all capsules: seed, strict-mode, per-note signature, and
+ *      the four DA capsules (`TEE_NOTES`, `TEE_REQUIRED_NULLIFIERS`, `TEE_METADATA`,
+ *      `TEE_EXIT_MESSAGE_HASHES`) attached to `publish_da()`.
+ * Without this orchestration the PXE silently drops the freshly-minted note
+ * during discovery (validation.nr's 7 predicates AND-fail). See
+ * oxide-integration.md §172-200 for the hard finding.
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxReceipt } from "@aztec/stdlib/tx"
-import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { Capsule } from "@aztec/stdlib/tx"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
 import { Network, AssertedTokenContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import { withTimeout } from "./utils.js"
-import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
+import { submit } from "@oxide/oxide-client/l2_operations.js"
+import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
 import type { Address, Hex } from "viem"
 import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
+import type { ITEESigner } from "./tee/index.js"
+import { withTimeout } from "./utils.js"
 
 /**
  * Configuration for L2Claimer
@@ -79,6 +92,7 @@ export class L2Claimer {
   constructor(
     private wallet: ObsidionWalletBackend,
     private adminAccount: BaseAccount,
+    private teeSigner: ITEESigner,
     config: L2ClaimerConfig,
   ) {
     this.config = {
@@ -145,10 +159,6 @@ export class L2Claimer {
       )
     }
 
-    // await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
-    //   timeoutSeconds: this.config.timeoutSeconds!,
-    // })
-
     const deadline = Date.now() + this.config.timeoutSeconds! * 1000
     let attempt = 0
     while (Date.now() < deadline) {
@@ -171,9 +181,9 @@ export class L2Claimer {
   /**
    * Claim bridged tokens to private balance via stealth claim.
    *
-   * Retries up to MAX_CLAIM_ATTEMPTS times with exponential fee escalation
-   * on nullifier conflicts (mempool already has a competing tx) or timeouts
-   * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
+   * Drives oxide-client's `submit()` to get the full TEE-attested capsule
+   * payload landed in one batch. Retries up to MAX_CLAIM_ATTEMPTS on
+   * mempool nullifier conflicts or per-attempt timeouts.
    */
   async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     await this.waitForMessageConsumable(params)
@@ -189,56 +199,51 @@ export class L2Claimer {
       Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
     )
 
+    // `submit()` needs the inbox message key — same value as our computed
+    // messageHash above (it's used as the leaf-hash arg to
+    // `node.getL1ToL2MessageMembershipWitness`).
+    const messageKey = await this.computeMessageHash(params)
+
+    const payment = feePaymentMethod ?? this.config.feePaymentMethod
+
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
-      // Fetch fresh fees each attempt — they may have changed
-      const minFees = await this.wallet.node.getCurrentMinFees()
-
-      // Apply fee floor (never submit with fee=0) + exponential escalation per retry
-      const multiplier = 2 ** attempt
-      const bumpedFees = new GasFees(
-        BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
-        BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
-      )
-      const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
-
-      const sendOptions = {
-        from: this.adminAccount.getAddress(),
-        fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
-      }
-
-      this.logger.info(
-        `Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS} ` +
-          `(fee: DA=${bumpedFees.feePerDaGas}, L2=${bumpedFees.feePerL2Gas})`,
-      )
+      this.logger.info(`Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS}`)
 
       try {
-        // AssertedTokenContract.claim creates an AssertedNote, which calls
-        // `next_randomness` → `capsules::load(SEED_CAPSULE_SLOT).unwrap()`.
-        // Without a seed capsule the simulation panics with
-        // `assert(self._is_some)`. Attach a fresh random seed per attempt;
-        // strict-mode + signature capsules stay omitted (the contract falls
-        // back to a zero Schnorr signature in non-strict mode, which is
-        // fine for the deposit→claim flow until Phase 4 TEE attestation
-        // lands).
-        const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from("ASSERTED_TOKEN::RANDOMNESS_SEED")])
-        const seedCapsule = new Capsule(this.config.bridgeAddress, SEED_CAPSULE_SLOT, [Fr.random()])
-
-        const { receipt } = await withTimeout(
-          bridge.methods
-            .claim(
-              params.recipient,
-              params.amount,
-              sharedSecretFr,
-              new Fr(params.messageLeafIndex),
-            )
-            .with({ capsules: [seedCapsule] })
-            .send(sendOptions),
+        const result = await withTimeout(
+          submit(
+            {
+              wallet: this.wallet,
+              node: this.wallet.node,
+              // SponsoredFeePaymentMethod implements FeePaymentMethod;
+              // submit() only forwards the structural interface to BatchCall.
+              paymentMethod: payment as SponsoredFeePaymentMethod | undefined,
+            },
+            this.adminAccount.getAddress(),
+            [
+              {
+                contract: bridge,
+                signer: this.teeSigner,
+                operations: [
+                  {
+                    kind: "claim",
+                    recipient: params.recipient,
+                    amount: params.amount,
+                    sharedSecret: sharedSecretFr,
+                    messageLeafIndex: params.messageLeafIndex,
+                    messageKey,
+                  },
+                ],
+                // Claim has no nullified notes; resolveSpendMetadata is unreachable.
+              },
+            ],
+          ),
           PER_ATTEMPT_TIMEOUT_MS,
           `claim attempt ${attempt + 1}`,
         )
 
-        this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
-        return receipt
+        this.logger.info(`Claim successful: ${result.receipt.txHash.toString()}`)
+        return result.receipt
       } catch (err) {
         const classified = classifyClaimError(err, attempt + 1, PER_ATTEMPT_TIMEOUT_MS)
         const isRetryable =
@@ -248,7 +253,7 @@ export class L2Claimer {
           this.logger.warn(
             `Claim attempt ${attempt + 1} failed: ${
               classified instanceof NullifierConflictError ? "nullifier conflict" : "timeout"
-            }. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`,
+            }. Retrying...`,
           )
           continue
         }

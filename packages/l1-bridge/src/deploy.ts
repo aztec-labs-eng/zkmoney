@@ -15,6 +15,23 @@ import { readFileSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { EthAddress } from "@aztec/foundation/eth-address"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import type { Chain } from "viem"
+import {
+  deployTestCertManager,
+  deployNitroValidator,
+  deployMockPredicate,
+  deployEscapeDoorVerifier,
+  deployTeePortal,
+  type TEEPortalContract,
+} from "@oxide/l1-contracts"
+import {
+  generateTestAttestation,
+  type TestAttestationFixture,
+} from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
+import type { Fr } from "@aztec/aztec.js/fields"
+import type { Buffer32 } from "@aztec/foundation/buffer"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -250,3 +267,188 @@ export async function mintTestTokens(
 }
 
 export { loadArtifact }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Phase 4: real Nitro deploy path.
+//
+// Differs from `deployBridgeContracts` above in three ways:
+//   1. Uses oxide's `@oxide/l1-contracts` deploy helpers (which read Foundry
+//      output from `vendor/oxide/l1-contracts/out/`) instead of obsidion's
+//      Forge artifacts. Both produce the same TEEPortal — the oxide helpers
+//      just bundle the real Nitro cert manager + validator deploys we'd
+//      otherwise have to wire by hand.
+//   2. Returns a `TEEPortalContract` wrapper bound to the deployed address,
+//      so `registerTeeSigner` can call typed `.write.registerTee(...)` /
+//      `.setApprovedTeePcr0(...)` without round-tripping through ABI literals.
+//   3. Produces a `TestAttestationFixture` pinned to the caller-supplied TEE
+//      keys. The fixture's `attestationCose` is what `registerTee` consumes
+//      after `NitroValidator.decodeAttestationTbs` splits it.
+//
+// This path requires `build-oxide-tee.mjs` to have run successfully (yarn
+// install + 2 forge builds + gen_abis). The sentinel-file gating in that
+// script means subsequent runs short-circuit cleanly.
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** TEE signing keys the operator wants registered. The fixture binds these
+ *  via `computeAttestationUserData`. Sourced from `LocalTEESignerClient`. */
+export interface TEEDraftKeys {
+  pubKeyX: Fr
+  pubKeyY: Fr
+  ethAddress: EthAddress
+  encryptionPublicKey: Buffer32
+}
+
+export interface DeploymentResultWithNitro extends DeploymentResult {
+  /** Oxide's typed wrapper around the deployed `TEEPortal`. Use instead of
+   *  hand-rolled `getContract(TEEPortalAbi)` for typed writes/reads. */
+  portal: TEEPortalContract
+  /** Address of the deployed `NitroValidator`. `registerTeeSigner` calls
+   *  `.read.decodeAttestationTbs` on this to split the COSE_Sign1 doc into
+   *  (tbs, signature) before invoking `portal.registerTee`. */
+  nitroValidatorAddress: Address
+  certManagerAddress: Address
+  escapeDoorVerifierAddress: Address
+  /** Pre-built Nitro fixture bound to the caller-supplied TEE keys. Pass
+   *  through to `registerTeeSigner` as `fixture`. */
+  fixture: TestAttestationFixture
+}
+
+/**
+ * Deploy the full Phase 4 L1 bridge stack: TestCertManager (pinned to a
+ * generated test root), real NitroValidator, MockPredicate (permissive),
+ * EscapeDoorVerifier (HonkVerifier for the asserted_token_escape_door
+ * circuit — wired so `withdrawFrozenNotes` doesn't revert on construction),
+ * and TEEPortal. Also generates a Nitro attestation fixture pinned to the
+ * supplied TEE draft keys.
+ *
+ * Caller responsibilities:
+ *  - Deploy the L2 `AssertedTokenContract` afterwards.
+ *  - Call `portal.initialize(l2BridgeAddress)` once the L2 address is known.
+ *  - Call `registerTeeSigner(...)` to consume the fixture, register the TEE,
+ *    and propagate the L1→L2 `register_signer` message into the L2 bridge's
+ *    `approved_signers` map.
+ *
+ * `l1ChainTimestampMillis` exists because the rollup setup warps L1 time
+ * forward; wall-clock-based attestation timestamps would fall outside
+ * `TEE_ATTESTATION_MAX_AGE` and revert `StaleTEEAttestation`. Sandbox
+ * callers should pass `(await l1Client.getBlock()).timestamp * 1000n`.
+ */
+export async function deployBridgeContractsWithRealNitro(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  aztec: AztecL1Wiring,
+  teeKeys: TEEDraftKeys,
+  options: {
+    relayerPrivateKey: Hex
+    l1Chain: Chain
+    l1RpcUrl: string
+    l1ChainTimestampMillis?: number
+  },
+): Promise<DeploymentResultWithNitro> {
+  const account = walletClient.account!
+  const owner = EthAddress.fromString(account.address)
+  console.log(`Deploying L1 bridge contracts (real Nitro path) from ${owner.toString()}...`)
+
+  // ExtendedViemWalletClient is what oxide's deploy helpers expect; reuse the
+  // existing L1Withdrawer pattern. Wraps the wallet client with the public
+  // client behaviour the helpers need (`waitForTransactionReceipt`, gas
+  // estimation, etc).
+  const extendedClient = createExtendedL1Client(
+    [options.l1RpcUrl],
+    options.relayerPrivateKey,
+    options.l1Chain,
+  )
+
+  // 1. MockERC20 underlying — re-uses obsidion's existing artifact path.
+  console.log("Deploying MockERC20 underlying token...")
+  const mockERC20Artifact = loadMockERC20Artifact()
+  const tokenHash = await walletClient.deployContract({
+    account,
+    chain: walletClient.chain!,
+    abi: mockERC20Artifact.abi,
+    bytecode: mockERC20Artifact.bytecode,
+    args: [],
+  })
+  const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+  const testToken = tokenReceipt.contractAddress!
+  console.log(`  MockERC20 deployed at: ${testToken}`)
+
+  // 2. Generate fixture pinned to the TEE keys (no portal/L2 binding yet —
+  //    PCR0 already commits to the bridge context via the enclave image, so
+  //    user_data only needs the keypair). L1 timestamp matters: see jsdoc.
+  console.log("Generating Nitro attestation fixture pinned to TEE keys...")
+  const fixture = generateTestAttestation({
+    pubKeyX: teeKeys.pubKeyX,
+    pubKeyY: teeKeys.pubKeyY,
+    ethAddress: teeKeys.ethAddress,
+    x25519PubKey: teeKeys.encryptionPublicKey,
+    timestampMillis: options.l1ChainTimestampMillis,
+  })
+
+  // 3. TestCertManager seeded with the generated root.
+  console.log("Deploying TestCertManager...")
+  const certManagerEth = await deployTestCertManager(extendedClient, fixture.rootArgs)
+  console.log(`  TestCertManager: ${certManagerEth.toString()}`)
+
+  // 4. Real NitroValidator (parses COSE_Sign1, walks cabundle through cert manager).
+  console.log("Deploying NitroValidator...")
+  const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
+  console.log(`  NitroValidator: ${nitroValidatorEth.toString()}`)
+
+  // 5. MockPredicate (accepts all). Phase 5 swaps in a real one.
+  console.log("Deploying MockPredicate...")
+  const mockPredicateEth = await deployMockPredicate(extendedClient, true)
+  console.log(`  MockPredicate: ${mockPredicateEth.toString()}`)
+
+  // 6. EscapeDoorVerifier (real Honk verifier for the escape-door circuit).
+  //    Wired into TEEPortal's `forcedExitVerifier` slot — `withdrawFrozenNotes`
+  //    won't be called in this PR but the constructor requires a valid slot.
+  console.log("Deploying EscapeDoorVerifier...")
+  const escapeDoorVerifierEth = await deployEscapeDoorVerifier(extendedClient)
+  console.log(`  EscapeDoorVerifier: ${escapeDoorVerifierEth.toString()}`)
+
+  // 7. TEEPortal (typed wrapper return).
+  console.log("Deploying TEEPortal...")
+  const portal = await deployTeePortal(extendedClient, {
+    owner,
+    certManager: certManagerEth,
+    nitroValidator: nitroValidatorEth,
+    predicate: mockPredicateEth,
+    underlying: EthAddress.fromString(testToken),
+    aztec: {
+      inbox: EthAddress.fromString(aztec.inbox),
+      outbox: EthAddress.fromString(aztec.outbox),
+      rollup: EthAddress.fromString(aztec.rollup),
+      registry: EthAddress.fromString(aztec.registry),
+      forcedExitVerifier: escapeDoorVerifierEth,
+      rollupVersion: aztec.rollupVersion,
+    },
+    rate: CAPS_RATE,
+    globalLimit: CAPS_GLOBAL_LIMIT,
+    txLimit: CAPS_TX_LIMIT,
+  })
+  console.log(`  TEEPortal: ${portal.address.toString()}`)
+
+  // 8. StealthDepositFactory — obsidion-side CREATE2 factory.
+  console.log("Deploying StealthDepositFactory...")
+  const stealthDepositFactory = await deployContract(
+    walletClient,
+    publicClient,
+    "StealthDepositFactory",
+    [],
+  )
+  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
+
+  return {
+    tokenPortal: portal.address.toString() as Address,
+    testToken,
+    registryAddress: aztec.registry,
+    mockPredicate: mockPredicateEth.toString() as Address,
+    stealthDepositFactory,
+    portal,
+    nitroValidatorAddress: nitroValidatorEth.toString() as Address,
+    certManagerAddress: certManagerEth.toString() as Address,
+    escapeDoorVerifierAddress: escapeDoorVerifierEth.toString() as Address,
+    fixture,
+  }
+}
