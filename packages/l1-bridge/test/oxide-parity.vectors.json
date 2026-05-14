@@ -1,7 +1,7 @@
 {
-  "generatedBy": "oxide/yarn-project/tee/scripts/emit-parity-vectors.mjs (calls @oxide/tee/oxide/content_hash + Noir mirrors for stealth_tag & register_signer)",
-  "oxideContentHashSource": "yarn-project/tee/src/oxide/content_hash.ts",
-  "oxideNoirSource": "noir-projects/asserted_token_contract/src/content_hash.nr",
+  "generatedBy": "vendor/oxide/yarn-project/tee/scripts/emit-parity-vectors.mjs (calls @oxide/tee/oxide/content_hash + Noir mirrors for stealth_tag & register_signer)",
+  "oxideContentHashSource": "vendor/oxide/yarn-project/tee/src/oxide/content_hash.ts",
+  "oxideNoirSource": "vendor/oxide/noir-projects/asserted_token_contract/src/content_hash.nr",
   "domainMagic": "0x4f584944455f4252494447455f563100",
   "vectorCount": 10,
   "vectors": [

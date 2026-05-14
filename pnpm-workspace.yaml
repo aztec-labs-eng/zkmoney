@@ -15,3 +15,7 @@ packages:
   - packages/l1-bridge
   - packages/web-bench
   # Mobile packages are managed by nested monorepo at packages/mobile/
+  # Vendored oxide TS packages (oxide-integration.md §3.3). The nested
+  # aztec_packages workspace inside vendor/oxide is intentionally NOT added
+  # to avoid duplicate @aztec/* installs.
+  - vendor/oxide/yarn-project/tee

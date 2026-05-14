@@ -36,13 +36,13 @@ export class ObsidionTokenBridgeContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, portal_address: EthAddressLike, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<ObsidionTokenBridgeContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => ObsidionTokenBridgeContract.at(instance.address, artifact, wallet),
-        args: [admin, portal, l1_chain_id],
+        args: [portal_address],
       },
       instantiation,
     );

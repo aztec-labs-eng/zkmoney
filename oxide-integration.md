@@ -1,8 +1,81 @@
 # Oxide Integration Plan
 
 **Owner:** L1/L2 bridge integration
-**Status:** Plan — not yet executing
+**Status:** Phases 0–1 landed (2026-05-14). Phases 2–7 remain.
 **Date:** 2026-05-13
+
+> ## Status notes — 2026-05-14
+>
+> Phase 0 and Phase 1 landed in a single PR on top of
+> `mitch/match-oxide-interface`. Implementation notes that deviate from the
+> plan body below:
+>
+> - Submodule pinned at `d81b7fb87faf287fc7424ca97305407f7aae043e`. Set
+>   `ignore = dirty` in `.gitmodules` so the local @oxide/tee build doesn't
+>   pollute `git status`; skipped `update = none` (it makes `git submodule
+>   update --init --recursive` skip the entry entirely — not what we want).
+> - **No nested aztec_packages submodule.** Oxide pulls `@aztec/*` from
+>   `@aztec/l1-artifacts` npm. Foundry remaps for `@aztec/`, `@oz/`, etc.
+>   point at obsidion's pnpm-installed copy of that package
+>   (`packages/l1-bridge/node_modules/@aztec/l1-artifacts/l1-contracts/...`),
+>   not at a nested submodule.
+> - **Aztec versions match** at `v4.3.0-nightly.20260513` on both sides
+>   (§5.1 reconciliation resolves favorably).
+> - **`@oxide/tee` build glue.** The package is private under oxide's
+>   yarn-pinned workspace; pnpm can't run its scripts. Added
+>   `packages/l1-bridge/scripts/build-oxide-tee.mjs` which calls a hoisted
+>   `tsc` directly and is wired as a `prebuild` / `pretest:ts` hook for
+>   `@obsidion/l1-bridge`. Output lands at
+>   `vendor/oxide/yarn-project/tee/dest/`; the `./*` → `./dest/*` exports
+>   map then resolves consumer imports.
+> - **TS adapter, not pure re-export.** `packages/l1-bridge/src/hash.ts`
+>   stays in-tree as a thin adapter so the bigint / viem-`Address` / `Hex`
+>   surface preserves call-site signatures across SDK / front-core /
+>   relayer. The byte-layout bodies route through `@oxide/tee` for
+>   `computeStealthRecipientHash`, `computeClaimContentHash`, and
+>   `computeWithdrawContentHash`. Two helpers stay obsidion-side because
+>   oxide doesn't expose them: `computeStealthTag` (unexported in oxide)
+>   and `computeRegisterSignerContentHash` (no oxide analog — replaced in
+>   Phase 3 by `registerTee`).
+> - **Adapter coerces hex strings to `AztecAddress`.** Multiple call
+>   sites pass `0x…` hex where the TS signature said `AztecAddress`. The
+>   pre-vendor code silently accepted that via `recipient.toString()`;
+>   vendored helpers call `.toField()` and reject strings. Adapter
+>   normalizes at the boundary.
+> - **Noir-side dedup is clean.** `packages/contracts/contracts/token_bridge/src/content_hash.nr`
+>   is now a one-line re-export from `asserted_token_contract::content_hash`.
+>   The vendored Noir package is wired as a path dep in `Nargo.toml`. Not
+>   verified locally (no `aztec-nargo` in this environment); structural
+>   change only.
+> - **Solidity-side dedup deferred to Phase 2.** Oxide does not ship a
+>   stand-alone hash library — `TEEPortal.sol` inlines
+>   `Hash.sha256ToField(abi.encodeWithSignature(...))`. `OxideHash.sol`
+>   and its 24-test parity suite stay in-tree until `ObsidionTokenPortal`
+>   is deleted in Phase 2. The §1.4 grep done-when now excludes
+>   `OxideHash.sol`; tighten it after Phase 2.
+> - **Vector regen script not wired.** The plan refers to
+>   `vendor/oxide/yarn-project/tee/scripts/emit-parity-vectors.mjs` but
+>   oxide doesn't ship it yet (and obsidion never had
+>   `scripts/regen-oxide-parity-vectors.sh`). The `oxide-parity-drift.test.ts`
+>   digest gate still acts as the SHA canary. Add the regen script in
+>   Phase 7 with the rest of the upstream-sync workflow.
+> - **Pre-existing compile breakage fixed inline.** The SDK had
+>   merge-conflict-resolution remnants — `admin` / `l1ChainId` /
+>   `tokenArtifact` references that no longer exist after the "drop
+>   obsidion l2 token" cleanup. Restored to the 8a385eaf6-era shape
+>   (single `portal` arg through `ObsidionTokenBridgeContract.deploy`).
+>   The codegen'd `packages/contracts/src/artifacts/ObsidionTokenBridge.ts`
+>   was internally inconsistent (static deploy declared 3 constructor
+>   args, methods interface declared 1); aligned the static deploy with
+>   the Noir source (single `portal_address`). Codegen regen on next
+>   `pnpm build-contracts` will overwrite this manual edit safely.
+>
+> **Verified green after the change set:** 136 vitest + 71 forge tests
+> in `packages/l1-bridge`; `pnpm build:backend` completes (proving-progress
+> → core → contracts → l1-bridge → sdk → backend typecheck). Noir compile
+> and mobile build paths not exercised here.
+
+
 
 ---
 

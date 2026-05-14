@@ -273,20 +273,17 @@ export class TokenService extends ServiceContractBase {
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
-    const deployMethod = Contract.deploy(
-      this.wallet,
-      tokenArtifact,
-      [name, symbol, decimals, minter, admin],
-      "constructor_with_minter",
-      { salt: Fr.random(), universalDeploy: true },
-    )
-
     if (options?.profile) {
       const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod.send(sendOptions)
+    const deploy = await ObsidionTokenBridgeContract.deploy(
+      this.wallet,
+      bridgeArtifact,
+      portal,
+      { salt: Fr.random(), universalDeploy: true },
+    ).send(sendOptions)
 
     this.bridgeContract = deploy.contract as ObsidionTokenBridgeContract
     this.contractAddress = this.bridgeContract.address
