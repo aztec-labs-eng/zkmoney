@@ -34,7 +34,7 @@ const ZKPASSPORT_CONFIG = {
     input_b: 2,
     input_c: 3,
     input_d: 5,
-    compressed: 7,
+    compressed: 9,
   },
 } as const
 

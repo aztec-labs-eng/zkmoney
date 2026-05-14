@@ -36,9 +36,11 @@ import { createRegisterTagRouter } from "./src/routes/registerTag.js"
 import { createLookupTagRouter } from "./src/routes/lookupTag.js"
 import { createResolveL2Router } from "./src/routes/resolveL2.js"
 import { createResolveOwnerRouter } from "./src/routes/resolveOwner.js"
+import { createResolveXmtpRouter } from "./src/routes/resolveXmtp.js"
 import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createAttestKeyRouter } from "./src/routes/attestKey.js"
 import { createPool } from "./src/db/pool.js"
+import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -86,18 +88,35 @@ export function createApp(config: GatewayConfig): {
     createAttestKeyRouter(appAttestVerifier, appAttestStore, config),
   )
 
-  // L2 tag routes (always mounted)
+  // L2 tag routes (always mounted). Rate limits match the retiring
+  // xmtp-registry's baseline; disabled under IS_TEST_MODE so local tests
+  // don't get throttled.
   app.use(
     "/register-tag",
+    registerLimiter(config.IS_TEST_MODE),
     createRegisterTagRouter(userStore, appAttestVerifier, appAttestStore, config),
   )
   app.use("/lookup", createLookupTagRouter(userStore))
-  app.use("/resolve-l2", createResolveL2Router(userStore))
+  app.use(
+    "/resolve-l2",
+    resolverLimiter(config.IS_TEST_MODE),
+    createResolveL2Router(userStore),
+  )
   app.use(
     "/update-tag",
+    registerLimiter(config.IS_TEST_MODE),
     createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config),
   )
-  app.use("/resolve-owner", createResolveOwnerRouter(userStore))
+  app.use(
+    "/resolve-owner",
+    resolverLimiter(config.IS_TEST_MODE),
+    createResolveOwnerRouter(userStore),
+  )
+  app.use(
+    "/resolve-xmtp",
+    resolverLimiter(config.IS_TEST_MODE),
+    createResolveXmtpRouter(userStore),
+  )
 
   // L1 stealth / CCIP infrastructure (skipped in TAG_RESOLVER_ONLY mode)
   let stealthService: StealthAddressService | null = null

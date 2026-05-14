@@ -3,6 +3,7 @@ import { Alert, AppState, type AppStateStatus } from "react-native"
 import { useFocusEffect } from "expo-router"
 import {
   TransactionService,
+  TransferBroadcaster,
   TxRaceStorage,
   TxLifecycleService,
   getEstTime,
@@ -25,8 +26,12 @@ import {
   type ParkedProveStatus as ParkedProveStatusEvent,
 } from "@obsidion/proving-progress"
 
-import { SENDER_DISCOVERY_URL } from "../config"
-import { announceTransfer } from "../utils/senderDiscovery"
+import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
+import {
+  broadcastSendResult,
+  type SendTokenResolvedPayload,
+} from "../backend/xmtp/broadcastSendResult"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 import { useInFlowCancel } from "./useInFlowCancel"
@@ -34,13 +39,7 @@ import { useInFlowCancel } from "./useInFlowCancel"
 // "handed-off" (U1 cancel-refactor): the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
 // row already exists and tracks mining via the polling loop.
-export type FlowStep =
-  | "amount"
-  | "confirm"
-  | "sending"
-  | "handed-off"
-  | "success"
-  | "failed"
+export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
 export type FlowMode = "send" | "request"
 
 /**
@@ -153,6 +152,12 @@ interface UsePaymentFlowArgs {
   onSendComplete: () => void
   onRequestComplete: () => void
   /**
+   * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
+   * broadcast. The best-effort broadcast helper skips before constructing
+   * XMTP content when the current-wallet identity has not hydrated a tag yet.
+   */
+  senderTag: string
+  /**
    * Wallet handle for the Cancel + Speed Up off-chain surface (R26/R27).
    * Optional so call sites that haven't yet wired the wallet through can
    * still construct the hook — the off-chain cancel surface is then a no-op
@@ -213,8 +218,22 @@ export function usePaymentFlow({
   addOutgoingRequest,
   onSendComplete,
   onRequestComplete,
+  senderTag,
   wallet,
 }: UsePaymentFlowArgs) {
+  // Keep the latest senderTag in a ref so the async send pipeline never
+  // reads a stale closure if the gateway resolves the tag mid-flight.
+  const senderTagRef = useRef(senderTag)
+  useEffect(() => {
+    senderTagRef.current = senderTag
+  }, [senderTag])
+
+  // Memoize the broadcaster once over the XmtpClientManager singleton.
+  // Same access pattern as XmtpInboxReceiverDriverMount and useXmtpInbox.
+  const transferBroadcaster = useMemo(
+    () => new TransferBroadcaster(createXmtpSenderAdapter(XmtpClientManager.getInstance())),
+    [],
+  )
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
   const [flowStep, setFlowStep] = useState<FlowStep>("amount")
   const [enteredAmount, setEnteredAmount] = useState("")
@@ -229,8 +248,7 @@ export function usePaymentFlow({
   // `parked-prove-status` event subscription. `originatingStep` records
   // which input screen the user was on when they tapped Confirm so cancel
   // navigation can round-trip without clearing fields.
-  const [parkedProveStatus, setParkedProveStatus] =
-    useState<ParkedProveStatusEvent>("none")
+  const [parkedProveStatus, setParkedProveStatus] = useState<ParkedProveStatusEvent>("none")
   const [originatingStep, setOriginatingStep] = useState<OriginatingStep>("amount")
   /** Wall-clock ms the parked prove was suspended at (for the resume watchdog). */
   const suspendedAtRef = useRef<number | null>(null)
@@ -304,9 +322,7 @@ export function usePaymentFlow({
       )
       // "Cancel failed" prefix triggers the `cancel-failed` failureKind
       // discriminator on the SwiftUI side, surfacing the "Retry cancel" CTA.
-      setFlowError(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      setFlowError(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
       setFlowStep("failed")
     }, []),
     onWritebackSucceeded: useCallback(() => {
@@ -405,15 +421,7 @@ export function usePaymentFlow({
   )
 
   const startConfirm = useCallback(
-    ({
-      mode,
-      contact,
-      amount,
-    }: {
-      mode: FlowMode
-      contact: SelectedContact
-      amount: string
-    }) => {
+    ({ mode, contact, amount }: { mode: FlowMode; contact: SelectedContact; amount: string }) => {
       setFlowMode(mode)
       setFlowContact(contact)
       setEnteredAmount(amount)
@@ -593,6 +601,12 @@ export function usePaymentFlow({
       }
       const recipientAddress = resolveResult.l2Address
 
+      console.log("[Send] tag resolved", {
+        recipientL2Address: recipientAddress,
+        recipientXmtpAddress: resolveResult.xmtpAddress ?? null,
+        hasTaggingPublicKey: Boolean(resolveResult.taggingPublicKey),
+      })
+
       const tokenInTx = {
         address: usdcAsset.address,
         name: usdcAsset.name,
@@ -682,29 +696,13 @@ export function usePaymentFlow({
       const submittedTxHash = txHash
       void (async () => {
         try {
-          await result.txPromise
-
-          if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
-            const myAddress = obsidionAccount.getAddress()!.toString()
-            announceTransfer(
-              myAddress,
-              recipientAddress,
-              resolveResult.taggingPublicKey,
-              SENDER_DISCOVERY_URL,
-            ).catch((err) =>
-              console.warn("[SenderDiscovery] Announcement failed:", err),
-            )
-          }
+          const sendResolved = (await result.txPromise) as SendTokenResolvedPayload
 
           // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
           // while this send was in flight, skip the eager terminal write
           // and let TxLifecycleService own the final classification.
-          const raceRecord = submittedTxHash
-            ? safeGetRaceRecord(submittedTxHash)
-            : null
-          const raceInPrep = submittedTxHash
-            ? safeIsRaceInPrep(submittedTxHash)
-            : false
+          const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
+          const raceInPrep = submittedTxHash ? safeIsRaceInPrep(submittedTxHash) : false
           if (raceRecord || raceInPrep) {
             console.log(
               "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
@@ -714,20 +712,30 @@ export function usePaymentFlow({
             return
           }
           if (queueId) {
-            transactionService.completeTransaction(
-              queueId,
-              QueueStatus.SUCCESS,
-              submittedTxHash,
-            )
+            transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
           }
           refreshTransactions()
+          broadcastSendResult({
+            broadcaster: transferBroadcaster,
+            senderTag: senderTagRef.current,
+            recipientXmtpAddress: resolveResult.xmtpAddress,
+            sendResolved: {
+              txHash,
+              amount: sendResolved.amount,
+              transferEventMessage: sendResolved.transferEventMessage,
+            },
+            token: {
+              address: usdcAsset.address,
+              symbol: usdcAsset.symbol,
+              decimals: usdcAsset.decimals,
+            },
+            networkId: rollupAddress ?? "",
+          })
         } catch (error: unknown) {
           // Race-driven drop: cancel/speedup race won; original tx dropped.
           // TxLifecycleService owns the terminal write for that race; skip
           // the FAILED writeback so we don't race the lifecycle terminal.
-          const raceRecord = submittedTxHash
-            ? safeGetRaceRecord(submittedTxHash)
-            : null
+          const raceRecord = submittedTxHash ? safeGetRaceRecord(submittedTxHash) : null
           if (raceRecord) {
             console.log(
               "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
@@ -774,8 +782,7 @@ export function usePaymentFlow({
       // (via onCleaningUp); setting `flowStep = "failed"` here would clobber
       // the immediate-dismiss return-to-amount transition.
       const isAbort =
-        error instanceof Error &&
-        (error.name === "AbortError" || error.message === "AbortError")
+        error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) {
         // Reset reentrance guard immediately for idempotency with
         // onAbortDrained (which also clears it once BB drains).
@@ -794,10 +801,7 @@ export function usePaymentFlow({
       // failures. The tx is on-chain even though local tracking didn't land.
       const isPersistError = error instanceof SubmittedPendingRecordPersistError
       if (isPersistError) {
-        console.error(
-          "Send: tx submitted but pending-record persist failed:",
-          error.message,
-        )
+        console.error("Send: tx submitted but pending-record persist failed:", error.message)
         // Do NOT write FAILED — the tx is on-chain. The "Submitted; tracking
         // failed" prefix triggers the `submitted-tracking-failed` failureKind
         // on the SwiftUI side, surfacing the "View in Activity" CTA.
@@ -1068,8 +1072,8 @@ export function usePaymentFlow({
     flowError.startsWith("Submitted; tracking failed")
       ? "submitted-tracking-failed"
       : flowError.startsWith("Cancel failed") || flowError.startsWith("[cancel-failed]")
-        ? "cancel-failed"
-        : "generic"
+      ? "cancel-failed"
+      : "generic"
 
   // U1 cancel-refactor: "View in Activity" handler for the
   // submitted-tracking-failed failure UI. Dismisses the modal and routes

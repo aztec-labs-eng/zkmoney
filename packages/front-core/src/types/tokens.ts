@@ -33,7 +33,7 @@ export type TokenInTxService = {
   hasUnknownAmount?: boolean
 }
 
-export type TokenAction = "send"
+export type TokenAction = "send" | "receive"
 
 // PaylinkAction (formerly EmailPaymentAction) — stored values unchanged for
 // back-compat with persisted rows; the email-specific labels predate direct

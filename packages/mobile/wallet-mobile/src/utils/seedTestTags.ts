@@ -1,6 +1,7 @@
 import { IS_TEST_ACCOUNT, ENS_GATEWAY_URL } from "@/config"
 import { TagService } from "@obsidion/front-core"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { deriveXmtpSigner } from "@obsidion/sdk"
 import { signTagRegistration } from "./tagAuth"
 
 interface TestContact {
@@ -38,10 +39,17 @@ export async function seedTestTags(rollupId: string): Promise<TestContact[]> {
 
   for (const contact of TEST_CONTACTS) {
     try {
+      // Dummy-but-deterministic xmtp address so the seeded tag record
+      // matches the new /register-tag contract. Real accounts derive the
+      // xmtp address from the Aztec secret + live XMTP inbox; these seeds
+      // don't participate in XMTP messaging, so we just use the derivation
+      // output with no inbox registration.
+      const xmtpSigner = deriveXmtpSigner(contact.secretKey.toBigInt())
       const { signature, taggingPubKey } = await signTagRegistration(
         contact.secretKey,
         contact.tag,
         contact.l2Address,
+        xmtpSigner.address,
       )
       await tagService.registerTag(
         contact.tag,
@@ -49,6 +57,7 @@ export async function seedTestTags(rollupId: string): Promise<TestContact[]> {
         taggingPubKey,
         rollupId,
         signature,
+        xmtpSigner.address,
       )
     } catch (err) {
       const msg = err instanceof Error ? err.message : ""

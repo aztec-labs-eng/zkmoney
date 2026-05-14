@@ -201,6 +201,25 @@ export class TokenBridgeService extends ServiceContractBase {
   }
 
   /**
+   * @deprecated The pre-oxide `ObsidionTokenBridge.drip_to_private` faucet
+   * helper has no equivalent on the vendored `AssertedTokenContract` (the
+   * bridge only exposes claim / transfer / withdraw). The hook chain
+   * `useFaucetFlow` → `useFaucet` → `dripToken` is retained on the surface
+   * so consumers compile; calling this method throws so production code
+   * fails loud rather than silently faucetting via a missing path.
+   * Follow-up: route the faucet through a relayer-side mint or a dedicated
+   * test-only contract when the production faucet flow is re-designed.
+   */
+  public async dripToken(
+    _amount: string,
+    _options?: MethodOptions<{ userAccount?: Account }>,
+  ): Promise<{ txHash: Promise<string>; txPromise: Promise<{ txHash: string }> }> {
+    throw new Error(
+      "[TokenBridgeService.dripToken] Faucet drip is not available on the AssertedTokenContract bridge. The pre-oxide `drip_to_private` path was removed; rewire useFaucetFlow against a relayer-side faucet endpoint or a dedicated test-only contract.",
+    )
+  }
+
+  /**
    * Deploy a fresh bridge instance. The consolidated bridge takes only the L1
    * portal address; chain id is read from `context.chain_id()` at call time
    * (matches oxide). Returned bridge owns balance storage directly.

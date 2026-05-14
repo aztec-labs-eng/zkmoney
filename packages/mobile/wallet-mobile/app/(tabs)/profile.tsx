@@ -22,17 +22,18 @@ import {
   useUserProfile,
   computeSecurityHasIssues,
 } from "../../src/profile/useUserProfile"
+import { recordCurrentWalletIdentityTag } from "../../src/profile/currentWalletIdentity"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../../src/profile/profileReducer"
 import { sanitizeRecoveryStatus } from "../../src/profile/sanitizeRecoveryStatus"
 import { maskedEmail } from "../../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../../src/config"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import type { UserProfile } from "../../src/profile/types"
+import type { UserProfileSettings } from "../../src/profile/types"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
-// (Payments → SendFundsLinkNative → useSenderIdentity, etc.) can read profile
-// state without each route having to re-wrap.
+// (Payments, SendFundsLinkNative, etc.) can read profile state without each
+// route having to re-wrap.
 
 export default function ProfileTabRoute() {
   return <ProfileTabContent />
@@ -40,7 +41,12 @@ export default function ProfileTabRoute() {
 
 function ProfileTabContent() {
   const [state, dispatch] = useReducer(profileReducer, INITIAL_PROFILE_STATE)
-  const { profile, loading, save } = useUserProfile()
+  const {
+    profileSettings,
+    loading,
+    currentWalletIdentity,
+    saveProfileSettings,
+  } = useUserProfile()
   const { setTabBarHidden } = useBottomSheet()
   const { recoverSigningKey, obsidionAccount, getSecretKey } = useAccountContext()
 
@@ -55,7 +61,7 @@ function ProfileTabContent() {
     async (event: { nativeEvent: { enabled: boolean } }) => {
       const newValue = event.nativeEvent.enabled
       try {
-        await save({ notificationsEnabled: newValue })
+        await saveProfileSettings({ notificationsEnabled: newValue })
         Alert.alert("Saved", "Settings will sync on next app start")
       } catch (err) {
         Alert.alert(
@@ -64,7 +70,7 @@ function ProfileTabContent() {
         )
       }
     },
-    [save],
+    [saveProfileSettings],
   )
 
   const handleOpenExternalUrl = useCallback(
@@ -197,11 +203,11 @@ function ProfileTabContent() {
 
   const handleEditTagSubmit = useCallback(
     async (event: { nativeEvent: { tag: string } }) => {
-      if (!profile || !obsidionAccount) {
+      if (!profileSettings || !obsidionAccount) {
         dispatch({ type: "TAG_SUBMIT_ERROR", message: "Account not ready" })
         return
       }
-      const oldTag = profile.identity.tag
+      const oldTag = currentWalletIdentity.tag
       if (!oldTag) {
         dispatch({ type: "TAG_SUBMIT_ERROR", message: "No tag to edit — claim one first" })
         return
@@ -238,7 +244,7 @@ function ProfileTabContent() {
           attest.attestKeyId,
         )
 
-        await save({ tag: newTag })
+        await recordCurrentWalletIdentityTag({ l2Address, tag: newTag })
         submitStartedAtRef.current = null
         dispatch({ type: "TAG_SUBMIT_SUCCESS" })
         Alert.alert("Tag updated", `Your tag is now @${newTag}`)
@@ -247,7 +253,7 @@ function ProfileTabContent() {
         dispatch({ type: "TAG_SUBMIT_ERROR", message: classifyTagError(err) })
       }
     },
-    [profile, obsidionAccount, getSecretKey, save],
+    [profileSettings, currentWalletIdentity, obsidionAccount, getSecretKey],
   )
 
   // Foreground watchdog: if AppState returns to 'active' and a tag submit has
@@ -275,7 +281,7 @@ function ProfileTabContent() {
     async (event: { nativeEvent: { enabled: boolean } }) => {
       const newValue = event.nativeEvent.enabled
       try {
-        await save({ discoverable: newValue })
+        await saveProfileSettings({ discoverable: newValue })
         Alert.alert("Saved", "Settings will sync on next app start")
       } catch (err) {
         Alert.alert(
@@ -284,21 +290,22 @@ function ProfileTabContent() {
         )
       }
     },
-    [save],
+    [saveProfileSettings],
   )
 
-  // Until the UserProfile loads, we show the native view with safe defaults so
-  // the tab is visually present immediately. The header renders a "Claim"
-  // CTA when tag is absent — the same visual we'd show during loading.
-  const tag = profile?.identity.tag
-  const referral = profile?.referral
-  const notificationsEnabled = profile?.notifications.enabled ?? false
-  const appVersion = profile?.appInfo.version ?? ""
-  const securityHasIssues = profile ? computeSecurityHasIssues(profile) : false
+  // Until settings load, we show the native view with safe defaults so the
+  // tab is visually present immediately. The header renders a "Claim" CTA
+  // when the wallet identity tag is absent — the same visual we'd show during
+  // loading.
+  const tag = currentWalletIdentity.tag
+  const referral = profileSettings?.referral
+  const notificationsEnabled = profileSettings?.notifications.enabled ?? false
+  const appVersion = profileSettings?.appInfo.version ?? ""
+  const securityHasIssues = profileSettings ? computeSecurityHasIssues(profileSettings) : false
 
   const { authenticationItemsJson, backupItemsJson, securityLevel } = useMemo(
-    () => buildSecurityItems(profile),
-    [profile],
+    () => buildSecurityItems(profileSettings),
+    [profileSettings],
   )
 
   return (
@@ -347,12 +354,12 @@ function ProfileTabContent() {
         pointerEvents={
           state.route === "account" && state.activeSheet === "none" ? "auto" : "none"
         }
-        tag={profile?.identity.tag}
-        emailMasked={maskedEmail(profile?.identity.email)}
-        zkPassportState={profile?.identity.zkPassportState ?? "unverified"}
-        xAccountState={profile?.identity.xAccountState ?? "unlinked"}
-        xHandle={profile?.identity.xHandle}
-        discoverable={profile?.visibility.discoverable ?? false}
+        tag={currentWalletIdentity.tag}
+        emailMasked={maskedEmail(profileSettings?.identity.email)}
+        zkPassportState={profileSettings?.identity.zkPassportState ?? "unverified"}
+        xAccountState={profileSettings?.identity.xAccountState ?? "unlinked"}
+        xHandle={profileSettings?.identity.xHandle}
+        discoverable={profileSettings?.visibility.discoverable ?? false}
         onBack={handleBack}
         onEditAvatar={handleEditAvatar}
         onEditTag={handleEditTag}
@@ -367,7 +374,7 @@ function ProfileTabContent() {
         style={[styles.layer, { zIndex: 99 }]}
         visible={state.activeSheet === "editTag"}
         pointerEvents={state.activeSheet === "editTag" ? "auto" : "none"}
-        initialTag={profile?.identity.tag ?? ""}
+        initialTag={currentWalletIdentity.tag}
         isSubmitting={state.editTagState.isSubmitting}
         errorMessage={state.editTagState.errorMessage ?? ""}
         onDismiss={handleDismissSheet}
@@ -398,19 +405,19 @@ const styles = StyleSheet.create({
  * `UserProfileSecurity` into two ordered arrays matching the Figma layout.
  * Biometrics is the only row with a toggle in Session 1.
  */
-function buildSecurityItems(profile: UserProfile | undefined): {
+function buildSecurityItems(profileSettings: UserProfileSettings | undefined): {
   authenticationItemsJson: string
   backupItemsJson: string
   securityLevel: "low" | "medium" | "high"
 } {
-  if (!profile) {
+  if (!profileSettings) {
     return {
       authenticationItemsJson: "[]",
       backupItemsJson: "[]",
       securityLevel: "low",
     }
   }
-  const { security } = profile
+  const { security } = profileSettings
   const auth = [
     {
       key: "passkey",

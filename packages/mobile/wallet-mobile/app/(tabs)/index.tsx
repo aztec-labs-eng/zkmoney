@@ -15,8 +15,7 @@ import {
   type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
-import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
+import { IS_TEST_ACCOUNT } from "../../src/config"
 import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
@@ -39,6 +38,7 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { resetApp } from "../../src/utils/resetApp"
 import {
   transformDeposits,
@@ -51,6 +51,7 @@ import {
 import { asyncStorageAdapter } from "../../src/platform"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import { useUserProfile } from "../../src/profile/useUserProfile"
 
 registerBridgeNotificationTargets()
 
@@ -160,39 +161,8 @@ function HomeWithAccount() {
     }
   }, [rollupAddress])
 
-  useEffect(() => {
-    if (!obsidionAccount || !SENDER_DISCOVERY_URL) return
-
-    const ensureRegistered = async () => {
-      try {
-        const registered = await isDeviceRegistered()
-        if (registered) return
-
-        const senderAddress = obsidionAccount.getAddress().toString()
-        await registerDevice(
-          senderAddress,
-          "dGVzdA==",
-          `device-${Date.now()}`,
-          SENDER_DISCOVERY_URL,
-        )
-      } catch (err) {
-        console.warn("[SenderDiscovery] Device registration failed:", err)
-      }
-    }
-    ensureRegistered()
-  }, [obsidionAccount])
-
-  const [userTag, setUserTag] = useState("")
-  useEffect(() => {
-    if (!obsidionAccount) return
-    const l2Address = obsidionAccount.getAddress().toString()
-    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.tag) setUserTag(data.tag)
-      })
-      .catch(() => {})
-  }, [obsidionAccount])
+  const { currentWalletIdentity } = useUserProfile()
+  const userTag = currentWalletIdentity.tag
 
   const handleResetApp = useCallback(() => resetApp(), [])
 
@@ -217,7 +187,10 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
+  const depositFlow = useDepositFlow({
+    userTag,
+    onDepositComplete: handleDepositComplete,
+  })
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
@@ -345,13 +318,19 @@ function HomeWithAccount() {
       }))
   }, [l1WalletContacts, visibleDeposits])
 
+  const { lookupByAddress } = useContactsDirectory()
+  const resolveTag = useCallback(
+    (addr: string) => lookupByAddress(addr)?.tag,
+    [lookupByAddress],
+  )
+
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
-      ...transformTransactions(transactions),
+      ...transformTransactions(transactions, resolveTag),
       ...transformDeposits(visibleDeposits),
       ...transformWithdrawals(withdrawals),
     ],
-    [transactions, visibleDeposits, withdrawals],
+    [transactions, visibleDeposits, withdrawals, resolveTag],
   )
 
   const homeTransactionsJson = useMemo(
@@ -401,6 +380,7 @@ function HomeWithAccount() {
   } = useHomeAppNotifications({
     visibleDeposits,
     withdrawals,
+    transactions,
     openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
     openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
   })

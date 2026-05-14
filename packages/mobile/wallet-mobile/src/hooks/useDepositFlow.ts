@@ -50,16 +50,14 @@ import { Network } from "@obsidion/sdk"
 export type DepositStep = "connect" | "detail" | "history" | "manual"
 
 interface UseDepositFlowArgs {
-  /** The user's ENS tag (e.g. "alice"), used to derive the stealth deposit
-   *  address via the ENS gateway. Owned by `HomeWithAccount` because it
-   *  comes from a per-mount `fetch` of the resolver endpoint. */
+  /** Display tag from the centralized current-wallet identity source. */
   userTag: string
   /** Called when a deposit completes — trigger balance refresh. */
   onDepositComplete?: () => void
 }
 
 export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArgs) {
-  // Ref keeps the latest userTag so callbacks never read a stale closure.
+  // Ref keeps the latest identity so callbacks never read a stale closure.
   const userTagRef = useRef(userTag)
   useEffect(() => {
     userTagRef.current = userTag
@@ -159,7 +157,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     const tag = userTagRef.current
     console.log("[DepositFlow] handleTransferManually called, userTag:", JSON.stringify(tag))
     if (!tag) {
-      console.error("[DepositFlow] userTag is empty! Cannot generate deposit address.")
+      console.error("[DepositFlow] userTag is missing. Cannot generate deposit address.")
       Alert.alert(
         "Error",
         "Tag not ready yet. Please wait for account setup to complete and try again.",
@@ -268,8 +266,17 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *      `sendDeposit` throws "No deposit address generated".
    */
   const enterDepositDetail = useCallback(async () => {
+    const tag = userTagRef.current
+    if (!tag) {
+      console.error("[Deposit] userTag is missing. Cannot generate deposit address.")
+      Alert.alert(
+        "Error",
+        "Tag not ready yet. Please wait for account setup to complete and try again.",
+      )
+      return
+    }
     try {
-      await walletConnect.generateDepositAddress(userTagRef.current)
+      await walletConnect.generateDepositAddress(tag)
       setDepositStep("detail")
     } catch (err) {
       console.error("[Deposit] Failed to generate deposit address:", err)
@@ -278,9 +285,17 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [walletConnect])
 
   const handleRefreshDepositAddress = useCallback(async () => {
+    const tag = userTagRef.current
+    if (!tag) {
+      Alert.alert(
+        "Error",
+        "Tag not ready yet. Please wait for account setup to complete and try again.",
+      )
+      return
+    }
     setManualIsGenerating(true)
     try {
-      const deposit = await walletConnect.generateDepositAddress(userTagRef.current)
+      const deposit = await walletConnect.generateDepositAddress(tag)
       // Same as handleTransferManually — start tracking the new address so
       // the gateway poll loop sees any future Transfer. The previously-
       // generated address is left in awaiting_funds (still invisible, still

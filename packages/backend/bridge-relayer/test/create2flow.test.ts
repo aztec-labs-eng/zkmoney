@@ -57,6 +57,7 @@ import {
   Network,
   TokenService,
   TokenBridgeService,
+  deriveXmtpSigner,
 } from "@obsidion/sdk"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
@@ -495,6 +496,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     aliceStealthKeys = deriveStealthKeys(aliceData.secret.toBigInt())
     const aliceRefundKeys = deriveRefundBaseKeys(aliceData.secret.toBigInt())
+    const aliceXmtpAddress = deriveXmtpSigner(aliceData.secret.toBigInt()).address
     const viewingKeyNode = extractViewingKeyNode(aliceStealthKeys.viewingPrivateKey)
     aliceViewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
 
@@ -610,6 +612,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
         taggingPublicKey: dummyTaggingPublicKey,
         rollupId,
         signature: dummySignature,
+        xmtpAddress: aliceXmtpAddress,
         spendingPublicKey: aliceStealthKeys.spendingPublicKey,
         viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
         refundBasePublicKey: aliceRefundKeys.refundBasePublicKey,

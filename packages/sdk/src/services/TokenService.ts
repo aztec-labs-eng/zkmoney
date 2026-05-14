@@ -1,12 +1,18 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { ContractName, DEFAULT_CONTRACTS, AssertedTokenContract } from "@obsidion/contracts"
+import {
+  ContractName,
+  DEFAULT_CONTRACTS,
+  AssertedTokenContract,
+  type TransferEvent,
+} from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
@@ -20,6 +26,25 @@ export type Token = {
   symbol: string
   decimals: number
   logo?: string
+}
+
+export type TokenTransferEventMessage = {
+  ciphertext: Fr[]
+  recipient: AztecAddress
+  contractAddress: AztecAddress
+  txHash: TxHash
+  anchorBlockTimestamp: bigint
+  blockNumber: number
+}
+
+export type TokenTransferEventClaims = {
+  sender: AztecAddress
+  recipient: AztecAddress
+  amount: string | number | bigint
+  blockNumber: number | bigint
+  txHash?: TxHash
+  recipientAccount?: Account
+  useRawAmount?: boolean
 }
 
 /**
@@ -284,7 +309,7 @@ export class TokenService extends ServiceContractBase {
       recipient,
     }: {
       txHash: string
-      receipt: unknown
+      receipt: TxReceipt
       amount: bigint
       humanReadableAmount: string
       recipient: AztecAddress
@@ -294,6 +319,14 @@ export class TokenService extends ServiceContractBase {
       amount,
       humanReadableAmount,
       recipient: recipient.toString(),
+      // TODO(xmtp-followup): oxide's `submit()` does its own BatchCall.send and
+      // does not expose the offchainEffects collected during simulation, so
+      // the XMTP `TransferBroadcaster` cannot attach the offchain message at
+      // this seam. Restoring this requires either an interceptor callback on
+      // submit() or vendor-copying submit() inline. Until then, the sender
+      // side broadcasts without `offchainEvent` (XMTP receiver still verifies
+      // the on-chain claim via `consumeTransferEventAndVerifyClaims`).
+      transferEventMessage: undefined as TokenTransferEventMessage | undefined,
     })
 
     return this.submitAndWait(submitFn, buildResult, {
@@ -301,6 +334,73 @@ export class TokenService extends ServiceContractBase {
       profile: options?.profile,
       operationId: options?.operationId,
     })
+  }
+
+  /**
+   * Verify an off-chain `TokenTransferEventMessage` (broadcast over XMTP by a
+   * sender) against the recipient's local PXE state. Drives `offchain_receive`
+   * to surface the note locally, then cross-checks the `TransferEvent` log
+   * for `{from, to, amount}`.
+   *
+   * Note: the vendored `AssertedTokenContract.transfer` does NOT emit
+   * `TransferEvent` — the event type lives in the artifact for forward-compat
+   * with the obsidion-token flow but the bridge surface itself never emits.
+   * As a result this method currently returns `false` for AssertedToken-only
+   * deploys. It stays on the surface so XMTP receiver wiring compiles and so
+   * a follow-up that adds an event-emitting path on the bridge can flip the
+   * verifier on without an API change.
+   */
+  public async consumeTransferEventAndVerifyClaims(
+    message: TokenTransferEventMessage,
+    claims: TokenTransferEventClaims,
+  ): Promise<boolean> {
+    try {
+      const bridgeContract = await this.requireBridgeContract()
+      const expectedAmount = claims.useRawAmount
+        ? BigInt(claims.amount)
+        : await this.parseAmount(claims.amount.toString())
+      const expectedBlock = Number(claims.blockNumber)
+      const expectedTxHash = claims.txHash ?? message.txHash
+
+      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
+      if (!message.recipient.equals(claims.recipient)) return false
+      if (message.blockNumber !== expectedBlock) return false
+      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
+
+      await bridgeContract.methods
+        .offchain_receive([
+          {
+            ciphertext: message.ciphertext,
+            recipient: message.recipient,
+            // eslint-disable-next-line camelcase
+            tx_hash: message.txHash.hash,
+            // eslint-disable-next-line camelcase
+            anchor_block_timestamp: message.anchorBlockTimestamp,
+          },
+        ])
+        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
+
+      const events = await this.wallet.getPrivateEvents<TransferEvent>(
+        AssertedTokenContract.events.TransferEvent,
+        {
+          contractAddress: this.requireTokenAddress(),
+          txHash: expectedTxHash,
+          fromBlock: BlockNumber(expectedBlock),
+          toBlock: BlockNumber(expectedBlock + 1),
+          scopes: [claims.recipient],
+        },
+      )
+
+      return events.some(({ event }) => {
+        return (
+          this.addressesEqual(event.from, claims.sender) &&
+          this.addressesEqual(event.to, claims.recipient) &&
+          BigInt(event.amount) === expectedAmount
+        )
+      })
+    } catch {
+      return false
+    }
   }
 
   // ============================================================
@@ -376,6 +476,24 @@ export class TokenService extends ServiceContractBase {
     if (numAmount <= 0) {
       throw new Error(`${operation} amount must be greater than zero`)
     }
+  }
+
+  private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
+    const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
+    if (typeof equals === "function") {
+      return equals.call(actual, expected)
+    }
+
+    const toString = (actual as { toString?: () => string } | undefined)?.toString
+    if (typeof toString !== "function") {
+      return false
+    }
+
+    return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
+  }
+
+  private txHashesEqual(left: TxHash, right: TxHash): boolean {
+    return left.equals(right)
   }
 
   // ============================================================

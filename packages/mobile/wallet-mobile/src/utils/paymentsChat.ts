@@ -117,7 +117,16 @@ export function buildChatMessages(
       const isSend = tx.action === "send"
       const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
       const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
-      return toAddr === contactAddress || fromAddr === contactAddress
+      // XMTP receives write `from` as the sender's tag and the canonical L2
+      // address as `senderL2Address` — match the latter so they land in the
+      // matching contact's chat history.
+      const senderL2 =
+        !isSend && "senderL2Address" in tx ? (tx as any).senderL2Address : undefined
+      return (
+        toAddr === contactAddress ||
+        fromAddr === contactAddress ||
+        senderL2 === contactAddress
+      )
     })
 
     for (const tx of filtered) {

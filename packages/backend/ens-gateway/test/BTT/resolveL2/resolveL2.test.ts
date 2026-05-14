@@ -22,6 +22,7 @@ const TEST_TAG = "alice"
 const TEST_ROLLUP = "test-rollup"
 const TEST_L2 = "0x" + "aa".repeat(32)
 const TEST_TPK = "0x" + "a1".repeat(32)
+const TEST_XMTP = "0x" + "ef".repeat(20)
 
 const ACTIVE_TAG: TagRecord = {
   taggingPublicKey: TEST_TPK,
@@ -38,6 +39,7 @@ const RESOLUTION: TagResolution = {
   l2Address: TEST_L2,
   rollupId: TEST_ROLLUP,
   taggingPublicKey: TEST_TPK,
+  xmtpAddress: TEST_XMTP,
 }
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
@@ -196,12 +198,25 @@ describe("createResolveL2Router GET /:tag", () => {
       mockResolveTag.mockResolvedValue(RESOLUTION)
     })
 
-    it("should respond 200 with l2Address and rollupId", async () => {
+    it("should respond 200 with l2Address, rollupId, and xmtpAddress", async () => {
       const res = await get(TEST_TAG, TEST_ROLLUP)
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body.l2Address).toBe(TEST_L2)
       expect(body.rollupId).toBe(TEST_ROLLUP)
+      expect(body.xmtpAddress).toBe(TEST_XMTP)
+    })
+
+    it("returns null xmtpAddress for a pre-migration user without xmtp binding", async () => {
+      mockResolveTag.mockResolvedValueOnce({
+        l2Address: TEST_L2,
+        rollupId: TEST_ROLLUP,
+        taggingPublicKey: TEST_TPK,
+      })
+      const res = await get(TEST_TAG, TEST_ROLLUP)
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.xmtpAddress).toBeNull()
     })
   })
 

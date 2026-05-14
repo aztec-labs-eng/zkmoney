@@ -113,8 +113,9 @@ describe("AppNotificationStore", () => {
     })
   })
 
-  it("enforces a single global 50-entry cap across producers", async () => {
-    for (let index = 0; index < 52; index++) {
+  it("enforces a single global APP_NOTIFICATION_LIMIT cap across producers", async () => {
+    const overflow = APP_NOTIFICATION_LIMIT + 2
+    for (let index = 0; index < overflow; index++) {
       await store.createIfAbsent(
         notification({
           id: `entry-${index}`,
@@ -126,9 +127,9 @@ describe("AppNotificationStore", () => {
     }
 
     const list = store.list()
-    expect(list).toHaveLength(50)
-    expect(list[0].id).toBe("entry-51")
-    expect(list.at(-1)?.id).toBe("entry-2")
+    expect(list).toHaveLength(APP_NOTIFICATION_LIMIT)
+    expect(list[0].id).toBe(`entry-${overflow - 1}`)
+    expect(list.at(-1)?.id).toBe(`entry-${overflow - APP_NOTIFICATION_LIMIT}`)
   })
 
   it("enforces the global cap when loading legacy oversized storage", async () => {

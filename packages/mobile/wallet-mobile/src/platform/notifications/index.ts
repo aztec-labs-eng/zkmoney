@@ -12,9 +12,19 @@ export type {
   CreateAppNotificationInput,
   CreateAppNotificationResult,
   NativeNotificationProjection,
+  TransferNotificationTarget,
 } from "./AppNotificationStore"
 export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
 export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
+export {
+  TransferReceiveNotificationProducer,
+  buildReceiveTxDetailDTO,
+  registerTransferNotificationTargets,
+  resolveTransferNotificationTarget,
+} from "./TransferReceiveNotificationProducer"
+export type {
+  TransferReceiveNotificationProducerOptions,
+} from "./TransferReceiveNotificationProducer"
 export {
   NotificationProducerRegistry,
   SnapshotNotificationProducer,

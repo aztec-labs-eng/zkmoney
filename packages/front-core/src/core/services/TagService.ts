@@ -10,6 +10,12 @@ export interface TagResolveResult {
   l2Address: string
   rollupId: string
   taggingPublicKey: string
+  xmtpAddress?: string | null
+}
+
+export interface TagAndXMTPAddress {
+  tag: string | null
+  xmtpAddress?: string | null
 }
 
 export interface TagRetiredResult {
@@ -26,6 +32,7 @@ export class TagService {
     taggingPublicKey: string,
     rollupId: string,
     signature: string,
+    xmtpAddress: string,
     attestAssertion?: string,
     keyId?: string,
     stealthKeys?: {
@@ -45,6 +52,7 @@ export class TagService {
         taggingPublicKey,
         rollupId,
         signature,
+        xmtpAddress,
         ...(attestAssertion ? { attestAssertion } : {}),
         ...(keyId ? { keyId } : {}),
         ...(stealthKeys ? stealthKeys : {}),
@@ -81,6 +89,20 @@ export class TagService {
       throw new Error(`Resolution failed: ${res.status}`)
     }
     return res.json()
+  }
+
+  async resolveOwner(l2Address: string): Promise<TagAndXMTPAddress> {
+    const res = await fetch(`${this.baseUrl}/resolve-owner/${encodeURIComponent(l2Address)}`)
+    if (!res.ok) {
+      throw new Error(`Owner resolution failed: ${res.status}`)
+    }
+
+    const body = await res.json()
+    const rawTag = typeof body?.tag === "string" ? body.tag : null
+    return {
+      tag: rawTag ? normalizeTag(rawTag) : null,
+      xmtpAddress: body?.xmtpAddress ?? null,
+    }
   }
 
   async updateTag(
