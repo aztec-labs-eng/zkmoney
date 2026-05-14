@@ -57,6 +57,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   TokenContract,
   Network,
+  deriveXmtpSigner,
 } from "@obsidion/sdk"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -361,6 +362,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     aliceStealthKeys = deriveStealthKeys(aliceSecret.toBigInt())
     const aliceRefundKeys = deriveRefundBaseKeys(aliceSecret.toBigInt())
+    const aliceXmtpAddress = deriveXmtpSigner(aliceSecret.toBigInt()).address
     const viewingKeyNode = extractViewingKeyNode(aliceStealthKeys.viewingPrivateKey)
     aliceViewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
 
@@ -489,6 +491,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
         taggingPublicKey: dummyTaggingPublicKey,
         rollupId,
         signature: dummySignature,
+        xmtpAddress: aliceXmtpAddress,
         spendingPublicKey: aliceStealthKeys.spendingPublicKey,
         viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
         refundBasePublicKey: aliceRefundKeys.refundBasePublicKey,

@@ -53,6 +53,11 @@ vi.mock("@obsidion/front-core", () => ({
   registerAwaitingFundsDeposit: vi.fn(),
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),
+  // Test-only sentinel: `resolveCounterparty` gates contact lookup on
+  // `validateAddress`. Approximate the real check (Aztec L2 address →
+  // 0x-prefixed 64-hex) so the counterparty tests exercise the
+  // address-shaped vs tag-shaped branches realistically.
+  validateAddress: (value: string) => /^0x[0-9a-fA-F]{1,64}$/.test(value),
   // Numeric constant — `transformTransactions`'s `canShowCancel` threshold
   // math (`now - submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS`) silently
   // degrades to false when this is undefined, which would mask every
@@ -108,7 +113,7 @@ vi.mock("../../src/platform/bridge", () => ({
       finalizing_l1: "Finalizing on L1...",
       done: "Complete",
       failed: "Failed",
-    })[phase] ?? "Bridge in progress...",
+    }[phase] ?? "Bridge in progress..."),
   buildBridgeTxDetailDTO: vi.fn(),
 }))
 
@@ -134,6 +139,15 @@ vi.mock("../../src/wallet/eip681", () => ({
 
 vi.mock("../../src/config", () => ({
   ENS_GATEWAY_URL: "https://ens.example",
+  USE_SPONSOR_FPC: false,
+  DEMO_SECURITY_LEVEL_DEFAULT: "demo",
+  PROFILE_REFERRAL: "",
+}))
+
+vi.mock("../../src/profile/useUserProfile", () => ({
+  useUserProfile: () => ({
+    currentWalletIdentity: { tag: "test-tag" },
+  }),
 }))
 
 vi.mock("../../src/utils/explorer", () => ({
@@ -221,10 +235,7 @@ describe("transformInFlightDeposits", () => {
   })
 
   it("keeps a completed deposit in the flash window", () => {
-    const result = transformInFlightDeposits(
-      [deposit({ phase: "done", endTime: NOW - 500 })],
-      NOW,
-    )
+    const result = transformInFlightDeposits([deposit({ phase: "done", endTime: NOW - 500 })], NOW)
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -243,9 +254,9 @@ describe("transformInFlightDeposits", () => {
   it("warns and excludes a terminal deposit without endTime", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
 
-    expect(transformInFlightDeposits([deposit({ phase: "done", endTime: undefined })], NOW)).toEqual(
-      [],
-    )
+    expect(
+      transformInFlightDeposits([deposit({ phase: "done", endTime: undefined })], NOW),
+    ).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "[Bridge] Terminal bridge record missing endTime:",
       expect.objectContaining({ id: DEPOSIT_ADDRESS, phase: "done" }),
@@ -267,10 +278,7 @@ describe("transformInFlightDeposits", () => {
 
 describe("transformInFlightWithdrawals", () => {
   it("maps an in-flight withdrawal with pending state and phase label", () => {
-    const result = transformInFlightWithdrawals(
-      [withdrawal({ phase: "awaiting_proven" })],
-      NOW,
-    )
+    const result = transformInFlightWithdrawals([withdrawal({ phase: "awaiting_proven" })], NOW)
 
     expect(result).toEqual([
       expect.objectContaining({
@@ -301,10 +309,8 @@ describe("transformInFlightWithdrawals", () => {
 })
 
 describe("transformTransactions counterparty resolution", () => {
-  const THEO_ADDRESS =
-    "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
-  const UNKNOWN_ADDRESS =
-    "0x9999999999999999999999999999999999999999999999999999999999999999"
+  const THEO_ADDRESS = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
+  const UNKNOWN_ADDRESS = "0x9999999999999999999999999999999999999999999999999999999999999999"
 
   function tokenTx(overrides: {
     action: "send" | "receive" | "faucet"
@@ -324,9 +330,8 @@ describe("transformTransactions counterparty resolution", () => {
   }
 
   it("send with a matching contact renders the tag", () => {
-    const result = transformTransactions(
-      [tokenTx({ action: "send", to: THEO_ADDRESS })],
-      (addr) => (addr === THEO_ADDRESS ? "theo" : undefined),
+    const result = transformTransactions([tokenTx({ action: "send", to: THEO_ADDRESS })], (addr) =>
+      addr === THEO_ADDRESS ? "theo" : undefined,
     )
     expect(result[0].counterparty).toBe("theo")
     expect(result[0].kind).toBe("sent")
@@ -454,7 +459,7 @@ const DEFAULT_OPTS = {
 
 describe("transformTransactions — paylink-claim / paylink-refund admission and projection", () => {
   it("admits a paylink-claim (email flavor) and projects as received with flavor-suffixed counterparty", () => {
-    const [dto] = transformTransactions([paylinkClaim()], DEFAULT_OPTS)
+    const [dto] = transformTransactions([paylinkClaim()], undefined, DEFAULT_OPTS)
     expect(dto).toBeDefined()
     expect(dto!.kind).toBe("received")
     expect(dto!.counterparty).toBe("Paylink (email)")
@@ -465,19 +470,27 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
   })
 
   it("admits a paylink-claim (zk flavor) and renders the zk suffix", () => {
-    const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], DEFAULT_OPTS)
+    const [dto] = transformTransactions([paylinkClaim({ flavor: "zk" })], undefined, DEFAULT_OPTS)
     expect(dto!.counterparty).toBe("Paylink (zk)")
     expect(dto!.kind).toBe("received")
   })
 
   it("admits a paylink-claim (direct flavor) and renders the link suffix", () => {
-    const [dto] = transformTransactions([paylinkClaim({ flavor: "direct" })], DEFAULT_OPTS)
+    const [dto] = transformTransactions(
+      [paylinkClaim({ flavor: "direct" })],
+      undefined,
+      DEFAULT_OPTS,
+    )
     expect(dto!.counterparty).toBe("Paylink (link)")
     expect(dto!.kind).toBe("received")
   })
 
   it("admits a paylink-refund and projects as received with refund counterparty", () => {
-    const [dto] = transformTransactions([paylinkRefund({ flavor: "email" })], DEFAULT_OPTS)
+    const [dto] = transformTransactions(
+      [paylinkRefund({ flavor: "email" })],
+      undefined,
+      DEFAULT_OPTS,
+    )
     expect(dto!.kind).toBe("received")
     expect(dto!.counterparty).toBe("Paylink refund (email)")
     expect(dto!.amountFormatted.startsWith("+")).toBe(true)
@@ -491,7 +504,7 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       queueId: "claim-q-1",
       operationId: "claim-op-1",
     })
-    const [dto] = transformTransactions([synth], DEFAULT_OPTS)
+    const [dto] = transformTransactions([synth], undefined, DEFAULT_OPTS)
     expect(dto!.id).toBe("claim-q-1")
     expect(dto!.txHash).toBeUndefined()
     expect(dto!.queueId).toBe("claim-q-1")
@@ -514,7 +527,7 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       pendingRecordsByHash: new Map(),
       now: NOW,
     }
-    const [dto] = transformTransactions([row], opts)
+    const [dto] = transformTransactions([row], undefined, opts)
     expect(dto!.canShowCancel).toBe(false)
   })
 
@@ -530,18 +543,18 @@ describe("transformTransactions — paylink-claim / paylink-refund admission and
       pendingRecordsByHash: new Map(),
       now: NOW,
     }
-    const [dto] = transformTransactions([row], opts)
+    const [dto] = transformTransactions([row], undefined, opts)
     expect(dto!.canShowCancel).toBe(false)
   })
 
   it("filters out a claim row that has no token (existing token-presence guard)", () => {
     const row = paylinkClaim()
     delete row.token
-    expect(transformTransactions([row], DEFAULT_OPTS)).toHaveLength(0)
+    expect(transformTransactions([row], undefined, DEFAULT_OPTS)).toHaveLength(0)
   })
 
   it("regression: paylink-create still projects as outgoingLink with '-' sign", () => {
-    const [dto] = transformTransactions([paylinkCreate()], DEFAULT_OPTS)
+    const [dto] = transformTransactions([paylinkCreate()], undefined, DEFAULT_OPTS)
     expect(dto!.kind).toBe("outgoingLink")
     expect(dto!.amountFormatted.startsWith("-")).toBe(true)
     expect(dto!.flowKind).toBe("paylink-create")
