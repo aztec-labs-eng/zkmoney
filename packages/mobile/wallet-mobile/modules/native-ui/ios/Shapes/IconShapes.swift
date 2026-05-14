@@ -572,3 +572,87 @@ struct CardBackgroundShape: Shape {
         return p
     }
 }
+
+// MARK: - Transaction Chip Icons
+
+/// Download-2-Fill (Streamline Remix) — tray at the bottom with an arrow
+/// pointing down into it (12x12 viewBox).
+struct DepositTrayIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 12
+        let sy = rect.height / 12
+        var p = Path()
+        // Tray
+        p.move(to: CGPoint(x: 2*sx, y: 9.5*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 9.5*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 10*sy))
+        p.addCurve(
+            to: CGPoint(x: 10.5*sx, y: 10.5*sy),
+            control1: CGPoint(x: 11*sx, y: 10.2761*sy),
+            control2: CGPoint(x: 10.7761*sx, y: 10.5*sy)
+        )
+        p.addLine(to: CGPoint(x: 1.5*sx, y: 10.5*sy))
+        p.addCurve(
+            to: CGPoint(x: 1*sx, y: 10*sy),
+            control1: CGPoint(x: 1.22386*sx, y: 10.5*sy),
+            control2: CGPoint(x: 1*sx, y: 10.2761*sy)
+        )
+        p.addLine(to: CGPoint(x: 1*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 2*sx, y: 6*sy))
+        p.closeSubpath()
+
+        // Down arrow
+        p.move(to: CGPoint(x: 7*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 9.5*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 6*sx, y: 8*sy))
+        p.addLine(to: CGPoint(x: 2.5*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 5*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 5*sx, y: 1.5*sy))
+        p.addLine(to: CGPoint(x: 7*sx, y: 1.5*sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Upload-2-Fill (Streamline Remix) — tray at the bottom with an arrow
+/// pointing up out of it (12x12 viewBox).
+struct WithdrawTrayIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 12
+        let sy = rect.height / 12
+        var p = Path()
+        // Tray (same outline as Download-2-Fill)
+        p.move(to: CGPoint(x: 2*sx, y: 9.5*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 9.5*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 11*sx, y: 10*sy))
+        p.addCurve(
+            to: CGPoint(x: 10.5*sx, y: 10.5*sy),
+            control1: CGPoint(x: 11*sx, y: 10.2762*sy),
+            control2: CGPoint(x: 10.7761*sx, y: 10.5*sy)
+        )
+        p.addLine(to: CGPoint(x: 1.5*sx, y: 10.5*sy))
+        p.addCurve(
+            to: CGPoint(x: 1*sx, y: 10*sy),
+            control1: CGPoint(x: 1.22386*sx, y: 10.5*sy),
+            control2: CGPoint(x: 1*sx, y: 10.2762*sy)
+        )
+        p.addLine(to: CGPoint(x: 1*sx, y: 6*sy))
+        p.addLine(to: CGPoint(x: 2*sx, y: 6*sy))
+        p.closeSubpath()
+
+        // Up arrow
+        p.move(to: CGPoint(x: 7*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 7*sx, y: 7.5*sy))
+        p.addLine(to: CGPoint(x: 5*sx, y: 7.5*sy))
+        p.addLine(to: CGPoint(x: 5*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 2.5*sx, y: 4.5*sy))
+        p.addLine(to: CGPoint(x: 6*sx, y: 1*sy))
+        p.addLine(to: CGPoint(x: 9.5*sx, y: 4.5*sy))
+        p.closeSubpath()
+        return p
+    }
+}

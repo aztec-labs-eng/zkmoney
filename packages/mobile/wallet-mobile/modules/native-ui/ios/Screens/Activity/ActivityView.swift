@@ -176,26 +176,74 @@ private struct ActivityViewPreviewHost: View {
 #Preview("With Transactions") {
     ActivityViewPreviewHost(
         transactions: [
+            // Today — .received + .incomingRequest (gold "You owe") +
+            // .outgoingLink (gold "You send", with Decline/Send actions) + .deposit
+            // (with the gold "Linked" counterparty badge).
             HomeTransaction(
                 id: "tx-1",
                 counterparty: "Alice",
-                timestamp: Date().addingTimeInterval(-3600),
+                timestamp: Date().addingTimeInterval(-1800),
                 amount: "+$120.00",
                 kind: .received
             ),
             HomeTransaction(
                 id: "tx-2",
-                counterparty: "Bob",
-                timestamp: Date().addingTimeInterval(-86400),
-                amount: "-$45.00",
-                kind: .sent
+                counterparty: "Niall",
+                timestamp: Date().addingTimeInterval(-3600),
+                amount: "-$37.25",
+                kind: .incomingRequest
             ),
             HomeTransaction(
                 id: "tx-3",
-                counterparty: "Bridge",
-                timestamp: Date().addingTimeInterval(-172800),
-                amount: "+$500.00",
+                counterparty: "Private Money",
+                timestamp: Date().addingTimeInterval(-5400),
+                amount: "-$50.25",
+                kind: .outgoingLink,
+                actions: [
+                    TransactionRowAction(title: "Decline", style: .neutral, onTap: {}),
+                    TransactionRowAction(title: "Send", style: .gradient, onTap: {}),
+                ]
+            ),
+            HomeTransaction(
+                id: "tx-4",
+                counterparty: "Rainbow",
+                counterpartyBadge: "Linked",
+                timestamp: Date().addingTimeInterval(-7200),
+                amount: "+$250.00",
                 kind: .deposit
+            ),
+            // Yesterday — .sent w/ "Complete" phase indicator + .withdraw row.
+            HomeTransaction(
+                id: "tx-5",
+                counterparty: "Bob",
+                timestamp: Date().addingTimeInterval(-86400),
+                amount: "-$45.00",
+                kind: .sent,
+                phaseLabel: "Complete"
+            ),
+            HomeTransaction(
+                id: "tx-6",
+                counterparty: "0xabc…69db",
+                timestamp: Date().addingTimeInterval(-90000),
+                amount: "-$50.25",
+                kind: .withdraw
+            ),
+            // Older — exercise the remaining phase indicators (Pending spinner + Failed).
+            HomeTransaction(
+                id: "tx-7",
+                counterparty: "Théo",
+                timestamp: Date().addingTimeInterval(-86400 * 5),
+                amount: "+$88.92",
+                kind: .received,
+                phaseLabel: "Pending"
+            ),
+            HomeTransaction(
+                id: "tx-8",
+                counterparty: "Michael",
+                timestamp: Date().addingTimeInterval(-86400 * 6),
+                amount: "-$92.01",
+                kind: .sent,
+                phaseLabel: "Failed"
             ),
         ],
         recovery: nil

@@ -37,7 +37,7 @@ struct ActivityListRow: View {
                     if let badge = transaction.counterpartyBadge {
                         Text(badge)
                             .font(.appCaptionMedium)
-                            .foregroundColor(Color(hex: "#72C3FF"))
+                            .foregroundColor(AppTheme.accentGold)
                     }
                 }
                 secondaryLine
