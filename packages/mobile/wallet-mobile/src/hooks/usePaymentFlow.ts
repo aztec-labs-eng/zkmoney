@@ -153,8 +153,8 @@ interface UsePaymentFlowArgs {
   onRequestComplete: () => void
   /**
    * Current user's Aztec tag, used as `senderTag` in the XMTP transfer
-   * broadcast. Pass `""` if not yet resolved — the broadcast still fires
-   * and the recipient bubble carries an empty senderTag.
+   * broadcast. The best-effort broadcast helper skips before constructing
+   * XMTP content when the current-wallet identity has not hydrated a tag yet.
    */
   senderTag: string
   /**

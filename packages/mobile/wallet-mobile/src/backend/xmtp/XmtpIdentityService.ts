@@ -1,28 +1,12 @@
 /**
- * XmtpIdentityService — prepares the user's XMTP identity for signup.
+ * XmtpIdentityService — prepares the user's XMTP identity for signup/runtime.
  *
- * It returns the derived `xmtpAddress` so the onboarding registration flow can
- * bind that address to the tagging key in the ens-gateway payload. The local
- * XMTP inbox id stays inside `XmtpClientManager`; messaging by tag only needs
- * the address.
- *
- * Previously this service also called the retiring `xmtp-registry` backend
- * with an App Attest assertion. That path is gone: the tag is now bound to
- * the XMTP identity atomically in `POST /register-tag` via a Schnorr
- * signature over a preimage that includes `xmtpAddress`. See
- * `docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md`.
- *
- * XMTP network failures are reported via the return value, not thrown, so
- * callers can block signup with the normal registration error path.
+ * XMTP network errors are returned as errors, does not throw.
  */
 
-import AsyncStorage from "@react-native-async-storage/async-storage"
-import { normalizeTag } from "@obsidion/front-core"
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import { XmtpClientManager } from "./XmtpClientManager"
-
-const STORAGE_KEY_REGISTERED_TAG = "xmtp.v1.registeredTag"
 
 export interface XmtpIdentityServiceOptions {
   /**
@@ -74,24 +58,5 @@ export class XmtpIdentityService {
         reason: err instanceof Error ? err.message : String(err),
       }
     }
-  }
-
-  /**
-   * Mark the XMTP binding as persisted on the ens-gateway side. Called by the
-   * onboarding flow after `/register-tag` succeeds. Safe to call repeatedly.
-   */
-  async markRegistered(rawTag: string): Promise<void> {
-    const tag = normalizeTag(rawTag)
-    if (!tag) return
-    await AsyncStorage.setItem(STORAGE_KEY_REGISTERED_TAG, tag)
-  }
-
-  /**
-   * Read the tag last persisted via `markRegistered`, or `null` if onboarding
-   * hasn't completed. Used by `XmtpInboxReceiverDriverMount` to build the
-   * `currentAccount.tag` field the receiver needs.
-   */
-  async getRegisteredTag(): Promise<string | null> {
-    return AsyncStorage.getItem(STORAGE_KEY_REGISTERED_TAG)
   }
 }

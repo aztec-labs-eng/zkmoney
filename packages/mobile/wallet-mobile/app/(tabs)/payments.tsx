@@ -29,7 +29,7 @@ import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { useSenderIdentity } from "../../src/profile/useSenderIdentity"
+import { useCurrentWalletIdentity } from "../../src/profile/useUserProfile"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import {
   buildChatMessages,
@@ -41,7 +41,6 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
-import { useUserTag } from "../../src/hooks/useUserTag"
 import { asyncStorageAdapter } from "../../src/platform"
 import {
   DepositStorage,
@@ -94,10 +93,12 @@ export default function PaymentsTab() {
     refreshContacts: contactsDirectory.refresh,
   })
 
-  // ─── Current user identity ──────────────────────────────────────────────
+  // ─── Current wallet identity ────────────────────────────────────────────
 
-  const { name: currentUserName, handle: currentUserHandle } = useSenderIdentity()
-  const currentUserTag = normalizeTag(currentUserHandle) || "you"
+  const currentWalletIdentity = useCurrentWalletIdentity()
+  const currentUserName = currentWalletIdentity.name
+  const currentUserHandle = currentWalletIdentity.handle
+  const currentUserTag = currentWalletIdentity.tag || normalizeTag(currentUserHandle) || "you"
   const currentUserAvatarColors = useMemo(
     () => avatarColorsForTag(currentUserTag),
     [currentUserTag],
@@ -205,12 +206,6 @@ export default function PaymentsTab() {
     setContactDetailVisible(true)
   }, [setAmountFlowVisible, setContactDetailVisible])
 
-  // ENS-gateway-backed user tag. Profile-store-backed `useSenderIdentity()`
-  // isn't always hydrated by the time the user taps Send, and the XMTP
-  // codec's Zod schema rejects an empty `senderTag` — so resolve directly
-  // from the gateway here (same source the home tab uses for its handle).
-  const senderUserTag = useUserTag(obsidionAccount)
-
   const paymentFlow = usePaymentFlow({
     obsidionAccount,
     usdcAsset,
@@ -223,10 +218,7 @@ export default function PaymentsTab() {
     addOutgoingRequest: paymentRequests.addOutgoing,
     onSendComplete,
     onRequestComplete,
-    // Prefer the gateway-resolved tag; fall back to the profile-store tag
-    // if the gateway hasn't responded yet so we still try to ship a bubble
-    // when the profile is hot.
-    senderTag: senderUserTag || normalizeTag(currentUserHandle),
+    senderTag: currentWalletIdentity.tag,
     // Off-chain Cancel surface (U1 cancel-refactor). Without this prop,
     // `paymentFlow.cancel()` falls into the no-wallet fallback that just
     // clears UI state — proving keeps running and the proven tx submits.

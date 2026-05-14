@@ -53,8 +53,9 @@ import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { ENS_GATEWAY_URL, USE_SPONSOR_FPC } from "../../src/config"
+import { USE_SPONSOR_FPC } from "../../src/config"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
+import { useUserProfile } from "../../src/profile/useUserProfile"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -1098,17 +1099,7 @@ export default function ActivityTab() {
     }
   }, [])
 
-  const [userTag, setUserTag] = useState("")
-  useEffect(() => {
-    if (!obsidionAccount) return
-    const l2Address = obsidionAccount.getAddress().toString()
-    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.tag) setUserTag(data.tag)
-      })
-      .catch(() => {})
-  }, [obsidionAccount])
+  const { currentWalletIdentity } = useUserProfile()
 
   const visibleDeposits = useMemo(
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
@@ -1305,9 +1296,16 @@ export default function ActivityTab() {
   }, [manualTransferQrPayload])
 
   const handleRefreshDepositAddress = useCallback(async () => {
+    if (!currentWalletIdentity.tag) {
+      Alert.alert(
+        "Error",
+        "Tag not ready yet. Please wait for account setup to complete and try again.",
+      )
+      return
+    }
     setManualIsGenerating(true)
     try {
-      const deposit = await walletConnect.generateDepositAddress(userTag)
+      const deposit = await walletConnect.generateDepositAddress(currentWalletIdentity.tag)
       try {
         await registerAwaitingFundsDeposit({
           stealthAddress: deposit.address,
@@ -1324,7 +1322,7 @@ export default function ActivityTab() {
     } finally {
       setManualIsGenerating(false)
     }
-  }, [walletConnect, userTag])
+  }, [walletConnect, currentWalletIdentity])
 
   const showTxDetail = selectedTx !== null
 

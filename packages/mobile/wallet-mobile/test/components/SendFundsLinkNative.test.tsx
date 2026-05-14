@@ -160,8 +160,8 @@ vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn(async () => undefined),
 }))
 
-vi.mock("../../src/profile/useSenderIdentity", () => ({
-  useSenderIdentity: () => ({ name: "Alice", handle: "@alice" }),
+vi.mock("../../src/profile/useUserProfile", () => ({
+  useCurrentWalletIdentity: () => ({ tag: "alice", name: "Alice", handle: "@alice" }),
 }))
 
 vi.mock("../../modules/native-ui", () => ({

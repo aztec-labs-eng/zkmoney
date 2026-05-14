@@ -13,6 +13,11 @@ export interface TagResolveResult {
   xmtpAddress?: string | null
 }
 
+export interface TagAndXMTPAddress {
+  tag: string | null
+  xmtpAddress?: string | null
+}
+
 export interface TagRetiredResult {
   retired: true
   successor: string
@@ -84,6 +89,20 @@ export class TagService {
       throw new Error(`Resolution failed: ${res.status}`)
     }
     return res.json()
+  }
+
+  async resolveOwner(l2Address: string): Promise<TagAndXMTPAddress> {
+    const res = await fetch(`${this.baseUrl}/resolve-owner/${encodeURIComponent(l2Address)}`)
+    if (!res.ok) {
+      throw new Error(`Owner resolution failed: ${res.status}`)
+    }
+
+    const body = await res.json()
+    const rawTag = typeof body?.tag === "string" ? body.tag : null
+    return {
+      tag: rawTag ? normalizeTag(rawTag) : null,
+      xmtpAddress: body?.xmtpAddress ?? null,
+    }
   }
 
   async updateTag(

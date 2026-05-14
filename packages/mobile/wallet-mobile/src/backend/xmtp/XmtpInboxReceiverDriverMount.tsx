@@ -32,7 +32,7 @@ import {
 } from "@obsidion/front-core"
 
 import { ENS_GATEWAY_URL } from "../../config"
-import { UserProfileStorage } from "../../profile/UserProfileStorage"
+import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
@@ -231,34 +231,18 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
 
       const receiver = new TransferReceiver(verifier, tags, contacts, store, receiverLogger)
 
-      const identity = new XmtpIdentityService()
       const currentAccount = async (): Promise<CurrentAccountInfo | null> => {
-        const acct = obsidionAccountRef.current
-        const rollup = rollupAddressRef.current
-        if (!acct || !rollup) return null
-        const l2Address = acct.getAddress().toString()
+        const account = obsidionAccountRef.current
+        const rollupId = rollupAddressRef.current
+        if (!account || !rollupId) return null
 
-        // Tag resolution: `XmtpIdentityService.getRegisteredTag()` reads the
-        // `xmtp.v1.registeredTag` key written by the current
-        // `useOnboardingTagRegistration` hook. Users who onboarded via an
-        // older build, or whose tag was claimed through any path that
-        // didn't call `markRegistered`, won't have that key set even though
-        // their tag is fully alive in `UserProfileStorage` (and visible in
-        // `useSenderIdentity`). Fall through to the profile store so the
-        // driver doesn't silently bail forever.
-        const persistedTag = await identity.getRegisteredTag().catch(() => null)
-        if (persistedTag) {
-          return { tag: persistedTag, l2Address, rollupId: rollup }
-        }
-        try {
-          const profile = await UserProfileStorage.get(l2Address).load()
-          if (profile.tag) {
-            return { tag: profile.tag, l2Address, rollupId: rollup }
-          }
-        } catch {
-          // Profile storage read failures fall through to null below.
-        }
-        return null
+        const l2Address = account.getAddress()?.toString()
+        if (!l2Address) return null
+
+        const identity = await hydrateCurrentWalletIdentity({ l2Address, tagService })
+        if (!identity.tag) return null
+
+        return { tag: identity.tag, l2Address, rollupId }
       }
 
       try {

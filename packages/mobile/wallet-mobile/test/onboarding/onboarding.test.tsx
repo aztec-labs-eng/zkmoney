@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => {
     status: "ready" as const,
     identity: { xmtpAddress },
   }))
-  const markRegistered = vi.fn(async () => undefined)
+  const recordCurrentWalletIdentityTag = vi.fn(async () => undefined)
   const signTagRegistration = vi.fn(async () => ({
     signature: "0xsignature",
     taggingPubKey: "0xtagging-public-key",
@@ -55,7 +55,7 @@ const mocks = vi.hoisted(() => {
     getSecretKey,
     routerReplace,
     prepareXmtpIdentity,
-    markRegistered,
+    recordCurrentWalletIdentityTag,
     signTagRegistration,
     computeRegisterMessage,
     generateTagAssertion,
@@ -175,8 +175,11 @@ vi.mock("../../src/platform/TagAttestService", () => ({
 vi.mock("../../src/backend/xmtp/XmtpIdentityService", () => ({
   XmtpIdentityService: class {
     prepareXmtpIdentity = mocks.prepareXmtpIdentity
-    markRegistered = mocks.markRegistered
   },
+}))
+
+vi.mock("../../src/profile/currentWalletIdentity", () => ({
+  recordCurrentWalletIdentityTag: mocks.recordCurrentWalletIdentityTag,
 }))
 
 vi.mock("../../src/utils/tagAuth", () => ({
@@ -319,7 +322,10 @@ describe("OnboardingScreen tag registration", () => {
       stealthSignature: "0xstealth-signature",
     })
     expect(register?.body).not.toHaveProperty("xmtpInboxId")
-    expect(mocks.markRegistered).toHaveBeenCalledWith("manual-tag")
+    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
+      l2Address: mocks.l2Address,
+      tag: "manual-tag",
+    })
   })
 
   it("auto-generates until an available tag, then registers that tag with ens-gateway", async () => {
@@ -355,6 +361,9 @@ describe("OnboardingScreen tag registration", () => {
       xmtpAddress: mocks.xmtpAddress,
     })
     expect(register?.body).not.toHaveProperty("xmtpInboxId")
-    expect(mocks.markRegistered).toHaveBeenCalledWith("fresh-tag")
+    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
+      l2Address: mocks.l2Address,
+      tag: "fresh-tag",
+    })
   })
 })

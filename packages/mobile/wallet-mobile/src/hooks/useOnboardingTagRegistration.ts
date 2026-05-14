@@ -9,6 +9,7 @@ import {
 
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../config"
 import { XmtpIdentityService } from "../backend/xmtp/XmtpIdentityService"
+import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
 import { computeRegisterMessage, signTagRegistration } from "../utils/tagAuth"
 import { TagAttestService } from "../platform/TagAttestService"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
@@ -95,7 +96,7 @@ export function useOnboardingTagRegistration() {
         attestKeyId,
         stealthKeys,
       )
-      await xmtpIdentityService.markRegistered(tag)
+      await recordCurrentWalletIdentityTag({ l2Address, tag })
 
       return { status: "registered", tag }
     },

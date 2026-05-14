@@ -16,7 +16,6 @@ import {
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { IS_TEST_ACCOUNT } from "../../src/config"
-import { useUserTag } from "../../src/hooks/useUserTag"
 import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
@@ -52,6 +51,7 @@ import {
 import { asyncStorageAdapter } from "../../src/platform"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import { useUserProfile } from "../../src/profile/useUserProfile"
 
 registerBridgeNotificationTargets()
 
@@ -161,7 +161,8 @@ function HomeWithAccount() {
     }
   }, [rollupAddress])
 
-  const userTag = useUserTag(obsidionAccount)
+  const { currentWalletIdentity } = useUserProfile()
+  const userTag = currentWalletIdentity.tag
 
   const handleResetApp = useCallback(() => resetApp(), [])
 
@@ -186,7 +187,10 @@ function HomeWithAccount() {
     }
   }, [loadAssets])
 
-  const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
+  const depositFlow = useDepositFlow({
+    userTag,
+    onDepositComplete: handleDepositComplete,
+  })
   const connectWalletVisible =
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
