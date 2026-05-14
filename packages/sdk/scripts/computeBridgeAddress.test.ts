@@ -11,7 +11,7 @@ describe("computeBridgeAddress", () => {
   it("compute deterministic bridge address", async () => {
     // Load the asserted-token (L2 bridge) artifact
     const artifactJson = await import(
-      "../src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedTokenContract.json"
+      "../src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json"
     )
     const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
 

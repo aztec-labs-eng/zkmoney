@@ -10,9 +10,9 @@ import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 /**
- * Type-safe interface for contract AssertedTokenContract;
+ * Type-safe interface for contract AssertedToken;
  */
-export class AssertedTokenContractContract extends ContractBase {
+export class AssertedTokenContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet);
@@ -26,8 +26,8 @@ export class AssertedTokenContractContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): AssertedTokenContractContract {
-    return Contract.at(address, artifact, wallet) as AssertedTokenContractContract;
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): AssertedTokenContract {
+    return Contract.at(address, artifact, wallet) as AssertedTokenContract;
   }
 
   
@@ -37,11 +37,11 @@ export class AssertedTokenContractContract extends ContractBase {
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact, portal_address: EthAddressLike, instantiation?: DeployInstantiationOptions) {
-    return DeployMethod.create<AssertedTokenContractContract>(
+    return DeployMethod.create<AssertedTokenContract>(
       wallet,
       {
         artifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, artifact, wallet),
+        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, artifact, wallet),
         args: [portal_address],
       },
       instantiation,
@@ -51,15 +51,15 @@ export class AssertedTokenContractContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof AssertedTokenContractContract["methods"]>(
+  public static deployWithOpts<M extends keyof AssertedTokenContract["methods"]>(
     opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
-    ...args: Parameters<AssertedTokenContractContract["methods"][M]>
+    ...args: Parameters<AssertedTokenContract["methods"][M]>
   ) {
-    return DeployMethod.create<AssertedTokenContractContract>(
+    return DeployMethod.create<AssertedTokenContract>(
       opts.wallet,
       {
         artifact: opts.artifact,
-        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, opts.artifact, wallet),
+        postDeployCtor: (instance, wallet) => AssertedTokenContract.at(instance.address, opts.artifact, wallet),
         args,
         constructorNameOrArtifact: opts.method ?? "constructor",
       },
