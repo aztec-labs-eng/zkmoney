@@ -3,12 +3,16 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { ContractName, DEFAULT_CONTRACTS, AssertedTokenContract } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
+import { submit } from "@oxide/oxide-client/l2_operations.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { TeeSigner } from "@oxide/tee/types.js"
 
 export type Token = {
   address: string
@@ -49,8 +53,13 @@ export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   private bridgeContract?: AssertedTokenContract
 
-  private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
-    super(tokenName, wallet)
+  private constructor(
+    wallet: ObsidionWallet,
+    public account: Account,
+    tokenName: ContractName,
+    teeSigner?: TeeSigner,
+  ) {
+    super(tokenName, wallet, undefined, undefined, undefined, teeSigner)
   }
 
   public static async create(
@@ -58,6 +67,7 @@ export class TokenService extends ServiceContractBase {
     account: Account,
     tokenName: ContractName = "USDC",
     contractAddress?: AztecAddress,
+    teeSigner?: TeeSigner,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -67,7 +77,7 @@ export class TokenService extends ServiceContractBase {
       throw new Error("Account not found in wallet")
     }
 
-    const service = new TokenService(wallet, account, tokenName)
+    const service = new TokenService(wallet, account, tokenName, teeSigner)
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
@@ -177,6 +187,15 @@ export class TokenService extends ServiceContractBase {
     options?: MethodOptions<{
       userAccount?: Account
       useRawAmount?: boolean
+      /**
+       * Resolves spend metadata for each nullified note the TEE will sign
+       * over. Production (mobile/web) callers obtain this via
+       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
+       * fixtures bind it directly to `buildSpendMetadata` from
+       * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
+       * `transfer` always nullifies spending notes.
+       */
+      resolveSpendMetadata?: SpendMetadataResolver
     }>,
   ) {
     this.assertPositiveAmount(amount, "Send")
@@ -189,10 +208,13 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge the caller-supplied `operationId` (U1: async-send plan) onto the
-    // send options so it lands on `wallet.sendTx`'s opts via `interaction.send`.
-    // `ServiceBase.sendAndWait` spreads `options.sendOptions` into the wallet
-    // call; the op id has to live on the same object that gets spread.
+    // Merge caller-supplied operationId onto sendOptions. NOTE: with the Phase
+    // 4 rewire to oxide's `submit()`, the underlying BatchCall.send bypasses
+    // `wallet.sendTx`, so the wallet-override's op-id minting /
+    // withProvingScope / persistPendingRecord / cancelled-local emit machinery
+    // does NOT fire for this flow. The merged options are still forwarded for
+    // metadata consistency and to expose the fee payment method to submit().
+    // See `ServiceBase.submitAndWait` for the full follow-up TODO.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined
@@ -202,27 +224,56 @@ export class TokenService extends ServiceContractBase {
     const humanReadableAmount = await this.formatAmount(rawAmount)
 
     // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`withProvingScope` window where a Cancel
-    // tap would otherwise let the wallet dispatch a visibly-cancelled send.
-    // Mirrors the gate in `PaylinkService.claimPaylink` / `refundPaylink`.
-    // Caller (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
+    // Closes the post-prep / pre-dispatch window. Caller
+    // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
     // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
-    // and owns the synth-row terminalize.
+    // and owns the synth-row terminalize. Fires before `submit()` runs.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
     }
 
-    const initFn = async () => {
-      // The consolidated bridge owns balances directly, so private transfer
-      // routes through `transfer(from, to, amount)` on the bridge contract —
-      // no `nonce`, no cross-contract authwit path.
-      const interaction = bridgeContract.methods.transfer(
-        userAccount.getAddress(),
-        recipient,
-        rawAmount,
+    const teeSigner = this.getTeeSigner()
+    const resolveSpendMetadata = options?.resolveSpendMetadata
+    if (!resolveSpendMetadata) {
+      throw new Error(
+        "[TokenService.sendToken] `resolveSpendMetadata` is required: transfer nullifies notes, and oxide's submit() needs a resolver to hydrate them for TEE signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
       )
+    }
 
-      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
+    const paymentMethod = sendOptions.fee?.paymentMethod as
+      | SponsoredFeePaymentMethod
+      | undefined
+
+    const submitFn = async () => {
+      // The consolidated bridge owns balances directly, so private transfer
+      // routes through `transfer(from, to, amount)` on the bridge contract,
+      // wrapped in oxide's submit() so the TEE-attested DA capsules accompany
+      // the tx — without them, `validate_note` fails on PXE discovery and the
+      // recipient's note is silently dropped.
+      const { receipt } = await submit(
+        {
+          wallet: this.wallet,
+          node: this.wallet.node,
+          paymentMethod,
+        },
+        userAccount.getAddress(),
+        [
+          {
+            contract: bridgeContract,
+            signer: teeSigner,
+            operations: [
+              {
+                kind: "transfer",
+                from: userAccount.getAddress(),
+                to: recipient,
+                amount: rawAmount,
+              },
+            ],
+            resolveSpendMetadata,
+          },
+        ],
+      )
+      return { receipt, amount: rawAmount, humanReadableAmount, recipient }
     }
 
     const buildResult = ({
@@ -245,9 +296,10 @@ export class TokenService extends ServiceContractBase {
       recipient: recipient.toString(),
     })
 
-    return this.sendAndWait(initFn, buildResult, {
+    return this.submitAndWait(submitFn, buildResult, {
       sendOptions,
       profile: options?.profile,
+      operationId: options?.operationId,
     })
   }
 

@@ -26,6 +26,8 @@ const mockGetL2ToL1MessageLeafId = vi.fn()
 const mockGetL2ToL1MessageLeaf = vi.fn()
 const mockGetContract = vi.fn()
 const mockSendEmptyTxs = vi.fn()
+const mockWithdrawPublished = vi.fn()
+const mockTEEPortalContract = vi.fn()
 
 vi.mock("@aztec/ethereum/client", () => ({
   createExtendedL1Client: (...args: unknown[]) => mockCreateExtendedL1Client(...args),
@@ -58,6 +60,21 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     sendEmptyTxs: (...args: unknown[]) => mockSendEmptyTxs(...args),
   }
 })
+
+// Phase 4: L1Withdrawer.withdrawFunds delegates to oxide-client's
+// `withdrawPublished` — mock it at the module boundary so tests assert the
+// invocation shape (portal, node, signer, contract, txHash, archiveRoot)
+// without exercising the real fetchPublishedWithdrawal / TEE-sign /
+// portal.write.withdraw pipeline.
+vi.mock("@oxide/oxide-client/l1_operations.js", () => ({
+  withdrawPublished: (...args: unknown[]) => mockWithdrawPublished(...args),
+}))
+
+vi.mock("@oxide/l1-contracts", () => ({
+  TEEPortalContract: vi
+    .fn()
+    .mockImplementation((...args: unknown[]) => mockTEEPortalContract(...args)),
+}))
 
 import { L1Withdrawer, AlreadyConsumedError } from "../src/L1Withdrawer.js"
 import type { L1WithdrawerConfig, WithdrawParams } from "../src/L1Withdrawer.js"
@@ -92,9 +109,17 @@ function makeConfig(overrides: Partial<L1WithdrawerConfig> = {}): L1WithdrawerCo
   }
 }
 
-function makeAztecNode(overrides: Partial<{ getProvenBlockNumber: () => unknown }> = {}): any {
+function makeAztecNode(
+  overrides: Partial<{
+    getProvenBlockNumber: () => unknown
+    getBlock: () => unknown
+  }> = {},
+): any {
   return {
     getProvenBlockNumber: vi.fn().mockResolvedValue(100),
+    // Phase 4: `withdrawToL1` reads the burn block's `checkpointNumber` to
+    // derive the archive checkpoint passed into `withdrawPublished`.
+    getBlock: vi.fn().mockResolvedValue({ checkpointNumber: 42 }),
     ...overrides,
   }
 }
@@ -152,6 +177,25 @@ function makePortalContract(
   return { simulate: { withdraw: simulateWithdraw } }
 }
 
+/**
+ * Mock rollup contract for the third `getContract` call that
+ * `L1Withdrawer.withdrawFunds` makes to read `archiveAt(epoch)`.
+ */
+function makeRollupContract(
+  // Leading 0x01 keeps the value below the BN254 field modulus so Fr.fromString
+  // doesn't reject. The actual root value doesn't matter — withdrawPublished is
+  // mocked and never reads it.
+  archiveAt: ReturnType<typeof vi.fn> = vi
+    .fn()
+    .mockResolvedValue(("0x01" + "ab".repeat(31)) as Hex),
+) {
+  return {
+    read: {
+      archiveAt,
+    },
+  }
+}
+
 function makeParams(overrides: Partial<WithdrawParams> = {}): WithdrawParams {
   return {
     blockNumber: 100,
@@ -166,22 +210,28 @@ function makeParams(overrides: Partial<WithdrawParams> = {}): WithdrawParams {
 
 /**
  * Wire the downstream-of-waitForProvenBlock mocks so the call chain reaches
- * portal.withdraw and succeeds. Individual tests can override parts.
+ * `withdrawPublished` and succeeds. Post-Phase-4 the only `getContract` call
+ * is for the rollup (to read `archiveAt(checkpointNumber)`); the vendored
+ * `TEEPortalContract` wrapper is instantiated once and passed to
+ * `withdrawPublished`, which returns the mined L1 txHash. The `outbox` /
+ * `portal` fixture args are kept for API stability with the legacy tests
+ * (and to support a future restore of the already-consumed precheck) but
+ * are no longer wired into `getContract`.
  */
 function wireSuccessfulWithdrawDownstream(
-  outbox: ReturnType<typeof makeOutboxContract> = makeOutboxContract(
-    // isConsumedBefore=false, isConsumedAfter=true.
-    vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
-  ),
-  portal: ReturnType<typeof makePortalContract> = makePortalContract(),
+  _outbox: ReturnType<typeof makeOutboxContract> = makeOutboxContract(),
+  _portal: ReturnType<typeof makePortalContract> = makePortalContract(),
   client: ReturnType<typeof makeExtendedClient> = makeExtendedClient(),
+  rollup: ReturnType<typeof makeRollupContract> = makeRollupContract(),
+  withdrawPublishedResult: { txHash: Hex } | undefined = { txHash: "0xl1txmined" as Hex },
 ) {
   mockCreateExtendedL1Client.mockReturnValue(client)
-  mockComputeL2ToL1MembershipWitness.mockResolvedValue(makeWitness())
-  mockGetL2ToL1MessageLeafId.mockReturnValue(0x1234n)
-  mockGetL2ToL1MessageLeaf.mockResolvedValue({ toString: () => "0xleaf" })
-  mockGetContract.mockReturnValueOnce(outbox).mockReturnValueOnce(portal)
-  return { outbox, portal, client }
+  mockGetContract.mockReturnValueOnce(rollup)
+  mockTEEPortalContract.mockReturnValue({ /* unused — withdrawPublished is mocked */ })
+  if (withdrawPublishedResult !== undefined) {
+    mockWithdrawPublished.mockResolvedValue(withdrawPublishedResult)
+  }
+  return { outbox: _outbox, portal: _portal, client, rollup }
 }
 
 function resetAllModuleMocks() {
@@ -191,18 +241,16 @@ function resetAllModuleMocks() {
   mockGetL2ToL1MessageLeaf.mockReset()
   mockGetContract.mockReset()
   mockSendEmptyTxs.mockReset()
+  mockWithdrawPublished.mockReset()
+  mockTEEPortalContract.mockReset()
 }
 
 // ── waitForProvenBlock: production mode ─────────────────────────────────────
 
-// SKIP: these tests' downstream mocks (`wireSuccessfulWithdrawDownstream`)
-// assume the pre-Phase-4 direct-call chain (getContract → outbox+portal,
-// simulate.withdraw, writeContract). Phase 4 replaced that with
-// `withdrawPublished` from `@oxide/oxide-client`, which also fetches the
-// rollup archive via a third `getContract` call. The `waitForProvenBlock`
-// logic itself is unchanged; rewriting these tests with a mocked
-// `withdrawPublished` is a follow-up.
-describe.skip("L1Withdrawer.waitForProvenBlock (production mode)", () => {
+// `wireSuccessfulWithdrawDownstream` now wires three `getContract` calls
+// (outbox + portal + rollup) plus the `withdrawPublished` mock; the
+// `waitForProvenBlock` logic itself is unchanged from pre-Phase-4.
+describe("L1Withdrawer.waitForProvenBlock (production mode)", () => {
   beforeEach(() => {
     resetAllModuleMocks()
     vi.useFakeTimers()
@@ -299,14 +347,7 @@ describe.skip("L1Withdrawer.waitForProvenBlock (production mode)", () => {
 
 // ── waitForProvenBlock: sandbox mode ────────────────────────────────────────
 
-// SKIP: these tests' downstream mocks (`wireSuccessfulWithdrawDownstream`)
-// assume the pre-Phase-4 direct-call chain (getContract → outbox+portal,
-// simulate.withdraw, writeContract). Phase 4 replaced that with
-// `withdrawPublished` from `@oxide/oxide-client`, which also fetches the
-// rollup archive via a third `getContract` call. The `waitForProvenBlock`
-// logic itself is unchanged; rewriting these tests with a mocked
-// `withdrawPublished` is a follow-up.
-describe.skip("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
+describe("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
   beforeEach(() => {
     resetAllModuleMocks()
   })
@@ -338,99 +379,46 @@ describe.skip("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
   })
 })
 
-// ── Witness lookup ─────────────────────────────────────────────────────────
+// ── Burn block resolution ──────────────────────────────────────────────────
 
-// SKIP: same reason as the `withdrawFunds path` block above — witness lookup
-// is now delegated to `withdrawPublished` and the assertions here exercise
-// the direct-call code path.
-describe.skip("L1Withdrawer witness lookup", () => {
+// Post-Phase-4: `withdrawToL1` reads the burn block's `checkpointNumber` to
+// drive the archive lookup that `withdrawPublished` verifies against. If the
+// node can't return the block, we fail fast before any L1 work.
+describe("L1Withdrawer burn block resolution", () => {
   beforeEach(() => {
     resetAllModuleMocks()
   })
 
-  it("rejects when computeL2ToL1MembershipWitness returns nullish (no portal call)", async () => {
-    const aztecNode = makeAztecNode()
+  it("rejects when the burn block is not found on the node", async () => {
+    const aztecNode = makeAztecNode({ getBlock: vi.fn().mockResolvedValue(null) })
     mockCreateExtendedL1Client.mockReturnValue(makeExtendedClient())
-    mockComputeL2ToL1MembershipWitness.mockResolvedValue(undefined)
-    mockGetL2ToL1MessageLeaf.mockResolvedValue({ toString: () => "0xleaf" })
     const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
 
-    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/L2→L1 message not found/)
-    expect(mockGetContract).not.toHaveBeenCalled()
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/Burn block .* not found/)
+    expect(mockWithdrawPublished).not.toHaveBeenCalled()
   })
 })
 
-// ── withdrawFunds: outbox check → portal.withdraw → post-tx check ────────────
+// ── withdrawFunds: archive lookup → withdrawPublished ───────────────────────
 
-// SKIP: these tests target the pre-Phase-4 direct-call `portal.simulate.withdraw`
-// path. Phase 4 (oxide-integration.md) swapped to `withdrawPublished` from
-// `@oxide/oxide-client/l1_operations.js`, which fetches the burn log,
-// signs the final digest with the TEE, and builds the membership witness
-// internally. The already-consumed precheck (the load-bearing recovery
-// behavior) is preserved in `withdrawFunds`; rewriting these tests against
-// a mocked `withdrawPublished` is a follow-up.
-describe.skip("L1Withdrawer withdrawFunds path", () => {
+// Post-Phase-4: `withdrawFunds` delegates the actual L1 send to oxide's
+// `withdrawPublished` helper from `@oxide/oxide-client/l1_operations.js`.
+// What `withdrawFunds` still owns directly: archive-root lookup via
+// `rollup.archiveAt(checkpointNumber)`, the typed TEEPortalContract wrapper
+// instantiation, and surfacing the L1 txHash. The pre-Phase-4 already-
+// consumed precheck + post-tx integrity check are dropped: they relied on
+// `L1TokenPortalManager.getL2ToL1MessageLeaf`, which builds an
+// obsidion-shaped leaf the oxide bridge no longer emits. (Restore via
+// oxide-side witness helpers is tracked in oxide-integration.md follow-ups.)
+describe("L1Withdrawer withdrawFunds path", () => {
   beforeEach(() => {
     resetAllModuleMocks()
   })
 
-  it("returns the prior l1 tx hash when the message is already consumed and a MessageConsumed log is found", async () => {
-    const aztecNode = makeAztecNode()
-    const client = makeExtendedClient({
-      getContractEvents: vi.fn().mockResolvedValue([{ transactionHash: "0xprior" as Hex }]),
-    })
-    const outbox = makeOutboxContract(vi.fn().mockResolvedValue(true)) // consumed
-    const portal = makePortalContract()
-    wireSuccessfulWithdrawDownstream(outbox, portal, client)
-
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
-
-    const result = await withdrawer.withdrawToL1(makeParams())
-
-    expect(result).toBe("0xprior")
-    expect(portal.simulate.withdraw).not.toHaveBeenCalled()
-    expect(client.writeContract).not.toHaveBeenCalled()
-  })
-
-  it("throws AlreadyConsumedError when consumed but the log scan misses", async () => {
-    const aztecNode = makeAztecNode()
-    const client = makeExtendedClient({
-      getContractEvents: vi.fn().mockResolvedValue([]), // no hit
-    })
-    const outbox = makeOutboxContract(vi.fn().mockResolvedValue(true))
-    const portal = makePortalContract()
-    wireSuccessfulWithdrawDownstream(outbox, portal, client)
-
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
-
-    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toBeInstanceOf(AlreadyConsumedError)
-    expect(portal.simulate.withdraw).not.toHaveBeenCalled()
-  })
-
-  it("still throws AlreadyConsumedError when the log scan itself fails (getContractEvents rejects)", async () => {
-    // findMessageConsumedTxHash swallows the log error and returns null, so
-    // the outer path treats it identically to "log not found".
-    const aztecNode = makeAztecNode()
-    const client = makeExtendedClient({
-      getContractEvents: vi.fn().mockRejectedValue(new Error("eth_getLogs rejected")),
-    })
-    const outbox = makeOutboxContract(vi.fn().mockResolvedValue(true))
-    const portal = makePortalContract()
-    wireSuccessfulWithdrawDownstream(outbox, portal, client)
-
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
-
-    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toBeInstanceOf(AlreadyConsumedError)
-  })
-
-  it("submits portal.withdraw and returns the mined tx hash when the message is fresh", async () => {
+  it("invokes withdrawPublished and returns the mined tx hash when fresh", async () => {
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()
-    const hasMessageBeenConsumedAtEpoch = vi
-      .fn()
-      .mockResolvedValueOnce(false) // isConsumedBefore
-      .mockResolvedValueOnce(true) // isConsumedAfter
-    const outbox = makeOutboxContract(hasMessageBeenConsumedAtEpoch)
+    const outbox = makeOutboxContract()
     const portal = makePortalContract()
     wireSuccessfulWithdrawDownstream(outbox, portal, client)
 
@@ -439,84 +427,80 @@ describe.skip("L1Withdrawer withdrawFunds path", () => {
     const result = await withdrawer.withdrawToL1(makeParams())
 
     expect(result).toBe("0xl1txmined")
-    expect(portal.simulate.withdraw).toHaveBeenCalledTimes(1)
-    expect(client.writeContract).toHaveBeenCalledWith({ mock: true })
-    expect(client.waitForTransactionReceipt).toHaveBeenCalledWith(
-      expect.objectContaining({ hash: "0xl1txsent", timeout: 180_000 }),
-    )
-    expect(hasMessageBeenConsumedAtEpoch).toHaveBeenCalledTimes(2)
+    expect(mockWithdrawPublished).toHaveBeenCalledTimes(1)
+    expect(aztecNode.getBlock).toHaveBeenCalledTimes(1)
   })
 
-  it("calls portal.withdraw with the 8-arg oxide TEEPortal surface", async () => {
-    // portal.withdraw is the vendored ITEEPortal signature:
-    //   (recipient, amount, epochNumber, leafIndex, path, checkpointNumber,
-    //    withdrawalDigest, teeSignature)
-    // `withdrawalDigest` + `teeSignature` are the TEE-attestation seams;
-    // empty signature is passed today (Phase 4 of oxide-integration.md wires
-    // the real signer).
+  it("passes the expected context + payload + options shape to withdrawPublished", async () => {
+    // The 8-arg portal.withdraw call shape is now internal to oxide-client's
+    // `withdrawPublished`. We pin the higher-level invocation contract:
+    //   ctx:      { portal, node, signer, contract: l2BridgeAddress }
+    //   payload:  { txHash, archiveRoot }
+    //   options:  { waitForReceipt: true }
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()
-    const outbox = makeOutboxContract(
-      vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true),
-    )
+    const outbox = makeOutboxContract()
     const portal = makePortalContract()
+    const teeSigner = { _name: "tee-signer" } as any
     wireSuccessfulWithdrawDownstream(outbox, portal, client)
 
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, teeSigner, makeConfig())
     await withdrawer.withdrawToL1(makeParams())
 
-    expect(portal.simulate.withdraw).toHaveBeenCalledTimes(1)
-    const callArgs = portal.simulate.withdraw.mock.calls[0][0] as unknown[]
-    expect(callArgs).toHaveLength(8)
-    // [0] recipient — string address
-    expect(typeof callArgs[0]).toBe("string")
-    // [1] amount — bigint
-    expect(typeof callArgs[1]).toBe("bigint")
-    // [2] epoch number — bigint
-    expect(typeof callArgs[2]).toBe("bigint")
-    // [3] leafIndex — bigint
-    expect(typeof callArgs[3]).toBe("bigint")
-    // [4] sibling path — array of hex strings
-    expect(Array.isArray(callArgs[4])).toBe(true)
-    // [5] checkpoint number — bigint
-    expect(typeof callArgs[5]).toBe("bigint")
-    // [6] withdrawalDigest — bytes32 hex string
-    expect(typeof callArgs[6]).toBe("string")
-    expect(callArgs[6] as string).toMatch(/^0x[0-9a-f]{64}$/)
-    // [7] _teeSignature — empty bytes for the TEE-attestation seam
-    expect(callArgs[7]).toBe("0x")
+    expect(mockWithdrawPublished).toHaveBeenCalledTimes(1)
+    const [ctx, payload, options] = mockWithdrawPublished.mock.calls[0]!
+    expect(ctx).toEqual(
+      expect.objectContaining({
+        portal: expect.anything(),
+        node: aztecNode,
+        signer: teeSigner,
+        contract: expect.anything(),
+      }),
+    )
+    // L2 bridge address is forwarded from withdrawParams.l2BridgeAddress.
+    expect((ctx as any).contract.toString()).toBe(
+      AztecAddress.fromString("0x00" + "cc".repeat(31)).toString(),
+    )
+    // payload: txHash + archiveRoot (derived from the burn block's checkpoint).
+    expect(payload).toEqual(
+      expect.objectContaining({
+        txHash: expect.anything(),
+        archiveRoot: expect.anything(),
+      }),
+    )
+    // The TxHash forwarded matches the input l2TxHash.
+    expect((payload as any).txHash.toString()).toBe(L2_TX_HASH)
+    expect(options).toEqual({ waitForReceipt: true })
   })
 
-  it("rejects when the post-tx consumption check returns false", async () => {
+  it("propagates errors from withdrawPublished without claiming a successful send", async () => {
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()
-    const hasMessageBeenConsumedAtEpoch = vi
-      .fn()
-      .mockResolvedValueOnce(false) // before
-      .mockResolvedValueOnce(false) // after — inconsistent state
-    const outbox = makeOutboxContract(hasMessageBeenConsumedAtEpoch)
+    const outbox = makeOutboxContract()
     const portal = makePortalContract()
-    wireSuccessfulWithdrawDownstream(outbox, portal, client)
-
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
-
-    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(
-      /not consumed after withdrawal/,
-    )
-  })
-
-  it("propagates errors from portal.simulate.withdraw without writing", async () => {
-    const aztecNode = makeAztecNode()
-    const client = makeExtendedClient()
-    const outbox = makeOutboxContract(vi.fn().mockResolvedValue(false))
-    const portal = makePortalContract(
-      vi.fn().mockRejectedValue(new Error("revert: insufficient balance")),
-    )
-    wireSuccessfulWithdrawDownstream(outbox, portal, client)
+    // Override the default success behavior — make withdrawPublished reject.
+    wireSuccessfulWithdrawDownstream(outbox, portal, client, undefined, undefined)
+    mockWithdrawPublished.mockRejectedValue(new Error("revert: insufficient balance"))
 
     const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
 
     await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/insufficient balance/)
-    expect(client.writeContract).not.toHaveBeenCalled()
+  })
+
+  it("throws when withdrawPublished resolves without an L1 txHash", async () => {
+    // Defensive: withdrawPublished must return a hash for the worker to file
+    // an `l1TxHash` on the job. A nullish hash means the call landed but the
+    // wrapper lost track of it — surface that loudly instead of silently
+    // marking the job done.
+    const aztecNode = makeAztecNode()
+    const client = makeExtendedClient()
+    const outbox = makeOutboxContract()
+    const portal = makePortalContract()
+    wireSuccessfulWithdrawDownstream(outbox, portal, client, undefined, undefined)
+    mockWithdrawPublished.mockResolvedValue({ txHash: undefined })
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, {} as any, makeConfig())
+
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/returned no L1 txHash/)
   })
 })

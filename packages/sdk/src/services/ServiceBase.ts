@@ -30,6 +30,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
+import type { TeeSigner } from "@oxide/tee/types.js"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -302,6 +303,81 @@ export class ServiceBase extends EventEmitter {
   }
 
   /**
+   * Helper to drive a `submit()`-style oxide-client flow with the standardized
+   * emit lifecycle. Sibling to {@link sendAndWait}: where `sendAndWait` owns
+   * dispatch via `interaction.send({ wait: NO_WAIT })` and a separate
+   * `waitForTx`, `submitAndWait` delegates the full simulate→TEE-sign→
+   * BatchCall.send→wait pipeline to the caller-supplied `submitFn` and
+   * arranges the proving-progress + queue-status emits around it.
+   *
+   * TODO(phase-4-followup): oxide's `submit()` runs its own internal
+   * `BatchCall.send`, bypassing `wallet.sendTx`. As a result, this flow does
+   * NOT emit `ProvingStage.Simulating` / `Witgen` / `Proving` events — only
+   * `Mining`, which we emit manually below. The `withProvingScope` machinery
+   * (parked-prove fast path, post-prove cancel, R18 `pendingTxStore.create`)
+   * is likewise bypassed. Pre-dispatch cancel still works because the gate
+   * fires in caller methods before `submitFn` runs.
+   *
+   * To restore parity:
+   *   (a) PR `oxide-client` to accept an `interceptor` callback in `submit()`
+   *       that owns the final `BatchCall` dispatch — then we route through
+   *       `wallet.sendTx` like the rest of the SDK does, OR
+   *   (b) Vendor-copy `submit()` inline and split the final
+   *       `BatchCall.send({ wait: NO_WAIT })` so we own dispatch ourselves.
+   *
+   * See `oxide-integration.md` "Phase 4 follow-ups" for tracking.
+   *
+   * @param submitFn Caller-supplied function that runs oxide's `submit()` and
+   *   returns `{ receipt, ...extra }`. Receipt is from the mined batch tx.
+   * @param buildResult Function that transforms `{ receipt, txHash, ...extra }`
+   *   into the caller's return shape. `txHash` is `receipt.txHash.toString()`.
+   * @param options Optional options including `operationId` (threaded into
+   *   `provingProgress.emit*` so `useWithdrawFlow`'s stage-start handler can
+   *   patch the storage row's `l2TxHash`) and `sendOptions` (forwarded as
+   *   metadata only; `submitAndWait` does not consume them — `submit()` is
+   *   expected to receive any equivalent context inside `submitFn`).
+   */
+  protected submitAndWait<TInit extends { receipt: TxReceipt }, TResult>(
+    submitFn: () => Promise<TInit>,
+    buildResult: (data: TInit & { txHash: string }) => TResult | Promise<TResult>,
+    options?: BaseServiceMethodOptions,
+  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+    return createAsyncTransaction(
+      async () => {
+        try {
+          this.emitProveAndSend()
+          // Drive oxide's submit() — handles simulate → TEE sign → BatchCall.send
+          // → wait internally and returns the mined receipt.
+          const result = await submitFn()
+          const txHash = result.receipt.txHash.toString()
+          return { ...result, txHash }
+        } catch (error) {
+          provingProgress.emitReset()
+          this.emitFailed(undefined)
+          throw error
+        }
+      },
+      async (init) => {
+        try {
+          // Emit Mining stage-start AFTER submit() returns, so the txHash is
+          // available for `useWithdrawFlow`'s stage-start listener to patch
+          // onto the WithdrawalRecord. Then immediately mark Mining complete
+          // since the receipt is already in hand.
+          provingProgress.emitStageStart(ProvingStage.Mining, options?.operationId, init.txHash)
+          this.emitMining()
+          provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
+          this.emitSuccess(init.txHash)
+          return await buildResult(init)
+        } catch (error) {
+          provingProgress.emitReset()
+          this.emitFailed(init.txHash)
+          throw error
+        }
+      },
+    )
+  }
+
+  /**
    * Helper to send an ExecutionPayload and wait for completion with standardized emit lifecycle.
    * Use this when you need to send a merged payload (multiple calls) via an account's entrypoint.
    *
@@ -521,6 +597,13 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected contractName: ContractName
   protected contract: ContractBase | undefined
   protected deployer?: Account
+  /**
+   * Optional TEE signer for services that drive oxide's `submit()` /
+   * `withdrawPublished()` flows (Phase 4). Services that don't need it
+   * (Paylink, IdentityRegistry, ...) leave it undefined; calling
+   * {@link getTeeSigner} on a service without a wired signer throws.
+   */
+  private _teeSigner?: TeeSigner
 
   constructor(
     contractName: ContractName,
@@ -528,14 +611,41 @@ export abstract class ServiceContractBase extends ServiceBase {
     contractAddress?: AztecAddress,
     deployer?: Account,
     contractService?: ContractService,
+    teeSigner?: TeeSigner,
   ) {
     super(wallet)
     this.contractService = contractService ?? ContractService.getInstance()
     this.contractName = contractName
     this.contractAddress = contractAddress
     this.deployer = deployer
+    this._teeSigner = teeSigner
 
     this.registerContract()
+  }
+
+  /**
+   * Inject or replace the TEE signer post-construction. Mirrors the relayer
+   * `BridgeService.setTeeSigner` pattern — useful when the bridge context
+   * (l1Portal / l2Bridge addresses) is only known after the L2 bridge has
+   * been deployed and the signer needs to be reified with it.
+   */
+  public setTeeSigner(teeSigner: TeeSigner): void {
+    this._teeSigner = teeSigner
+  }
+
+  /**
+   * Returns the wired TEE signer, throwing a clear error if none was passed
+   * at construction or via {@link setTeeSigner}. Service methods that route
+   * through oxide's `submit()` call this; methods that don't need a signer
+   * never touch it.
+   */
+  protected getTeeSigner(): TeeSigner {
+    if (!this._teeSigner) {
+      throw new Error(
+        `[${this.constructor.name}] TEE signer not wired. Pass \`teeSigner\` to the constructor / static \`create(...)\` or call \`setTeeSigner(...)\` before invoking a flow that requires oxide's submit().`,
+      )
+    }
+    return this._teeSigner
   }
 
   protected getDeployer(): AztecAddress {

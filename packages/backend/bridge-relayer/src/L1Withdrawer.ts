@@ -26,8 +26,7 @@
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { TxHash } from "@aztec/stdlib/tx"
-import { computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
-import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
+import type { BlockNumber } from "@aztec/foundation/branded-types"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -271,67 +270,45 @@ export class L1Withdrawer {
    * Drive `TEEPortal.withdraw` via oxide's `withdrawPublished` helper —
    * fetches the burn tx's `publish_withdrawal` log, builds the outbox
    * membership witness, asks the TEE for the final-digest ECDSA signature,
-   * and submits the call. Wraps with the already-consumed recovery path.
+   * and submits the call.
+   *
+   * The pre-Phase-4 path computed a membership witness externally via
+   * `L1TokenPortalManager.getL2ToL1MessageLeaf` (obsidion-shaped leaf) +
+   * `computeL2ToL1MembershipWitness`, then ran an already-consumed precheck
+   * with the resulting `(epoch, messageLeafId)`. Post-Phase-4 the L2 bridge
+   * is oxide's `AssertedTokenContract` which emits a DIFFERENTLY shaped
+   * L2→L1 message that the obsidion leaf builder can't reproduce — so the
+   * external witness lookup fails. `withdrawPublished` already fetches the
+   * burn's `publish_withdrawal` log and builds the right witness internally,
+   * so we skip the external lookup entirely.
    *
    * @param burnTxHash    Hash of the L2 burn tx that emitted `publish_withdrawal`.
    * @param l2BridgeAddress L2 AssertedTokenContract address.
-   * @param epochNumber   Outbox epoch the burn lives in; used for the
-   *                      already-consumed precheck and `rollup.archiveAt`.
-   * @param messageIndex  Outbox leaf index of the burn's L2→L1 message.
-   * @param siblingPath   Membership-witness sibling path.
+   * @param checkpointNumber Checkpoint that the burn block lives in — used
+   *                      to look up the archive root via `rollup.archiveAt`.
    * @param extendedClient Pre-built ExtendedViemWalletClient.
    */
   public async withdrawFunds(
     burnTxHash: TxHash,
     l2BridgeAddress: AztecAddress,
-    epochNumber: EpochNumber,
-    messageIndex: bigint,
-    siblingPath: SiblingPath<number>,
+    checkpointNumber: number | bigint,
     extendedClient: ExtendedViemWalletClient,
   ): Promise<Hex> {
     this.logger.info(
-      `Finalizing L2→L1 withdrawal: burn=${burnTxHash.toString()}, epoch=${epochNumber}, index=${messageIndex}`,
+      `Finalizing L2→L1 withdrawal: burn=${burnTxHash.toString()}, checkpoint=${checkpointNumber}`,
     )
-    if (!this.contracts) {
-      this.contracts = await this.getContracts(extendedClient)
-    }
 
-    // Already-consumed precheck — preserves the recovery path so a re-run
-    // after a partial success surfaces as `done` with the prior L1 txHash
-    // rather than reverting.
-    const messageLeafId = getL2ToL1MessageLeafId({ leafIndex: messageIndex, siblingPath })
-    const isConsumedBefore = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
-      BigInt(epochNumber),
-      messageLeafId,
-    ])
-    if (isConsumedBefore) {
-      this.logger.info(
-        `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed; recovering l1 txHash`,
-      )
-      const messageHashHex: Hex = `0x${messageLeafId.toString(16).padStart(64, "0")}`
-      const priorTxHash = await this.findMessageConsumedTxHash(
-        extendedClient,
-        BigInt(epochNumber),
-        messageHashHex,
-      )
-      if (priorTxHash) {
-        return priorTxHash
-      }
-      throw new AlreadyConsumedError(
-        `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed (prior tx hash unavailable)`,
-      )
-    }
-
-    // Resolve the archive root for the burn's checkpoint. The relayer treats
-    // epoch as checkpoint today (1:1 in sandbox); production may diverge.
+    // Resolve the archive root for the burn's checkpoint. `withdrawPublished`
+    // verifies that the burn's `anchorBlockHash` is reachable from this
+    // archive — if we pass a stale archive, the helper throws before sending.
     const rollup = getContract({
       address: this.config.rollupAddress,
       abi: RollupAbi,
       client: extendedClient,
     })
-    const archiveRootHex = (await rollup.read.archiveAt([BigInt(epochNumber)])) as Hex
+    const archiveRootHex = (await rollup.read.archiveAt([BigInt(checkpointNumber)])) as Hex
     const archiveRoot = Fr.fromString(archiveRootHex)
-    this.logger.info(`Archive root @ checkpoint ${epochNumber}: ${archiveRoot.toString()}`)
+    this.logger.info(`Archive root @ checkpoint ${checkpointNumber}: ${archiveRoot.toString()}`)
 
     // Build oxide's typed portal wrapper bound to the deployed address.
     // `withdrawPublished` uses this for the actual `.write.withdraw(...)`.
@@ -342,6 +319,7 @@ export class L1Withdrawer {
 
     // Call oxide's withdrawPublished — runs the full flow:
     //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, exitSig, anchorBlockHash)
+    //   computeWithdrawalWitness (outbox membership witness)
     //   signer.signExitFinalization({ archiveRoot, withdrawalDigest, messageHash }) → finalDigest + ECDSA
     //   portal.withdraw(...) with all 8 args
     const writeResult = await withdrawPublished(
@@ -357,19 +335,7 @@ export class L1Withdrawer {
 
     if (!writeResult.txHash) {
       throw new Error(
-        `withdrawPublished returned no L1 txHash (epoch=${epochNumber}, index=${messageIndex})`,
-      )
-    }
-
-    // Post-write integrity check: ensure the message is actually consumed.
-    // (Belt-and-suspenders — withdrawPublished already verified the receipt.)
-    const isConsumedAfter = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
-      BigInt(epochNumber),
-      messageLeafId,
-    ])
-    if (!isConsumedAfter) {
-      throw new Error(
-        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} not consumed after withdrawal`,
+        `withdrawPublished returned no L1 txHash (checkpoint=${checkpointNumber}, burn=${burnTxHash.toString()})`,
       )
     }
 
@@ -396,53 +362,35 @@ export class L1Withdrawer {
     this.logger.info(`  Recipient: ${params.recipient}`)
     this.logger.info(`  L2 Bridge: ${params.l2BridgeAddress.toString()}`)
 
-    // Step 1: Wait for the block to be proven
+    // Step 1: Wait for the burn block to be proven.
     await this.waitForProvenBlock(params.blockNumber)
 
-    // Step 2: Create L1 client for portal operations
+    // Step 2: Create L1 client for portal operations.
     const extendedClient = createExtendedL1Client(
       [this.config.l1RpcUrl],
       this.config.relayerPrivateKey,
       this.config.l1Chain,
     )
 
-    // Step 3: Compute the L2→L1 message leaf
-    const portalManager = new L1TokenPortalManager(
-      EthAddress.fromString(this.config.portalAddress),
-      EthAddress.fromString(this.config.tokenAddress),
-      undefined, // no handler (faucet) address
-      EthAddress.fromString(this.config.outboxAddress),
-      extendedClient,
-      this.logger,
-    )
-
-    const leaf = await portalManager.getL2ToL1MessageLeaf(
-      params.amount,
-      EthAddress.fromString(params.recipient),
-      params.l2BridgeAddress,
-      EthAddress.ZERO, // callerOnL1 = address(0) = permissionless withdrawal
-    )
-    this.logger.info(`  Message leaf: ${leaf.toString()}`)
-
-    // Step 4: Compute membership witness using txHash
-    const txHash = TxHash.fromString(params.l2TxHash)
-    const witness = await computeL2ToL1MembershipWitness(this.aztecNode, leaf, txHash)
-    if (!witness) {
-      throw new Error(
-        `L2→L1 message not found. ` +
-          `Leaf: ${leaf.toString()}, TxHash: ${params.l2TxHash}, Block: ${params.blockNumber}`,
-      )
+    // Step 3: Resolve the burn block's checkpoint — used to look up the
+    // archive root that `withdrawPublished` verifies the burn against.
+    // Replaces the pre-Phase-4 obsidion-leaf + computeL2ToL1MembershipWitness
+    // path, which can't be reproduced against oxide's AssertedTokenContract.
+    const burnBlock = await this.aztecNode.getBlock(params.blockNumber as BlockNumber)
+    if (!burnBlock) {
+      throw new Error(`Burn block ${params.blockNumber} not found on node`)
     }
-    this.logger.info(`  Leaf index: ${witness.leafIndex}, Epoch: ${witness.epochNumber}`)
+    const checkpointNumber = burnBlock.checkpointNumber
+    this.logger.info(`  Checkpoint: ${checkpointNumber}`)
 
-    // Step 5: Drive `withdrawPublished` via withdrawFunds — fetches the
-    // burn log, signs the final digest with the TEE, submits the L1 call.
+    // Step 4: Drive `withdrawPublished` via withdrawFunds — fetches the
+    // burn log, computes the outbox witness internally, signs the final
+    // digest with the TEE, submits the L1 call.
+    const txHash = TxHash.fromString(params.l2TxHash)
     const l1txHash = await this.withdrawFunds(
       txHash,
       params.l2BridgeAddress,
-      witness.epochNumber,
-      witness.leafIndex,
-      witness.siblingPath,
+      checkpointNumber,
       extendedClient,
     )
     return l1txHash

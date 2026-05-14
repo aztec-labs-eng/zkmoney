@@ -13,6 +13,10 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractService, ContractName } from "@obsidion/contracts"
+import type {
+  SpendMetadata,
+  SpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
 
 export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
 
@@ -142,5 +146,39 @@ export class ObsidionAccountContractManager {
   private async registerAccount(): Promise<void> {
     const instance = await this.getContractInstance()
     await this.contractService.registerUserAccount(instance, this.secretKey, this.contractName)
+  }
+
+  /**
+   * Build a {@link SpendMetadataResolver} bound to THIS account.
+   *
+   * The TEE signer's spend validation needs the owner's `ownerAddressPreimage`
+   * (CompleteAddress) plus the `masterNullifierSecretKey` for each nullified
+   * note. Oxide's upstream `buildSpendMetadata` helper hardcodes
+   * `SchnorrAccountContract`, so it can't compute the right preimage for an
+   * obsidion-account owner — the contract instance (and hence address) would
+   * be derived from the wrong artifact.
+   *
+   * This helper closes over the account's `secretKey` privately. Callers
+   * (TokenService.sendToken / TokenBridgeService.exitToL1Private) receive the
+   * resolver closure but never the underlying secret. The closure asserts
+   * that each nullified note's `owner` equals this account's deployed
+   * address — guards against accidentally wiring the wrong account.
+   */
+  public async makeSpendMetadataResolver(): Promise<SpendMetadataResolver> {
+    const completeAddress = await this.getCompleteAddress()
+    const keys = await deriveKeys(this.secretKey)
+    const ownerAddress = completeAddress.address
+    return async (nullified): Promise<SpendMetadata> => {
+      if (!nullified.owner.equals(ownerAddress)) {
+        throw new Error(
+          `[ObsidionAccountContractManager.makeSpendMetadataResolver] Owner mismatch: nullified note owner ${nullified.owner} != account address ${ownerAddress}`,
+        )
+      }
+      return {
+        creationTxHash: nullified.creationTxHash,
+        ownerAddressPreimage: completeAddress,
+        masterNullifierSecretKey: keys.masterNullifierHidingKey,
+      }
+    }
   }
 }

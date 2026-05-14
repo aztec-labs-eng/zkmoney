@@ -61,6 +61,7 @@ export {
 // Deployment utilities
 export {
   deployBridgeContracts,
+  deployBridgeContractsWithRealNitro,
   initializePortal,
   mintTestTokens,
   loadArtifact,

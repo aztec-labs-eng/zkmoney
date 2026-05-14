@@ -27,16 +27,15 @@
  * test-fixture deployer, sends the L2 consume tx.
  */
 
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { GasSettings, GasFees } from "@aztec/stdlib/gas"
+import { GasSettings } from "@aztec/stdlib/gas"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
 import { getContract } from "viem"
-import { isL1ToL2MessageReady, L1Actor, L2Actor, L1ToL2Message } from "@aztec/aztec.js/messaging"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 
 import type { TEEPortalContract } from "@oxide/l1-contracts"
 import { NitroValidatorAbi } from "@oxide/l1-contracts"
@@ -79,8 +78,6 @@ export interface RegisterTeeSignerParams {
   /** Optional logger override; defaults to `createLogger("registerTeeSigner")`. */
   logger?: Logger
 }
-
-const CONSTANT_SECRET_HASH = sha256ToField([Buffer.from("aztec_constant_secret")])
 
 /**
  * Run the full L1+L2 registration sequence for `signer`. Idempotent on the
@@ -136,15 +133,16 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   logger.info(`TEEAdded: messageKey=${messageKey.toString()}, leafIndex=${leafIndex}`)
 
   // Step 4: wait for the L1→L2 register_signer message to be consumable.
-  // The portal's `INBOX` consumed the message into the L1 outbox tree; the L2
-  // bridge sees it once the next L2 block is built. Sandbox: poke the chain.
+  // `messageKey` from the TEEAdded event is what `Inbox.sendL2Message`
+  // returned — i.e. the inbox leaf hash (the "message hash" in
+  // `isL1ToL2MessageReady` terminology). Pass it directly; do NOT rebuild
+  // a new L1ToL2Message from it (it is not a contentHash — that's the
+  // inner field of the message, and double-hashing it produces a value
+  // the node never sees).
   await waitForL1ToL2MessageConsumable({
     wallet: params.wallet,
     adminAccount: params.relayerAccount,
-    portalAddress: portal.address.toString() as Hex,
-    bridgeAddress: l2BridgeAddress,
-    messageContentHash: messageKey,
-    messageLeafIndex: leafIndex,
+    messageHash: messageKey,
     network: params.network,
     feePaymentMethod: params.feePaymentMethod,
     timeoutSeconds,
@@ -184,38 +182,23 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 /**
  * Wait until the L1→L2 register_signer message can be consumed on L2.
  * Sandbox mode advances blocks via empty txs; production polls readiness.
- * Mirrors the loop in L2Claimer.waitForMessageConsumable.
+ *
+ * The `messageHash` is the inbox leaf hash returned by
+ * `Inbox.sendL2Message` (and re-emitted in the `TEEAdded` event's
+ * `messageKey` field). Aztec's `isL1ToL2MessageReady(node, leafHash)`
+ * checks the tree membership against that leaf directly.
  */
 async function waitForL1ToL2MessageConsumable(args: {
   wallet: ObsidionWalletBackend
   adminAccount: BaseAccount
-  portalAddress: Hex
-  bridgeAddress: AztecAddress
-  messageContentHash: Fr
-  messageLeafIndex: bigint
+  messageHash: Fr
   network: NetworkType
   feePaymentMethod?: FeePaymentMethod
   timeoutSeconds: number
   logger: Logger
 }): Promise<void> {
-  const { wallet, adminAccount, portalAddress, bridgeAddress, messageContentHash, messageLeafIndex, network, logger } =
-    args
+  const { wallet, adminAccount, messageHash, network, logger } = args
 
-  // The L1Actor here is the TEEPortal; the L2 recipient is the bridge contract.
-  const nodeInfo = await wallet.node.getNodeInfo()
-  const sender = new L1Actor(
-    EthAddress.fromString(portalAddress),
-    Number(nodeInfo.l1ChainId),
-  )
-  const recipient = new L2Actor(bridgeAddress, nodeInfo.rollupVersion)
-  const message = new L1ToL2Message(
-    sender,
-    recipient,
-    messageContentHash,
-    new Fr(BigInt(CONSTANT_SECRET_HASH.toString())),
-    new Fr(messageLeafIndex),
-  )
-  const messageHash = await message.hash()
   logger.info(`Waiting for L1→L2 message ${messageHash.toString()} to be consumable...`)
 
   const deadline = Date.now() + args.timeoutSeconds * 1000
