@@ -419,6 +419,7 @@ export class TxLifecycleService {
   ): Promise<string> {
     const descriptions = {
       [TokenActionEnum.SEND]: "Sending Token",
+      [TokenActionEnum.RECEIVE]: "Receiving Token",
       [FaucetActionEnum.FAUCET]: "Receiving from Faucet",
       [PaylinkActionEnum.PAY]: "Creating Paylink",
       [PaylinkActionEnum.CLAIM]: "Claiming Paylink",
@@ -570,7 +571,7 @@ export class TxLifecycleService {
   }
 
   private isTokenAction(action: Action): boolean {
-    return action === TokenActionEnum.SEND
+    return action === TokenActionEnum.SEND || action === TokenActionEnum.RECEIVE
   }
 
   private isFaucetAction(action: Action): boolean {

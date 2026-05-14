@@ -19,7 +19,6 @@ vi.mock("@obsidion/sdk", () => ({
   AZTEC_NODE_URL: "http://localhost:8080",
   L1_RPC_URL: { LOCAL: "http://localhost:8545" },
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
-  SERVICE_PORTS: { senderDiscovery: 5050 },
   TESTNET_NODE_URL: "http://testnet:8080",
 }))
 

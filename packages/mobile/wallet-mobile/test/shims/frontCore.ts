@@ -9,17 +9,38 @@ export type { IStorageAdapter } from "../../../../front-core/src/core/storages/a
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
 
+export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
+
+export type { TokenTransaction, Transaction } from "../../../../front-core/src/types/transactions"
+export type { TokenAction, TokenInTxService } from "../../../../front-core/src/types/tokens"
+
+// XMTP transfer receiver — pure type re-exports (no runtime). Adapters in
+// `wallet-mobile/src/backend/xmtp/` consume these to satisfy the front-core
+// pipeline contract.
+export type {
+  ContactsByL2,
+  DeferReason,
+  ITagForwardResolver,
+  ITokenTransferVerifier,
+  NewIncomingTokenTx,
+  OffchainTransferEnvelope,
+  ReceiveInput,
+  ReceiveStatus,
+  RejectReason,
+  TransactionStoreWrites,
+  TransferEventClaimsEnvelope,
+  VerifiedTransferEvent,
+} from "../../../../front-core/src/xmtp/receiverTypes"
+
 export { TagService } from "../../../../front-core/src/core/services/TagService"
 export type {
   TagLookupResult,
+  TagAndXMTPAddress,
   TagResolveResult,
   TagRetiredResult,
 } from "../../../../front-core/src/core/services/TagService"
 
-export {
-  normalizeTag,
-  validateTag,
-} from "../../../../front-core/src/utils/normalizeTag"
+export { normalizeTag, validateTag } from "../../../../front-core/src/utils/normalizeTag"
 
 export { DepositStorage } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 export type {
@@ -27,18 +48,14 @@ export type {
   DepositRecord,
 } from "../../../../front-core/src/core/services/deposits/DepositStorage"
 
-export {
-  DepositTrackingService,
-} from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
+export { DepositTrackingService } from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
 export type {
   DepositFundingWalletContact,
   DepositTrackingServiceOptions,
   TrackOptions,
 } from "../../../../front-core/src/core/services/deposits/DepositTrackingService"
 
-export {
-  registerAwaitingFundsDeposit,
-} from "../../../../front-core/src/core/services/deposits/registerDeposit"
+export { registerAwaitingFundsDeposit } from "../../../../front-core/src/core/services/deposits/registerDeposit"
 export type {
   RegisterDepositConfig,
   RegisterDepositOptions,
@@ -54,13 +71,9 @@ export type {
 } from "../../../../front-core/src/core/services/deposits/l1ReceiptWatcher"
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
-export type {
-  RecordStorageOptions,
-} from "../../../../front-core/src/core/services/bridge/RecordStorage"
+export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 
-export {
-  WITHDRAWAL_TERMINAL_PHASES,
-} from "../../../../front-core/src/core/services/bridge/types"
+export { WITHDRAWAL_TERMINAL_PHASES } from "../../../../front-core/src/core/services/bridge/types"
 export type {
   WithdrawalPhase,
   WithdrawalProvenance,
@@ -68,12 +81,8 @@ export type {
 } from "../../../../front-core/src/core/services/bridge/types"
 
 export { WithdrawalStorage } from "../../../../front-core/src/core/services/bridge/WithdrawalStorage"
-export {
-  WithdrawalTrackingService,
-} from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
-export type {
-  WithdrawalTrackingServiceOptions,
-} from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
+export { WithdrawalTrackingService } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
+export type { WithdrawalTrackingServiceOptions } from "../../../../front-core/src/core/services/bridge/WithdrawalTrackingService"
 
 export {
   ActivityFeed,
@@ -112,9 +121,7 @@ export type {
   IZkJwtProver,
   ZkJwtProofResult,
 } from "../../../../front-core/src/core/services/zkJwt/IZkJwtProver"
-export type {
-  IZkJwtRegistryCheck,
-} from "../../../../front-core/src/core/services/zkJwt/IZkJwtRegistryCheck"
+export type { IZkJwtRegistryCheck } from "../../../../front-core/src/core/services/zkJwt/IZkJwtRegistryCheck"
 export type {
   CachedZkProof,
   ZkJwtCallbacks,
@@ -136,8 +143,7 @@ export type {
   ContactL1Wallet,
   L1WalletContactProvenance,
 } from "../../../../front-core/src/core/storages/ContactStorage"
-export type { Token, Asset, TokenInTxService } from "../../../../front-core/src/types/tokens"
-export type { Transaction } from "../../../../front-core/src/types/transactions"
+export type { Token, Asset } from "../../../../front-core/src/types/tokens"
 
 export class ZkJwtService {
   constructor() {

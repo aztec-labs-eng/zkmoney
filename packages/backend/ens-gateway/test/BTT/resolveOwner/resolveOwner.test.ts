@@ -26,6 +26,7 @@ const OWNER: OwnerRecord = {
   rollupId: "test-rollup",
   editCount: 0,
   registeredAt: Date.now(),
+  xmtpAddress: "0x" + "ef".repeat(20),
 }
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
@@ -123,11 +124,24 @@ describe("createResolveOwnerRouter GET /:address", () => {
       mockGetByOwner.mockResolvedValue(OWNER)
     })
 
-    it("should respond 200 with the tag", async () => {
+    it("should respond 200 with the tag and xmtpAddress", async () => {
       const res = await get(VALID_ADDRESS)
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body.tag).toBe("alice")
+      expect(body.xmtpAddress).toBe(OWNER.xmtpAddress)
+    })
+
+    it("returns null xmtpAddress for a pre-migration record without xmtp binding", async () => {
+      mockGetByOwner.mockResolvedValueOnce({
+        ...OWNER,
+        xmtpAddress: undefined,
+      })
+      const res = await get(VALID_ADDRESS)
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.tag).toBe("alice")
+      expect(body.xmtpAddress).toBeNull()
     })
   })
 

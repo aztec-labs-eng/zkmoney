@@ -46,7 +46,10 @@ import {
   BridgeNotificationProducer,
   NotificationProducerRegistry,
   MobileContractServiceStorage,
+  TransferReceiveNotificationProducer,
+  registerTransferNotificationTargets,
 } from "../src/platform"
+import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import {
   handleWithdrawRaceTerminal,
@@ -69,7 +72,6 @@ import {
   NODE_URL,
   L1_RPC_URL,
   RELAYER_URL,
-  SENDER_DISCOVERY_URL,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -77,6 +79,7 @@ import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
+import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -183,7 +186,38 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             notificationProducers.register(
               BridgeNotificationProducer.get(activityFeed, notificationStore),
             )
+
+            // Transfer-receive notification producer + target resolver.
+            // The producer subscribes to globalEventEmitter.incomingTransfer
+            // (emitted by TransactionStore.addIncomingTokenTransaction inside
+            // the receive-write lock) and mints one bell-dot entry per
+            // verified incoming TokenTransaction. Reconciliation pass on
+            // start() catches the failure mode where a receive landed but
+            // the prior AppNotificationStore write failed.
+            registerTransferNotificationTargets()
+            notificationProducers.register(
+              TransferReceiveNotificationProducer.getOrCreate({
+                notificationStore,
+                accountTransactions: async () => {
+                  try {
+                    return await TransactionStorage.get(asyncStorageAdapter).getTransactions()
+                  } catch {
+                    // Singleton not yet initialized; reconciliation skips and
+                    // the producer still subscribes to live events going
+                    // forward.
+                    return null
+                  }
+                },
+              }),
+            )
+
             notificationProducers.start()
+
+            // XmtpInboxReceiverDriver is wired in <XmtpInboxReceiverDriverMount />
+            // below — it lives inside ObsidionAppProvider so it can reach
+            // useAssetContext / useAccountContext / useAztecContext for the
+            // TokenService, obsidionAccount, and rollupAddress the driver's
+            // currentAccount resolver needs.
 
             const depositTracker = DepositTrackingService.get({
               store: depositStore,
@@ -279,9 +313,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       assetOptions={{
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
-        senderDiscoveryUrl: SENDER_DISCOVERY_URL,
       }}
     >
+      <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
       <EnrollmentProvider>
         <FeeServiceProvider>
           <TxLifecycleBoot />

@@ -52,6 +52,7 @@ export function createResolveL2Router(userStore: IUserStore): Router {
         l2Address: resolution.l2Address,
         rollupId: resolution.rollupId,
         taggingPublicKey: resolution.taggingPublicKey,
+        xmtpAddress: resolution.xmtpAddress ?? null,
       })
     } catch (err) {
       console.error("[GET /resolve-l2/:tag] error:", err)

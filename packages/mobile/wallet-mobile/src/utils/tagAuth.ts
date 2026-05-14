@@ -32,7 +32,11 @@ export async function deriveTagSigningKey(secretKey: Fr): Promise<KeyPair> {
 
 /**
  * Builds the sha256 digest for a REGISTER operation.
- * Format must match the server: "OBSIDION_TAG_AUTH_V1:REGISTER:<tag>:<l2Address>:<grumpkinPubKey>"
+ * Format must match the server: "OBSIDION_TAG_AUTH_V1:REGISTER:<tag>:<l2Address>:<grumpkinPubKey>:<xmtpAddress>"
+ *
+ * `xmtpAddress` is the XMTP secp256k1 EOA deterministically derived from the
+ * Aztec secret (see `@obsidion/sdk/xmtp/xmtpCrypto`); including it in the
+ * preimage binds the XMTP identity to the Schnorr proof of tag ownership.
  *
  * Uses the foundation sha256 (hash.js-based) which produces identical output
  * to the server's @noble/hashes/sha256 — both are standard SHA-256.
@@ -41,8 +45,9 @@ export function computeRegisterMessage(
   tag: string,
   l2Address: string,
   taggingPubKey: string,
+  xmtpAddress: string,
 ): Buffer {
-  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPubKey.toLowerCase()}`
+  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPubKey.toLowerCase()}:${xmtpAddress.toLowerCase()}`
   return sha256(Buffer.from(preimage, "utf-8"))
 }
 
@@ -61,16 +66,21 @@ export function computeUpdateMessage(oldTag: string, newTag: string, l2Address: 
  * Signs a tag registration request.
  * Returns both the Schnorr signature and the derived Grumpkin public key,
  * which the server needs to verify the signature and store alongside the tag.
+ *
+ * `xmtpAddress` must be the XMTP secp256k1 EOA derived from the same Aztec
+ * secret; the server-side preimage includes it so a successful verification
+ * binds the XMTP identity to the tag.
  */
 export async function signTagRegistration(
   secretKey: Fr,
   tag: string,
   l2Address: string,
+  xmtpAddress: string,
 ): Promise<{ signature: string; taggingPubKey: string }> {
   const { secretKey: signingKey, pubKey } = await deriveTagSigningKey(secretKey)
   const schnorr = new Schnorr()
   const pubKeyHex = "0x" + pubKey.toBuffer().toString("hex")
-  const msg = computeRegisterMessage(tag, l2Address, pubKeyHex)
+  const msg = computeRegisterMessage(tag, l2Address, pubKeyHex, xmtpAddress)
   const sig = await schnorr.constructSignature(msg, signingKey)
   return {
     signature: "0x" + sig.toBuffer().toString("hex"),

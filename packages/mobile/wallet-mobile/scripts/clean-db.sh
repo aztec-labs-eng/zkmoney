@@ -47,11 +47,6 @@ echo "Cleaning PostgreSQL (bridge-relayer)..."
 rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
 echo "  Bridge relayer PXE state cleaned"
 
-# 6. Clean sender-discovery (Postgres)
-echo "Cleaning PostgreSQL (sender-discovery)..."
-(docker exec -i sender-discovery-db psql -U postgres -d sender_discovery -c "DELETE FROM transfers; DELETE FROM devices;" && \
- echo "  Sender discovery DB cleaned") 2>/dev/null || echo "  Sender discovery DB not available"
-
 echo ""
 echo "Done. All $NETWORK data cleared."
 echo "Run start-servers-$NETWORK.sh to recreate tables and re-seed."

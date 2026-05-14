@@ -99,6 +99,19 @@ function dummyTpk(username: string): string {
   return tpkMap[username] ?? "0x" + "00".repeat(32)
 }
 
+/** Unique dummy XMTP address per username — DB enforces case-insensitive uniqueness. */
+const xmtpMap: Record<string, string> = {
+  alice: "0x" + "a1".repeat(20),
+  bob: "0x" + "b1".repeat(20),
+  carol: "0x" + "c1".repeat(20),
+  dave: "0x" + "d1".repeat(20),
+  eve: "0x" + "e1".repeat(20),
+  frank: "0x" + "f1".repeat(20),
+}
+function dummyXmtp(username: string): string {
+  return xmtpMap[username] ?? "0x" + "00".repeat(20)
+}
+
 // ── Load forge artifacts ─────────────────────────────────────────────────────
 
 const __filename = fileURLToPath(import.meta.url)
@@ -128,6 +141,7 @@ async function registerUser(baseUrl: string, username: string): Promise<Response
       taggingPublicKey: dummyTpk(username),
       rollupId: ROLLUP_ID,
       signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
+      xmtpAddress: dummyXmtp(username),
       spendingPublicKey: keys.spendingPublicKey,
       viewingKeyNodeXpriv: keys.viewingKeyXpriv,
       refundBasePublicKey: keys.refundBasePublicKey,

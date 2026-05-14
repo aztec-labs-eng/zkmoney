@@ -24,7 +24,7 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, validateAddress } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
@@ -53,17 +53,30 @@ import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { ENS_GATEWAY_URL, USE_SPONSOR_FPC } from "../../src/config"
+import { USE_SPONSOR_FPC } from "../../src/config"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
+import { useUserProfile } from "../../src/profile/useUserProfile"
 
-const ADDRESS_TO_NAME: Record<string, string> = {
-  "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138": "Maria Teixeira",
-  "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12": "Theo",
-  "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff": "Niall",
-}
+/**
+ * Resolve a counterparty field to a display string for the activity feed.
+ *
+ * `value` is either an L2 address (sends always carry the address; receives
+ * sometimes do, for non-XMTP paths) or a tag (XMTP receives carry the
+ * resolved tag directly in `tx.from`). We discriminate by validating against
+ * the Aztec L2 address format via `validateAddress` (which delegates to
+ * `AztecAddress.fromString`). A `0x` prefix check would be wrong: tags are
+ * user-chosen and may legitimately start with `0x`.
+ *
+ * The optional `resolveTag` callback consults `ContactStorage`; if a tag is
+ * found, it replaces the truncated address. Tag-shaped inputs pass through
+ * unchanged regardless of the resolver.
+ */
+export type CounterpartyResolver = (address: string) => string | undefined
 
-function resolveLabel(address: string | undefined, fallback: string): string {
-  if (!address) return fallback
-  return ADDRESS_TO_NAME[address] ?? truncateMiddle(address, 15)
+function resolveCounterparty(value: string | undefined, resolveTag?: CounterpartyResolver): string {
+  if (!value) return "Unknown"
+  if (!validateAddress(value)) return value
+  return resolveTag?.(value) ?? truncateMiddle(value, 15)
 }
 
 /**
@@ -83,7 +96,7 @@ function isVisibleActivityRow(
   tx: Transaction,
 ): tx is TokenTransaction | FaucetTransaction | PaylinkTransaction {
   if (!("token" in tx) || tx.token == null) return false
-  if (tx.action === "send" || tx.action === "faucet") return true
+  if (tx.action === "send" || tx.action === "receive" || tx.action === "faucet") return true
   if (tx.action === PaylinkActionEnum.PAY) return true
   if (tx.action === PaylinkActionEnum.CLAIM) return true
   if (tx.action === PaylinkActionEnum.CLAIM_BACK) return true
@@ -262,6 +275,7 @@ function applyBridgeInFlightState(
 
 export function transformTransactions(
   transactions: Transaction[],
+  resolveTag?: CounterpartyResolver,
   opts: {
     pendingTxHashes: ReadonlySet<string>
     /** H1 (cancel-tx review): per-hash pending record map so threshold math
@@ -298,8 +312,8 @@ export function transformTransactions(
     const kind: HomeTransactionKind = isPaylinkCreate
       ? "outgoingLink"
       : isSend
-        ? "sent"
-        : "received"
+      ? "sent"
+      : "received"
     const paylinkFlavor =
       isPaylinkCreate || isPaylinkClaim || isPaylinkRefund
         ? (tx as PaylinkTransaction).flavor
@@ -316,14 +330,24 @@ export function transformTransactions(
         ? `Paylink to ${paylinkRecipient}`
         : "Paylink (link)"
       : isPaylinkClaim
-        ? `Paylink (${flavorSuffix})`
-        : isPaylinkRefund
-          ? `Paylink refund (${flavorSuffix})`
-          : isFaucet
-            ? "Faucet drip"
-            : isSend
-              ? resolveLabel(toAddress, "Unknown")
-              : resolveLabel(fromAddress, "Unknown")
+      ? `Paylink (${flavorSuffix})`
+      : isPaylinkRefund
+      ? `Paylink refund (${flavorSuffix})`
+      : isFaucet
+      ? "Faucet drip"
+      : isSend
+      ? resolveCounterparty(toAddress, resolveTag)
+      : resolveCounterparty(fromAddress, resolveTag)
+
+    // Receive + faucet rows render the token amount directly (`+100 USDC`)
+    // because the receive pipeline doesn't (yet) populate `tx.token.price`,
+    // and a fiat-formatted `+$0.00` row reads like a bug. Send rows keep
+    // the existing fiat format — `tokenService.sendToken` records the
+    // current price on the outgoing row, so fiat is meaningful there.
+    const amountFormatted =
+      isSend || isPaylinkCreate
+        ? formatFiat(tx.token?.amount ?? 0, tx.token?.price ?? 0, "-")
+        : `+${tx.token?.amount ?? 0} ${tx.token?.symbol ?? ""}`
 
     const pending = tx.status === "pending"
     const txHashKey = (tx.txHash ?? "").toLowerCase()
@@ -333,10 +357,8 @@ export function transformTransactions(
     // first taps Confirm). On long-prove paths the gap between the two
     // can exceed 30s; threshold-driven affordances should reference the
     // submit time, not the user-tap time.
-    const submittedAtMs =
-      pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
-    const hasPendingRecord =
-      txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
+    const submittedAtMs = pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
+    const hasPendingRecord = txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
     // Send synth row: any pending send row that still carries a `queueId`
     // (cleared only at terminal by `updateTransactionCompletion` /
     // `updateByTxHash`). This is the COARSE VISIBILITY flag — Cancel
@@ -388,13 +410,13 @@ export function transformTransactions(
       isPaylinkClaim || isPaylinkRefund
         ? undefined
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
-          ? tx.kind
-          : "send"
+        ? tx.kind
+        : "send"
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
       timestampMs: tx.timestamp,
-      amountFormatted: formatFiat(tokenAmount, tokenPrice, isSend || isPaylinkCreate ? "-" : "+"),
+      amountFormatted,
       kind,
       pending,
       legKind: toNativeLegKind(tx.kind),
@@ -626,9 +648,7 @@ function buildTxDetailDTO(
     tx.highLevelStatus === "failed" ||
     tx.highLevelStatus === "cancelled" ||
     tx.highLevelStatus === "replaced"
-  const showAsPending = tx.highLevelStatus
-    ? tx.highLevelStatus === "pending"
-    : tx.pending
+  const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
     kind: kindMap[tx.kind],
@@ -639,10 +659,10 @@ function buildTxDetailDTO(
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-        ? { kind: "cancelled" }
-        : isTerminal && tx.highLevelStatus === "replaced"
-          ? { kind: "replaced" }
-          : { kind: "completed" },
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
+      : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel
@@ -866,20 +886,17 @@ function TxDetailWithRemediation(props: {
               flowKind: baseDetail.flowKind,
               reason: remediation.errorReason,
             }
-          : remediation.terminalLeg !== undefined &&
-              baseDetail.highLevelStatus === "successful"
-            ? {
-                state: "minedAsOriginal" as const,
-                leg: remediation.terminalLeg,
-                flowKind: baseDetail.flowKind,
-                reason: undefined,
-              }
-            : null,
+          : remediation.terminalLeg !== undefined && baseDetail.highLevelStatus === "successful"
+          ? {
+              state: "minedAsOriginal" as const,
+              leg: remediation.terminalLeg,
+              flowKind: baseDetail.flowKind,
+              reason: undefined,
+            }
+          : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
-          (remediation.inFlight ?? remediation.terminalLeg) === "cancel"
-            ? "cancel"
-            : undefined,
+          (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
         ),
         originalStillPending: remediation.isStillPending,
         // U12-followup #2/#7: surface the cancel tx hash so the SwiftUI
@@ -905,24 +922,13 @@ function TxDetailWithRemediation(props: {
     [baseDetail, remediation, layeredHighLevelStatus],
   )
 
-  const detailJson = useMemo(
-    () => JSON.stringify(detailWithRemediation),
-    [detailWithRemediation],
-  )
+  const detailJson = useMemo(() => JSON.stringify(detailWithRemediation), [detailWithRemediation])
 
   const onRequestRowCancel = useCallback(() => {
     remediation
       .requestCancel()
-      .catch((err) =>
-        console.error("[Cancel] requestCancel rejected (unhandled)", err),
-      )
-  }, [
-    remediation,
-    baseDetail.operationId,
-    baseDetail.queueId,
-    liveDetailedStatus,
-    liveTxHash,
-  ])
+      .catch((err) => console.error("[Cancel] requestCancel rejected (unhandled)", err))
+  }, [remediation, baseDetail.operationId, baseDetail.queueId, liveDetailedStatus, liveTxHash])
 
   return (
     <NativeTxDetailView
@@ -995,7 +1001,13 @@ function friendlyTransitionalCopy(
  */
 function mapTerminalForNative(
   terminal: import("@obsidion/proving-progress").TxRaceTerminalState,
-): "cancelledLocal" | "minedAsReplacement" | "minedAsOriginal" | "alreadyMinedSkip" | "bothFailed" | "submitError" {
+):
+  | "cancelledLocal"
+  | "minedAsReplacement"
+  | "minedAsOriginal"
+  | "alreadyMinedSkip"
+  | "bothFailed"
+  | "submitError" {
   switch (terminal) {
     case "cancelled-local":
       return "cancelledLocal"
@@ -1020,6 +1032,9 @@ export default function ActivityTab() {
   const walletConnect = useWalletConnect()
   useBottomSheet()
 
+  const { lookupByAddress } = useContactsDirectory()
+  const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
+
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
@@ -1042,14 +1057,11 @@ export default function ActivityTab() {
     [pendingRecords],
   )
   // H1: per-hash record map so threshold math uses node-submit time.
-  const pendingRecordsByHash = useMemo<ReadonlyMap<string, PendingTxRecord>>(
-    () => {
-      const m = new Map<string, PendingTxRecord>()
-      for (const r of pendingRecords) m.set(r.txHash.toLowerCase(), r)
-      return m
-    },
-    [pendingRecords],
-  )
+  const pendingRecordsByHash = useMemo<ReadonlyMap<string, PendingTxRecord>>(() => {
+    const m = new Map<string, PendingTxRecord>()
+    for (const r of pendingRecords) m.set(r.txHash.toLowerCase(), r)
+    return m
+  }, [pendingRecords])
 
   useEffect(() => {
     let cancelled = false
@@ -1087,17 +1099,7 @@ export default function ActivityTab() {
     }
   }, [])
 
-  const [userTag, setUserTag] = useState("")
-  useEffect(() => {
-    if (!obsidionAccount) return
-    const l2Address = obsidionAccount.getAddress().toString()
-    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (data?.tag) setUserTag(data.tag)
-      })
-      .catch(() => {})
-  }, [obsidionAccount])
+  const { currentWalletIdentity } = useUserProfile()
 
   const visibleDeposits = useMemo(
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
@@ -1117,7 +1119,7 @@ export default function ActivityTab() {
     const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
     const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
     return [
-      ...transformTransactions(transactions, {
+      ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
         pendingRecordsByHash,
         now,
@@ -1132,6 +1134,7 @@ export default function ActivityTab() {
     pendingTxHashes,
     pendingRecordsByHash,
     terminalFlashTick,
+    resolveTag,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
@@ -1185,8 +1188,7 @@ export default function ActivityTab() {
       return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : selectedTx
     }
     const live = mergedTransactions.find((t) => {
-      if (selectedTx.operationId && t.operationId === selectedTx.operationId)
-        return true
+      if (selectedTx.operationId && t.operationId === selectedTx.operationId) return true
       if (selectedTx.queueId && t.queueId === selectedTx.queueId) return true
       if (selectedTx.id && t.id === selectedTx.id) return true
       return false
@@ -1294,9 +1296,16 @@ export default function ActivityTab() {
   }, [manualTransferQrPayload])
 
   const handleRefreshDepositAddress = useCallback(async () => {
+    if (!currentWalletIdentity.tag) {
+      Alert.alert(
+        "Error",
+        "Tag not ready yet. Please wait for account setup to complete and try again.",
+      )
+      return
+    }
     setManualIsGenerating(true)
     try {
-      const deposit = await walletConnect.generateDepositAddress(userTag)
+      const deposit = await walletConnect.generateDepositAddress(currentWalletIdentity.tag)
       try {
         await registerAwaitingFundsDeposit({
           stealthAddress: deposit.address,
@@ -1313,7 +1322,7 @@ export default function ActivityTab() {
     } finally {
       setManualIsGenerating(false)
     }
-  }, [walletConnect, userTag])
+  }, [walletConnect, currentWalletIdentity])
 
   const showTxDetail = selectedTx !== null
 
@@ -1414,13 +1423,9 @@ export default function ActivityTab() {
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
     isTransferKind &&
-    (
-      (liveSelectedTx.state.kind === "pending" &&
-        (hasLivePendingRecord ||
-          hasActiveSynthRow ||
-          liveSelectedTx.canShowCancel === true)) ||
-      isTerminalRaceState
-    )
+    ((liveSelectedTx.state.kind === "pending" &&
+      (hasLivePendingRecord || hasActiveSynthRow || liveSelectedTx.canShowCancel === true)) ||
+      isTerminalRaceState)
       ? liveSelectedTx.id
       : null
 

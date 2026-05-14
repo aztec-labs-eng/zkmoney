@@ -46,6 +46,7 @@ const ALICE_SECRET = Fr.fromBufferReduce(Buffer.from("ab".repeat(32), "hex"))
 const aliceSigningKey = deriveTagSigningKey(ALICE_SECRET)
 
 const ALICE_ADDR = "0x" + "aa".repeat(32)
+const ALICE_XMTP_ADDR = "0x" + "11".repeat(20)
 const ROLLUP_ID = "test-rollup"
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
 const DUMMY_KEY =
@@ -111,8 +112,13 @@ beforeEach(async () => {
 
 // ── Signing helpers ─────────────────────────────────────────────────────────
 
-async function signRegisterMsg(tag: string, l2Address: string, tpk: string): Promise<string> {
-  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${tpk.toLowerCase()}`
+async function signRegisterMsg(
+  tag: string,
+  l2Address: string,
+  tpk: string,
+  xmtpAddress: string,
+): Promise<string> {
+  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${tpk.toLowerCase()}:${xmtpAddress.toLowerCase()}`
   const msg = createHash("sha256").update(Buffer.from(preimage, "utf-8")).digest()
   const sig = await schnorr.constructSignature(Buffer.from(msg), aliceSigningKey)
   return "0x" + sig.toBuffer().toString("hex")
@@ -130,7 +136,7 @@ async function signUpdateMsg(
 }
 
 async function registerAlice(): Promise<void> {
-  const signature = await signRegisterMsg("alice", ALICE_ADDR, ALICE_TPK)
+  const signature = await signRegisterMsg("alice", ALICE_ADDR, ALICE_TPK, ALICE_XMTP_ADDR)
   const res = await fetch(`${baseUrl}/register-tag`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -140,6 +146,7 @@ async function registerAlice(): Promise<void> {
       taggingPublicKey: ALICE_TPK,
       rollupId: ROLLUP_ID,
       signature,
+      xmtpAddress: ALICE_XMTP_ADDR,
     }),
   })
   if (!res.ok) {

@@ -20,7 +20,7 @@ import {
   QueueStatus,
   type PaylinkParams,
 } from "@obsidion/sdk"
-import { useSenderIdentity } from "../profile/useSenderIdentity"
+import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
 // "intro" → "amount" → "confirm" → "sending" → "success".
@@ -109,7 +109,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const directHook = usePaylink()
   const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
-  const { name: senderName, handle: senderHandle } = useSenderIdentity()
+  const currentWalletIdentity = useCurrentWalletIdentity()
+  const senderName = currentWalletIdentity.name
+  const senderHandle = currentWalletIdentity.handle
 
   // USDC balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
