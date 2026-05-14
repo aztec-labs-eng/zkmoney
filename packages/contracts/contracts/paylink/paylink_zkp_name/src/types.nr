@@ -20,9 +20,6 @@ pub global DISCLOSURE_PUBLIC_INPUT_SIZE: u32 = 2;
 pub global TREE_HASH_PATH_DEPTH: u32 = 12;
 pub global TREE_INDEX: u32 = 1;
 
-
-
-
 #[derive(Serialize, Deserialize)]
 pub struct CSCtoDSCProof {
     pub vkey: [Field; VKEY_SIZE],
@@ -49,7 +46,6 @@ pub struct DSCtoIDDataProof {
     // Index of circuit B key hash in the sub-circuit merkle tree
     pub tree_index: Field,
 }
-
 
 #[derive(Serialize, Deserialize)]
 pub struct IntegrityCheckProof {
