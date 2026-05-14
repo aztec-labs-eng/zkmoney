@@ -903,6 +903,271 @@ struct GiftFillIconShape: Shape {
     }
 }
 
+/// Two-link chain icon (19.6569x19.6568 viewBox) — used on the "Payment link" card.
+/// Three subpaths: top-right ring arm, bottom-left ring arm, diagonal connector.
+struct ChainLinkIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 19.6569
+        let sy = rect.height / 19.6568
+        var p = Path()
+
+        // Top-right ring arm
+        p.move(to: CGPoint(x: 16.1924*sx, y: 13.3639*sy))
+        p.addLine(to: CGPoint(x: 14.7782*sx, y: 11.9497*sy))
+        p.addLine(to: CGPoint(x: 16.1924*sx, y: 10.5355*sy))
+        p.addCurve(
+            to: CGPoint(x: 16.1924*sx, y: 3.46447*sy),
+            control1: CGPoint(x: 18.145*sx, y: 8.58293*sy),
+            control2: CGPoint(x: 18.145*sx, y: 5.41709*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 9.12131*sx, y: 3.46447*sy),
+            control1: CGPoint(x: 14.2398*sx, y: 1.51184*sy),
+            control2: CGPoint(x: 11.0739*sx, y: 1.51184*sy)
+        )
+        p.addLine(to: CGPoint(x: 7.7071*sx, y: 4.87868*sy))
+        p.addLine(to: CGPoint(x: 6.29289*sx, y: 3.46447*sy))
+        p.addLine(to: CGPoint(x: 7.7071*sx, y: 2.05025*sy))
+        p.addCurve(
+            to: CGPoint(x: 17.6066*sx, y: 2.05025*sy),
+            control1: CGPoint(x: 10.4408*sx, y: -0.683417*sy),
+            control2: CGPoint(x: 14.8729*sx, y: -0.683417*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 17.6066*sx, y: 11.9497*sy),
+            control1: CGPoint(x: 20.3403*sx, y: 4.78392*sy),
+            control2: CGPoint(x: 20.3403*sx, y: 9.21603*sy)
+        )
+        p.addLine(to: CGPoint(x: 16.1924*sx, y: 13.3639*sy))
+        p.closeSubpath()
+
+        // Bottom-left ring arm
+        p.move(to: CGPoint(x: 13.3639*sx, y: 16.1924*sy))
+        p.addLine(to: CGPoint(x: 11.9497*sx, y: 17.6066*sy))
+        p.addCurve(
+            to: CGPoint(x: 2.05025*sx, y: 17.6066*sy),
+            control1: CGPoint(x: 9.21611*sx, y: 20.3402*sy),
+            control2: CGPoint(x: 4.78392*sx, y: 20.3402*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 2.05025*sx, y: 7.70711*sy),
+            control1: CGPoint(x: -0.683417*sx, y: 14.8729*sy),
+            control2: CGPoint(x: -0.683417*sx, y: 10.4407*sy)
+        )
+        p.addLine(to: CGPoint(x: 3.46446*sx, y: 6.29289*sy))
+        p.addLine(to: CGPoint(x: 4.87868*sx, y: 7.70711*sy))
+        p.addLine(to: CGPoint(x: 3.46446*sx, y: 9.12133*sy))
+        p.addCurve(
+            to: CGPoint(x: 3.46446*sx, y: 16.1924*sy),
+            control1: CGPoint(x: 1.51184*sx, y: 11.0739*sy),
+            control2: CGPoint(x: 1.51184*sx, y: 14.2397*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 10.5355*sx, y: 16.1924*sy),
+            control1: CGPoint(x: 5.41708*sx, y: 18.145*sy),
+            control2: CGPoint(x: 8.58291*sx, y: 18.145*sy)
+        )
+        p.addLine(to: CGPoint(x: 11.9497*sx, y: 14.7781*sy))
+        p.addLine(to: CGPoint(x: 13.3639*sx, y: 16.1924*sy))
+        p.closeSubpath()
+
+        // Diagonal connector
+        p.move(to: CGPoint(x: 12.6568*sx, y: 5.58579*sy))
+        p.addLine(to: CGPoint(x: 14.0711*sx, y: 7*sy))
+        p.addLine(to: CGPoint(x: 7*sx, y: 14.071*sy))
+        p.addLine(to: CGPoint(x: 5.58578*sx, y: 12.6568*sy))
+        p.addLine(to: CGPoint(x: 12.6568*sx, y: 5.58579*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Filled bank/columned-building icon (16.6667x16.6667 viewBox) — used on
+/// the "Bank Transfer" coming-soon card. Base bar + 4 columns + roof
+/// trapezoid + small windowed circle (rendered as a hole via eoFill).
+struct BankFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 16.6667
+        let sy = rect.height / 16.6667
+        var p = Path()
+
+        // Base bar
+        p.move(to: CGPoint(x: 0, y: 15*sy))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 15*sy))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 16.6667*sy))
+        p.addLine(to: CGPoint(x: 0, y: 16.6667*sy))
+        p.addLine(to: CGPoint(x: 0, y: 15*sy))
+        p.closeSubpath()
+
+        // Column 1
+        p.move(to: CGPoint(x: 1.66667*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 3.33333*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 3.33333*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 1.66667*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 1.66667*sx, y: 8.33333*sy))
+        p.closeSubpath()
+
+        // Column 2
+        p.move(to: CGPoint(x: 5.83333*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 7.5*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 7.5*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 5.83333*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 5.83333*sx, y: 8.33333*sy))
+        p.closeSubpath()
+
+        // Column 3
+        p.move(to: CGPoint(x: 9.16667*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 10.8333*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 10.8333*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 9.16667*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 9.16667*sx, y: 8.33333*sy))
+        p.closeSubpath()
+
+        // Column 4
+        p.move(to: CGPoint(x: 13.3333*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 8.33333*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 13.3333*sx, y: 14.1667*sy))
+        p.addLine(to: CGPoint(x: 13.3333*sx, y: 8.33333*sy))
+        p.closeSubpath()
+
+        // Roof trapezoid
+        p.move(to: CGPoint(x: 0, y: 4.16667*sy))
+        p.addLine(to: CGPoint(x: 8.33333*sx, y: 0))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 4.16667*sy))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 7.5*sy))
+        p.addLine(to: CGPoint(x: 0, y: 7.5*sy))
+        p.addLine(to: CGPoint(x: 0, y: 4.16667*sy))
+        p.closeSubpath()
+
+        // Small circular window on the pediment (eoFill turns this into a hole)
+        p.move(to: CGPoint(x: 8.33333*sx, y: 5*sy))
+        p.addCurve(
+            to: CGPoint(x: 9.16667*sx, y: 4.16667*sy),
+            control1: CGPoint(x: 8.79358*sx, y: 5*sy),
+            control2: CGPoint(x: 9.16667*sx, y: 4.6269*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 8.33333*sx, y: 3.33333*sy),
+            control1: CGPoint(x: 9.16667*sx, y: 3.70643*sy),
+            control2: CGPoint(x: 8.79358*sx, y: 3.33333*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 7.5*sx, y: 4.16667*sy),
+            control1: CGPoint(x: 7.87308*sx, y: 3.33333*sy),
+            control2: CGPoint(x: 7.5*sx, y: 3.70643*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 8.33333*sx, y: 5*sy),
+            control1: CGPoint(x: 7.5*sx, y: 4.6269*sy),
+            control2: CGPoint(x: 7.87308*sx, y: 5*sy)
+        )
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Outlined envelope/mail icon (20x18 viewBox) — used on the "Pay to email"
+/// coming-soon card. Outer rounded rect + inner V-flap cutout (eoFill).
+struct MailLineIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 20
+        let sy = rect.height / 18
+        var p = Path()
+
+        // Outer rounded rectangle (envelope outline)
+        p.move(to: CGPoint(x: 1*sx, y: 0))
+        p.addLine(to: CGPoint(x: 19*sx, y: 0))
+        p.addCurve(
+            to: CGPoint(x: 20*sx, y: 1*sy),
+            control1: CGPoint(x: 19.5523*sx, y: 0),
+            control2: CGPoint(x: 20*sx, y: 0.44772*sy)
+        )
+        p.addLine(to: CGPoint(x: 20*sx, y: 17*sy))
+        p.addCurve(
+            to: CGPoint(x: 19*sx, y: 18*sy),
+            control1: CGPoint(x: 20*sx, y: 17.5523*sy),
+            control2: CGPoint(x: 19.5523*sx, y: 18*sy)
+        )
+        p.addLine(to: CGPoint(x: 1*sx, y: 18*sy))
+        p.addCurve(
+            to: CGPoint(x: 0, y: 17*sy),
+            control1: CGPoint(x: 0.44772*sx, y: 18*sy),
+            control2: CGPoint(x: 0, y: 17.5523*sy)
+        )
+        p.addLine(to: CGPoint(x: 0, y: 1*sy))
+        p.addCurve(
+            to: CGPoint(x: 1*sx, y: 0),
+            control1: CGPoint(x: 0, y: 0.44772*sy),
+            control2: CGPoint(x: 0.44772*sx, y: 0)
+        )
+        p.closeSubpath()
+
+        // Inner cutout — V-shape under the flap that defines the body interior
+        p.move(to: CGPoint(x: 18*sx, y: 4.23792*sy))
+        p.addLine(to: CGPoint(x: 10.0718*sx, y: 11.338*sy))
+        p.addLine(to: CGPoint(x: 2*sx, y: 4.21594*sy))
+        p.addLine(to: CGPoint(x: 2*sx, y: 16*sy))
+        p.addLine(to: CGPoint(x: 18*sx, y: 16*sy))
+        p.addLine(to: CGPoint(x: 18*sx, y: 4.23792*sy))
+        p.closeSubpath()
+
+        // Top flap V (cuts the seam down to the contents)
+        p.move(to: CGPoint(x: 2.51146*sx, y: 2*sy))
+        p.addLine(to: CGPoint(x: 10.0619*sx, y: 8.662*sy))
+        p.addLine(to: CGPoint(x: 17.501*sx, y: 2*sy))
+        p.addLine(to: CGPoint(x: 2.51146*sx, y: 2*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Single filled chevron pointing right (4.74986x7.99986 viewBox).
+struct ChevronRightIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 4.74986
+        let sy = rect.height / 7.99986
+        var p = Path()
+
+        p.move(to: CGPoint(x: 0.21967*sx, y: 0.21967*sy))
+        p.addCurve(
+            to: CGPoint(x: 1.28022*sx, y: 0.21967*sy),
+            control1: CGPoint(x: 0.512563*sx, y: -0.0732233*sy),
+            control2: CGPoint(x: 0.987324*sx, y: -0.0732233*sy)
+        )
+        p.addLine(to: CGPoint(x: 4.53022*sx, y: 3.46967*sy))
+        p.addCurve(
+            to: CGPoint(x: 4.53022*sx, y: 4.53022*sy),
+            control1: CGPoint(x: 4.82305*sx, y: 3.76257*sy),
+            control2: CGPoint(x: 4.82309*sx, y: 4.23734*sy)
+        )
+        p.addLine(to: CGPoint(x: 1.28022*sx, y: 7.78022*sy))
+        p.addCurve(
+            to: CGPoint(x: 0.21967*sx, y: 7.78022*sy),
+            control1: CGPoint(x: 0.987342*sx, y: 8.07309*sy),
+            control2: CGPoint(x: 0.512568*sx, y: 8.07305*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 0.21967*sx, y: 6.71967*sy),
+            control1: CGPoint(x: -0.0732233*sx, y: 7.48732*sy),
+            control2: CGPoint(x: -0.0732233*sx, y: 7.01256*sy)
+        )
+        p.addLine(to: CGPoint(x: 2.9394*sx, y: 3.99994*sy))
+        p.addLine(to: CGPoint(x: 0.21967*sx, y: 1.28022*sy))
+        p.addCurve(
+            to: CGPoint(x: 0.21967*sx, y: 0.21967*sy),
+            control1: CGPoint(x: -0.0732233*sx, y: 0.987324*sy),
+            control2: CGPoint(x: -0.0732233*sx, y: 0.512563*sy)
+        )
+        p.closeSubpath()
+
+        return p
+    }
+}
+
 /// Upload-2-Fill (Streamline Remix) — tray at the bottom with an arrow
 /// pointing up out of it (12x12 viewBox).
 struct WithdrawTrayIconShape: Shape {

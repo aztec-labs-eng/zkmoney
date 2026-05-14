@@ -40,6 +40,8 @@ struct NewPaymentContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             ZStack(alignment: .top) {
+                AuroraBackground()
+
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 24) {
                         searchBar
@@ -53,7 +55,7 @@ struct NewPaymentContentView: View {
                 }
 
                 ScreenNavBar(
-                    title: "New Payment",
+                    title: "New payment",
                     onLeading: viewModel.showBack
                         ? {
                             isSearchFocused = false
@@ -66,7 +68,7 @@ struct NewPaymentContentView: View {
                 )
                 .padding(.horizontal, 16)
                 .background(alignment: .top) {
-                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                    AuroraTopBarBackdrop(maskFadeStart: 0.5)
                         .ignoresSafeArea(edges: .top)
                         .allowsHitTesting(false)
                 }
@@ -83,13 +85,20 @@ struct NewPaymentContentView: View {
                     .fill(AppTheme.secondaryText)
                     .frame(width: 18, height: 18)
 
-                TextField("Search tag or email", text: $searchText)
-                    .font(.appBodyMedium)
-                    .foregroundColor(.white)
-                    .focused($isSearchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                ZStack(alignment: .leading) {
+                    if searchText.isEmpty {
+                        Text("Search @tag, name or wallet")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    TextField("", text: $searchText)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .foregroundColor(.white)
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
 
                 if !searchText.isEmpty {
                     Button(action: {
@@ -112,7 +121,7 @@ struct NewPaymentContentView: View {
             Button(action: {}) {
                 ScanIconShape()
                     .fill(AppTheme.secondaryText)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .frame(width: 40, height: 40)
             .modifier(LiquidGlassCircleModifier(
@@ -139,7 +148,7 @@ struct NewPaymentContentView: View {
     private var recentContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent contacts")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(contacts)
@@ -155,15 +164,13 @@ struct NewPaymentContentView: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(ScaleButtonStyle())
-
-            addContactRow
         }
     }
 
     private var searchMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(filteredContacts.count == 1 ? "Contact" : "Contacts")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(filteredContacts)
@@ -173,7 +180,7 @@ struct NewPaymentContentView: View {
     private var noMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Add")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             Button(action: {
@@ -205,9 +212,9 @@ struct NewPaymentContentView: View {
 
                     Spacer()
 
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
+                    ChevronRightIconShape()
+                        .fill(Color.white.opacity(0.5))
+                        .frame(width: 5, height: 8.5)
                 }
                 .padding(.vertical, 4)
                 .padding(12)
@@ -234,62 +241,21 @@ struct NewPaymentContentView: View {
         .cardContainer()
     }
 
-    // MARK: - Add Contact entry row (empty-search state)
-
-    private var addContactRow: some View {
-        Button(action: {
-            isSearchFocused = false
-            onAddContactTap?("")
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    PlusIconShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 15)
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "New Contact",
-                        font: .system(size: 16, weight: .medium)
-                    )
-
-                    Text("@tag, email")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
-            }
-            .padding(.vertical, 4)
-            .padding(12)
-            .cardContainer()
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityLabel("Add new contact")
-    }
-
     // MARK: - Other Payment Methods
 
     private var otherPaymentMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Other payment methods")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
                 id: "payment-link",
-                systemIcon: "link",
+                customIcon: {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
                 title: "Payment link",
                 description: "Send or request a payment to anyone"
             )
@@ -306,13 +272,6 @@ struct NewPaymentContentView: View {
                 title: "Onchain transfer",
                 description: "Deposit or withdraw USDC to any wallet"
             )
-
-            paymentMethodCard(
-                id: "claim-paylink",
-                systemIcon: "arrow.down.circle",
-                title: "Claim payment link",
-                description: "Paste a link to claim funds"
-            )
         }
     }
 
@@ -321,30 +280,35 @@ struct NewPaymentContentView: View {
     private var comingSoonSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Coming soon")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             comingSoonMethodCard(
-                systemIcon: "building.columns",
-                iconSize: 18,
                 title: "Bank Transfer",
-                description: "Buy assets directly from your bank"
+                description: "Buy assets directly from your bank",
+                icon: {
+                    BankFillIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 18, height: 18)
+                }
             )
 
             comingSoonMethodCard(
-                systemIcon: "envelope",
-                iconSize: 20,
                 title: "Pay to email",
-                description: "Send or request link to someone's inbox"
+                description: "Send or request link to someone's inbox",
+                icon: {
+                    MailLineIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 20, height: 18)
+                }
             )
         }
     }
 
-    private func comingSoonMethodCard(
-        systemIcon: String,
-        iconSize: CGFloat,
+    private func comingSoonMethodCard<Icon: View>(
         title: String,
-        description: String
+        description: String,
+        @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
         PaymentCard {
             ListRow(
@@ -352,7 +316,7 @@ struct NewPaymentContentView: View {
                 subtitle: description,
                 disabled: true,
                 leading: {
-                    DimMethodIcon(systemName: systemIcon, size: iconSize)
+                    DimMethodIconChrome(icon: icon)
                 },
                 trailing: {
                     ComingSoonPill()
@@ -361,24 +325,6 @@ struct NewPaymentContentView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), coming soon")
-    }
-
-    private func paymentMethodCard(
-        id: String,
-        systemIcon: String,
-        title: String,
-        description: String
-    ) -> some View {
-        paymentMethodCard(
-            id: id,
-            customIcon: {
-                Image(systemName: systemIcon)
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(.white)
-            },
-            title: title,
-            description: description
-        )
     }
 
     private func paymentMethodCard<Icon: View>(
@@ -414,9 +360,9 @@ struct NewPaymentContentView: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
+                ChevronRightIconShape()
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: 5, height: 8.5)
             }
             .padding(.vertical, 4)
             .padding(12)
