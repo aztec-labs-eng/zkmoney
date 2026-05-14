@@ -22,6 +22,10 @@ struct ContactChatBubble: View {
             wrapTappable(outgoingRequestBubble(onCancel: onTap ?? {}))
         case .incomingRequest:
             wrapTappable(incomingRequestBubble(onView: onTap ?? {}))
+        case .withdrawal(let status):
+            wrapTappable(withdrawalBubble(status: status))
+        case .deposit(let status):
+            wrapTappable(depositBubble(status: status))
         }
     }
 
@@ -52,7 +56,6 @@ struct ContactChatBubble: View {
             .background(
                 incomingTransferBackground(status: status)
             )
-            .frame(minWidth: 150, maxWidth: 240, alignment: .leading)
             Spacer(minLength: 0)
         }
     }
@@ -74,7 +77,6 @@ struct ContactChatBubble: View {
             .background(
                 outgoingTransferBackground(status: status)
             )
-            .frame(minWidth: 150, maxWidth: 240, alignment: .trailing)
             avatar(party: .currentUser)
         }
     }
@@ -100,7 +102,7 @@ struct ContactChatBubble: View {
                     Text("Cancel request")
                         .font(.appBodySemibold)
                         .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 32)
                         .padding(.vertical, 8)
                         .background(
                             Capsule().fill(AppTheme.primaryText.opacity(0.05))
@@ -115,7 +117,6 @@ struct ContactChatBubble: View {
                     fill: AppTheme.accentGold.opacity(0.1)
                 )
             )
-            .frame(minWidth: 180, maxWidth: 260, alignment: .trailing)
             avatar(party: .currentUser)
         }
     }
@@ -141,7 +142,7 @@ struct ContactChatBubble: View {
                     Text("View request")
                         .font(.appBodySemibold)
                         .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
+                        .padding(.horizontal, 32)
                         .padding(.vertical, 8)
                         .background(
                             Capsule().fill(
@@ -158,9 +159,107 @@ struct ContactChatBubble: View {
                     fill: AppTheme.accentGold.opacity(0.1)
                 )
             )
-            .frame(minWidth: 180, maxWidth: 260, alignment: .leading)
             Spacer(minLength: 0)
         }
+    }
+
+    // MARK: - Onchain withdrawal (right, gradient — half opacity when pending)
+
+    private func withdrawalBubble(status: ContactChatMessage.Status) -> some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            Spacer(minLength: 0)
+            VStack(alignment: .trailing, spacing: 8) {
+                onchainPill(label: "Withdrawal", kind: .withdrawal, color: transferPillColor(status))
+                Text(message.amount)
+                    .font(.appTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+                    .lineLimit(1)
+                footer(status: status, alignment: .trailing)
+            }
+            .padding(12)
+            .background(
+                withdrawalBackground(status: status)
+            )
+            avatar(party: .currentUser)
+        }
+    }
+
+    // MARK: - Onchain deposit (left, white-10%)
+
+    private func depositBubble(status: ContactChatMessage.Status) -> some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            avatar(party: .contact)
+            VStack(alignment: .leading, spacing: 8) {
+                onchainPill(label: "Deposit", kind: .deposit, color: transferPillColor(status))
+                Text(message.amount)
+                    .font(.appTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+                    .lineLimit(1)
+                footer(status: status, alignment: .leading)
+            }
+            .padding(12)
+            .background(
+                incomingTransferBackground(status: status)
+            )
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Pending withdrawals use the half-opacity Figma gradient (the same
+    /// 88° purple→cyan but with each stop at 50% alpha) so the bubble reads
+    /// as "in flight". Other states match the existing outgoing treatment.
+    @ViewBuilder
+    private func withdrawalBackground(status: ContactChatMessage.Status) -> some View {
+        switch status {
+        case .pending:
+            bubbleBackground(
+                corners: .outgoingShape,
+                fill: LinearGradient(
+                    colors: [
+                        Color(hex: "#A000FF").opacity(0.5),
+                        Color(hex: "#0099FF").opacity(0.5),
+                    ],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+            )
+        default:
+            outgoingTransferBackground(status: status)
+        }
+    }
+
+    private enum OnchainPillKind { case withdrawal, deposit }
+
+    /// Onchain pill — same chrome as the P2P transfer pill but with the
+    /// Streamline `Upload-2-Fill` / `Download-2-Fill` glyph instead of
+    /// `Share-Forward-Fill`.
+    private func onchainPill(label: String, kind: OnchainPillKind, color: Color) -> some View {
+        let icon: AnyView
+        switch kind {
+        case .withdrawal:
+            icon = AnyView(
+                WithdrawTrayIconShape()
+                    .fill(color)
+                    .frame(width: 12, height: 12)
+            )
+        case .deposit:
+            icon = AnyView(
+                DepositTrayIconShape()
+                    .fill(color)
+                    .frame(width: 12, height: 12)
+            )
+        }
+        return LiquidGlassPill(
+            label: label,
+            icon: "",
+            customIcon: icon,
+            foreground: color,
+            tint: nil,
+            tintOpacity: 0,
+            fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+            labelTracking: -0.11,
+            shadowRadius: 10.9
+        )
     }
 
     // MARK: - Pill
@@ -169,13 +268,27 @@ struct ContactChatBubble: View {
 
     private func pill(label: String, direction: PillDirection, color: Color) -> some View {
         let isGold = color != .white
+        // Streamline `Share-Forward-Fill` at 12pt, mirrored horizontally for
+        // the left-facing "You receive" variant. Matches the Figma pill across
+        // all bubble states.
+        let arrow = AnyView(
+            ShareForwardFillIconShape()
+                .fill(color)
+                .frame(width: 12, height: 12)
+                .scaleEffect(x: direction == .right ? 1 : -1, y: 1)
+        )
         return LiquidGlassPill(
             label: label,
-            icon: direction == .right ? "arrowshape.right.fill" : "arrowshape.left.fill",
+            icon: "",
+            customIcon: arrow,
             foreground: color,
-            tint: isGold ? color : nil,
-            tintOpacity: isGold ? 0.18 : 0,
-            fallbackFill: isGold ? color.opacity(0.08) : Color.white.opacity(0.03),
+            // Figma pill background is a dim ~3% tint of its accent color —
+            // no additional gold tint overlay.
+            tint: nil,
+            tintOpacity: 0,
+            fallbackFill: isGold
+                ? color.opacity(0.03)
+                : Color(hex: "#FDFDFD").opacity(0.03),
             labelTracking: -0.11,
             shadowRadius: 10.9
         )
@@ -220,10 +333,6 @@ struct ContactChatBubble: View {
             }
         }
         .padding(.horizontal, 4)
-        .frame(
-            maxWidth: .infinity,
-            alignment: alignment == .leading ? .leading : .trailing
-        )
     }
 
     // MARK: - Avatars
@@ -406,6 +515,46 @@ private let previewChatContact = PaymentContact(
                     ),
                     contact: previewChatContact,
                     onTap: { print("view_request") }
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "7",
+                        dateLabel: "03 February",
+                        timeLabel: "16:42",
+                        amount: "-$37.25",
+                        role: .withdrawal(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "8",
+                        dateLabel: "03 February",
+                        timeLabel: "Pending",
+                        amount: "-$15.00",
+                        role: .withdrawal(status: .pending)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "9",
+                        dateLabel: "15 February",
+                        timeLabel: "11:15",
+                        amount: "$25.23",
+                        role: .deposit(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "10",
+                        dateLabel: "15 February",
+                        timeLabel: "Pending",
+                        amount: "$200.00",
+                        role: .deposit(status: .pending)
+                    ),
+                    contact: previewChatContact
                 )
             }
             .padding(16)

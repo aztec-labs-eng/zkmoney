@@ -162,6 +162,30 @@ struct ContactDetailContentView: View {
                     selectedMessage = nil
                 }
             )
+        case .withdrawal:
+            // Onchain withdrawal — reuse the outgoing transfer detail sheet.
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: true),
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
+        case .deposit:
+            // Onchain deposit — reuse the incoming transfer detail sheet.
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: false),
+                amount: message.amount.replacingOccurrences(of: "-", with: "+"),
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
         }
     }
 }

@@ -7,6 +7,10 @@ import SwiftUI
 struct LiquidGlassPill: View {
     let label: String
     let icon: String
+    /// Optional custom icon view (type-erased). When set, takes precedence over
+    /// `icon`. Use this to host a Streamline `Shape` traced from Figma instead
+    /// of an SF Symbol — wrap the shape in `AnyView` at the call site.
+    var customIcon: AnyView? = nil
     var iconLeading: Bool = false
     var foreground: Color = .white
     var tint: Color? = nil
@@ -23,11 +27,11 @@ struct LiquidGlassPill: View {
     var body: some View {
         HStack(spacing: 4) {
             if iconLeading {
-                iconView
+                iconSlot
                 labelView
             } else {
                 labelView
-                iconView
+                iconSlot
             }
         }
         .padding(.horizontal, horizontalPadding)
@@ -48,10 +52,15 @@ struct LiquidGlassPill: View {
             .foregroundColor(foreground)
     }
 
-    private var iconView: some View {
-        Image(systemName: icon)
-            .font(.system(size: iconFontSize, weight: .medium))
-            .foregroundColor(foreground)
+    @ViewBuilder
+    private var iconSlot: some View {
+        if let customIcon = customIcon {
+            customIcon
+        } else {
+            Image(systemName: icon)
+                .font(.system(size: iconFontSize, weight: .medium))
+                .foregroundColor(foreground)
+        }
     }
 }
 

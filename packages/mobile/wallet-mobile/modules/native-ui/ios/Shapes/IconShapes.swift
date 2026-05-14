@@ -2538,6 +2538,131 @@ struct ChevronRightIconShape: Shape {
     }
 }
 
+/// Streamline Remix Share-Forward-Fill (12x12 viewBox) — curved arrow with
+/// hooked tail. Default points to the right (use `.scaleEffect(x: -1, y: 1)`
+/// for the left-facing "You receive" variant).
+struct ShareForwardFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 12
+        let sy = rect.height / 12
+        var p = Path()
+
+        p.move(to: CGPoint(x: 6.5*sx, y: 7*sy))
+        p.addLine(to: CGPoint(x: 5.5*sx, y: 7*sy))
+        p.addCurve(
+            to: CGPoint(x: 1.51619*sx, y: 9.40535*sy),
+            control1: CGPoint(x: 3.77101*sx, y: 7*sy),
+            control2: CGPoint(x: 2.26977*sx, y: 7.9751*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 1.5*sx, y: 9*sy),
+            control1: CGPoint(x: 1.50546*sx, y: 9.27165*sy),
+            control2: CGPoint(x: 1.5*sx, y: 9.13645*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.5*sx, y: 4*sy),
+            control1: CGPoint(x: 1.5*sx, y: 6.2386*sy),
+            control2: CGPoint(x: 3.73858*sx, y: 4*sy)
+        )
+        p.addLine(to: CGPoint(x: 6.5*sx, y: 1.5*sy))
+        p.addLine(to: CGPoint(x: 11.5*sx, y: 5.5*sy))
+        p.addLine(to: CGPoint(x: 6.5*sx, y: 9.5*sy))
+        p.addLine(to: CGPoint(x: 6.5*sx, y: 7*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Streamline Remix `micro/check` (14x14 viewBox) — two overlapping cursive
+/// checkmarks (the "delivered" double-check). Default color is the Figma
+/// green `#56E79D`. Use as a confirmed-delivery footer indicator.
+struct MicroDoubleCheckIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 14
+        let sy = rect.height / 14
+        var p = Path()
+
+        // First (leading) checkmark
+        p.move(to: CGPoint(x: 7.55551*sx, y: 4.84156*sy))
+        p.addCurve(
+            to: CGPoint(x: 8.28305*sx, y: 4.69606*sy),
+            control1: CGPoint(x: 7.71641*sx, y: 4.60082*sy),
+            control2: CGPoint(x: 8.04199*sx, y: 4.53555*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 8.42855*sx, y: 5.42457*sy),
+            control1: CGPoint(x: 8.5243*sx, y: 4.85689*sy),
+            control2: CGPoint(x: 8.58939*sx, y: 5.18332*sy)
+        )
+        p.addLine(to: CGPoint(x: 4.92855*sx, y: 10.6746*sy))
+        p.addCurve(
+            to: CGPoint(x: 4.54379*sx, y: 10.906*sy),
+            control1: CGPoint(x: 4.84131*sx, y: 10.8053*sy),
+            control2: CGPoint(x: 4.70021*sx, y: 10.8905*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 4.12094*sx, y: 10.7546*sy),
+            control1: CGPoint(x: 4.38736*sx, y: 10.9215*sy),
+            control2: CGPoint(x: 4.23214*sx, y: 10.8657*sy)
+        )
+        p.addLine(to: CGPoint(x: 2.02035*sx, y: 8.65406*sy))
+        p.addCurve(
+            to: CGPoint(x: 2.02035*sx, y: 7.91188*sy),
+            control1: CGPoint(x: 1.81576*sx, y: 8.44904*sy),
+            control2: CGPoint(x: 1.81556*sx, y: 8.11678*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 2.76352*sx, y: 7.91188*sy),
+            control1: CGPoint(x: 2.22538*sx, y: 7.70685*sy),
+            control2: CGPoint(x: 2.55849*sx, y: 7.70685*sy)
+        )
+        p.addLine(to: CGPoint(x: 4.41*sx, y: 9.55934*sy))
+        p.addLine(to: CGPoint(x: 7.55551*sx, y: 4.84156*sy))
+        p.closeSubpath()
+
+        // Second (trailing) checkmark, offset to the right
+        p.move(to: CGPoint(x: 11.289*sx, y: 4.84154*sy))
+        p.addCurve(
+            to: CGPoint(x: 12.0165*sx, y: 4.69604*sy),
+            control1: CGPoint(x: 11.4499*sx, y: 4.60081*sy),
+            control2: CGPoint(x: 11.7755*sx, y: 4.53549*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 12.162*sx, y: 5.42455*sy),
+            control1: CGPoint(x: 12.2578*sx, y: 4.85687*sy),
+            control2: CGPoint(x: 12.3229*sx, y: 5.1833*sy)
+        )
+        p.addLine(to: CGPoint(x: 8.66202*sx, y: 10.6746*sy))
+        p.addCurve(
+            to: CGPoint(x: 8.27726*sx, y: 10.906*sy),
+            control1: CGPoint(x: 8.5748*sx, y: 10.8053*sy),
+            control2: CGPoint(x: 8.43366*sx, y: 10.8905*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 7.8544*sx, y: 10.7546*sy),
+            control1: CGPoint(x: 8.12084*sx, y: 10.9215*sy),
+            control2: CGPoint(x: 7.96561*sx, y: 10.8657*sy)
+        )
+        p.addLine(to: CGPoint(x: 5.75382*sx, y: 8.65404*sy))
+        p.addCurve(
+            to: CGPoint(x: 5.75382*sx, y: 7.91186*sy),
+            control1: CGPoint(x: 5.54917*sx, y: 8.44901*sy),
+            control2: CGPoint(x: 5.54897*sx, y: 8.11677*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.49698*sx, y: 7.91186*sy),
+            control1: CGPoint(x: 5.95884*sx, y: 7.70683*sy),
+            control2: CGPoint(x: 6.29196*sx, y: 7.70683*sy)
+        )
+        p.addLine(to: CGPoint(x: 8.14347*sx, y: 9.55932*sy))
+        p.addLine(to: CGPoint(x: 11.289*sx, y: 4.84154*sy))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
 /// Upload-2-Fill (Streamline Remix) — tray at the bottom with an arrow
 /// pointing up out of it (12x12 viewBox).
 struct WithdrawTrayIconShape: Shape {
