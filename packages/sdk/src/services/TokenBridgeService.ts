@@ -102,8 +102,8 @@ export class TokenBridgeService extends ServiceContractBase {
     const bridgeContract = (await this.getContract()) as AssertedTokenContract
     const rawAmount = useRawAmount ? BigInt(amount) : await this.tokenService.parseAmount(amount)
 
-    // Merge caller-supplied operationId / kind onto sendOptions. NOTE: with
-    // the Phase 4 rewire to oxide's `submit()`, the underlying BatchCall.send
+    // Merge caller-supplied operationId / kind onto sendOptions. NOTE:
+    // routing through oxide's `submit()` means the underlying BatchCall.send
     // bypasses `wallet.sendTx`, so the wallet-override's op-id minting /
     // withProvingScope / persistPendingRecord / cancelled-local emit machinery
     // does NOT fire for this flow. The merged options are still forwarded for

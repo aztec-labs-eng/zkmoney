@@ -1,8 +1,8 @@
 // Cross-chain hash adapters. Byte layouts are owned by the vendored
-// `@oxide/tee` package (oxide-integration.md Phase 1) — this file only
-// converts between obsidion-side types (bigint / viem `Address` / `Hex`)
-// and oxide's typed surface (Fr / EthAddress / AztecAddress) so the SDK,
-// front-core, and relayer call sites don't have to move.
+// `@oxide/tee` package — this file only converts between obsidion-side types
+// (bigint / viem `Address` / `Hex`) and oxide's typed surface (Fr /
+// EthAddress / AztecAddress) so the SDK, front-core, and relayer call sites
+// don't have to move.
 //
 // Two helpers stay obsidion-side because oxide doesn't export them:
 //   - `computeStealthTag` — defined in oxide's content_hash.ts but
@@ -10,8 +10,8 @@
 //     without a vendor edit. Parity vs. oxide is enforced by the JSON
 //     vectors in `oxide-parity.test.ts`.
 //   - `computeRegisterSignerContentHash` — no oxide equivalent; the
-//     `consume_signer_registration` seam this drives is rewritten in
-//     Phase 3 against oxide's `registerTee`/`addTee` machinery.
+//     `consume_signer_registration` seam this drives is replaced by
+//     oxide's `registerTee`/`addTee` machinery elsewhere.
 //
 // Source of truth for the cross-impl bytes is
 // `vendor/oxide/yarn-project/tee/src/oxide/content_hash.ts`.
@@ -144,8 +144,8 @@ export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint)
 
 // ---------------------------------------------------------------------------
 // Register-signer content hash — kept obsidion-side. No oxide analog; the
-// `consume_signer_registration` seam this drives is rewritten in Phase 3
-// against oxide's `registerTee`/`addTee` machinery.
+// `consume_signer_registration` seam this drives is replaced by oxide's
+// `registerTee`/`addTee` machinery elsewhere.
 // ---------------------------------------------------------------------------
 
 function be32(value: bigint): Uint8Array {

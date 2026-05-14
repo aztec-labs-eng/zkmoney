@@ -208,8 +208,8 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId onto sendOptions. NOTE: with the Phase
-    // 4 rewire to oxide's `submit()`, the underlying BatchCall.send bypasses
+    // Merge caller-supplied operationId onto sendOptions. NOTE: routing
+    // through oxide's `submit()` means the underlying BatchCall.send bypasses
     // `wallet.sendTx`, so the wallet-override's op-id minting /
     // withProvingScope / persistPendingRecord / cancelled-local emit machinery
     // does NOT fire for this flow. The merged options are still forwarded for

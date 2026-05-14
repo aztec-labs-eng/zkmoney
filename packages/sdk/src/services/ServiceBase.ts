@@ -310,10 +310,10 @@ export class ServiceBase extends EventEmitter {
    * BatchCall.send→wait pipeline to the caller-supplied `submitFn` and
    * arranges the proving-progress + queue-status emits around it.
    *
-   * TODO(phase-4-followup): oxide's `submit()` runs its own internal
-   * `BatchCall.send`, bypassing `wallet.sendTx`. As a result, this flow does
-   * NOT emit `ProvingStage.Simulating` / `Witgen` / `Proving` events — only
-   * `Mining`, which we emit manually below. The `withProvingScope` machinery
+   * TODO: oxide's `submit()` runs its own internal `BatchCall.send`, bypassing
+   * `wallet.sendTx`. As a result, this flow does NOT emit
+   * `ProvingStage.Simulating` / `Witgen` / `Proving` events — only `Mining`,
+   * which we emit manually below. The `withProvingScope` machinery
    * (parked-prove fast path, post-prove cancel, R18 `pendingTxStore.create`)
    * is likewise bypassed. Pre-dispatch cancel still works because the gate
    * fires in caller methods before `submitFn` runs.
@@ -324,8 +324,6 @@ export class ServiceBase extends EventEmitter {
    *       `wallet.sendTx` like the rest of the SDK does, OR
    *   (b) Vendor-copy `submit()` inline and split the final
    *       `BatchCall.send({ wait: NO_WAIT })` so we own dispatch ourselves.
-   *
-   * See `oxide-integration.md` "Phase 4 follow-ups" for tracking.
    *
    * @param submitFn Caller-supplied function that runs oxide's `submit()` and
    *   returns `{ receipt, ...extra }`. Receipt is from the mined batch tx.
@@ -599,9 +597,9 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected deployer?: Account
   /**
    * Optional TEE signer for services that drive oxide's `submit()` /
-   * `withdrawPublished()` flows (Phase 4). Services that don't need it
-   * (Paylink, IdentityRegistry, ...) leave it undefined; calling
-   * {@link getTeeSigner} on a service without a wired signer throws.
+   * `withdrawPublished()` flows. Services that don't need it (Paylink,
+   * IdentityRegistry, ...) leave it undefined; calling {@link getTeeSigner}
+   * on a service without a wired signer throws.
    */
   private _teeSigner?: TeeSigner
 

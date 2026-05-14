@@ -1,5 +1,5 @@
 /**
- * Phase 4 signer-registration choreography.
+ * TEE signer-registration choreography.
  *
  * Drives the L1 → L2 round trip that takes a `LocalTEESignerClient` from
  * "key material exists in process" to "approved on L2 and ready to attest

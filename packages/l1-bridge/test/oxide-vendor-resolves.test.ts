@@ -1,7 +1,7 @@
 /**
- * Phase 0 check (oxide-integration.md §0.1.2): the vendored TS hash module
- * is reachable from this workspace. The deeper "we route through it"
- * assertion lands in Phase 1 — here we just pin that the path resolves.
+ * Smoke check: the vendored TS hash module is reachable from this workspace.
+ * The deeper "we route through it" coverage is provided by the parity-
+ * vector tests; here we just pin that the package path resolves.
  */
 
 import { describe, expect, it } from "vitest"
@@ -10,8 +10,8 @@ describe("vendored oxide TS package resolves", () => {
   it("exposes content_hash via @oxide/tee", async () => {
     // The package's export map is `"./*": "./dest/*"`, so consumers reach
     // built JS. We assert the source file exists rather than importing
-    // through the package — Phase 1's re-export from @obsidion/l1-bridge
-    // is what wires runtime resolution.
+    // through the package — the `@obsidion/l1-bridge` re-export is what
+    // wires runtime resolution.
     const mod = await import(
       "../../../vendor/oxide/yarn-project/tee/src/oxide/content_hash.ts"
     )

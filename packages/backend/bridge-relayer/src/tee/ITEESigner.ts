@@ -3,7 +3,7 @@
  * (withdraw + transfer attestation), and L1Withdrawer (exit finalization ECDSA).
  *
  * Wraps oxide's `TeeSigner` interface from `@oxide/tee/types.js` plus the side
- * data Phase 4 needs: the eth address that gets registered on L1, the X25519
+ * data we need: the eth address that gets registered on L1, the X25519
  * encryption public key published in `user_data`, and the active `BridgeContext`
  * (the L1 portal + L2 bridge identities the signer is bound to).
  *

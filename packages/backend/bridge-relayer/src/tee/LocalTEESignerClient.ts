@@ -11,8 +11,8 @@
  * Or call {@link LocalTEESignerClient.ephemeral} for tests — generates fresh keys
  * (oxide's `LocalTeeSigner.random`). No on-disk persistence; restart re-registers.
  *
- * Phase 4 architecture: this is the only signer impl wired in for sandbox +
- * testnet. `RemoteTEESignerClient` is a stub pending real HTTP enclave plumbing.
+ * This is the only signer impl wired in for sandbox + testnet today.
+ * `RemoteTEESignerClient` is a stub pending real HTTP enclave plumbing.
  */
 
 import { Buffer32 } from "@aztec/foundation/buffer"

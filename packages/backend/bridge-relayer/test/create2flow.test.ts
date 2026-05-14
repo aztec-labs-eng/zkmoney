@@ -84,9 +84,10 @@ import type { StealthAddressRecord } from "../../ens-gateway/src/stores/IStealth
 /**
  * Build a SpendMetadataResolver for a Schnorr-backed `InitialAccountData`
  * fixture by delegating to oxide-client's `buildSpendMetadata`. Used by the
- * Phase 4 E2E (test 3) — the production resolver for ObsidionAccountContract
- * is `ObsidionAccountContractManager.makeSpendMetadataResolver()` and is
- * covered separately (see plan §3 follow-up).
+ * user-driven E2E (test 3) — the production resolver for
+ * `ObsidionAccountContract` is
+ * `ObsidionAccountContractManager.makeSpendMetadataResolver()` and is
+ * covered separately.
  */
 function makeSchnorrFixtureResolver(account: InitialAccountData): SpendMetadataResolver {
   return async (nullified: NullificationEffectData) =>
@@ -185,14 +186,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   // Services
   let bridgeService: BridgeService
 
-  // Test 3 (Phase 4 E2E) — shared TEE signer instance so the relayer's
+  // Test 3 user-driven E2E — shared TEE signer instance so the relayer's
   // BridgeService and the user-driven SDK services validate against the same
   // approved key on L2.
   let teeSignerForSdk: LocalTEESignerClient
 
-  // Alice — real Schnorr signing account (Phase 4 needs a deployed account
-  // contract to send the L2 transfer). Sourced from initialFundedAccounts[1]
-  // so the deployed address matches `aliceData.address` and oxide's
+  // Alice — real Schnorr signing account, needed so she can drive the L2
+  // transfer in test 3. Sourced from `initialFundedAccounts[1]` so the
+  // deployed address matches `aliceData.address` and oxide's
   // `buildSpendMetadata` (Schnorr-hardcoded) produces the right preimage.
   let aliceData: InitialAccountData
   let aliceSigningAccount: BaseAccount
@@ -414,9 +415,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     await initializePortal(relayerWallet, publicClient, portalAddress, l2BridgeAddress)
 
-    // Phase 4: register the TEE on L1 + propagate to L2 `approved_signers`.
-    // Without this, AssertedNote::create's seven validation predicates fail
-    // during PXE note discovery and `balance_of_private` would return 0.
+    // Register the TEE on L1 + propagate to L2 `approved_signers`. Without
+    // this, `AssertedNote::create`'s seven validation predicates fail during
+    // PXE note discovery and `balance_of_private` would return 0.
     console.log("\n" + "=".repeat(60))
     console.log("REGISTERING TEE SIGNER")
     console.log("=".repeat(60))
@@ -440,8 +441,8 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(`   TEE registered successfully`)
 
     // -- Alice + Bob: real Schnorr signing accounts ---------------------------
-    // Phase 4 needs Alice to be a deployed signing account so she can drive
-    // a private transfer via `TokenService.sendToken`. Sourced from
+    // Alice needs to be a deployed signing account so she can drive a
+    // private transfer via `TokenService.sendToken`. Sourced from
     // `initialFundedAccounts[1]` so the deployed address is canonical and
     // matches what oxide's `buildSpendMetadata` derives from the same
     // `(secret, salt, signingKey)` tuple. Bob is sourced similarly from [2]
@@ -800,9 +801,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(`   L1 deposit address balance: 0 (verified)`)
   }, 300_000)
 
-  // -- Test 3: User-driven E2E (Phase 4 SDK rewire) --------------------------
+  // -- Test 3: User-driven transfer + withdraw E2E ---------------------------
   //
-  // Exercises every Phase 4 component end-to-end against real signing
+  // Exercises every TEE-attested component end-to-end against real signing
   // accounts: TEE signer, DA capsules, oxide's `submit()` for both transfer
   // + withdraw, `withdrawPublished()`, archive root + outbox witness, ECDSA
   // signature on L1. Pre-state: Alice holds `DEPOSIT_AMOUNT` from test 2.

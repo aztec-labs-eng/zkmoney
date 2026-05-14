@@ -61,11 +61,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-// Phase 4: L1Withdrawer.withdrawFunds delegates to oxide-client's
-// `withdrawPublished` — mock it at the module boundary so tests assert the
-// invocation shape (portal, node, signer, contract, txHash, archiveRoot)
-// without exercising the real fetchPublishedWithdrawal / TEE-sign /
-// portal.write.withdraw pipeline.
+// L1Withdrawer.withdrawFunds delegates to oxide-client's `withdrawPublished`
+// — mock it at the module boundary so tests assert the invocation shape
+// (portal, node, signer, contract, txHash, archiveRoot) without exercising
+// the real fetchPublishedWithdrawal / TEE-sign / portal.write.withdraw
+// pipeline.
 vi.mock("@oxide/oxide-client/l1_operations.js", () => ({
   withdrawPublished: (...args: unknown[]) => mockWithdrawPublished(...args),
 }))
@@ -117,8 +117,8 @@ function makeAztecNode(
 ): any {
   return {
     getProvenBlockNumber: vi.fn().mockResolvedValue(100),
-    // Phase 4: `withdrawToL1` reads the burn block's `checkpointNumber` to
-    // derive the archive checkpoint passed into `withdrawPublished`.
+    // `withdrawToL1` reads the burn block's `checkpointNumber` to derive
+    // the archive checkpoint passed into `withdrawPublished`.
     getBlock: vi.fn().mockResolvedValue({ checkpointNumber: 42 }),
     ...overrides,
   }
@@ -210,8 +210,8 @@ function makeParams(overrides: Partial<WithdrawParams> = {}): WithdrawParams {
 
 /**
  * Wire the downstream-of-waitForProvenBlock mocks so the call chain reaches
- * `withdrawPublished` and succeeds. Post-Phase-4 the only `getContract` call
- * is for the rollup (to read `archiveAt(checkpointNumber)`); the vendored
+ * `withdrawPublished` and succeeds. The only `getContract` call is for the
+ * rollup (to read `archiveAt(checkpointNumber)`); the vendored
  * `TEEPortalContract` wrapper is instantiated once and passed to
  * `withdrawPublished`, which returns the mined L1 txHash. The `outbox` /
  * `portal` fixture args are kept for API stability with the legacy tests
@@ -227,7 +227,9 @@ function wireSuccessfulWithdrawDownstream(
 ) {
   mockCreateExtendedL1Client.mockReturnValue(client)
   mockGetContract.mockReturnValueOnce(rollup)
-  mockTEEPortalContract.mockReturnValue({ /* unused — withdrawPublished is mocked */ })
+  mockTEEPortalContract.mockReturnValue({
+    /* unused — withdrawPublished is mocked */
+  })
   if (withdrawPublishedResult !== undefined) {
     mockWithdrawPublished.mockResolvedValue(withdrawPublishedResult)
   }
@@ -249,7 +251,7 @@ function resetAllModuleMocks() {
 
 // `wireSuccessfulWithdrawDownstream` now wires three `getContract` calls
 // (outbox + portal + rollup) plus the `withdrawPublished` mock; the
-// `waitForProvenBlock` logic itself is unchanged from pre-Phase-4.
+// `waitForProvenBlock` logic itself is unchanged.
 describe("L1Withdrawer.waitForProvenBlock (production mode)", () => {
   beforeEach(() => {
     resetAllModuleMocks()
@@ -381,9 +383,9 @@ describe("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
 
 // ── Burn block resolution ──────────────────────────────────────────────────
 
-// Post-Phase-4: `withdrawToL1` reads the burn block's `checkpointNumber` to
-// drive the archive lookup that `withdrawPublished` verifies against. If the
-// node can't return the block, we fail fast before any L1 work.
+// `withdrawToL1` reads the burn block's `checkpointNumber` to drive the
+// archive lookup that `withdrawPublished` verifies against. If the node
+// can't return the block, we fail fast before any L1 work.
 describe("L1Withdrawer burn block resolution", () => {
   beforeEach(() => {
     resetAllModuleMocks()
@@ -401,15 +403,14 @@ describe("L1Withdrawer burn block resolution", () => {
 
 // ── withdrawFunds: archive lookup → withdrawPublished ───────────────────────
 
-// Post-Phase-4: `withdrawFunds` delegates the actual L1 send to oxide's
-// `withdrawPublished` helper from `@oxide/oxide-client/l1_operations.js`.
-// What `withdrawFunds` still owns directly: archive-root lookup via
-// `rollup.archiveAt(checkpointNumber)`, the typed TEEPortalContract wrapper
-// instantiation, and surfacing the L1 txHash. The pre-Phase-4 already-
-// consumed precheck + post-tx integrity check are dropped: they relied on
-// `L1TokenPortalManager.getL2ToL1MessageLeaf`, which builds an
-// obsidion-shaped leaf the oxide bridge no longer emits. (Restore via
-// oxide-side witness helpers is tracked in oxide-integration.md follow-ups.)
+// `withdrawFunds` delegates the actual L1 send to oxide's `withdrawPublished`
+// helper from `@oxide/oxide-client/l1_operations.js`. What it still owns
+// directly: archive-root lookup via `rollup.archiveAt(checkpointNumber)`,
+// the typed `TEEPortalContract` wrapper instantiation, and surfacing the L1
+// txHash. The already-consumed precheck + post-tx integrity check are
+// dropped: they relied on `L1TokenPortalManager.getL2ToL1MessageLeaf`,
+// which builds an obsidion-shaped leaf the oxide bridge no longer emits.
+// TODO: Restoring the precheck via oxide-side witness helpers is a follow-up.
 describe("L1Withdrawer withdrawFunds path", () => {
   beforeEach(() => {
     resetAllModuleMocks()

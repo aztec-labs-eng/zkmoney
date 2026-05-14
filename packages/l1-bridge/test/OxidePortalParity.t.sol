@@ -15,10 +15,9 @@ import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
  *
  *         The `withdraw` selector is intentionally NOT pinned: oxide expanded
  *         the signature to 8 args (added `_epochNumber` + `_checkpointNumber`
- *         + `_withdrawalDigest`) and the value will change again once Phase 4
- *         lands the real TEE-attestation flow. The TS-side ABI in
- *         `packages/l1-bridge/src/contracts/index.ts` mirrors that signature
- *         and is the source-of-truth for the relayer call site.
+ *         + `_withdrawalDigest`) for the TEE-attestation flow. The TS-side
+ *         ABI in `packages/l1-bridge/src/contracts/index.ts` mirrors that
+ *         signature and is the source-of-truth for the relayer call site.
  */
 contract OxidePortalParityTest is Test {
   /// @notice `deposit(bytes32,uint256,bytes)` — drives StealthDeposit's call.

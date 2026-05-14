@@ -1,11 +1,11 @@
 /**
  * Unit tests for L2Claimer retry + error-classification logic.
  *
- * Phase 4: the claim path runs through `submit()` from
- * `@oxide/oxide-client/l2_operations.js`. Per-attempt fee escalation no
- * longer applies — submit() owns the gas internally — so those assertions
- * are dropped. What remains: nullifier-conflict + timeout retry, no-retry on
- * unrelated errors, max-attempts cap, and the invocation shape of submit().
+ * The claim path runs through `submit()` from
+ * `@oxide/oxide-client/l2_operations.js`, which owns gas internally — no
+ * per-attempt fee escalation. Asserts: nullifier-conflict + timeout retry,
+ * no-retry on unrelated errors, max-attempts cap, and the invocation shape
+ * of submit().
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
@@ -73,7 +73,7 @@ const MOCK_CONFIG: L2ClaimerConfig = {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
-describe("L2Claimer retry + error classification (Phase 4 submit-backed)", () => {
+describe("L2Claimer retry + error classification (submit-backed)", () => {
   let mockWallet: ReturnType<typeof createMockWallet>
   let mockAdmin: ReturnType<typeof createMockAdminAccount>
 

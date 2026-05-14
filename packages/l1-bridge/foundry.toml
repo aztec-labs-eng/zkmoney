@@ -11,7 +11,7 @@ optimizer_runs = 200
 remappings = [
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
   "forge-std/=lib/forge-std/src/",
-  # Vendored oxide sources (Phase 0 of oxide-integration.md).
+  # Vendored oxide sources.
   "@oxide/=../../vendor/oxide/l1-contracts/src/oxide/",
   # @aztec/* + @oz/* + @nitro-validator/* are reached transitively from
   # oxide sources. Path matches oxide's own foundry.toml resolution, but

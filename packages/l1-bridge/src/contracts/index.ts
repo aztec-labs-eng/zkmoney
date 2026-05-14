@@ -225,7 +225,7 @@ export const TEEPortalAbi = [
   //   withdraw(address, uint256, uint256, uint256, bytes32[], uint256, bytes32, bytes)
   // `_withdrawalDigest` is the TEE-attested digest L1 records to prevent
   // replay; `_teeSignature` is the ECDSA over the final digest. Both must be
-  // sourced from the TEE attestation flow (Phase 4 of oxide-integration.md).
+  // sourced from the TEE attestation flow.
   {
     name: "withdraw",
     type: "function",
@@ -243,7 +243,7 @@ export const TEEPortalAbi = [
     stateMutability: "nonpayable",
   },
 
-  // TEE signer registration (Phase 4 of oxide-integration.md).
+  // TEE signer registration.
   // `setApprovedTeePcr0` is admin-only (owner of the portal). `verifyTeeCACert`
   // is permissionless but cached — the first call walks the cabundle and
   // stages the result; subsequent calls early-exit. `registerTee` consumes a

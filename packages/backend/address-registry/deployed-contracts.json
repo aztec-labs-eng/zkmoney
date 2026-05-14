@@ -34,7 +34,7 @@
     },
     "assertedToken": {
       "address": {
-        "_comment_testnet": "Cleared 2026-05-14 — Phase 4 of oxide-integration.md introduced a new portal-constructor (real Nitro + EscapeDoor verifier wired in), so the previous testnet address is no longer compatible. Repopulate on next testnet deploy via deployBridgeContractsWithRealNitro.",
+        "_comment_testnet": "Cleared 2026-05-14 — TEE-attested portal constructor (real Nitro + EscapeDoor verifier wired in) is incompatible with the previous testnet address. Repopulate on next testnet deploy via deployBridgeContractsWithRealNitro.",
         "testnet": "",
         "mainnet": "",
         "sandbox": ""

@@ -57,7 +57,7 @@ boot. Use only for sandbox / vitest.
 
 There is **no `removeTee` function in the vendored `TEEPortal`** — once a
 key is approved on L2 via `consume_signer_registration`, it stays approved
-forever. Phase 5+ may add a revocation path; until then:
+forever. A revocation path may be added later; until then:
 
 - Rolling forward: generate fresh `(TEE_GRUMPKIN_SK, TEE_SECP_SK)`, run
   `registerTeeSigner` against the new keys. The old key remains approved but

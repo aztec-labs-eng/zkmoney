@@ -18,9 +18,9 @@
  * for the proven epoch the burn lives in, before invoking us. We resolve it
  * inline here from the existing rollup contract address in the relayer config.
  *
- * Retained from the pre-Phase-4 implementation: outer retry loop,
- * AlreadyConsumedError sentinel, MessageConsumed event scan for recovering
- * a prior L1 txHash, and `waitForProvenBlock`.
+ * Wraps the call with an outer retry loop, an `AlreadyConsumedError`
+ * sentinel + `MessageConsumed` event scan for recovering a prior L1 txHash
+ * on a re-run, and the `waitForProvenBlock` poll for the burn epoch.
  */
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
@@ -272,15 +272,12 @@ export class L1Withdrawer {
    * membership witness, asks the TEE for the final-digest ECDSA signature,
    * and submits the call.
    *
-   * The pre-Phase-4 path computed a membership witness externally via
-   * `L1TokenPortalManager.getL2ToL1MessageLeaf` (obsidion-shaped leaf) +
-   * `computeL2ToL1MembershipWitness`, then ran an already-consumed precheck
-   * with the resulting `(epoch, messageLeafId)`. Post-Phase-4 the L2 bridge
-   * is oxide's `AssertedTokenContract` which emits a DIFFERENTLY shaped
-   * L2→L1 message that the obsidion leaf builder can't reproduce — so the
-   * external witness lookup fails. `withdrawPublished` already fetches the
-   * burn's `publish_withdrawal` log and builds the right witness internally,
-   * so we skip the external lookup entirely.
+   * We skip computing the membership witness externally: oxide's
+   * `AssertedTokenContract` emits an L2→L1 message that the obsidion-side
+   * `L1TokenPortalManager.getL2ToL1MessageLeaf` can't reproduce, so the
+   * external `computeL2ToL1MembershipWitness` lookup against that leaf
+   * fails. `withdrawPublished` fetches the burn's `publish_withdrawal` log
+   * and builds the right witness internally instead.
    *
    * @param burnTxHash    Hash of the L2 burn tx that emitted `publish_withdrawal`.
    * @param l2BridgeAddress L2 AssertedTokenContract address.
@@ -374,8 +371,8 @@ export class L1Withdrawer {
 
     // Step 3: Resolve the burn block's checkpoint — used to look up the
     // archive root that `withdrawPublished` verifies the burn against.
-    // Replaces the pre-Phase-4 obsidion-leaf + computeL2ToL1MembershipWitness
-    // path, which can't be reproduced against oxide's AssertedTokenContract.
+    // (We don't compute an L2→L1 leaf + membership witness externally
+    // because `withdrawPublished` does that internally from the burn log.)
     const burnBlock = await this.aztecNode.getBlock(params.blockNumber as BlockNumber)
     if (!burnBlock) {
       throw new Error(`Burn block ${params.blockNumber} not found on node`)

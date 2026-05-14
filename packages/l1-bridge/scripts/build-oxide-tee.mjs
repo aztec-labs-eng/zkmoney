@@ -1,14 +1,13 @@
 #!/usr/bin/env node
-// Build glue (oxide-integration.md §3.3 row 3): @obsidion/l1-bridge,
-// @obsidion/sdk, and @obsidion/bridge-relayer import from `@oxide/*`
-// vendored packages via their `"./*": "./dest/*"` exports maps, so each
-// package's dest/ must exist before tsc / vitest run.
+// Build glue: @obsidion/l1-bridge, @obsidion/sdk, and @obsidion/bridge-relayer
+// import from `@oxide/*` vendored packages via their `"./*": "./dest/*"`
+// exports maps, so each package's dest/ must exist before tsc / vitest run.
 //
 // The vendored yarn-project packages have a yarn `packageManager`
 // declaration that prevents `pnpm --filter` from running their build scripts.
 // We compile each directly with the locally-hoisted tsc instead.
 //
-// Phase 4 builds the full subset needed by oxide-client::submit():
+// Builds the full subset needed by oxide-client::submit():
 //   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
 //      whose sources @oxide/l1-contracts and TEEPortal.sol consume via remappings).
 //   2. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
@@ -18,8 +17,8 @@
 //      (emits src/abis/*.ts from the Foundry JSON).
 //   5. Stub `vendor/oxide/noir-projects/asserted_token_escape_door/target/
 //      asserted_token_escape_door.json` — needed only because oxide-client's
-//      index re-exports forced_exit.ts which JSON-imports this. We never
-//      invoke the frozen-archive path in this PR; runtime values are unused.
+//      index re-exports forced_exit.ts which JSON-imports this. The
+//      frozen-archive path isn't exercised here; runtime values are unused.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
 // Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
@@ -96,7 +95,7 @@ if (!existsSync(SENTINELS.abis)) {
 }
 
 if (!existsSync(SENTINELS.escapeDoorArtifact)) {
-  console.error("Stubbing asserted_token_escape_door.json (Phase 6 frozen-archive path; unused here)")
+  console.error("Stubbing asserted_token_escape_door.json (frozen-archive path; unused here)")
   mkdirSync(dirname(SENTINELS.escapeDoorArtifact), { recursive: true })
   writeFileSync(SENTINELS.escapeDoorArtifact, "{}\n")
 }

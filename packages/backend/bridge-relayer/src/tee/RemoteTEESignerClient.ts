@@ -1,8 +1,7 @@
 /**
  * Stub for the HTTP-fronted enclave path. Wired in `createRelayerBackend` when
  * `TEE_BACKEND=remote`, but every signing method throws — the real
- * implementation lands when an enclave proxy + attestation endpoint exists
- * (oxide-integration.md §4 follow-up).
+ * implementation lands when an enclave proxy + attestation endpoint exists.
  *
  * Until then, production deploys must use `TEE_BACKEND=local` with the same
  * Grumpkin + secp256k1 key material an enclave would attest to. That's a

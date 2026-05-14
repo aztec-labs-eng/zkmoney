@@ -4,8 +4,8 @@
  * This module waits for L1→L2 messages to be consumable and then
  * executes the claim on L2 to mint tokens to the recipient.
  *
- * Phase 4 (oxide-integration.md): the claim path runs through
- * `@oxide/oxide-client/l2_operations.js::submit()`, which:
+ * The claim path runs through `@oxide/oxide-client/l2_operations.js::submit()`,
+ * which:
  *   1. Simulates the claim with only a seed capsule to collect offchain effects.
  *   2. Builds a `TokenOperation` (claim has empty `spentNotes`, one `createdNote`,
  *      one `DepositClaim` with inbox membership witness).
@@ -14,8 +14,7 @@
  *      the four DA capsules (`TEE_NOTES`, `TEE_REQUIRED_NULLIFIERS`, `TEE_METADATA`,
  *      `TEE_EXIT_MESSAGE_HASHES`) attached to `publish_da()`.
  * Without this orchestration the PXE silently drops the freshly-minted note
- * during discovery (validation.nr's 7 predicates AND-fail). See
- * oxide-integration.md §172-200 for the hard finding.
+ * during discovery (validation.nr's 7 predicates AND-fail).
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"

@@ -1,12 +1,10 @@
 /**
- * Phase 0 check (oxide-integration.md §0.1): the vendored oxide submodule
- * is present at the SHA we pinned, its nested submodules are checked out,
- * and the working tree inside it is clean.
+ * The vendored oxide submodule is present at the SHA we pinned, its nested
+ * submodules are checked out, and the working tree inside it is clean.
  *
- * The plan's "no edits inside vendor/oxide" rule is enforced here +
- * mirrored in CI. A dirty submodule working tree means somebody patched
- * oxide locally instead of upstreaming a fix; that's the failure mode this
- * test catches.
+ * The "no edits inside vendor/oxide" rule is enforced here + mirrored in CI.
+ * A dirty submodule working tree means somebody patched oxide locally
+ * instead of upstreaming a fix; that's the failure mode this test catches.
  */
 
 import { execSync } from "node:child_process"
@@ -18,7 +16,7 @@ import { describe, expect, it } from "vitest"
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const VENDOR_OXIDE = resolve(REPO_ROOT, "vendor/oxide")
 
-/** Pinned via `git submodule add` in oxide-integration.md Phase 0.2. */
+/** Pinned via `git submodule add`; bump deliberately via a dedicated PR. */
 const EXPECTED_OXIDE_SHA = "d81b7fb87faf287fc7424ca97305407f7aae043e"
 
 describe("vendor/oxide submodule", () => {

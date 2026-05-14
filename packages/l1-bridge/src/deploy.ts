@@ -4,11 +4,12 @@
  * Deploys the oxide TEEPortal, StealthDepositFactory, MockPredicate, and a
  * MockERC20 underlying token for sandbox / testnet bridge bringup.
  *
- * TEE attestation (registerTee + signed withdrawals) is Phase 4 of
- * oxide-integration.md — until that lands, the portal can accept deposits
- * (MockPredicate gates them open) but `withdraw` will revert with
- * `UnregisteredTEE`. Deploys here pass `address(0)` for the Nitro cert
- * manager / validator and a permissive Caps tuple.
+ * TEE attestation (registerTee + signed withdrawals) is wired separately —
+ * the zero-address path here lets the portal accept deposits (MockPredicate
+ * gates them open) but `withdraw` will revert with `UnregisteredTEE`.
+ * Deploys here pass `address(0)` for the Nitro cert manager / validator and
+ * a permissive Caps tuple. Use `deployBridgeContractsWithRealNitro` for the
+ * full TEE-attested path.
  */
 import { type PublicClient, type WalletClient, type Address, getContract, Hex } from "viem"
 import { readFileSync } from "fs"
@@ -124,7 +125,7 @@ export interface AztecL1Wiring {
  *
  * Note: the portal is deployed but NOT initialized. Call `initializePortal`
  * after deploying the L2 bridge to bind it. The `forcedExitVerifier` slot
- * is set to `address(0)` — forced exits are out of scope until Phase 6.
+ * is set to `address(0)` — forced exits are out of scope for this path.
  */
 export async function deployBridgeContracts(
   walletClient: WalletClient,
@@ -150,7 +151,7 @@ export async function deployBridgeContracts(
   console.log(`  MockERC20 deployed at: ${testToken}`)
 
   // 2. MockPredicate — accepts every caller. Replace with a real
-  // `IPredicate` implementation in Phase 5 of oxide-integration.md.
+  // `IPredicate` implementation when deposit gating is wired.
   console.log("Deploying MockPredicate...")
   const mockPredicate = await deployContract(walletClient, publicClient, "MockPredicate", [true])
   console.log(`  MockPredicate deployed at: ${mockPredicate}`)
@@ -269,7 +270,7 @@ export async function mintTestTokens(
 export { loadArtifact }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Phase 4: real Nitro deploy path.
+// Real-Nitro deploy path.
 //
 // Differs from `deployBridgeContracts` above in three ways:
 //   1. Uses oxide's `@oxide/l1-contracts` deploy helpers (which read Foundry
@@ -314,7 +315,7 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
 }
 
 /**
- * Deploy the full Phase 4 L1 bridge stack: TestCertManager (pinned to a
+ * Deploy the full TEE-attested L1 bridge stack: TestCertManager (pinned to a
  * generated test root), real NitroValidator, MockPredicate (permissive),
  * EscapeDoorVerifier (HonkVerifier for the asserted_token_escape_door
  * circuit — wired so `withdrawFrozenNotes` doesn't revert on construction),
@@ -395,7 +396,8 @@ export async function deployBridgeContractsWithRealNitro(
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
   console.log(`  NitroValidator: ${nitroValidatorEth.toString()}`)
 
-  // 5. MockPredicate (accepts all). Phase 5 swaps in a real one.
+  // 5. MockPredicate (accepts all). A real gating predicate replaces this
+  //    when deposit policy lands.
   console.log("Deploying MockPredicate...")
   const mockPredicateEth = await deployMockPredicate(extendedClient, true)
   console.log(`  MockPredicate: ${mockPredicateEth.toString()}`)
