@@ -1,8 +1,7 @@
 /**
- * ObsidionTokenBridge — ABI shape parity tests.
+ * AssertedTokenContract — ABI shape parity tests.
  *
- * Asserts the L2 bridge contract's compiled artifact exposes the oxide-aligned
- * surface:
+ * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
  *   - constructor(portal_address: EthAddress)
  *   - claim(recipient: AztecAddress, amount: u128, shared_secret: Field, message_leaf_index: Field)
@@ -30,7 +29,7 @@ import { describe, expect, it } from "vitest"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ARTIFACT_PATH = resolve(
   __dirname,
-  "../../src/artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json",
+  "../../src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedTokenContract.json",
 )
 
 interface AbiParam {
@@ -82,9 +81,9 @@ const getBridgeStorage = (a: ContractArtifact): StorageSlotEntry[] => {
   const allContracts = a.outputs?.globals?.storage ?? []
   const bridge = allContracts.find((entry) => {
     const cn = entry.fields.find((f) => f.name === "contract_name")?.value?.value
-    return cn === "ObsidionTokenBridge"
+    return cn === "AssertedTokenContract"
   })
-  if (!bridge) throw new Error("ObsidionTokenBridge storage entry not found in artifact")
+  if (!bridge) throw new Error("AssertedTokenContract storage entry not found in artifact")
   return bridge.fields.find((f) => f.name === "fields")?.value?.fields ?? []
 }
 
@@ -95,10 +94,10 @@ const slotOf = (entries: StorageSlotEntry[], fieldName: string): number => {
   return slotHex ? parseInt(slotHex, 16) : -1
 }
 
-describe("ObsidionTokenBridge artifact — oxide-aligned surface", () => {
-  it("contract name is ObsidionTokenBridge", () => {
+describe("AssertedTokenContract artifact — oxide surface", () => {
+  it("contract name is AssertedTokenContract", () => {
     const a = loadArtifact()
-    expect(a.name).toBe("ObsidionTokenBridge")
+    expect(a.name).toBe("AssertedTokenContract")
   })
 
   describe("legacy obsidion-only function names are removed", () => {

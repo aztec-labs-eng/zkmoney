@@ -1,7 +1,14 @@
 /**
  * L1 Contract Deployment utilities
  *
- * Deploys ObsidionTokenPortal, StealthDepositFactory, and test ERC20 contracts
+ * Deploys the oxide TEEPortal, StealthDepositFactory, MockPredicate, and a
+ * MockERC20 underlying token for sandbox / testnet bridge bringup.
+ *
+ * TEE attestation (registerTee + signed withdrawals) is Phase 4 of
+ * oxide-integration.md — until that lands, the portal can accept deposits
+ * (MockPredicate gates them open) but `withdraw` will revert with
+ * `UnregisteredTEE`. Deploys here pass `address(0)` for the Nitro cert
+ * manager / validator and a permissive Caps tuple.
  */
 import { type PublicClient, type WalletClient, type Address, getContract, Hex } from "viem"
 import { readFileSync } from "fs"
@@ -15,11 +22,25 @@ const __dirname = dirname(__filename)
 /** MockERC20 decimals — mirrors USDC (6 decimals) */
 export const MOCK_TOKEN_DECIMALS = 6
 
+const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000"
+// Caps values mirroring oxide's `TEEPortalBase.t.sol`: refill 1e18 per second
+// up to a 500_000e18 ceiling, with a per-tx cap of 2500e18. Easily covers
+// USDC-decimal test deposits without triggering Caps math.
+const ONE_ETH = 10n ** 18n
+const CAPS_RATE = ONE_ETH
+const CAPS_GLOBAL_LIMIT = 500_000n * ONE_ETH
+const CAPS_TX_LIMIT = 2_500n * ONE_ETH
+
 /**
- * Load compiled contract artifact from Foundry output
+ * Load compiled contract artifact from Foundry output. `solFile` lets the
+ * caller point at a different `.sol` than the contract name (the Forge
+ * out/ layout is keyed by source file, not contract).
  */
-function loadArtifact(contractName: string): { abi: any; bytecode: Hex } {
-  const artifactPath = join(__dirname, "..", "out", `${contractName}.sol`, `${contractName}.json`)
+function loadArtifact(contractName: string, solFile: string = contractName): {
+  abi: any
+  bytecode: Hex
+} {
+  const artifactPath = join(__dirname, "..", "out", `${solFile}.sol`, `${contractName}.json`)
   const artifact = JSON.parse(readFileSync(artifactPath, "utf-8"))
   return {
     abi: artifact.abi,
@@ -35,8 +56,9 @@ async function deployContract(
   publicClient: PublicClient,
   name: string,
   constructorArgs: any[] = [],
+  solFile?: string,
 ): Promise<Address> {
-  const { abi, bytecode } = loadArtifact(name)
+  const { abi, bytecode } = loadArtifact(name, solFile ?? name)
   const account = walletClient.account!
   const chain = walletClient.chain!
 
@@ -64,30 +86,39 @@ export interface DeploymentResult {
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
+  mockPredicate: Address
   stealthDepositFactory?: Address
 }
 
 /**
- * Deploy all L1 bridge contracts for testing
+ * Aztec L1 wiring that `TEEPortal`'s constructor needs. Sourced from
+ * `node.getNodeInfo().l1ContractAddresses`.
+ */
+export interface AztecL1Wiring {
+  registry: Address
+  rollup: Address
+  inbox: Address
+  outbox: Address
+  rollupVersion: bigint
+}
+
+/**
+ * Deploy all L1 bridge contracts for testing.
  *
- * Note: The portal is deployed but NOT initialized. Call initializePortal()
- * after deploying the L2 bridge to complete the setup.
- *
- * @param walletClient - Wallet client for deploying contracts
- * @param publicClient - Public client for waiting on transactions
- * @param registryAddress - Aztec registry address (from sandbox)
- * @returns Deployment result with all addresses
+ * Note: the portal is deployed but NOT initialized. Call `initializePortal`
+ * after deploying the L2 bridge to bind it. The `forcedExitVerifier` slot
+ * is set to `address(0)` — forced exits are out of scope until Phase 6.
  */
 export async function deployBridgeContracts(
   walletClient: WalletClient,
   publicClient: PublicClient,
-  registryAddress: Address,
+  aztec: AztecL1Wiring,
 ): Promise<DeploymentResult> {
   const account = walletClient.account!
-  console.log(`Deploying contracts from ${account.address}...`)
+  const owner = account.address
+  console.log(`Deploying contracts from ${owner}...`)
 
-  // 1. Deploy MockERC20 for testing (from test contract)
-  // Note: MockERC20 has no constructor args - uses default values
+  // 1. MockERC20 underlying token (test-only).
   console.log("Deploying MockERC20...")
   const mockERC20Artifact = loadMockERC20Artifact()
   const tokenHash = await walletClient.deployContract({
@@ -95,18 +126,48 @@ export async function deployBridgeContracts(
     chain: walletClient.chain!,
     abi: mockERC20Artifact.abi,
     bytecode: mockERC20Artifact.bytecode,
-    args: [], // No constructor args
+    args: [],
   })
   const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
   const testToken = tokenReceipt.contractAddress!
   console.log(`  MockERC20 deployed at: ${testToken}`)
 
-  // 2. Deploy ObsidionTokenPortal (without initialization)
-  console.log("Deploying ObsidionTokenPortal...")
-  const tokenPortal = await deployContract(walletClient, publicClient, "ObsidionTokenPortal", [])
-  console.log(`  ObsidionTokenPortal deployed at: ${tokenPortal}`)
+  // 2. MockPredicate — accepts every caller. Replace with a real
+  // `IPredicate` implementation in Phase 5 of oxide-integration.md.
+  console.log("Deploying MockPredicate...")
+  const mockPredicate = await deployContract(walletClient, publicClient, "MockPredicate", [true])
+  console.log(`  MockPredicate deployed at: ${mockPredicate}`)
 
-  // 3. Deploy StealthDepositFactory
+  // 3. TEEPortal — vendored from oxide. Constructor wiring:
+  //   (owner, certManager, nitroValidator, predicate, underlying, AztecWiring,
+  //    rate, globalLimit, txLimit)
+  // We pass address(0) for certManager/nitroValidator/forcedExitVerifier
+  // because the deploy skips TEE registration and forced exits. Caps use
+  // uint128 max — effectively permissive while staying inside Caps's
+  // arithmetic headroom (see UINT128_MAX comment above).
+  console.log("Deploying TEEPortal...")
+  const aztecStruct = {
+    inbox: aztec.inbox,
+    outbox: aztec.outbox,
+    rollup: aztec.rollup,
+    registry: aztec.registry,
+    forcedExitVerifier: ZERO_ADDRESS,
+    rollupVersion: aztec.rollupVersion,
+  }
+  const tokenPortal = await deployContract(walletClient, publicClient, "TEEPortal", [
+    owner,
+    ZERO_ADDRESS, // _certManager
+    ZERO_ADDRESS, // _nitroValidator
+    mockPredicate,
+    testToken,
+    aztecStruct,
+    CAPS_RATE,
+    CAPS_GLOBAL_LIMIT,
+    CAPS_TX_LIMIT,
+  ])
+  console.log(`  TEEPortal deployed at: ${tokenPortal}`)
+
+  // 4. StealthDepositFactory — obsidion-side CREATE2 factory.
   console.log("Deploying StealthDepositFactory...")
   const stealthDepositFactory = await deployContract(
     walletClient,
@@ -119,33 +180,23 @@ export async function deployBridgeContracts(
   return {
     tokenPortal,
     testToken,
-    registryAddress,
+    registryAddress: aztec.registry,
+    mockPredicate,
     stealthDepositFactory,
   }
 }
 
 /**
- * Initialize the ObsidionTokenPortal with the L2 bridge address
- *
- * Call this after deploying the L2 bridge to complete the portal setup.
- *
- * @param walletClient - Wallet client for sending transaction
- * @param publicClient - Public client for waiting on transactions
- * @param portalAddress - The deployed portal address
- * @param registryAddress - Aztec registry address
- * @param tokenAddress - The underlying ERC20 token address
- * @param l2BridgeAddress - The L2 bridge contract address (as AztecAddress)
+ * Bind the deployed TEEPortal to its L2 counterpart. One-shot, owner-only.
  */
 export async function initializePortal(
   walletClient: WalletClient,
   publicClient: PublicClient,
   portalAddress: Address,
-  registryAddress: Address,
-  tokenAddress: Address,
   l2BridgeAddress: AztecAddress,
 ): Promise<void> {
   const account = walletClient.account!
-  const portalArtifact = loadArtifact("ObsidionTokenPortal")
+  const portalArtifact = loadArtifact("TEEPortal")
 
   const portal = getContract({
     address: portalAddress,
@@ -153,15 +204,13 @@ export async function initializePortal(
     client: { public: publicClient, wallet: walletClient },
   })
 
-  console.log("Initializing ObsidionTokenPortal...")
-  console.log(`  Registry: ${registryAddress}`)
-  console.log(`  Token: ${tokenAddress}`)
+  console.log("Initializing TEEPortal...")
   console.log(`  L2 Bridge: ${l2BridgeAddress}`)
 
-  const initHash = await portal.write.initialize(
-    [registryAddress, tokenAddress, l2BridgeAddress.toString(), account.address],
-    { account, chain: walletClient.chain! },
-  )
+  const initHash = await portal.write.initialize([l2BridgeAddress.toString()], {
+    account,
+    chain: walletClient.chain!,
+  })
   await publicClient.waitForTransactionReceipt({ hash: initHash })
   console.log(`  Portal initialized`)
 }

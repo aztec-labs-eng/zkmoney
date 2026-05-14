@@ -25,7 +25,7 @@ export interface GatewayConfig {
   rollupId: string
   /** StealthDepositFactory address */
   factoryAddress: `0x${string}`
-  /** ObsidionTokenPortal address */
+  /** TEEPortal address */
   portalAddress: `0x${string}`
   /** ERC20 token address */
   tokenAddress: `0x${string}`

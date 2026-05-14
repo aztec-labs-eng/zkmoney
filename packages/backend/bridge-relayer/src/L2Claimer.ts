@@ -12,8 +12,10 @@ import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
+import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { Capsule } from "@aztec/stdlib/tx"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { Network, AssertedTokenContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -72,7 +74,7 @@ export interface ClaimParams {
 export class L2Claimer {
   private config: L2ClaimerConfig
   private logger: Logger
-  private bridgeContract?: ObsidionTokenBridgeContract
+  private bridgeContract?: AssertedTokenContract
 
   constructor(
     private wallet: ObsidionWalletBackend,
@@ -87,9 +89,9 @@ export class L2Claimer {
     this.logger = createLogger("L2Claimer")
   }
 
-  private async getBridgeContract(): Promise<ObsidionTokenBridgeContract> {
+  private async getBridgeContract(): Promise<AssertedTokenContract> {
     if (!this.bridgeContract) {
-      this.bridgeContract = ObsidionTokenBridgeContract.at(
+      this.bridgeContract = AssertedTokenContract.at(
         this.config.bridgeAddress,
         this.config.bridgeArtifact,
         this.wallet,
@@ -210,6 +212,17 @@ export class L2Claimer {
       )
 
       try {
+        // AssertedTokenContract.claim creates an AssertedNote, which calls
+        // `next_randomness` → `capsules::load(SEED_CAPSULE_SLOT).unwrap()`.
+        // Without a seed capsule the simulation panics with
+        // `assert(self._is_some)`. Attach a fresh random seed per attempt;
+        // strict-mode + signature capsules stay omitted (the contract falls
+        // back to a zero Schnorr signature in non-strict mode, which is
+        // fine for the deposit→claim flow until Phase 4 TEE attestation
+        // lands).
+        const SEED_CAPSULE_SLOT = sha256ToField([Buffer.from("ASSERTED_TOKEN::RANDOMNESS_SEED")])
+        const seedCapsule = new Capsule(this.config.bridgeAddress, SEED_CAPSULE_SLOT, [Fr.random()])
+
         const { receipt } = await withTimeout(
           bridge.methods
             .claim(
@@ -218,6 +231,7 @@ export class L2Claimer {
               sharedSecretFr,
               new Fr(params.messageLeafIndex),
             )
+            .with({ capsules: [seedCapsule] })
             .send(sendOptions),
           PER_ATTEMPT_TIMEOUT_MS,
           `claim attempt ${attempt + 1}`,

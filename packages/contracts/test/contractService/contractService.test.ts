@@ -88,7 +88,7 @@ const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.USDC,
-  DEFAULT_CONTRACTS.obsidionTokenBridge,
+  DEFAULT_CONTRACTS.assertedToken,
 ]
 
 // Tests assert against testnet because that's where the current v0.1.0 deploy

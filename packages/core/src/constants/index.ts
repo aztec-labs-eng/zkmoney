@@ -19,7 +19,7 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 export const CONTRACT_SERVICE_VERSION = "0.1.0"
 
 export const DEFAULT_CONTRACTS = {
-  obsidionTokenBridge: "obsidionTokenBridge",
+  assertedToken: "assertedToken",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
   WETH: "WETH",
@@ -39,7 +39,7 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.obsidionTokenBridge,
+  DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,

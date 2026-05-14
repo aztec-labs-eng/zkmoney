@@ -32,7 +32,7 @@
       },
       "artifactHash": "0x22b0ea97dcd85a2a2dda9fba87576a24d87043def63b2e0673051d2368242679"
     },
-    "obsidionTokenBridge": {
+    "assertedToken": {
       "address": {
         "testnet": "0x0a5e62b8ea72262cfd25526a2dcfd61881997ffb71d3d03b503d35a63a151597",
         "mainnet": "",

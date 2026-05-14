@@ -142,7 +142,7 @@ export async function createRelayerBackend(
 
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
-    await storage.setContractAddress("obsidionTokenBridge", config.l2BridgeAddress)
+    await storage.setContractAddress("assertedToken", config.l2BridgeAddress)
     logger.info(`Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
   }
   if (config.l2TokenAddress) {
@@ -184,7 +184,7 @@ export async function createRelayerBackend(
   if (config.l2BridgeAddress && config.l2BridgeAddress !== l2BridgePlaceholder) {
     try {
       const bridgeArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
+        DEFAULT_CONTRACTS.assertedToken,
       )
       const bridgeInstance = await aztecNode.getContract(config.l2BridgeAddress)
       if (bridgeInstance) {

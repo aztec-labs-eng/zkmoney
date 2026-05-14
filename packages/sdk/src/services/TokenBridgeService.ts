@@ -4,7 +4,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, AssertedTokenContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { TokenService } from "./TokenService.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
@@ -23,7 +23,7 @@ export class TokenBridgeService extends ServiceContractBase {
   private tokenService: TokenService
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenService: TokenService) {
-    super(DEFAULT_CONTRACTS.obsidionTokenBridge, wallet)
+    super(DEFAULT_CONTRACTS.assertedToken, wallet)
     this.tokenService = tokenService
   }
 
@@ -80,7 +80,7 @@ export class TokenBridgeService extends ServiceContractBase {
     const userAccount = options?.userAccount ?? this.account
     const useRawAmount = options?.useRawAmount ?? false
 
-    const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
+    const bridgeContract = (await this.getContract()) as AssertedTokenContract
     const rawAmount = useRawAmount ? BigInt(amount) : await this.tokenService.parseAmount(amount)
 
     // Merge caller-supplied operationId / kind onto sendOptions so they reach
@@ -156,7 +156,7 @@ export class TokenBridgeService extends ServiceContractBase {
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
-  ): Promise<ObsidionTokenBridgeContract> {
+  ): Promise<AssertedTokenContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
@@ -164,9 +164,9 @@ export class TokenBridgeService extends ServiceContractBase {
 
     if (options?.profile) {
       const bridgeArtifact = await this.contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
+        DEFAULT_CONTRACTS.assertedToken,
       )
-      const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
+      const deployMethod = AssertedTokenContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
@@ -175,6 +175,6 @@ export class TokenBridgeService extends ServiceContractBase {
       universalDeploy: true,
     })
 
-    return bridge as ObsidionTokenBridgeContract
+    return bridge as AssertedTokenContract
   }
 }

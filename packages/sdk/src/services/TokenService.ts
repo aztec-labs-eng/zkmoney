@@ -5,7 +5,7 @@ import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { ContractName, DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
+import { ContractName, DEFAULT_CONTRACTS, AssertedTokenContract } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
@@ -41,13 +41,13 @@ const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
 }
 
 /**
- * TokenService — user-facing wrapper around the consolidated L2 bridge for
- * private balance + transfer operations. Talks to
- * `ObsidionTokenBridgeContract` directly.
+ * TokenService — user-facing wrapper around the vendored AssertedTokenContract
+ * for private balance + transfer operations. The contract owns balances + acts
+ * as the L1 bridge endpoint.
  */
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private bridgeContract?: ObsidionTokenBridgeContract
+  private bridgeContract?: AssertedTokenContract
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
     super(tokenName, wallet)
@@ -115,11 +115,11 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  private async requireBridgeContract(): Promise<ObsidionTokenBridgeContract> {
+  private async requireBridgeContract(): Promise<AssertedTokenContract> {
     if (!this.bridgeContract) {
       const address = this.requireTokenAddress()
       const contract = await this.getContract(address)
-      this.bridgeContract = contract as ObsidionTokenBridgeContract
+      this.bridgeContract = contract as AssertedTokenContract
     }
     return this.bridgeContract
   }
@@ -266,7 +266,7 @@ export class TokenService extends ServiceContractBase {
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
-  ): Promise<ObsidionTokenBridgeContract> {
+  ): Promise<AssertedTokenContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
@@ -274,18 +274,18 @@ export class TokenService extends ServiceContractBase {
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
     if (options?.profile) {
-      const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
+      const deployMethod = AssertedTokenContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await ObsidionTokenBridgeContract.deploy(
+    const deploy = await AssertedTokenContract.deploy(
       this.wallet,
       bridgeArtifact,
       portal,
       { salt: Fr.random(), universalDeploy: true },
     ).send(sendOptions)
 
-    this.bridgeContract = deploy.contract as ObsidionTokenBridgeContract
+    this.bridgeContract = deploy.contract as AssertedTokenContract
     this.contractAddress = this.bridgeContract.address
 
     await this.contractService.setContractAddress(this.contractName, this.bridgeContract.address)

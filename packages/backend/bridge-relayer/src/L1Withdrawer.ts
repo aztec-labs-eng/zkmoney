@@ -4,8 +4,14 @@
  * After the L2 bridge `withdraw(from, l1_recipient, amount)` runs, tokens
  * are burned on L2 and an L2→L1 message is placed in the Aztec outbox.
  * This module waits for the block to be proven, then submits the outbox
- * proof to `ObsidionTokenPortal.withdraw` to release ERC20 to the L1
- * recipient.
+ * proof to `TEEPortal.withdraw` to release ERC20 to the L1 recipient.
+ *
+ * TEEPortal.withdraw requires a TEE-attested ECDSA signature (`_teeSignature`)
+ * over a final digest derived from the archive root, `_withdrawalDigest`, and
+ * the outbox message hash. Until Phase 4 of `oxide-integration.md` lands, the
+ * relayer can build the call but on-chain verification will revert with
+ * `UnregisteredTEE` — wire `TEESignerClient` here when the attestation seam
+ * is real.
  */
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
@@ -21,12 +27,12 @@ import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
-// Use ObsidionTokenPortalAbi (pinned to oxide's `TEEPortal` surface) rather
-// than @aztec/l1-artifacts/TokenPortalAbi (the generic Aztec sample portal).
-// Our withdraw signature is
-// `(address, uint256, uint256, uint256, bytes32[], bytes)` — the trailing
-// `bytes _teeSignature` is the TEE-attestation seam.
-import { ObsidionTokenPortalAbi } from "@obsidion/l1-bridge"
+// Use the vendored oxide TEEPortal ABI rather than @aztec/l1-artifacts/
+// TokenPortalAbi (the generic Aztec sample portal). The withdraw signature
+// is `(address, uint256, uint256, uint256, bytes32[], uint256, bytes32, bytes)`
+// — the trailing `_withdrawalDigest` + `_teeSignature` are the TEE-attestation
+// seam.
+import { TEEPortalAbi } from "@obsidion/l1-bridge"
 import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
 import type { EpochNumber } from "@aztec/foundation/schemas"
 import type { SiblingPath } from "@aztec/foundation/trees"
@@ -36,7 +42,7 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
  * Configuration for L1Withdrawer
  */
 export interface L1WithdrawerConfig {
-  /** ObsidionTokenPortal address on L1 */
+  /** TEEPortal address on L1 */
   portalAddress: Address
   /** L1 ERC20 token address */
   tokenAddress: Address
@@ -76,7 +82,7 @@ export interface WithdrawParams {
 
 export interface L1Contracts {
   outbox: ViemContract<typeof OutboxAbi>
-  portal: ViemContract<typeof ObsidionTokenPortalAbi>
+  portal: ViemContract<typeof TEEPortalAbi>
 }
 
 /**
@@ -99,7 +105,7 @@ export class AlreadyConsumedError extends Error {
  * 1. After claim() tx is checkpointed, call withdrawToL1 with the block number
  * 2. The withdrawer waits for the block to be proven
  * 3. Computes the membership witness for the L2→L1 message
- * 4. Calls ObsidionTokenPortal.withdraw() to release tokens to the recipient
+ * 4. Calls TEEPortal.withdraw() to release tokens to the recipient
  */
 export class L1Withdrawer {
   private config: L1WithdrawerConfig
@@ -241,7 +247,7 @@ export class L1Withdrawer {
       }),
       portal: getContract({
         address: this.config.portalAddress,
-        abi: ObsidionTokenPortalAbi,
+        abi: TEEPortalAbi,
         client: extendedClient,
       }),
     }
@@ -304,20 +310,25 @@ export class L1Withdrawer {
       )
     }
 
-    // Call function on L1 contract to consume the message.
-    //
-    // The L1 portal `withdraw` surface matches oxide's `TEEPortal.withdraw`:
-    // there is no `bool withCaller`, and the trailing `bytes _teeSignature`
-    // is the TEE-attestation seam. Today the relayer drives the consumption
-    // itself with no TEE attestation, so we pass `"0x"` empty bytes. When
-    // TEE infrastructure is wired up, only the data source for this argument
-    // changes — call shape stays put.
+    // Call `TEEPortal.withdraw(address, uint256, uint256, uint256, bytes32[],
+    // uint256, bytes32, bytes)`. `_epochNumber` is the L2 outbox epoch the
+    // message landed in; `_checkpointNumber` is the proven-rollup checkpoint
+    // (today they coincide — the relayer treats the epoch as the checkpoint).
+    // `_withdrawalDigest` is the per-op identifier the TEE signs off-chain
+    // (Phase 4 of oxide-integration.md); until that wiring lands, pass a
+    // deterministic-but-arbitrary digest (the message leaf id) so the on-chain
+    // replay map is well-keyed. `_teeSignature` is empty bytes — the on-chain
+    // `ECDSA.recover` will revert with `UnregisteredTEE` until a real signer
+    // is plumbed.
+    const withdrawalDigest: Hex = `0x${messageLeafId.toString(16).padStart(64, "0")}`
     const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
       recipient.toString(),
       amount,
       BigInt(epochNumber),
       messageIndex,
       siblingPath.toBufferArray().map((buf: Buffer): Hex => `0x${buf.toString("hex")}`),
+      BigInt(epochNumber),
+      withdrawalDigest,
       "0x",
     ])
 
@@ -354,7 +365,7 @@ export class L1Withdrawer {
    * 2. Get the epoch number for the checkpoint containing the block
    * 3. Compute the L2→L1 message leaf
    * 4. Compute the membership witness (sibling path)
-   * 5. Call ObsidionTokenPortal.withdraw() to release ERC20 to recipient
+   * 5. Call TEEPortal.withdraw() to release ERC20 to recipient
    *
    * @param params - Withdrawal parameters
    * @returns L1 transaction hash

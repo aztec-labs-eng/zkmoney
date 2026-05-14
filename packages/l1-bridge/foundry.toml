@@ -25,8 +25,12 @@ remappings = [
   "@solarity/=../../vendor/oxide/l1-contracts/lib/nitro-validator/lib/solidity-lib/contracts/",
 ]
 # @aztec/l1-artifacts is consumed via pnpm; Foundry needs explicit fs read
-# access to traverse out of the package source dir.
-allow_paths = ['node_modules/@aztec/l1-artifacts/l1-contracts']
+# access to traverse out of the package source dir. `vendor/oxide/` is the
+# git submodule that ships TEEPortal + MockPredicate + dependencies.
+allow_paths = [
+  'node_modules/@aztec/l1-artifacts/l1-contracts',
+  '../../vendor/oxide',
+]
 
 [fmt]
 line_length = 120

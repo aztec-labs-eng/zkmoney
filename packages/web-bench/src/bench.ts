@@ -64,7 +64,7 @@ export async function initBench(): Promise<BenchContext> {
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC)
-  await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionTokenBridge)
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
 
   return {
     wallet,

@@ -11,7 +11,7 @@ import {
   computeClaimContentHash,
   computeSalt,
   CONSTANT_SECRET_HASH,
-  ObsidionTokenPortalAbi,
+  TEEPortalAbi,
 } from "../src/index.js"
 
 // Local helper preserving the legacy `(portal, recipient, derivationIndex,
@@ -198,62 +198,65 @@ describe("L1 Bridge", () => {
   // dropping re-breaks them.
 
   const findFn = (name: string): AbiFunction => {
-    const entry = ObsidionTokenPortalAbi.find(
-      (item) => item.type === "function" && item.name === name,
-    )
-    if (!entry) throw new Error(`Function ${name} missing from ObsidionTokenPortalAbi`)
+    const entry = TEEPortalAbi.find((item) => item.type === "function" && item.name === name)
+    if (!entry) throw new Error(`Function ${name} missing from TEEPortalAbi`)
     return entry as AbiFunction
   }
 
   const findEvent = (name: string): AbiEvent => {
-    const entry = ObsidionTokenPortalAbi.find(
-      (item) => item.type === "event" && item.name === name,
-    )
-    if (!entry) throw new Error(`Event ${name} missing from ObsidionTokenPortalAbi`)
+    const entry = TEEPortalAbi.find((item) => item.type === "event" && item.name === name)
+    if (!entry) throw new Error(`Event ${name} missing from TEEPortalAbi`)
     return entry as AbiEvent
   }
 
   describe("Portal ABI parity with oxide", () => {
-    it("ObsidionTokenPortalAbi exposes deposit(bytes32,uint256,bytes) matching oxide", () => {
+    it("TEEPortalAbi exposes deposit(bytes32,uint256,bytes) matching oxide", () => {
       const deposit = findFn("deposit")
       expect(toFunctionSelector(deposit)).toBe("0x1acc8486")
     })
 
-    it("ObsidionTokenPortalAbi exposes Deposit event with oxide topic0", () => {
+    it("TEEPortalAbi exposes Deposit event with oxide topic0", () => {
       const event = findEvent("Deposit")
       expect(toEventSelector(event)).toBe(
         "0x8154af7b1b360f500640de68c82af19c52c4ad4189d7a7c7a41506e19a1fdd6c",
       )
     })
 
-    it("ObsidionTokenPortalAbi does NOT expose legacy depositToAztec entrypoint", () => {
-      const legacy = ObsidionTokenPortalAbi.find(
+    it("TEEPortalAbi does NOT expose legacy depositToAztec entrypoint", () => {
+      const legacy = TEEPortalAbi.find(
         (item) => item.type === "function" && item.name === "depositToAztec",
       )
       expect(legacy).toBeUndefined()
     })
 
-    it("ObsidionTokenPortalAbi does NOT expose legacy DepositToAztec event", () => {
-      const legacy = ObsidionTokenPortalAbi.find(
+    it("TEEPortalAbi does NOT expose legacy DepositToAztec event", () => {
+      const legacy = TEEPortalAbi.find(
         (item) => item.type === "event" && item.name === "DepositToAztec",
       )
       expect(legacy).toBeUndefined()
     })
 
-    it("ObsidionTokenPortalAbi exposes WithdrawFromAztec event with oxide topic0", () => {
+    it("TEEPortalAbi exposes WithdrawFromAztec event with oxide topic0", () => {
       const event = findEvent("WithdrawFromAztec")
       expect(toEventSelector(event)).toBe(
         "0xa0685fcd734c51b121db96373b45a08eb1334de2ca5464b4c78210885dbfc430",
       )
     })
 
-    it("ObsidionTokenPortalAbi exposes withdraw with trailing bytes _teeSignature", () => {
+    it("TEEPortalAbi exposes withdraw with the 8-arg oxide signature", () => {
       const withdraw = findFn("withdraw")
-      expect(toFunctionSelector(withdraw)).toBe("0x016cb283")
 
       // Trailing parameter must be `bytes` (the TEE attestation seam).
       const lastParam = withdraw.inputs[withdraw.inputs.length - 1]
       expect(lastParam.type).toBe("bytes")
+
+      // `_withdrawalDigest` (bytes32) sits immediately before the signature.
+      const digestParam = withdraw.inputs[withdraw.inputs.length - 2]
+      expect(digestParam.type).toBe("bytes32")
+
+      // Eight args total: recipient, amount, epochNumber, leafIndex, path,
+      // checkpointNumber, withdrawalDigest, teeSignature.
+      expect(withdraw.inputs.length).toBe(8)
 
       // `bool withCaller` must be absent.
       const hasWithCaller = withdraw.inputs.some(

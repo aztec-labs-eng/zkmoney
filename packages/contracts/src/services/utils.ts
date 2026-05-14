@@ -7,7 +7,7 @@ import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 import EmailRegistryContractArtifactJson from "../artifacts/target/email_registry/email_registry-EmailRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import ObsidionTokenBridgeArtifactJson from "../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json" with { type: "json" }
+import AssertedTokenContractArtifactJson from "../artifacts/target/asserted_token_contract/asserted_token_contract-AssertedTokenContract.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
 import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
 import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json" with { type: "json" }
@@ -37,15 +37,15 @@ export const getHardcodedArtifact = async (
     contract === DEFAULT_CONTRACTS.DAI ||
     contract === DEFAULT_CONTRACTS.WETH
   ) {
-    // USDC / DAI / WETH all resolve to the consolidated ObsidionTokenBridge
+    // USDC / DAI / WETH all resolve to the vendored AssertedTokenContract
     // artifact; there is no separate token contract per asset.
-    artifactJson = ObsidionTokenBridgeArtifactJson
+    artifactJson = AssertedTokenContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
-    artifactJson = ObsidionTokenBridgeArtifactJson
+  if (contract === DEFAULT_CONTRACTS.assertedToken) {
+    artifactJson = AssertedTokenContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionAccountAlpha) {
     artifactJson = ObsidionAccountAlphaArtifactJson

@@ -24,7 +24,7 @@ import {
 import { Address, privateKeyToAccount } from "viem/accounts"
 
 import { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
-import { StealthDepositFactoryAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
+import { StealthDepositFactoryAbi, TEEPortalAbi } from "./contracts/index.js"
 import { BALANCE_OF_ABI, DEPOSIT_EVENT } from "./constants.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
@@ -219,7 +219,7 @@ export class SweepManager {
 
     // Parse Deposit event from the portal (oxide-aligned).
     const portalLogs = parseEventLogs({
-      abi: ObsidionTokenPortalAbi,
+      abi: TEEPortalAbi,
       logs: receipt.logs,
       eventName: "Deposit",
     })

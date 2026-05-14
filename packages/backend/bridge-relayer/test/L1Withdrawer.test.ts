@@ -421,11 +421,13 @@ describe("L1Withdrawer withdrawFunds path", () => {
     expect(hasMessageBeenConsumedAtEpoch).toHaveBeenCalledTimes(2)
   })
 
-  it("calls portal.withdraw with the 6-arg surface (no withCaller; trailing _teeSignature)", async () => {
-    // portal.withdraw is (recipient, amount, checkpoint, leafIndex, path,
-    // _teeSignature). There is no `bool withCaller`; the trailing empty
-    // `_teeSignature` is the TEE-attestation seam, plumbed as `"0x"` until
-    // TEE infrastructure lands.
+  it("calls portal.withdraw with the 8-arg oxide TEEPortal surface", async () => {
+    // portal.withdraw is the vendored ITEEPortal signature:
+    //   (recipient, amount, epochNumber, leafIndex, path, checkpointNumber,
+    //    withdrawalDigest, teeSignature)
+    // `withdrawalDigest` + `teeSignature` are the TEE-attestation seams;
+    // empty signature is passed today (Phase 4 of oxide-integration.md wires
+    // the real signer).
     const aztecNode = makeAztecNode()
     const client = makeExtendedClient()
     const outbox = makeOutboxContract(
@@ -439,19 +441,24 @@ describe("L1Withdrawer withdrawFunds path", () => {
 
     expect(portal.simulate.withdraw).toHaveBeenCalledTimes(1)
     const callArgs = portal.simulate.withdraw.mock.calls[0][0] as unknown[]
-    expect(callArgs).toHaveLength(6)
+    expect(callArgs).toHaveLength(8)
     // [0] recipient — string address
     expect(typeof callArgs[0]).toBe("string")
     // [1] amount — bigint
     expect(typeof callArgs[1]).toBe("bigint")
-    // [2] checkpoint number — bigint
+    // [2] epoch number — bigint
     expect(typeof callArgs[2]).toBe("bigint")
     // [3] leafIndex — bigint
     expect(typeof callArgs[3]).toBe("bigint")
     // [4] sibling path — array of hex strings
     expect(Array.isArray(callArgs[4])).toBe(true)
-    // [5] _teeSignature — trailing empty bytes for the TEE-attestation seam
-    expect(callArgs[5]).toBe("0x")
+    // [5] checkpoint number — bigint
+    expect(typeof callArgs[5]).toBe("bigint")
+    // [6] withdrawalDigest — bytes32 hex string
+    expect(typeof callArgs[6]).toBe("string")
+    expect(callArgs[6] as string).toMatch(/^0x[0-9a-f]{64}$/)
+    // [7] _teeSignature — empty bytes for the TEE-attestation seam
+    expect(callArgs[7]).toBe("0x")
   })
 
   it("rejects when the post-tx consumption check returns false", async () => {

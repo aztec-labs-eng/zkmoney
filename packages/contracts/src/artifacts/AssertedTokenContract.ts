@@ -10,9 +10,9 @@ import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 /**
- * Type-safe interface for contract ObsidionTokenBridge;
+ * Type-safe interface for contract AssertedTokenContract;
  */
-export class ObsidionTokenBridgeContract extends ContractBase {
+export class AssertedTokenContractContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet);
@@ -26,8 +26,8 @@ export class ObsidionTokenBridgeContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): ObsidionTokenBridgeContract {
-    return Contract.at(address, artifact, wallet) as ObsidionTokenBridgeContract;
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): AssertedTokenContractContract {
+    return Contract.at(address, artifact, wallet) as AssertedTokenContractContract;
   }
 
   
@@ -37,11 +37,11 @@ export class ObsidionTokenBridgeContract extends ContractBase {
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
   public static deploy(wallet: Wallet, artifact: ContractArtifact, portal_address: EthAddressLike, instantiation?: DeployInstantiationOptions) {
-    return DeployMethod.create<ObsidionTokenBridgeContract>(
+    return DeployMethod.create<AssertedTokenContractContract>(
       wallet,
       {
         artifact,
-        postDeployCtor: (instance, wallet) => ObsidionTokenBridgeContract.at(instance.address, artifact, wallet),
+        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, artifact, wallet),
         args: [portal_address],
       },
       instantiation,
@@ -51,15 +51,15 @@ export class ObsidionTokenBridgeContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof ObsidionTokenBridgeContract["methods"]>(
+  public static deployWithOpts<M extends keyof AssertedTokenContractContract["methods"]>(
     opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
-    ...args: Parameters<ObsidionTokenBridgeContract["methods"][M]>
+    ...args: Parameters<AssertedTokenContractContract["methods"][M]>
   ) {
-    return DeployMethod.create<ObsidionTokenBridgeContract>(
+    return DeployMethod.create<AssertedTokenContractContract>(
       opts.wallet,
       {
         artifact: opts.artifact,
-        postDeployCtor: (instance, wallet) => ObsidionTokenBridgeContract.at(instance.address, opts.artifact, wallet),
+        postDeployCtor: (instance, wallet) => AssertedTokenContractContract.at(instance.address, opts.artifact, wallet),
         args,
         constructorNameOrArtifact: opts.method ?? "constructor",
       },
@@ -103,6 +103,12 @@ approved_signers: {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** publish_da() */
+    publish_da: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** reset_note_index() */
+    reset_note_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state(scope: struct) */
     sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

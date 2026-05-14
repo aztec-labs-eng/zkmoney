@@ -10,7 +10,7 @@ import { createLogger, type Logger } from "@aztec/foundation/log"
 import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
+import { ServiceContractBase, AssertedTokenContract, type NetworkType } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -82,7 +82,7 @@ export class BridgeService extends ServiceContractBase {
     adminAccount: BaseAccount,
     relayerAccount?: BaseAccount,
   ) {
-    super("obsidionTokenBridge", wallet, undefined, adminAccount)
+    super("assertedToken", wallet, undefined, adminAccount)
 
     this.serviceConfig = config
     this.adminAccount = adminAccount
@@ -119,7 +119,7 @@ export class BridgeService extends ServiceContractBase {
   async deployL2Bridge(
     params: DeployL2BridgeParams,
     sendOptions?: SendInteractionOptions,
-  ): Promise<ObsidionTokenBridgeContract> {
+  ): Promise<AssertedTokenContract> {
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
     // Bridge constructor is `constructor(portal_address)` — legacy admin/chainId
@@ -135,7 +135,7 @@ export class BridgeService extends ServiceContractBase {
 
     this.serviceLogger.info(`L2 bridge deployed at: ${deployed.address.toString()}`)
     await this.initializeL2Claimer()
-    return deployed as ObsidionTokenBridgeContract
+    return deployed as AssertedTokenContract
   }
 
   /**
@@ -206,7 +206,7 @@ export class BridgeService extends ServiceContractBase {
 
   async registerBridgeContracts(): Promise<void> {
     const bridgeAddress = await this.getContractAddress()
-    await this.contractService.registerContractWithAddress(bridgeAddress, "obsidionTokenBridge")
+    await this.contractService.registerContractWithAddress(bridgeAddress, "assertedToken")
 
     if (this.tokenAddress) {
       await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
@@ -221,8 +221,8 @@ export class BridgeService extends ServiceContractBase {
     return this.getContractAddress()
   }
 
-  async getBridgeContract(): Promise<ObsidionTokenBridgeContract> {
-    return (await this.getContract()) as ObsidionTokenBridgeContract
+  async getBridgeContract(): Promise<AssertedTokenContract> {
+    return (await this.getContract()) as AssertedTokenContract
   }
 
   getSweepManager(): SweepManager {

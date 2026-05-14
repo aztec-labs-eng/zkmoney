@@ -11,7 +11,7 @@
  *
  * Environment Variables:
  *   RELAYER_PRIVATE_KEY - Relayer L1 private key (required)
- *   PORTAL_ADDRESS      - ObsidionTokenPortal address (required)
+ *   PORTAL_ADDRESS      - TEEPortal address (required)
  *   L1_TOKEN_ADDRESS    - L1 ERC20 token address (required)
  *   DATABASE_URL        - Postgres connection string (required, or PG* fallback vars)
  *   L1_RPC_URL          - L1 RPC URL (default: http://localhost:8545)
@@ -158,7 +158,7 @@ async function main() {
 
   // L2 addresses from ContractService (stored in versioned section of registry)
   await cs.fetchAddressesForRegistry()
-  const l2BridgeAddr = await cs.getContractAddress("obsidionTokenBridge")
+  const l2BridgeAddr = await cs.getContractAddress("assertedToken")
   const l2TokenAddr = await cs.getContractAddress("USDC")
   const sponsoredFpcAddr = await cs.getContractAddress("sponsorFPC")
   ContractService.resetInstance()

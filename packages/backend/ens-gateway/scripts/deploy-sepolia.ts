@@ -593,7 +593,7 @@ async function main() {
   console.log("")
   console.log("L1 Bridge:")
   console.log(`  MockERC20:             ${l1Addresses.token}`)
-  console.log(`  ObsidionTokenPortal:   ${l1Addresses.portal}`)
+  console.log(`  TEEPortal:             ${l1Addresses.portal}`)
   console.log(`  StealthDepositFactory: ${l1Addresses.factory}`)
   console.log("")
   console.log(`Etherscan: https://sepolia.etherscan.io/address/${resolverAddress}`)

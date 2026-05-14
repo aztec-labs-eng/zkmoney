@@ -115,7 +115,12 @@ export const BridgePolicyAbi = [
   },
 ] as const
 
-export const ObsidionTokenPortalAbi = [
+/**
+ * Subset of the vendored oxide `TEEPortal` ABI used by the relayer + SweepManager.
+ * Full Solidity ABI lives at `vendor/oxide/l1-contracts/out/TEEPortal.sol/TEEPortal.json`
+ * after `forge build`; we mirror just the entries we actually call.
+ */
+export const TEEPortalAbi = [
   // Constants
   {
     name: "CONSTANT_SECRET_HASH",
@@ -125,63 +130,88 @@ export const ObsidionTokenPortalAbi = [
     stateMutability: "view",
   },
 
-  // State variables
+  // State views matching `TEEPortal.sol` public immutables / storage slots.
   {
-    name: "registry",
+    name: "UNDERLYING",
     type: "function",
     inputs: [],
     outputs: [{ name: "", type: "address" }],
     stateMutability: "view",
   },
   {
-    name: "underlying",
+    name: "INBOX",
     type: "function",
     inputs: [],
     outputs: [{ name: "", type: "address" }],
     stateMutability: "view",
   },
   {
-    name: "l2Bridge",
+    name: "OUTBOX",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "ROLLUP",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "REGISTRY",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "ROLLUP_VERSION",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
+    name: "$l2Bridge",
     type: "function",
     inputs: [],
     outputs: [{ name: "", type: "bytes32" }],
     stateMutability: "view",
   },
   {
-    name: "rollup",
+    name: "$initialized",
     type: "function",
     inputs: [],
-    outputs: [{ name: "", type: "address" }],
+    outputs: [{ name: "", type: "bool" }],
     stateMutability: "view",
   },
   {
-    name: "inbox",
+    name: "$frozen",
     type: "function",
     inputs: [],
-    outputs: [{ name: "", type: "address" }],
-    stateMutability: "view",
-  },
-  {
-    name: "rollupVersion",
-    type: "function",
-    inputs: [],
-    outputs: [{ name: "", type: "uint256" }],
+    outputs: [{ name: "", type: "bool" }],
     stateMutability: "view",
   },
 
-  // Functions
-  //
-  // Portal entry points match oxide `TEEPortal`.
-  //   deposit(bytes32,uint256,bytes)                                       -> 0x1acc8486
-  //   withdraw(address,uint256,uint256,uint256,bytes32[],bytes)            -> 0x016cb283
-  // The trailing `bytes` arguments are the IPredicate and TEE-attestation
-  // follow-up seams; pass empty bytes today.
+  // Lifecycle.
+  {
+    name: "initialize",
+    type: "function",
+    inputs: [{ name: "_l2Bridge", type: "bytes32" }],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+
+  // L1 -> L2 deposit. `_predicateAuth` is passed through to `IPredicate.verify`;
+  // MockPredicate accepts any caller, so we pass "0x" today.
   {
     name: "deposit",
     type: "function",
     inputs: [
-      { name: "recipientHash", type: "bytes32" },
-      { name: "amount", type: "uint256" },
+      { name: "_recipientHash", type: "bytes32" },
+      { name: "_amount", type: "uint256" },
       { name: "_predicateAuth", type: "bytes" },
     ],
     outputs: [
@@ -190,38 +220,35 @@ export const ObsidionTokenPortalAbi = [
     ],
     stateMutability: "nonpayable",
   },
+
+  // L2 -> L1 withdrawal. Matches `ITEEPortal.withdraw`:
+  //   withdraw(address, uint256, uint256, uint256, bytes32[], uint256, bytes32, bytes)
+  // `_withdrawalDigest` is the TEE-attested digest L1 records to prevent
+  // replay; `_teeSignature` is the ECDSA over the final digest. Both must be
+  // sourced from the TEE attestation flow (Phase 4 of oxide-integration.md).
   {
     name: "withdraw",
     type: "function",
     inputs: [
-      { name: "recipient", type: "address" },
-      { name: "amount", type: "uint256" },
-      { name: "checkpointNumber", type: "uint256" },
-      { name: "leafIndex", type: "uint256" },
-      { name: "path", type: "bytes32[]" },
+      { name: "_recipient", type: "address" },
+      { name: "_amount", type: "uint256" },
+      { name: "_epochNumber", type: "uint256" },
+      { name: "_leafIndex", type: "uint256" },
+      { name: "_path", type: "bytes32[]" },
+      { name: "_checkpointNumber", type: "uint256" },
+      { name: "_withdrawalDigest", type: "bytes32" },
       { name: "_teeSignature", type: "bytes" },
     ],
     outputs: [],
     stateMutability: "nonpayable",
   },
 
-  // State
-  {
-    name: "initialized",
-    type: "function",
-    inputs: [],
-    outputs: [{ name: "", type: "bool" }],
-    stateMutability: "view",
-  },
-  {
-    name: "paused",
-    type: "function",
-    inputs: [],
-    outputs: [{ name: "", type: "bool" }],
-    stateMutability: "view",
-  },
-
   // Events
+  {
+    name: "Initialized",
+    type: "event",
+    inputs: [{ name: "l2Bridge", type: "bytes32", indexed: false }],
+  },
   {
     name: "Deposit",
     type: "event",
@@ -242,21 +269,12 @@ export const ObsidionTokenPortalAbi = [
   },
 
   // Errors
-  {
-    name: "AlreadyInitialized",
-    type: "error",
-    inputs: [],
-  },
-  {
-    name: "NotInitialized",
-    type: "error",
-    inputs: [],
-  },
-  {
-    name: "NotAdmin",
-    type: "error",
-    inputs: [],
-  },
+  { name: "AlreadyInitialized", type: "error", inputs: [] },
+  { name: "Uninitialized", type: "error", inputs: [] },
+  { name: "PredicateFailed", type: "error", inputs: [] },
+  { name: "WithdrawalAlreadyClaimed", type: "error", inputs: [] },
+  { name: "UnregisteredTEE", type: "error", inputs: [] },
+  { name: "FrozenPortal", type: "error", inputs: [] },
 ] as const
 
 export const StealthDepositFactoryAbi = [
@@ -489,7 +507,7 @@ export const ObsidionStealthResolverAbi = [
 
 // Type exports
 export type BridgePolicyContract = typeof BridgePolicyAbi
-export type ObsidionTokenPortalContract = typeof ObsidionTokenPortalAbi
+export type TEEPortalContract = typeof TEEPortalAbi
 export type StealthDepositFactoryContract = typeof StealthDepositFactoryAbi
 export type StealthDepositContract = typeof StealthDepositAbi
 export type ObsidionStealthResolverContract = typeof ObsidionStealthResolverAbi

@@ -53,7 +53,7 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
-  ObsidionTokenBridgeContract,
+  AssertedTokenContract,
   Network,
 } from "@obsidion/sdk"
 
@@ -155,7 +155,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   // The consolidated bridge IS the token. We keep a single bridge handle
   // and use it for both claim-target and balance_of_private.
   let l2BridgeAddress: AztecAddress
-  let l2Bridge: ObsidionTokenBridgeContract
+  let l2Bridge: AssertedTokenContract
 
   // Services
   let bridgeService: BridgeService
@@ -225,8 +225,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     // -- Aztec wallet ---------------------------------------------------------
     aztecNode = createAztecNodeClient(AZTEC_NODE_URL)
     const nodeInfo = await aztecNode.getNodeInfo()
-    registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
-    const rollupId = nodeInfo.l1ContractAddresses.rollupAddress.toString()
+    const l1Addrs = nodeInfo.l1ContractAddresses
+    registryAddress = l1Addrs.registryAddress.toString() as `0x${string}`
+    const rollupId = l1Addrs.rollupAddress.toString()
     console.log(`   Aztec registry: ${registryAddress}`)
     console.log(`   Rollup ID: ${rollupId}`)
 
@@ -270,7 +271,13 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("DEPLOYING L1 CONTRACTS")
     console.log("=".repeat(60))
 
-    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, registryAddress)
+    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, {
+      registry: registryAddress,
+      rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+      inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+      outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    })
     portalAddress = l1Deployment.tokenPortal
     l1TokenAddress = l1Deployment.testToken
     factoryAddress = l1Deployment.stealthDepositFactory!
@@ -305,7 +312,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     l2Bridge = (await bridgeService.deployL2Bridge(
       { portalAddress },
       { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
-    )) as ObsidionTokenBridgeContract
+    )) as AssertedTokenContract
     l2BridgeAddress = l2Bridge.address
     console.log(`   L2 Bridge: ${l2BridgeAddress.toString()}`)
 
@@ -319,14 +326,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     await bridgeService.initializeL2ClaimerWithToken(l2BridgeAddress)
 
-    await initializePortal(
-      relayerWallet,
-      publicClient,
-      portalAddress,
-      registryAddress,
-      l1TokenAddress,
-      l2BridgeAddress,
-    )
+    await initializePortal(relayerWallet, publicClient, portalAddress, l2BridgeAddress)
 
     // -- Alice's stealth identity ---------------------------------------------
     console.log("\n" + "=".repeat(60))

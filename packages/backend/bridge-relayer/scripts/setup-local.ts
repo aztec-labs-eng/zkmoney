@@ -46,7 +46,6 @@ const PORT = SERVICE_PORTS.bridgeRelayer
 const USER_ADDRESS = process.env.USER_ADDRESS as `0x${string}`
 const MINT_AMOUNT = 1000n * 10n ** 6n // 1000 tokens for testing (6 decimals, USDC-like)
 
-
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
@@ -118,7 +117,7 @@ async function main() {
 
   const aztecNode = createAztecNodeClient(AZTEC_NODE_URL)
   const nodeInfo = await aztecNode.getNodeInfo()
-  const registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+  const l1Addrs = nodeInfo.l1ContractAddresses
 
   // ── STEP 1: Deploy L1 contracts ─────────────────────────────────────────
 
@@ -127,11 +126,13 @@ async function main() {
   console.log("=".repeat(60))
 
   // Use `as any` to work around viem type strictness with EIP-7702 authorization
-  const l1Deployment = await deployBridgeContracts(
-    relayerL1Wallet as any,
-    publicClient as any,
-    registryAddress,
-  )
+  const l1Deployment = await deployBridgeContracts(relayerL1Wallet as any, publicClient as any, {
+    registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+    rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+    inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+    outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+    rollupVersion: BigInt(nodeInfo.rollupVersion),
+  })
   const portalAddress = l1Deployment.tokenPortal
   const l1TokenAddress = l1Deployment.testToken
   console.log(`  TokenPortal:  ${portalAddress}`)
@@ -173,7 +174,7 @@ async function main() {
   console.log(`  L2 Bridge: ${l2BridgeAddress.toString()}`)
 
   // Explicitly register bridge artifact on PXE for public function simulation
-  const bridgeArtifact = await relayer.contractService.getArtifactForContract("obsidionTokenBridge")
+  const bridgeArtifact = await relayer.contractService.getArtifactForContract("assertedToken")
   const bridgeInstance = await aztecNode.getContract(l2BridgeAddress)
   if (bridgeInstance) {
     await relayer.backend.pxe.registerContract({
@@ -237,17 +238,11 @@ async function main() {
   console.log("STEP 5: Set token + initialize L1 portal")
   console.log("=".repeat(60))
 
-  await bridgeService.setToken(l2TokenAddress, {
-    from: adminAccount.getAddress(),
-    fee: { paymentMethod: sponsoredFeePaymentMethod },
-  })
   await initializePortal(
     relayerL1Wallet as any,
     publicClient as any,
     portalAddress,
-    registryAddress,
-    l1TokenAddress,
-    l2BridgeAddress.toString() as `0x${string}`,
+    l2BridgeAddress,
   )
   console.log("  Portal initialized")
 
