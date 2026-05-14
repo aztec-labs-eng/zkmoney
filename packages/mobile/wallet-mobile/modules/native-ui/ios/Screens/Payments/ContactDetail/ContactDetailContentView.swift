@@ -235,6 +235,13 @@ private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -
                 amount: "-$25.00",
                 role: .outgoingSend(status: .confirmed)
             ),
+            ContactChatMessage(
+                id: "3",
+                dateLabel: "04 February",
+                timeLabel: "15:15",
+                amount: "-$15.00",
+                role: .incomingReceive(status: .pending)
+            ),
         ]
     }
     return vm

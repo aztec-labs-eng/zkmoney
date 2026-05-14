@@ -39,7 +39,19 @@ struct NewPaymentContentView: View {
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
+            ZStack(alignment: .top) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 24) {
+                        searchBar
+                        contactsSection
+                        otherPaymentMethodsSection
+                        comingSoonSection
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 100)
+                    .padding(.bottom, 48)
+                }
+
                 ScreenNavBar(
                     title: "New Payment",
                     onLeading: viewModel.showBack
@@ -53,17 +65,10 @@ struct NewPaymentContentView: View {
                         : nil
                 )
                 .padding(.horizontal, 16)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        searchBar
-                        contactsSection
-                        otherPaymentMethodsSection
-                        comingSoonSection
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 48)
+                .background(alignment: .top) {
+                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
                 }
             }
         }

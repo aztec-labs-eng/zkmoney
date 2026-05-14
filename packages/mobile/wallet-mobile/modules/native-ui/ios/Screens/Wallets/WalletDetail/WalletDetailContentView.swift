@@ -68,16 +68,7 @@ struct WalletDetailContentView: View {
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                ScreenNavBar(
-                    title: "Onchain Transfer",
-                    onLeading: dismissBack(animateOut: animateOut),
-                    trailing: {
-                        helpButton
-                    }
-                )
-                .padding(.horizontal, 16)
-
+            ZStack(alignment: .top) {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 12) {
                         amountCards
@@ -87,12 +78,26 @@ struct WalletDetailContentView: View {
                         }
                     }
                         .padding(.horizontal, 24)
-                        .padding(.top, 8)
+                        .padding(.top, 100)
+                        .padding(.bottom, 12)
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomControls
                 }
 
-                Spacer(minLength: 12)
-
-                bottomControls
+                ScreenNavBar(
+                    title: "Onchain Transfer",
+                    onLeading: dismissBack(animateOut: animateOut),
+                    trailing: {
+                        helpButton
+                    }
+                )
+                .padding(.horizontal, 16)
+                .background(alignment: .top) {
+                    ModalTopBarBackdrop(maskFadeStart: 0.5)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .sheet(isPresented: $showDepositConfirmation) {
