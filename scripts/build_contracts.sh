@@ -159,10 +159,7 @@ mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
 # 1) Find each folder that has Nargo.toml under contracts/ and circuits/.
-# Also include the vendored oxide asserted_token_contract — it's the canonical
-# L2 bridge after Phase 2/3 of oxide-integration.md. Compile output is copied
-# into packages/contracts/src/artifacts/ and the source tree under
-# vendor/oxide/ is restored (rm -rf ./target below); submodule stays clean.
+# Also include the vendored oxide asserted_token_contract — it's the canonical L2 bridge.
 SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")

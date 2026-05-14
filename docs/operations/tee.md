@@ -3,8 +3,7 @@
 The bridge depends on a TEE (Trusted Execution Environment) signer for note
 attestation (L2) and exit finalization (L1). Without a registered TEE, the
 oxide `AssertedTokenContract` silently drops every claim/transfer note during
-PXE discovery, and `TEEPortal.withdraw` reverts with `UnregisteredTEE`. See
-[oxide-integration.md](../../oxide-integration.md) for the protocol design.
+PXE discovery, and `TEEPortal.withdraw` reverts with `UnregisteredTEE`.
 
 This document covers signer onboarding, key rotation, the four DA-capsule tags
 the bridge publishes, and the difference between sandbox and testnet

@@ -18,7 +18,11 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { deployBridgeContractsWithRealNitro, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
+import {
+  deployBridgeContractsWithRealNitro,
+  initializePortal,
+  mintTestTokens,
+} from "@obsidion/l1-bridge"
 import { LocalTEESignerClient, registerTeeSigner } from "../src/tee/index.js"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -139,7 +143,11 @@ async function main() {
   }
   const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
   console.log(`  TEE eth address: ${teeSigner.ethAddress.toString()}`)
-  console.log(`  TEE Grumpkin pubkey: (x=${teeSigner.publicKey.x.toString().slice(0, 10)}..., y=${teeSigner.publicKey.y.toString().slice(0, 10)}...)`)
+  console.log(
+    `  TEE Grumpkin pubkey: (x=${teeSigner.publicKey.x
+      .toString()
+      .slice(0, 10)}..., y=${teeSigner.publicKey.y.toString().slice(0, 10)}...)`,
+  )
 
   // L1 block time, not wall clock — the rollup setup warps L1 forward and
   // wall-clock fixtures would trip StaleTEEAttestation.
@@ -284,10 +292,9 @@ async function main() {
   )
   console.log("  Portal initialized")
 
-  // Reify the signer with the deployed (portal, l2Bridge) tuple, then run
-  // the L1 registerTee → L2 consume_signer_registration sequence. Without
-  // this, the bridge's `validate_note` predicates fail (oxide-integration.md
-  // §172-200) and `balance_of_private` silently returns 0 for every claim.
+  // Reify the signer with the deployed (portal, l2Bridge) tuple, then run the
+  // L1 registerTee → L2 consume_signer_registration sequence. Without this, the bridge's `validate_note` predicates
+  // fail and `balance_of_private` silently returns 0 for every claim.
   const reifiedSigner = teeSigner.withBridgeContext({
     l1Portal: TeeEthAddress.fromString(portalAddress),
     l1ChainId: L1_CHAIN_ID,
