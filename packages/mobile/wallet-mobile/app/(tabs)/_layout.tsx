@@ -27,11 +27,19 @@ function NativeTabBar({ state, navigation }: BottomTabBarProps) {
     [navigation],
   )
 
-  if (tabBarHidden) return null
-
+  // Positioning + hide/show animation live on the SwiftUI side
+  // (`TabBarShell`). The React wrapper just provides the slot the native
+  // view fills; `pointerEvents="box-none"` lets touches in the empty area
+  // above the pill fall through to the screen content.
   return (
-    <View style={styles.tabBarWrapper}>
-      <NativeTabBarView style={styles.tabBar} activeTab={activeTab} tabs={TABS} onTabPress={handleTabPress} />
+    <View style={styles.tabBarWrapper} pointerEvents="box-none">
+      <NativeTabBarView
+        style={styles.tabBar}
+        activeTab={activeTab}
+        tabs={TABS}
+        isHidden={tabBarHidden}
+        onTabPress={handleTabPress}
+      />
     </View>
   )
 }
@@ -56,15 +64,18 @@ export default function TabLayout() {
 }
 
 const styles = StyleSheet.create({
+  // Full-width slot at the bottom of the screen with enough vertical
+  // height for the pill bar plus its 10pt safe-edge padding. SwiftUI
+  // positions the pill within this slot — height of 100 gives the shell
+  // enough room to slide the bar off-screen for the hide animation.
   tabBarWrapper: {
     position: "absolute",
-    bottom: 10,
+    bottom: 0,
     left: 0,
     right: 0,
-    alignItems: "center",
+    height: 100,
   },
   tabBar: {
-    width: 340,
-    height: 63,
+    flex: 1,
   },
 })

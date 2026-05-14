@@ -129,6 +129,10 @@ export interface NativeHomeViewProps extends ViewProps {
 export interface NativeTabBarViewProps extends ViewProps {
   activeTab: string
   tabs: TabConfig[]
+  /// When true, the SwiftUI shell slides the tab bar off-screen and fades
+  /// it out. Lets the native side animate the hide/show transition instead
+  /// of the host conditionally unmounting the view.
+  isHidden?: boolean
   onTabPress?: (event: { nativeEvent: { tab: string } }) => void
 }
 

@@ -158,14 +158,33 @@ private struct ActivityViewPreviewHost: View {
     let recovery: ActivityRecoveryItem?
 
     var body: some View {
-        ActivityView(
-            transactions: transactions,
-            recovery: recovery,
-            activeFilter: $activeFilter,
-            onBack: { print("back") },
-            onFilterTap: { print("filter") },
-            onTransactionTap: { id in print("tap \(id)") }
-        )
+        ZStack(alignment: .bottom) {
+            ActivityView(
+                transactions: transactions,
+                recovery: recovery,
+                activeFilter: $activeFilter,
+                onBack: { print("back") },
+                onFilterTap: { print("filter") },
+                onTransactionTap: { id in print("tap \(id)") }
+            )
+
+            TabBarShell(viewModel: Self.previewTabBarViewModel())
+                .frame(height: 100)
+        }
+    }
+
+    /// Standard 4-tab layout used in production. Lets the previews render
+    /// with the same `TabBarShell` overlay React adds at runtime.
+    private static func previewTabBarViewModel() -> TabBarViewModel {
+        let vm = TabBarViewModel()
+        vm.activeTab = "activity"
+        vm.tabs = [
+            TabConfig(name: "index", label: "Home", icon: "house.fill"),
+            TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+            TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+            TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+        ]
+        return vm
     }
 }
 

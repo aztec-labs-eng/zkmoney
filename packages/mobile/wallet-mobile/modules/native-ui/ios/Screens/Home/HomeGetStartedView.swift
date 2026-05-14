@@ -113,70 +113,95 @@ struct HomeGetStartedView: View {
 
 // MARK: - Preview
 
+/// Standard 4-tab layout used in production. Used in the previews below
+/// so the screens are rendered with the same `TabBarShell` overlay that
+/// the React side adds at runtime.
+private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
+    let vm = TabBarViewModel()
+    vm.activeTab = activeTab
+    vm.tabs = [
+        TabConfig(name: "index", label: "Home", icon: "house.fill"),
+        TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+        TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+        TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+    ]
+    return vm
+}
+
 #Preview("Empty") {
-    HomeGetStartedView(
-        userName: "Honk",
-        userHandle: "@honktheg00se",
-        balanceAmount: "$0.00",
-        transactions: [],
-        pendingTransactions: [],
-        userHasFunded: false,
-        hasUnviewedStory: true,
-        hasUnreadNotifications: false,
-        balanceError: nil,
-        showInviteCard: true,
-        onScanTap: { print("scan") },
-        onNotificationTap: { print("notification") },
-        onAvatarTap: { print("avatar") },
-        onDepositTap: { print("deposit") },
-        onSendTap: { print("send") },
-        onReceiveTap: { print("receive") },
-        onMoreTap: { print("more") },
-        onInviteTap: { print("invite") },
-        onInviteDismiss: { print("invite_dismiss") },
-        onBalanceErrorClose: { print("balance_error_close") },
-        onBalanceErrorReport: { print("balance_error_report") },
-        onTransactionTap: { id in print("transaction_tap \(id)") },
-        onSeeAllTap: { print("see_all") }
-    )
+    ZStack(alignment: .bottom) {
+        HomeGetStartedView(
+            userName: "Honk",
+            userHandle: "@honktheg00se",
+            balanceAmount: "$0.00",
+            transactions: [],
+            pendingTransactions: [],
+            userHasFunded: false,
+            hasUnviewedStory: true,
+            hasUnreadNotifications: false,
+            balanceError: nil,
+            showInviteCard: true,
+            onScanTap: { print("scan") },
+            onNotificationTap: { print("notification") },
+            onAvatarTap: { print("avatar") },
+            onDepositTap: { print("deposit") },
+            onSendTap: { print("send") },
+            onReceiveTap: { print("receive") },
+            onMoreTap: { print("more") },
+            onInviteTap: { print("invite") },
+            onInviteDismiss: { print("invite_dismiss") },
+            onBalanceErrorClose: { print("balance_error_close") },
+            onBalanceErrorReport: { print("balance_error_report") },
+            onTransactionTap: { id in print("transaction_tap \(id)") },
+            onSeeAllTap: { print("see_all") }
+        )
+
+        TabBarShell(viewModel: previewTabBarViewModel(activeTab: "index"))
+            .frame(height: 100)
+    }
 }
 
 #Preview("Funded") {
-    HomeGetStartedView(
-        userName: "Honk",
-        userHandle: "@honktheg00se",
-        balanceAmount: "$1,234.56",
-        transactions: [
-            HomeTransaction(
-                id: "tx-1",
-                counterparty: "Alice",
-                timestamp: Date().addingTimeInterval(-3600),
-                amount: "+$120.00",
-                kind: .received,
-                avatar: .brandGradient
-            ),
-            HomeTransaction(
-                id: "tx-2",
-                counterparty: "Bob",
-                timestamp: Date().addingTimeInterval(-7200),
-                amount: "-$45.00",
-                kind: .sent,
-                avatar: .brandGradient
-            ),
-        ],
-        pendingTransactions: [],
-        userHasFunded: true,
-        hasUnviewedStory: false,
-        hasUnreadNotifications: true,
-        showInviteCard: false,
-        onScanTap: { print("scan") },
-        onNotificationTap: { print("notification") },
-        onAvatarTap: { print("avatar") },
-        onDepositTap: { print("deposit") },
-        onSendTap: { print("send") },
-        onReceiveTap: { print("receive") },
-        onMoreTap: { print("more") },
-        onTransactionTap: { id in print("transaction_tap \(id)") },
-        onSeeAllTap: { print("see_all") }
-    )
+    ZStack(alignment: .bottom) {
+        HomeGetStartedView(
+            userName: "Honk",
+            userHandle: "@honktheg00se",
+            balanceAmount: "$1,234.56",
+            transactions: [
+                HomeTransaction(
+                    id: "tx-1",
+                    counterparty: "Alice",
+                    timestamp: Date().addingTimeInterval(-3600),
+                    amount: "+$120.00",
+                    kind: .received,
+                    avatar: .brandGradient
+                ),
+                HomeTransaction(
+                    id: "tx-2",
+                    counterparty: "Bob",
+                    timestamp: Date().addingTimeInterval(-7200),
+                    amount: "-$45.00",
+                    kind: .sent,
+                    avatar: .brandGradient
+                ),
+            ],
+            pendingTransactions: [],
+            userHasFunded: true,
+            hasUnviewedStory: false,
+            hasUnreadNotifications: true,
+            showInviteCard: false,
+            onScanTap: { print("scan") },
+            onNotificationTap: { print("notification") },
+            onAvatarTap: { print("avatar") },
+            onDepositTap: { print("deposit") },
+            onSendTap: { print("send") },
+            onReceiveTap: { print("receive") },
+            onMoreTap: { print("more") },
+            onTransactionTap: { id in print("transaction_tap \(id)") },
+            onSeeAllTap: { print("see_all") }
+        )
+
+        TabBarShell(viewModel: previewTabBarViewModel(activeTab: "index"))
+            .frame(height: 100)
+    }
 }
