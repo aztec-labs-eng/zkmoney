@@ -480,10 +480,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           inFlightAttemptRef.current = null
           return
         }
-        const transactionService = TxLifecycleService.getInstance()
+        const txLifecycleService = TxLifecycleService.getInstance()
         let queueId: string
         try {
-          queueId = await transactionService.startTrackingTx(
+          queueId = await txLifecycleService.startTrackingTx(
             PaylinkActionEnum.PAY,
             240000,
             paylinkService,
@@ -503,7 +503,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // Tear down the just-minted synth row and bail before the wallet
         // entrypoint so no orphan prove kicks off.
         if (inFlightAttemptRef.current !== attemptId) {
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -562,7 +562,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           // CANCELLED keeps the synth row consistent with what actually
           // happened (no on-chain effect, user-facing cancel from the
           // unsupported-protection branch).
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -753,7 +753,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkStep("success")
       return
     }
-    const transactionService = TxLifecycleService.getInstance()
+    const txLifecycleService = TxLifecycleService.getInstance()
     // Refund AbortError cleanup helper. When
     // `refundAwaitingPreDispatchAbortRef.current` is STILL true at AbortError
     // time, `requestLocalCancel` returned `'no-active-prove'` /
@@ -780,7 +780,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
     let queueId: string
     try {
-      queueId = await transactionService.startTrackingTx(
+      queueId = await txLifecycleService.startTrackingTx(
         PaylinkActionEnum.CLAIM_BACK,
         240000,
         paylinkService,
@@ -801,7 +801,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     // Tear down the just-minted synth row so no orphan PROVING row is
     // left behind, and bail before the SDK is dispatched.
     if (refundInFlightAttemptRef.current !== attemptId) {
-      transactionService.completeTransaction(
+      txLifecycleService.completeTransaction(
         queueId,
         QueueStatus.CANCELLED,
         undefined,
@@ -841,7 +841,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           // callback fired — refs would otherwise be stranded, silently
           // blocking the next Cancel paylink tap via the entry guard.
           // Terminalize the synth row and clear refs so the user can retry.
-          stuckRefundCleanupIfNoOpCancel(transactionService)
+          stuckRefundCleanupIfNoOpCancel(txLifecycleService)
           return
         }
         if (result.error && result.error.startsWith("Submitted; tracking failed")) {
@@ -874,7 +874,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       if (result.error === "AbortError") {
         // Symmetric with direct-paylink path: clear stranded refs from
         // the no-op cancel path.
-        stuckRefundCleanupIfNoOpCancel(transactionService)
+        stuckRefundCleanupIfNoOpCancel(txLifecycleService)
         return
       }
       if (result.error && result.error.startsWith("Submitted; tracking failed")) {
@@ -897,7 +897,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // Symmetric with result-AbortError paths: clear stranded refs if
         // SDK threw without firing the terminalize
         // callback.
-        stuckRefundCleanupIfNoOpCancel(transactionService)
+        stuckRefundCleanupIfNoOpCancel(txLifecycleService)
         return
       }
       console.error("Failed to cancel paylink:", error)

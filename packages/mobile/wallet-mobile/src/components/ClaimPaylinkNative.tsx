@@ -412,8 +412,8 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
   // no orphan PROVING row is left behind. Mirror SendFundsLinkNative.tsx:346-352.
   const closeQueueEntryAsCancelled = useCallback((queueId: string) => {
-    const transactionService = TxLifecycleService.getInstance()
-    transactionService.completeTransaction(
+    const txLifecycleService = TxLifecycleService.getInstance()
+    txLifecycleService.completeTransaction(
       queueId,
       QueueStatus.CANCELLED,
       undefined,
@@ -434,10 +434,10 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         inFlightAttemptRef.current = null
         return null
       }
-      const transactionService = TxLifecycleService.getInstance()
+      const txLifecycleService = TxLifecycleService.getInstance()
       let queueId: string
       try {
-        queueId = await transactionService.startTrackingTx(
+        queueId = await txLifecycleService.startTrackingTx(
           PaylinkActionEnum.CLAIM,
           240000,
           paylinkService,

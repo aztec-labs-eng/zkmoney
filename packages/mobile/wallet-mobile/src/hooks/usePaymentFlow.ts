@@ -272,7 +272,7 @@ export function usePaymentFlow({
   // Per-attempt Symbol token for the pre-context window (between
   // `setFlowStep("sending")` and
   // `confirmContextRef.current = …`, i.e., during the
-  // `transactionService.startTrackingTx` + `tagService.resolveL2` awaits).
+  // `txLifecycleService.startTrackingTx` + `tagService.resolveL2` awaits).
   // During that window `wallet.requestLocalCancel()` returns
   // `'no-active-prove'` because `withProvingScope` hasn't registered an
   // operation context yet — the hook silently no-ops and the user's
@@ -528,11 +528,11 @@ export function usePaymentFlow({
     // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
     // can reason about identity by op id alone.
     const operationId = nextOperationId("send")
-    const transactionService = TxLifecycleService.getInstance()
+    const txLifecycleService = TxLifecycleService.getInstance()
     let queueId: string | undefined
 
     try {
-      queueId = await transactionService.startTrackingTx(
+      queueId = await txLifecycleService.startTrackingTx(
         "send",
         await getEstTime(240000),
         tokenService,
@@ -545,7 +545,7 @@ export function usePaymentFlow({
       // the pre-context-window silent-drop class (mirrors
       // `SendFundsLinkNative.handleSendTap`'s post-mint Symbol gate).
       if (confirmInFlightAttemptRef.current !== attemptId) {
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.CANCELLED,
           undefined,
@@ -569,7 +569,7 @@ export function usePaymentFlow({
       // now set), delegate to the hook → `requestLocalCancel` returns
       // `'no-active-prove'` → silent no-op. Bail here on attempt mismatch.
       if (confirmInFlightAttemptRef.current !== attemptId) {
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.CANCELLED,
           undefined,
@@ -588,7 +588,7 @@ export function usePaymentFlow({
         setFlowStep("failed")
         setFlowError("Recipient tag is no longer active")
         if (queueId) {
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.FAILED,
             "Recipient tag is no longer active",
@@ -620,7 +620,7 @@ export function usePaymentFlow({
       // TxLifecycleService can route the wallet's synchronous stage events
       // (Simulating → … → Mining) back to this queueId. The bridge silently
       // drops events for unknown op ids, so a wrong order = lost stage feed.
-      await transactionService.recordPreSubmitSendRow(queueId, operationId, {
+      await txLifecycleService.recordPreSubmitSendRow(queueId, operationId, {
         token: tokenInTx,
         recipient: recipientAddress,
       })
@@ -635,7 +635,7 @@ export function usePaymentFlow({
       // in this window because `withProvingScope` only registers the
       // operation context inside `sendToken`.)
       if (confirmInFlightAttemptRef.current !== attemptId) {
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.CANCELLED,
           undefined,
@@ -679,7 +679,7 @@ export function usePaymentFlow({
       const txHash = await result.txHash
 
       if (txHash && queueId) {
-        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
       }
 
       // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
@@ -711,7 +711,7 @@ export function usePaymentFlow({
             return
           }
           if (queueId) {
-            transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
+            txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
           }
           refreshTransactions()
           broadcastSendResult({
@@ -747,7 +747,7 @@ export function usePaymentFlow({
             error instanceof Error ? error.message : error,
           )
           if (queueId) {
-            transactionService.completeTransaction(
+            txLifecycleService.completeTransaction(
               queueId,
               QueueStatus.FAILED,
               error instanceof Error ? error.message : "Unknown error",
@@ -765,7 +765,7 @@ export function usePaymentFlow({
       // `__paylinkPreDispatch` marker on the Error.)
       if (isPaylinkPreDispatchAbortError(error)) {
         if (queueId) {
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -817,7 +817,7 @@ export function usePaymentFlow({
       )
       provingProgress.emitReset()
       if (queueId) {
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
           error instanceof Error ? error.message : "Unknown error",
