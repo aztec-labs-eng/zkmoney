@@ -616,6 +616,126 @@ struct DepositTrayIconShape: Shape {
     }
 }
 
+/// Gift-Fill (Streamline Remix) — gift box with bow (18.3333x15.8333 viewBox).
+/// Renders the silhouette of the box + bow plus the vertical ribbon, with the
+/// two bow loops hollowed out. Uses even-odd fill rule on the consumer side.
+struct GiftFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18.3333
+        let sy = rect.height / 15.8333
+        var p = Path()
+
+        // Outer outline: box + bow envelope (one continuous closed curve).
+        p.move(to: CGPoint(x: 11.6667*sx, y: 0))
+        p.addCurve(
+            to: CGPoint(x: 15*sx, y: 3.33333*sy),
+            control1: CGPoint(x: 13.5076*sx, y: 0),
+            control2: CGPoint(x: 15*sx, y: 1.49238*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 14.5535*sx, y: 5.00092*sy),
+            control1: CGPoint(x: 15*sx, y: 3.94086*sy),
+            control2: CGPoint(x: 14.8374*sx, y: 4.51042*sy)
+        )
+        p.addLine(to: CGPoint(x: 18.3333*sx, y: 5*sy))
+        p.addLine(to: CGPoint(x: 18.3333*sx, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 16.6667*sx, y: 15*sy))
+        p.addCurve(
+            to: CGPoint(x: 15.8333*sx, y: 15.8333*sy),
+            control1: CGPoint(x: 16.6667*sx, y: 15.4602*sy),
+            control2: CGPoint(x: 16.2936*sx, y: 15.8333*sy)
+        )
+        p.addLine(to: CGPoint(x: 2.5*sx, y: 15.8333*sy))
+        p.addCurve(
+            to: CGPoint(x: 1.66667*sx, y: 15*sy),
+            control1: CGPoint(x: 2.03977*sx, y: 15.8333*sy),
+            control2: CGPoint(x: 1.66667*sx, y: 15.4602*sy)
+        )
+        p.addLine(to: CGPoint(x: 1.66667*sx, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 0, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 0, y: 5*sy))
+        p.addLine(to: CGPoint(x: 3.77981*sx, y: 5.00092*sy))
+        p.addCurve(
+            to: CGPoint(x: 3.33333*sx, y: 3.33333*sy),
+            control1: CGPoint(x: 3.49587*sx, y: 4.51042*sy),
+            control2: CGPoint(x: 3.33333*sx, y: 3.94086*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.66667*sx, y: 0),
+            control1: CGPoint(x: 3.33333*sx, y: 1.49238*sy),
+            control2: CGPoint(x: 4.82572*sx, y: 0)
+        )
+        p.addCurve(
+            to: CGPoint(x: 9.16743*sx, y: 1.12938*sy),
+            control1: CGPoint(x: 7.66268*sx, y: 0),
+            control2: CGPoint(x: 8.55668*sx, y: 0.436842*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 11.6667*sx, y: 0),
+            control1: CGPoint(x: 9.77668*sx, y: 0.436842*sy),
+            control2: CGPoint(x: 10.6707*sx, y: 0)
+        )
+        p.closeSubpath()
+
+        // Vertical ribbon strip down the front of the box.
+        p.move(to: CGPoint(x: 10*sx, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 8.33335*sx, y: 6.66666*sy))
+        p.addLine(to: CGPoint(x: 8.33335*sx, y: 15*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 15*sy))
+        p.closeSubpath()
+
+        // Left bow loop hole (rendered as a hole via even-odd fill).
+        p.move(to: CGPoint(x: 6.66667*sx, y: 1.66667*sy))
+        p.addCurve(
+            to: CGPoint(x: 5*sx, y: 3.33333*sy),
+            control1: CGPoint(x: 5.74619*sx, y: 1.66667*sy),
+            control2: CGPoint(x: 5*sx, y: 2.41286*sy)
+        )
+        p.addCurve(
+            to: CGPoint(x: 6.54228*sx, y: 4.99543*sy),
+            control1: CGPoint(x: 5*sx, y: 4.21197*sy),
+            control2: CGPoint(x: 5.6799*sx, y: 4.9318*sy)
+        )
+        p.addLine(to: CGPoint(x: 6.66667*sx, y: 5*sy))
+        p.addLine(to: CGPoint(x: 8.33335*sx, y: 5*sy))
+        p.addLine(to: CGPoint(x: 8.33335*sx, y: 3.33333*sy))
+        p.addCurve(
+            to: CGPoint(x: 6.91898*sx, y: 1.68564*sy),
+            control1: CGPoint(x: 8.33335*sx, y: 2.49862*sy),
+            control2: CGPoint(x: 7.71977*sx, y: 1.80724*sy)
+        )
+        p.addLine(to: CGPoint(x: 6.79106*sx, y: 1.67123*sy))
+        p.addLine(to: CGPoint(x: 6.66667*sx, y: 1.66667*sy))
+        p.closeSubpath()
+
+        // Right bow loop hole.
+        p.move(to: CGPoint(x: 11.6667*sx, y: 1.66667*sy))
+        p.addCurve(
+            to: CGPoint(x: 10.0046*sx, y: 3.20895*sy),
+            control1: CGPoint(x: 10.788*sx, y: 1.66667*sy),
+            control2: CGPoint(x: 10.0682*sx, y: 2.34657*sy)
+        )
+        p.addLine(to: CGPoint(x: 10*sx, y: 3.33333*sy))
+        p.addLine(to: CGPoint(x: 10*sx, y: 5*sy))
+        p.addLine(to: CGPoint(x: 11.6667*sx, y: 5*sy))
+        p.addCurve(
+            to: CGPoint(x: 13.3288*sx, y: 3.45772*sy),
+            control1: CGPoint(x: 12.5453*sx, y: 5*sy),
+            control2: CGPoint(x: 13.2651*sx, y: 4.3201*sy)
+        )
+        p.addLine(to: CGPoint(x: 13.3333*sx, y: 3.33333*sy))
+        p.addCurve(
+            to: CGPoint(x: 11.6667*sx, y: 1.66667*sy),
+            control1: CGPoint(x: 13.3333*sx, y: 2.41286*sy),
+            control2: CGPoint(x: 12.5872*sx, y: 1.66667*sy)
+        )
+        p.closeSubpath()
+
+        return p
+    }
+}
+
 /// Upload-2-Fill (Streamline Remix) — tray at the bottom with an arrow
 /// pointing up out of it (12x12 viewBox).
 struct WithdrawTrayIconShape: Shape {

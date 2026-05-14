@@ -101,6 +101,11 @@ struct NotificationsView: View {
                 TopNavIconButton(systemName: "slider.horizontal.3", accessibilityLabel: "Settings", action: onSettings)
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.7)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 }
 

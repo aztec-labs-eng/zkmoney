@@ -24,55 +24,10 @@ struct ActivityPinnedHeader: View {
         }
         .padding(.bottom, 32)
         .background(alignment: .top) {
-            ActivityPinnedHeaderBackdrop()
+            AuroraTopBarBackdrop(maskFadeStart: 0.85)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
-    }
-}
-
-/// Re-paints the AuroraBackground colours behind the pinned header so the
-/// violet / indigo / cyan wash stays visible above the scroll content, then
-/// fades to clear at the bottom so scrolling content dissolves into the
-/// header instead of showing through it. Mirrors the approach used on the
-/// home top bar.
-private struct ActivityPinnedHeaderBackdrop: View {
-    var body: some View {
-        ZStack {
-            AppTheme.surfaceDark
-
-            RadialGradient(
-                colors: [Color(hex: "#9907FF").opacity(0.5), Color.clear],
-                center: UnitPoint(x: 0.55, y: 0.05),
-                startRadius: 0,
-                endRadius: 480
-            )
-
-            RadialGradient(
-                colors: [Color(hex: "#5349FF").opacity(0.4), Color.clear],
-                center: UnitPoint(x: 0.50, y: 0.30),
-                startRadius: 0,
-                endRadius: 480
-            )
-
-            RadialGradient(
-                colors: [Color(hex: "#0396FF").opacity(0.25), Color.clear],
-                center: UnitPoint(x: 0.45, y: 0.55),
-                startRadius: 0,
-                endRadius: 480
-            )
-        }
-        .mask(
-            LinearGradient(
-                stops: [
-                    .init(color: .black, location: 0),
-                    .init(color: .black, location: 0.85),
-                    .init(color: .clear, location: 1.0),
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-        )
     }
 }
 

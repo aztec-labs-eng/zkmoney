@@ -15,7 +15,7 @@ struct HomeInviteCard: View {
     @State private var leavingCard: LeavingCard? = nil
     @State private var settlingCardIdx: Int? = nil
 
-    private let cardHeight: CGFloat = 130
+    private let cardHeight: CGFloat = 110
     private let swipeThreshold: CGFloat = 100
     private let exitTravel: CGFloat = 700
     private let exitDuration: Double = 0.35
@@ -29,7 +29,7 @@ struct HomeInviteCard: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 8) {
             ZStack(alignment: .bottom) {
                 ForEach(pages.indices, id: \.self) { idx in
                     let app = appearance(forPageAt: idx)
@@ -183,15 +183,18 @@ struct HomeInviteCard: View {
     }
 
     private func activeCard(for page: InvitePage, at index: Int) -> some View {
-        VStack(spacing: 0) {
+        // Top section overlaps the gradient CTA by 19pt so the rounded
+        // bottom corners of the top section let the gradient peek through —
+        // matches the Figma "card stack" composition (node 3399:15998).
+        VStack(spacing: -19) {
             HStack(spacing: 12) {
                 ZStack {
                     Circle()
                         .fill(brandGradient)
                         .frame(width: 40, height: 40)
-                    Image(systemName: "gift.fill")
-                        .font(.appSectionHead)
-                        .foregroundColor(.white)
+                    GiftFillIconShape()
+                        .fill(Color.white, style: FillStyle(eoFill: true))
+                        .frame(width: 18, height: 16)
                 }
 
                 Text(page.message)
@@ -213,7 +216,8 @@ struct HomeInviteCard: View {
             }
             .padding(.horizontal, 16)
             .frame(height: 63)
-            .modifier(TopRoundedGlassModifier(cornerRadius: 12))
+            .modifier(InviteCardGlassModifier(cornerRadius: 12))
+            .zIndex(1)
 
             Button { onInviteTap(index) } label: {
                 HStack {
@@ -226,7 +230,7 @@ struct HomeInviteCard: View {
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 14)
+                .padding(.top, 32)
                 .padding(.bottom, 12)
                 .frame(maxWidth: .infinity)
                 .background(brandGradient)
@@ -234,27 +238,27 @@ struct HomeInviteCard: View {
             }
             .buttonStyle(ScaleButtonStyle())
             .accessibilityIdentifier("home-invite-cta-\(index)")
+            .zIndex(0)
         }
     }
 }
 
-private struct TopRoundedGlassModifier: ViewModifier {
+/// Top section of the invite card — uses a white-tinted Liquid Glass on iOS 26
+/// (matches the Figma `rgba(255,255,255,0.05)` frosted fill, node 3399:16002)
+/// and rounds all four corners so the rounded bottom corners can sit over the
+/// gradient CTA below.
+private struct InviteCardGlassModifier: ViewModifier {
     let cornerRadius: CGFloat
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             content
-                .glassEffect(.regular.tint(Color(hex: "#3A3A3A").opacity(0.55)), in: .rect(
-                    topLeadingRadius: cornerRadius,
-                    bottomLeadingRadius: 0,
-                    bottomTrailingRadius: 0,
-                    topTrailingRadius: cornerRadius
-                ))
+                .glassEffect(.regular.tint(Color.white.opacity(0.3)), in: .rect(cornerRadius: cornerRadius))
                 .environment(\.colorScheme, .dark)
         } else {
             content
-                .background(Color.white.opacity(0.9))
-                .clipShape(RoundedCornersShape(radius: cornerRadius, corners: [.topLeft, .topRight]))
+                .background(Color.white.opacity(0.3))
+                .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
         }
     }
 }

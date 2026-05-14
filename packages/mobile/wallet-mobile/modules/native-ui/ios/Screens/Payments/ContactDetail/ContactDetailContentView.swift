@@ -34,6 +34,7 @@ struct ContactDetailContentView: View {
                         contact: viewModel.contact,
                         currentUserName: viewModel.currentUserName,
                         currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                        topInset: 124,
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
@@ -50,7 +51,7 @@ struct ContactDetailContentView: View {
                     .padding(.bottom, 24)
                     .padding(.top, 24)
             }
-            .padding(.top, 100)
+            .padding(.top, viewModel.messages.isEmpty ? 100 : 0)
 
             topBar
         }
@@ -78,6 +79,11 @@ struct ContactDetailContentView: View {
                 )
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Actions

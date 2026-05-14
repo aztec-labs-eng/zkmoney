@@ -158,9 +158,8 @@ struct ContactAmountFlowContentView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 24)
+                .padding(.top, 104)
             }
-            .padding(.top, 80)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomBar
             }
@@ -181,6 +180,11 @@ struct ContactAmountFlowContentView: View {
                 EmptyView()
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Cards

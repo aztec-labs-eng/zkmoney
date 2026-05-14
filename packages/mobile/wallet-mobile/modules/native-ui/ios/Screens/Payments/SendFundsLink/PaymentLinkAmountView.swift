@@ -41,10 +41,9 @@ struct PaymentLinkAmountView: View {
                     expirationSection
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 24)
+                .padding(.top, 104)
                 .padding(.bottom, 24)
             }
-            .padding(.top, 80)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomBar
             }
@@ -67,6 +66,11 @@ struct PaymentLinkAmountView: View {
                 TopNavIconButton(systemName: "questionmark", accessibilityLabel: "Help", action: onHelp)
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Amount Card (editable)
