@@ -14,6 +14,11 @@ struct ContactChatHistoryView: View {
     /// own frame extend up under that bar so older messages can scroll
     /// gradually under the bar's fading backdrop.
     var topInset: CGFloat = 24
+    /// Same idea as `topInset`, but for the bottom — pushes the latest
+    /// message above an overlaying bottom action bar, while the ScrollView's
+    /// frame itself extends down behind the bar so newer/older content can
+    /// scroll under the bar's fading backdrop.
+    var bottomInset: CGFloat = 24
     var onMessageTap: ((ContactChatMessage) -> Void)? = nil
 
     var body: some View {
@@ -30,7 +35,7 @@ struct ContactChatHistoryView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 listContent
                     .padding(.top, topInset)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, bottomInset)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottom)
             }
             .defaultScrollAnchor(.bottom)

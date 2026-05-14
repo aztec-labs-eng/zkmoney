@@ -15,27 +15,31 @@ struct ContactChatBubble: View {
     var body: some View {
         switch message.role {
         case .incomingReceive(let status):
-            wrapTappable(incomingBubble(status: status))
+            incomingBubble(status: status)
         case .outgoingSend(let status):
-            wrapTappable(outgoingSendBubble(status: status))
+            outgoingSendBubble(status: status)
         case .outgoingRequest:
-            wrapTappable(outgoingRequestBubble(onCancel: onTap ?? {}))
+            outgoingRequestBubble(onCancel: onTap ?? {})
         case .incomingRequest:
-            wrapTappable(incomingRequestBubble(onView: onTap ?? {}))
+            incomingRequestBubble(onView: onTap ?? {})
         case .withdrawal(let status):
-            wrapTappable(withdrawalBubble(status: status))
+            withdrawalBubble(status: status)
         case .deposit(let status):
-            wrapTappable(depositBubble(status: status))
+            depositBubble(status: status)
         }
     }
 
+    /// Wraps the visible bubble (VStack + background) in a `Button` when an
+    /// `onTap` is provided, leaving the surrounding `HStack` (avatar, Spacer)
+    /// outside the hit area so empty-row taps don't intercept downstream
+    /// touch events (e.g. the Request/Send action bar below the scroll view).
     @ViewBuilder
-    private func wrapTappable<V: View>(_ bubble: V) -> some View {
+    private func tappableBubble<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if let onTap = onTap {
-            Button(action: onTap) { bubble }
+            Button(action: onTap) { content() }
                 .buttonStyle(ScaleButtonStyle())
         } else {
-            bubble
+            content()
         }
     }
 
@@ -44,18 +48,20 @@ struct ContactChatBubble: View {
     private func incomingBubble(status: ContactChatMessage.Status) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             avatar(party: .contact)
-            VStack(alignment: .leading, spacing: 8) {
-                pill(label: "You receive", direction: .left, color: transferPillColor(status))
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                footer(status: status, alignment: .leading)
+            tappableBubble {
+                VStack(alignment: .leading, spacing: 8) {
+                    pill(label: "You receive", direction: .left, color: transferPillColor(status))
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    footer(status: status, alignment: .leading)
+                }
+                .padding(12)
+                .background(
+                    incomingTransferBackground(status: status)
+                )
             }
-            .padding(12)
-            .background(
-                incomingTransferBackground(status: status)
-            )
             Spacer(minLength: 0)
         }
     }
@@ -65,18 +71,20 @@ struct ContactChatBubble: View {
     private func outgoingSendBubble(status: ContactChatMessage.Status) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 8) {
-                pill(label: "You sent", direction: .right, color: transferPillColor(status))
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                footer(status: status, alignment: .trailing)
+            tappableBubble {
+                VStack(alignment: .trailing, spacing: 8) {
+                    pill(label: "You sent", direction: .right, color: transferPillColor(status))
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    footer(status: status, alignment: .trailing)
+                }
+                .padding(12)
+                .background(
+                    outgoingTransferBackground(status: status)
+                )
             }
-            .padding(12)
-            .background(
-                outgoingTransferBackground(status: status)
-            )
             avatar(party: .currentUser)
         }
     }
@@ -168,18 +176,20 @@ struct ContactChatBubble: View {
     private func withdrawalBubble(status: ContactChatMessage.Status) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 8) {
-                onchainPill(label: "Withdrawal", kind: .withdrawal, color: transferPillColor(status))
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                footer(status: status, alignment: .trailing)
+            tappableBubble {
+                VStack(alignment: .trailing, spacing: 8) {
+                    onchainPill(label: "Withdrawal", kind: .withdrawal, color: transferPillColor(status))
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    footer(status: status, alignment: .trailing)
+                }
+                .padding(12)
+                .background(
+                    withdrawalBackground(status: status)
+                )
             }
-            .padding(12)
-            .background(
-                withdrawalBackground(status: status)
-            )
             avatar(party: .currentUser)
         }
     }
@@ -189,18 +199,20 @@ struct ContactChatBubble: View {
     private func depositBubble(status: ContactChatMessage.Status) -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             avatar(party: .contact)
-            VStack(alignment: .leading, spacing: 8) {
-                onchainPill(label: "Deposit", kind: .deposit, color: transferPillColor(status))
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                footer(status: status, alignment: .leading)
+            tappableBubble {
+                VStack(alignment: .leading, spacing: 8) {
+                    onchainPill(label: "Deposit", kind: .deposit, color: transferPillColor(status))
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    footer(status: status, alignment: .leading)
+                }
+                .padding(12)
+                .background(
+                    incomingTransferBackground(status: status)
+                )
             }
-            .padding(12)
-            .background(
-                incomingTransferBackground(status: status)
-            )
             Spacer(minLength: 0)
         }
     }

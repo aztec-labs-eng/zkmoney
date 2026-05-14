@@ -23,11 +23,18 @@ struct ContactDetailContentView: View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
-            VStack(spacing: 0) {
+            // Chat fills the entire ZStack so the scroll view extends *behind*
+            // the bottom action bar. `bottomInset` reserves visual space so
+            // the latest bubble sits above the bar at rest, while older
+            // content scrolls under the bar through its fading backdrop.
+            Group {
                 if viewModel.messages.isEmpty {
-                    Spacer(minLength: 0)
-                    ContactDetailEmptyState()
-                    Spacer(minLength: 0)
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        ContactDetailEmptyState()
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 100)
                 } else {
                     ContactChatHistoryView(
                         messages: viewModel.messages,
@@ -35,6 +42,7 @@ struct ContactDetailContentView: View {
                         currentUserName: viewModel.currentUserName,
                         currentUserAvatarColors: viewModel.currentUserAvatarColors,
                         topInset: 124,
+                        bottomInset: 120,
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
@@ -45,13 +53,23 @@ struct ContactDetailContentView: View {
                     )
                     .padding(.horizontal, 24)
                 }
+            }
 
+            // Action bar overlay anchored to the bottom. The empty Spacer is
+            // layout-only (non-hit-testable) so taps on the chat above pass
+            // through; only the actionButtons themselves capture touches.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
                 actionButtons
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
                     .padding(.top, 24)
+                    .padding(.bottom, 40)
+                    .background(alignment: .bottom) {
+                        AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                    }
             }
-            .padding(.top, viewModel.messages.isEmpty ? 100 : 0)
 
             topBar
         }
