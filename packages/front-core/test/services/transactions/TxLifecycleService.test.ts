@@ -96,7 +96,7 @@ vi.mock("src/core/services/transactions/TransactionTracker")
 describe("TxLifecycleService", () => {
   let manager: TxLifecycleService
   let mockQueueService: any
-  let mockTxLifecycleService: any
+  let mockTransactionStorage: any
   let mockToken: TokenInTxService
 
   beforeEach(() => {
@@ -139,7 +139,7 @@ describe("TxLifecycleService", () => {
     vi.mocked(TransactionTracker.getInstance).mockReturnValue(mockQueueService)
 
     // Setup mock transaction service
-    mockTxLifecycleService = {
+    mockTransactionStorage = {
       addTokenTransaction: vi.fn(),
       addFaucetTransaction: vi.fn(),
       createPaylinkTransaction: vi.fn(),
@@ -154,7 +154,7 @@ describe("TxLifecycleService", () => {
 
     // Mock TransactionStorage instance methods via the singleton getter
     vi.mocked(TransactionStorage.get).mockReturnValue(
-      mockTxLifecycleService as unknown as TransactionStorage,
+      mockTransactionStorage as unknown as TransactionStorage,
     )
   })
 
@@ -183,7 +183,7 @@ describe("TxLifecycleService", () => {
         status: QueueStatus.PENDING,
       })
 
-      expect(mockTxLifecycleService.addTokenTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addTokenTransaction).toHaveBeenCalledWith(
         action,
         mockToken,
         "pending",
@@ -204,7 +204,7 @@ describe("TxLifecycleService", () => {
         status: QueueStatus.PENDING,
       })
 
-      expect(mockTxLifecycleService.addFaucetTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addFaucetTransaction).toHaveBeenCalledWith(
         mockToken,
         "pending",
         txHash,
@@ -225,7 +225,7 @@ describe("TxLifecycleService", () => {
         payToEmailSecret: "secret123",
       })
 
-      expect(mockTxLifecycleService.createPaylinkTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         action,
@@ -252,7 +252,7 @@ describe("TxLifecycleService", () => {
         token: mockToken,
       })
 
-      expect(mockTxLifecycleService.createPaylinkTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         action,
@@ -294,7 +294,7 @@ describe("TxLifecycleService", () => {
       manager.recordTransaction(queueId, txHash, action)
 
       // Token transaction should not be added
-      expect(mockTxLifecycleService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
       // Should still update transaction hash with error
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
@@ -349,7 +349,7 @@ describe("TxLifecycleService", () => {
       expect(queueId).toBe("queue123")
 
       // Verify transaction was created with txHash
-      expect(mockTxLifecycleService.addTokenTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addTokenTransaction).toHaveBeenCalledWith(
         action,
         mockToken,
         undefined,
@@ -371,7 +371,7 @@ describe("TxLifecycleService", () => {
       manager.recordTransaction(queueId, txHash, action)
 
       // No token transaction should be created
-      expect(mockTxLifecycleService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
     })
   })
 
@@ -393,7 +393,7 @@ describe("TxLifecycleService", () => {
 
       // Verify transaction was synced
       expect(mockQueueService.getQueue).toHaveBeenCalled()
-      expect(mockTxLifecycleService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
         expect.objectContaining({ id: "queue123" }),
       ])
     })
@@ -406,7 +406,7 @@ describe("TxLifecycleService", () => {
         manager.updateTransactionHash("nonexistent", "0xtxhash")
       }).not.toThrow()
 
-      expect(mockTxLifecycleService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
     })
   })
 
@@ -427,7 +427,7 @@ describe("TxLifecycleService", () => {
       )
 
       // Verify transaction completion
-      expect(mockTxLifecycleService.updateTransactionCompletion).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.SUCCESS,
         expect.any(Number),
@@ -450,7 +450,7 @@ describe("TxLifecycleService", () => {
       )
 
       // Verify transaction completion
-      expect(mockTxLifecycleService.updateTransactionCompletion).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.FAILED,
         expect.any(Number),
@@ -489,7 +489,7 @@ describe("TxLifecycleService", () => {
       )
 
       // Verify transaction sync
-      expect(mockTxLifecycleService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
         expect.objectContaining({
           id: "queue123",
           status,
@@ -519,12 +519,12 @@ describe("TxLifecycleService", () => {
         },
       ]
 
-      mockTxLifecycleService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getTransactions()
 
       expect(result).toEqual(mockTransactions)
-      expect(mockTxLifecycleService.getTransactions).toHaveBeenCalled()
+      expect(mockTransactionStorage.getTransactions).toHaveBeenCalled()
     })
   })
 
@@ -554,7 +554,7 @@ describe("TxLifecycleService", () => {
         },
       ]
 
-      mockTxLifecycleService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getActiveTransactions()
 
@@ -576,7 +576,7 @@ describe("TxLifecycleService", () => {
         },
       ]
 
-      mockTxLifecycleService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getActiveTransactions()
 
@@ -588,7 +588,7 @@ describe("TxLifecycleService", () => {
     it("should clear all transactions", () => {
       manager.clearTransactions()
 
-      expect(mockTxLifecycleService.clearTransactions).toHaveBeenCalled()
+      expect(mockTransactionStorage.clearTransactions).toHaveBeenCalled()
     })
   })
 
@@ -603,7 +603,7 @@ describe("TxLifecycleService", () => {
       manager.recordTransaction("queue123", txHash, TOKEN_ACTIONS.SEND)
 
       // Transaction should not be added if queue fails
-      expect(mockTxLifecycleService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
     })
 
     it("should handle empty queue when updating progress", () => {
@@ -614,7 +614,7 @@ describe("TxLifecycleService", () => {
         manager.updateTransactionProgress("queue123", QueueStatus.PENDING, 0)
       }).not.toThrow()
 
-      expect(mockTxLifecycleService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
     })
 
     it("should handle missing required parameters for recordTransaction gracefully", () => {
@@ -623,7 +623,7 @@ describe("TxLifecycleService", () => {
 
       // Missing token for faucet transaction - should not throw
       manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
-      expect(mockTxLifecycleService.addFaucetTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addFaucetTransaction).not.toHaveBeenCalled()
 
       // Clear mocks before next test
       vi.clearAllMocks()
@@ -634,7 +634,7 @@ describe("TxLifecycleService", () => {
         recipient: "user@example.com",
         flavor: "email",
       })
-      expect(mockTxLifecycleService.createPaylinkTransaction).toHaveBeenCalled()
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalled()
 
       vi.clearAllMocks()
 
@@ -645,7 +645,7 @@ describe("TxLifecycleService", () => {
         token: mockToken,
         recipient: "user@example.com",
       })
-      expect(mockTxLifecycleService.createPaylinkTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.createPaylinkTransaction).not.toHaveBeenCalled()
     })
   })
 })
