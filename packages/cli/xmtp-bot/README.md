@@ -52,8 +52,37 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082`              |
 | `--aztec-node-url` / `AZTEC_NODE_URL`             | `http://localhost:8080`              |
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
-| `--network` / `NETWORK`                           | `sandbox`                            |
+| `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
+
+When `--network testnet` is set, the Aztec node URL defaults to
+`https://rpc.testnet.aztec-labs.com` (override with `--aztec-node-url` /
+`AZTEC_NODE_URL` if you run a private node). The backends (`ens-gateway`,
+`address-registry`, `bridge-relayer`) are still expected to run locally — start
+them with `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
+
+## Testnet quickstart
+
+```shell
+# 1. From repo root, start the backend services in testnet mode.
+./packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh
+
+# 2. In another terminal, register the bot against testnet. Use a distinct
+#    --tag so identity files for sandbox vs testnet stay separate.
+cd packages/cli/xmtp-bot
+pnpm start --network testnet --tag testnet-bot register
+
+# 3. Leave a listener open and/or send a payment.
+pnpm start --network testnet --tag testnet-bot listen
+pnpm start --network testnet --tag testnet-bot send-payment <phone-tag> 1
+```
+
+Sends take noticeably longer than on sandbox because the PXE has the prover
+**enabled** for testnet (real proofs are required). Expect tens of seconds per
+`send-payment`. Funding via `bridge.drip_to_private` only works if your testnet
+deployment uses a bridge that permits open drips — otherwise the bot needs to
+be funded manually from the mobile wallet to its L2 address (printed on first
+`register`).
 
 `XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1` enables
 debug-level logs.

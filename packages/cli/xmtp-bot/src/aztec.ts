@@ -24,6 +24,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  Network,
   ObsidionFeeJuicePaymentMethod,
   TokenService,
   TokenBridgeService,
@@ -139,9 +140,11 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createAztecNodeClient(nodeUrl)
 
-  // proverEnabled: false on sandbox matches the relayer pattern.
-  const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled: false })
-  log.info("PXE created (prover disabled)")
+  // Prover off on sandbox (fast iteration), on for testnet/mainnet where the
+  // network rejects unproven txs. Matches `bridge-relayer` (createRelayerBackend.ts:79).
+  const proverEnabled = network !== Network.SANDBOX
+  const backend = await ObsidionWalletBackend.create(aztecNode, { proverEnabled })
+  log.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Fresh ContractService scoped to this run. The mobile path uses a singleton;
   // ours is local so we don't pollute global state if multiple wallets share a

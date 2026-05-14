@@ -1,7 +1,11 @@
+import { Network, TESTNET_NODE_URL, AZTEC_NODE_URL } from "@obsidion/sdk"
 import { z } from "zod"
 
 export const XMTP_ENVS = ["dev", "production", "local"] as const
 export type XmtpEnv = (typeof XMTP_ENVS)[number]
+
+export const NETWORKS = [Network.SANDBOX, Network.TESTNET] as const
+export type SupportedNetwork = (typeof NETWORKS)[number]
 
 export interface ResolvedConfig {
   ensGatewayUrl: string
@@ -26,14 +30,23 @@ export interface ConfigOverrides {
 const DEFAULTS: ResolvedConfig = {
   ensGatewayUrl: "http://localhost:5030",
   addressRegistryUrl: "http://localhost:8082",
-  aztecNodeUrl: "http://localhost:8080",
+  aztecNodeUrl: AZTEC_NODE_URL,
   xmtpEnv: "dev",
   // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
   // must use the same value or resolvers return 404.
   rollupId: "",
-  network: "sandbox",
+  network: Network.SANDBOX,
   home: defaultHome(),
+}
+
+// Per-network node URL defaults. Backends (ens-gateway, address-registry,
+// bridge-relayer) are still expected to run locally on testnet — see
+// `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` — so only
+// the Aztec node URL switches automatically.
+const NETWORK_NODE_URLS: Record<SupportedNetwork, string> = {
+  [Network.SANDBOX]: AZTEC_NODE_URL,
+  [Network.TESTNET]: TESTNET_NODE_URL,
 }
 
 export async function fetchRollupIdFromNode(aztecNodeUrl: string): Promise<string> {
@@ -71,6 +84,7 @@ function defaultHome(): string {
 }
 
 const xmtpEnvSchema = z.enum(XMTP_ENVS)
+const networkSchema = z.enum(NETWORKS)
 
 export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
   const envFromVar = process.env.XMTP_BOT_ENV
@@ -82,6 +96,14 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
     )
   }
 
+  const networkCandidate = overrides.network ?? process.env.NETWORK ?? DEFAULTS.network
+  const parsedNetwork = networkSchema.safeParse(networkCandidate)
+  if (!parsedNetwork.success) {
+    throw new Error(
+      `Invalid network "${networkCandidate}". Expected one of: ${NETWORKS.join(", ")}`,
+    )
+  }
+
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
@@ -90,10 +112,12 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
       process.env.ADDRESS_REGISTRY_URL ??
       DEFAULTS.addressRegistryUrl,
     aztecNodeUrl:
-      overrides.aztecNodeUrl ?? process.env.AZTEC_NODE_URL ?? DEFAULTS.aztecNodeUrl,
+      overrides.aztecNodeUrl ??
+      process.env.AZTEC_NODE_URL ??
+      NETWORK_NODE_URLS[parsedNetwork.data],
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
-    network: overrides.network ?? process.env.NETWORK ?? DEFAULTS.network,
+    network: parsedNetwork.data,
     home: overrides.home ?? DEFAULTS.home,
   }
 }
