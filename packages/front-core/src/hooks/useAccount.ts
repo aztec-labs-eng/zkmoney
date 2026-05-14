@@ -256,9 +256,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 5. Submit directly to PXE (no signing key needed)
       updateStatus?.("Proving recovery transaction...")
-      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, [
-        txRequest.origin,
-      ])
+      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, {
+        scopes: [txRequest.origin],
+      })
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 

@@ -69,5 +69,5 @@ export const getHardcodedArtifact = async (
     artifactJson = ObsidionFPCContractArtifactJson
   }
 
-  return loadContractArtifact(artifactJson as NoirCompiledContract)
+  return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
 }
