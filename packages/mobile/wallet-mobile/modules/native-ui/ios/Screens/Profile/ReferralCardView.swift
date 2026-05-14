@@ -46,3 +46,17 @@ struct ReferralCardView: View {
         .accessibilityLabel("Referral rewards. Earn up to \(amountLabel). \(perInviteLabel) per invite.")
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ReferralCardView(
+            amountLabel: "$120",
+            perInviteLabel: "$10",
+            onTap: { print("referral_tap") }
+        )
+        .padding(20)
+    }
+}

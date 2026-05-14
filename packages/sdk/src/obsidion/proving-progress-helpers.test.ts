@@ -29,7 +29,7 @@ describe("proveTxWithProgress", () => {
       },
     }
 
-    await proveTxWithProgress(stubPxe, {} as any, [])
+    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] })
     expect(proveTxCalled).toBe(true)
     expect(emitsAtProveTxEntry).toBe(1)
     expect(events[0]?.stage).toBe(ProvingStage.Simulating)
@@ -41,7 +41,7 @@ describe("proveTxWithProgress", () => {
         throw new Error("simulation reverted")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, [])).rejects.toThrow("simulation reverted")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("simulation reverted")
   })
 
   it("emits reset when pxe.proveTx fails so UI clears stranded stage state", async () => {
@@ -53,7 +53,7 @@ describe("proveTxWithProgress", () => {
         throw new Error("circuit failed")
       },
     }
-    await expect(proveTxWithProgress(stubPxe, {} as any, [])).rejects.toThrow("circuit failed")
+    await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("circuit failed")
     expect(resetCount).toBe(1)
   })
 })

@@ -270,3 +270,19 @@ struct AddFundsSheetContentView: View {
         .cardContainer()
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            AddFundsSheetContentView(
+                onConnectWalletTap: { print("connect_wallet") },
+                onFaucetTap: { print("faucet") }
+            )
+        }
+        .ignoresSafeArea()
+    }
+}

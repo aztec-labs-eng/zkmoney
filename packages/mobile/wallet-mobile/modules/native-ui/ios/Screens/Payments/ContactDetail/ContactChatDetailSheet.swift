@@ -191,3 +191,66 @@ struct ContactChatDetailSheet: View {
         }
     }
 }
+
+// MARK: - Preview
+
+private let previewChatDetailContact = PaymentContact(
+    id: "alice",
+    name: "Alice Anderson",
+    tag: "@alice",
+    address: nil,
+    addressKind: "aztec-l2",
+    provenance: nil,
+    avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+)
+
+#Preview("Sent transfer") {
+    ContactChatDetailSheet(
+        variant: .transfer(isSent: true),
+        amount: "-$25.00",
+        contact: previewChatDetailContact,
+        date: "03 February, 11:15",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") }
+    )
+}
+
+#Preview("Received transfer") {
+    ContactChatDetailSheet(
+        variant: .transfer(isSent: false),
+        amount: "+$42.00",
+        contact: previewChatDetailContact,
+        date: "03 February, 11:15",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") }
+    )
+}
+
+#Preview("Outgoing request") {
+    ContactChatDetailSheet(
+        variant: .outgoingRequest,
+        amount: "$50.00",
+        contact: previewChatDetailContact,
+        date: "03 February, 11:15",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") },
+        onCancelRequest: { print("cancel_request") }
+    )
+}
+
+#Preview("Incoming request") {
+    ContactChatDetailSheet(
+        variant: .incomingRequest,
+        amount: "$75.00",
+        contact: previewChatDetailContact,
+        date: "03 February, 11:15",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") },
+        onAccept: { print("accept") },
+        onDecline: { print("decline") }
+    )
+}

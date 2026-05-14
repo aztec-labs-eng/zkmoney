@@ -18,8 +18,7 @@ Pod::Spec.new do |s|
   }
 
   s.pod_target_xcconfig = {
-    'DEFINES_MODULE' => 'YES',
-    'SWIFT_COMPILATION_MODE' => 'wholemodule'
+    'DEFINES_MODULE' => 'YES'
   }
 
   s.source_files = "**/*.{h,m,swift}"

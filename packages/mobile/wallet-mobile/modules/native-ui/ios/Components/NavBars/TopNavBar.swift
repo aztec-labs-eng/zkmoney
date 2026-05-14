@@ -106,3 +106,41 @@ struct TopNavIconButton: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("String title + both slots") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            TopNavBar(
+                title: "Activity",
+                leading: {
+                    TopNavIconButton(systemName: "line.3.horizontal.decrease", accessibilityLabel: "Filter", action: { print("filter") })
+                },
+                trailing: {
+                    TopNavIconButton(systemName: "magnifyingglass", accessibilityLabel: "Search", action: { print("search") })
+                }
+            )
+            Spacer()
+        }
+    }
+}
+
+#Preview("Stacked title") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            TopNavBar(
+                title: { TopNavBarStackedTitle(name: "Honk", handle: "@honktheg00se") },
+                leading: {
+                    TopNavIconButton(systemName: "chevron.left", accessibilityLabel: "Back", action: { print("back") })
+                },
+                trailing: {
+                    TopNavIconButton(systemName: "ellipsis", accessibilityLabel: "More", action: { print("more") })
+                }
+            )
+            Spacer()
+        }
+    }
+}

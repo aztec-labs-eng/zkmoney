@@ -510,3 +510,54 @@ private extension View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
+
+// MARK: - Preview
+
+#Preview("Empty Recent") {
+    let vm = OnchainWithdrawViewModel()
+    vm.visible = true
+    vm.recentWallets = []
+    vm.balanceDisplay = "500.00 USDC"
+    vm.balanceRaw = 500
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        OnchainWithdrawContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSubmit: { addr, alias, amount, prov in
+                print("submit \(addr) \(alias) \(amount) \(prov)")
+            }
+        )
+    }
+}
+
+#Preview("With Recent Wallets") {
+    let vm = OnchainWithdrawViewModel()
+    vm.visible = true
+    vm.recentWallets = [
+        OnchainWithdrawRecentWallet(
+            id: "1",
+            address: "0x1234567890abcdef1234567890abcdef12345678",
+            alias: "Trezor",
+            imageUrl: nil,
+            provenance: "deposit-attested"
+        ),
+        OnchainWithdrawRecentWallet(
+            id: "2",
+            address: "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+            alias: "Cold Storage",
+            imageUrl: nil,
+            provenance: "saved-recipient"
+        ),
+    ]
+    vm.balanceDisplay = "1,234.56 USDC"
+    vm.balanceRaw = 1234.56
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        OnchainWithdrawContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSubmit: { _, _, _, _ in print("submit") }
+        )
+    }
+}

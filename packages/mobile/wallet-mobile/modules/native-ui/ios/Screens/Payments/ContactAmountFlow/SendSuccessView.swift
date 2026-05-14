@@ -79,3 +79,23 @@ struct SendSuccessView: View {
             .frame(width: 201, height: 207)
     }
 }
+
+// MARK: - Preview
+
+#Preview("Sent") {
+    SendSuccessView(
+        title: "Funds sent!",
+        subtitle: "Transaction complete, the funds should arrive in seconds",
+        autoDismissSeconds: 5,
+        onDone: { print("done") }
+    )
+}
+
+#Preview("Requested") {
+    SendSuccessView(
+        title: "Request sent!",
+        subtitle: "Your request has been delivered. You'll be notified once it's fulfilled.",
+        autoDismissSeconds: 5,
+        onDone: { print("done") }
+    )
+}

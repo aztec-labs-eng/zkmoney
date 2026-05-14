@@ -252,3 +252,19 @@ private struct WithdrawFundsIconShape: Shape {
         return p
     }
 }
+
+// MARK: - Preview
+
+#Preview("Visible") {
+    let vm = OnchainTransferSheetViewModel()
+    vm.visible = true
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        OnchainTransferSheetWrapperView(
+            viewModel: vm,
+            onDismiss: { print("dismiss") },
+            onDepositTap: { print("deposit") },
+            onWithdrawTap: { print("withdraw") }
+        )
+    }
+}

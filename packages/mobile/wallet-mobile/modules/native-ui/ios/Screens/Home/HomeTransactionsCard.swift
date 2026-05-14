@@ -204,3 +204,72 @@ struct HomeTransactionsCard: View {
         )
     }
 }
+
+// MARK: - Preview
+
+private struct HomeTransactionsCardPreviewHost: View {
+    @State private var activeTab: Int = 0
+    let transactions: [HomeTransaction]
+    let pendingTransactions: [HomeTransaction]
+    let showDepositOverlay: Bool
+
+    var body: some View {
+        ZStack {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            HomeTransactionsCard(
+                tabs: ["Transactions", "Pending"],
+                activeTab: $activeTab,
+                transactions: transactions,
+                pendingTransactions: pendingTransactions,
+                showDepositOverlay: showDepositOverlay,
+                emptyTitle: "Deposit Funds",
+                emptyDescription: "Add funds to get started with private payments",
+                ctaTitle: "Deposit",
+                onCTATap: { print("cta") },
+                onSeeAllTap: { print("see_all") },
+                onTransactionTap: { id in print("tap \(id)") }
+            )
+            .padding(24)
+        }
+    }
+}
+
+#Preview("Deposit Overlay") {
+    HomeTransactionsCardPreviewHost(
+        transactions: [],
+        pendingTransactions: [],
+        showDepositOverlay: true
+    )
+}
+
+#Preview("With Transactions") {
+    HomeTransactionsCardPreviewHost(
+        transactions: [
+            HomeTransaction(
+                id: "tx-1",
+                counterparty: "Alice",
+                timestamp: Date().addingTimeInterval(-3600),
+                amount: "+$120.00",
+                kind: .received
+            ),
+            HomeTransaction(
+                id: "tx-2",
+                counterparty: "Bob",
+                timestamp: Date().addingTimeInterval(-7200),
+                amount: "-$45.00",
+                kind: .sent
+            ),
+        ],
+        pendingTransactions: [
+            HomeTransaction(
+                id: "tx-3",
+                counterparty: "Bridge",
+                timestamp: Date(),
+                amount: "+$500.00",
+                kind: .deposit,
+                pending: true
+            ),
+        ],
+        showDepositOverlay: false
+    )
+}

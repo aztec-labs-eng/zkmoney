@@ -170,9 +170,8 @@ export class TokenBridgeService extends ServiceContractBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await this.deployContract([portal], {
-      ...sendOptions,
-      contractAddressSalt: Fr.random(),
+    const bridge = await this.deployContract([admin, portal, l1ChainId], sendOptions, {
+      salt: Fr.random(),
       universalDeploy: true,
     })
 

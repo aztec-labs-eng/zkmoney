@@ -660,3 +660,80 @@ private extension View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
+
+// MARK: - Preview
+
+#Preview("Amount Step") {
+    let vm = WithdrawFundsViewModel()
+    vm.visible = true
+    vm.step = "amount"
+    vm.recipientAddress = "0x1234567890abcdef1234567890abcdef12345678"
+    vm.recipientAlias = "Trezor"
+    vm.recipientProvenance = "deposit-attested"
+    vm.balanceDisplay = "500.00 USDC"
+    vm.balanceRaw = 500
+    vm.tokenSymbol = "USDC"
+    vm.etaText = "~15 minutes"
+    vm.currentUserName = "Honk"
+    vm.currentUserHandle = "@honktheg00se"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        WithdrawFundsContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onAmountEntered: { amt in print("amount_\(amt)") },
+            onConfirmTap: { print("confirm") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Confirm Step") {
+    let vm = WithdrawFundsViewModel()
+    vm.visible = true
+    vm.step = "confirm"
+    vm.recipientAddress = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+    vm.recipientAlias = "Cold Storage"
+    vm.recipientProvenance = "saved-recipient"
+    vm.amount = "25"
+    vm.balanceDisplay = "500.00 USDC"
+    vm.balanceRaw = 500
+    vm.tokenSymbol = "USDC"
+    vm.etaText = "~15 minutes"
+    vm.currentUserName = "Honk"
+    vm.currentUserHandle = "@honktheg00se"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        WithdrawFundsContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onAmountEntered: { _ in },
+            onConfirmTap: { print("confirm") },
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}
+
+#Preview("Failed Step") {
+    let vm = WithdrawFundsViewModel()
+    vm.visible = true
+    vm.step = "failed"
+    vm.recipientAddress = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+    vm.recipientAlias = "Cold Storage"
+    vm.amount = "25"
+    vm.errorMessage = "Network error: unable to reach the relayer. Please try again."
+    vm.tokenSymbol = "USDC"
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        WithdrawFundsContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onAmountEntered: { _ in },
+            onConfirmTap: {},
+            onDone: { print("done") },
+            onRetry: { print("retry") }
+        )
+    }
+}

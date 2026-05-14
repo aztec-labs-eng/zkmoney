@@ -154,3 +154,60 @@ struct ActivityListRow: View {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Received, no actions") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "1",
+                counterparty: "Honk",
+                timestamp: Date(),
+                amount: "+$25.00",
+                kind: .received
+            )
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Incoming request with actions") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "2",
+                counterparty: "Alice",
+                counterpartyBadge: "verified",
+                timestamp: Date(),
+                amount: "$12.50",
+                kind: .incomingRequest,
+                phaseLabel: "Pending",
+                actions: [
+                    TransactionRowAction(title: "Decline", style: .neutral, onTap: { print("decline") }),
+                    TransactionRowAction(title: "Pay", style: .gradient, onTap: { print("pay") }),
+                ]
+            )
+        )
+        .padding(20)
+    }
+}
+
+#Preview("Sent — complete") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityListRow(
+            transaction: HomeTransaction(
+                id: "3",
+                counterparty: "Bob",
+                timestamp: Date(),
+                amount: "-$80.00",
+                kind: .sent,
+                phaseLabel: "Complete"
+            )
+        )
+        .padding(20)
+    }
+}

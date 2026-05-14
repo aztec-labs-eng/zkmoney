@@ -1,11 +1,6 @@
 import ExpoModulesCore
 import SwiftUI
 
-class ContactsViewModel: ObservableObject {
-    @Published var visible: Bool = false
-    @Published var contacts: [ContactOption] = []
-}
-
 public final class NativeContactsExpoView: ExpoView {
     private var hostingController: UIHostingController<ContactsView>?
     let viewModel = ContactsViewModel()

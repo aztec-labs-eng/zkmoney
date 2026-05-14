@@ -693,3 +693,76 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
         }
     }
 }
+
+// MARK: - Preview
+
+#Preview("Completed Send") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-1",
+            kind: .transferSent,
+            counterparty: "Alice",
+            amount: "$120.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [
+                ActivityTxStep(label: "Submitted", status: .done, trailing: "18:30:02"),
+                ActivityTxStep(label: "Mining on L2", status: .done, trailing: "18:30:18"),
+                ActivityTxStep(label: "Confirmed", status: .done, trailing: "18:30:41"),
+                ActivityTxStep(label: "Completed", status: .done, trailing: "18:30:42"),
+            ]
+        ),
+        onClose: { print("close") },
+        onDelete: { print("delete") }
+    )
+}
+
+#Preview("Pending Deposit") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-2",
+            kind: .deposit,
+            counterparty: "Bridge",
+            amount: "$500.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "Pending",
+            state: .pending(progress: 0.4, timeRemaining: "3 minutes remaining..."),
+            steps: [
+                ActivityTxStep(label: "L1 confirmed", status: .done, trailing: "18:30:02"),
+                ActivityTxStep(label: "Detected", status: .active),
+                ActivityTxStep(label: "Swept", status: .upcoming),
+                ActivityTxStep(label: "Claimed", status: .upcoming),
+                ActivityTxStep(label: "Completed", status: .upcoming),
+            ]
+        ),
+        onClose: { print("close") }
+    )
+}
+
+#Preview("Paylink Awaiting Claim") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-3",
+            kind: .paylink,
+            counterparty: "Alice",
+            amount: "$50.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1",
+            state: .awaitingClaim,
+            steps: [],
+            paylink: ActivityTxPaylinkInfo(
+                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURLSuffix: "(...)",
+                claimMethod: "X handle",
+                claimableBy: "@michaelliot",
+                createdAt: "25-02-2026 20:54:26",
+                expirationStatus: "Expires in 3 days · 16 Feb, 16:42"
+            )
+        ),
+        onClose: { print("close") },
+        onCopyLink: { print("copy") },
+        onShareLink: { print("share") },
+        onCancelReclaim: { print("cancel_reclaim") }
+    )
+}

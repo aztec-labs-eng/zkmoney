@@ -5,11 +5,7 @@ import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import {
-  ContractName,
-  DEFAULT_CONTRACTS,
-  ObsidionTokenBridgeContract,
-} from "@obsidion/contracts"
+import { ContractName, DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
@@ -277,20 +273,20 @@ export class TokenService extends ServiceContractBase {
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
+    const deployMethod = Contract.deploy(
+      this.wallet,
+      tokenArtifact,
+      [name, symbol, decimals, minter, admin],
+      "constructor_with_minter",
+      { salt: Fr.random(), universalDeploy: true },
+    )
+
     if (options?.profile) {
       const deployMethod = ObsidionTokenBridgeContract.deploy(this.wallet, bridgeArtifact, portal)
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await ObsidionTokenBridgeContract.deploy(
-      this.wallet,
-      bridgeArtifact,
-      portal,
-    ).send({
-      contractAddressSalt: Fr.random(),
-      universalDeploy: true,
-      ...sendOptions,
-    })
+    const deploy = await deployMethod.send(sendOptions)
 
     this.bridgeContract = deploy.contract as ObsidionTokenBridgeContract
     this.contractAddress = this.bridgeContract.address

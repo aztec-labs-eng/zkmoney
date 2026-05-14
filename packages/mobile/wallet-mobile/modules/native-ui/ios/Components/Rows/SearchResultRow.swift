@@ -40,3 +40,24 @@ struct SearchResultRow: View {
         .buttonStyle(.plain)
     }
 }
+
+// MARK: - Preview
+
+#Preview {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack(spacing: 12) {
+            SearchResultRow(
+                title: "honktheg00se.zk",
+                subtitle: "ENS address",
+                onTap: { print("tap_honk") }
+            )
+            SearchResultRow(
+                title: "0x1234…abcd",
+                subtitle: "Aztec address",
+                onTap: { print("tap_address") }
+            )
+        }
+        .padding(20)
+    }
+}

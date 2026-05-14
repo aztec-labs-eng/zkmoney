@@ -1,10 +1,6 @@
 import ExpoModulesCore
 import SwiftUI
 
-class AddFundsSheetViewModel: ObservableObject {
-    @Published var visible: Bool = false
-}
-
 public final class NativeAddFundsSheetExpoView: ExpoView {
     private var hostingController: UIHostingController<AddFundsSheetWrapperView>?
     let viewModel = AddFundsSheetViewModel()

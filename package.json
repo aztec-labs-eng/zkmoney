@@ -7,14 +7,15 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0-nightly.20260421 --newVersion v4.3.0-nightly.20260421",
+    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0-nightly.20260513 --newVersion v4.3.0-nightly.20260513",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend",
     "clean-build": "./scripts/nuke-and-rebuild.sh",
-    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh"
+    "launch:ios": "./packages/mobile/wallet-mobile/scripts/dev-up.sh",
+    "preview:ios": "open packages/mobile/wallet-mobile/modules/native-ui/PreviewApp/PreviewApp.xcodeproj"
   },
   "engines": {
     "node": ">=20.10.0"

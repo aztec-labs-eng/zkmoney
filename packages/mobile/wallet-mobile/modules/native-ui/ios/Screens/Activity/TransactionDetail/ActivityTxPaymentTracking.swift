@@ -120,3 +120,31 @@ private struct DottedVerticalLine: Shape {
         return path
     }
 }
+
+// MARK: - Preview
+
+#Preview("All Done") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxPaymentTracking(steps: [
+            ActivityTxStep(label: "Submitted", status: .done, trailing: "18:30:02"),
+            ActivityTxStep(label: "Mining on L2", status: .done, trailing: "18:30:18"),
+            ActivityTxStep(label: "Confirmed", status: .done, trailing: "18:30:41"),
+            ActivityTxStep(label: "Completed", status: .done, trailing: "18:30:42"),
+        ])
+        .padding(24)
+    }
+}
+
+#Preview("In Progress") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        ActivityTxPaymentTracking(steps: [
+            ActivityTxStep(label: "Submitted", status: .done, trailing: "18:30:02"),
+            ActivityTxStep(label: "Mining on L2", status: .active),
+            ActivityTxStep(label: "Confirmed", status: .upcoming, trailing: "3 minutes remaining"),
+            ActivityTxStep(label: "Completed", status: .upcoming),
+        ])
+        .padding(24)
+    }
+}

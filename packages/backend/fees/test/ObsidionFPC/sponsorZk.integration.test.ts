@@ -289,14 +289,14 @@ describe("ZK Sponsor Flow Integration", () => {
     const fpcDerivedKeys = await deriveKeys(fpcSecret)
 
     console.log("Deploying ObsidionFPC...")
-    const deployment = ObsidionFPCContract.deployWithPublicKeys(
-      fpcDerivedKeys.publicKeys,
+    const deployment = ObsidionFPCContract.deploy(
       wallet,
       fpcArtifact,
       deployerAccount.getAddress(),
       MAX_FEE,
       rootCaHash,
       vkeyHash,
+      { publicKeys: fpcDerivedKeys.publicKeys },
     )
 
     const deployResult = await deployment.send(deployOptions)
