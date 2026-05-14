@@ -5,7 +5,7 @@ import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
-  TransactionService,
+  TxLifecycleService,
   usePaylinkEmail,
   usePaylink,
   useAccountContext,
@@ -412,7 +412,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // pre-minted queue entry (started by `startTrackingTx`) as CANCELLED so
   // no orphan PROVING row is left behind. Mirror SendFundsLinkNative.tsx:346-352.
   const closeQueueEntryAsCancelled = useCallback((queueId: string) => {
-    const transactionService = TransactionService.getInstance()
+    const transactionService = TxLifecycleService.getInstance()
     transactionService.completeTransaction(
       queueId,
       QueueStatus.CANCELLED,
@@ -434,7 +434,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         inFlightAttemptRef.current = null
         return null
       }
-      const transactionService = TransactionService.getInstance()
+      const transactionService = TxLifecycleService.getInstance()
       let queueId: string
       try {
         queueId = await transactionService.startTrackingTx(

@@ -161,7 +161,7 @@ function makeLimiter(maxConcurrent: number) {
 }
 
 /**
- * TxLifecycleService — formerly TransactionService. Owns every in-flight tx's
+ * TxLifecycleService. Owns every in-flight tx's
  * lifecycle: the existing UI tx history facade (queue manager + transaction
  * storage rows) AND the new Cancel / Speed Up race surface introduced in U7.
  *
@@ -194,7 +194,7 @@ function makeLimiter(maxConcurrent: number) {
  *   are deduped via `activeExpirations` (process-local Set, JS-single-threaded
  *   = atomic).
  *
- * For the existing `TransactionService` surface (recordTransaction,
+ * For the existing `TxLifecycleService` surface (recordTransaction,
  * completeTransaction, getTransactions, ...), the public method signatures
  * are preserved verbatim so downstream callers compile unchanged.
  */
@@ -209,7 +209,7 @@ export class TxLifecycleService {
   private static readonly WITHDRAWAL_STORAGE_BOOTSTRAP_ERROR =
     "First call to WithdrawalStorage.get() requires a storage adapter"
 
-  // ── Existing TransactionService state ────────────────────────────────────
+  // ── Existing TxLifecycleService state ────────────────────────────────────
   private serviceSubscriptions = new Map<
     string,
     {
@@ -322,7 +322,7 @@ export class TxLifecycleService {
 
   /**
    * Backward-compat singleton accessor — the one used by every existing
-   * `TransactionService.getInstance()` caller. Returns the same instance as
+   * `TxLifecycleService.getInstance()` caller. Returns the same instance as
    * `get()` but does NOT install race-tracking dependencies. Code that needs
    * the race surface must call `get(opts)` once at boot before reading via
    * `getInstance()`.
@@ -398,7 +398,7 @@ export class TxLifecycleService {
   }
 
   // ─────────────────────────────────────────────────────────────────────────
-  // EXISTING TransactionService surface — preserved verbatim
+  // EXISTING TxLifecycleService surface — preserved verbatim
   // ─────────────────────────────────────────────────────────────────────────
 
   /**

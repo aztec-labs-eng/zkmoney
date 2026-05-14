@@ -10,7 +10,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
-import { TransactionService, TransactionStorage } from "src/core"
+import { TxLifecycleService, TransactionStorage } from "src/core"
 import {
   useAccountContext,
   useAssetContext,
@@ -67,7 +67,7 @@ export const usePaylink = () => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
-  const transactionService = TransactionService.getInstance()
+  const transactionService = TxLifecycleService.getInstance()
 
   useEffect(() => {
     const initService = async () => {

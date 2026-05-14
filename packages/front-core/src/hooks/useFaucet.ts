@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { assert } from "ts-essentials"
-import { TransactionService, getEstTime, TokenStorage } from "../core"
+import { TxLifecycleService, getEstTime, TokenStorage } from "../core"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import {
   ContractName,
@@ -14,7 +14,7 @@ import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 export function useFaucet(bridgeService: TokenBridgeService | null) {
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
-      const transactionService = TransactionService.getInstance()
+      const transactionService = TxLifecycleService.getInstance()
 
       if (!bridgeService) {
         throw new Error("Bridge Service not available")

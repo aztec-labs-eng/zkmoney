@@ -2,10 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, AppState, type AppStateStatus } from "react-native"
 import { useFocusEffect } from "expo-router"
 import {
-  TransactionService,
+  TxLifecycleService,
   TransferBroadcaster,
   TxRaceStorage,
-  TxLifecycleService,
   getEstTime,
   ASSET_CONSTANTS,
   type TagService,
@@ -176,7 +175,7 @@ interface UsePaymentFlowArgs {
 
 /**
  * Owns the contact send/request flow: amount/confirm/sending/success/failed
- * state machine, the verbatim send pipeline (`TransactionService` →
+ * state machine, the verbatim send pipeline (`TxLifecycleService` →
  * `sendToken` → `recordTransaction` → `txPromise` →
  * `provingProgress.emitStageComplete("mining")` → `announceTransfer` →
  * `completeTransaction`), the proving-progress subscription, and the
@@ -529,7 +528,7 @@ export function usePaymentFlow({
     // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
     // can reason about identity by op id alone.
     const operationId = nextOperationId("send")
-    const transactionService = TransactionService.getInstance()
+    const transactionService = TxLifecycleService.getInstance()
     let queueId: string | undefined
 
     try {

@@ -7,7 +7,6 @@ import {
 } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
-  TransactionService,
   TxLifecycleService,
   usePaylinkEmail,
   usePaylink,
@@ -481,7 +480,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           inFlightAttemptRef.current = null
           return
         }
-        const transactionService = TransactionService.getInstance()
+        const transactionService = TxLifecycleService.getInstance()
         let queueId: string
         try {
           queueId = await transactionService.startTrackingTx(
@@ -754,7 +753,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkStep("success")
       return
     }
-    const transactionService = TransactionService.getInstance()
+    const transactionService = TxLifecycleService.getInstance()
     // Refund AbortError cleanup helper. When
     // `refundAwaitingPreDispatchAbortRef.current` is STILL true at AbortError
     // time, `requestLocalCancel` returned `'no-active-prove'` /
@@ -765,7 +764,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     // No-op when the flag is already false (the happy and aborted-local
     // paths). linkStep is already "success" from handleRefundCancel/handleBack.
     const stuckRefundCleanupIfNoOpCancel = (
-      txService: ReturnType<typeof TransactionService.getInstance>,
+      txService: ReturnType<typeof TxLifecycleService.getInstance>,
     ): void => {
       if (!refundAwaitingPreDispatchAbortRef.current) return
       const stuckIds = refundIdsRef.current

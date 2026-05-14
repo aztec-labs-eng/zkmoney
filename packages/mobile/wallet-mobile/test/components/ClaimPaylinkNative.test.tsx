@@ -98,14 +98,10 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
-  TransactionService: {
+  TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,
       completeTransaction: mocks.completeTransaction,
-    }),
-  },
-  TxLifecycleService: {
-    getInstance: () => ({
       cancelPreSubmitByQueueId: mocks.cancelPreSubmitByQueueId,
     }),
   },
