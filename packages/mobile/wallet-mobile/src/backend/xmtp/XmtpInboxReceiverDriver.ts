@@ -38,7 +38,12 @@
 
 import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
 
-import { type IStorageAdapter, type ReceiveInput, type ReceiveStatus } from "@obsidion/front-core"
+import {
+  type IStorageAdapter,
+  type PendingReceiveHintStore,
+  type ReceiveInput,
+  type ReceiveStatus,
+} from "@obsidion/front-core"
 
 /**
  * Structural surface the driver consumes from `TransferReceiver`. Using a
@@ -105,6 +110,7 @@ export interface XmtpInboxReceiverDriverOptions {
    */
   currentAccount: () => Promise<CurrentAccountInfo | null>
   asyncStorage: IStorageAdapter
+  hintStore?: Pick<PendingReceiveHintStore, "upsertHint">
   logger?: DriverLogger
   /** Override for tests; defaults to POLL_INTERVAL_MS. */
   pollIntervalMs?: number
@@ -217,7 +223,7 @@ export class XmtpInboxReceiverDriver {
     // triggers a reset rather than silently skipping unread messages.
     const liveInstallationId = this.opts.xmtp.installationId
     if (liveInstallationId && this.state.installationId !== liveInstallationId) {
-      this.log("installationId mismatch — resetting cursor map", {
+      this.debug("installationId mismatch — resetting cursor map", {
         was: this.state.installationId,
         now: liveInstallationId,
       })
@@ -427,6 +433,33 @@ export class XmtpInboxReceiverDriver {
       })
 
       if (result.status === "deferred") {
+        if (result.reason === "block-not-yet-available" && result.pendingHint) {
+          if (!this.opts.hintStore) {
+            this.warn("block-not-yet-available returned pendingHint but no hintStore is wired", {
+              convId,
+              msgId: msg.id,
+            })
+            this.state.cursors[convId] = advancedTo
+            return { budgetRemaining, exhaustedMidConversation: false }
+          }
+
+          try {
+            await this.opts.hintStore.upsertHint({
+              ...result.pendingHint,
+              accountAddress: currentAccount.l2Address,
+              networkId: currentAccount.rollupId,
+              receivedAt: Date.now(),
+            })
+          } catch (err) {
+            this.warn("pending hint write failed", { convId, msgId: msg.id, err })
+            this.state.cursors[convId] = advancedTo
+            return { budgetRemaining, exhaustedMidConversation: false }
+          }
+
+          advancedTo = msg.sentNs
+          continue
+        }
+
         // Hold the line at the last successfully-processed message. The
         // next cycle will re-feed this one and any after it.
         this.state.cursors[convId] = advancedTo
@@ -478,21 +511,12 @@ export class XmtpInboxReceiverDriver {
     }
   }
 
-  private log(...args: unknown[]): void {
-    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
-    else console.log("[XmtpInboxReceiverDriver]", ...args)
-  }
-
   private warn(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
     else console.warn("[XmtpInboxReceiverDriver]", ...args)
   }
 
-  /**
-   * No-op when `opts.debug` is false. Wraps console.log under the same
-   * `[XmtpInboxReceiverDriver]` prefix as `log`/`warn` so dev output is
-   * grep-friendly. Drop once the receive flow is exercised end-to-end.
-   */
+  /** No-op when `opts.debug` is false. */
   private debug(...args: unknown[]): void {
     if (!this.debugEnabled) return
     if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)

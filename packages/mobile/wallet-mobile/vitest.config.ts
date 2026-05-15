@@ -22,7 +22,10 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
-      "src": path.resolve(__dirname, "./src"),
+      // The front-core test shim re-exports selected source files. Those files
+      // still contain package-local `src/...` imports, so resolve bare `src`
+      // through front-core rather than the mobile app during Vitest runs.
+      "src": path.resolve(__dirname, "../../front-core/src"),
       // Tests `vi.mock` heavy packages with factories, but Vite still has
       // to resolve the module ID before mocking can intercept — and CI
       // (ci-mobile.yml) only builds `@obsidion/core`, so compiled entries
@@ -38,6 +41,9 @@ export default defineConfig({
       ),
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
+      "@obsidion/l1-bridge/stealth": path.resolve(__dirname, "../../l1-bridge/src/stealth.ts"),
+      "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
+      "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/react-native-keys": path.resolve(
