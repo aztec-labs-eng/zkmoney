@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: full Cancel flow against the public Aztec testnet.
+ * Testnet E2E: full Cancel flow against the public Aztec testnet.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Funded via
  * Obsidion's own `sponsorFPC` (resolved through the address-registry

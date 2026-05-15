@@ -1,5 +1,5 @@
 /**
- * U5: Race-terminal handlers for withdraw rows.
+ * Race-terminal handlers for withdraw rows.
  *
  * Pure module-level functions (NOT a hook). Drive the four-branch race-
  * terminal logic for L2 withdraw rows so the cross-store cancel router and
@@ -50,8 +50,8 @@ export async function handleWithdrawRaceTerminal(
   event: { originalTxHash: string; record: TxRaceRecord },
   deps: WithdrawRaceHandlerDeps,
 ): Promise<void> {
-  // Codex round-3 SHOULD-FIX: defensively await `storage.load()` before
-  // probing the L2-hash index. The boot subscriber is registered shortly
+  // Defensively await `storage.load()` before probing the L2-hash
+  // index. The boot subscriber is registered shortly
   // before `withdrawalStorage.load()` resolves; a poll tick that fires
   // during the load gap previously no-op'd because the in-memory index
   // was empty. `load()` is cheap on subsequent calls (the underlying
@@ -142,7 +142,7 @@ export function findWithdrawalByL2Hash(
 }
 
 /**
- * Codex round-4 SHOULD-FIX: dispatch already-terminal race records through
+ * Dispatch already-terminal race records through
  * the handler at boot. Extracted from `app/_layout.tsx` so the replay logic
  * is independently testable (the boot wiring is a thin shell around it).
  *

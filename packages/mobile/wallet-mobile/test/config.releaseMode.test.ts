@@ -32,7 +32,7 @@ async function importConfig(): Promise<typeof import("../src/config")> {
   return import("../src/config")
 }
 
-describe("config.ts U4 release-mode assertion", () => {
+describe("config.ts release-mode assertion", () => {
   beforeEach(() => {
     vi.resetModules()
   })

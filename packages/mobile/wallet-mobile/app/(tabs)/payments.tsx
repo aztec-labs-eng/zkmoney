@@ -219,7 +219,7 @@ export default function PaymentsTab() {
     onSendComplete,
     onRequestComplete,
     senderTag: currentWalletIdentity.tag,
-    // Off-chain Cancel surface (U1 cancel-refactor). Without this prop,
+    // Off-chain Cancel surface. Without this prop,
     // `paymentFlow.cancel()` falls into the no-wallet fallback that just
     // clears UI state — proving keeps running and the proven tx submits.
     wallet: obsidionWallet,

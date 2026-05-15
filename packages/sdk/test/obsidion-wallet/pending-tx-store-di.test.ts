@@ -136,7 +136,7 @@ afterEach(() => {
   provingProgress.clearOperationContext()
 })
 
-describe("ObsidionWallet — pendingTxStore DI (U3, R18)", () => {
+describe("ObsidionWallet — pendingTxStore DI", () => {
   it("defaults to InMemoryPendingTxStore when no opts.pendingTxStore is provided", () => {
     const stubPxe: any = {}
     const stubNode: any = {}
@@ -233,7 +233,7 @@ describe("ObsidionWallet — pendingTxStore DI (U3, R18)", () => {
 
     expect((result as any).txHash).toBeDefined()
     expect(stubNode.sendTx).toHaveBeenCalledTimes(1)
-    // The wallet itself does not implement post-submit polling — TxLifecycleService (U7) does.
+    // The wallet itself does not implement post-submit polling — TxLifecycleService does.
     // We assert it indirectly: no extra calls to node beyond sendTx + initial getTxEffect.
     // (getTxEffect is called once pre-submit to detect a settled-tx collision.)
     expect((stubNode.getTxEffect as any).mock.calls.length).toBe(1)

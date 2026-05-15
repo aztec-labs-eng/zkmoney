@@ -1,5 +1,5 @@
 /**
- * Unit tests for the cancel-pipeline AbortError helpers (U2).
+ * Unit tests for the cancel-pipeline AbortError helpers.
  *
  * - `makeAbortError` returns an unmarked AbortError (existing helper).
  * - `makePaylinkPreDispatchAbortError` returns a MARKED AbortError whose
@@ -13,7 +13,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "../../src/obsidion/cancel/abort.js"
 
-describe("cancel/abort helpers (U2)", () => {
+describe("cancel/abort helpers", () => {
   it("makeAbortError returns an Error with .name === 'AbortError'", () => {
     const e = makeAbortError()
     expect(e).toBeInstanceOf(Error)

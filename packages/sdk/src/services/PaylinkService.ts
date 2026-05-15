@@ -433,7 +433,7 @@ export class PaylinkService extends ServiceBase {
       })
     }
 
-    // U2: route through `wallet.sendTx` with the onProven hook so the deposit
+    // route through `wallet.sendTx` with the onProven hook so the deposit
     // tx becomes (a) cancellable both off-chain (via requestLocalCancel
     // aborting the prove) and on-chain (via proveCancel which pushes the
     // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`

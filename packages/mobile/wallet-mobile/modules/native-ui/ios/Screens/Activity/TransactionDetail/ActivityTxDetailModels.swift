@@ -9,7 +9,7 @@ enum ActivityTxKind {
     case incomingRequest   // contact asking the user to pay — hero shows their avatar
 }
 
-/// Race-leg classification for an activity row (U10).
+/// Race-leg classification for an activity row.
 ///
 /// `'send'` is the original tx the user submitted; `'cancel'` is the
 /// race-leg row the cancel flow persists alongside the original. The
@@ -20,7 +20,7 @@ enum ActivityTxLegKind: String {
     case cancel
 }
 
-/// U7/R6 (Codex round-3): original-flow kind classification.
+/// original-flow kind classification.
 ///
 /// Drives kind-aware copy in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
 /// `eligibilityMicrocopy`. Distinct from `ActivityTxLegKind` — `flowKind`
@@ -124,11 +124,11 @@ struct ActivityTxDetail: Identifiable {
     var bottomAction: ActivityTxBottomAction? = nil
     /// Optional explorer URL for bridge transaction detail CTAs.
     var explorerUrl: String? = nil
-    /// Race-leg classification for this row (U10). `'send'` for the original
+    /// Race-leg classification for this row. `'send'` for the original
     /// tx, `'cancel'` for the cancel race leg persisted alongside it.
     /// Defaults to `'send'` so existing callers compile unchanged.
     var leg: ActivityTxLegKind = .send
-    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// original-flow kind. Drives kind-aware copy
     /// in `CancelConfirmSheet`, `TxRaceTerminalPill`, and
     /// `eligibilityMicrocopy`. Defaults to `.send` — legacy rows with no
     /// flow kind on the wire decode to `.send` and continue rendering
@@ -142,13 +142,13 @@ struct ActivityTxDetail: Identifiable {
     /// Sibling cancel-leg rows to render under the original tx. Empty for
     /// a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []
-    /// U12 remediation state: drives the activity-row Cancel/Speed Up
+    /// Remediation state: drives the activity-row Cancel/Speed Up
     /// buttons + disclosure sheets + terminal pill. Nil for rows without
     /// remediation eligibility (no pending record, terminal already
     /// committed, etc.). Populated by the React-side
     /// `useActivityRowRemediation` hook and threaded through the bridge.
     var remediation: RowRemediationState? = nil
-    /// U3 (async-send pill): high-level pill rendered at the top of the
+    /// high-level pill rendered at the top of the
     /// detail sheet. Pre-derived in `transformTransactions` from
     /// `detailedStatus`, then overridden by the remediation hook when a race
     /// terminal lands. Nil for rows without async-send wiring (deposits,
@@ -165,7 +165,7 @@ enum ActivityTxHighLevelStatus: String {
     case replaced
 }
 
-/// U12 remediation state. Mirrors the `useActivityRowRemediation` hook
+/// Remediation state. Mirrors the `useActivityRowRemediation` hook
 /// surface so SwiftUI binds directly without re-deriving state.
 struct RowRemediationState {
     /// 'cancel' | nil. Drives the in-flight spinner UI.

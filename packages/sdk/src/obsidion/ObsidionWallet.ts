@@ -225,7 +225,7 @@ interface ParkedProveSlot {
   txNonce: Fr
   /** Ties back to the registered ProvingOperationContext — used by the identity guard. */
   operationId: string
-  /** Wall-clock at suspend — the AppState 'active' watchdog (U8) reads this. */
+  /** Wall-clock at suspend — the AppState 'active' watchdog reads this. */
   suspendedAt: number
   status: ParkedProveStatusValue
   provenTx?: TxProvingResult
@@ -667,7 +667,7 @@ export class ObsidionWallet extends BaseWallet {
        */
       kind?: OriginalFlowKind
       /**
-       * U2: synchronous callback fired AFTER prove resolves but BEFORE
+       * synchronous callback fired AFTER prove resolves but BEFORE
        * `aztecNode.sendTx` runs. Lets a caller (PaylinkService) extract the
        * proven tx's offchain effects (e.g. ciphertext payload for the
        * paylink URL) inside the same wallet pipeline that handles
@@ -714,7 +714,7 @@ export class ObsidionWallet extends BaseWallet {
     // the React layer's `nextOperationId(<kind>)` mint) takes precedence so
     // the synth row's op id matches the wallet's emissions.
     //
-    // U3 (parity): default the auto-mint kind from `opts.kind ?? "send"` so
+    // default the auto-mint kind from `opts.kind ?? "send"` so
     // withdraw and paylink-create flows produce kind-prefixed op-ids when
     // they don't supply their own. Send call sites that omit `opts.kind` keep
     // the existing `send_*` shape — behaviorally inert for PR1.
@@ -851,7 +851,7 @@ export class ObsidionWallet extends BaseWallet {
           throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
         }
 
-        // U2: synchronous callback for callers that need access to the proven
+        // synchronous callback for callers that need access to the proven
         // tx between prove and submit (currently: PaylinkService extracting
         // the URL ciphertext from `offchainEffects[0]`). Fires BEFORE
         // `throwIfCancelled` so a callback throw is the same shape as a
@@ -873,7 +873,7 @@ export class ObsidionWallet extends BaseWallet {
         // returns 'too-late' — we are committed to submitting.
         throwIfCancelled()
 
-        // U8: flag submit-started BEFORE `aztecNode.sendTx` so a tap during
+        // flag submit-started BEFORE `aztecNode.sendTx` so a tap during
         // submit + persist lands as `requestLocalCancel → 'too-late'` rather
         // than `'aborted-local'`. The flag is read by `requestLocalCancel`
         // and `suspendCurrentProve` to gate the late-window guard. The
@@ -883,7 +883,7 @@ export class ObsidionWallet extends BaseWallet {
         // firing it at all.
         ctx.submitStarted = true
 
-        // U1 (round-3 MUST-FIX 1): pass op id so the new
+        // pass op id so the new
         // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
         // event to the synth row's queueId and flip `detailedStatus = MINING`
         // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
@@ -1061,7 +1061,7 @@ export class ObsidionWallet extends BaseWallet {
    *  2. **R6 pre-mine probe (skip-only-on-positive-mined).** Wrap
    *     `aztecNode.getTxReceipt` in try/catch. ONLY positive `isMined() === true`
    *     evidence skips. RPC errors, undefined receipts, dropped status, and
-   *     unknown-tx shapes ALL proceed to prove (round-6 BLOCKER #1 fix).
+   *     unknown-tx shapes ALL proceed to prove.
    *     The immediate-Cancel UX (`CANCEL_VISIBLE_THRESHOLD_MS = 0`) means
    *     the node may not yet have observed the original — those tx-not-found
    *     errors must NOT block the cancel.
@@ -1436,7 +1436,7 @@ export class ObsidionWallet extends BaseWallet {
     const ctx = provingProgress.getCurrentOperationContext()
     if (!ctx) return { phase: "no-active-prove" }
     if (ctx.state === "suspended") return { phase: "suspended-no-op" }
-    // U8: if submit is already in flight (post-prove inside `withProvingScope`,
+    // if submit is already in flight (post-prove inside `withProvingScope`,
     // between `aztecNode.sendTx` and `persistPendingRecord`), refuse the abort.
     // Firing the signal here is a no-op because the wallet's submit code does
     // not check it between sendTx and persist; the tx is on-chain or about to
@@ -1521,7 +1521,7 @@ export class ObsidionWallet extends BaseWallet {
       suspendedAt: Date.now(),
       status: "pending",
     }
-    // Identity-guarded callbacks (round-13 MUST-FIX #3). Both branches must be
+    // Identity-guarded callbacks. Both branches must be
     // attached so a rejecting orphaned promise does not surface as
     // `unhandledrejection`. The guard checks the slot's identity by
     // `operationId` — if the slot was discarded or replaced, the callback
@@ -1580,7 +1580,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Pure, allocation-free check (round-13 MUST-FIX #4). Hashes the user's
+   * Pure, allocation-free check. Hashes the user's
    * logical inputs and compares against the parked slot's `inputFingerprint`.
    * Does NOT recompute `feeOptions`, `executionPayload`, or any contract
    * lookup. Safe to call on every render.
@@ -1591,7 +1591,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Force the parked slot into 'failed' (round-13 SHOULD-FIX #4). Used by U8's
+   * Force the parked slot into 'failed'. Used by U8's
    * resume watchdog when AppState 'active' AND the parked prove has been
    * pending too long (iOS suspended the JS thread and silently killed it).
    * No-op if no parked slot or already terminal.
@@ -1691,15 +1691,15 @@ export class ObsidionWallet extends BaseWallet {
   /**
    * Top-of-`sendTx` parked-fast-path branch (R27). If a key match: drains
    * the parked promise and submits via `node.sendTx` + persists. ALWAYS
-   * clears the parked slot AND operation context in `finally` (round-14
-   * MUST-FIX) — even on submit error. Returns the public send result on
+   * clears the parked slot AND operation context in `finally` — even on
+   * submit error. Returns the public send result on
    * the success branch; returns `undefined` to signal the caller should
    * fall through to the normal path (no parked OR mismatch).
    */
   private async tryParkedFastPath<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     feeOptions: FeeOptions,
-    // Codex round-4 MUST-FIX: accept the extended sendTx opts type so we can
+    // Accept the extended sendTx opts type so we can
     // re-fire `opts.onProven` against the resumed call. The bare
     // `SendOptions<W>` from upstream doesn't include the obsidion-specific
     // `onProven` / `kind` / `operationId` extensions; tighten the param
@@ -1756,8 +1756,8 @@ export class ObsidionWallet extends BaseWallet {
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
-      // U2 / Codex round-4 MUST-FIX: fire `opts.onProven` against the
-      // RESUMED-call's opts (not the original suspended call's). The
+      // fire `opts.onProven` against the RESUMED-call's opts (not
+      // the original suspended call's). The
       // parked slot only stores the TxProvingResult; the original
       // `onProven` closure was discarded when the prove was suspended.
       // The resumed call's `opts.onProven` is the right closure to
@@ -1767,8 +1767,8 @@ export class ObsidionWallet extends BaseWallet {
       // tx but `extractedCiphertext` stays undefined and
       // `createPaylinkContract` throws after submit.
       //
-      // Codex round-5 MUST-FIX: fire BEFORE `emitStageStart(Mining)` and
-      // `submitStarted = true`. The public contract (line ~661) says an
+      // Fire BEFORE `emitStageStart(Mining)` and `submitStarted = true`.
+      // The public contract (line ~661) says an
       // `onProven` throw must abort the rest of the pipeline — no Mining
       // emit, no node.sendTx, no persist. Emitting Mining first leaves
       // the activity row showing "Mining" with a tx hash for a tx that
@@ -1809,11 +1809,11 @@ export class ObsidionWallet extends BaseWallet {
 
         // R18: persist after successful submit. C6: keep submitStarted true
         // across persist so the suspend-veto window stays closed.
-        // U3 (parity): persist with the parked slot's stored `kind` so a
+        // persist with the parked slot's stored `kind` so a
         // resumed withdraw / paylink-create writes the correct flow kind on
         // the pending record — not a hardcoded "send".
-        // U8 round-1 SHOULD-FIX (Codex): wrap parked-fast-path persist
-        // failures as `SubmittedPendingRecordPersistError` for parity with
+        // wrap parked-fast-path persist failures as
+        // `SubmittedPendingRecordPersistError` for parity with
         // the normal-path scope above. Without this, a parked-prove-resume
         // whose `aztecNode.sendTx` succeeded but persist failed surfaces a
         // generic error to the caller, missing the typed-error
@@ -1851,7 +1851,7 @@ export class ObsidionWallet extends BaseWallet {
       }
       return { receipt, ...offchainOutput } as SendReturn<W>
     } finally {
-      // round-14 MUST-FIX: ALWAYS clear, success or failure. Without this,
+      // ALWAYS clear, success or failure. Without this,
       // a failed parked-fast-path leaks the slot AND the operation context,
       // and the next `wallet.sendTx` falsely sees `LocalProvingInFlight`.
       this.parkedProve = undefined
@@ -1861,7 +1861,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Single shared helper that BOTH the parked-fast-path canonical-key check
-   * AND the inside-scope normal-path tx build use (round-13 SHOULD-FIX #2/#3).
+   * AND the inside-scope normal-path tx build use.
    *
    * Bypasses upstream `BaseWallet.createTxExecutionRequestFromPayloadAndFee`
    * (which hard-codes `txNonce: Fr.random()` with no override parameter)

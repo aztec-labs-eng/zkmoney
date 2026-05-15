@@ -431,7 +431,7 @@ function TxLifecycleBoot() {
           relayerUrl: RELAYER_URL,
         })
 
-        // Codex round-1 SHOULD-FIX: do NOT gate subscriber registration on
+        // Do NOT gate subscriber registration on
         // the storage load succeeding. A transient `load()` rejection used
         // to leave the entire session without a race-terminal handler.
         // Register the subscriber FIRST so events fire reliably; the
@@ -455,7 +455,7 @@ function TxLifecycleBoot() {
         // next `getByL2TxHash` read inside the handler will return null
         // on a missing index, which the handler gracefully no-ops.
         //
-        // Codex round-3 SHOULD-FIX: after load, replay any already-terminal
+        // After load, replay any already-terminal
         // race records persisted from a prior session through the handler.
         // The polling loop only emits race-terminal events on FRESH
         // terminalizations; a record that terminalized in a prior session
