@@ -10,9 +10,8 @@
  * mined and is used as a secondary lookup for tracker/relayer flows.
 
  *
- * This store does NOT extend DepositStorage or share its DepositRecord shape
- * (see mobile-bridge-local-storage-architecture-requirements.md R1–R3). The
- * activity tab / linked-wallet detail merge both shapes via
+ * This store does NOT extend DepositStorage or share its DepositRecord shape.
+ * The activity tab / linked-wallet detail merge both shapes via
  * ActivityFeed.
  */
 

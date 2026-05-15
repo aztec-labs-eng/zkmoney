@@ -39,7 +39,7 @@ struct WithdrawFundsContentView: View {
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
         if value <= 0 { return false }
-        // Prevent over-withdraw at the UI layer (R7). Real validation happens
+        // Prevent over-withdraw at the UI layer. Real validation happens
         // at submit time too; this is a fast gate for Continue button state.
         if viewModel.balanceRaw > 0 && value > viewModel.balanceRaw { return false }
         return true

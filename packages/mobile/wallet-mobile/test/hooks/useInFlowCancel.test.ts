@@ -4,7 +4,7 @@
  * (aborted-local / too-late / no-active-prove / suspended-no-op), the
  * synchronous-before-async ordering invariant, the double-tap latch + reset,
  * the writeback-failure auto-reset of the latch, `retryWriteback`'s
- * success/failure paths, and the U1 auto-drain subscription (drainPendingRef
+ * success/failure paths, and the auto-drain subscription (drainPendingRef
  * + onAbortDrained + flushAbortDrainedIfPending).
  *
  * Mocks `TxLifecycleService.getInstance().cancelPreSubmitByQueueId`,
@@ -1340,7 +1340,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
 
   it("retry-after-drain: writeback fails → BB drains → onAbortDrained fires → user taps Retry → retry succeeds despite confirmContextRef-equivalent already cleared", async () => {
     // Codex r1 MUST-FIX: usePaymentFlow's `onRetryCancel` previously
-    // early-bailed when `confirmContextRef.current` was null. After U2,
+    // early-bailed when `confirmContextRef.current` was null,
     // onAbortDrained may have cleared the equivalent ref before the
     // user taps Retry. This hook-level test verifies the retry path
     // still works: writebackFailedIdsRef survives across the BB drain
@@ -1361,7 +1361,7 @@ describe("useInFlowCancel — onAbortDrained + drainPendingRef", () => {
 
     // BB drains AFTER writeback failure. The hook clears drainPendingRef
     // and fires onAbortDrained — the consumer would normally clear its
-    // in-flight refs at this point (the U2 onAbortDrained body).
+    // in-flight refs at this point (the onAbortDrained body).
     act(() => {
       mocks.emit("operation-context-change", { context: undefined })
     })

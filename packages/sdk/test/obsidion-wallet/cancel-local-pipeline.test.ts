@@ -287,7 +287,7 @@ describe("ObsidionWallet — local-pipeline cancel", () => {
     await p1
   })
 
-  it("sequential sends: tx A completes, tx B succeeds (R25 regression)", async () => {
+  it("sequential sends: tx A completes, tx B succeeds (regression)", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
     const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {
@@ -372,7 +372,7 @@ describe("ObsidionWallet — suspend / resume parked-prove", () => {
     void result2
   })
 
-  it("walk-away discard (R26) clears slot and operation context", async () => {
+  it("walk-away discard clears slot and operation context", async () => {
     const { wallet, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
     const p1 = wallet.sendTx(new ExecutionPayload([], [], [], []), {

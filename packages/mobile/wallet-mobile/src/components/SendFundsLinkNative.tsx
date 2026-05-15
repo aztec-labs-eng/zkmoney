@@ -24,8 +24,7 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
 // "intro" → "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
-// underlying Swift case is kept as dead code for follow-up cleanup per plan
-// docs/plans/2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
+// underlying Swift case is kept as dead code for follow-up cleanup).
 //
 // Immediate-dismiss: on cancel,
 // the hook's `onCleaningUp` synchronously returns the modal to `"amount"`
@@ -980,7 +979,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       return
     }
     // refund-flow handleBack.
-    // Ids-first ordering (mirror ClaimPaylinkNative's U5 pattern). The
+    // Ids-first ordering (mirror ClaimPaylinkNative's pattern). The
     // dedicated `handleRefundCancel` covers the in-render Cancel button;
     // this handles the OS/nav Back during the same windows.
     if (linkStep === "refunding") {

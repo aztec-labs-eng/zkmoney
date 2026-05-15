@@ -1,5 +1,5 @@
 /**
- * Tests for U4: the release-mode runtime assertion that refuses to load
+ * Tests for the release-mode runtime assertion that refuses to load
  * `config.ts` when `EXPO_PUBLIC_IS_TEST_ACCOUNT=true` AND `__DEV__=false`.
  *
  * Re-imports `config.ts` per case via `vi.resetModules()`; mocks

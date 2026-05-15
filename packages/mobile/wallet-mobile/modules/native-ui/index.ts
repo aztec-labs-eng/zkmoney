@@ -56,7 +56,7 @@ export interface NativeHomeTransactionDTO {
    */
   canShowCancel?: boolean
   /**
-   * U1+U5 (async-send): the row's `queueId` (synth row at Confirm tap, lives
+   * Async-send: the row's `queueId` (synth row at Confirm tap, lives
    * until terminal). Used by the activity-tab mount gate to keep the detail
    * sheet open for pre-submit synth rows whose `txHash` is still empty —
    * `pendingTxHashes` cannot match `""`, so we gate on `queueId` instead.
@@ -685,7 +685,7 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   onClaimWithApple?: () => void
   onClaimWithGoogle?: () => void
   /**
-   * Post-U5 follow-up: fired by the Cancel button rendered during the
+   * Fired by the Cancel button rendered during the
    * `claiming` step. Wires through to ClaimPaylinkNative.tsx's
    * `handleCancelClaim` (same body as the ids-first branch of `handleBack`).
    * Parity with `onRefundCancel` on the send-funds-link view.
@@ -831,7 +831,7 @@ export interface NativeTxDetailDTO {
    */
   remediation?: NativeRowRemediationDTO
   /**
-   * U1+U5 (async-send): forwarded from the home-row DTO so the detail sheet
+   * Async-send: forwarded from the home-row DTO so the detail sheet
    * mount gate and the cancel router can identify the synth row by queueId
    * even when `txHash === ""` (pre-submit).
    */

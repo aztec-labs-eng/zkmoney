@@ -265,7 +265,7 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
           resolveRefund = res
         }),
     )
-    // Keep getCurrentOperationContext truthy so the U1 sync-flush inside
+    // Keep getCurrentOperationContext truthy so the sync-flush inside
     // cancel() does NOT fire the immediate-clear path — we want the
     // standard 'aborted-local' flow where the wrapper sets step to
     // "success" and the hook's onCleaningUp also sets "success"
@@ -397,8 +397,8 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
     expect(getProps().step).toBe("refunding")
 
     // Cancel triggers requestLocalCancel → 'too-late' → onTooLate alert
-    // + onDone. The wrapper synchronously sets step to "success" (U2
-    // immediate-dismiss; the ids-first branch is unconditional), but the
+    // + onDone. The wrapper synchronously sets step to "success"
+    // (immediate-dismiss; the ids-first branch is unconditional), but the
     // hook's `onTooLate` then dismisses via onDone() so the user sees
     // the activity row instead of the success screen.
     await act(async () => {
@@ -436,7 +436,7 @@ describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
       ;(getProps().onRefundCancel as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    // Wrapper-level setLinkStep("success") covers this path (U2 round-2
+    // Wrapper-level setLinkStep("success") covers this path (round-2
     // MUST-FIX): with the hook short-circuited, only the wrapper moves
     // the UI back. Without this, step would be stranded on "refunding".
     expect(getProps().step).toBe("success")

@@ -97,7 +97,7 @@ export interface WithdrawInitiateParams {
 
 interface PendingDraft {
   localId: string
-  /** U5: op-id minted at submit() so proving-progress events route to this row. */
+  /** Op-id minted at submit() so proving-progress events route to this row. */
   operationId: string
   recipient: Address
   recipientAlias: string
@@ -293,7 +293,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
   // Smoke-feedback round-1: removed the per-stage proving UI subscription
   // (handleStageStart/Complete/Reset + provingStage/provingElapsed state).
-  // The U2 detailedStatusOff listener inside `submit()` still patches the
+  // The detailedStatusOff listener inside `submit()` still patches the
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
   // independent of the React state used by the modal.
 
@@ -523,7 +523,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         // (abort, not park). Cancel during sim/witgen/proving raises
         // `AbortError` from this await — caught below and short-circuits
         // before any storage writeback. The post-submit `'too-late'` race
-        // is guarded by U8's `submitStarted` flag: cancels fired post-
+        // is guarded by the `submitStarted` flag: cancels fired post-
         // sendTx short-circuit in `cancel()` before reaching the wallet,
         // so this await returns normally.
         submittedTxHash = await handle.txHash
@@ -681,7 +681,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         //   clear error so the bubble surfaces and the user can retry from
         //   the Activity feed once the tx either confirms or definitively
         //   doesn't.
-        // - U5: race in flight against this withdraw's L2 burn. Skip the
+        // - Race in flight against this withdraw's L2 burn. Skip the
         //   generic phase=failed writeback — the race-terminal subscriber is
         //   the authoritative writer for cancel-related failure metadata
         //   (cancelReason). Letting both writers run would clobber the

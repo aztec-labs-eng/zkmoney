@@ -1,5 +1,5 @@
 /**
- * Testnet harness for U18 SDK E2E gates.
+ * Testnet harness for SDK E2E gates.
  *
  * Mirrors the sandbox `setupTest` but targets the public Aztec testnet
  * (URL pinned in `@obsidion/core/constants`) and pays fees via Obsidion's

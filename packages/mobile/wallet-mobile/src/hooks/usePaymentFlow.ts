@@ -41,9 +41,9 @@ export type FlowMode = "send" | "request"
 
 /**
  * Originating step the user was on when they tapped Confirm. Re-used by the
- * cancel/suspend branch (R26/R27) to navigate back to the EXACT input screen
+ * cancel/suspend branch to navigate back to the EXACT input screen
  * the user was on without clearing any entered fields. Today only `'amount'`
- * is wired; the full set is enumerated to keep U8's contract stable for the
+ * is wired; the full set is enumerated to keep the contract stable for the
  * paylink/withdraw integrations that follow.
  */
 export type OriginatingStep = "amount" | "paylink-recipient" | "withdraw-amount"
@@ -166,7 +166,7 @@ interface UsePaymentFlowArgs {
    */
   senderTag: string
   /**
-   * Wallet handle for the Cancel + Speed Up off-chain surface (R26/R27).
+   * Wallet handle for the Cancel + Speed Up off-chain surface.
    * Optional so call sites that haven't yet wired the wallet through can
    * still construct the hook — the off-chain cancel surface is then a no-op
    * (parkedProveStatus stays `'none'`, send button is always enabled).
@@ -666,7 +666,7 @@ export function usePaymentFlow({
 
       // AWAIT sendToken so the modal stays mounted through prove + submit
       // + persist. `result.txHash` resolves AFTER `aztecNode.sendTx` AND
-      // `persistPendingRecord` per the wallet's U8 refactor. AbortError /
+      // `persistPendingRecord` per the wallet's refactor. AbortError /
       // SubmittedPendingRecordPersistError / generic errors all reach our
       // catch via `useTokenAction.sendToken`'s rethrow contract.
       //
@@ -1007,7 +1007,7 @@ export function usePaymentFlow({
     return wallet.matchesParkedProve(candidateInputs)
   }, [wallet, candidateInputs, parkedProveStatus])
 
-  // ─── Walk-away discard (R26) ─────────────────────────────────────────────
+  // ─── Walk-away discard ───────────────────────────────────────────────────
   //
   // Three triggers:
   //   1. `useFocusEffect` cleanup — fires on screen blur (tab switch, parent
@@ -1165,7 +1165,7 @@ export function usePaymentFlow({
   // invokes `onWritebackSucceeded` (now drives synchronous refs cleanup +
   // setFlowStep("amount")); on failure it calls `onWritebackFailed` (already
   // wired to setFlowError + stay-in-failed). The previous `!confirmContextRef
-  // .current` early-bail was a bug after U2: `onAbortDrained` may have
+  // .current` early-bail was a bug: `onAbortDrained` may have
   // already nulled the ref between the initial-cancel failure and the user's
   // Retry tap, which would route Retry to the silent fall-through and skip
   // the actual writeback. Now unconditional — the hook's internal

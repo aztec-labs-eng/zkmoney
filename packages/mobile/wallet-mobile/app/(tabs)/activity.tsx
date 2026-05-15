@@ -427,7 +427,7 @@ export function transformTransactions(
       // `hasPendingRecord` becomes true past the visibility threshold and
       // `computeRowVisibilityFlags` would otherwise surface the Cancel
       // affordance for these rows. The override is necessary, not
-      // redundant. See plan 2026-05-12-002 R3.
+      // redundant.
       canShowCancel: isPaylinkClaim || isPaylinkRefund ? false : flags.canShowCancel,
       // synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
@@ -767,7 +767,7 @@ function TxDetailWithRemediation(props: {
     txLifecycleService,
     row: {
       canShowCancel: baseDetail.canShowCancel === true,
-      // `submittedAt` is informational only on the hook side — the U10
+      // `submittedAt` is informational only on the hook side — the
       // visibility flag above is the load-bearing input.
       submittedAt: 0,
       // thread the synth-row identifying fields so the hook can detect
@@ -819,7 +819,7 @@ function TxDetailWithRemediation(props: {
       // (deposit/withdrawal) populate `steps` from `buildBridgeTxDetailDTO`
       // and need them preserved so the SwiftUI detail sheet can render
       // L1/L2 phase tracking. Withdraw rows pass through this wrapper
-      // because the U6 mount gate admits them; an unconditional `steps:[]`
+      // because the mount gate admits them; an unconditional `steps:[]`
       // here would erase their bridge phase feed. Paylink + incomingRequest
       // collapse to transferSent/transferReceived in the kindMap, so the
       // two-kind check is sufficient.
@@ -855,7 +855,7 @@ function TxDetailWithRemediation(props: {
       highLevelStatus: layeredHighLevelStatus,
       remediation: {
         inFlight: remediation.inFlight === "cancel" ? "cancel" : null,
-        // U12-followup #1: drives the SwiftUI button↔spinner toggle. Without
+        // Drives the SwiftUI button↔spinner toggle. Without
         // this the activity-row Cancel button stayed tappable mid-prove and
         // the user could double-tap. With it, `inFlightStatusView` renders
         // ("Preparing cancellation…" / "Cancelling…") and the buttons hide.
@@ -899,12 +899,12 @@ function TxDetailWithRemediation(props: {
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
         ),
         originalStillPending: remediation.isStillPending,
-        // U12-followup #2/#7: surface the cancel tx hash so the SwiftUI
+        // Surface the cancel tx hash so the SwiftUI
         // detail sheet can render a "Cancelled by Tx ID" info row. Only
         // non-empty for terminal cancel races that actually submitted a
         // replacement leg.
         replacementTxHash: remediation.replacementTxHash,
-        // U12-followup #8: gate the
+        // Gate the
         // confirmation-sheet fee copy on the actual fee path. Under
         // `USE_SPONSOR_FPC` the sponsor pays the prove fee → $0 to user.
         // Off sponsor-FPC (SponsorZk + Quote fallback) the user pays a
@@ -1173,7 +1173,7 @@ export default function ActivityTab() {
       // Match by ANY of the
       // three identifiers the row could have been opened with. The sheet
       // can be opened pre-Mining (id = localId, no l2TxHash on the
-      // record) and then U2's `detailedStatusOff` patches `l2TxHash` —
+      // record) and then `detailedStatusOff` patches `l2TxHash` —
       // after which the bridge DTO's id flips from localId to l2TxHash.
       // A single `record.l2TxHash ?? record.localId === selectedTx.id`
       // lookup loses the match across that transition because the live

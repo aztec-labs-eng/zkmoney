@@ -1,5 +1,5 @@
 /**
- * Unit test for `ObsidionWallet.getDefaultSendOptions` fail-closed behavior (U2).
+ * Unit test for `ObsidionWallet.getDefaultSendOptions` fail-closed behavior.
  *
  * Verifies the typed `FeeUnavailableError` shape across the matrix in the plan:
  *   - feeService null
@@ -240,7 +240,7 @@ describe("ObsidionWallet.getDefaultSendOptions — typed fail-closed", () => {
   })
 
   it("unrelated runtime errors (missing USDC FPC address) do NOT wrap in FeeUnavailableError", async () => {
-    // Negative-direction assertion: R4's typed-error guarantee applies to
+    // Negative-direction assertion: the typed-error guarantee applies to
     // sponsor-zk paths only. A missing USDC FPC address should propagate as
     // the original `Error("FPC address not found...")`, NOT a typed
     // FeeUnavailableError. If a future refactor broadens the typed throw, this

@@ -30,7 +30,7 @@
  * so a stale speed-up record contributes nothing to the rendered DTO and
  * does not block cancel eligibility.
  *
- * The disclosure-sheet UX (confirm prompt) lives in U12 SwiftUI; the hook
+ * The disclosure-sheet UX (confirm prompt) lives in SwiftUI; the hook
  * is the data-and-action half. Disclosure sheet calls `requestCancel()` on
  * user confirmation.
  */
@@ -257,7 +257,7 @@ export function useActivityRowRemediation(
   //
   // post-submit-only. The pre-submit branch (off-chain
   // abort via `requestLocalCancel` + `cancelPreSubmitByQueueId`) was moved
-  // to the in-flow modal in U1/U2/U3. This callback is now a straight
+  // to the in-flow modal. This callback is now a straight
   // shot at the on-chain replacement-tx race.
   const requestCancel = useCallback(async (): Promise<void> => {
     if (localInFlight !== null) {

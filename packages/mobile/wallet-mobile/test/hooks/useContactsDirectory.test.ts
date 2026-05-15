@@ -73,7 +73,7 @@ describe("isPaymentContactEntry", () => {
     ])
   })
 
-  it("same Ethereum address under two providers produces two distinct ContactRow IDs (R4)", () => {
+  it("same Ethereum address under two providers produces two distinct ContactRow IDs", () => {
     const ethAddr = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
     const rainbowRow = contactRowFromEntry({
       name: "Rainbow",

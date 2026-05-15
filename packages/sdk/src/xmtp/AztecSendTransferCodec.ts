@@ -5,8 +5,7 @@
  * `toTransferEventMessage` and verify the claim against their local PXE
  * state (typically by calling `TokenService.consumeTransferEventAndVerifyClaims`)
  * before rendering this as a payment bubble. Unverified payloads are hidden
- * by the rendering policy (see R10/R11 in the XMTP brainstorm requirements
- * doc).
+ * by the rendering policy.
  *
  * Payload encoding: UTF-8 JSON (easy to log, small dep footprint). Bumped to
  * binary msgpack later if payload size becomes a concern.

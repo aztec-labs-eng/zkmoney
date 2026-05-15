@@ -170,7 +170,7 @@ enum ActivityTxHighLevelStatus: String {
 struct RowRemediationState {
     /// 'cancel' | nil. Drives the in-flight spinner UI.
     var inFlight: ActivityTxLegKind? = nil
-    /// Pre-submit interim state (R13). 'preparing' while the cancel tx is
+    /// Pre-submit interim state. 'preparing' while the cancel tx is
     /// locally proven; 'submitting' while node.sendTx is in flight;
     /// 'racing' once on-chain; nil otherwise. Distinguishes the
     /// "Preparing cancellation…" copy from "Cancelling…".

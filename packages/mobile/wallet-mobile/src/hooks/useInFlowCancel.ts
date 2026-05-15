@@ -76,7 +76,7 @@ export interface UseInFlowCancelInputs {
    * Synchronous read of the in-flight (queueId, operationId) — typically
    * pulled from a per-flow `useRef` set when `submit()`/`handleConfirmSend`
    * minted the ids. Returns `null` when no in-flight context exists (the
-   * pre-context window during `startTrackingTx` await — see U2 plan note).
+   * pre-context window during `startTrackingTx` await).
    * The hook calls `wallet.requestLocalCancel` UNCONDITIONALLY regardless
    * of the result; the ids only gate the emit + writeback.
    */
@@ -377,9 +377,8 @@ export function useInFlowCancel({
           // write was attempted; whatever shape `cancelPreSubmitByQueueId`
           // left A's row in is an accepted limitation of single-failed-
           // row tracking. Log the suppression so the post-cancel
-          // immediate-clear race (BB drained before writeback rejected;
-          // see R4 of the immediate-cancel-dismiss plan) doesn't go
-          // entirely silent — production telemetry will surface the
+          // immediate-clear race (BB drained before writeback rejected)
+          // doesn't go entirely silent — production telemetry will surface the
           // queueId so the synth row can be inspected if it surfaces in
           // the activity feed as stuck pre-submit.
           if (cancelAttemptRef.current !== attemptToken) {

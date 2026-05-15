@@ -1,6 +1,6 @@
 /**
  * Construction-time DI + persistence-timing tests for `ObsidionWallet`'s
- * `pendingTxStore` (U3, R18). These exercise the wallet boundary using
+ * `pendingTxStore`. These exercise the wallet boundary using
  * mock PXE / mock node — no sandbox required.
  */
 import { Fr } from "@aztec/foundation/curves/bn254"

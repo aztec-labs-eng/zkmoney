@@ -82,7 +82,7 @@ describe("provingProgress singleton", () => {
   })
 })
 
-// ─── U2 additions ───────────────────────────────────────────────────────────
+// ─── Additions ──────────────────────────────────────────────────────────────
 
 const newCtx = (
   overrides: Partial<ProvingOperationContext> = {},

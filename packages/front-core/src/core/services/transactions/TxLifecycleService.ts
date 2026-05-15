@@ -80,13 +80,13 @@ export const NO_WAIT_SENTINEL = Object.freeze({ type: "no-wait" })
 
 /**
  * Predicate to classify a `provenReplacementTx.send` rejection. The duplicate-
- * nullifier shape is captured by U17 against a real PXE; for this unit we
+ * nullifier shape is captured against a real PXE; for this unit we
  * accept a configurable matcher fn so the test suite can inject any shape it
  * wants.
  */
 /**
  * Re-exported from `./error-shapes` for backward compatibility — the canonical
- * declaration lives in `error-shapes.ts` so U17/U18 captures pin in one place.
+ * declaration lives in `error-shapes.ts` so captures pin in one place.
  */
 export type DuplicateNullifierMatcher = ErrorShapeMatcher
 
@@ -167,7 +167,7 @@ function makeLimiter(maxConcurrent: number) {
 /**
  * TxLifecycleService. Owns every in-flight tx's
  * lifecycle: the existing UI tx history facade (queue manager + transaction
- * storage rows) AND the new Cancel / Speed Up race surface introduced in U7.
+ * storage rows) AND the new Cancel / Speed Up race surface.
  *
  * Single-writer model:
  * - SOLE writer of `pendingTxStore.remove` for the post-submit lifecycle. The
@@ -292,7 +292,7 @@ export class TxLifecycleService {
   /** Ticking guard so overlapping ticks don't compound. */
   private tickInFlight = false
 
-  // ── U1 (async-send synth-row + bridge) ───────────────────────────────────
+  // ── Async-send synth-row + bridge ────────────────────────────────────────
   // Operation-id ↔ queue-id correlation. `subscribeToProvingProgress` reads
   // these maps from inside the `provingProgress.on('stage-start')` handler to
   // route a stage event to the matching synth row. Single-flight on send
@@ -301,7 +301,7 @@ export class TxLifecycleService {
   private operationToQueueId = new Map<string, string>()
   private queueIdToOperationId = new Map<string, string>()
 
-  // ── U5 (cross-store cancel router) ───────────────────────────────────────
+  // ── Cross-store cancel router ────────────────────────────────────────────
   // Authoritative mapping from queueId to the storage class that owns the
   // row. Populated by every pre-submit synth-row writer (`recordPreSubmitSendRow`,
   // `recordPreSubmitPaylinkRow`, `recordPreSubmitWithdrawRow`); consulted by
@@ -623,7 +623,7 @@ export class TxLifecycleService {
   /**
    * Complete a transaction (success / failure / cancelled / replaced). The
    * widened `status` parameter accepts the new `CANCELLED`/`REPLACED` values
-   * (U7 widening on `TransactionStorage.updateTransactionCompletion`); callers
+   * (widening on `TransactionStorage.updateTransactionCompletion`); callers
    * that only know the old SUCCESS/FAILED tri-state continue to compile.
    */
   completeTransaction(
@@ -744,7 +744,7 @@ export class TxLifecycleService {
    *
    * Writes are best-effort — the row may not yet exist (e.g. cold-launch
    * reconciliation before the row is hydrated); `updateByTxHash` returns
-   * `false` in that case and we just move on. R20 retries will eventually
+   * `false` in that case and we just move on. Retries will eventually
    * see the row.
    */
   private async writeTerminalToTransactionStorage(args: {
@@ -852,7 +852,7 @@ export class TxLifecycleService {
    * proving-progress events emit with the matching correlator. The
    * synthetic row is written under `kind: "paylink-create"` and uses the
    * legacy `emailPaymentAction` field name so stored-row back-compat
-   * (per U1) is preserved.
+   * is preserved.
    */
   async recordPreSubmitPaylinkRow(
     queueId: string,
@@ -1080,7 +1080,7 @@ export class TxLifecycleService {
    *    storage save. Eventually-consistent vs the in-memory tracker; the
    *    cancel router does NOT read from this path.
    *
-   * Stage → QueueStatus mapping (per plan U1):
+   * Stage → QueueStatus mapping:
    *   Simulating → SIMULATING
    *   Witgen     → PROVING   (witgen is part of the prove pipeline UX-wise)
    *   Proving    → PROVING
@@ -1164,11 +1164,11 @@ export class TxLifecycleService {
    * window: the TxRaceStorage record lands BEFORE `node.sendTx` runs so a
    * crash during submission is recoverable from disk.
    *
-   * If `provenReplacementTx === undefined`, the wallet's R6 already-mined
+   * If `provenReplacementTx === undefined`, the wallet's already-mined
    * probe skipped. We write a terminal `already-mined-skip` record — no fee,
    * no race.
    *
-   * On `send` rejection, classification follows R15 fence-precedence:
+   * On `send` rejection, classification follows fence-precedence:
    *   1. replacement.M+ → `mined-as-replacement`
    *   2. original.M+    → `mined-as-original`
    *   3. original.M-, C not yet mined → keep polling (transitional 'original-reverted')
@@ -1463,7 +1463,7 @@ export class TxLifecycleService {
 
   /**
    * Handle a hash with a race record. Polls both legs (where present),
-   * classifies via the R15 4×4 matrix, and writes terminal status atomically:
+   * classifies via the 4×4 matrix, and writes terminal status atomically:
    *   1. TxRaceStorage.create (terminal fields)
    *   2. pendingTxStore.remove (single-writer for post-submit)
    *   3. Subscriber emit
@@ -1738,7 +1738,7 @@ export class TxLifecycleService {
     // picks the record up). The terminalState is set so subscribers can
     // surface the partial-failure state, but the polling loop's
     // `terminalState !== undefined` skip means we'd stop polling — that's
-    // wrong per R16 "keep polling on both legs until terminal". Override:
+    // wrong per "keep polling on both legs until terminal". Override:
     // store `terminalState: undefined` and rely on the errorReason field
     // alone to surface the error to subscribers.
     const racingRecord: TxRaceRecord = {
@@ -1804,7 +1804,7 @@ export class TxLifecycleService {
    * dedupe via `activeExpirations`.
    *
    *   1. Terminalize any TxRaceStorage record → `submit-error: original-tx-expired`.
-   *   2. Emit subscriber event (TransactionStorage row patching is wired in U10).
+   *   2. Emit subscriber event (TransactionStorage row patching is wired elsewhere).
    *   3. `pendingTxStore.removeExpired(txHash)`.
    */
   async expireAndTerminalize(txHash: string): Promise<void> {
@@ -1885,7 +1885,7 @@ export class TxLifecycleService {
 }
 
 // ───────────────────────────────────────────────────────────────────────────
-// Pure classifier helpers (R15 4×4 matrix encoding + transitional signals)
+// Pure classifier helpers (4×4 matrix encoding + transitional signals)
 // ───────────────────────────────────────────────────────────────────────────
 
 type LegState = "M+" | "M-" | "P" | "D" | "absent"
@@ -1901,7 +1901,7 @@ function receiptState(
 }
 
 /**
- * R15 4×4 matrix → terminal state (or null if not yet terminal).
+ * 4×4 matrix → terminal state (or null if not yet terminal).
  *
  * | O \ C | M+                   | M-                | D                    | P                    |
  * |-------|----------------------|-------------------|----------------------|----------------------|

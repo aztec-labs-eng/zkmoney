@@ -65,7 +65,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     // MUST NOT be cancellable — the cancel nullifier path is not wired into
     // the setup branch, and the wallet caller should never set both flags.
     // Force the bit off here so a future caller bug cannot smuggle
-    // `cancellable=true` into a setup entrypoint ABI arg list. (U3)
+    // `cancellable=true` into a setup entrypoint ABI arg list.
     const effectiveCancellable = isSetup ? false : !!cancellable
 
     const appEncodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
