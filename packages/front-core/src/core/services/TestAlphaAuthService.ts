@@ -20,7 +20,7 @@ const TEST_K256_KEY = "test_k256_private_key"
  * currently injects `TestModeAsyncStorageMasterKeyVault` (plain
  * AsyncStorage, no biometric gating) so on-device automation never
  * triggers a Face ID prompt; production mode uses
- * `SecureKeysMasterKeyVault` (iOS Keychain, biometric-gated) and is
+ * the iOS Keychain via `SecureKeys.*` (biometric-gated) and is
  * not constructed by this class.
  *
  * Use with EXPO_PUBLIC_IS_TEST_ACCOUNT=true for E2E testing with Maestro.

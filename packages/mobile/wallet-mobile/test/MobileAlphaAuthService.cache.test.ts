@@ -52,18 +52,29 @@ vi.mock("@obsidion/front-core", () => ({
 }))
 
 const loadMasterSecretMock = vi.fn(async (): Promise<string | null> => null)
+const storeMasterSecretMock = vi.fn(async (_hex: string): Promise<void> => undefined)
+const deleteMasterSecretMock = vi.fn(async (): Promise<boolean> => true)
 vi.mock("@obsidion/react-native-keys", () => ({
   SecureKeys: {
     loadMasterSecret: () => loadMasterSecretMock(),
-    masterSecretExists: vi.fn().mockResolvedValue(true),
-    storeMasterSecret: vi.fn().mockResolvedValue(undefined),
+    storeMasterSecret: (hex: string) => storeMasterSecretMock(hex),
+    deleteMasterSecret: () => deleteMasterSecretMock(),
   },
 }))
 
-// Stub the passkey native module path — we never exercise it in these tests
-// but the SUT's constructor instantiates PasskeyAPIMobile.
+// Stub the passkey native module path. createPasskey tests exercise
+// createNewWebauthnCredential; the default mock returns a fake credential
+// with a 64-byte pubkey buffer (32-byte X + 32-byte Y). Override per-test
+// to simulate user cancellation or iOS error.
+const createNewWebauthnCredentialMock = vi.fn(async (_secretKey: string, _accountName: string) => ({
+  credentialId: "test-credential-id",
+  pubkey: Buffer.alloc(64, 0xaa),
+}))
 vi.mock("../src/platform/passkey/PasskeyAPIMobile", () => ({
-  PasskeyAPIMobile: class {},
+  PasskeyAPIMobile: class {
+    createNewWebauthnCredential = (secretKey: string, accountName: string) =>
+      createNewWebauthnCredentialMock(secretKey, accountName)
+  },
 }))
 
 // ---------------------------------------------------------------------------
@@ -79,6 +90,15 @@ const PENDING_STORE_SEPARATOR = 0x70535443
 describe("MobileAlphaAuthService — process-lifetime MSK cache", () => {
   beforeEach(async () => {
     loadMasterSecretMock.mockReset()
+    storeMasterSecretMock.mockReset()
+    storeMasterSecretMock.mockResolvedValue(undefined)
+    deleteMasterSecretMock.mockReset()
+    deleteMasterSecretMock.mockResolvedValue(true)
+    createNewWebauthnCredentialMock.mockReset()
+    createNewWebauthnCredentialMock.mockResolvedValue({
+      credentialId: "test-credential-id",
+      pubkey: Buffer.alloc(64, 0xaa),
+    })
     const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")
     vi.mocked(poseidon2HashWithSeparator).mockClear()
   })
@@ -414,5 +434,164 @@ describe("MobileAlphaAuthService.get() — process-wide singleton", () => {
     const a = MobileAlphaAuthService.get()
     const b = MobileAlphaAuthService.get()
     expect(a).toBe(b)
+  })
+})
+
+describe("MobileAlphaAuthService — createPasskey three-branch gate", () => {
+  beforeEach(() => {
+    loadMasterSecretMock.mockReset()
+    storeMasterSecretMock.mockReset()
+    storeMasterSecretMock.mockResolvedValue(undefined)
+    deleteMasterSecretMock.mockReset()
+    deleteMasterSecretMock.mockResolvedValue(true)
+    createNewWebauthnCredentialMock.mockReset()
+    createNewWebauthnCredentialMock.mockResolvedValue({
+      credentialId: "test-credential-id",
+      pubkey: Buffer.alloc(64, 0xaa),
+    })
+  })
+
+  it("cold-cache: stores to Keychain, seeds cachedMSK, avoids subsequent loadMasterSecret", async () => {
+    const svc = new MobileAlphaAuthService()
+
+    await svc.createPasskey(MSK_HEX_A, "Account 1")
+
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
+    expect(storeMasterSecretMock).toHaveBeenCalledWith(MSK_HEX_A)
+
+    // Subsequent getSecretKey hits the seeded cache — no loadMasterSecret call.
+    const fr = await svc.getSecretKey()
+    expect(fr).toBeDefined()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(0)
+  })
+
+  it("same-key cached: skips both store and seed (recoverSigningKey path)", async () => {
+    loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
+    const svc = new MobileAlphaAuthService()
+
+    // Populate cache via getSecretKey (the recoverSigningKey path).
+    await svc.getSecretKey()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+
+    // Now createPasskey with the same key — should be silent.
+    await svc.createPasskey(MSK_HEX_A, "Account 1")
+
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
+    // No additional load either.
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("different-key cached: throws, leaves Keychain and cache untouched", async () => {
+    loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
+    const svc = new MobileAlphaAuthService()
+
+    await svc.getSecretKey()
+
+    await expect(svc.createPasskey(MSK_HEX_B, "Account 1")).rejects.toThrow(
+      "createPasskey called with a different MSK than the one cached",
+    )
+
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
+    expect(deleteMasterSecretMock).toHaveBeenCalledTimes(0)
+
+    // Cache still holds MSK_HEX_A.
+    const fr = await svc.getSecretKey()
+    expect(fr).toBeDefined()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("clear() racing the cold-cache store does NOT seed cachedMSK", async () => {
+    const svc = new MobileAlphaAuthService()
+
+    // Make storeMasterSecret synchronously call clear() inside its body —
+    // simulates a logout firing during the await.
+    storeMasterSecretMock.mockImplementation(async () => {
+      svc.clear()
+    })
+
+    await svc.createPasskey(MSK_HEX_A, "Account 1")
+
+    // Cache must NOT be seeded since clear() fired during the await.
+    loadMasterSecretMock.mockResolvedValueOnce(MSK_HEX_B)
+    const fr = await svc.getSecretKey()
+    expect(fr).toBeDefined()
+    // Fresh load from Keychain because cache was not seeded.
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("storeMasterSecret rejection: cachedMSK stays undefined, error propagates", async () => {
+    storeMasterSecretMock.mockRejectedValueOnce(new Error("Keychain unavailable"))
+    const svc = new MobileAlphaAuthService()
+
+    await expect(svc.createPasskey(MSK_HEX_A, "Account 1")).rejects.toThrow("Keychain unavailable")
+
+    // No rollback delete because we never got past storeMasterSecret.
+    expect(deleteMasterSecretMock).toHaveBeenCalledTimes(0)
+
+    // Cache is empty — next getSecretKey hits the Keychain.
+    loadMasterSecretMock.mockResolvedValueOnce(MSK_HEX_B)
+    await svc.getSecretKey()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("passkey-creation rejection in cold-cache: rolls back Keychain, allows retry with new key", async () => {
+    createNewWebauthnCredentialMock.mockRejectedValueOnce(new Error("user cancelled"))
+    const svc = new MobileAlphaAuthService()
+
+    await expect(svc.createPasskey(MSK_HEX_A, "Account 1")).rejects.toThrow("user cancelled")
+
+    // Rollback must have fired because WE wrote the Keychain item.
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
+    expect(deleteMasterSecretMock).toHaveBeenCalledTimes(1)
+
+    // Cache stays empty — next createPasskey with a different key succeeds
+    // (no wrong-key throw, because cachedMSK was never seeded).
+    await svc.createPasskey(MSK_HEX_B, "Account 2")
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(2)
+    expect(storeMasterSecretMock).toHaveBeenLastCalledWith(MSK_HEX_B)
+  })
+
+  it("clear() during passkey creation: cachedProvider NOT cached, MSK NOT seeded, caller still receives provider", async () => {
+    const svc = new MobileAlphaAuthService()
+
+    // Fire clear() inside passkey creation — simulates logout mid-onboarding.
+    createNewWebauthnCredentialMock.mockImplementation(async () => {
+      svc.clear()
+      return { credentialId: "test-credential-id", pubkey: Buffer.alloc(64, 0xaa) }
+    })
+
+    const result = await svc.createPasskey(MSK_HEX_A, "Account 1")
+    expect(result.authProvider).toBeDefined()
+    expect(result.credentialId).toBe("test-credential-id")
+
+    // Cache must NOT be seeded post-clear.
+    loadMasterSecretMock.mockResolvedValueOnce(MSK_HEX_B)
+    const fr = await svc.getSecretKey()
+    expect(fr).toBeDefined()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("recoverPasskey after getSecretKey: loadMasterSecret invoked exactly once across both calls", async () => {
+    loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
+    const svc = new MobileAlphaAuthService()
+
+    // Stub recoverWebauthnCredential on the passkey API mock to return a fake.
+    // We need to add it to the PasskeyAPIMobile mock class — patch the
+    // instance directly since the class definition is fixed at module scope.
+    const passkeyApi = (svc as unknown as { passkeyAPI: { recoverWebauthnCredential: () => Promise<unknown> } })
+      .passkeyAPI
+    passkeyApi.recoverWebauthnCredential = vi.fn(async () => ({
+      id: "recovered-credential-id",
+      publicKey: "0x" + "bb".repeat(64),
+    }))
+
+    // First call populates cache.
+    await svc.getSecretKey()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+
+    // Now recoverPasskey — should NOT trigger a second loadMasterSecret.
+    const result = await svc.recoverPasskey()
+    expect(result.secretKey).toBeDefined()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
   })
 })

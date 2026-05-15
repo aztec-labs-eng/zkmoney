@@ -15,13 +15,11 @@ export const SecureGrumpkinKey = {
 export const SecureKeys = {
   storeMasterSecret: () => unsupportedReactNativeKeysExport("SecureKeys.storeMasterSecret"),
   loadMasterSecret: () => unsupportedReactNativeKeysExport("SecureKeys.loadMasterSecret"),
-  masterSecretExists: () => unsupportedReactNativeKeysExport("SecureKeys.masterSecretExists"),
   deleteMasterSecret: () => unsupportedReactNativeKeysExport("SecureKeys.deleteMasterSecret"),
 }
 
 export const SecureMsk = {
   store: () => unsupportedReactNativeKeysExport("SecureMsk.store"),
   load: () => unsupportedReactNativeKeysExport("SecureMsk.load"),
-  exists: () => unsupportedReactNativeKeysExport("SecureMsk.exists"),
   delete: () => unsupportedReactNativeKeysExport("SecureMsk.delete"),
 }

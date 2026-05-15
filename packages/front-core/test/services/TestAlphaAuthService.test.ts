@@ -67,10 +67,6 @@ class InMemoryVault implements MasterKeyVault {
     this.value = hex
   }
 
-  async exists(): Promise<boolean> {
-    return this.value !== undefined
-  }
-
   raw(): string | undefined {
     return this.value
   }
@@ -202,18 +198,6 @@ describe("TestAlphaAuthService — MasterKeyVault wiring", () => {
     const recovered = await b.recoverPasskey()
     expect(recovered.secretKey.toString()).toBe(MSK_HEX)
     expect(recovered.credentialId).toBe("test-ecdsa-k256")
-  })
-})
-
-describe("MasterKeyVault contract", () => {
-  it("after store(hex), exists() returns true and load() returns the same hex", async () => {
-    const vault = new InMemoryVault()
-    expect(await vault.exists()).toBe(false)
-    expect(await vault.load()).toBeUndefined()
-
-    await vault.store(MSK_HEX)
-    expect(await vault.exists()).toBe(true)
-    expect(await vault.load()).toBe(MSK_HEX)
   })
 })
 

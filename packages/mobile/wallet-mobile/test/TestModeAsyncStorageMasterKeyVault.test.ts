@@ -81,20 +81,6 @@ describe("TestModeAsyncStorageMasterKeyVault", () => {
     })
   })
 
-  describe("exists()", () => {
-    it("returns true when AsyncStorage has any non-null value", async () => {
-      getItemMock.mockResolvedValue("0xff")
-      const vault = new TestModeAsyncStorageMasterKeyVault()
-      expect(await vault.exists()).toBe(true)
-    })
-
-    it("returns false when AsyncStorage has no value", async () => {
-      getItemMock.mockResolvedValue(null)
-      const vault = new TestModeAsyncStorageMasterKeyVault()
-      expect(await vault.exists()).toBe(false)
-    })
-  })
-
   describe("round-trip", () => {
     it("store(hex) followed by load() returns the same hex byte-for-byte", async () => {
       // Simulate AsyncStorage's actual behavior: setItem persists, getItem
@@ -109,7 +95,6 @@ describe("TestModeAsyncStorageMasterKeyVault", () => {
       const hex = "0x" + "ab".repeat(32) // 32 bytes / 64 hex chars
       await vault.store(hex)
       expect(await vault.load()).toBe(hex)
-      expect(await vault.exists()).toBe(true)
     })
   })
 })
