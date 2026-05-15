@@ -22,6 +22,12 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    // Integration tests share a single Aztec sandbox and PXE on-disk state;
+    // `alpha_paylink_deposit.test.ts` also patches + recompiles paylink_email
+    // sources, which is not safe to overlap with other tests. Running files
+    // sequentially keeps tests deterministic and avoids worker crashes when
+    // multiple PXE instances race on the same data directory / vk cache.
+    fileParallelism: false,
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],

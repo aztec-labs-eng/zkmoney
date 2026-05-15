@@ -54,16 +54,27 @@ export interface BridgeServiceConfig {
 /**
  * Parameters for deploying the L2 bridge.
  *
- * The bridge constructor is `constructor(portal_address)`. `adminAddress` and
- * `tokenAddress` are kept on this interface as ignored fields so out-of-tree
- * callers don't break — they're no longer plumbed to the constructor.
+ * The L2 bridge is the vendored `AssertedToken` contract; its constructor is
+ * `(portal_address, name, symbol, decimals, minter, admin)` — matching the
+ * shape `TokenBridgeService.deployBridge` uses on the SDK side. Token metadata
+ * (`name`, `symbol`, `decimals`) and the two roles (`minterAddress`,
+ * `adminAddress`) must be supplied; `tokenAddress` remains on the interface as
+ * an ignored field so out-of-tree callers don't break.
  */
 export interface DeployL2BridgeParams {
-  /** @deprecated bridge constructor no longer takes admin. */
-  adminAddress?: AztecAddress
+  portalAddress: Address
+  /** Token display name baked into the constructor (max 31 chars). */
+  name: string
+  /** Token symbol baked into the constructor (max 31 chars). */
+  symbol: string
+  /** Token decimals baked into the constructor. */
+  decimals: number
+  /** L2 address with mint authority (typically the relayer/admin account). */
+  minterAddress: AztecAddress
+  /** L2 admin address baked into the constructor. */
+  adminAddress: AztecAddress
   /** @deprecated bridge consolidated balances; no separate token contract. */
   tokenAddress?: AztecAddress
-  portalAddress: Address
 }
 
 export class BridgeService extends ServiceContractBase {
@@ -126,10 +137,17 @@ export class BridgeService extends ServiceContractBase {
   ): Promise<AssertedTokenContract> {
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
-    // Bridge constructor is `constructor(portal_address)` — legacy admin/chainId
-    // args are no longer plumbed (see DeployL2BridgeParams).
+    // AssertedToken constructor signature:
+    //   (portal_address, name, symbol, decimals, minter, admin)
     const deployed = await this.deployContract(
-      [EthAddress.fromString(params.portalAddress)],
+      [
+        EthAddress.fromString(params.portalAddress),
+        params.name,
+        params.symbol,
+        params.decimals,
+        params.minterAddress,
+        params.adminAddress,
+      ],
       sendOptions,
     )
 

@@ -213,7 +213,14 @@ async function main() {
   console.log("=".repeat(60))
 
   const l2Bridge = await bridgeService.deployL2Bridge(
-    { tokenAddress: AztecAddress.ZERO, portalAddress },
+    {
+      portalAddress,
+      name: "USDC",
+      symbol: "USDC",
+      decimals: 6,
+      minterAddress: adminAccount.getAddress(),
+      adminAddress: adminAccount.getAddress(),
+    },
     { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
   )
   const l2BridgeAddress = l2Bridge.address

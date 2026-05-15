@@ -1,5 +1,4 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Logger } from "@aztec/foundation/log"
 import { type Wallet } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -33,24 +32,22 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
-// Local imports
+// SDK unit tests use `wonderland_token` as the test ERC20-equivalent rather
+// than the production `asserted_token_contract`. AssertedToken's PXE-side
+// `validate_note` requires the full TEE flow (signer registered on L2,
+// signed notes, DA capsules) — without it, every minted note is dropped
+// during discovery and `_subtract_balance` reports zero. These tests are
+// about entrypoint / FPC / paylink logic, not the bridge token, so the
+// realistic-but-TEE-free wonderland_token is the right substrate. The
+// bridge-relayer e2e (`packages/backend/bridge-relayer/test/create2flow.test.ts`)
+// still uses AssertedToken because it sets up the TEE flow end-to-end.
 const getTokenArtifact = async () => {
-  // if (process.env.USE_LOCAL_ARTIFACT === "true") {
-  //   console.log("loading artifact from local token")
-  // const artifactJson = await import(
-  //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  // )
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json"
+    "../../../contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
   return artifact
-  // } else {
-  // console.log("loading artifact from wonderland")
-  // const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
-  // return artifact.TokenContractArtifact
-  // }
 }
 
 // const getDripperArtifact = async () => {
@@ -244,8 +241,8 @@ export async function deployTestToken(
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
-    [EthAddress.ZERO, name, symbol, decimals, minterAddress, adminAddress],
-    "constructor",
+    [name, symbol, decimals, minterAddress, adminAddress],
+    "constructor_with_minter",
   )
 
   console.log("deployment created")

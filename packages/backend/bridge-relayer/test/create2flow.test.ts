@@ -387,7 +387,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount, teeSigner)
 
     l2Bridge = (await bridgeService.deployL2Bridge(
-      { portalAddress },
+      {
+        portalAddress,
+        name: "USDC",
+        symbol: "USDC",
+        decimals: 6,
+        minterAddress: adminAccount.getAddress(),
+        adminAddress: adminAccount.getAddress(),
+      },
       { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
     )) as AssertedTokenContract
     l2BridgeAddress = l2Bridge.address
