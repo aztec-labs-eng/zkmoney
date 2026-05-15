@@ -269,12 +269,12 @@ export class TokenService extends ServiceContractBase {
       const expectedAmount = claims.useRawAmount
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
-      const expectedBlock = Number(claims.blockNumber)
       const expectedTxHash = claims.txHash ?? message.txHash
+      const eventBlock = BlockNumber(Number(claims.blockNumber))
+      const toBlock = BlockNumber(eventBlock + 1)
 
       if (!message.contractAddress.equals(this.requireTokenAddress())) return false
       if (!message.recipient.equals(claims.recipient)) return false
-      if (message.blockNumber !== expectedBlock) return false
       if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
 
       await tokenContract.methods
@@ -295,12 +295,16 @@ export class TokenService extends ServiceContractBase {
         {
           contractAddress: this.requireTokenAddress(),
           txHash: expectedTxHash,
-          fromBlock: BlockNumber(expectedBlock),
-          toBlock: BlockNumber(expectedBlock + 1),
+          fromBlock: eventBlock,
+          toBlock: toBlock,
           scopes: [claims.recipient],
         },
       )
-
+      console.log("[xmtp-testnet] events", {
+        eventBlock,
+        toBlock,
+        events,
+      })
       return events.some(({ event }) => {
         return (
           this.addressesEqual(event.from, claims.sender) &&
@@ -459,6 +463,45 @@ export class TokenService extends ServiceContractBase {
       return undefined
     }
 
+    return this.buildPreMineTransferEventMessage({
+      offchainMessages,
+      recipient,
+      txHash,
+      blockNumber: Number(blockNumber),
+    })
+  }
+
+  /**
+   * Pre-mine variant of `buildTransferEventMessage`. Used by the XMTP
+   * early-broadcast call site (`usePaymentFlow`) at txHash-time — i.e.
+   * immediately after `aztecNode.sendTx` returns, BEFORE the receipt
+   * exists. The caller supplies the current node head as the
+   * `blockNumber` hint; the receiver overrides it with the receipt-derived
+   * block before verifying (codec is unchanged).
+   *
+   * Unlike the private post-mine helper, this does NOT short-circuit on a
+   * missing `blockNumber` — the caller always provides one. It still
+   * returns `undefined` when no matching offchain message exists for the
+   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
+   * recipient mismatch).
+   *
+   * Inputs the caller already has at txHash-time:
+   *   - `offchainMessages`: from `result.sentTx`
+   *   - `recipient`: the send target
+   *   - `txHash`: the resolved `result.txHash`
+   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
+   */
+  public buildPreMineTransferEventMessage({
+    offchainMessages,
+    recipient,
+    txHash,
+    blockNumber,
+  }: {
+    offchainMessages: OffchainMessage[]
+    recipient: AztecAddress
+    txHash: TxHash
+    blockNumber: number
+  }): TokenTransferEventMessage | undefined {
     const message = offchainMessages.find(
       (candidate) =>
         candidate.contractAddress.equals(this.requireTokenAddress()) &&
@@ -475,7 +518,7 @@ export class TokenService extends ServiceContractBase {
       contractAddress: message.contractAddress,
       txHash,
       anchorBlockTimestamp: message.anchorBlockTimestamp,
-      blockNumber: Number(blockNumber),
+      blockNumber,
     }
   }
 
