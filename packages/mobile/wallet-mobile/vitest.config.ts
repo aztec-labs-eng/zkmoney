@@ -42,7 +42,7 @@ export default defineConfig({
       "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
       "@obsidion/l1-bridge/stealth": path.resolve(__dirname, "../../l1-bridge/src/stealth.ts"),
-      "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
+      "@obsidion/contracts": path.resolve(__dirname, "./test/shims/contracts.ts"),
       "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
