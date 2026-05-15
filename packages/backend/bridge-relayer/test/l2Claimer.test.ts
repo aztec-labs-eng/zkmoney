@@ -200,10 +200,9 @@ describe("L2Claimer retry + error classification (submit-backed)", () => {
     await claimer.claimPrivate(makeClaimParams())
 
     expect(mockSubmit).toHaveBeenCalledTimes(1)
-    const [, from, tokenOperations] = mockSubmit.mock.calls[0]!
+    const [, from, args] = mockSubmit.mock.calls[0]!
     expect((from as AztecAddress).toString()).toBe(MOCK_ADDRESS.toString())
-    expect(Array.isArray(tokenOperations)).toBe(true)
-    const [tokenOp] = tokenOperations as Array<any>
+    const tokenOp = args as any
     expect(tokenOp.contract).toBeDefined()
     expect(tokenOp.signer).toEqual(expect.objectContaining({ _name: "tee-signer" }))
     expect(tokenOp.operations).toHaveLength(1)
