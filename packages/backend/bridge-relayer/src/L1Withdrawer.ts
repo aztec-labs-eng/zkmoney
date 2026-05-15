@@ -206,6 +206,46 @@ export class L1Withdrawer {
   }
 
   /**
+   * Ensure the witness-reference block (`checkpointEndBlock.number + 1`) for
+   * a given archive root exists on the node. `withdrawPublished` resolves the
+   * archive internally and needs that successor block as the membership-
+   * witness anchor; if it doesn't exist, the helper throws before sending.
+   *
+   * In sandbox / test environments the sequencer only produces L2 blocks for
+   * pending txs, so we nudge it with a single empty tx. In production blocks
+   * advance continuously, so this is normally a no-op fast-path; we still
+   * poll briefly in case the proof landed at the exact tip.
+   */
+  private async ensureWitnessReferenceBlock(archiveRoot: Fr): Promise<void> {
+    const checkpointEndBlock = await this.aztecNode.getBlockByArchive(archiveRoot)
+    if (!checkpointEndBlock) {
+      throw new Error(`No L2 block found whose archive matches ${archiveRoot.toString()}`)
+    }
+    const requiredBlock = checkpointEndBlock.number + 1
+
+    if ((await this.aztecNode.getBlockNumber()) >= requiredBlock) {
+      return
+    }
+
+    if (this.config.network === Network.SANDBOX) {
+      this.logger.info(
+        `Witness-reference block ${requiredBlock} not produced yet; nudging sandbox with empty tx`,
+      )
+      await sendEmptyTxs(this.wallet, this.adminAccount, 1, this.config.feePaymentMethod)
+      return
+    }
+
+    const deadline = Date.now() + this.config.timeoutSeconds! * 1000
+    while (Date.now() < deadline) {
+      if ((await this.aztecNode.getBlockNumber()) >= requiredBlock) {
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5000))
+    }
+    throw new Error(`Timed out waiting for witness-reference block ${requiredBlock}`)
+  }
+
+  /**
    * Scan the outbox for a `MessageConsumed` event matching this epoch and
    * messageHash. Returns the L1 tx hash that consumed it, or `null` if none
    * is found within the search window or the lookup fails.
@@ -306,6 +346,13 @@ export class L1Withdrawer {
     const archiveRootHex = (await rollup.read.archiveAt([BigInt(checkpointNumber)])) as Hex
     const archiveRoot = Fr.fromString(archiveRootHex)
     this.logger.info(`Archive root @ checkpoint ${checkpointNumber}: ${archiveRoot.toString()}`)
+
+    // `withdrawPublished` → `resolveArchive` requires the block AFTER the
+    // checkpoint-end block (the "witness-reference block") to exist. In the
+    // sandbox the sequencer only produces L2 blocks for pending txs — when
+    // the burn was the chain tip, no successor block exists yet and the
+    // helper throws before sending. Mirrors oxide's `ensureArchiveForBlock`.
+    await this.ensureWitnessReferenceBlock(archiveRoot)
 
     // Build oxide's typed portal wrapper bound to the deployed address.
     // `withdrawPublished` uses this for the actual `.write.withdraw(...)`.
