@@ -13,7 +13,7 @@
 
 import type { AztecSendTransferContent } from "@obsidion/sdk"
 import type { TokenTransaction } from "../types/transactions"
-import { TokenInTxService } from "src/types/tokens"
+import type { TokenInTxService } from "../types/tokens"
 
 // ---------------------------------------------------------------------------
 // Envelopes — primitive shapes exchanged across the verifier seam
