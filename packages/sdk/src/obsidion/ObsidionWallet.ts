@@ -89,11 +89,11 @@ export interface FeePaymentOptions {
 }
 
 /**
- * Options accepted by `ObsidionWallet`'s constructor (U3, R18, U5a).
+ * Options accepted by `ObsidionWallet`'s constructor.
  *
- * - `pendingTxStore` (R18): defaults to a fresh `InMemoryPendingTxStore` if
+ * - `pendingTxStore`: defaults to a fresh `InMemoryPendingTxStore` if
  *   none is injected, so existing tests and web/Node consumers Just Work.
- * - `masterKeyProvider` (U5a): required ONLY for `proveCancel`. Mobile injects
+ * - `masterKeyProvider`: required ONLY for `proveCancel`. Mobile injects
  *   a concrete provider (e.g. `MobileAlphaAuthMasterKeyProvider`) that wraps
  *   the auth service's secret-key load and the `recovery.ts` ovsk/tsk
  *   derivations. Tests pass a fake provider with deterministic scalars.
@@ -176,10 +176,10 @@ export interface ParkedPaylinkCreateInputs {
  */
 export type ParkedProveStatusValue = "none" | "pending" | "ready" | "failed"
 
-/** Suspend-current-prove return shape (R27). */
+/** Suspend-current-prove return shape. */
 export type SuspendCurrentProvePhase = "parked" | "too-late" | "no-active-prove"
 
-/** Request-local-cancel return shape (R8/R11/R26). */
+/** Request-local-cancel return shape. */
 export type RequestLocalCancelPhase =
   | "aborted-local"
   | "too-late"
@@ -203,7 +203,7 @@ export class SubmittedPendingRecordPersistError extends Error {
 }
 
 /**
- * Internal parked-prove slot. Single-flight (R25) — at most one alive at a
+ * Internal parked-prove slot. Single-flight — at most one alive at a
  * time. The fast-path in `sendTx` reads this; `withProvingScope`'s suspend
  * intercept writes it.
  */
@@ -262,7 +262,7 @@ const _nextOperationId = (kind: TxKind) => `${kind}_${++_operationCounter}_${Dat
  * Public minter for `operationId`s. Exposed so the React-side `usePaymentFlow`
  * can pre-mint an op id at Confirm tap and pass it through `wallet.sendTx`'s
  * opts — the synth row carries the same id, allowing per-row stage-feed
- * correlation against `provingProgress` events. See plan U1.
+ * correlation against `provingProgress` events.
  */
 export function nextOperationId(kind: TxKind): string {
   return _nextOperationId(kind)
@@ -277,14 +277,14 @@ export class ObsidionWallet extends BaseWallet {
   public feeService: ClientFeeService | null = null
 
   /**
-   * Override `BaseWallet.cancellableTransactions` to `true` (U3). The
+   * Override `BaseWallet.cancellableTransactions` to `true`. The
    * `ObsidionAccountEntrypoint` defensively forces `cancellable=false`
-   * for the `isSetup=true` branch independently — see U3 / round-13.
+   * for the `isSetup=true` branch independently.
    */
   protected override cancellableTransactions = true
 
   /**
-   * Persistent (or default in-memory) pending-tx store. R18: the wallet
+   * Persistent (or default in-memory) pending-tx store. The wallet
    * always has a working store and writes records adjacent to `node.sendTx`.
    * Mobile injects the front-core `PendingTxStore` (encrypted on-disk) at
    * construction; everyone else gets the in-memory default.
@@ -297,14 +297,14 @@ export class ObsidionWallet extends BaseWallet {
   public readonly pendingTxStore: IPendingTxStore
 
   /**
-   * Optional `MasterKeyProvider` (U5a). Required by `proveCancel`, unused
+   * Optional `MasterKeyProvider`. Required by `proveCancel`, unused
    * elsewhere. Stored as `readonly` so tests and the eventual mobile
    * runtime adapter can inject a concrete impl at construction.
    */
   public readonly masterKeyProvider: MasterKeyProvider | undefined
 
   /**
-   * Single parked-prove slot (R25/R27). Exactly one alive at a time —
+   * Single parked-prove slot. Exactly one alive at a time —
    * a second `suspendCurrentProve` while alive throws `ParkedProveExists`.
    * The hook is responsible for `discardParkedProve` before parking a fresh
    * prove.
@@ -469,7 +469,7 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<SendInteractionOptions> {
     // Resolve paymentType FIRST so the fail-closed guard can fire before any
     // side-effecting work (ContractService.getInstance, getGasSettings) gets
-    // a chance to throw a generic initialization error and pre-empt R4's
+    // a chance to throw a generic initialization error and pre-empt the
     // typed-error guarantee.
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
 
@@ -646,7 +646,7 @@ export class ObsidionWallet extends BaseWallet {
 
   /**
    * Override sendTx to drive provingProgress events at the wallet boundary
-   * AND to plumb the cancel/speed-up concurrency model (U3, R8/R11/R18/R25/R26/R27).
+   * AND to plumb the cancel/speed-up concurrency model.
    *
    * Emit positions (intentional):
    *   - emitReset() at entry — clears stale state from a prior tx.
@@ -657,13 +657,13 @@ export class ObsidionWallet extends BaseWallet {
    *     only flips to Mining when the wallet is about to actually submit.
    *
    * Three top-level branches:
-   *   1. Parked-prove fast path (R27): if a parked prove exists and the canonical
+   *   1. Parked-prove fast path: if a parked prove exists and the canonical
    *      submission key matches, reuse the parked promise — skip prove + scope.
    *   2. Parked-prove mismatch: discard the parked slot and fall through to (3).
    *   3. Normal path: open a `withProvingScope`, build/prove/submit, persist via
-   *      `pendingTxStore.create` adjacent to `node.sendTx` (R18 — submit-then-write).
+   *      `pendingTxStore.create` adjacent to `node.sendTx` (submit-then-write).
    *
-   * Submit-then-write ordering (R18 — locked in U3): `node.sendTx` first, then
+   * Submit-then-write ordering: `node.sendTx` first, then
    * `pendingTxStore.create` on success. Submit-error path then has nothing to
    * remove — fewer crash-window failure modes than write-then-submit.
    */
@@ -773,7 +773,7 @@ export class ObsidionWallet extends BaseWallet {
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
       const scopeResult = await this.withProvingScope(async (ctx) => {
-        // Defensive abort check (U3 — top of scope body, after emitReset upstream).
+        // Defensive abort check (top of scope body, after emitReset upstream).
         throwIfCancelled()
 
         // Kick off the prove WITHOUT awaiting — this gives `suspendCurrentProve`
@@ -847,7 +847,7 @@ export class ObsidionWallet extends BaseWallet {
           }
         }
 
-        // ─── Post-prove submit + persist (U8: now inside the scope) ───
+        // ─── Post-prove submit + persist (now inside the scope) ───
         // Moving submit + persist INSIDE the proving scope means `ctx` is
         // still registered with `provingProgress` while the wallet talks
         // to the node and writes the pending record. That keeps the
@@ -885,7 +885,7 @@ export class ObsidionWallet extends BaseWallet {
           opts.onProven(provenTxForCaller)
         }
 
-        // Final abort seam (U3). After this point, `requestLocalCancel`
+        // Final abort seam. After this point, `requestLocalCancel`
         // returns 'too-late' — we are committed to submitting.
         throwIfCancelled()
 
@@ -924,8 +924,8 @@ export class ObsidionWallet extends BaseWallet {
         })
         this.log.info(`Sent transaction ${txHash}`)
 
-        // R18 (submit-then-write): persist the record adjacent to a successful
-        // submit. U8: wrap the persist failure in a typed error so the caller
+        // Submit-then-write: persist the record adjacent to a successful
+        // submit. Wrap the persist failure in a typed error so the caller
         // can discriminate "submitted but tracking failed" from generic
         // non-AbortErrors. The tx is on-chain regardless; UX should reflect
         // that rather than mis-classifying it as a generic send failure.
@@ -1008,19 +1008,19 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // Cancel + suspend/resume primitives (U3)
+  // Cancel + suspend/resume primitives
   // ────────────────────────────────────────────────────────────────────────
 
   /**
    * Run `fn` inside a fresh `ProvingOperationContext` registered on the
    * proving-progress singleton. Throws `LocalProvingInFlight` (re-thrown
    * unchanged from the registry) if a context is already active — the
-   * single-flight invariant for local proves (R25).
+   * single-flight invariant for local proves.
    *
    * The `finally` clears the context UNLESS the scope ended via
    * `suspendCurrentProve` — in that case the context stays registered for
    * the parked-prove lifetime so cross-nonce activity-row Cancel/Speed Up
-   * (R23) is correctly disabled. The context is cleared in the parked
+   * is correctly disabled. The context is cleared in the parked
    * fast-path's own `finally` or in `discardParkedProve`.
    */
   public async withProvingScope<T>(
@@ -1030,7 +1030,7 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<T> {
     const ctx: ProvingOperationContext = {
       abortController: new AbortController(),
-      // Caller-supplied op id (U1 synth-row correlation) takes precedence so
+      // Caller-supplied op id (synth-row correlation) takes precedence so
       // the React layer's pre-minted id matches what `provingProgress` sees
       // throughout the lifecycle. Without this, the React side would have
       // had to capture the id post-hoc — but `withProvingScope` is invoked
@@ -1062,19 +1062,19 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Build and prove a Cancel transaction for an in-flight original tx (U5a).
+   * Build and prove a Cancel transaction for an in-flight original tx.
    *
    * Single-arg public surface: the SDK reads the persisted `PendingTxRecord`
    * for `originalTxHash` from `this.pendingTxStore` internally. Callers do
    * NOT pass encoded args — the wallet owns the read + decode + prove.
    *
    * Submission is the caller's responsibility (`TxLifecycleService.startRace`
-   * in U7). This method only reads, probes, and proves.
+   * lifecycle service). This method only reads, probes, and proves.
    *
    * Flow:
    *  1. Read the record. Reject `Error('NoPendingTxRecord')` if missing —
    *     UI surfaces "this payment is too old to cancel".
-   *  2. **R6 pre-mine probe (skip-only-on-positive-mined).** Wrap
+   *  2. **Pre-mine probe (skip-only-on-positive-mined).** Wrap
    *     `aztecNode.getTxReceipt` in try/catch. ONLY positive `isMined() === true`
    *     evidence skips. RPC errors, undefined receipts, dropped status, and
    *     unknown-tx shapes ALL proceed to prove.
@@ -1105,7 +1105,7 @@ export class ObsidionWallet extends BaseWallet {
       throw new Error("NoPendingTxRecord")
     }
 
-    // (2) R6 pre-mine probe — skip-only-on-positive-mined.
+    // (2) Pre-mine probe — skip-only-on-positive-mined.
     try {
       const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
       if (receipt?.isMined?.() === true) {
@@ -1113,10 +1113,10 @@ export class ObsidionWallet extends BaseWallet {
       }
       // Any other shape (undefined, DROPPED, PENDING, etc.) → fall through
       // to prove-and-submit. The cancel race rules will sort out DROPPED
-      // via R15 polling owned by TxLifecycleService.
+      // via polling owned by TxLifecycleService.
     } catch {
       // RPC error, transient network, "tx not found in mempool yet" / unknown-tx
-      // shapes — all proceed to prove. The error-shape catalog (U17) pins the
+      // shapes — all proceed to prove. The error-shape catalog pins the
       // exact strings; we treat ALL throws as "not mined yet, continue".
     }
 
@@ -1201,9 +1201,8 @@ export class ObsidionWallet extends BaseWallet {
   // Speed Up affordance was removed). Exercised by
   // packages/sdk/test/obsidion-wallet/speedup-tx-request.test.ts and
   // packages/sdk/test/testnet/speedup-tx.testnet.test.ts.
-  // See docs/plans/2026-05-06-002-refactor-remove-speedup-ui-plan.md.
   /**
-   * Build and prove a Speed Up transaction for an in-flight original tx (U5c).
+   * Build and prove a Speed Up transaction for an in-flight original tx.
    *
    * Two-arg public surface — the SDK reads the persisted `PendingTxRecord`
    * for `originalTxHash` from `this.pendingTxStore` internally and rebuilds
@@ -1216,11 +1215,11 @@ export class ObsidionWallet extends BaseWallet {
    * node mempool collision keeps only the higher-fee tx.
    *
    * Submission is the caller's responsibility (`TxLifecycleService.startRace`
-   * in U7 / U11). This method only reads, probes, and proves.
+   * lifecycle service). This method only reads, probes, and proves.
    *
    * Flow:
    *  1. Read the record. Reject `Error('NoPendingTxRecord')` if missing.
-   *  2. **R6 pre-mine probe (skip-only-on-positive-mined).** Same try/catch
+   *  2. **Pre-mine probe (skip-only-on-positive-mined).** Same try/catch
    *     semantics as `proveCancel`: only `receipt?.isMined() === true` skips.
    *  3. Validate `multiplier ∈ {1.5, 2, 3}` at runtime.
    *  4. Bump the original `feeOptions` by `multiplier`. Reuses the same
@@ -1253,7 +1252,7 @@ export class ObsidionWallet extends BaseWallet {
       throw new Error("NoPendingTxRecord")
     }
 
-    // (2) R6 pre-mine probe — skip-only-on-positive-mined.
+    // (2) Pre-mine probe — skip-only-on-positive-mined.
     try {
       const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
       if (receipt?.isMined?.() === true) {
@@ -1467,7 +1466,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Suspend the in-flight prove without aborting it (R27). Returns immediately
+   * Suspend the in-flight prove without aborting it. Returns immediately
    * to the caller via a parked-prove return shape; the prove continues running
    * in the background and lands on `this.parkedProve` for retap reuse.
    *
@@ -1572,7 +1571,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Walk-away cleanup (R26). Idempotent. Clears the parked slot AND the
+   * Walk-away cleanup. Idempotent. Clears the parked slot AND the
    * registered operation context, then emits `parked-prove-status: 'none'`.
    *
    * The orphaned in-flight prove (if still running) finishes silently — its
@@ -1607,7 +1606,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Force the parked slot into 'failed'. Used by U8's
+   * Force the parked slot into 'failed'. Used by the
    * resume watchdog when AppState 'active' AND the parked prove has been
    * pending too long (iOS suspended the JS thread and silently killed it).
    * No-op if no parked slot or already terminal.
@@ -1665,7 +1664,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   // ────────────────────────────────────────────────────────────────────────
-  // sendTx helpers (U3)
+  // sendTx helpers
   // ────────────────────────────────────────────────────────────────────────
 
   /**
@@ -1705,7 +1704,7 @@ export class ObsidionWallet extends BaseWallet {
     | undefined
 
   /**
-   * Top-of-`sendTx` parked-fast-path branch (R27). If a key match: drains
+   * Top-of-`sendTx` parked-fast-path branch. If a key match: drains
    * the parked promise and submits via `node.sendTx` + persists. ALWAYS
    * clears the parked slot AND operation context in `finally` — even on
    * submit error. Returns the public send result on
@@ -1779,7 +1778,7 @@ export class ObsidionWallet extends BaseWallet {
       // The resumed call's `opts.onProven` is the right closure to
       // invoke — for paylink-create resume, it's the ciphertext
       // extractor on the new `createPaylinkContract` invocation. Without
-      // this, U7/R15 paylink-create park-and-resume submits the parked
+      // this, paylink-create park-and-resume submits the parked
       // tx but `extractedCiphertext` stays undefined and
       // `createPaylinkContract` throws after submit.
       //
@@ -1823,7 +1822,7 @@ export class ObsidionWallet extends BaseWallet {
           throw sendErr
         }
 
-        // R18: persist after successful submit. C6: keep submitStarted true
+        // Persist after successful submit. C6: keep submitStarted true
         // across persist so the suspend-veto window stays closed.
         // persist with the parked slot's stored `kind` so a
         // resumed withdraw / paylink-create writes the correct flow kind on
@@ -1950,7 +1949,7 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * R18 + per-tx expiry. `expiresAtMs` is anchored to the proven kernel
+   * Per-tx expiry. `expiresAtMs` is anchored to the proven kernel
    * `expirationTimestamp` (UInt64 seconds) and capped at the 24h
    * `MAX_TX_LIFETIME_MS` ceiling. The kernel value mirrors what the Aztec
    * sequencer enforces — once it lapses the tx is dead on chain, so the

@@ -51,7 +51,7 @@ function checkAbort(): void {
 // ---------------------------------------------------------------------------
 // Stand-in classes mirroring the SUT entry-point shape. Each entry point
 // calls `checkAbort()` at the top, then delegates to a JSI mock — exactly
-// the structure of the real prover/simulator after U4. The JSI mocks are
+// the structure of the real prover/simulator. The JSI mocks are
 // `vi.fn()`s so the test can assert they were never called on a pre-aborted
 // signal.
 // ---------------------------------------------------------------------------
@@ -172,7 +172,7 @@ const proverEntryPoints = [
 // Test 1: No operation context registered — entry points complete normally.
 // ---------------------------------------------------------------------------
 
-describe("U4: BBRNPrivateKernelProver entry points — no context", () => {
+describe("BBRNPrivateKernelProver entry points — no context", () => {
   it.each(proverEntryPoints)(
     "%s completes when no operation context is registered",
     async (name) => {
@@ -187,7 +187,7 @@ describe("U4: BBRNPrivateKernelProver entry points — no context", () => {
 // Test 2: Context registered but signal not aborted — entry points complete.
 // ---------------------------------------------------------------------------
 
-describe("U4: BBRNPrivateKernelProver entry points — non-aborted signal", () => {
+describe("BBRNPrivateKernelProver entry points — non-aborted signal", () => {
   it.each(proverEntryPoints)(
     "%s completes when signal is registered but not aborted",
     async (name) => {
@@ -204,7 +204,7 @@ describe("U4: BBRNPrivateKernelProver entry points — non-aborted signal", () =
 // Test 3: Context's signal aborted before entry — throw AbortError, no JSI.
 // ---------------------------------------------------------------------------
 
-describe("U4: BBRNPrivateKernelProver entry points — pre-aborted signal", () => {
+describe("BBRNPrivateKernelProver entry points — pre-aborted signal", () => {
   it.each(proverEntryPoints)(
     "%s throws AbortError without calling JSI when signal is pre-aborted",
     async (name) => {
@@ -232,7 +232,7 @@ describe("U4: BBRNPrivateKernelProver entry points — pre-aborted signal", () =
 // Test 4: ACVM oracle round loop — abort fires between iterations.
 // ---------------------------------------------------------------------------
 
-describe("U4: ACVMRNSimulator entry points — pre-aborted signal", () => {
+describe("ACVMRNSimulator entry points — pre-aborted signal", () => {
   it("executeProtocolCircuit throws AbortError without calling JSI when pre-aborted", async () => {
     const ctx = newCtx()
     provingProgress.registerOperationContext(ctx)
@@ -253,7 +253,7 @@ describe("U4: ACVMRNSimulator entry points — pre-aborted signal", () => {
   })
 })
 
-describe("U4: ACVMRNSimulator oracle round loop — abort between iterations", () => {
+describe("ACVMRNSimulator oracle round loop — abort between iterations", () => {
   it("aborts the loop when the signal fires after begin but before the next iteration", async () => {
     const ctx = newCtx()
     provingProgress.registerOperationContext(ctx)

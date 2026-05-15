@@ -20,8 +20,7 @@
  *     (today's `SponsorZkFeeProvider` shape), no cause is carried — the
  *     provider deliberately swallowed the underlying error. Widening this
  *     would require modifying `SponsorZkFeeProvider` in
- *     `packages/mobile/wallet-mobile/`, which is out of scope (see R6 of the
- *     fix plan).
+ *     `packages/mobile/wallet-mobile/`, which is out of scope.
  */
 export type FeeUnavailableReason = "feeService-not-configured" | "sponsor-zk-unavailable"
 

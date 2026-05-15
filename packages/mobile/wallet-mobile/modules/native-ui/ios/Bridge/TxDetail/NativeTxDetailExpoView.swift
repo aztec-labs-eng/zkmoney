@@ -76,7 +76,7 @@ struct NativeRowRemediationDTO: Decodable {
     var transitionalCopy: String? = nil
     var cancelFeeEstimate: String? = nil
     var originalStillPending: Bool? = nil
-    /// U12-followup: replacement-leg tx hash. When the cancel race
+    /// Replacement-leg tx hash. When the cancel race
     /// terminalized as `mined-as-replacement` this is the cancel tx that
     /// won — surfaced as a "Cancelled by Tx ID" row in the activity-row
     /// detail sheet's info table.
@@ -246,7 +246,7 @@ public final class NativeTxDetailExpoView: ExpoView {
 
         // Decode `flowKind`. Default to
         // `.send` for legacy rows that omit the field — preserves the
-        // pre-U7 copy semantics unchanged.
+        // legacy copy semantics unchanged.
         let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
 
         return ActivityTxDetail(

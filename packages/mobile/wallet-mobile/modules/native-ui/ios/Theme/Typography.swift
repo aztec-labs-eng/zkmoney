@@ -12,8 +12,6 @@ import SwiftUI
 /// Long-tail policy: `.font(.system(...))` patterns with ≥10 uses get a token; smaller
 /// patterns either migrate to the nearest-fit token or are listed in
 /// `Theme/EXEMPT_FONT_SITES.md` with a justification.
-///
-/// See `docs/plans/2026-04-27-002-refactor-swift-theme-tokens-typography-plan.md`.
 extension Font {
     // MARK: - Display / hero
 

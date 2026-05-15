@@ -54,7 +54,7 @@ import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } fro
 import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
 
 /**
- * Locally-defined `AbortError` factory + `checkAbort()` helper for U4 of the
+ * Locally-defined `AbortError` factory + `checkAbort()` helper for the
  * cancel/speed-up plan. Mirrors `makeAbortError()` from
  * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
  * here because the SDK's cancel barrel is not yet re-exported and the

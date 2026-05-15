@@ -4,9 +4,6 @@ import SwiftUI
 /// taps Cancel on a stuck pending tx in the activity detail view. Confirming
 /// fires the `onConfirm` callback, which the host hook (`useActivityRowRemediation`)
 /// translates into `wallet.proveCancel(originalTxHash)` → `txLifecycleService.startRace(_, 'cancel', _, 2.5)`.
-///
-/// Plan reference: `docs/plans/2026-04-29-004-feat-cancel-transaction-plan.md`
-/// line 1386.
 struct CancelConfirmSheet: View {
     let estimatedFee: String  // e.g. "$0.04" — computed React-side, passed in.
     /// original-flow kind. Drives kind-aware copy

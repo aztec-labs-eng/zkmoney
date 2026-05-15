@@ -1,5 +1,5 @@
 /**
- * Unit test for `ObsidionAccount.createAuthWit` witness-less behavior (U1).
+ * Unit test for `ObsidionAccount.createAuthWit` witness-less behavior.
  *
  * The alpha account contract authorizes intents via membership in
  * `storage.intents_hashes`, populated by `entrypoint_with_intent` and bound by

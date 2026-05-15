@@ -21,7 +21,7 @@ import type { PendingTxRecord } from "./types.js"
  * `remove`, `removeExpired`). The argument is the txHash that changed; the
  * subscriber re-reads via `get(txHash)` if it needs the current record.
  *
- * `TxLifecycleService` (U7) subscribes to this to drive its unified 1Hz
+ * `TxLifecycleService` subscribes to this to drive its unified 1Hz
  * polling loop on fresh records (no inter-tick lag for new sends).
  */
 export type PendingTxStoreListener = (txHash: string) => void
@@ -63,8 +63,7 @@ export interface IPendingTxStore {
   ): Promise<boolean>
 
   /**
-   * Remove a record on terminal evidence. **Single-writer scope** — see R18
-   * + the Persistence section's "Single-writer removal model" bullet:
+   * Remove a record on terminal evidence. **Single-writer scope** —
    * `TxLifecycleService` is the only post-submit caller (the wallet's
    * `sendTx` catch-path undo is the documented exception).
    */

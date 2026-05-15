@@ -229,7 +229,7 @@ export class PgUserStore implements IUserStore {
           return
         }
         // Same tagging key but no xmtp binding yet (pre-consolidation row) →
-        // allow patching in the xmtp binding atomically. This supports the R16
+        // allow patching in the xmtp binding atomically. This supports the
         // migration path where existing users re-register on launch.
         if (existingXmtp === null) {
           // Verify xmtp_address isn't already owned by a *different* account.

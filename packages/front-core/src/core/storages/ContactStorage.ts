@@ -334,7 +334,7 @@ export class ContactStorage {
 
     const existing = this.entries[existingIndex]
     const existingWallet = existing.l1Wallet
-    // Per R5, field merge wins on null/undefined — never on falsy values like
+    // Field merge wins on null/undefined — never on falsy values like
     // empty string. `??` is correct here; `||` would let an empty existing
     // name be silently overwritten by an attestation rename.
     const next: Contact = {

@@ -287,7 +287,7 @@ struct ClaimPaylinkContentView: View {
             // Dedicated Cancel affordance during proving. Routes through
             // the same ids-first cancel path as the ScreenNavBar back arrow
             // — the user just gets a clearer, more discoverable button
-            // (parity with U6's refund Cancel button in `refundingView`).
+            // (parity with the refund Cancel button in `refundingView`).
             Button(action: { onCancelClaim?() }) {
                 Text("Cancel")
                     .font(.appCardTitle)

@@ -369,7 +369,7 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
     }
 }
 
-/// matches the U8 hook's `parkedSendButtonState` shape one-for-one.
+/// matches the hook's `parkedSendButtonState` shape one-for-one.
 /// Optional `failedReason` carries the parked-prove failure message that
 /// renders above the Send button when a prior attempt failed.
 struct ParkedSendButtonState: Equatable {
@@ -408,7 +408,7 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var failureKind: String = "generic"
     /// optional override for the Send-button rendering on the
     /// user-input view. Nil → standard CTA; non-nil → parked-prove
-    /// rendering (held / failed states). Mirrors the U8 hook surface.
+    /// rendering (held / failed states). Mirrors the hook surface.
     @Published var parkedSendButtonState: ParkedSendButtonState? = nil
 }
 

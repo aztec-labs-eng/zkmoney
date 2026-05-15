@@ -113,7 +113,7 @@ public class NativeContactAmountFlowModule: Module {
             }
 
             // parked-prove Send button state — { label, disabled, spinner, failedReason? }
-            // matches the U8 hook's `parkedSendButtonState` shape exactly.
+            // matches the hook's `parkedSendButtonState` shape exactly.
             Prop("parkedSendButtonState") { (view, state: ParkedSendButtonStateDTO?) in
                 DispatchQueue.main.async {
                     view.viewModel.parkedSendButtonState = state?.resolved

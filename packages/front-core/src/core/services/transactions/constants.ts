@@ -41,7 +41,7 @@ export const QUEUE_STATUS = {
 // Log prefixes
 export const LOG_PREFIX = "[TransactionStorage]" as const
 
-// ─── Activity-row visibility threshold (U10) ─────────────────────────────────
+// ─── Activity-row visibility threshold ───────────────────────────────────────
 //
 // Drives the per-row `canShowCancel` flag from `submittedAt`. The default is
 // tuned for the wallet's current product brief; the activity feed reads it
