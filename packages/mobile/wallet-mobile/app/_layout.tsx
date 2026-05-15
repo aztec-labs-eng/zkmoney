@@ -133,16 +133,18 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // `TestModeAsyncStorageMasterKeyVault` — plain AsyncStorage,
           // no biometric prompt on simulator or physical device.
           // Production mode constructs `MobileAlphaAuthService.get()`
-          // below, which still gates MSK reads behind Face ID via
-          // `SecureKeysMasterKeyVault` (iOS Keychain).
+          // below, which calls `SecureKeys.*` directly against the iOS
+          // Keychain and gates MSK reads behind Face ID.
           // cross-mode Keychain contamination guard. The Keychain MSK
           // slot is shared across modes; a tester who ran an old test build
-          // (MSK in Keychain) and now switches to a production build can
-          // hit `MobileAlphaAuthService.createPasskey`'s "skip-store-if-
-          // exists" branch (MobileAlphaAuthService.ts:183-187), silently
-          // inheriting the stale test MSK as a production MSK. The probe
-          // uses RAW `AsyncStorage.getItem` (NOT `asyncStorageAdapter`)
-          // because the adapter falls back to an empty in-memory map on
+          // (MSK in Keychain) and now switches to a production build
+          // would inherit the stale test MSK on first `getSecretKey()`,
+          // silently treating it as a production key. The K256 residue
+          // check below detects test-mode AsyncStorage leftovers as a
+          // canary; rejecting boot when present prevents cross-mode
+          // Keychain contamination from proceeding. The probe uses RAW
+          // `AsyncStorage.getItem` (NOT `asyncStorageAdapter`) because
+          // the adapter falls back to an empty in-memory map on
           // backing-store failure (AsyncStorageAdapter.ts:24-38) — that
           // would falsely report "no residue" and let production proceed
           // onto possibly-contaminated Keychain. This guard must fail
@@ -343,8 +345,8 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
  * BOTH modes (test + production) construct the encrypted singletons;
  * the test path uses `TestAlphaAuthService` with
  * `TestModeAsyncStorageMasterKeyVault` (plain AsyncStorage), and the
- * production path uses `MobileAlphaAuthService` directly (Keychain via
- * `SecureKeysMasterKeyVault`). Both satisfy the
+ * production path uses `MobileAlphaAuthService` directly (calls
+ * `SecureKeys.*` against the iOS Keychain). Both satisfy the
  * `Pick<AlphaAuthService, "getDerivedKey" | "getSecretKey">` shapes the
  * crypto + master-key providers expect.
  *

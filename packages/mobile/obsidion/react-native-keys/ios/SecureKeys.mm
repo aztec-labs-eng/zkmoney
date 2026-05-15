@@ -401,44 +401,6 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
         }
     );
     
-    // masterSecretExists() -> Promise<bool>
-    auto masterSecretExists = jsi::Function::createFromHostFunction(
-        runtime,
-        jsi::PropNameID::forAscii(runtime, "masterSecretExists"),
-        0,
-        [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value*, size_t) -> jsi::Value {
-            auto promise = rt.global().getPropertyAsFunction(rt, "Promise");
-            
-            return promise.callAsConstructor(rt, jsi::Function::createFromHostFunction(
-                rt,
-                jsi::PropNameID::forAscii(rt, "executor"),
-                2,
-                [swiftBridge, callInvoker](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t) -> jsi::Value {
-                    jsi::Runtime* runtimePtr = &rt;
-                    auto resolve = std::make_shared<jsi::Value>(rt, args[0]);
-                    auto reject = std::make_shared<jsi::Value>(rt, args[1]);
-                    
-                    [swiftBridge masterSecretExistsWithCompletion:^(BOOL exists, NSError * _Nullable error) {
-                        if (error) {
-                            callInvoker->invokeAsync([reject, runtimePtr, error]() {
-                                jsi::Runtime& rt = *runtimePtr;
-                                NSString *msg = error.localizedDescription ?: @"Unknown error";
-                                reject->asObject(rt).asFunction(rt).call(rt, jsi::String::createFromUtf8(rt, msg.UTF8String));
-                            });
-                        } else {
-                            callInvoker->invokeAsync([resolve, runtimePtr, exists]() {
-                                jsi::Runtime& rt = *runtimePtr;
-                                resolve->asObject(rt).asFunction(rt).call(rt, jsi::Value(exists));
-                            });
-                        }
-                    }];
-                    
-                    return jsi::Value::undefined();
-                }
-            ));
-        }
-    );
-    
     // deleteMasterSecret() -> Promise<bool>
     auto deleteMasterSecret = jsi::Function::createFromHostFunction(
         runtime,
@@ -651,7 +613,6 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     secureKeys.setProperty(runtime, "hasKey", std::move(hasKey));
     secureKeys.setProperty(runtime, "storeMasterSecret", std::move(storeMasterSecret));
     secureKeys.setProperty(runtime, "loadMasterSecret", std::move(loadMasterSecret));
-    secureKeys.setProperty(runtime, "masterSecretExists", std::move(masterSecretExists));
     secureKeys.setProperty(runtime, "deleteMasterSecret", std::move(deleteMasterSecret));
     secureKeys.setProperty(runtime, "storeGrumpkinKey", std::move(storeGrumpkinKey));
     secureKeys.setProperty(runtime, "loadGrumpkinKey", std::move(loadGrumpkinKey));

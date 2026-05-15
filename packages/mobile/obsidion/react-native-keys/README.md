@@ -133,19 +133,9 @@ interface.
         `.biometryAny`.
     - If data is found, decodes it as UTF-8 string and returns it.
 
-- **`masterSecretExists()`**
-  - **JS/TS usage**: used before storing the MSK to avoid double-creating it.
-  - **Behavior**:
-    - Calls `masterSecretExistsInternal()`:
-      - Builds an `LAContext` with a localized reason.
-      - Queries Keychain for a matching MSK item with `kSecUseAuthenticationContext` and
-        `kSecReturnData = false`.
-      - Interprets the `SecItemCopyMatching` status as **exists / does not exist**.
-
 - **`deleteMasterSecret()`**
   - **JS/TS usage**: used in reset flows to wipe the MSK.
   - **Behavior**:
-    - For logging, calls `masterSecretExistsInternal()` before and after deletion.
     - Calls `deleteMasterSecretInternal()` which performs `SecItemDelete` on the MSK Keychain query.
 
 ---
@@ -159,7 +149,6 @@ biometric enforcement in several places):
 | ---------------------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | **MSK Write** (`storeMasterSecret`)            | ❌ No              | `SecItemAdd` with `.biometryAny` defines access control but does not require user presence to store the value.     |
 | **MSK Read** (`loadMasterSecret`)              | ✅ Yes             | `SecItemCopyMatching` uses an `LAContext` and the item is gated by `.biometryAny`, so reading requires biometrics. |
-| **MSK Exists Check** (`masterSecretExists`)    | ✅ Yes             | Existence check uses `SecItemCopyMatching` with an `LAContext` for an item protected by `.biometryAny`.            |
 | **MSK Delete** (`deleteMasterSecret`)          | ❌ Typically no    | `SecItemDelete` removes the item; access control normally does not require user auth just to delete it.            |
 | **SE Key Generation** (`createSigningPrivkey`) | ❌ No              | Creating `SecureEnclave.P256.Signing.PrivateKey(accessControl: ...)` does not itself require user auth.            |
 | **SE Key First Activation** (`createKeyPair`)  | ✅ Once            | After creation, `getSigningPrivkeyWithContext` reads the key using an `LAContext`, prompting biometrics.           |
