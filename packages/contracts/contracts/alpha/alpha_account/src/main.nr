@@ -213,6 +213,24 @@ pub contract ObsidionAccountAlpha {
     ////////////////////// External methods ////////////////////////
     ////////////////////////////////////////////////////////////////
 
+    /// Intent authorization is by membership in `storage.intents_hashes` only.
+    ///
+    /// The note at `intents_hash(inner_hash)` is populated by
+    /// `entrypoint_with_intent.execute_calls` from the `intent_hashes` argument,
+    /// which is itself bound by the user's combined-payload signature verified in
+    /// `validate_normal`. Per-intent witness bytes are NOT read on this path —
+    /// the SDK-side `ObsidionAccount.createAuthWit`
+    /// (`packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts`) deliberately
+    /// returns a witness-less `AuthWitness` for intent shapes; no signing call
+    /// happens for per-call authwits.
+    ///
+    /// INVARIANT for future Noir contributors: any callee that consumes the
+    /// alpha account's intent authorization MUST go through
+    /// `assert_inner_hash_valid_authwit` (in aztec-nr) so the protocol's
+    /// replay-protection nullifier (`poseidon2(account_address, inner_hash)`)
+    /// is emitted on the consumer side. Skipping that path would make
+    /// `storage.intents_hashes` reusable across transactions and is a
+    /// behavior-breaking change vs. this SDK's witness-less authwit design.
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
