@@ -7,9 +7,9 @@ import type { TokenBridgeService, Token } from "@obsidion/sdk"
 const MOCK_TOKEN_ADDRESS = "0x1234567890123456789012345678901234567890123456789012345678901234"
 const MOCK_TX_HASH = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
 
-// Mock TransactionService
-vi.mock("../../src/core/services/transactions/TransactionService", () => ({
-  TransactionService: {
+// Mock TxLifecycleService
+vi.mock("../../src/core/services/transactions/TxLifecycleService", () => ({
+  TxLifecycleService: {
     getInstance: vi.fn(() => ({
       startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
       recordTransaction: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock("../../src/core", async () => {
   return {
     ...actual,
     getEstTime: vi.fn((ms: number) => Promise.resolve(ms)),
-    TransactionService: {
+    TxLifecycleService: {
       getInstance: vi.fn(() => ({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
@@ -114,12 +114,12 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/core")
+      const { TxLifecycleService } = await import("../../src/core")
       const mockStartTrackingTx = vi.fn().mockResolvedValue("queue-id-123")
       const mockRecordTransaction = vi.fn()
       const mockCompleteTransaction = vi.fn()
 
-      vi.mocked(TransactionService.getInstance).mockReturnValue({
+      vi.mocked(TxLifecycleService.getInstance).mockReturnValue({
         startTrackingTx: mockStartTrackingTx,
         recordTransaction: mockRecordTransaction,
         completeTransaction: mockCompleteTransaction,
@@ -175,10 +175,10 @@ describe("useFaucet", () => {
         dripToken: vi.fn(),
       } as unknown as TokenBridgeService
 
-      const { TransactionService } = await import("../../src/core")
+      const { TxLifecycleService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
-      vi.mocked(TransactionService.getInstance).mockReturnValue({
+      vi.mocked(TxLifecycleService.getInstance).mockReturnValue({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: mockCompleteTransaction,
@@ -211,10 +211,10 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue(null),
       } as any)
 
-      const { TransactionService } = await import("../../src/core")
+      const { TxLifecycleService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
-      vi.mocked(TransactionService.getInstance).mockReturnValue({
+      vi.mocked(TxLifecycleService.getInstance).mockReturnValue({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: mockCompleteTransaction,
@@ -247,10 +247,10 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/core")
+      const { TxLifecycleService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
-      vi.mocked(TransactionService.getInstance).mockReturnValue({
+      vi.mocked(TxLifecycleService.getInstance).mockReturnValue({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: mockCompleteTransaction,
@@ -284,8 +284,8 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/core")
-      vi.mocked(TransactionService.getInstance).mockReturnValue({
+      const { TxLifecycleService } = await import("../../src/core")
+      vi.mocked(TxLifecycleService.getInstance).mockReturnValue({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: vi.fn(),

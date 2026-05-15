@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Tests for `useActivityRowRemediation` (U11).
+ * Tests for `useActivityRowRemediation`.
  *
  * Covers all plan-listed scenarios (lines 1346-1354):
  *  1.  Happy path Cancel immediately.
@@ -157,7 +157,7 @@ function makeRow({
   return { canShowCancel, submittedAt, synthRow }
 }
 
-// speedup-smoke U4 (round-3 NICE-TO-HAVE 1): functional pending-store
+// speedup-smoke U4: functional pending-store
 // harness. Returns a wallet whose `pendingTxStore` honors a mutable
 // record map and lets tests fire `onUpdated` events synchronously to
 // drive the hook's MINING-window pending-record wait.
@@ -218,7 +218,7 @@ function resetState() {
 
 // ─── Tests ────────────────────────────────────────────────────────────────
 
-describe("useActivityRowRemediation (U11)", () => {
+describe("useActivityRowRemediation", () => {
   beforeEach(() => {
     resetState()
   })

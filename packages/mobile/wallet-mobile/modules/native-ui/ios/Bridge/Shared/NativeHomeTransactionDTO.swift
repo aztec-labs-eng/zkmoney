@@ -15,10 +15,10 @@ struct NativeHomeTransactionDTO: Decodable {
     var phaseLabel: String? = nil
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
-    /// U10: race-leg classification (`'send'` / `'cancel'`).
+    /// race-leg classification (`'send'` / `'cancel'`).
     /// Optional for back-compat — older payloads omit the field.
     var legKind: String? = nil
-    /// U10: whether to expose the Cancel affordance for this row.
+    /// whether to expose the Cancel affordance for this row.
     var canShowCancel: Bool? = nil
 }
 

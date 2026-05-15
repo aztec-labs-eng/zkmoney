@@ -135,7 +135,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // Production mode constructs `MobileAlphaAuthService.get()`
           // below, which still gates MSK reads behind Face ID via
           // `SecureKeysMasterKeyVault` (iOS Keychain).
-          // U6: cross-mode Keychain contamination guard. The Keychain MSK
+          // cross-mode Keychain contamination guard. The Keychain MSK
           // slot is shared across modes; a tester who ran an old test build
           // (MSK in Keychain) and now switches to a production build can
           // hit `MobileAlphaAuthService.createPasskey`'s "skip-store-if-
@@ -429,7 +429,7 @@ function TxLifecycleBoot() {
           relayerUrl: RELAYER_URL,
         })
 
-        // Codex round-1 SHOULD-FIX: do NOT gate subscriber registration on
+        // Do NOT gate subscriber registration on
         // the storage load succeeding. A transient `load()` rejection used
         // to leave the entire session without a race-terminal handler.
         // Register the subscriber FIRST so events fire reliably; the
@@ -453,7 +453,7 @@ function TxLifecycleBoot() {
         // next `getByL2TxHash` read inside the handler will return null
         // on a missing index, which the handler gracefully no-ops.
         //
-        // Codex round-3 SHOULD-FIX: after load, replay any already-terminal
+        // After load, replay any already-terminal
         // race records persisted from a prior session through the handler.
         // The polling loop only emits race-terminal events on FRESH
         // terminalizations; a record that terminalized in a prior session

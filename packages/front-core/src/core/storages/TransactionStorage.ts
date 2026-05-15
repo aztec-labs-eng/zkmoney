@@ -121,14 +121,14 @@ export class TransactionStorage {
    * concurrent callers `await` the same promise and see the migrated array
    * without redoing the work or racing a duplicate save.
    *
-   * Codex round-5 SHOULD-FIX: on rejection (transient storage failure or
+   * On rejection (transient storage failure or
    * `consumeLegacyTransactions` throw) we MUST clear the cached promise
    * AND the `legacyMigrationAttempted` gate so the next caller can retry.
    * Otherwise one transient failure poisons every future empty-key load
    * for the lifetime of the singleton.
    *
-   * Codex round-6 MUST-FIX: order the writes so the legacy rows survive
-   * a transient `setItem` failure. We FIRST read legacy rows non-
+   * Order the writes so the legacy rows survive a transient `setItem`
+   * failure. We FIRST read legacy rows non-
    * destructively, THEN write them to the new transaction key, THEN
    * strip them from the account blob. A failure between step 1 and 2
    * leaves the legacy rows still readable from the account blob and the
@@ -178,8 +178,8 @@ export class TransactionStorage {
   private async loadTransactions(): Promise<Transaction[]> {
     const raw = await this.storage.getItem(TRANSACTIONS_STORAGE_KEY)
     if (raw === null) {
-      // Codex round-4 SHOULD-FIX 1: legacy migration's save was bypassing
-      // the mutex chain. `loadTransactions` is called from inside
+      // Legacy migration's save was bypassing the mutex chain.
+      // `loadTransactions` is called from inside
       // `withSerializedTransactions` (so writer-path migration is already
       // serialized) AND from the public `getTransactions` read path (which
       // is NOT serialized). On a fresh install where storage is empty, a
@@ -233,8 +233,8 @@ export class TransactionStorage {
    * Raw read of the persisted transaction list.
    *
    * Pre-U10 this method also called `checkTxStatusFromNode` internally as a
-   * UI-read-path lazy poll. That bypass was removed (R20 + plan round-9
-   * BLOCKER #1 / round-11 MUST-FIX): every direct caller (`useTransactions`
+   * UI-read-path lazy poll. That bypass was removed: every direct caller
+   * (`useTransactions`
    * and friends) implicitly probed the Aztec node and patched terminal
    * status without going through `TxLifecycleService`, undermining the
    * `TxRaceStorage` canonicalization and the stale-tick race-creation
@@ -262,13 +262,13 @@ export class TransactionStorage {
    * saves, writer B saves its stale-but-mutated copy → writer A's mutations
    * disappear.
    *
-   * Codex round-N MUST-FIX: this manifested at MINING where the bridge
-   * fires both `patchSynthRowAtMining(detailedStatus + txHash)` AND
+   * This manifested at MINING where the bridge fires both
+   * `patchSynthRowAtMining(detailedStatus + txHash)` AND
    * `patchDetailedStatusForQueue(detailedStatus only)` synchronously.
    * Without the chain, the second write could clobber `txHash` back to
    * empty.
    *
-   * Codex round-3 MUST-FIX 1: every writer that does load → mutate → save
+   * Every writer that does load → mutate → save
    * (including `updateByTxHash`, `updateActiveTransactionsFromQueue`,
    * `updateTransactionCompletion`, `_addTransaction`, `clearTransactions`)
    * must run through `withSerializedTransactions`. Bypassing it lets a
@@ -357,7 +357,7 @@ export class TransactionStorage {
     status: QueueStatus.SUCCESS | QueueStatus.FAILED | QueueStatus.CANCELLED | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
   ): Promise<{ matched: boolean; queueId?: string }> {
-    // U1 (async-send synth-row): pre-submit rows persist with `txHash: ""` until the real
+    // pre-submit rows persist with `txHash: ""` until the real
     // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
     // synth row in the table — including unrelated in-flight ops — and rewrite their
     // detailedStatus to a terminal value. Bail before that happens.
@@ -388,8 +388,8 @@ export class TransactionStorage {
           progress: TRANSACTION_PROGRESS.COMPLETE,
           queueId: undefined,
         }
-        // Codex round-3 MUST-FIX: scrub paylink-specific fields on CANCELLED
-        // (mirror of `updateTransactionCompletion`). This path fires when the
+        // Scrub paylink-specific fields on CANCELLED (mirror of
+        // `updateTransactionCompletion`). This path fires when the
         // post-submit cancel race wins via the polling loop. See the comment
         // at `updateTransactionCompletion` for rationale.
         if (status === QueueStatus.CANCELLED) {
@@ -402,8 +402,8 @@ export class TransactionStorage {
       },
       (r) => r.save,
     )
-    // U5 / Codex round-2 SHOULD-FIX: surface the matched row's `queueId` so
-    // callers (TxLifecycleService's pending-resolved + race-terminal writers)
+    // surface the matched row's `queueId` so callers
+    // (TxLifecycleService's pending-resolved + race-terminal writers)
     // can free their op-id ↔ queue-id maps and the row-source registry. The
     // row's `queueId` is always the pre-clear value here — the column is
     // wiped on the terminal write below for fresh-row scrubbing, but the
@@ -651,7 +651,7 @@ export class TransactionStorage {
   }
 
   /**
-   * U4: persist a synthetic Pending paylink row at Confirm tap so the activity
+   * persist a synthetic Pending paylink row at Confirm tap so the activity
    * feed shows a Pending paylink row before `wallet.sendTx` returns. Mirrors
    * `addPreSubmitTokenTransaction` for the paylink-create flow. The row holds
    * the visible amount, flavor, and (for email flavor) recipient email but no
@@ -716,7 +716,7 @@ export class TransactionStorage {
   }
 
   /**
-   * U4: patch the post-submit paylink-specific fields onto a synth-row keyed
+   * patch the post-submit paylink-specific fields onto a synth-row keyed
    * by `queueId`. The paylink-create flow writes a placeholder pre-submit row
    * via `addPreSubmitPaylinkTransaction`, then dispatches `wallet.sendTx`
    * which returns `{ txHash, ciphertext, ... }`. This method writes the
@@ -815,8 +815,8 @@ export class TransactionStorage {
       status === QueueStatus.CANCELLED ||
       status === QueueStatus.REPLACED
 
-    // Codex round-3 MUST-FIX 2: monotonicity guard runs inside the mutex
-    // critical section. A pre-check outside the mutex can stale before
+    // Monotonicity guard runs inside the mutex critical section. A
+    // pre-check outside the mutex can stale before
     // the queued write fires — e.g., the cancel router writes CANCELLED
     // between this read and the queued write, then the queued SUCCESS
     // clobbers it. With the check inside, the loaded snapshot is the
@@ -986,7 +986,7 @@ export class TransactionStorage {
         transactions[txIndex].detailedStatus = status
         transactions[txIndex].queueId = undefined
 
-        // Codex round-3 MUST-FIX: on CANCELLED, scrub paylink-specific fields
+        // On CANCELLED, scrub paylink-specific fields
         // (`payToEmailSecret`, `paylink`) so the row no longer satisfies
         // `usePaylinkEmail.matchesEmailPayment`. Without this, a cancelled
         // email paylink would still match by secret and a later

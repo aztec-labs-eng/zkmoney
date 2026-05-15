@@ -3,7 +3,7 @@ import React from "react"
 import { render, act, waitFor } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
-// Mocks: contexts + TransactionService. The hooks under test pull their
+// Mocks: contexts + TxLifecycleService. The hooks under test pull their
 // dependencies through these surfaces; mocking at the module boundary keeps
 // the test focused on hook behavior (catch-block discrimination, writer
 // ordering, post-submit patch path) without spinning up real PXE/storage.
@@ -23,8 +23,8 @@ const {
   startTrackingTx: vi.fn().mockResolvedValue("legacy-queue-id"),
 }))
 
-vi.mock("../../src/core/services/transactions/TransactionService", () => ({
-  TransactionService: {
+vi.mock("../../src/core/services/transactions/TxLifecycleService", () => ({
+  TxLifecycleService: {
     getInstance: vi.fn(() => ({
       recordPreSubmitPaylinkRow,
       patchTxHashForQueue,
@@ -39,7 +39,7 @@ vi.mock("../../src/core", async () => {
   const actual = await vi.importActual<typeof import("../../src/core")>("../../src/core")
   return {
     ...actual,
-    TransactionService: {
+    TxLifecycleService: {
       getInstance: vi.fn(() => ({
         recordPreSubmitPaylinkRow,
         patchTxHashForQueue,

@@ -65,7 +65,7 @@ struct ActivityTxLoadingBar: View {
     }
 }
 
-// MARK: - U10 status pills (Cancelled / Replaced)
+// MARK: - status pills (Cancelled / Replaced)
 //
 // Mirrors the existing `StatusPill` look used for Successful / Awaiting claim:
 // a small `[icon] [label]` pill with a translucent fill. The CANCELLED pill
@@ -95,7 +95,7 @@ struct ActivityReplacedStatusPill: View {
     }
 }
 
-// U3 (async-send pill): explicit pills for the high-level status reading. The
+// explicit pills for the high-level status reading. The
 // "Pending" pill is the same look-and-feel as Awaiting Claim — a clock icon
 // with the gold accent so the row reads as in-progress without implying any
 // numeric progress (the per-stage loading bar is the source of truth for

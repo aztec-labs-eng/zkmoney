@@ -2,8 +2,8 @@ import SwiftUI
 
 /// Bottom sheet shown after the user taps `Send funds` / `Request funds`.
 /// Recaps the From / To parties, the signed amount, estimated time, and fees.
-/// Stays mounted from Confirm tap through `result.txHash` resolution per the
-/// U1 cancel-refactor — the same modal renders the proving-stage + Cancel
+/// Stays mounted from Confirm tap through `result.txHash` resolution — the
+/// same modal renders the proving-stage + Cancel
 /// (sheetState `.sending`) and the failure UI (sheetState `.failed`).
 struct ContactConfirmationSheet: View {
     enum Mode: String {

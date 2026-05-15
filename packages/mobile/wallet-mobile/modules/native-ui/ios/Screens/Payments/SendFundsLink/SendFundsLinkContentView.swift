@@ -45,7 +45,7 @@ struct SendFundsLinkContentView: View {
                         sendingView
                             .transition(.opacity)
                     case "refunding":
-                        // U6 cancel-refactor: refund proving state with an
+                        // refund proving state with an
                         // explicit Cancel button that fires `onRefundCancel`.
                         // Mirrors `sendingView` shell but with refund copy.
                         refundingView
@@ -242,7 +242,7 @@ struct SendFundsLinkContentView: View {
                     }
                 }
 
-                // U3 cancel-refactor: explicit Cancel affordance during the
+                // explicit Cancel affordance during the
                 // proving stage. Fires `onBack` which the React layer's
                 // `handleBack` routes through `wallet.requestLocalCancel`
                 // (abort, not park). On `aborted-local`, React returns the
@@ -267,7 +267,7 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    // U6 cancel-refactor: refund-proving view. Mirrors `sendingView` but
+    // refund-proving view. Mirrors `sendingView` but
     // with refund-specific copy and a Cancel button that fires
     // `onRefundCancel` (routed through the second `useInFlowCancel` mount
     // in `SendFundsLinkNative.tsx`).
@@ -309,7 +309,7 @@ struct SendFundsLinkContentView: View {
                     }
                 }
 
-                // U6: explicit Cancel affordance during the refund proving
+                // explicit Cancel affordance during the refund proving
                 // window. Fires `onRefundCancel` which the React layer's
                 // `handleRefundCancel` routes through the second
                 // `useInFlowCancel` mount (kind: "paylink-refund").

@@ -5,7 +5,7 @@
  *   - Happy path: persisted record + receipt mocked as not-yet-mined → returns
  *     `{ provenCancelTx, cancelTxHash }`.
  *   - R6 skip: `receipt.isMined() === true` → `{ skipped: 'already-mined' }`.
- *   - R6 robustness (round-6 BLOCKER #1 fix): `getTxReceipt` throws / returns
+ *   - R6 robustness: `getTxReceipt` throws / returns
  *     undefined / returns DROPPED / throws unknown-tx — all proceed to prove.
  *   - NoPendingTxRecord: store has no record → rejects with that error.
  *   - Concurrency: regular `wallet.sendTx` mid-prove → throws

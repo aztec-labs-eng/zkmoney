@@ -86,7 +86,7 @@ describe("useTokenAction", () => {
     it("should reject invalid address in sendToken", async () => {
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
-      // U1 cancel-refactor: validation failures now throw so the in-flow
+      // validation failures now throw so the in-flow
       // modal can route to its `.failed` state via the catch path.
       await act(async () => {
         await expect(
@@ -242,7 +242,7 @@ describe("useTokenAction", () => {
     it("should throw when token service is null", async () => {
       const { result, unmount } = await renderUseTokenActionHook(null)
 
-      // U1 cancel-refactor: sendToken now throws on all error paths so the
+      // sendToken now throws on all error paths so the
       // in-flow modal can route to its `.failed` state via the catch path.
       await act(async () => {
         await expect(
@@ -347,7 +347,7 @@ describe("useTokenAction", () => {
 
       const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
 
-      // U1 cancel-refactor: sendToken now rethrows after setting error state
+      // sendToken now rethrows after setting error state
       // so the caller's catch block can route to a failure UI.
       await act(async () => {
         await expect(

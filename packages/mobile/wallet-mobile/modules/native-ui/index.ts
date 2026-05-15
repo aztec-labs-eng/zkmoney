@@ -37,19 +37,19 @@ export interface NativeHomeTransactionDTO {
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
   /**
-   * U10: race-leg classification of this row. `'send'` (default) for the
+   * race-leg classification of this row. `'send'` (default) for the
    * original tx, `'cancel'` for the cancel race leg persisted alongside it.
    */
   legKind?: "send" | "cancel"
   /**
-   * U7/R6 (Codex round-3): original-flow kind sourced from `tx.kind`. Drives
+   * original-flow kind sourced from `tx.kind`. Drives
    * kind-aware copy in SwiftUI surfaces (CancelConfirmSheet,
    * TxRaceTerminalPill, eligibilityMicrocopy). Distinct from `legKind`,
    * which encodes original-vs-replacement-leg, not flow.
    */
   flowKind?: "send" | "withdraw" | "paylink-create"
   /**
-   * U10: whether the row should expose the Cancel affordance. Computed in the
+   * whether the row should expose the Cancel affordance. Computed in the
    * activity feed React component from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`,
    * the row's terminal status, and the wallet's `IPendingTxStore` (TTL-evicted
    * records hide the affordance).
@@ -64,19 +64,19 @@ export interface NativeHomeTransactionDTO {
    */
   queueId?: string
   /**
-   * U1 (async-send): the wallet operation id minted at Confirm tap. Used
+   * the wallet operation id minted at Confirm tap. Used
    * by `useActivityRowRemediation` and the cross-store cancel router for
    * routing post-submit cancel attempts.
    */
   operationId?: string
   /**
-   * U3 (async-send pill): row's most recent `detailedStatus`. Drives the
+   * row's most recent `detailedStatus`. Drives the
    * high-level pill on the detail sheet; also drives whether the row is
    * eligible for pre-submit Cancel routing.
    */
   detailedStatus?: string
   /**
-   * U3 (async-send pill): pre-derived high-level pill. Forwarded onto the
+   * pre-derived high-level pill. Forwarded onto the
    * detail DTO as-is; layered with race-terminal state in
    * `TxDetailWithRemediation`.
    */
@@ -397,7 +397,7 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   /**
    * "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed".
    * React-driven.
-   * - "handed-off" (U1 cancel-refactor): wallet's `result.txHash` resolved
+   * - "handed-off": wallet's `result.txHash` resolved
    *   (post-submit + post-persist). Modal dismisses; activity row tracks
    *   mining via the polling loop.
    */
@@ -422,14 +422,14 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   successTitle?: string
   successSubtitle?: string
   /**
-   * U1 cancel-refactor: failure discriminator for the `.failed` SheetState.
+   * failure discriminator for the `.failed` SheetState.
    * - "generic" → "Try again" CTA (fires `onRetry`)
    * - "submitted-tracking-failed" → "View in Activity" CTA (fires `onViewActivity`)
    * - "cancel-failed" → "Retry cancel" CTA (fires `onRetryCancel`)
    */
   failureKind?: "generic" | "submitted-tracking-failed" | "cancel-failed"
   /**
-   * U9: parked-prove Send button state. When set, overrides the standard
+   * parked-prove Send button state. When set, overrides the standard
    * Send / Try again CTA. Mirrors `usePaymentFlow.parkedSendButtonState`.
    */
   parkedSendButtonState?: {
@@ -451,16 +451,16 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   onRetry?: () => void
   /**
    * User tapped Cancel during the in-flow `.sending` step. Calls
-   * `wallet.requestLocalCancel()` (U1 cancel-refactor — abort, not park).
+   * `wallet.requestLocalCancel()` (abort, not park).
    */
   onRequestLocalCancel?: () => void
   /**
-   * U1 cancel-refactor: user tapped "View in Activity" on the
+   * user tapped "View in Activity" on the
    * submitted-tracking-failed failure UI. Dismiss modal + navigate to activity.
    */
   onViewActivity?: () => void
   /**
-   * U1 cancel-refactor: user tapped "Retry cancel" on the cancel-failed
+   * user tapped "Retry cancel" on the cancel-failed
    * failure UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
    */
   onRetryCancel?: () => void
@@ -613,7 +613,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
    * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
    * `share` is the legacy step kept for backward compatibility; it is no
    * longer entered on the happy path.
-   * `refunding` is the U6 cancel-refactor state for the post-mine refund
+   * `refunding` is the state for the post-mine refund
    * flow — entered after the user taps "Cancel paylink" on the success
    * sheet (which triggers a refund); the modal sits in `refunding` during
    * the refund prove (with its own Cancel button).
@@ -658,7 +658,7 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   onShareLink?: () => void
   onCancelPaylink?: () => void
   /**
-   * U6 cancel-refactor: fired by the Cancel button rendered during the
+   * fired by the Cancel button rendered during the
    * `refunding` step. Wires through to the second `useInFlowCancel` mount
    * in `SendFundsLinkNative.tsx` (kind: `"paylink-refund"`).
    */
@@ -773,13 +773,13 @@ export interface NativeTxDetailStepDTO {
 }
 
 /**
- * U10: race-leg classification for an activity row. `'send'` is the original
+ * race-leg classification for an activity row. `'send'` is the original
  * tx; `'cancel'` is the cancel race leg persisted alongside it.
  */
 export type NativeTxDetailLegKind = "send" | "cancel"
 
 /**
- * U10: cancel/speedup-leg sibling row attached to an `ActivityTxDetail`.
+ * cancel/speedup-leg sibling row attached to an `ActivityTxDetail`.
  * Rendered smaller and indented under the original.
  */
 export interface NativeTxDetailLegDTO {
@@ -804,29 +804,29 @@ export interface NativeTxDetailDTO {
   state: NativeTxDetailStateDTO
   steps?: NativeTxDetailStepDTO[]
   /**
-   * U10: race-leg classification of this row. Defaults to `'send'` on the
+   * race-leg classification of this row. Defaults to `'send'` on the
    * native side when omitted.
    */
   leg?: NativeTxDetailLegKind
   /**
-   * U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy in
+   * original-flow kind. Drives kind-aware copy in
    * SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
    * eligibilityMicrocopy). Distinct from `leg`/`legKind`, which encode
    * original-vs-replacement-leg.
    */
   flowKind?: "send" | "withdraw" | "paylink-create"
   /**
-   * U10: whether to expose the Cancel affordance. Computed React-side from
+   * whether to expose the Cancel affordance. Computed React-side from
    * `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal status,
    * and the wallet's `IPendingTxStore` (TTL-evicted records hide the flag).
    */
   canShowCancel?: boolean
   /**
-   * U10: cancel-leg sibling rows to render under the original.
+   * cancel-leg sibling rows to render under the original.
    */
   legs?: NativeTxDetailLegDTO[]
   /**
-   * U12: remediation state. Drives Cancel button visibility, in-flight
+   * remediation state. Drives Cancel button visibility, in-flight
    * copy, and terminal pill rendering.
    */
   remediation?: NativeRowRemediationDTO
@@ -837,12 +837,12 @@ export interface NativeTxDetailDTO {
    */
   queueId?: string
   /**
-   * U1 (async-send): wallet operation id. Used by the row-remediation hook
+   * wallet operation id. Used by the row-remediation hook
    * and the cross-store cancel router for routing post-submit cancel attempts.
    */
   operationId?: string
   /**
-   * U3 (async-send pill): high-level pill — `"pending" | "successful" |
+   * high-level pill — `"pending" | "successful" |
    * "failed" | "cancelled" | "replaced"`. Optional for back-compat with
    * older rows that don't have one (the SwiftUI side falls back to its
    * existing `state.kind` mapping).
@@ -854,7 +854,7 @@ export interface NativeTxDetailDTO {
 }
 
 /**
- * U12 wire shape — mirrors the `useActivityRowRemediation` hook output.
+ * Wire shape — mirrors the `useActivityRowRemediation` hook output.
  * All fields optional for partial states.
  */
 export interface NativeRowRemediationDTO {
@@ -898,7 +898,7 @@ export interface NativeRowTerminalDTO {
     | "stillPending"
   leg?: NativeTxDetailLegKind
   /**
-   * U7/R6 (Codex round-3): original-flow kind passthrough so the SwiftUI
+   * original-flow kind passthrough so the SwiftUI
    * terminal pill renders flow-aware copy ("Withdrawal cancelled" vs
    * "Payment cancelled" etc.). Omit for legacy rows; SwiftUI defaults to
    * `'send'`.
@@ -918,7 +918,7 @@ export interface NativeTxDetailViewProps extends ViewProps {
   onClose?: () => void
   onDelete?: () => void
   /**
-   * U12: user confirmed Cancel in the disclosure sheet.
+   * user confirmed Cancel in the disclosure sheet.
    * Forwarded to `useActivityRowRemediation.requestCancel`.
    */
   onRequestRowCancel?: () => void
