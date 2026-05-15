@@ -218,7 +218,7 @@ pub contract ObsidionAccountAlpha {
     /// The note at `intents_hash(inner_hash)` is populated by
     /// `entrypoint_with_intent.execute_calls` from the `intent_hashes` argument,
     /// which is itself bound by the user's combined-payload signature verified in
-    /// `validate_normal`. Per-intent witness bytes are NOT read on this path —
+    /// `validate_normal`. Per-intent witness bytes are NOT read on this path --
     /// the SDK-side `ObsidionAccount.createAuthWit`
     /// (`packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts`) deliberately
     /// returns a witness-less `AuthWitness` for intent shapes; no signing call
