@@ -49,7 +49,7 @@ export const PENDING_HINT_POLL_INTERVAL_MS = 3_000
 
 export type PendingHintStatus = "pending" | "promoted" | "discarded"
 
-export type PendingHintDiscardReason = "dropped" | "expired" | "claim_invalid" | "hint_cap_exceeded"
+export type PendingHintDiscardReason = "dropped" | "expired" | "claim_invalid"
 
 /**
  * A receiver-side record of an XMTP transfer envelope whose tx is (or was) not
@@ -106,10 +106,14 @@ export interface UpsertHintInput {
 }
 
 /**
- * Discriminated result of `upsertHint`. On `capExceeded`, no record is
- * created (or modified); the caller is responsible for surfacing the
- * rejection via the receiver pipeline (`hint-cap-exceeded`).
+ * Result of `upsertHint`. `inserted` is true for genuinely new records and
+ * false for merges into an existing `txHash`. `evicted` is set only when
+ * the new insertion forced an LRU eviction in some scope; the field is
+ * purely informational (for telemetry/logging) — callers don't branch on
+ * it. The store always admits the new hint either way.
  */
-export type UpsertHintResult =
-  | { inserted: boolean; record: PendingReceiveHintRecord }
-  | { capExceeded: "per_sender" | "total" }
+export interface UpsertHintResult {
+  inserted: boolean
+  record: PendingReceiveHintRecord
+  evicted?: { txHash: string; scope: "per_sender" | "total" }
+}

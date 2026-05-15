@@ -181,7 +181,6 @@ async function seedPending(
     tokenDecimals: 6,
     receivedAt: overrides.receivedAt ?? 1_000,
   })
-  if ("capExceeded" in result) throw new Error("seed failed")
   return result.record
 }
 

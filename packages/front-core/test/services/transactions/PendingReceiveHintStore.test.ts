@@ -47,7 +47,6 @@ describe("PendingReceiveHintStore", () => {
       const result = await store.upsertHint(makeInput({ receivedAt: 42 }))
 
       expect("inserted" in result).toBe(true)
-      if ("capExceeded" in result) throw new Error("expected insertion")
       expect(result.inserted).toBe(true)
       expect(result.record.status).toBe("pending")
       expect(result.record.retryCount).toBe(0)
@@ -69,13 +68,11 @@ describe("PendingReceiveHintStore", () => {
     it("duplicate upsert is idempotent — no status reset, no retryCount reset, original receivedAt/expiresAt preserved", async () => {
       const { store } = makeStore()
       const first = await store.upsertHint(makeInput({ receivedAt: 100 }))
-      if ("capExceeded" in first) throw new Error("expected insertion")
 
       // Bump retryCount to verify it isn't reset.
       await store.applyPatch("0xABC", ACCT_A, NET_TEST, { retryCount: 2 })
 
       const second = await store.upsertHint(makeInput({ receivedAt: 9999, memo: "updated", xmtpMessageId: "msg-2" }))
-      if ("capExceeded" in second) throw new Error("expected merge")
       expect(second.inserted).toBe(false)
       expect(second.record.status).toBe("pending")
       expect(second.record.retryCount).toBe(2)
@@ -91,62 +88,91 @@ describe("PendingReceiveHintStore", () => {
       await store.markPromoted("0xABC", ACCT_A, NET_TEST)
 
       const second = await store.upsertHint(makeInput())
-      if ("capExceeded" in second) throw new Error("expected merge")
       expect(second.record.status).toBe("promoted")
 
       const { store: store2 } = makeStore()
       await store2.upsertHint(makeInput())
       await store2.markDiscarded("0xABC", ACCT_A, NET_TEST, "claim_invalid")
       const third = await store2.upsertHint(makeInput())
-      if ("capExceeded" in third) throw new Error("expected merge")
       expect(third.record.status).toBe("discarded")
       expect(third.record.discardReason).toBe("claim_invalid")
     })
 
-    it("per-sender cap rejects insertion past the limit", async () => {
+    it("per-sender cap evicts that sender's oldest pending hint", async () => {
       const { store } = makeStore({ perSenderCap: 3 })
       for (let i = 0; i < 3; i++) {
-        const r = await store.upsertHint(makeInput({ txHash: `0xh${i}`, senderTag: "alice" }))
-        expect("capExceeded" in r).toBe(false)
+        await store.upsertHint(
+          makeInput({ txHash: `0xh${i}`, senderTag: "alice", receivedAt: 100 + i }),
+        )
       }
-      const overflow = await store.upsertHint(makeInput({ txHash: "0xover", senderTag: "alice" }))
-      expect(overflow).toEqual({ capExceeded: "per_sender" })
-      expect(store.listPending(ACCT_A, NET_TEST)).toHaveLength(3)
+      const overflow = await store.upsertHint(
+        makeInput({ txHash: "0xover", senderTag: "alice", receivedAt: 200 }),
+      )
+      expect(overflow.inserted).toBe(true)
+      expect(overflow.evicted).toEqual({ txHash: "0xh0", scope: "per_sender" })
+
+      const pending = store.listPending(ACCT_A, NET_TEST).map((r) => r.txHash)
+      expect(pending).toHaveLength(3)
+      expect(pending).toContain("0xover")
+      expect(pending).not.toContain("0xh0")
     })
 
-    it("per-sender cap does NOT block a different senderTag", async () => {
+    it("per-sender eviction does NOT touch other senders' pending hints", async () => {
       const { store } = makeStore({ perSenderCap: 2 })
-      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice" }))
-      await store.upsertHint(makeInput({ txHash: "0xh2", senderTag: "alice" }))
-      const other = await store.upsertHint(makeInput({ txHash: "0xh3", senderTag: "bob" }))
-      expect("capExceeded" in other).toBe(false)
+      await store.upsertHint(makeInput({ txHash: "0xa1", senderTag: "alice", receivedAt: 100 }))
+      await store.upsertHint(makeInput({ txHash: "0xa2", senderTag: "alice", receivedAt: 101 }))
+      await store.upsertHint(makeInput({ txHash: "0xb1", senderTag: "bob", receivedAt: 50 }))
+
+      const overflow = await store.upsertHint(
+        makeInput({ txHash: "0xa3", senderTag: "alice", receivedAt: 200 }),
+      )
+      expect(overflow.inserted).toBe(true)
+      expect(overflow.evicted).toEqual({ txHash: "0xa1", scope: "per_sender" })
+
+      // Bob's older record is untouched even though it was older than alice's victim.
+      const pending = store.listPending(ACCT_A, NET_TEST).map((r) => r.txHash)
+      expect(pending).toContain("0xb1")
     })
 
-    it("total cap rejects insertion past the limit", async () => {
+    it("total cap evicts the global-oldest pending hint", async () => {
       const { store } = makeStore({ totalCap: 2, perSenderCap: 100 })
-      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "a" }))
-      await store.upsertHint(makeInput({ txHash: "0xh2", senderTag: "b" }))
-      const overflow = await store.upsertHint(makeInput({ txHash: "0xh3", senderTag: "c" }))
-      expect(overflow).toEqual({ capExceeded: "total" })
+      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "a", receivedAt: 100 }))
+      await store.upsertHint(makeInput({ txHash: "0xh2", senderTag: "b", receivedAt: 200 }))
+
+      const overflow = await store.upsertHint(
+        makeInput({ txHash: "0xh3", senderTag: "c", receivedAt: 300 }),
+      )
+      expect(overflow.inserted).toBe(true)
+      expect(overflow.evicted).toEqual({ txHash: "0xh1", scope: "total" })
+
+      const pending = store.listPending(ACCT_A, NET_TEST).map((r) => r.txHash)
+      expect(pending).toHaveLength(2)
+      expect(pending).not.toContain("0xh1")
     })
 
-    it("caps do NOT count promoted/discarded records", async () => {
+    it("caps do NOT count promoted/discarded records (no eviction needed)", async () => {
       const { store } = makeStore({ perSenderCap: 2 })
-      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice" }))
-      await store.upsertHint(makeInput({ txHash: "0xh2", senderTag: "alice" }))
+      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice", receivedAt: 100 }))
+      await store.upsertHint(makeInput({ txHash: "0xh2", senderTag: "alice", receivedAt: 101 }))
       // Promote one to free a slot.
       await store.markPromoted("0xh1", ACCT_A, NET_TEST)
-      const third = await store.upsertHint(makeInput({ txHash: "0xh3", senderTag: "alice" }))
-      expect("capExceeded" in third).toBe(false)
+
+      const third = await store.upsertHint(
+        makeInput({ txHash: "0xh3", senderTag: "alice", receivedAt: 200 }),
+      )
+      expect(third.inserted).toBe(true)
+      expect(third.evicted).toBeUndefined()
     })
 
-    it("idempotent merge never trips cap (existing row update is always allowed)", async () => {
+    it("idempotent merge never evicts (existing row update doesn't consume cap)", async () => {
       const { store } = makeStore({ perSenderCap: 1 })
-      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice" }))
-      // Same txHash, should merge — should not be cap-rejected.
-      const merge = await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice", memo: "v2" }))
-      if ("capExceeded" in merge) throw new Error("merge should never trip cap")
+      await store.upsertHint(makeInput({ txHash: "0xh1", senderTag: "alice", receivedAt: 100 }))
+      const merge = await store.upsertHint(
+        makeInput({ txHash: "0xh1", senderTag: "alice", memo: "v2", receivedAt: 200 }),
+      )
       expect(merge.inserted).toBe(false)
+      expect(merge.evicted).toBeUndefined()
+      expect(store.listPending(ACCT_A, NET_TEST)).toHaveLength(1)
     })
   })
 

@@ -13,6 +13,15 @@
  * Caps count only `status='pending'` records; promoted/discarded rows do
  * not consume cap budget.
  *
+ * When a new insertion would breach a cap, the store evicts the oldest
+ * `pending` record in the breached scope (LRU by `receivedAt`) rather than
+ * rejecting the new hint. The new hint always lands. The evicted record is
+ * hard-deleted (no tombstone). Rationale: pending hints are
+ * already-verifier-confirmed real receives; the cap exists to bound
+ * storage, not to decide which real receive counts. Under cap pressure the
+ * oldest unmined-and-unpromoted hint is the one most likely to be stuck,
+ * so eviction by age trades a stale receive for a fresh one.
+ *
  * Receiver-side feature only. No reorg state, no outgoing-side records.
  */
 
@@ -124,14 +133,36 @@ export class PendingReceiveHintStore {
       return { inserted: false, record: merged }
     }
 
-    // New insertion — check caps against current pending population.
-    const pendingForScope = this.listPending(input.accountAddress, input.networkId)
+    // New insertion — evict oldest pending in scope if a cap would breach.
+    // Check total first; freeing a slot there may also relieve per-sender
+    // pressure. Re-query after each eviction so the second check sees the
+    // up-to-date pending set.
+    let evicted: { txHash: string; scope: "per_sender" | "total" } | undefined
+
+    let pendingForScope = this.listPending(input.accountAddress, input.networkId)
     if (pendingForScope.length >= this.totalCap) {
-      return { capExceeded: "total" }
+      const victim = oldestPending(pendingForScope)
+      if (victim) {
+        await this.records.removeByKey(
+          makeHintKey(victim.networkId, victim.accountAddress, victim.txHash),
+        )
+        evicted = { txHash: victim.txHash, scope: "total" }
+        pendingForScope = this.listPending(input.accountAddress, input.networkId)
+      }
     }
-    const perSenderCount = pendingForScope.filter((r) => r.senderTag === input.senderTag).length
-    if (perSenderCount >= this.perSenderCap) {
-      return { capExceeded: "per_sender" }
+
+    const perSenderPending = pendingForScope.filter((r) => r.senderTag === input.senderTag)
+    if (perSenderPending.length >= this.perSenderCap) {
+      const victim = oldestPending(perSenderPending)
+      if (victim) {
+        await this.records.removeByKey(
+          makeHintKey(victim.networkId, victim.accountAddress, victim.txHash),
+        )
+        // Per-sender eviction wins over a previously-recorded total eviction
+        // in the (rare) double-breach case; this only affects the telemetry
+        // field. The new record still lands either way.
+        evicted = { txHash: victim.txHash, scope: "per_sender" }
+      }
     }
 
     const record: PendingReceiveHintRecord = {
@@ -151,7 +182,7 @@ export class PendingReceiveHintStore {
       retryCount: 0,
     }
     await this.records.setRecord(key, record)
-    return { inserted: true, record }
+    return { inserted: true, record, evicted }
   }
 
   /**
@@ -253,4 +284,15 @@ export class PendingReceiveHintStore {
   ): () => void {
     return this.records.onListChanged(listener)
   }
+}
+
+function oldestPending(
+  records: PendingReceiveHintRecord[],
+): PendingReceiveHintRecord | null {
+  if (records.length === 0) return null
+  let oldest = records[0]
+  for (let i = 1; i < records.length; i++) {
+    if (records[i].receivedAt < oldest.receivedAt) oldest = records[i]
+  }
+  return oldest
 }

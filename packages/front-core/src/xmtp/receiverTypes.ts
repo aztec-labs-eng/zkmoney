@@ -248,10 +248,6 @@ export type RejectReason =
   /** K-cap on verifier invocations per hook lifetime; defends against
    *  PXE-simulation DoS via XMTP spam. */
   | "rate-limited"
-  /** Hint store rejected insertion at cap boundary (per-sender or total).
-   *  Terminal — cursor advances, message discarded; the hint never lands.
-   */
-  | "hint-cap-exceeded"
 
 /**
  * Transient defer reasons. The wiring re-invokes the receiver on the next
