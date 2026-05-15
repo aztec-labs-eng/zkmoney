@@ -22,12 +22,35 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
+    reporters: ["verbose"],
+    include: ["test/**/*.test.{js,ts}", "scripts/**/*.test.{js,ts}", "src/**/*.test.{js,ts}"],
+    // Integration tests deploy contracts and spin up a real PXE; the default
+    // 10s hook/test timeouts trip CI long before setup finishes.
+    hookTimeout: 9999999,
+    testTimeout: 9999999,
     // Integration tests share a single Aztec sandbox and PXE on-disk state;
     // `alpha_paylink_deposit.test.ts` also patches + recompiles paylink_email
     // sources, which is not safe to overlap with other tests. Running files
     // sequentially keeps tests deterministic and avoids worker crashes when
     // multiple PXE instances race on the same data directory / vk cache.
+    pool: "forks",
+    poolOptions: {
+      forks: {
+        singleFork: true,
+      },
+    },
     fileParallelism: false,
+    server: {
+      deps: {
+        inline: [/@zkpassport\/utils/, /@aztec\/accounts/],
+      },
+    },
+    onConsoleLog() {
+      if (process.env.HIDE_CONSOLE_LOGS === "true") {
+        return false
+      }
+      return true
+    },
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
