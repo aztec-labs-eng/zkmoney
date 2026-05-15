@@ -21,7 +21,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -106,7 +106,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -184,7 +184,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -320,7 +320,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -416,7 +416,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -521,7 +521,7 @@ jobs:
           OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
         run: |
           git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
-              submodule update --init vendor/oxide
+              submodule update --init --recursive vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
