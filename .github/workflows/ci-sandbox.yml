@@ -16,6 +16,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -94,6 +101,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -164,6 +178,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -294,6 +315,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -382,6 +410,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -480,6 +515,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init vendor/oxide
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
