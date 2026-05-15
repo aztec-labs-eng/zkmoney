@@ -26,8 +26,6 @@ import {
   type IStorageAdapter,
   type ITokenTransferVerifier,
   type OutgoingBroadcastQueue,
-  type PendingHintNodeLike,
-  type PendingHintTxReceiptLike,
   type PendingReceiveHintRecord,
 } from "@obsidion/front-core"
 
@@ -35,6 +33,7 @@ import { AppNotificationStore } from "../../platform/notifications/AppNotificati
 import { TokenServiceVerifierAdapter } from "../xmtp/TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "../xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../xmtp/XmtpSenderAdapter"
+import { createNodeAdapter } from "./createNodeAdapter"
 import { getOrCreateHintStore } from "./sharedHintStore"
 import { getOrCreateBroadcastQueue } from "./sharedBroadcastQueue"
 
@@ -65,17 +64,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
         const hintStore = await getOrCreateHintStore(asyncStorage)
         if (cancelled) return
 
-        // Structural node adapter so front-core stays @aztec-free at runtime.
-        const nodeAdapter: PendingHintNodeLike = {
-          getTxReceipt: async (txHash: string): Promise<PendingHintTxReceiptLike> => {
-            const { TxHash } = await import("@aztec/stdlib/tx")
-            const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
-            return {
-              status: receipt.status as PendingHintTxReceiptLike["status"],
-              blockNumber: receipt.blockNumber,
-            }
-          },
-        }
+        const nodeAdapter = createNodeAdapter(obsidionWallet)
 
         const verifier: ITokenTransferVerifier = new TokenServiceVerifierAdapter(
           tokenService,
@@ -171,18 +160,26 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
         })
 
         // Ignore `inactive` (Control Center, call banners — transient).
+        let resumeInFlight = false
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
           if (cancelled) return
           if (status === "background") {
             poller.stop()
           } else if (status === "active") {
+            // Single-flight: rapid background→foreground cycles must not spawn
+            // parallel drains that double-send the same XMTP message.
+            if (resumeInFlight) return
+            resumeInFlight = true
             void (async () => {
               try {
+                // `poller.start()` already runs an immediate tick; no explicit
+                // `tickNow()` follow-up needed.
                 await poller.start({ accountAddress, networkId })
-                await poller.tickNow()
                 await queue.drain(accountAddress, networkId)
               } catch (err) {
                 console.warn("[PendingHintPollerMount] resume failed:", err)
+              } finally {
+                resumeInFlight = false
               }
             })()
           }

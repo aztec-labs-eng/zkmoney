@@ -28,12 +28,11 @@ import {
   useAssetContext,
   useAztecContext,
   type IStorageAdapter,
-  type PendingHintNodeLike,
-  type PendingHintTxReceiptLike,
   type TransactionStoreWrites,
 } from "@obsidion/front-core"
 
 import { ENS_GATEWAY_URL } from "../../config"
+import { createNodeAdapter } from "../transactions/createNodeAdapter"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
@@ -216,19 +215,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
       }
 
-      // Structural node adapter so front-core stays @aztec-free at runtime.
-      // The Aztec `TxStatus` enum's string values match `AztecReceiptStatus`.
-      const nodeAdapter: PendingHintNodeLike = {
-        getTxReceipt: async (txHash: string): Promise<PendingHintTxReceiptLike> => {
-          // Lazy import — the only @aztec/stdlib symbol needed at runtime.
-          const { TxHash } = await import("@aztec/stdlib/tx")
-          const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
-          return {
-            status: receipt.status as PendingHintTxReceiptLike["status"],
-            blockNumber: receipt.blockNumber,
-          }
-        },
-      }
+      const nodeAdapter = createNodeAdapter(obsidionWallet)
 
       // Shared singleton — the poller mount must see writes from this one.
       const hintStore = await getOrCreateHintStore(asyncStorage)
@@ -264,9 +251,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           asyncStorage,
           hintStore,
           // TODO(testing-only): drop debug:true once the receive flow is
-          // exercised end-to-end. Verbose per-cycle logs to diagnose why the
-          // bot's payment isn't lighting the bell.
-          debug: true,
+          // exercised end-to-end.
+          debug: false,
         })
 
         await driver.start()

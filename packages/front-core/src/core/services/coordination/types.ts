@@ -5,8 +5,6 @@
  * migration.
  */
 
-export type CoordinationStatus = "pending" | "done" | "gave-up"
-
 /**
  * Outcome of one attempt. `retry-error` consumes retry budget; `retry-check-back`
  * doesn't (the world wasn't ready). `gave-up` carries an adapter-known reason.

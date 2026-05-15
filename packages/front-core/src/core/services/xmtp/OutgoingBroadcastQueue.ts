@@ -49,6 +49,39 @@ export const OUTGOING_BROADCAST_QUEUE_STORAGE_KEY = "@obsidion/outgoing-broadcas
 
 const STORE_LABEL = "OutgoingBroadcastQueue"
 
+/**
+ * Wall-clock cap on a single `broadcaster.broadcast()` call. Long enough to
+ * survive XMTP relay latency under load; short enough that a hung send
+ * doesn't park the drain forever.
+ */
+const BROADCAST_TIMEOUT_MS = 30_000
+
+function getErrorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message
+  return String(err)
+}
+
+/**
+ * Race `promise` against a timeout. On timeout the returned promise rejects
+ * with an `Error` carrying `tag` as its message; the underlying call is
+ * abandoned (its later resolution / rejection is unobserved).
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, tag: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const handle = setTimeout(() => reject(new Error(tag)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(handle)
+        resolve(value)
+      },
+      (err) => {
+        clearTimeout(handle)
+        reject(err)
+      },
+    )
+  })
+}
+
 /** Composite key for the per-(network, account, txHash) scope. */
 export function makeBroadcastKey(
   networkId: string,
@@ -215,7 +248,7 @@ export class OutgoingBroadcastQueue {
     record: OutgoingBroadcastRecord,
     error: string | undefined,
   ): Promise<void> => {
-    await this.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+    await this.applyPatchUnchecked(record.txHash, record.accountAddress, record.networkId, {
       attempts: record.attempts + 1,
       lastAttemptAt: this.now(),
       lastError: error,
@@ -243,7 +276,19 @@ export class OutgoingBroadcastQueue {
   private async attemptBroadcast(
     input: BroadcastInput,
   ): Promise<AttemptOutcome<OutgoingBroadcastFailReason>> {
-    const status: BroadcastStatus = await this.broadcaster.broadcast(input)
+    // Wall-clock cap so a hung XMTP send (native TCP stall, relay unreachable
+    // without RST) can't park the drain forever. The retry-error outcome
+    // leaves the record pending; the next drain re-attempts.
+    let status: BroadcastStatus
+    try {
+      status = await withTimeout(
+        this.broadcaster.broadcast(input),
+        BROADCAST_TIMEOUT_MS,
+        "broadcast-timeout",
+      )
+    } catch (err) {
+      return { kind: "retry-error", error: getErrorMessage(err) }
+    }
     if (status.status === "sent") {
       return { kind: "done" }
     }
@@ -318,9 +363,20 @@ export class OutgoingBroadcastQueue {
 
   /**
    * Apply a partial patch to an existing record. Returns `null` if no record
-   * exists at the composite key.
+   * exists at the composite key. Lifecycle-transition fields (`status`,
+   * `failReason`) are not patchable through this public surface — use
+   * `markSent` / `markFailedTerminal` so transitions stay observable.
    */
   async applyPatch(
+    txHash: string,
+    accountAddress: string,
+    networkId: string,
+    patch: Omit<Partial<OutgoingBroadcastRecord>, "status" | "failReason">,
+  ): Promise<OutgoingBroadcastRecord | null> {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, patch)
+  }
+
+  private async applyPatchUnchecked(
     txHash: string,
     accountAddress: string,
     networkId: string,
@@ -349,7 +405,7 @@ export class OutgoingBroadcastQueue {
     accountAddress: string,
     networkId: string,
   ): Promise<OutgoingBroadcastRecord | null> {
-    return this.applyPatch(txHash, accountAddress, networkId, {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, {
       status: "sent",
       lastAttemptAt: this.now(),
       lastError: undefined,
@@ -364,7 +420,7 @@ export class OutgoingBroadcastQueue {
     networkId: string,
     reason: OutgoingBroadcastFailReason,
   ): Promise<OutgoingBroadcastRecord | null> {
-    return this.applyPatch(txHash, accountAddress, networkId, {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, {
       status: "failed-terminal",
       failReason: reason,
       lastAttemptAt: this.now(),

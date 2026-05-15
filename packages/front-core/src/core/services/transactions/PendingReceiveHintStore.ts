@@ -187,9 +187,20 @@ export class PendingReceiveHintStore {
 
   /**
    * Apply a partial patch to an existing record. No-op (returns null) if the
-   * record doesn't exist.
+   * record doesn't exist. Lifecycle-transition fields (`status`, `discardReason`)
+   * are not patchable through this public surface — use `markPromoted` /
+   * `markDiscarded` so transitions stay observable.
    */
   async applyPatch(
+    txHash: string,
+    accountAddress: string,
+    networkId: string,
+    patch: Omit<Partial<PendingReceiveHintRecord>, "status" | "discardReason">,
+  ): Promise<PendingReceiveHintRecord | null> {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, patch)
+  }
+
+  private async applyPatchUnchecked(
     txHash: string,
     accountAddress: string,
     networkId: string,
@@ -209,7 +220,7 @@ export class PendingReceiveHintStore {
     accountAddress: string,
     networkId: string,
   ): Promise<PendingReceiveHintRecord | null> {
-    return this.applyPatch(txHash, accountAddress, networkId, {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, {
       status: "promoted",
       lastCheckedAt: this.now(),
     })
@@ -221,7 +232,7 @@ export class PendingReceiveHintStore {
     networkId: string,
     reason: PendingHintDiscardReason,
   ): Promise<PendingReceiveHintRecord | null> {
-    return this.applyPatch(txHash, accountAddress, networkId, {
+    return this.applyPatchUnchecked(txHash, accountAddress, networkId, {
       status: "discarded",
       discardReason: reason,
       lastCheckedAt: this.now(),

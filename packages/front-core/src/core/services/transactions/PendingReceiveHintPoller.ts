@@ -34,6 +34,7 @@ import type {
   TransferEventClaimsEnvelope,
 } from "../../../xmtp/receiverTypes"
 import type { TokenTransaction } from "../../../types/transactions"
+import { rawToDisplay } from "../../../utils/rawToDisplay"
 import type { NodeLike, TxReceiptLike } from "./nodeLike"
 import { makeHintKey, type PendingReceiveHintStore } from "./PendingReceiveHintStore"
 import {
@@ -83,10 +84,7 @@ export class PendingReceiveHintPoller {
   private pollIntervalMs: number
   private scheduler: NonNullable<PendingReceiveHintPollerOptions["scheduler"]>
   private now: () => number
-  private loop: PendingCoordinationLoop<
-    PendingReceiveHintRecord,
-    PendingHintDiscardReason
-  >
+  private loop: PendingCoordinationLoop<PendingReceiveHintRecord, PendingHintDiscardReason>
 
   private activeContext: PendingReceiveHintPollerContext | undefined = undefined
   private running = false
@@ -106,16 +104,12 @@ export class PendingReceiveHintPoller {
     }
     this.now = options.now ?? Date.now
 
-    this.loop = new PendingCoordinationLoop<
-      PendingReceiveHintRecord,
-      PendingHintDiscardReason
-    >({
+    this.loop = new PendingCoordinationLoop<PendingReceiveHintRecord, PendingHintDiscardReason>({
       attempt: (record) => this.attemptVerify(record),
       operations: {
         isExpired: (record, now) => record.expiresAt <= now,
         attemptsOf: (record) => record.retryCount,
-        getKey: (record) =>
-          makeHintKey(record.networkId, record.accountAddress, record.txHash),
+        getKey: (record) => makeHintKey(record.networkId, record.accountAddress, record.txHash),
         markDone: this.markDone,
         markGaveUp: this.markGaveUp,
         markRetryError: this.markRetryError,
@@ -167,28 +161,18 @@ export class PendingReceiveHintPoller {
     record: PendingReceiveHintRecord,
     _error: string | undefined,
   ): Promise<void> => {
-    await this.hintStore.applyPatch(
-      record.txHash,
-      record.accountAddress,
-      record.networkId,
-      {
-        retryCount: record.retryCount + 1,
-        lastCheckedAt: this.now(),
-      },
-    )
+    await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+      retryCount: record.retryCount + 1,
+      lastCheckedAt: this.now(),
+    })
   }
 
   // Stamp lastCheckedAt only. Does NOT bump retryCount — "world not ready"
   // outcomes shouldn't burn the verifier retry budget.
-  private markRetryCheckBack = async (
-    record: PendingReceiveHintRecord,
-  ): Promise<void> => {
-    await this.hintStore.applyPatch(
-      record.txHash,
-      record.accountAddress,
-      record.networkId,
-      { lastCheckedAt: this.now() },
-    )
+  private markRetryCheckBack = async (record: PendingReceiveHintRecord): Promise<void> => {
+    await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+      lastCheckedAt: this.now(),
+    })
   }
 
   // --------------------------------------------------------------------------
@@ -212,26 +196,40 @@ export class PendingReceiveHintPoller {
   }
 
   async tickNow(): Promise<void> {
-    if (!this.running || !this.activeContext) return
-    if (this.tickInFlight) return
-
+    if (!this.running || !this.activeContext || this.tickInFlight) {
+      return
+    }
     this.tickInFlight = true
     this.clearTimer()
+
+    const ctx = this.activeContext
     try {
-      const ctx = this.activeContext
       const records = this.hintStore.listPending(ctx.accountAddress, ctx.networkId)
       await this.loop.processBatch(records, {
         // Cancel mid-batch on stop or account/network switch.
         isCancelled: () => !this.running || this.activeContext !== ctx,
       })
-
-      if (!this.running || this.activeContext !== ctx) return
-      const after = this.hintStore.listPending(ctx.accountAddress, ctx.networkId)
-      if (after.length > 0) {
-        this.scheduleNextTick()
-      }
     } finally {
       this.tickInFlight = false
+      if (this.running && this.activeContext === ctx) {
+        let pendingAfter = 0
+        try {
+          pendingAfter = this.hintStore.listPending(ctx.accountAddress, ctx.networkId).length
+        } catch (err) {
+          console.warn("[PendingReceiveHintPoller] listPending threw in finally", {
+            error: getErrorMessage(err),
+          })
+          // Best-effort reschedule so a transient store error doesn't strand us.
+          pendingAfter = 1
+        }
+        if (pendingAfter > 0) {
+          this.scheduleNextTick()
+        } else {
+          console.log("[PendingReceiveHintPoller] no pending records — idle until next start/wake")
+        }
+      } else {
+        console.log("[PendingReceiveHintPoller] tick exiting — context changed")
+      }
     }
   }
 
@@ -246,18 +244,21 @@ export class PendingReceiveHintPoller {
   private async attemptVerify(
     record: PendingReceiveHintRecord,
   ): Promise<AttemptOutcome<PendingHintDiscardReason>> {
+    const tx = shortHash(record.txHash)
     // 1. Receipt fetch.
     let receipt: TxReceiptLike
     try {
       receipt = await this.node.getTxReceipt(record.txHash)
     } catch (err) {
       // Transient node error — stay pending, persist for telemetry.
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      console.warn("[PendingReceiveHintPoller] getTxReceipt threw", {
+        tx,
+        error: getErrorMessage(err),
+        retryCount: record.retryCount,
+      })
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
@@ -286,12 +287,14 @@ export class PendingReceiveHintPoller {
     } catch (err) {
       // Verifier throws are transient — persist error, stay pending.
       // Verifier ok=false (below) is the bounded-retry path.
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      console.warn("[PendingReceiveHintPoller] verifier threw", {
+        tx,
+        blockNumber: receipt.blockNumber,
+        error: getErrorMessage(err),
+      })
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
@@ -313,12 +316,13 @@ export class PendingReceiveHintPoller {
         xmtpMessageId: record.xmtpMessageId,
       })
     } catch (err) {
-      await this.hintStore.applyPatch(
-        record.txHash,
-        record.accountAddress,
-        record.networkId,
-        { lastCheckError: getErrorMessage(err) },
-      )
+      console.warn("[PendingReceiveHintPoller] addIncomingTokenTransaction threw", {
+        tx,
+        error: getErrorMessage(err),
+      })
+      await this.hintStore.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+        lastCheckError: getErrorMessage(err),
+      })
       return { kind: "retry-check-back" }
     }
 
@@ -380,16 +384,6 @@ function buildTokenFromHint(record: PendingReceiveHintRecord): NewIncomingTokenT
   }
 }
 
-function rawToDisplay(rawAmount: string, decimals: number): number {
-  let raw: bigint
-  try {
-    raw = BigInt(rawAmount)
-  } catch {
-    return 0
-  }
-  if (decimals <= 0) return Number(raw)
-  const divisor = 10n ** BigInt(decimals)
-  const whole = raw / divisor
-  const remainder = raw % divisor
-  return Number(whole) + Number(remainder) / Number(divisor)
+function shortHash(hash: string): string {
+  return hash.length > 14 ? `${hash.slice(0, 10)}…${hash.slice(-4)}` : hash
 }

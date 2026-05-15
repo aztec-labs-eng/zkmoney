@@ -56,6 +56,7 @@ import type {
 } from "./receiverTypes.js"
 import type { NodeLike } from "../core/services/transactions/nodeLike.js"
 import type { TokenInTxService } from "../types/tokens.js"
+import { rawToDisplay } from "../utils/rawToDisplay"
 
 /** Mirror of the codec-side cap so the receiver's gate matches the wire format. */
 const MEMO_MAX_LENGTH = 500
@@ -163,7 +164,15 @@ export class TransferReceiver {
       useRawAmount: true,
     }
 
-    // 6a. Receipt probe. Source of truth for the block the tx was mined in.
+    // 6a. Tx-hash format guard. An attacker-controlled malformed hash would
+    //     otherwise throw inside the node adapter and surface as a transient
+    //     `node-unavailable` defer, permanently stalling the cursor for this
+    //     conversation. Reject so the cursor advances past the bad message.
+    if (!isCanonicalTxHash(content.offchainEvent.txHash)) {
+      return rejected("schema-invalid")
+    }
+
+    // 6b. Receipt probe. Source of truth for the block the tx was mined in.
     //     - On node throw → transient defer; no verifier call, no hint write.
     //     - No `blockNumber` on receipt → the tx is either still in mempool
     //       (pre-mine / proposed) OR PXE hasn't scanned the including block
@@ -364,6 +373,13 @@ function equalsCanonical(a: string | undefined, b: string | undefined): boolean 
   return a.toLowerCase() === b.toLowerCase()
 }
 
+// A canonical Aztec tx hash is `0x` + 64 lowercase-or-uppercase hex chars
+// (32 bytes). Anything else came from a malformed / hostile XMTP payload.
+const CANONICAL_TX_HASH_RE = /^0x[0-9a-fA-F]{64}$/
+function isCanonicalTxHash(value: string): boolean {
+  return CANONICAL_TX_HASH_RE.test(value)
+}
+
 function rejected(reason: RejectReason, cause?: unknown): ReceiveStatus {
   return { status: "rejected", reason, cause }
 }
@@ -414,20 +430,5 @@ function buildTokenInTxService(args: {
   }
 }
 
-function rawToDisplay(rawAmount: string, decimals: number): number {
-  // Defensive: a malformed string at this point would already have failed
-  // the verifier; still, fall back to 0 rather than throwing.
-  let raw: bigint
-  try {
-    raw = BigInt(rawAmount)
-  } catch {
-    return 0
-  }
-  if (decimals <= 0) return Number(raw)
-  const divisor = 10n ** BigInt(decimals)
-  const whole = raw / divisor
-  const remainder = raw % divisor
-  // Combine whole + fractional through `Number`. For typical token decimals
-  // (≤ 18) this fits comfortably below 2^53 for reasonable balances.
-  return Number(whole) + Number(remainder) / Number(divisor)
-}
+// rawToDisplay lives in `../utils/rawToDisplay` — shared with the
+// pending-hint poller so display semantics stay aligned.

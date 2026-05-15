@@ -158,8 +158,7 @@ type PendingReceiveHintStoreLike = {
   getRecord(txHash: string, accountAddress: string, networkId: string): any
 }
 
-// const skipTestnetLifecycle = process.env.TESTNET_SKIP === "1" || !RUN_TESTNET_XMTP_LIFECYCLE
-const skipTestnetLifecycle = false
+const skipTestnetLifecycle = process.env.TESTNET_SKIP === "1" || !RUN_TESTNET_XMTP_LIFECYCLE
 
 describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E", () => {
   let senderSetup: TestnetSetupResult
