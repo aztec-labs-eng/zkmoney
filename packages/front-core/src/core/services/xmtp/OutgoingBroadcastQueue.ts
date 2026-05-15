@@ -32,6 +32,8 @@ import { fromTransferEventMessage, toTransferEventMessage } from "@obsidion/sdk"
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { BroadcastInput, BroadcastStatus } from "../../../xmtp/types"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { PendingCoordinationLoop } from "../coordination/PendingCoordinationLoop"
+import type { AttemptOutcome } from "../coordination/types"
 import {
   PENDING_BROADCAST_TTL_MS,
   type OutgoingBroadcastDrainResult,
@@ -58,6 +60,11 @@ export function makeBroadcastKey(
 
 export function normalizeBroadcastTxHash(txHash: string): string {
   return txHash.toLowerCase()
+}
+
+/** Inverse of the txHash component of `makeBroadcastKey`. */
+function extractTxHashFromBroadcastKey(key: string): string {
+  return key.split("::").pop() ?? ""
 }
 
 /**
@@ -136,6 +143,13 @@ export class OutgoingBroadcastQueue {
   private isTerminalForTxHash?: (txHash: string) => Promise<boolean>
   private ttlMs: number
   private now: () => number
+  // Indefinite retries — no TTL, no retry cap. Only terminal triggers are
+  // `isTerminalForKey` (tx-dropped) and broadcaster `skipped`.
+  private loop: PendingCoordinationLoop<
+    OutgoingBroadcastRecord,
+    OutgoingBroadcastFailReason,
+    BroadcastInput
+  >
 
   constructor(options: OutgoingBroadcastQueueOptions) {
     this.broadcaster = options.broadcaster
@@ -148,6 +162,95 @@ export class OutgoingBroadcastQueue {
       keyOf: (r) => makeBroadcastKey(r.networkId, r.accountAddress, r.txHash),
       label: STORE_LABEL,
     })
+
+    this.loop = new PendingCoordinationLoop<
+      OutgoingBroadcastRecord,
+      OutgoingBroadcastFailReason,
+      BroadcastInput
+    >({
+      attempt: (input) => this.attemptBroadcast(input),
+      operations: {
+        projectInput: (record) => record.input,
+        // No TTL — `expiresAt` on records is informational only.
+        isExpired: () => false,
+        attemptsOf: (record) => record.attempts,
+        getKey: (record) =>
+          makeBroadcastKey(record.networkId, record.accountAddress, record.txHash),
+        markDone: this.markDone,
+        markGaveUp: this.markGaveUp,
+        markRetryError: this.markRetryError,
+        markRetryCheckBack: this.markRetryCheckBack,
+      },
+      reasons: { terminal: "tx-dropped" },
+      isTerminalForKey: this.isTerminalForTxHash
+        ? (key) => this.isTerminalForTxHash!(extractTxHashFromBroadcastKey(key))
+        : undefined,
+      now: this.now,
+      label: STORE_LABEL,
+    })
+  }
+
+  // Adapter methods for the loop's `OperationsAdapter`. Arrow form binds
+  // `this` automatically.
+
+  private markDone = async (record: OutgoingBroadcastRecord): Promise<void> => {
+    await this.markSent(record.txHash, record.accountAddress, record.networkId)
+  }
+
+  private markGaveUp = async (
+    record: OutgoingBroadcastRecord,
+    reason: OutgoingBroadcastFailReason,
+  ): Promise<void> => {
+    await this.markFailedTerminal(
+      record.txHash,
+      record.accountAddress,
+      record.networkId,
+      reason,
+    )
+  }
+
+  // Bumps attempts + stamps lastAttemptAt/lastError. No cap — record stays
+  // pending until `sent` or the dropped-tx oracle fires.
+  private markRetryError = async (
+    record: OutgoingBroadcastRecord,
+    error: string | undefined,
+  ): Promise<void> => {
+    await this.applyPatch(record.txHash, record.accountAddress, record.networkId, {
+      attempts: record.attempts + 1,
+      lastAttemptAt: this.now(),
+      lastError: error,
+      failReason: undefined,
+    })
+  }
+
+  // Unreachable — `attemptBroadcast` never returns retry-check-back.
+  // Warn instead of throw so a regression doesn't blow up the drain.
+  private markRetryCheckBack = async (
+    record: OutgoingBroadcastRecord,
+  ): Promise<void> => {
+    console.warn(
+      `[${STORE_LABEL}] markRetryCheckBack called unexpectedly for ` +
+        `${makeBroadcastKey(record.networkId, record.accountAddress, record.txHash)} ` +
+        `— this loop never returns retry-check-back outcomes.`,
+    )
+  }
+
+  /**
+   * Translate `BroadcastStatus` to `AttemptOutcome`. `sent` → done; `skipped`
+   * and `failed` both → retry-error (only a dropped tx is terminal here, via
+   * `isTerminalForKey`).
+   */
+  private async attemptBroadcast(
+    input: BroadcastInput,
+  ): Promise<AttemptOutcome<OutgoingBroadcastFailReason>> {
+    const status: BroadcastStatus = await this.broadcaster.broadcast(input)
+    if (status.status === "sent") {
+      return { kind: "done" }
+    }
+    if (status.status === "skipped") {
+      return { kind: "retry-error", error: `skipped:${status.reason}` }
+    }
+    return { kind: "retry-error", error: status.reason }
   }
 
   /**
@@ -320,96 +423,19 @@ export class OutgoingBroadcastQueue {
   // ==========================================================================
 
   /**
-   * Walk pending records for `(accountAddress, networkId)` and attempt each.
-   *
-   * Per-record algorithm:
-   *   1. `isTerminalForTxHash?(h)` → `failed-terminal:tx-dropped` (no broadcast).
-   *   2. Else call `broadcaster.broadcast(record.input)`:
-   *      - `sent`    → `markSent`.
-   *      - `skipped` → `attempts++; lastError; lastAttemptAt`; stays pending.
-   *      - `failed`  → `attempts++; lastError; lastAttemptAt`; stays pending.
-   *      - throw     → treated identically to `failed` (defensive — the
-   *                    broadcaster's contract says it never throws).
+   * Snapshot pending records for `(accountAddress, networkId)`, run the
+   * coordination loop, and translate its counts into the queue's
+   * `OutgoingBroadcastDrainResult` shape. Terminal only on tx-dropped
+   * (oracle); failed/skipped attempts retry indefinitely.
    */
   async drain(accountAddress: string, networkId: string): Promise<OutgoingBroadcastDrainResult> {
-    const result: OutgoingBroadcastDrainResult = {
-      sent: 0,
-      retried: 0,
-      givenUp: 0,
-    }
-
-    // Snapshot the pending list at drain start. Records mutated during this
-    // loop reflect their new status; we don't re-list mid-iteration.
     const pending = this.listPending(accountAddress, networkId)
-
-    for (const record of pending) {
-      // 1. Terminal-failed tx (DROPPED). The oracle is optional; absence
-      //    means "don't know, just try to broadcast".
-      if (this.isTerminalForTxHash) {
-        let terminal = false
-        try {
-          terminal = await this.isTerminalForTxHash(record.txHash)
-        } catch (err) {
-          // Oracle failure is non-fatal — keep the record pending and let
-          // the next drain re-evaluate.
-          console.warn(`[${STORE_LABEL}] isTerminalForTxHash threw for ${record.txHash}:`, err)
-        }
-        if (terminal) {
-          await this.markFailedTerminal(
-            record.txHash,
-            record.accountAddress,
-            record.networkId,
-            "tx-dropped",
-          )
-          result.givenUp += 1
-          continue
-        }
-      }
-
-      // 2. Actual broadcast attempt.
-      let status: BroadcastStatus
-      try {
-        status = await this.broadcaster.broadcast(record.input)
-      } catch (err) {
-        // Broadcaster threw despite its contract — treat as a failed attempt.
-        status = {
-          status: "failed",
-          reason: err instanceof Error ? err.message : String(err),
-          cause: err,
-        }
-      }
-
-      if (status.status === "sent") {
-        await this.markSent(record.txHash, record.accountAddress, record.networkId)
-        result.sent += 1
-        continue
-      }
-
-      const nextAttempts = record.attempts + 1
-
-      if (status.status === "skipped") {
-        await this.applyPatch(record.txHash, record.accountAddress, record.networkId, {
-          attempts: nextAttempts,
-          lastAttemptAt: this.now(),
-          lastError: `skipped:${status.reason}`,
-          failReason: undefined,
-        })
-        result.retried += 1
-        continue
-      }
-
-      // status.status === "failed"
-      const errMessage = status.reason
-      await this.applyPatch(record.txHash, record.accountAddress, record.networkId, {
-        attempts: nextAttempts,
-        lastAttemptAt: this.now(),
-        lastError: errMessage,
-        failReason: undefined,
-      })
-      result.retried += 1
+    const counts = await this.loop.processBatch(pending)
+    return {
+      sent: counts.done,
+      retried: counts.retried,
+      givenUp: counts.gaveUp,
     }
-
-    return result
   }
 
   // ==========================================================================

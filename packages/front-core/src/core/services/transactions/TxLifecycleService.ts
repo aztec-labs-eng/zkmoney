@@ -24,6 +24,10 @@ import {
 import { TransactionTracker, QUEUE_UPDATE_EVENT, type TransactionQueueItem } from "./index"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
+import type {
+  CoordinationLoopRegistration,
+  CoordinationStateAggregate,
+} from "./types"
 import { WithdrawalStorage } from "../bridge/WithdrawalStorage"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { WithdrawalCancelReason } from "../bridge/types"
@@ -313,6 +317,17 @@ export class TxLifecycleService {
   private provingProgressBridgeWired = false
   /** Teardown handles for the bridge listeners (test-only `stop()`). */
   private bridgeTeardowns: Array<() => void> = []
+
+  /**
+   * Read-only registry of pending-coordination loops joined by
+   * `getCoordinationState(txHash)`. Lifecycle does not mutate loop
+   * records or own their oracles — keep the surface read-only to avoid
+   * recreating the god-service shape the loops were extracted to escape.
+   */
+  private registeredCoordinationLoops = new Map<
+    string,
+    CoordinationLoopRegistration
+  >()
 
   private constructor() {}
 
@@ -684,6 +699,36 @@ export class TxLifecycleService {
   async getActiveTransactions(): Promise<Transaction[]> {
     const transactions = await this.getTransactions()
     return transactions.filter((tx) => tx.status === QueueStatus.PENDING)
+  }
+
+  // ==========================================================================
+  // Coordination-loop registry
+  // ==========================================================================
+
+  /**
+   * Register a coordination loop's read-only `getRecordByTxHash` accessor.
+   * Last-writer-wins on `id` so remount-driven re-registration is safe.
+   */
+  registerCoordinationLoop(registration: CoordinationLoopRegistration): void {
+    this.registeredCoordinationLoops.set(registration.id, registration)
+  }
+
+  unregisterCoordinationLoop(id: string): void {
+    this.registeredCoordinationLoops.delete(id)
+  }
+
+  /**
+   * Join across registered loops for `txHash`. Returns `{}` when none are
+   * registered. Only loop-managed records are joined here; `PendingTxStore`
+   * and `TxRaceStorage` are owned directly and can be folded in when a
+   * consumer needs them.
+   */
+  getCoordinationState(txHash: string): CoordinationStateAggregate {
+    const result: CoordinationStateAggregate = {}
+    for (const [id, registration] of this.registeredCoordinationLoops) {
+      result[id] = registration.getRecordByTxHash(txHash)
+    }
+    return result
   }
 
   clearTransactions(): void {
@@ -1339,6 +1384,7 @@ export class TxLifecycleService {
     this.provingProgressBridgeWired = false
     this.operationToQueueId.clear()
     this.queueIdToOperationId.clear()
+    this.registeredCoordinationLoops.clear()
     this.pendingTxStore = null
     this.raceStorage = null
     this.node = null

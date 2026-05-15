@@ -65,10 +65,12 @@ export const AztecSendTransferContentSchema = z.object({
    *   - `txHash`: `TxHash.toString()`
    *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
    *     precision loss)
-   *   - `blockNumber`: safe-integer block number
+   *   - `blockNumber`: safe-integer block number. Since we don't know exactly the block
+   *      number that the tx will be included in. We give them the current blocknumber,
+   *      and the recipient can poll onwards from there.
    *
    * When present, the recipient hydrates this via `toTransferEventMessage`
-   * and calls `TokenService.consumeTransferEventAndVerifyClaims`.
+   * and calls `TokenService.consumeTransferEventAndVerifyClaims`
    */
   offchainEvent: z
     .object({
@@ -101,10 +103,7 @@ export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSc
  * can filter these out of logs without touching msgpack / Zod internals.
  */
 export class CodecDecodeError extends Error {
-  constructor(
-    message: string,
-    public readonly cause?: unknown,
-  ) {
+  constructor(message: string, public readonly cause?: unknown) {
     super(message)
     this.name = "CodecDecodeError"
   }
