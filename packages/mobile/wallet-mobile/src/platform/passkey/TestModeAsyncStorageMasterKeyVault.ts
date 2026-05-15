@@ -4,7 +4,8 @@
  *
  * Stores the MSK as plain hex in AsyncStorage under `test_msk_hex`, with
  * NO biometric gating. Production mode keeps using
- * `SecureKeysMasterKeyVault` (Keychain + `[.biometryAny]`). This impl
+ * `MobileAlphaAuthService` directly against the iOS Keychain (gated by
+ * `[.biometryAny]`); this impl is the test-only alternative. This impl
  * exists so on-device automated runs (Maestro, smoke tests on physical
  * devices) don't hit a Face ID prompt every cold boot — the test K256
  * signing key already lives in plain AsyncStorage at `test_k256_private_key`,
@@ -48,9 +49,5 @@ export class TestModeAsyncStorageMasterKeyVault implements MasterKeyVault {
 
   async store(hex: string): Promise<void> {
     await AsyncStorage.setItem(MSK_STORAGE_KEY, hex)
-  }
-
-  async exists(): Promise<boolean> {
-    return (await AsyncStorage.getItem(MSK_STORAGE_KEY)) !== null
   }
 }

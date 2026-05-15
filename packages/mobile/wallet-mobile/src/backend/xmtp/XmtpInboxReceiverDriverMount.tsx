@@ -101,14 +101,15 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         if (status === "error") {
           await manager.reset()
         }
-        // SecureKeys.loadMasterSecret is not serialized on the native side —
-        // concurrent JSI callers (DepositFlow, useAccount.getAccountContract,
-        // etc.) can collide and one of them fails with KeyStoreError. If our
-        // call lost the race, `authService.getSecretKey()` swallows the
-        // error and returns undefined. Since `obsidionAccount` being truthy
-        // proves the secret exists in the keystore, retry with backoff
-        // instead of giving up — staying `idle` here strands the receiver
-        // driver until the next manual reload.
+        // MobileAlphaAuthService.getSecretKey() de-duplicates parallel
+        // callers via inFlightMSK, so concurrent JSI loads no longer
+        // collide. The retry remains as defense-in-depth for transient
+        // bridge failures during warm start — the native module may not
+        // be ready immediately on first frame, and a missing-account-
+        // but-secret-exists race during account hydration can transiently
+        // return undefined. Both conditions resolve within a few hundred
+        // milliseconds, so a bounded retry survives them without
+        // stranding the receiver driver in idle.
         const secret = await loadSecretWithRetry(getSecretKeyRef, () => cancelled)
         console.log("[XmtpDriverMount] secret resolved", { ok: !!secret })
         if (!secret || cancelled) return

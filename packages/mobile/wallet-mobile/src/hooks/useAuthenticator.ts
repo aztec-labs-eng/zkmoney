@@ -11,11 +11,12 @@ import { IS_TEST_ACCOUNT } from "../config"
  * Test-mode MSK lives in plain AsyncStorage via
  * `TestModeAsyncStorageMasterKeyVault`; no biometric prompt fires in
  * test mode on simulator OR physical device. K256 signing also stays in
- * AsyncStorage. Production-mode (`IS_TEST_ACCOUNT=false`) is unchanged:
- * `MobileAlphaAuthService.get()` still constructs its own
- * `SecureKeysMasterKeyVault` internally and gates MSK reads behind Face
- * ID via the iOS Keychain. The WebAuthn-vs-K256 distinction is the only
- * other intentional test/prod difference.
+ * AsyncStorage. Production-mode (`IS_TEST_ACCOUNT=false`) selects a
+ * different auth-service class entirely: `MobileAlphaAuthService.get()`,
+ * which calls `SecureKeys.*` directly against the iOS Keychain and
+ * gates MSK reads behind Face ID via the `.biometryAny` access control.
+ * The WebAuthn-vs-K256 signing distinction is the only other intentional
+ * test/prod difference.
  *
  * Boot-deadlock note (preserved from cancel-tx review round-2): the
  * `MobileAlphaAuthService` and `TestAlphaAuthService` singleton

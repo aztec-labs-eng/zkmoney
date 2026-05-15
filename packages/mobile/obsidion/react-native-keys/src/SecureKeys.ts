@@ -58,7 +58,6 @@ const jsi = (globalThis as any).__secureKeys as
       // MSK operations (active)
       storeMasterSecret(value: string): Promise<void>
       loadMasterSecret(): Promise<string | null>
-      masterSecretExists(): Promise<boolean>
       deleteMasterSecret(): Promise<boolean>
       // Grumpkin key operations (active)
       storeGrumpkinKey(value: string): Promise<void>
@@ -177,28 +176,6 @@ export const SecureKeys: ISecureKeysMSKAPI = {
   },
 
   /**
-   * Check if a master secret key exists in the Keychain
-   */
-  async masterSecretExists(): Promise<boolean> {
-    console.log(`${LOG_PREFIX} ➡️ masterSecretExists() called`)
-
-    if (Platform.OS !== "ios") {
-      return false
-    }
-
-    try {
-      const secureKeys = ensureJSI()
-      console.log(`${LOG_PREFIX} Calling native masterSecretExists...`)
-      const result = await secureKeys.masterSecretExists()
-      console.log(`${LOG_PREFIX} ✅ masterSecretExists returned:`, result)
-      return result
-    } catch (error) {
-      console.error(`${LOG_PREFIX} ❌ masterSecretExists failed:`, error)
-      return false
-    }
-  },
-
-  /**
    * Delete the master secret key from the Keychain
    */
   async deleteMasterSecret(): Promise<boolean> {
@@ -258,18 +235,6 @@ export const SecureMsk = {
     }
 
     return hexToBytes(value.startsWith("0x") ? value.slice(2) : value)
-  },
-
-  /**
-   * Check if a master secret key exists in the Keychain.
-   */
-  async exists(): Promise<boolean> {
-    if (Platform.OS !== "ios") {
-      return false
-    }
-
-    const secureKeys = ensureJSI()
-    return secureKeys.masterSecretExists()
   },
 
   /**
