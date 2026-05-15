@@ -113,6 +113,8 @@ function makeAztecNode(
   overrides: Partial<{
     getProvenBlockNumber: () => unknown
     getBlock: () => unknown
+    getBlockByArchive: () => unknown
+    getBlockNumber: () => unknown
   }> = {},
 ): any {
   return {
@@ -120,6 +122,11 @@ function makeAztecNode(
     // `withdrawToL1` reads the burn block's `checkpointNumber` to derive
     // the archive checkpoint passed into `withdrawPublished`.
     getBlock: vi.fn().mockResolvedValue({ checkpointNumber: 42 }),
+    // `ensureWitnessReferenceBlock` looks up the checkpoint-end block by
+    // archive root, then checks the current tip is at least one block past
+    // it. Defaults: checkpoint-end block #100, tip #1000 — fast-path hit.
+    getBlockByArchive: vi.fn().mockResolvedValue({ number: 100 }),
+    getBlockNumber: vi.fn().mockResolvedValue(1000),
     ...overrides,
   }
 }
