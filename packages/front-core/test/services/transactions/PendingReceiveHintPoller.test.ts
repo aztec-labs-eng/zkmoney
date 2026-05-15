@@ -332,6 +332,34 @@ describe("PendingReceiveHintPoller per-tick algorithm", () => {
     h.poller.stop()
   })
 
+  it("verifier ok + addIncomingTokenTransaction throws → stays pending (no retryCount bump); succeeds on retry", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
+    h.setVerifier({ kind: "ok", from: "0xsenderL2" })
+    h.setStoreFailure(new Error("transient db failure"))
+    await seedPending(h.store)
+
+    // Tick 1 — write throws. Transient downstream failure must not burn the
+    // verifier retry budget.
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+    let rec = h.store.getRecord(TX, ACCT, NET)
+    expect(rec?.status).toBe("pending")
+    expect(rec?.retryCount).toBe(0)
+    expect(rec?.lastCheckError).toBe("transient db failure")
+    expect(h.addedTxs).toHaveLength(0)
+    expect(h.promoted).toEqual([])
+
+    // Tick 2 — write succeeds. Promotes; retryCount stays 0.
+    h.setStoreFailure(null)
+    await h.poller.tickNow()
+    rec = h.store.getRecord(TX, ACCT, NET)
+    expect(rec?.status).toBe("promoted")
+    expect(rec?.retryCount).toBe(0)
+    expect(h.addedTxs).toHaveLength(1)
+    expect(h.addedTxs[0].txHash).toBe(TX)
+    expect(h.promoted).toEqual([TX])
+    h.poller.stop()
+  })
+
   it("already-confirmed row in TransactionStorage (inserted=false) → markPromoted still flips status; no duplicate ", async () => {
     const h = makeHarness({
       receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }),

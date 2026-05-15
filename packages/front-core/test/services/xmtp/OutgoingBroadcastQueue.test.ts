@@ -42,7 +42,8 @@ interface MakeQueueOpts {
 function makeQueue(opts: MakeQueueOpts = {}) {
   const storage = opts.storage ?? new InMemoryStorageAdapter()
   const broadcastImpl =
-    opts.broadcastImpl ?? (async (_input) => ({ status: "sent", messageId: "msg-x" } as BroadcastStatus))
+    opts.broadcastImpl ??
+    (async (_input) => ({ status: "sent", messageId: "msg-x" } as BroadcastStatus))
   const broadcaster = { broadcast: vi.fn(broadcastImpl) }
   const nowFn =
     typeof opts.now === "function"
@@ -101,8 +102,9 @@ describe("OutgoingBroadcastQueue", () => {
       // Bump clock so we'd notice an accidental refresh.
       const { queue: queue2 } = makeQueue({
         now: 5_000_000,
-        storage: (queue as unknown as { records: { storage: InMemoryStorageAdapter } })
-          .records?.storage ?? new InMemoryStorageAdapter(),
+        storage:
+          (queue as unknown as { records: { storage: InMemoryStorageAdapter } }).records?.storage ??
+          new InMemoryStorageAdapter(),
       })
       // Use the same queue to keep the in-memory map consistent.
       const second = await queue.enqueue(makeInput({ memo: "v2" }), {
@@ -469,9 +471,7 @@ describe("OutgoingBroadcastQueue", () => {
     it("are no-ops when the record doesn't exist", async () => {
       const { queue } = makeQueue()
       expect(await queue.markSent("0xnope", ACCT_A, NET_TEST)).toBeNull()
-      expect(
-        await queue.markFailedTerminal("0xnope", ACCT_A, NET_TEST, "tx-dropped"),
-      ).toBeNull()
+      expect(await queue.markFailedTerminal("0xnope", ACCT_A, NET_TEST, "tx-dropped")).toBeNull()
     })
 
     it("markSent clears lastError and failReason", async () => {

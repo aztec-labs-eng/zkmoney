@@ -6,7 +6,13 @@ import {
   type TransferReceiverLike,
   type XmtpClientManagerLike,
 } from "../../../src/backend/xmtp/XmtpInboxReceiverDriver"
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type {
+  IStorageAdapter,
+  PendingReceiveHintStore,
+  UpsertHintInput,
+  UpsertHintResult,
+} from "@obsidion/front-core"
+import { PENDING_HINT_TTL_MS } from "@obsidion/front-core"
 
 const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:1.1"
 const TEXT_TYPE = "xmtp.org/text:1.0"
@@ -62,9 +68,7 @@ function buildFakeXmtp(opts: {
       if (opts.messagesAfterThrowsFor?.has(cid)) throw new Error("messagesAfter boom")
       const fake = conversations.find((c) => c.id === cid)
       if (!fake) return []
-      return fake.messages
-        .filter((m) => m.sentNs > sentNs)
-        .map(toSdkMessage)
+      return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
     },
   }
 }
@@ -91,19 +95,49 @@ const SAMPLE_ACCOUNT: CurrentAccountInfo = {
   rollupId: "0xrollup",
 }
 
+/**
+ * Minimal `PendingReceiveHintStore` fake — captures `upsertHint` calls and
+ * lets each test stub the outcome. Only the `upsertHint` surface is
+ * exercised by the driver; cast through `unknown` for the unused methods
+ * so we don't need to mock the full class.
+ */
+class FakeHintStore {
+  calls: UpsertHintInput[] = []
+  impl?: (input: UpsertHintInput) => Promise<UpsertHintResult>
+
+  async upsertHint(input: UpsertHintInput): Promise<UpsertHintResult> {
+    this.calls.push(input)
+    if (this.impl) return this.impl(input)
+    return {
+      inserted: true,
+      record: {
+        ...input,
+        txHash: input.txHash,
+        status: "pending",
+        retryCount: 0,
+        receivedAt: input.receivedAt,
+        expiresAt: input.receivedAt + PENDING_HINT_TTL_MS,
+      },
+    }
+  }
+}
+
 function buildDriver(opts: {
   xmtp: XmtpClientManagerLike
   receiver: TransferReceiverLike
   currentAccount?: () => Promise<CurrentAccountInfo | null>
   storage?: IStorageAdapter
+  hintStore?: FakeHintStore
   verifierBudgetPerCycle?: number
   pollIntervalMs?: number
 }) {
+  const hintStore = opts.hintStore ?? new FakeHintStore()
   return new XmtpInboxReceiverDriver({
     xmtp: opts.xmtp,
     receiver: opts.receiver,
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
     asyncStorage: opts.storage ?? new InMemoryStorage(),
+    hintStore: hintStore as unknown as PendingReceiveHintStore,
     verifierBudgetPerCycle: opts.verifierBudgetPerCycle,
     pollIntervalMs: opts.pollIntervalMs,
     logger: { log: () => {}, warn: () => {} },
@@ -151,9 +185,7 @@ describe("XmtpInboxReceiverDriver", () => {
 
       expect(receiver.processMessage).toHaveBeenCalledTimes(3)
       // Both conversations' cursors advanced.
-      const stored = JSON.parse(
-        storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!,
-      )
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(200)
       expect(stored.cursors.convB).toBe(150)
       expect(stored.installationId).toBe("install-A")
@@ -221,11 +253,7 @@ describe("XmtpInboxReceiverDriver", () => {
         conversations: [
           {
             id: "convA",
-            messages: [
-              transferMsg("m1", 100),
-              transferMsg("m2", 200),
-              transferMsg("m3", 300),
-            ],
+            messages: [transferMsg("m1", 100), transferMsg("m2", 200), transferMsg("m3", 300)],
           },
         ],
       })
@@ -604,7 +632,7 @@ describe("XmtpInboxReceiverDriver", () => {
       const receiver: TransferReceiverLike = {
         processMessage: vi.fn(async () => {
           await blocker
-          return { status: "accepted", txHash: "x", transaction: {} as any }
+          return { status: "accepted" as const, txHash: "x", transaction: {} as any }
         }),
       }
       const driver = buildDriver({ xmtp, receiver })
@@ -619,6 +647,187 @@ describe("XmtpInboxReceiverDriver", () => {
 
       // Receiver only called once because the second pollOnce exited early.
       expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe("block-not-yet-available defer", () => {
+    /**
+     * Build a `pendingHint` shaped like what `TransferReceiver` produces.
+     * Keep this minimal — we only assert the fields that flow through the
+     * driver into `upsertHint`.
+     */
+    function samplePendingHint(txHash: string) {
+      return {
+        txHash,
+        senderTag: "alice",
+        xmtpMessageId: "xmtp-id-1",
+        memo: "thanks",
+        tokenSymbol: "USDC",
+        tokenDecimals: 6,
+        hintPayload: {
+          ciphertext: ["0x01"],
+          recipient: "0xself",
+          contractAddress: "0xtoken",
+          txHash,
+          anchorBlockTimestamp: "1715000000",
+          blockNumber: 42,
+        } as any,
+        claims: {
+          sender: "0xsender",
+          recipient: "0xself",
+          amount: "1000000",
+          blockNumber: 42,
+          txHash,
+          useRawAmount: true as const,
+        },
+      }
+    }
+
+    it("durable hint-write succeeds → cursor advances + upsertHint called with account-scoped input", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
+        ],
+      })
+      const receiver: TransferReceiverLike = {
+        processMessage: async (input) => {
+          if (input.xmtpMessageId === "m1") {
+            return {
+              status: "deferred",
+              reason: "block-not-yet-available",
+              pendingHint: samplePendingHint("0xdeadbeef"),
+            }
+          }
+          return { status: "accepted", txHash: "x", transaction: {} as any }
+        },
+      }
+      const storage = new InMemoryStorage()
+      const hintStore = new FakeHintStore()
+      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
+
+      await driver.pollOnce()
+
+      // Hint was upserted with account-scoped keys.
+      expect(hintStore.calls).toHaveLength(1)
+      expect(hintStore.calls[0].txHash).toBe("0xdeadbeef")
+      expect(hintStore.calls[0].accountAddress).toBe(SAMPLE_ACCOUNT.l2Address)
+      expect(hintStore.calls[0].networkId).toBe(SAMPLE_ACCOUNT.rollupId)
+      expect(hintStore.calls[0].senderTag).toBe("alice")
+      expect(hintStore.calls[0].tokenSymbol).toBe("USDC")
+      expect(hintStore.calls[0].tokenDecimals).toBe(6)
+      expect(hintStore.calls[0].receivedAt).toBeGreaterThan(0)
+      // Cursor advanced past BOTH messages.
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(200)
+    })
+
+    it("hint store reports eviction → cursor advances; admitted hint counted as success", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
+        ],
+      })
+      const receiver: TransferReceiverLike = {
+        processMessage: async (input) => {
+          if (input.xmtpMessageId === "m1") {
+            return {
+              status: "deferred",
+              reason: "block-not-yet-available",
+              pendingHint: samplePendingHint("0xcafebabe"),
+            }
+          }
+          return { status: "accepted", txHash: "x", transaction: {} as any }
+        },
+      }
+      const storage = new InMemoryStorage()
+      const hintStore = new FakeHintStore()
+      hintStore.impl = async (input) => ({
+        inserted: true,
+        record: {
+          ...input,
+          txHash: input.txHash,
+          status: "pending",
+          retryCount: 0,
+          receivedAt: input.receivedAt,
+          expiresAt: input.receivedAt + PENDING_HINT_TTL_MS,
+        },
+        evicted: { txHash: "0xolder", scope: "per_sender" },
+      })
+      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
+
+      await driver.pollOnce()
+
+      // upsertHint was called and reported eviction; driver advanced past
+      // the hint message just like a normal admit.
+      expect(hintStore.calls).toHaveLength(1)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      // Both messages processed; cursor at m2.
+      expect(stored.cursors.convA).toBe(200)
+    })
+
+    it("hint store throws → cursor stays unmoved; message re-presented next tick", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
+        ],
+      })
+      const calls: string[] = []
+      const receiver: TransferReceiverLike = {
+        processMessage: async (input) => {
+          calls.push(input.xmtpMessageId)
+          if (input.xmtpMessageId === "m1") {
+            return {
+              status: "deferred",
+              reason: "block-not-yet-available",
+              pendingHint: samplePendingHint("0xfeedface"),
+            }
+          }
+          return { status: "accepted", txHash: "x", transaction: {} as any }
+        },
+      }
+      const storage = new InMemoryStorage()
+      const hintStore = new FakeHintStore()
+      hintStore.impl = async () => {
+        throw new Error("disk full")
+      }
+      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
+
+      await driver.pollOnce()
+
+      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      // Cursor stays at 0 — m1 deferred without a durable write; m2 never
+      // reached because the driver held the line at the failed message.
+      expect(after1.cursors.convA ?? 0).toBe(0)
+
+      await driver.pollOnce()
+      // m1 was re-fed on the next cycle.
+      expect(calls.filter((c) => c === "m1").length).toBe(2)
+    })
+
+    it("other defer reasons still keep cursor unmoved and do NOT call upsertHint", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "convA", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] },
+        ],
+      })
+      const receiver: TransferReceiverLike = {
+        processMessage: async (input) => {
+          if (input.xmtpMessageId === "m1") {
+            return { status: "deferred", reason: "node-unavailable" }
+          }
+          return { status: "accepted", txHash: "x", transaction: {} as any }
+        },
+      }
+      const storage = new InMemoryStorage()
+      const hintStore = new FakeHintStore()
+      const driver = buildDriver({ xmtp, receiver, storage, hintStore })
+
+      await driver.pollOnce()
+
+      // No hint write attempted.
+      expect(hintStore.calls).toHaveLength(0)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA ?? 0).toBe(0)
     })
   })
 })

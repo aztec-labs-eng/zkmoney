@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config"
+import path from "path"
 
 export default defineConfig({
   test: {
@@ -26,6 +27,11 @@ export default defineConfig({
         return false // Suppress all console logs
       }
       return true // Allow console logs
+    },
+  },
+  resolve: {
+    alias: {
+      "src/types": path.resolve(__dirname, "../front-core/src/types"),
     },
   },
 })

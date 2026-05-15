@@ -65,9 +65,8 @@ export const AztecSendTransferContentSchema = z.object({
    *   - `txHash`: `TxHash.toString()`
    *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
    *     precision loss)
-   *   - `blockNumber`: safe-integer block number. Since we don't know exactly the block
-   *      number that the tx will be included in. We give them the current blocknumber,
-   *      and the recipient can poll onwards from there.
+   *   - `blockNumber`: sender's current head — a search-start hint, since
+   *      the actual inclusion block isn't known yet. Recipient polls from there.
    *
    * When present, the recipient hydrates this via `toTransferEventMessage`
    * and calls `TokenService.consumeTransferEventAndVerifyClaims`
