@@ -9,8 +9,8 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { Fr } from "@aztec/aztec.js/fields"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { FieldLike } from "@aztec/aztec.js/abi"
+import type { TxSendResultImmediate } from "@aztec/aztec.js/contracts"
 import type { DEFAULT_CONTRACTS_NAME } from "../constants/index.js"
-
 // ── Network ──────────────────────────────────────────────────────────
 
 // Re-export the runtime Network enum so its TYPE is reachable from the
@@ -107,6 +107,16 @@ export type BaseTransactionResult = {
 }
 
 /**
+ * Send-time transaction payload returned after the node accepts a NO_WAIT send.
+ * This is not mined/checkpointed yet; it carries the tx hash plus offchain
+ * artifacts produced during private execution.
+ */
+export type SentTransaction = {
+  txHash: string
+} & Omit<TxSendResultImmediate, "txHash"> &
+  Record<string, unknown>
+
+/**
  * Email Registry transaction result
  */
 export type EmailRegistryResult = BaseTransactionResult & {
@@ -186,6 +196,7 @@ export type PayToEmailRefundTransactionResult = {
 export type TokenTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
   txHash: Promise<string>
+  sentTx: Promise<SentTransaction>
 }
 
 export type AutoShieldTransactionResult = {
