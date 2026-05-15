@@ -37,13 +37,24 @@ async function main() {
     process.exit(1)
   }
 
-  const deploymentPath = join(__dirname, "..", "sepolia-deployment.json")
+  const deploymentPath = join(
+    __dirname,
+    "..",
+    "..",
+    "backend",
+    "address-registry",
+    "deployed-contracts.json",
+  )
   if (!existsSync(deploymentPath)) {
-    console.error("sepolia-deployment.json not found. Run pnpm deploy:sepolia first.")
+    console.error(`deployed-contracts.json not found at ${deploymentPath}`)
     process.exit(1)
   }
   const deployment = JSON.parse(readFileSync(deploymentPath, "utf-8"))
-  const tokenAddress = deployment.contracts.mockERC20 as Address
+  const tokenAddress = deployment?.l1Addresses?.testnet?.token as Address | undefined
+  if (!tokenAddress) {
+    console.error("l1Addresses.testnet.token missing from deployed-contracts.json")
+    process.exit(1)
+  }
 
   const account = privateKeyToAccount(deployerKey)
   const recipient = mintTo ?? account.address

@@ -9,10 +9,11 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
- * Helper method to create an async transaction with immediate hash and delayed completion
+ * Helper method to create an async transaction with immediate hash and delayed completion.
+ *
  * @param initFn Function that initializes and sends the transaction
  * @param waitFn Function that processes the transaction result after waiting
- * @returns Object with txPromise and txHash promises
+ * @returns Object with txPromise, txHash, and sentTx promises
  */
 export const createAsyncTransaction = <T, R>(
   initFn: () => Promise<T & { txHash: string }>,
@@ -20,6 +21,7 @@ export const createAsyncTransaction = <T, R>(
 ): {
   txPromise: Promise<R>
   txHash: Promise<string>
+  sentTx: Promise<T & { txHash: string }>
 } => {
   // Execute initialization once and store result
   const initPromise = initFn()
@@ -34,10 +36,15 @@ export const createAsyncTransaction = <T, R>(
   // when initPromise fails - the error will still be propagated through txPromise
   txHashPromise.catch(() => {})
 
-  // Return both promises
+  // `sentTx` exposes the full send-time result.
+  const sentTxPromise = initPromise.then((result) => result)
+  sentTxPromise.catch(() => {})
+
+  // Return the three promises
   return {
     txPromise: promiseChain,
     txHash: txHashPromise,
+    sentTx: sentTxPromise,
   }
 }
 

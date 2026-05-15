@@ -229,7 +229,12 @@ export class ServiceBase extends EventEmitter {
       data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt } & OffchainOutput,
     ) => TResult | Promise<TResult>,
     options?: BaseServiceMethodOptions,
-  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+  ): {
+    txPromise: Promise<TResult>
+    txHash: Promise<string>
+    // adding this for the offchin effects, little bit of duplication with the txhash
+    sentTx: Promise<TInit & { txHash: string } & OffchainOutput>
+  } {
     return createAsyncTransaction(
       async () => {
         try {

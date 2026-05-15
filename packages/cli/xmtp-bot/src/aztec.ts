@@ -16,6 +16,7 @@
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -38,6 +39,7 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
+import type { OffchainMessage } from "@aztec/aztec.js/contracts"
 
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
@@ -59,10 +61,7 @@ export interface AztecWallet {
    * one for this tx) so the XMTP metadata can carry the payload the recipient
    * needs to drive `offchain_receive` + verify on-chain inclusion.
    */
-  transferToTag(args: {
-    recipientL2Address: string
-    amount: string
-  }): Promise<{
+  transferToTag(args: { recipientL2Address: string; amount: string }): Promise<{
     txHash: string
     amountAtomic: bigint
     transferEventMessage: TokenTransferEventMessage | undefined
@@ -212,26 +211,53 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         token: tokenInfo.address,
         amount: args.amount,
       })
-      const result = await tokenService.sendToken(
-        AztecAddress.fromString(args.recipientL2Address),
-        args.amount,
-        {
-          sendOptions: {
-            from: account.getAddress(),
-            fee: { paymentMethod: sponsoredFeePaymentMethod },
-          },
+      const recipientAddress = AztecAddress.fromString(args.recipientL2Address)
+      const result = await tokenService.sendToken(recipientAddress, args.amount, {
+        sendOptions: {
+          from: account.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
         },
-      )
-      const settled = await result.txPromise
-      log.info("transfer landed", {
-        txHash: settled.txHash,
-        amountAtomic: settled.amount.toString(),
-        hasOffchainEvent: settled.transferEventMessage !== undefined,
       })
+
+      // Early-broadcast mode: we now send the message as soon as the tx is submitted.
+      const txHashString = await result.txHash
+      const sentTxEffects = (await result.sentTx) as {
+        offchainMessages?: unknown[]
+        amount?: bigint
+      }
+      const offchainMessages = sentTxEffects?.offchainMessages ?? []
+      const amountAtomic = sentTxEffects?.amount ?? 0n
+      const currentHead = await backend.node.getBlockNumber()
+      const transferEventMessage = tokenService.buildPreMineTransferEventMessage({
+        offchainMessages: offchainMessages as OffchainMessage[],
+        recipient: recipientAddress,
+        txHash: TxHash.fromString(txHashString),
+        blockNumber: Number(currentHead),
+      })
+
+      log.info("transfer submitted (early broadcast)", {
+        txHash: txHashString,
+        amountAtomic: amountAtomic.toString(),
+        blockNumberHint: Number(currentHead),
+        hasOffchainEvent: transferEventMessage !== undefined,
+      })
+
+      // Fire-and-forget
+      void result.txPromise
+        .then((settled) => {
+          log.info("transfer landed", {
+            txHash: settled.txHash,
+            amountAtomic: settled.amount.toString(),
+          })
+        })
+        .catch((err) => {
+          log.warn("transfer txPromise rejected", { txHash: txHashString, err })
+        })
+
       return {
-        txHash: settled.txHash,
-        amountAtomic: settled.amount,
-        transferEventMessage: settled.transferEventMessage,
+        txHash: txHashString,
+        amountAtomic,
+        transferEventMessage,
       }
     },
     async getBalance() {

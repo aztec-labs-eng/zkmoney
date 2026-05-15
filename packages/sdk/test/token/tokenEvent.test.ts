@@ -101,9 +101,27 @@ describe("TokenService transfer events", () => {
       await expect(verifyClaims(message, { sender: bob.getAddress() })).resolves.toBe(false)
       await expect(verifyClaims(message, { recipient: alice.getAddress() })).resolves.toBe(false)
       await expect(verifyClaims(message, { amount: "10" })).resolves.toBe(false)
-      await expect(verifyClaims(message, { blockNumber: message.blockNumber + 1 })).resolves.toBe(
-        false,
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "treats the message blockNumber as a scan hint, not a strict claim",
+    async () => {
+      const transfer = await aliceTokenService.sendToken(
+        bob.getAddress(),
+        transferAmount.toString(),
+        { userAccount: alice },
       )
+      const result = await transfer.txPromise
+      const message = {
+        ...result.transferEventMessage!,
+        blockNumber: result.transferEventMessage!.blockNumber - 1,
+      }
+
+      await expect(
+        verifyClaims(message, { blockNumber: result.transferEventMessage!.blockNumber }),
+      ).resolves.toBe(true)
     },
     TIMEOUT,
   )

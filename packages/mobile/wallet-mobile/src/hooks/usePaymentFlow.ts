@@ -27,13 +27,11 @@ import {
 
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../backend/xmtp/XmtpSenderAdapter"
-import {
-  broadcastSendResult,
-  type SendTokenResolvedPayload,
-} from "../backend/xmtp/broadcastSendResult"
+import { broadcastSendResult } from "../backend/xmtp/broadcastSendResult"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 import { useInFlowCancel } from "./useInFlowCancel"
+import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue"
 
 // "handed-off": the wallet's `result.txHash` has resolved
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
@@ -142,7 +140,18 @@ interface UsePaymentFlowArgs {
     recipient: string,
     amount: string,
     opts?: { operationId?: string; isCancelled?: () => boolean },
-  ) => Promise<{ txHash: Promise<string>; txPromise: Promise<unknown> } | null | undefined>
+  ) => Promise<
+    | {
+        txHash: Promise<string>
+        txPromise: Promise<unknown>
+        // Resolves at txHash-time with the SDK-parsed atomic `amount` and
+        // offchain messages — used to build the pre-mine transfer event.
+        // Loosely typed because the runtime carries extras we ignore.
+        sentTx: Promise<{ offchainMessages?: unknown[]; amount?: bigint } & Record<string, unknown>>
+      }
+    | null
+    | undefined
+  >
   rollupAddress: string | null | undefined
   tagService: TagService
   refreshTransactions: () => void
@@ -170,6 +179,8 @@ interface UsePaymentFlowArgs {
     | "matchesParkedProve"
     | "markParkedProveFailed"
     | "requestLocalCancel"
+    // `wallet.node.getBlockNumber()` is the early-broadcast hint block.
+    | "node"
   >
 }
 
@@ -682,6 +693,83 @@ export function usePaymentFlow({
         await txLifecycleService.patchTxHashForQueue(queueId, txHash)
       }
 
+      // Fire the XMTP broadcast immediately after `result.txHash` resolves
+      // (post-`sendTx`, pre-receipt). `blockNumber` is the sender's current
+      // head as a search-start hint; the receiver overrides it with the
+      // receipt-derived block before verifying.
+      //
+      // Fire-and-forget on the UI path — `broadcastSendResult` swallows
+      // its own errors. The mined on-chain event remains the receiver's
+      // source of truth if this skips.
+      try {
+        // Reading `amount` off `sentTx` (rather than recomputing from the
+        // user input) keeps the early-broadcast amount byte-equal to the
+        // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
+        // drifts vs the SDK's `parseAmount`.
+        const sentTx = (await result.sentTx) as {
+          offchainMessages?: unknown[]
+          amount?: bigint
+        }
+        const offchainMessages = sentTx?.offchainMessages ?? []
+        const sentAmount = sentTx?.amount
+        // Skip if no wallet handle (off-chain Cancel surface is optional);
+        // the mined on-chain event still delivers.
+        const currentHead = wallet?.node ? await wallet.node.getBlockNumber() : undefined
+        if (currentHead !== undefined) {
+          // Lazy import — already in the graph via @obsidion/sdk.
+          const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
+          const { TxHash } = await import("@aztec/stdlib/tx")
+          const transferEventMessage = tokenService?.buildPreMineTransferEventMessage?.({
+            offchainMessages,
+            recipient: AztecAddress.fromString(recipientAddress),
+            txHash: TxHash.fromString(txHash),
+            blockNumber: Number(currentHead),
+          })
+          if (transferEventMessage && sentAmount !== undefined) {
+            // Route through the durable queue when available so failed
+            // attempts retry on the next foreground resume. Cold-launch
+            // mount race falls back to the fire-and-forget path.
+            const accountAddress = (
+              obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
+            )?.toString?.()
+            const queue = peekBroadcastQueue() ?? undefined
+            broadcastSendResult({
+              broadcaster: transferBroadcaster,
+              senderTag: senderTagRef.current,
+              recipientXmtpAddress: resolveResult.xmtpAddress,
+              sendResolved: {
+                txHash,
+                amount: sentAmount,
+                transferEventMessage,
+              },
+              token: {
+                address: usdcAsset.address,
+                symbol: usdcAsset.symbol,
+                decimals: usdcAsset.decimals,
+              },
+              networkId: rollupAddress ?? "",
+              queue,
+              accountAddress,
+            })
+          } else if (!transferEventMessage) {
+            console.log("[usePaymentFlow] early-broadcast skipped: no matching offchainMessage", {
+              txHash,
+            })
+          } else {
+            console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
+              txHash,
+            })
+          }
+        } else {
+          console.log("[usePaymentFlow] early-broadcast skipped: wallet.node not available", {
+            txHash,
+          })
+        }
+      } catch (err) {
+        // Non-fatal — broadcast failures must never block the send UI.
+        console.warn("[usePaymentFlow] early-broadcast threw:", err)
+      }
+
       // ─── Hand off — SwiftUI dismisses the confirm sheet ─────────────────
       setFlowStep("handed-off")
       onSendComplete()
@@ -695,7 +783,7 @@ export function usePaymentFlow({
       const submittedTxHash = txHash
       void (async () => {
         try {
-          const sendResolved = (await result.txPromise) as SendTokenResolvedPayload
+          await result.txPromise
 
           // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
           // while this send was in flight, skip the eager terminal write
@@ -714,22 +802,6 @@ export function usePaymentFlow({
             txLifecycleService.completeTransaction(queueId, QueueStatus.SUCCESS, submittedTxHash)
           }
           refreshTransactions()
-          broadcastSendResult({
-            broadcaster: transferBroadcaster,
-            senderTag: senderTagRef.current,
-            recipientXmtpAddress: resolveResult.xmtpAddress,
-            sendResolved: {
-              txHash,
-              amount: sendResolved.amount,
-              transferEventMessage: sendResolved.transferEventMessage,
-            },
-            token: {
-              address: usdcAsset.address,
-              symbol: usdcAsset.symbol,
-              decimals: usdcAsset.decimals,
-            },
-            networkId: rollupAddress ?? "",
-          })
         } catch (error: unknown) {
           // Race-driven drop: cancel/speedup race won; original tx dropped.
           // TxLifecycleService owns the terminal write for that race; skip
@@ -839,6 +911,9 @@ export function usePaymentFlow({
     tagService,
     onSendComplete,
     refreshTransactions,
+    // `wallet?.node` is read inside the early-broadcast branch.
+    wallet,
+    transferBroadcaster,
   ])
 
   const handleConfirmRequest = useCallback(async () => {
