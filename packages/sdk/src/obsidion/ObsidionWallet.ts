@@ -34,6 +34,7 @@ import {
 } from "../feePaymentMethod/index.js"
 import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
+import { FeeUnavailableError } from "./FeeUnavailableError.js"
 import {
   ProvingStage,
   provingProgress,
@@ -466,32 +467,51 @@ export class ObsidionWallet extends BaseWallet {
     from: AztecAddress,
     options?: FeePaymentOptions,
   ): Promise<SendInteractionOptions> {
+    // Resolve paymentType FIRST so the fail-closed guard can fire before any
+    // side-effecting work (ContractService.getInstance, getGasSettings) gets
+    // a chance to throw a generic initialization error and pre-empt R4's
+    // typed-error guarantee.
+    const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
+
+    // Early fail-closed: SPONSOR_FPC paymentType with no feeService configured
+    // (mount-order window before FeeServiceContext setup, or non-mobile callers
+    // that never wire one). Today this silently fell through to constructing
+    // ObsidionFeeJuicePaymentMethod(sponsorFPC_addr) — drainable on mainnet.
+    // After the fix, throw a typed error so callers can dispatch on it.
+    if (paymentType === FPCPaymentType.SPONSOR_FPC && !this.feeService) {
+      throw new FeeUnavailableError("feeService-not-configured")
+    }
+
     const contractService = ContractService.getInstance()
     const gas = options?.gasSettings || (await this.getGasSettings())
 
-    const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
-
-    // 1. Try sponsor-zk via FeeService. On failure (not enrolled, daily
-    //    cap reached, etc.) fall through to the regular SponsorFPC path.
+    // 1. Sponsor-zk via FeeService. ClientFeeService produces typed
+    //    FeeUnavailableError directly — let it propagate, no catch here.
     if (this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
       const fpcAddress = await contractService.getContractAddress(
         getFPCContractName(FPCPaymentType.OBSIDION_FPC),
       )
       if (fpcAddress) {
-        try {
-          const paymentMethod = await this.feeService.getFeePaymentMethod(
-            from,
-            fpcAddress,
-            gas,
-          )
-          return { from, fee: { paymentMethod } }
-        } catch (err) {
-          console.warn("[Wallet] FeeService failed, falling back to default:", err)
-        }
+        const paymentMethod = await this.feeService.getFeePaymentMethod(from, fpcAddress, gas)
+        return { from, fee: { paymentMethod } }
       }
+      // OBSIDION_FPC address missing: fall through to Branch 2, whose
+      // SPONSOR_FPC arm now throws typed FeeUnavailableError (was: silent
+      // drainable construction).
     }
 
-    // 2. Default path: SPONSOR_FPC or token FPC (USDC/EURC)
+    // 2. Default path. For SPONSOR_FPC paymentType we throw typed FeeUnavailableError
+    //    BEFORE any address resolution — `sponsorFPC` is no longer a valid
+    //    resolution target after the fail-closed fix, regardless of whether the
+    //    contract is registered in ContractService. This catches the
+    //    OBSIDION_FPC-missing fallthrough from Branch 1 with a typed error
+    //    even when sponsorFPC is also missing (which would otherwise have hit
+    //    the generic `FPC address not found` throw below).
+    if (paymentType === FPCPaymentType.SPONSOR_FPC) {
+      throw new FeeUnavailableError("feeService-not-configured")
+    }
+
+    // Token FPC path (USDC/EURC) — unchanged behavior.
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
     console.log(
@@ -504,15 +524,11 @@ export class ObsidionWallet extends BaseWallet {
 
     let paymentMethod: FeePaymentMethod
     console.log(`[Wallet] Using default path: paymentType=${paymentType}`)
-    if (paymentType === FPCPaymentType.SPONSOR_FPC) {
-      paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gas)
+    const visibility = options?.visibility ?? Visibility.PUBLIC
+    if (visibility === Visibility.PRIVATE) {
+      paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
     } else {
-      const visibility = options?.visibility ?? Visibility.PUBLIC
-      if (visibility === Visibility.PRIVATE) {
-        paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
-      } else {
-        paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
-      }
+      paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
     }
 
     return {
