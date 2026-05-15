@@ -221,7 +221,7 @@ describe("TransactionStorage — cancel + replaced + kind", () => {
         timestamp: 3000,
         status: "success" as const,
         txHash: "0xlegacy",
-        // no `kind` field — pre-U10 record
+        // no `kind` field — legacy record
       }
       await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacyRow]))
 

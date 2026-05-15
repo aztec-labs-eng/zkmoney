@@ -366,7 +366,7 @@ function TxLifecycleBoot() {
   useEffect(() => {
     if (!obsidionWallet) return
 
-    // After U7 unification: PXEInitializer constructs the encrypted
+    // PXEInitializer constructs the encrypted
     // PendingTxStore + TxRaceStorage singletons in BOTH modes (test and
     // production), so the no-singleton branch is no longer reachable.
     // Children of PXEInitializer only mount after `pxeReady`, which
@@ -416,7 +416,7 @@ function TxLifecycleBoot() {
 
         if (cancelled) return
 
-        // 5. U5: Race-terminal subscriber for withdraw rows. Boot-only
+        // 5. Race-terminal subscriber for withdraw rows. Boot-only
         //    registration site: a component-mount registration would (a)
         //    miss the activity-tab cold-launch case where WithdrawFlow page
         //    isn't mounted, and (b) double-fire branches if both boot and

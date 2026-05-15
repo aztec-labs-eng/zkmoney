@@ -78,7 +78,7 @@ export class PendingTxStore implements IPendingTxStore {
   /**
    * Singleton accessor. The storage adapter MUST be an
    * `EncryptedStorageAdapter` — refuses plain adapters via brand check
-   * (R19: persisted record reveals recipient/amount, must be encrypted).
+   * (persisted record reveals recipient/amount, must be encrypted).
    *
    * First call must pass an adapter. Subsequent calls return the same
    * instance and the adapter argument is ignored (matches `WithdrawalStorage`
@@ -95,7 +95,7 @@ export class PendingTxStore implements IPendingTxStore {
         throw new Error(
           "PendingTxStore requires an EncryptedStorageAdapter — passing a plain " +
             "IStorageAdapter is rejected because the persisted record contains " +
-            "recipient and amount data (R19).",
+            "recipient and amount data.",
         )
       }
       PendingTxStore.instance = new PendingTxStore(storage)
@@ -274,7 +274,7 @@ export class PendingTxStore implements IPendingTxStore {
   }
 
   /**
-   * TTL formula (R18):
+   * TTL formula:
    *   ttl_anchor = min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS)
    *   expired-at-now <=> Date.now() > ttl_anchor + CLOCK_SKEW_MARGIN_MS
    *

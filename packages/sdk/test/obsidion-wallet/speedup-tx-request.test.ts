@@ -1,13 +1,13 @@
 /**
- * Speed-up-tx-request unit tests for `ObsidionWallet.proveSpeedUp` (U5c).
+ * Speed-up-tx-request unit tests for `ObsidionWallet.proveSpeedUp`.
  *
  * Mock PXE / mock node — no sandbox required. Verifies:
  *   - Happy path: persisted record + receipt mocked as not-yet-mined → returns
  *     `{ provenSpeedUpTx, speedUpTxHash }`. The built `txRequest` reuses the
  *     original `tx_nonce`, sets `cancellable=true`, replays the original
  *     payload byte-equivalent, and applies the multiplier×bump.
- *   - R6 skip: `receipt.isMined() === true` → `{ skipped: 'already-mined' }`.
- *   - R6 robustness: `getTxReceipt` throws / returns undefined / returns
+ *   - Pre-mine skip: `receipt.isMined() === true` → `{ skipped: 'already-mined' }`.
+ *   - Pre-mine robustness: `getTxReceipt` throws / returns undefined / returns
  *     DROPPED → all proceed to prove.
  *   - NoPendingTxRecord: store has no record → rejects.
  *   - Concurrency: regular `sendTx` mid-prove → throws `LocalProvingInFlight`.
@@ -255,7 +255,7 @@ describe("ObsidionWallet.proveSpeedUp — happy path", () => {
   })
 })
 
-describe("ObsidionWallet.proveSpeedUp — R6 pre-mine probe", () => {
+describe("ObsidionWallet.proveSpeedUp — pre-mine probe", () => {
   it("skips when receipt.isMined() === true (positive evidence)", async () => {
     const build = buildStubWallet({
       getTxReceipt: async () => ({ isMined: () => true, status: "proven" }),

@@ -145,7 +145,7 @@ export const usePaylink = () => {
   /**
    * Create a direct paylink (no identity verification).
    *
-   * **U3 caller-pre-mint contract:** the caller MUST pre-mint `queueId`
+   * **Caller-pre-mint contract:** the caller MUST pre-mint `queueId`
    * (from `txLifecycleService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
    * and `operationId` (from `nextOperationId("paylink-create")`) and pass
    * them in. This eliminates the race window where `handleBack` on the
@@ -383,7 +383,7 @@ export const usePaylink = () => {
   /**
    * Claim a direct paylink (no proof needed).
    *
-   * **U4 caller-pre-mint contract:** the caller MUST pre-mint
+   * **Caller-pre-mint contract:** the caller MUST pre-mint
    * `{ queueId, operationId }` and pass them in. The hook owns
    * `kind: "paylink-claim"` internally; the writer fires BEFORE
    * `paylinkService.claimPaylink(...)` so the SDK router's internal
@@ -569,7 +569,7 @@ export const usePaylink = () => {
   /**
    * Refund a paylink (works for any type).
    *
-   * **U4 caller-pre-mint contract:** the caller MUST pre-mint
+   * **Caller-pre-mint contract:** the caller MUST pre-mint
    * `{ queueId, operationId }`. Hook owns `kind: "paylink-refund"`
    * internally. Pre-submit writer fires BEFORE
    * `paylinkService.refundPaylink(...)` so the SDK router's internal

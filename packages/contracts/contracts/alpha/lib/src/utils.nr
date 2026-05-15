@@ -156,8 +156,8 @@ pub fn verify_master_key_ownership(
 // incorrect ovsk/tsk witnesses) requires PXE oracle mocking that Noir's
 // `#[test]` framework does not support; that scenario is covered by the
 // real-PXE SDK integration test in `packages/sdk/test/alpha_account/
-// entrypoint-cancel.test.ts` (U5b SDK-side) and
-// `packages/contracts/test/entrypoint-cancel.test.ts` (U17).
+// entrypoint-cancel.test.ts` and
+// `packages/contracts/test/entrypoint-cancel.test.ts`.
 
 #[test]
 fn test_cancellation_nullifier_matches_tx_nonce_domain() {

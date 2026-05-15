@@ -248,7 +248,7 @@ export type PaylinkTwitterRefundTransactionResult = {
   txHash: Promise<string>
 }
 
-// ── Pure-data paylink commitment / claim types (R8 conditional move) ─
+// ── Pure-data paylink commitment / claim types ─
 // Types whose import chains stay clean (only @aztec/* in type position) move
 // here. Proof-bearing types that depend on twitter att_verifier_parsing or
 // @zkpassport/utils stay in @obsidion/sdk's services/paylink/types.ts.

@@ -3,7 +3,7 @@
  * mocked at module scope so the vault's hex-in/hex-out contract can be
  * exercised without a native bridge — the load-bearing assertions are
  * (a) round-trip identity, (b) `null → undefined` translation on empty,
- * and (c) backing-store rejection propagation (R4 partial-state
+ * and (c) backing-store rejection propagation (partial-state
  * detection depends on it).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -44,7 +44,7 @@ describe("TestModeAsyncStorageMasterKeyVault", () => {
       // The MasterKeyVault contract is `string | undefined`, not
       // `string | null`. `TestAlphaAuthService.getSecretKey` does a
       // truthiness check, so `null` would technically work — but the
-      // partial-state detection in U5 reads vault.load() and contrasts
+      // partial-state detection reads vault.load() and contrasts
       // it with K256, so the type contract has to hold.
       getItemMock.mockResolvedValue(null)
       const vault = new TestModeAsyncStorageMasterKeyVault()
@@ -54,7 +54,7 @@ describe("TestModeAsyncStorageMasterKeyVault", () => {
     })
 
     it("propagates AsyncStorage rejections instead of swallowing them as undefined", async () => {
-      // R4 partial-state detection depends on this: a backing-store
+      // Partial-state detection depends on this: a backing-store
       // failure must NOT look like "no MSK" to the caller.
       const failure = new Error("AsyncStorage backing-store unavailable")
       getItemMock.mockRejectedValue(failure)

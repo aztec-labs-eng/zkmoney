@@ -12,14 +12,11 @@ import SwiftUI
 ///    `TxRaceTerminalState × TxKind` combination from `proving-progress`
 ///    has a dedicated render so a future terminal-state addition fails
 ///    the exhaustive switch at compile time.
-///
-/// Plan reference: `docs/plans/2026-04-29-004-feat-cancel-transaction-plan.md`
-/// lines 1389-1403.
 enum TxRaceTerminalKind: Equatable {
     /// send-screen local-prove cancel success. Green check.
     case cancelledLocal
 
-    // ─── U12: activity-row terminal states ──────────────────────────────────
+    // ─── Activity-row terminal states ───────────────────────────────────────
 
     /// Cancel replacement leg mined first. Renders "Payment cancelled".
     /// `flow` carries the original-flow kind so the
@@ -31,7 +28,7 @@ enum TxRaceTerminalKind: Equatable {
     /// through. Cancellation didn't make it in time." with optional `viewTxLink`.
     case minedAsOriginal(kind: ActivityTxLegKind, flow: ActivityTxFlowKind, viewTxLink: URL?)
 
-    /// R6 — original was already mined when proveCancel ran; no replacement
+    /// Original was already mined when proveCancel ran; no replacement
     /// was submitted, no fee charged. Amber "Payment was already sent."
     case alreadyMinedSkip(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
 

@@ -20,7 +20,7 @@
  * `resetApp.ts:13` wipes this entry via `AsyncStorage.clear()`. Backup
  * note: AsyncStorage on iOS is unencrypted SQLite/file-backed and is
  * captured by iCloud Backup unless `NSURLIsExcludedFromBackupKey` is
- * set; that's acceptable here ONLY because U4's release-mode assertion
+ * set; that's acceptable here ONLY because the release-mode assertion
  * in `config.ts` ensures `IS_TEST_ACCOUNT=true` cannot reach a
  * production binary. iOS-only today; revisit Android-side
  * encryption-at-rest before enabling there.

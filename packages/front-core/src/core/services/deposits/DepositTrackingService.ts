@@ -548,7 +548,7 @@ export class DepositTrackingService {
         // Authoritative on-chain sender — overwrite the local walletAddress so
         // the UI shows the real funder, not whatever we cached at deeplink time.
         //
-        // SECURITY (deferred — out of scope for this PR, see review R1):
+        // SECURITY (deferred — out of scope for this PR):
         // We trust the gateway here. The address flows into AddressBook with
         // `provenance: "deposit-attested"` (l1WalletContacts.ts), and from
         // there into the withdraw form pre-fill via

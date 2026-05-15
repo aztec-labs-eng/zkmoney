@@ -151,7 +151,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     zkJwtService.checkAndRecoverProving()
   }, [zkJwtService])
 
-  // Listen to proving progress events. U5: gate updates by our in-flight
+  // Listen to proving progress events. Gate updates by our in-flight
   // operationId — once `claimIdsRef` is set, drop events from prior or
   // unrelated operations so the cancel windows aren't poisoned by stage
   // updates that belong to a stale prove.
@@ -467,7 +467,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [paylinkService, closeQueueEntryAsCancelled],
   )
 
-  // Claim via the existing JWT-in-circuit path (paylinkEmail). U5 signature:
+  // Claim via the existing JWT-in-circuit path (paylinkEmail). Signature:
   // accepts the caller-pre-minted ids + the captured Symbol. The Symbol is
   // re-checked here AFTER all internal awaits, immediately before the SDK
   // dispatch, so a Back tap during the proof-cache load (none on this path)
@@ -545,7 +545,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [claimPayment, isCancelled, onPreDispatchAbortTerminalized],
   )
 
-  // Claim via the ZK proof path (paylinkEmail). U5 signature: accepts the
+  // Claim via the ZK proof path (paylinkEmail). Signature: accepts the
   // caller-pre-minted ids + the captured Symbol. The Symbol is re-checked
   // AFTER the zkJWT proof-generation await and AFTER `getCachedZkProof`
   // — the proof-gen async chain is multi-tick, so a Back tap mid-prove
@@ -976,11 +976,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     onDone()
   }, [onDone, resetAll])
 
-  // Post-U5 follow-up: dedicated Cancel button affordance during the
+  // Dedicated Cancel button affordance during the
   // `"claiming"` step. Same body as `handleBack`'s ids-first (a) branch —
   // immediately returns the UI to "input" while the wallet's discarded
   // prove continues running in the background (Bug A — bb-rn.js doesn't
-  // honor the abort signal mid-proof). Mirror U6's `handleRefundCancel`.
+  // honor the abort signal mid-proof). Mirror `handleRefundCancel`.
   const handleCancelClaim = useCallback(() => {
     if (step !== "claiming") return
     if (claimIdsRef.current === null) {

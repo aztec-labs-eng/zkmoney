@@ -41,7 +41,7 @@ export interface BaseServiceMethodOptions {
   /** If true, profile the transaction before sending (logs gate counts) */
   profile?: boolean
   /**
-   * Caller-supplied operation id (U1: async send + dual-cancel plan). When
+   * Caller-supplied operation id. When
    * the React-side `usePaymentFlow` mints a fresh op id at Confirm tap, it
    * threads the id through here so `wallet.sendTx` sees it on the merged
    * send options. The wallet's `withProvingScope` then registers the
@@ -50,7 +50,7 @@ export interface BaseServiceMethodOptions {
    */
   operationId?: string
   /**
-   * Original-flow kind (U3 + U5: cancel-tx parity). Threaded through
+   * Original-flow kind. Threaded through
    * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
    * their proving-progress events, persisted record, and `cancelled-local`
    * emission with the right discriminator. Defaults to `"send"` at the

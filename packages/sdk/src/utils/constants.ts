@@ -2,8 +2,7 @@
 //
 // The canonical home for shared constants is `@obsidion/core/constants`.
 // This module retains only the SDK-local constants whose consumers are
-// SDK-internal (and so don't meet the cross-cutting bar for core), plus
-// alpha-cleanup constants that U5 will delete.
+// SDK-internal (and so don't meet the cross-cutting bar for core).
 //
 // New code should import directly from `@obsidion/core/constants` where possible.
 
@@ -14,7 +13,7 @@ export * from "@obsidion/core/constants"
 /**
  * Padding capacity for alpha account entrypoint witness arrays.
  * Used by the alpha auth providers (WebAuthnAlphaAuthProvider,
- * EcdsaK256AlphaAuthProvider). Survives U5's alpha cleanup.
+ * EcdsaK256AlphaAuthProvider).
  */
 export const MAX_WITNESS_LEN = 500
 

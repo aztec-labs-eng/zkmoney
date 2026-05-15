@@ -351,7 +351,7 @@ describe("TransactionStorage", () => {
   })
 
   describe("checkTxStatusFromNode (deprecated opt-in helper)", () => {
-    // `getTransactions()` no longer triggers this code path post-U10 — it's
+    // `getTransactions()` no longer triggers this code path — it's
     // a raw storage read. These cases now invoke `checkTxStatusFromNode`
     // directly to keep coverage of the receipt-reconciliation logic until
     // the helper is removed in Phase N+1.

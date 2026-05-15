@@ -142,7 +142,7 @@ export const usePaylinkEmail = () => {
    * Create an email-protected paylink.
    * Computes email hash, deploys escrow contract, generates encrypted payment link.
    *
-   * **U3 caller-pre-mint contract:** the caller MUST pre-mint `queueId`
+   * **Caller-pre-mint contract:** the caller MUST pre-mint `queueId`
    * (from `txLifecycleService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
    * and `operationId` (from `nextOperationId("paylink-create")`) and pass
    * them in. See `createDirectPaylink` for the rationale — same contract.
@@ -364,7 +364,7 @@ export const usePaylinkEmail = () => {
   /**
    * Claim a paylink using a JWT proof (Google or Apple).
    *
-   * **U4 caller-pre-mint contract:** see `claimDirectPaylink` in
+   * **Caller-pre-mint contract:** see `claimDirectPaylink` in
    * `usePaylink.ts` — same shape (ids first, params second, opts third).
    * Hook owns `kind: "paylink-claim"`, `flavor: "email"`.
    */
@@ -523,7 +523,7 @@ export const usePaylinkEmail = () => {
   /**
    * Claim a paylink using a pre-generated zkJWT proof (cached or fresh).
    *
-   * **U4:** flavor is `"zk"` (NOT `"email"`) — the row discriminator
+   * Flavor is `"zk"` (NOT `"email"`) — the row discriminator
    * separates ZK-flavor claims from email-flavor so future presenter
    * copy can render "Claimed via zkPassport" vs "Claimed via Email".
    */
@@ -673,7 +673,7 @@ export const usePaylinkEmail = () => {
   /**
    * Refund a paylink (either pre-claim grace period or post-claim window expiry).
    *
-   * **U4:** mirrors `refundPaylink` in `usePaylink.ts` — hook owns
+   * Mirrors `refundPaylink` in `usePaylink.ts` — hook owns
    * `kind: "paylink-refund"`, `flavor: "email"`.
    */
   const refundPayment = useCallback(
@@ -964,7 +964,7 @@ export const usePaylinkEmail = () => {
       }, 10 * 60 * 1000)
 
       // Defensive: row may already be SUCCESS by the time we attach (very
-      // unlikely with U2 mining latency but cheap to check).
+      // unlikely with mining latency but cheap to check).
       void check()
 
       // Return an unsub handle so callers can detach proactively (e.g.

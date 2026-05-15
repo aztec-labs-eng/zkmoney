@@ -276,7 +276,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
       : { kind: "completed" }
 
   // the detail-sheet Cancel button is
-  // post-submit-only after the U5 hook collapse — pre-submit Cancel is
+  // post-submit-only after the hook collapse — pre-submit Cancel is
   // owned by the in-flow modal now. For the withdraw row, that means the
   // visibility flag must require an `l2TxHash` (proof the L2 burn hit
   // mempool); without it, `useActivityRowRemediation.requestCancel` would
@@ -326,8 +326,7 @@ function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
     explorerUrl,
     // synth-row identifying fields so the cancel router can locate the
     // WithdrawalRecord by `queueId === localId`. `operationId` is used by
-    // `useActivityRowRemediation` and the cross-store cancel router. The
-    // detail-sheet mount gate widening that consumes these fields lands in U6.
+    // `useActivityRowRemediation` and the cross-store cancel router.
     canShowCancel,
     queueId: record.localId,
     operationId: record.operationId,

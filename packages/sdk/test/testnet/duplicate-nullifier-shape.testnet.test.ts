@@ -144,7 +144,7 @@ describe.skipIf(skipUnlessTestnet())(
         await pollUntilMined(setup.wallet.node, originalTxHash, "original")
 
         // ─── Step 3: pre-build & pre-prove a cancel for the SAME nonce ─
-        // wallet.proveCancel would short-circuit at the R6 pre-mine
+        // wallet.proveCancel would short-circuit at the pre-mine
         // probe (receipt.isMined() === true → returns { skipped:
         // 'already-mined' }) — that's the correct production behavior
         // but it dodges the wire-shape we want to capture. Build the

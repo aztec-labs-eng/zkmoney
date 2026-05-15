@@ -195,7 +195,7 @@ export class TransactionStorage {
       if (this.legacyMigrationPromise) {
         const legacy = await this.legacyMigrationPromise
         // Legacy `AccountState.transactions` rows pre-date both the `kind`
-        // field (U10) and the `flavor` discriminator (U1). Project them
+        // field and the `flavor` discriminator. Project them
         // through the same helper as the parsed-rows path so the first read
         // after upgrade returns the same shape as every subsequent read.
         if (legacy.length > 0) return legacy.map(projectTransaction)
@@ -232,7 +232,7 @@ export class TransactionStorage {
   /**
    * Raw read of the persisted transaction list.
    *
-   * Pre-U10 this method also called `checkTxStatusFromNode` internally as a
+   * Previously this method also called `checkTxStatusFromNode` internally as a
    * UI-read-path lazy poll. That bypass was removed: every direct caller
    * (`useTransactions`
    * and friends) implicitly probed the Aztec node and patched terminal
@@ -342,7 +342,7 @@ export class TransactionStorage {
   /**
    * Update a transaction by its `txHash` to a terminal state. Single-writer
    * fan-in for `TxLifecycleService` (C4 — cancel-tx review): with the lazy
-   * `getTransactions` poller removed in U10, the only remaining writer of
+   * `getTransactions` poller removed, the only remaining writer of
    * terminal status is the unified 1Hz lifecycle loop. This method preserves
    * the same monotonicity guard as `updateTransactionCompletion`: once a row
    * has reached `CANCELLED`/`REPLACED`, a subsequent `SUCCESS`/`FAILED`
@@ -657,7 +657,7 @@ export class TransactionStorage {
    * the visible amount, flavor, and (for email flavor) recipient email but no
    * `txHash` yet — `patchTxHashForQueue` writes that once submit returns.
    *
-   * `flavor` is the unified-type discriminator added in U1; for direct paylinks
+   * `flavor` is the unified-type discriminator; for direct paylinks
    * the recipient (`to`) is left undefined since direct paylinks have no
    * recipient identity.
    */
@@ -935,7 +935,7 @@ export class TransactionStorage {
    * Mark a tx complete by queueId. Strips `queueId` so the tracker no longer
    * considers the record active.
    *
-   * Widened in U7 to accept `CANCELLED` and `REPLACED` so the cancel/speed-up
+   * Widened to accept `CANCELLED` and `REPLACED` so the cancel/speed-up
    * race classifier can write the right terminal status. Adds a light-weight
    * monotonicity guard: once the row has reached `CANCELLED` or `REPLACED`, a
    * later `SUCCESS`/`FAILED` write from a stale polling-loop tick is a no-op
@@ -976,7 +976,7 @@ export class TransactionStorage {
         // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
         // outcome from the user's perspective); REPLACED maps to "success" (a
         // successor tx took its place). The richer `detailedStatus` field carries
-        // the precise QueueStatus for screens that wire R6/R7 rendering (U10).
+        // the precise QueueStatus for screens that wire rich rendering.
         const legacyStatus: TransactionStatus =
           status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED ? "success" : "failed"
 
@@ -1013,7 +1013,7 @@ export class TransactionStorage {
    *
    * @deprecated — use `TxLifecycleService`'s unified polling loop instead.
    * This method has no callers in the merged-service design; it is retained
-   * as an opt-in helper to reduce churn during U10. Phase N+1 may remove it
+   * as an opt-in helper to reduce churn. Phase N+1 may remove it
    * outright once we are confident no consumer needs it.
    */
   public async checkTxStatusFromNode(transactions: Transaction[]): Promise<Transaction[]> {

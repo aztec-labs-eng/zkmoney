@@ -7,7 +7,7 @@ import {
 } from "../../src/core/services/transactions/error-shapes"
 
 /**
- * Pins the wire shapes captured during U18 testnet runs (2026-05-01) and
+ * Pins the wire shapes captured during testnet runs (2026-05-01) and
  * the sandbox/legacy phrasings the matcher must keep accepting. If a
  * future Aztec rewording lands, add a row here BEFORE updating the regex.
  */
