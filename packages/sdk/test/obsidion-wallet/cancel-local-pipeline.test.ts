@@ -1,5 +1,5 @@
 /**
- * Local-pipeline cancel + suspend/resume tests for `ObsidionWallet` (U3).
+ * Local-pipeline cancel + suspend/resume tests for `ObsidionWallet`.
  *
  * These exercise the wallet boundary using mock PXE / mock node — no sandbox
  * required. The mock `proveTx` resolves on a controllable trigger so we can
@@ -168,7 +168,7 @@ afterEach(() => {
 
 // ─── Tests ─────────────────────────────────────────────────────────────────
 
-describe("ObsidionWallet — local-pipeline cancel (U3)", () => {
+describe("ObsidionWallet — local-pipeline cancel", () => {
   it("happy path: sendTx with no cancel completes normally and persists the record", async () => {
     const { wallet, stubNode, store, proveTxDeferreds } = buildStubWallet()
     const from = await AztecAddress.random()
@@ -329,7 +329,7 @@ describe("ObsidionWallet — local-pipeline cancel (U3)", () => {
   })
 })
 
-describe("ObsidionWallet — suspend / resume parked-prove (U3, R26/R27)", () => {
+describe("ObsidionWallet — suspend / resume parked-prove", () => {
   it("suspend during prove → reuse on retap (happy path)", async () => {
     const build = buildStubWallet()
     const { wallet, stubNode, proveTxDeferreds, store } = build

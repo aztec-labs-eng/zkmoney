@@ -1,11 +1,11 @@
 /**
- * U4 boundary tests for the mobile prover + simulator.
+ * Cancel-boundary tests for the mobile prover + simulator.
  *
  * The real `BBRNPrivateKernelProver` and `ACVMRNSimulator` cannot be
  * imported in plain Node because their module graphs include native
  * react-native bridges (`@aztec/bb.js` Nitro hybrid object,
  * `@aztec/noir-acvm_js` JSI). To verify the cooperative phase-boundary
- * abort contract from U4 without standing up the native runtime, this
+ * abort contract without standing up the native runtime, this
  * test uses an in-memory stand-in that mirrors the entry-point
  * structure of both modules:
  *

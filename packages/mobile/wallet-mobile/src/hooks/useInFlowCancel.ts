@@ -2,8 +2,8 @@
  * useInFlowCancel — shared 4-branch state machine for the in-flow Cancel UX
  * across send / withdraw / paylink-create.
  *
- * Owns the synchronous-before-async ordering invariant that Codex round-3
- * caught when the same logic was duplicated across three call sites:
+ * Owns the synchronous-before-async ordering invariant when the same
+ * logic was duplicated across three call sites:
  *   1. Synchronously transition step → "cleaning-up" via `onCleaningUp(ids)`.
  *   2. Synchronously emit the phased terminal-state event so the dedupe in
  *      `provingProgress.emitTerminalState` registers `phase: "pre-submit"`
@@ -205,7 +205,7 @@ export function useInFlowCancel({
   // rejects, so a pure "is held?" check would let the stale .catch pass.
   const cancelAttemptRef = useRef<symbol | null>(null)
   // "BB drain still expected" sentinel — distinct from the double-tap
-  // latch (Codex round-1+2). Set on 'aborted-local' to a wrapper object
+  // latch. Set on 'aborted-local' to a wrapper object
   // `{ ids }`. The wrapper distinguishes "no drain pending" (ref is
   // null) from "drain pending with null ids" (ref is `{ ids: null }`).
   // Survives writeback failure (the .catch only clears cancelAttemptRef,
@@ -224,8 +224,8 @@ export function useInFlowCancel({
   // ref so the captured handler always invokes the current callback
   // without resubscribing to provingProgress on every render.
   //
-  // Round-2 SHOULD-FIX (Codex): assign during render rather than in a
-  // passive effect. A passive `useEffect` leaves a window between commit
+  // Assign during render rather than in a passive effect. A passive
+  // `useEffect` leaves a window between commit
   // and effect flush where an externally-triggered
   // `operation-context-change` (the EventEmitter is decoupled from
   // React's render cycle) would invoke the stale callback captured on

@@ -19,7 +19,7 @@
  *     isPreSignError — only confirmed pre-sign failures (WebAuthn cancel,
  *     validation throws) remove the seed record. Post-sign failures patch it
  *     to phase='failed' so a potentially-landed burn stays recoverable.
- *   - U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): replaces
+ *   - Immediate-dismiss cancel: replaces
  *     park-for-re-tap with abort-and-discard. `cancel()` calls
  *     `wallet.requestLocalCancel`; on `'aborted-local'`, writes CANCELLED
  *     via the cross-store router and the hook's `onCleaningUp` synchronously
@@ -60,7 +60,7 @@ import { RELAYER_URL } from "../config"
 import { useInFlowCancel } from "./useInFlowCancel"
 
 /**
- * U5: stage → QueueStatus mapping for the withdraw row's `detailedStatus`
+ * stage → QueueStatus mapping for the withdraw row's `detailedStatus`
  * mirror. Drives the activity-row in-flight bubble copy on the
  * cancel-eligible window. Mining handled separately because the wallet emits
  * Mining BEFORE `aztecNode.sendTx` — the post-mine status is owned by the
@@ -104,8 +104,8 @@ interface PendingDraft {
   recipientProvenance: WithdrawalProvenance
   tokenSymbol: string
   /**
-   * U2 round-1 MUST-FIX (Codex): live L2 tx hash captured the moment the
-   * wallet emits `Mining`. Drives the `lifecycle.isRaceInPrep(liveTxHash)`
+   * Live L2 tx hash captured the moment the wallet emits `Mining`. Drives
+   * the `lifecycle.isRaceInPrep(liveTxHash)`
    * gate in the `exitToL1Private` catch path so a generic post-Mining
    * failure doesn't clobber the race-terminal subscriber's authoritative
    * cancel-related writeback. Mirrors the storage patch in `detailedStatusOff`.
@@ -141,7 +141,7 @@ export interface UseWithdrawFlowResult extends WithdrawFlowState {
   retry: () => Promise<void>
   reset: () => void
   /**
-   * U2 cancel-refactor: cancel an in-progress withdraw during `sending`.
+   * cancel an in-progress withdraw during `sending`.
    * Calls `wallet.requestLocalCancel` (abort-and-discard, replacing the
    * earlier park-for-re-tap semantics).
    *
@@ -220,8 +220,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // prop-disable has not yet propagated via DispatchQueue.main.async. Set
   // synchronously on entry, released in finally so a throw can't strand it.
   const inFlightRef = useRef<boolean>(false)
-  // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
-  // pre-wallet-context window. `pendingDraftRef` is set synchronously
+  // Per-attempt Symbol token for the pre-wallet-context window.
+  // `pendingDraftRef` is set synchronously
   // BEFORE the first await, but the wallet's `withProvingScope` doesn't
   // register an operation context until inside `bridgeService.exitToL1Private`
   // (after `recordPreSubmitWithdrawRow`). During that window
@@ -233,7 +233,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // and `usePaymentFlow.handleConfirmSend`.
   const inFlightAttemptRef = useRef<symbol | null>(null)
 
-  // U1+U2 cancel-refactor: shared cancel state machine + double-tap latch +
+  // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the
   // user to the confirm screen (the originating step they tapped Confirm
   // from); the hook's `onAbortDrained` cleans up the in-flight refs once
@@ -246,14 +246,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       return d ? { queueId: d.localId, operationId: d.operationId } : null
     }, []),
     onCleaningUp: useCallback(() => {
-      // U2 immediate-dismiss: return to confirm with recipient + amount
+      // return to confirm with recipient + amount
       // preserved (the user came FROM confirm when they tapped Confirm —
       // the "back here" target is confirm, not amount).
       setStep("confirm")
       setErrorMessage("")
     }, []),
     onAbortDrained: useCallback(() => {
-      // U2: BB-drain ref cleanup. pendingDraftRef carries the localId /
+      // BB-drain ref cleanup. pendingDraftRef carries the localId /
       // operationId / l2TxHash captured at Confirm tap; cleared once BB
       // finishes draining the aborted prove. inFlightRef is the
       // reentrance guard for submit().
@@ -297,7 +297,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // `WithdrawalRecord`'s `detailedStatus` + `l2TxHash` on Mining; that's
   // independent of the React state used by the modal.
 
-  // U2 cancel-refactor (immediate-dismiss): `useInFlowCancel`'s internal
+  // Immediate-dismiss: `useInFlowCancel`'s internal
   // auto-drain subscription owns latch reset + ref cleanup via the
   // `onAbortDrained` callback wired above.
 
@@ -338,8 +338,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     }
     inFlightRef.current = true
 
-    // Round-4 SHOULD-FIX (Codex): per-attempt Symbol token for the
-    // pre-wallet-context window. Set BEFORE any state changes so a
+    // Per-attempt Symbol token for the pre-wallet-context window. Set
+    // BEFORE any state changes so a
     // Cancel tap during the `recordPreSubmitWithdrawRow` await can
     // invalidate this attempt and the resume check below tears down the
     // seed record before the wallet is dispatched.
@@ -363,7 +363,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // U5: mint op-id at the top of submit so proving-progress events,
+      // mint op-id at the top of submit so proving-progress events,
       // persisted record, and the cancelled-local catch emission all share
       // the same correlation key (mirrors `usePaymentFlow.handleConfirmSend`).
       const operationId = nextOperationId("withdraw")
@@ -416,8 +416,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // Round-4 SHOULD-FIX (Codex): if Cancel was tapped during the
-      // `recordPreSubmitWithdrawRow` await, the wrapper `cancel`
+      // If Cancel was tapped during the `recordPreSubmitWithdrawRow`
+      // await, the wrapper `cancel`
       // invalidated `inFlightAttemptRef`. Tear down the seed record and
       // bail before dispatching the wallet — closes the
       // pre-wallet-context silent-drop class (mirrors the post-mint
@@ -438,16 +438,16 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // U5: op-id-scoped subscriber that mirrors proving-progress stages onto
+      // op-id-scoped subscriber that mirrors proving-progress stages onto
       // the WithdrawalRecord's `detailedStatus`. `TxLifecycleService.subscribeToProvingProgress`
       // writes to TransactionStorage only — withdraw rows live in WithdrawalStorage,
       // so this hook owns the bridge for them. Detached after the sending phase
       // resolves (success / failed / cancel-after-burn).
       //
-      // U2 R7.1: on Mining, ALSO patch `l2TxHash`. The wallet emits Mining
-      // BEFORE `aztecNode.sendTx` with the proven tx hash already computed
-      // (see ProvingProgressEvent.txHash docstring). Without this, the
-      // detail-sheet bridge-DTO `remediation` extension (R7 / U4) cannot
+      // On Mining, ALSO patch `l2TxHash`. The wallet emits Mining BEFORE
+      // `aztecNode.sendTx` with the proven tx hash already computed (see
+      // ProvingProgressEvent.txHash docstring). Without this, the
+      // detail-sheet bridge-DTO `remediation` extension cannot
       // resolve a usable L2 hash for `wallet.proveCancel` — `markMined`
       // doesn't write `l2TxHash` until AFTER the L2 mine, which is too late
       // for the early-cancel window.
@@ -466,8 +466,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           }
           if (e.stage === ProvingStage.Mining && e.txHash && isHash(e.txHash)) {
             patch.l2TxHash = e.txHash
-            // U2 round-1 MUST-FIX (Codex): also update the live draft so
-            // the catch path's `lifecycle.isRaceInPrep(liveTxHash)` gate
+            // Also update the live draft so the catch path's
+            // `lifecycle.isRaceInPrep(liveTxHash)` gate
             // can see the L2 tx hash for the active in-flight withdrawal.
             // Without this, a cancel race that fires after Mining but
             // before `markMined` resolves would slip through the gate
@@ -505,7 +505,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       try {
         const ethRecipient = EthAddress.fromString(draft.recipient)
         const handle = await bridgeService.exitToL1Private(ethRecipient, amount, {
-          // U5: thread op-id and kind so wallet.sendTx (via interaction.send)
+          // thread op-id and kind so wallet.sendTx (via interaction.send)
           // emits proving-progress events with operationId set, registers a
           // matching ProvingOperationContext, and tags persisted records with
           // `kind: "withdraw"` so the cancelled-local dedupe key composes
@@ -519,7 +519,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           kind: "withdraw",
           isCancelled: () => inFlightAttemptRef.current !== attemptId,
         })
-        // U2 cancel-refactor: `cancel()` uses `wallet.requestLocalCancel`
+        // `cancel()` uses `wallet.requestLocalCancel`
         // (abort, not park). Cancel during sim/witgen/proving raises
         // `AbortError` from this await — caught below and short-circuits
         // before any storage writeback. The post-submit `'too-late'` race
@@ -566,7 +566,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
                 blockNumber,
                 settled.amount.toString(),
               )
-              // U5: race-in-prep gating. If a Cancel/Speed-Up race is
+              // race-in-prep gating. If a Cancel/Speed-Up race is
               // being prepared for this L2 tx hash, skip `tracker.submit`
               // — the race-terminal subscriber owns both the mined-as-
               // original (calls tracker.submit) and mined-as-replacement
@@ -629,7 +629,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // inFlightRef + step already cleared by the wrapper cancel.
           return
         }
-        // U2 cancel-refactor (immediate-dismiss): AbortError early-return.
+        // Immediate-dismiss: AbortError early-return.
         // `cancel()` already wrote CANCELLED via the cross-store router and
         // the hook's `onCleaningUp` already returned the modal to `confirm`
         // synchronously; falling through to the generic-failure writeback
@@ -785,8 +785,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   }, [])
 
   /**
-   * U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan):
-   * cancel during the sending step (abort, not park).
+   * Immediate-dismiss cancel during the sending step (abort, not park).
    *
    * Calls `wallet.requestLocalCancel`. On `'aborted-local'`, writes
    * CANCELLED to `WithdrawalStorage` via the cross-store router (the
@@ -823,8 +822,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setStep("confirm")
       return
     }
-    // Round-4 SHOULD-FIX (Codex): synchronously invalidate the attempt
-    // token + transition UI back to confirm. The submit() resume check
+    // Synchronously invalidate the attempt token + transition UI back to
+    // confirm. The submit() resume check
     // (after `recordPreSubmitWithdrawRow`) tears down the seed record
     // if invalidated mid-pre-context-window. For the post-context
     // (proving) window, the hook's `onCleaningUp` also setStep("confirm")

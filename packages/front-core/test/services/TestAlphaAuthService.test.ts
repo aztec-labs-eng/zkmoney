@@ -67,10 +67,6 @@ class InMemoryVault implements MasterKeyVault {
     this.value = hex
   }
 
-  async exists(): Promise<boolean> {
-    return this.value !== undefined
-  }
-
   raw(): string | undefined {
     return this.value
   }
@@ -129,7 +125,7 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
     expect(await service.getSecretKey()).toBeUndefined()
   })
 
-  // U5: Make the test-mode upgrade error deterministic on the boot path.
+  // Make the test-mode upgrade error deterministic on the boot path.
   // `useAccount.getAccountContract` calls `getSecretKey` directly, so a
   // tester upgrading from a Keychain-backed test build (K256 already in
   // AsyncStorage but vault.load() returning undefined) must hit the same
@@ -202,18 +198,6 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
     const recovered = await b.recoverPasskey()
     expect(recovered.secretKey.toString()).toBe(MSK_HEX)
     expect(recovered.credentialId).toBe("test-ecdsa-k256")
-  })
-})
-
-describe("MasterKeyVault contract (R2)", () => {
-  it("after store(hex), exists() returns true and load() returns the same hex", async () => {
-    const vault = new InMemoryVault()
-    expect(await vault.exists()).toBe(false)
-    expect(await vault.load()).toBeUndefined()
-
-    await vault.store(MSK_HEX)
-    expect(await vault.exists()).toBe(true)
-    expect(await vault.load()).toBe(MSK_HEX)
   })
 })
 
@@ -492,7 +476,7 @@ describe("TestAlphaAuthService — clear() during in-flight work", () => {
   })
 })
 
-describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", () => {
+describe("TestAlphaAuthService — pre-slot clear() race", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
@@ -501,7 +485,7 @@ describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", (
   })
 
   it("clear() racing getDerivedKey BEFORE the body installs its slot does NOT resurrect cache", async () => {
-    // Codex R3 finding: even after slot-install-sync, the deferred body
+    // Even after slot-install-sync, the deferred body
     // calling `await this.getSecretKey()` post-clear would install a
     // fresh MSK slot, load from the vault, and re-cache cachedMSK
     // (resurrecting MSK state after logout even though the derived

@@ -1,19 +1,22 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { ObsidionWalletTest } from "../../src"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { setupTest } from "../utils"
 import { getCompressedProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { IdentityRegistryService } from "../../src/services/IdentityRegistryService"
 import { CompressedProofHelper, SubCircuitProof } from "../../src/identity"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { shouldProfile } from "../utils/testFlags.js"
 
 const profile = shouldProfile()
+const COMPRESSED_PROOF_VKEY_SIZE = 115
+const COMPRESSED_PROOF_SIZE = 500
+const COMPRESSED_PROOF_PUBLIC_INPUT_SIZE = 9
 
 describe("ZkPassportHelper with IdentityRegistryService", () => {
   let identityRegistryAddress: AztecAddress
-  let userAccount: AccountWithSecretKey
-  let adminAccount: AccountWithSecretKey
+  let userAccount: BaseAccount
+  let adminAccount: BaseAccount
   let identityRegistryService: IdentityRegistryService
   let formattedProofs: SubCircuitProof
   let zkID: bigint
@@ -44,7 +47,22 @@ describe("ZkPassportHelper with IdentityRegistryService", () => {
     console.log("proof: ", proof.length)
     // Format proofs for contract
     const formattedProof = await CompressedProofHelper.formatCompressedProofForContract(proof)
+    expect(formattedProof).toBeDefined()
+
     formattedProofs = formattedProof!
+
+    expect(
+      formattedProofs.vkey.length,
+      "compressed proof vkey should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_VKEY_SIZE)
+    expect(
+      formattedProofs.proof.length,
+      "compressed proof should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_SIZE)
+    expect(
+      formattedProofs.public_inputs.length,
+      "compressed proof public inputs should match identity_registry ABI",
+    ).toBe(COMPRESSED_PROOF_PUBLIC_INPUT_SIZE)
   })
 
   it("should add a zkID to the registry using IdentityRegistryService", async () => {

@@ -11,9 +11,9 @@ pub global PUBLIC_INPUT_A_SIZE: u32 = 2;
 pub global PUBLIC_INPUT_B_SIZE: u32 = 2;
 pub global PUBLIC_INPUT_C_SIZE: u32 = 3;
 pub global PUBLIC_INPUT_D_SIZE: u32 = 5;
-pub global HONK_IDENTIFIER: u32 = 7;
+pub global HONK_IDENTIFIER: u32 = 6;
 pub global KEY_HASH: Field = 0;
-pub global PUBLIC_INPUT_SIZE: u32 = 7;
+pub global PUBLIC_INPUT_SIZE: u32 = 9;
 pub global VKEY_HASH_SIZE: u32 = 1;
 
 #[derive(Serialize, Deserialize)]

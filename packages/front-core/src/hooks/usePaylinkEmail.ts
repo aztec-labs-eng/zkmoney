@@ -11,7 +11,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { TransactionService, TransactionStorage, NetworkStorage } from "src/core"
+import { TxLifecycleService, TransactionStorage, NetworkStorage } from "src/core"
 import { globalEventEmitter } from "src/core/services"
 import {
   useAccountContext,
@@ -32,8 +32,8 @@ export interface EmailPaymentResult {
   queueId?: string
   paylinkParams?: PaylinkParams
   /**
-   * Codex round-5 SHOULD-FIX: typed flag for the
-   * `SubmittedPendingRecordPersistError` path. See `usePaylink.ts` —
+   * Typed flag for the `SubmittedPendingRecordPersistError` path. See
+   * `usePaylink.ts` —
    * caller must treat this as a non-retryable submitted state to avoid
    * double-escrow on Send re-tap.
    */
@@ -63,7 +63,7 @@ export const usePaylinkEmail = () => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
-  const transactionService = TransactionService.getInstance()
+  const txLifecycleService = TxLifecycleService.getInstance()
 
   useEffect(() => {
     const initService = async () => {
@@ -143,7 +143,7 @@ export const usePaylinkEmail = () => {
    * Computes email hash, deploys escrow contract, generates encrypted payment link.
    *
    * **U3 caller-pre-mint contract:** the caller MUST pre-mint `queueId`
-   * (from `transactionService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
+   * (from `txLifecycleService.startTrackingTx(PaylinkActionEnum.PAY, ...)`)
    * and `operationId` (from `nextOperationId("paylink-create")`) and pass
    * them in. See `createDirectPaylink` for the rationale — same contract.
    */
@@ -211,7 +211,7 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
+        await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           action: PaylinkActionEnum.PAY,
           flavor: "email",
           token: { ...usedToken },
@@ -220,11 +220,11 @@ export const usePaylinkEmail = () => {
           tokenAddress: selectedAsset.address,
         })
 
-        // Pre-dispatch isCancelled gate (round-6, immediate-cancel-dismiss
-        // plan). Closes the front-core-side pre-`createPaylinkContract`
+        // Pre-dispatch isCancelled gate (immediate-cancel-dismiss).
+        // Closes the front-core-side pre-`createPaylinkContract`
         // race; the SDK has a second gate after its own prep awaits.
         if (opts?.isCancelled?.()) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -246,22 +246,22 @@ export const usePaylinkEmail = () => {
 
         const txHash = paylinkParams.txHash
 
-        // Codex round-2 SHOULD-FIX: patch txHash + secret + partialAddress
-        // BEFORE generatePaymentLink. See usePaylink.ts for rationale —
+        // Patch txHash + secret + partialAddress BEFORE generatePaymentLink.
+        // See usePaylink.ts for rationale —
         // the polling loop's terminal write needs to be able to match the
         // row by tx hash even if link generation throws.
-        await transactionService.patchTxHashForQueue(queueId, txHash)
-        await transactionService.patchPaylinkSynthRow(queueId, {
+        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
+        await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
         })
 
         // Generate encrypted payment link
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
-        await transactionService.patchPaylinkSynthRow(queueId, {
+        await txLifecycleService.patchPaylinkSynthRow(queueId, {
           paylink: paymentLink,
         })
-        // Codex round-1 MUST-FIX: do NOT eagerly mark the row SUCCESS here.
+        // Do NOT eagerly mark the row SUCCESS here.
         // See usePaylink.ts for the rationale — `wait: NO_WAIT` returns
         // pre-mining; writing SUCCESS clears the synth-row state and blocks
         // post-submit cancel during the mempool window. The polling loop's
@@ -276,12 +276,12 @@ export const usePaylinkEmail = () => {
           paylinkParams,
         }
       } catch (error) {
-        // Round-6 (immediate-cancel-dismiss plan): MARKED pre-dispatch
-        // AbortError. Mirrors `usePaylink.createDirectPaylink` — consumer
+        // Immediate-cancel-dismiss: MARKED pre-dispatch AbortError.
+        // Mirrors `usePaylink.createDirectPaylink` — consumer
         // owns the synth-row terminalize via `onPreDispatchAbortTerminalized`.
         if (isPaylinkPreDispatchAbortError(error)) {
           try {
-            await transactionService.completeTransaction(
+            await txLifecycleService.completeTransaction(
               queueId,
               QueueStatus.CANCELLED,
               undefined,
@@ -296,7 +296,7 @@ export const usePaylinkEmail = () => {
           opts?.onPreDispatchAbortTerminalized?.()
           return { success: false, error: "AbortError", queueId }
         }
-        // U3: AbortError early-return. See usePaylink.ts for the rationale.
+        // AbortError early-return. See usePaylink.ts for the rationale.
         const isAbort =
           error instanceof Error &&
           (error.name === "AbortError" || error.message === "AbortError")
@@ -306,8 +306,8 @@ export const usePaylinkEmail = () => {
             error: "AbortError",
           }
         }
-        // Codex round-4 MUST-FIX + round-5 correction: parity with
-        // `usePaylink.createDirectPaylink`. The deploy tx is on-chain
+        // Parity with `usePaylink.createDirectPaylink`. The deploy tx
+        // is on-chain
         // even though `pendingTxStore.create(...)` failed — writing
         // FAILED would mis-classify a successful submit. We patch the
         // row's on-chain hash so it can be matched against an on-chain
@@ -322,7 +322,7 @@ export const usePaylinkEmail = () => {
             error.message,
           )
           try {
-            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+            await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
             console.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in persist-error path:",
@@ -338,7 +338,7 @@ export const usePaylinkEmail = () => {
           }
         }
         console.error("Failed to create email paylink:", error)
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
           undefined,
@@ -357,7 +357,7 @@ export const usePaylinkEmail = () => {
       obsidionWallet,
       obsidionAccount,
       emailRegistryAddress,
-      transactionService,
+      txLifecycleService,
     ],
   )
 
@@ -403,7 +403,7 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
+        await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
           action: PaylinkActionEnum.CLAIM,
           flavor: "email",
@@ -413,7 +413,7 @@ export const usePaylinkEmail = () => {
         })
 
         if (opts.isCancelled?.()) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -441,7 +441,7 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write.
@@ -460,7 +460,7 @@ export const usePaylinkEmail = () => {
         }
       } catch (error) {
         if (isPaylinkPreDispatchAbortError(error)) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -481,7 +481,7 @@ export const usePaylinkEmail = () => {
             error.message,
           )
           try {
-            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+            await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
             console.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in claim persist-error path:",
@@ -496,7 +496,7 @@ export const usePaylinkEmail = () => {
           }
         }
         console.error("Failed to claim payment:", error)
-        await transactionService.completeTransaction(
+        await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
           undefined,
@@ -514,7 +514,7 @@ export const usePaylinkEmail = () => {
       paylinkService,
       obsidionWallet,
       obsidionAccount,
-      transactionService,
+      txLifecycleService,
       assets,
       markTransactionAsClaimed,
     ],
@@ -559,7 +559,7 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
+        await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-claim",
           action: PaylinkActionEnum.CLAIM,
           flavor: "zk",
@@ -569,7 +569,7 @@ export const usePaylinkEmail = () => {
         })
 
         if (opts.isCancelled?.()) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -591,7 +591,7 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         const txResult = await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write.
@@ -610,7 +610,7 @@ export const usePaylinkEmail = () => {
         }
       } catch (error) {
         if (isPaylinkPreDispatchAbortError(error)) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -631,7 +631,7 @@ export const usePaylinkEmail = () => {
             error.message,
           )
           try {
-            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+            await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
             console.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in zk claim persist-error path:",
@@ -646,7 +646,7 @@ export const usePaylinkEmail = () => {
           }
         }
         console.error("Failed to claim payment (ZK):", error)
-        await transactionService.completeTransaction(
+        await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
           undefined,
@@ -664,7 +664,7 @@ export const usePaylinkEmail = () => {
       paylinkService,
       obsidionWallet,
       obsidionAccount,
-      transactionService,
+      txLifecycleService,
       assets,
       markTransactionAsClaimed,
     ],
@@ -708,7 +708,7 @@ export const usePaylinkEmail = () => {
           hasUnknownAmount: false,
         }
 
-        await transactionService.recordPreSubmitPaylinkRow(queueId, operationId, {
+        await txLifecycleService.recordPreSubmitPaylinkRow(queueId, operationId, {
           kind: "paylink-refund",
           action: PaylinkActionEnum.CLAIM_BACK,
           flavor: "email",
@@ -718,7 +718,7 @@ export const usePaylinkEmail = () => {
         })
 
         if (opts.isCancelled?.()) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -743,7 +743,7 @@ export const usePaylinkEmail = () => {
         )
 
         const txHash = (await result.txHash).toString()
-        await transactionService.patchTxHashForQueue(queueId, txHash)
+        await txLifecycleService.patchTxHashForQueue(queueId, txHash)
 
         await result.txPromise
         // NOTE: polling-loop owns terminal SUCCESS write.
@@ -760,7 +760,7 @@ export const usePaylinkEmail = () => {
         }
       } catch (error) {
         if (isPaylinkPreDispatchAbortError(error)) {
-          await transactionService.completeTransaction(
+          await txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -781,7 +781,7 @@ export const usePaylinkEmail = () => {
             error.message,
           )
           try {
-            await transactionService.patchTxHashForQueue(queueId, error.txHash)
+            await txLifecycleService.patchTxHashForQueue(queueId, error.txHash)
           } catch (patchErr) {
             console.error(
               "[usePaylinkEmail] patchTxHashForQueue failed in refund persist-error path:",
@@ -796,7 +796,7 @@ export const usePaylinkEmail = () => {
           }
         }
         console.error("Failed to refund payment:", error)
-        await transactionService.completeTransaction(
+        await txLifecycleService.completeTransaction(
           queueId,
           QueueStatus.FAILED,
           undefined,
@@ -814,7 +814,7 @@ export const usePaylinkEmail = () => {
       paylinkService,
       obsidionWallet,
       obsidionAccount,
-      transactionService,
+      txLifecycleService,
       assets,
       markTransactionAsRefunded,
     ],
@@ -870,8 +870,8 @@ export const usePaylinkEmail = () => {
   )
 
   /**
-   * Codex round-3 MUST-FIX (U2): gate the recipient notification on the row
-   * reaching SUCCESS. Without this, the email fires post-submit but pre-mine
+   * gate the recipient notification on the row reaching SUCCESS.
+   * Without this, the email fires post-submit but pre-mine
    * — a later cancel-race win would leave the recipient with a stale link
    * for a paylink the on-chain contract has rejected.
    *
@@ -881,7 +881,7 @@ export const usePaylinkEmail = () => {
    * On FAILED/CANCELLED/REPLACED → unsub without firing. Idempotent under
    * duplicate emits via the local `fired` flag.
    *
-   * Codex round-4 SHOULD-FIX: bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
+   * Bounded TTL (`SCHEDULE_EMAIL_TTL_MS`). A row
    * stuck in MINING (lost storage write, disabled lifecycle loop) used to
    * leak the global listener for the rest of the app session. After TTL the
    * scheduler drops the listener regardless of status — the email is lost,

@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: capture the actual node duplicate-nullifier rejection
+ * Testnet E2E: capture the actual node duplicate-nullifier rejection
  * shape and pin it in `error-shapes.ts`.
  *
  * **Critical.** This is the test that sets what

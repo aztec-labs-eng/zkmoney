@@ -23,6 +23,6 @@
       "@aztec/foundation/*": ["../aztec/foundation/dest/*"]
     }
   },
-  "exclude": ["node_modules", "../../front-core/dist/assets"],
+  "exclude": ["node_modules", "../../front-core/dist/assets", "test"],
   "extends": "expo/tsconfig.base"
 }

@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: full Speed Up flow against the public Aztec testnet.
+ * Testnet E2E: full Speed Up flow against the public Aztec testnet.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Mirrors
  * `cancel-tx.testnet.test.ts` — fee path through Obsidion's sponsorFPC,

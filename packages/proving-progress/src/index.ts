@@ -271,7 +271,7 @@ class ProvingProgressEmitter extends EventEmitter {
       if (this.terminalEmissions.has(dedupeKey)) {
         // Already emitted for this op id — drop the duplicate so a later
         // wallet-catch emission can't erase the activity-row router's
-        // `phase: 'pre-submit'` discriminator (round-2 SHOULD-FIX).
+        // `phase: 'pre-submit'` discriminator.
         return
       }
       this.terminalEmissions.add(dedupeKey)
@@ -373,7 +373,7 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 }
 
-// ─── Hot-reload-safe singleton (Codex round-2 SHOULD-FIX) ────────────────────
+// ─── Hot-reload-safe singleton ───────────────────────────────────────────────
 //
 // Metro hot-reload re-evaluates this module, which would orphan any context
 // registered by the prior module instance. Pin the singleton to globalThis so

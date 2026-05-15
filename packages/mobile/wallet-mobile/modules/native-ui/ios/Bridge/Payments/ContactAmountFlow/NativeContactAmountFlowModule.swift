@@ -103,7 +103,7 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
-            // U1 cancel-refactor: failure-mode discriminator for the in-modal
+            // failure-mode discriminator for the in-modal
             // `.failed` SheetState. Drives the primary-action CTA copy +
             // behavior. See ContactConfirmationSheet.
             Prop("failureKind") { (view, kind: String?) in
@@ -112,7 +112,7 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
-            // U9: parked-prove Send button state — { label, disabled, spinner, failedReason? }
+            // parked-prove Send button state — { label, disabled, spinner, failedReason? }
             // matches the U8 hook's `parkedSendButtonState` shape exactly.
             Prop("parkedSendButtonState") { (view, state: ParkedSendButtonStateDTO?) in
                 DispatchQueue.main.async {

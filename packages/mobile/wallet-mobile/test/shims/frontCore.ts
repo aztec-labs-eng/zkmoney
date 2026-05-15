@@ -180,9 +180,9 @@ export class TestAlphaAuthService {
   }
 }
 
-export class TransactionService {
+export class TxLifecycleService {
   static get(): never {
-    return unsupportedFrontCoreExport("TransactionService")
+    return unsupportedFrontCoreExport("TxLifecycleService")
   }
 }
 
