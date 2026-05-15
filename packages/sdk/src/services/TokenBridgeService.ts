@@ -155,21 +155,19 @@ export class TokenBridgeService extends ServiceContractBase {
           paymentMethod,
         },
         userAccount.getAddress(),
-        [
-          {
-            contract: bridgeContract,
-            signer: teeSigner,
-            operations: [
-              {
-                kind: "withdraw",
-                from: userAccount.getAddress(),
-                l1Recipient,
-                amount: rawAmount,
-              },
-            ],
-            resolveSpendMetadata,
-          },
-        ],
+        {
+          contract: bridgeContract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "withdraw",
+              from: userAccount.getAddress(),
+              l1Recipient,
+              amount: rawAmount,
+            },
+          ],
+          resolveSpendMetadata,
+        },
       )
       return { receipt, amount: rawAmount, humanReadableAmount }
     }
@@ -226,6 +224,11 @@ export class TokenBridgeService extends ServiceContractBase {
    */
   public async deployBridge(
     portal: EthAddress,
+    name: string,
+    symbol: string,
+    decimals: number,
+    minter: AztecAddress,
+    admin: AztecAddress,
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
@@ -239,14 +242,27 @@ export class TokenBridgeService extends ServiceContractBase {
       const bridgeArtifact = await this.contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
       )
-      const deployMethod = AssertedTokenContract.deploy(this.wallet, bridgeArtifact, portal)
+      const deployMethod = AssertedTokenContract.deploy(
+        this.wallet,
+        bridgeArtifact,
+        portal,
+        name,
+        symbol,
+        decimals,
+        minter,
+        admin,
+      )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await this.deployContract([portal], sendOptions, {
-      salt: Fr.random(),
-      universalDeploy: true,
-    })
+    const bridge = await this.deployContract(
+      [portal, name, symbol, decimals, minter, admin],
+      sendOptions,
+      {
+        salt: Fr.random(),
+        universalDeploy: true,
+      },
+    )
 
     return bridge as AssertedTokenContract
   }

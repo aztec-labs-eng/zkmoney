@@ -9,7 +9,7 @@ use aztec::{
     },
     utils::comparison::Comparator,
 };
-use obsidion_token::ObsidionToken;
+use asserted_token_contract::AssertedToken;
 use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
 
@@ -98,7 +98,7 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // TRANSFER HELPER
 // =============================================
 
-/// Calls ObsidionToken::transfer_private_to_private.
+/// Calls AssertedToken::transfer_private_to_private.
 pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mut PrivateContext) {
     debug_log_format(
         "[PAYLINK_TRANSFER] from={0} to={1}",
@@ -109,7 +109,7 @@ pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mu
         [amount as Field, TOKEN_ADDRESS.to_field()],
     );
     debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
-    ObsidionToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
+    AssertedToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
     debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 

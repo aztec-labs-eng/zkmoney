@@ -3,7 +3,7 @@
  *
  * Replicates the exact mobile wallet flow:
  *   - ObsidionAccountAlphaTest (K256) as sender
- *   - ObsidionToken (USDC) as the token
+ *   - AssertedToken (USDC) as the token
  *   - PaylinkEmail.deposit as the deposit method (with authwit)
  *
  * This isolates whether the PaylinkEmail deposit + alpha account authwit

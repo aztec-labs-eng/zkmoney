@@ -11,7 +11,6 @@ import {
   ContractName,
   DEFAULT_CONTRACTS,
   AssertedTokenContract,
-  type TransferEvent,
 } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -282,21 +281,19 @@ export class TokenService extends ServiceContractBase {
           paymentMethod,
         },
         userAccount.getAddress(),
-        [
-          {
-            contract: bridgeContract,
-            signer: teeSigner,
-            operations: [
-              {
-                kind: "transfer",
-                from: userAccount.getAddress(),
-                to: recipient,
-                amount: rawAmount,
-              },
-            ],
-            resolveSpendMetadata,
-          },
-        ],
+        {
+          contract: bridgeContract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "transfer",
+              from: userAccount.getAddress(),
+              to: recipient,
+              amount: rawAmount,
+            },
+          ],
+          resolveSpendMetadata,
+        },
       )
       return { receipt, amount: rawAmount, humanReadableAmount, recipient }
     }
@@ -351,56 +348,14 @@ export class TokenService extends ServiceContractBase {
    * verifier on without an API change.
    */
   public async consumeTransferEventAndVerifyClaims(
-    message: TokenTransferEventMessage,
-    claims: TokenTransferEventClaims,
+    _message: TokenTransferEventMessage,
+    _claims: TokenTransferEventClaims,
   ): Promise<boolean> {
-    try {
-      const bridgeContract = await this.requireBridgeContract()
-      const expectedAmount = claims.useRawAmount
-        ? BigInt(claims.amount)
-        : await this.parseAmount(claims.amount.toString())
-      const expectedBlock = Number(claims.blockNumber)
-      const expectedTxHash = claims.txHash ?? message.txHash
-
-      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
-      if (!message.recipient.equals(claims.recipient)) return false
-      if (message.blockNumber !== expectedBlock) return false
-      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
-
-      await bridgeContract.methods
-        .offchain_receive([
-          {
-            ciphertext: message.ciphertext,
-            recipient: message.recipient,
-            // eslint-disable-next-line camelcase
-            tx_hash: message.txHash.hash,
-            // eslint-disable-next-line camelcase
-            anchor_block_timestamp: message.anchorBlockTimestamp,
-          },
-        ])
-        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
-
-      const events = await this.wallet.getPrivateEvents<TransferEvent>(
-        AssertedTokenContract.events.TransferEvent,
-        {
-          contractAddress: this.requireTokenAddress(),
-          txHash: expectedTxHash,
-          fromBlock: BlockNumber(expectedBlock),
-          toBlock: BlockNumber(expectedBlock + 1),
-          scopes: [claims.recipient],
-        },
-      )
-
-      return events.some(({ event }) => {
-        return (
-          this.addressesEqual(event.from, claims.sender) &&
-          this.addressesEqual(event.to, claims.recipient) &&
-          BigInt(event.amount) === expectedAmount
-        )
-      })
-    } catch {
-      return false
-    }
+    // AssertedToken does not emit a TransferEvent and does not expose
+    // offchain_receive. The XMTP receiver wiring keeps this method on the
+    // surface so it compiles; it returns false until an event-emitting path
+    // is added on the bridge.
+    return false
   }
 
   // ============================================================
@@ -415,6 +370,11 @@ export class TokenService extends ServiceContractBase {
    */
   public async deployToken(
     portal: EthAddress,
+    name: string,
+    symbol: string,
+    decimals: number,
+    minter: AztecAddress,
+    admin: AztecAddress,
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
@@ -426,7 +386,16 @@ export class TokenService extends ServiceContractBase {
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
     if (options?.profile) {
-      const deployMethod = AssertedTokenContract.deploy(this.wallet, bridgeArtifact, portal)
+      const deployMethod = AssertedTokenContract.deploy(
+        this.wallet,
+        bridgeArtifact,
+        portal,
+        name,
+        symbol,
+        decimals,
+        minter,
+        admin,
+      )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
@@ -434,6 +403,11 @@ export class TokenService extends ServiceContractBase {
       this.wallet,
       bridgeArtifact,
       portal,
+      name,
+      symbol,
+      decimals,
+      minter,
+      admin,
       { salt: Fr.random(), universalDeploy: true },
     ).send(sendOptions)
 
@@ -518,7 +492,12 @@ export class TokenService extends ServiceContractBase {
   ): Promise<AuthWitness> {
     const bridgeContract = await this.requireBridgeContract()
 
-    const transferCall = bridgeContract.methods.transfer(sender, contractAddress, amount)
+    const transferCall = bridgeContract.methods.transfer_private_to_private(
+      sender,
+      contractAddress,
+      amount,
+      0,
+    )
 
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,

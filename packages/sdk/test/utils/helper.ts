@@ -1,4 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Logger } from "@aztec/foundation/log"
 import { type Wallet } from "@aztec/aztec.js/wallet"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -40,7 +41,7 @@ const getTokenArtifact = async () => {
   //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
   // )
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json"
+    "../../../contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
@@ -243,8 +244,8 @@ export async function deployTestToken(
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
-    [name, symbol, decimals, minterAddress, adminAddress],
-    "constructor_with_minter",
+    [EthAddress.ZERO, name, symbol, decimals, minterAddress, adminAddress],
+    "constructor",
   )
 
   console.log("deployment created")

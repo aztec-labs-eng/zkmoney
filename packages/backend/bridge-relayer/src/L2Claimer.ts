@@ -219,23 +219,21 @@ export class L2Claimer {
               paymentMethod: payment as SponsoredFeePaymentMethod | undefined,
             },
             this.adminAccount.getAddress(),
-            [
-              {
-                contract: bridge,
-                signer: this.teeSigner,
-                operations: [
-                  {
-                    kind: "claim",
-                    recipient: params.recipient,
-                    amount: params.amount,
-                    sharedSecret: sharedSecretFr,
-                    messageLeafIndex: params.messageLeafIndex,
-                    messageKey,
-                  },
-                ],
-                // Claim has no nullified notes; resolveSpendMetadata is unreachable.
-              },
-            ],
+            {
+              contract: bridge,
+              signer: this.teeSigner,
+              operations: [
+                {
+                  kind: "claim",
+                  recipient: params.recipient,
+                  amount: params.amount,
+                  sharedSecret: sharedSecretFr,
+                  messageLeafIndex: params.messageLeafIndex,
+                  messageKey,
+                },
+              ],
+              // Claim has no nullified notes; resolveSpendMetadata is unreachable.
+            },
           ),
           PER_ATTEMPT_TIMEOUT_MS,
           `claim attempt ${attempt + 1}`,

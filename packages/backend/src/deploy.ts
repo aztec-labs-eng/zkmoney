@@ -854,7 +854,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
-    "packages/contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json",
+    "packages/contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
   )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -907,11 +907,11 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     const prior = extractTokenFromSection()
     if (!prior) {
       throw new Error(
-        `refreshPaylinkClassIdSnapshot: obsidion_token artifact not found at ${TOKEN_ARTIFACT} ` +
+        `refreshPaylinkClassIdSnapshot: asserted_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
           `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
       )
     }
-    console.log(`   obsidion_token: artifact missing, preserving prior snapshot value`)
+    console.log(`   asserted_token_contract: artifact missing, preserving prior snapshot value`)
     token = prior
   }
 
@@ -1806,11 +1806,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const portalEthAddress = l1PortalAddress
           ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
-        const bridgeL1ChainId = l1PortalAddress ? BigInt(l1ChainId) : 0n
         const bridge = await bridgeService.deployBridge(
-          adminAccount.getAddress(),
           portalEthAddress,
-          bridgeL1ChainId,
+          "Bridge",
+          "BRIDGE",
+          0,
+          adminAccount.getAddress(),
+          adminAccount.getAddress(),
           { sendOptions: tokenSendOptions },
         )
         bridgeAddress = bridge.address
@@ -1840,10 +1842,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
       const existingUsdc = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
       if (shouldDeployUsdc && (!existingUsdc || options.forceRedeploy)) {
-        const deployed = await usdcService.deployToken("USDC", "USDC", 6, {
-          minter: bridgeAddress ?? adminAccount.getAddress(),
-          sendOptions: tokenSendOptions,
-        })
+        const { EthAddress } = await import("@aztec/aztec.js/addresses")
+        const portalEthAddress = l1PortalAddress
+          ? EthAddress.fromString(l1PortalAddress)
+          : EthAddress.ZERO
+        const deployed = await usdcService.deployToken(
+          portalEthAddress,
+          "USDC",
+          "USDC",
+          6,
+          bridgeAddress ?? adminAccount.getAddress(),
+          adminAccount.getAddress(),
+          { sendOptions: tokenSendOptions },
+        )
         saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
         results.push({
           contractName: "USDC" as DeployableContract,
@@ -1852,12 +1863,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           skipped: false,
         })
         console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
-
-        // Set token on bridge so drip_to_private works
-        if (bridgeAddress) {
-          await bridgeService.setToken(deployed.address, { sendOptions: tokenSendOptions })
-          console.log(`   ✅ Bridge token set to USDC`)
-        }
       } else {
         console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }

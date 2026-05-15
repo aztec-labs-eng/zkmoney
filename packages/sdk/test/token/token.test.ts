@@ -1,34 +1,29 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { formatUnits, parseUnits } from "viem"
+import { parseUnits } from "viem"
 import {
-  ObsidionTokenContract,
+  AssertedTokenContract,
   TokenService,
-  EcdsaK256AlphaAuthProvider,
-  ObsidionAccount,
 } from "../../src/index.js"
 import { setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
-import { Fr } from "@aztec/aztec.js/fields"
-import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
 const profile = shouldProfile()
 
-describe("TokenService (ObsidionToken)", () => {
+describe("TokenService (AssertedToken)", () => {
   let wallet: ObsidionWalletTest
   let tokenService: TokenService
-  let bridgeService: TokenBridgeService
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
   let userAccount: BaseAccount
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
 
-  let tokenContract: ObsidionTokenContract
+  let tokenContract: AssertedTokenContract
   let tokenDecimals: number
 
   const mintAmount = "1000"
@@ -49,30 +44,23 @@ describe("TokenService (ObsidionToken)", () => {
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     tokenService = await TokenService.create(wallet, userAccount, "DAI")
-    bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
   })
 
-  it("should deploy bridge and token", async () => {
-    // Deploy bridge first (it will be the minter)
-    const bridge = await bridgeService.deployBridge(
-      deployerAccount.getAddress(),
+  it("should deploy token", async () => {
+    // Oxide consolidated model: bridge and token are the same AssertedTokenContract.
+    // Deployer is its own minter for the test fixture; portal is zero because we
+    // are not exercising the L1↔L2 bridge in this suite.
+    tokenContract = await tokenService.deployToken(
       EthAddress.ZERO,
-      0n,
+      "Dai Stablecoin",
+      "DAI",
+      9,
+      deployerAccount.getAddress(),
+      deployerAccount.getAddress(),
       { deployerAccount },
     )
-    expect(bridge.address).toBeDefined()
-    console.log("bridgeAddress:", bridge.address.toString())
-
-    // Deploy token with bridge as minter
-    tokenContract = await tokenService.deployToken("Dai Stablecoin", "DAI", 9, {
-      minter: bridge.address,
-      deployerAccount,
-    })
     expect(tokenContract.address).toBeDefined()
     console.log("tokenAddress:", tokenContract.address.toString())
-
-    // Set token on bridge
-    await bridgeService.setToken(tokenService.tokenAddress, { userAccount: deployerAccount })
 
     tokenDecimals = 9
   })
@@ -97,17 +85,20 @@ describe("TokenService (ObsidionToken)", () => {
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
 
-  it("should drip (mint) tokens via bridge", async () => {
-    const dripTx = await bridgeService.dripToken(mintAmount, {
-      userAccount: deployerAccount,
-      profile,
-    })
-    await dripTx.txPromise
-    expect(dripTx.txHash).toBeDefined()
+  it("should mint tokens via mint_to_private", async () => {
+    const rawMintAmount = parseUnits(mintAmount, tokenDecimals)
+    const mintTx = await tokenContract
+      .withWallet(wallet)
+      .methods.mint_to_private(deployerAccount.getAddress(), rawMintAmount)
+      .send({
+        from: deployerAccount.getAddress(),
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
+      })
+      .wait()
+    expect(mintTx.txHash).toBeDefined()
 
     const balance = await tokenService.getBalance(deployerAccount)
-    const rawMintAmount = parseUnits(mintAmount, tokenDecimals)
-    console.log("Private balance after drip:", balance.toString())
+    console.log("Private balance after mint:", balance.toString())
     expect(balance).toBe(rawMintAmount)
   })
 
@@ -277,19 +268,21 @@ describe("TokenService (ObsidionToken)", () => {
       expect(initialBalance - finalBalance).toBe(rawAmount)
     })
 
-    it("should handle useRawAmount in mint via bridge drip", async () => {
+    it("should mint raw amounts via mint_to_private", async () => {
       const rawAmount = 20n
       const initialPrivateBalance = await tokenService.getBalance(deployerAccount)
 
-      const dripTx = await bridgeService.dripToken(rawAmount.toString(), {
-        userAccount: deployerAccount,
-      })
-      await dripTx.txPromise
+      await tokenContract
+        .withWallet(wallet)
+        .methods.mint_to_private(deployerAccount.getAddress(), rawAmount)
+        .send({
+          from: deployerAccount.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        })
+        .wait()
 
       const finalPrivateBalance = await tokenService.getBalance(deployerAccount)
-      // Bridge drip uses parseAmount, so raw amount is treated as a human-readable amount
-      // The actual amount minted will be rawAmount * 10^decimals
-      expect(finalPrivateBalance).toBeGreaterThan(initialPrivateBalance)
+      expect(finalPrivateBalance - initialPrivateBalance).toBe(rawAmount)
     })
   })
 })

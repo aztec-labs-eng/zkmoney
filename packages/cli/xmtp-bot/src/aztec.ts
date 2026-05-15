@@ -9,7 +9,7 @@
  *     default `SponsoredFPC` only if the registry has no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * Funding goes through `obsidionTokenBridge.drip_to_private(amountAtomic)` —
+ * Funding goes through `assertedTokenBridge.drip_to_private(amountAtomic)` —
  * same code path the mobile wallet's `useFaucet` hook uses. Token transfers
  * use the standard Aztec `TokenContract.transfer_in_private`.
  */
