@@ -3,10 +3,11 @@
  *
  * Asserts the vendored L2 bridge artifact exposes the oxide surface:
  *
- *   - constructor(portal_address: EthAddress)
+ *   - constructor(portal_address: EthAddress, name: str<31>, symbol: str<31>,
+ *                 decimals: u8, minter: AztecAddress, admin: AztecAddress)
  *   - claim(recipient: AztecAddress, amount: u128, shared_secret: Field, message_leaf_index: Field)
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128)
- *   - transfer(from: AztecAddress, to: AztecAddress, amount: u128)
+ *   - transfer_private_to_private(from: AztecAddress, to: AztecAddress, amount: u128, _nonce: Field)
  *   - balance_of_private(owner: AztecAddress) -> u128
  *   - consume_signer_registration(tee: EthAddress, pub_key_x: Field,
  *                                 pub_key_y: Field, message_leaf_index: Field)
@@ -17,6 +18,7 @@
  *   - drip_to_private (cross-contract mint path; bridge holds balances now)
  *   - set_token (no separate token contract anymore)
  *   - get_token / get_config / get_admin (config struct removed)
+ *   - transfer (renamed to transfer_private_to_private to match oxide)
  *
  * Storage layout:
  *   - balances occupies slot 3
@@ -109,6 +111,7 @@ describe("AssertedToken artifact — oxide surface", () => {
       "get_token",
       "get_config",
       "get_admin",
+      "transfer",
     ]
     for (const name of legacy) {
       it(`does not expose ${name}`, () => {
@@ -119,14 +122,25 @@ describe("AssertedToken artifact — oxide surface", () => {
   })
 
   describe("oxide-aligned functions exist with the right parameter shape", () => {
-    it("constructor(portal_address: EthAddress)", () => {
+    it("constructor(portal_address, name, symbol, decimals, minter, admin)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "constructor")
       expect(fn, "constructor missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["portal_address"])
+      expect(params.map((p) => p.name)).toEqual([
+        "portal_address",
+        "name",
+        "symbol",
+        "decimals",
+        "minter",
+        "admin",
+      ])
       expect(params[0].type.kind).toBe("struct")
       expect(params[0].type.path).toMatch(/EthAddress$/)
+      expect(params[3].type.kind).toBe("integer")
+      expect(params[3].type.width).toBe(8)
+      expect(params[4].type.path).toMatch(/AztecAddress$/)
+      expect(params[5].type.path).toMatch(/AztecAddress$/)
     })
 
     it("claim(recipient, amount, shared_secret, message_leaf_index)", () => {
@@ -159,16 +173,17 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[2].type.width).toBe(128)
     })
 
-    it("transfer(from, to, amount)", () => {
+    it("transfer_private_to_private(from, to, amount, _nonce)", () => {
       const a = loadArtifact()
-      const fn = findFn(a, "transfer")
-      expect(fn, "transfer missing").toBeDefined()
+      const fn = findFn(a, "transfer_private_to_private")
+      expect(fn, "transfer_private_to_private missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount"])
+      expect(params.map((p) => p.name)).toEqual(["from", "to", "amount", "_nonce"])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/AztecAddress$/)
       expect(params[2].type.kind).toBe("integer")
       expect(params[2].type.width).toBe(128)
+      expect(params[3].type.kind).toBe("field")
     })
 
     it("balance_of_private(owner) is exposed as an unconstrained utility", () => {

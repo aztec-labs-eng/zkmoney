@@ -28,6 +28,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -113,6 +116,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Restore contract artifacts
         # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
         # without these on disk, loading ContractService throws at module init.
@@ -190,6 +196,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -327,6 +336,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -422,6 +434,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -527,6 +542,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
