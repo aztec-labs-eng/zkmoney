@@ -10,8 +10,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
+  CompleteAddress,
   computeContractAddressFromInstance,
   ContractInstance,
+  ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
@@ -47,6 +49,10 @@ import {
   PaylinkZKPNameClaimService,
 } from "./index.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
+import type {
+  SpendMetadata,
+  SpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -250,13 +256,14 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
-      paylinkType,
-      claimParams.secret,
-      claimParams.initHash,
-      claimParams.ciphertext,
-      new TxHash(Fr.fromString(claimParams.txHash)),
-    )
+    const { contract: contractInstance, instance: _instance } =
+      await this.reconstructPaylinkContractAndConsumeNote(
+        paylinkType,
+        claimParams.secret,
+        claimParams.initHash,
+        claimParams.ciphertext,
+        new TxHash(Fr.fromString(claimParams.txHash)),
+      )
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
@@ -286,7 +293,7 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     ciphertext: Fr[],
     txHash: TxHash,
-  ): Promise<ContractBase> {
+  ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
     const isUnifiedContract =
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
@@ -295,18 +302,56 @@ export class PaylinkService extends ServiceBase {
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
-    // Register the contract to get its address (constant for all types)
-    const contractAddress = await this.registerPaylinkContract(secret, initHash, artifact)
+    // Register the contract (constant for all types) — keep the instance so the
+    // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
+    const instance = await this.registerPaylinkContract(secret, initHash, artifact)
 
     // Create ContractBase instance for consuming the note
-    const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
+    const contract = Contract.at(instance.address, artifact, this.wallet)
 
     // Consume the note — required before claiming (OFFCHAIN delivery).
     if (ciphertext.length > 0) {
-      await this.consumeNote(contractInstance, ciphertext, txHash)
+      await this.consumeNote(contract, ciphertext, txHash)
     }
 
-    return contractInstance
+    return { contract, instance }
+  }
+
+  /**
+   * Build a {@link SpendMetadataResolver} bound to a specific paylink contract.
+   *
+   * Mirrors {@link ObsidionAccountContractManager.makeSpendMetadataResolver} but
+   * derives the owner `CompleteAddress` from the paylink contract `instance`
+   * (built in `registerPaylinkContract` via `computeContractAddressFromInstance`)
+   * rather than from a `SchnorrAccountContract` artifact. Uses oxide's
+   * `CompleteAddress.fromSecretKeyAndInstance` so partial-address derivation
+   * stays internal to stdlib (see `oxide-client/src/spend_metadata.ts:36`).
+   *
+   * The closure asserts the nullified note's `owner` matches the paylink address
+   * — guards against mis-wired notes leaking into a paylink resolver.
+   */
+  public async makePaylinkSpendMetadataResolver(
+    paylinkSecret: Fr,
+    paylinkAddress: AztecAddress,
+    instance: ContractInstanceWithAddress,
+  ): Promise<SpendMetadataResolver> {
+    const keys = await deriveKeys(paylinkSecret)
+    const completeAddress = await CompleteAddress.fromSecretKeyAndInstance(
+      paylinkSecret,
+      instance,
+    )
+    return async (nullified): Promise<SpendMetadata> => {
+      if (!nullified.owner.equals(paylinkAddress)) {
+        throw new Error(
+          `[PaylinkService.makePaylinkSpendMetadataResolver] Owner mismatch: nullified note owner ${nullified.owner} != paylink address ${paylinkAddress}`,
+        )
+      }
+      return {
+        creationTxHash: nullified.creationTxHash,
+        ownerAddressPreimage: completeAddress,
+        masterNullifierSecretKey: keys.masterNullifierHidingKey,
+      }
+    }
   }
 
   /**
@@ -322,13 +367,14 @@ export class PaylinkService extends ServiceBase {
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
-    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
-      paylinkType,
-      secret,
-      initHash,
-      ciphertext,
-      txHash,
-    )
+    const { contract: contractInstance, instance: _instance } =
+      await this.reconstructPaylinkContractAndConsumeNote(
+        paylinkType,
+        secret,
+        initHash,
+        ciphertext,
+        txHash,
+      )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
@@ -860,7 +906,7 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     artifact: ContractArtifact,
-  ): Promise<AztecAddress> {
+  ): Promise<ContractInstanceWithAddress> {
     const publicKeys = (await deriveKeys(secret)).publicKeys
     const classID = (await getContractClassFromArtifact(artifact)).id
 
@@ -875,10 +921,10 @@ export class PaylinkService extends ServiceBase {
     }
     const address = await computeContractAddressFromInstance(preInstance)
 
-    const instance = { ...preInstance, address }
+    const instance: ContractInstanceWithAddress = { ...preInstance, address }
 
     await this.wallet.registerContract(instance, artifact, secret)
 
-    return instance.address
+    return instance
   }
 }
