@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
+import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -12,6 +12,7 @@ import {
   ContractName,
   DEFAULT_CONTRACTS,
   AssertedTokenContract,
+  type TransferEvent,
 } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -336,18 +337,9 @@ export class TokenService extends ServiceContractBase {
 
   /**
    * Verify an off-chain `TokenTransferEventMessage` (broadcast over XMTP by a
-   * sender) against the recipient's local PXE state.
-   *
-   * AssertedToken's `transfer` does NOT emit a `TransferEvent`, so the
-   * previous obsidion-token verifier path (drive `offchain_receive` then
-   * cross-check a `TransferEvent` log for `{from, to, amount}`) collapses
-   * here. The XMTP envelope is sender-signed at a higher layer; verification
-   * is reduced to:
-   *   1. envelope metadata matches claims (contract, recipient, txHash)
-   *   2. `offchain_receive` simulation succeeds for the recipient (so the
-   *      ciphertext decrypts to a valid note and PXE surfaces it locally)
-   * A follow-up that restores an event-emitting path on the bridge can
-   * tighten this to event-based amount verification.
+   * sender) against the recipient's local PXE state. Drives `offchain_receive`
+   * to surface the note locally, then cross-checks the `TransferEvent` log
+   * for `{from, to, amount}`.
    */
   public async consumeTransferEventAndVerifyClaims(
     message: TokenTransferEventMessage,
@@ -355,6 +347,12 @@ export class TokenService extends ServiceContractBase {
   ): Promise<boolean> {
     try {
       const bridgeContract = await this.requireBridgeContract()
+      const expectedAmount = claims.useRawAmount
+        ? BigInt(claims.amount)
+        : await this.parseAmount(claims.amount.toString())
+      const expectedTxHash = claims.txHash ?? message.txHash
+      const eventBlock = BlockNumber(Number(claims.blockNumber))
+      const toBlock = BlockNumber(eventBlock + 1)
 
       if (!message.contractAddress.equals(this.requireTokenAddress())) return false
       if (!message.recipient.equals(claims.recipient)) return false
@@ -373,7 +371,23 @@ export class TokenService extends ServiceContractBase {
         ])
         .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
 
-      return true
+      const events = await this.wallet.getPrivateEvents<TransferEvent>(
+        AssertedTokenContract.events.TransferEvent,
+        {
+          contractAddress: this.requireTokenAddress(),
+          txHash: expectedTxHash,
+          fromBlock: eventBlock,
+          toBlock: toBlock,
+          scopes: [claims.recipient],
+        },
+      )
+      return events.some(({ event }) => {
+        return (
+          this.addressesEqual(event.from, claims.sender) &&
+          this.addressesEqual(event.to, claims.recipient) &&
+          BigInt(event.amount) === expectedAmount
+        )
+      })
     } catch {
       return false
     }
@@ -574,6 +588,20 @@ export class TokenService extends ServiceContractBase {
       anchorBlockTimestamp: message.anchorBlockTimestamp,
       blockNumber,
     }
+  }
+
+  private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
+    const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
+    if (typeof equals === "function") {
+      return equals.call(actual, expected)
+    }
+
+    const toString = (actual as { toString?: () => string } | undefined)?.toString
+    if (typeof toString !== "function") {
+      return false
+    }
+
+    return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
   }
 
   private txHashesEqual(left: TxHash, right: TxHash): boolean {
