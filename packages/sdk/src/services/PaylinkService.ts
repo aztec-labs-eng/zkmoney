@@ -3,7 +3,7 @@
 
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase, buildTeeOperation } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -41,7 +41,7 @@ import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
 
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod, SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
   PaylinkEmailClaimService,
@@ -256,7 +256,7 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    const { contract: contractInstance, instance: _instance } =
+    const { contract: contractInstance, instance } =
       await this.reconstructPaylinkContractAndConsumeNote(
         paylinkType,
         claimParams.secret,
@@ -282,7 +282,25 @@ export class PaylinkService extends ServiceBase {
     // Get the appropriate service and call claimPayment
     const service = this.getClaimService(paylinkType)
 
-    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, options)
+    // Resolve the per-claim TEE context once and thread it through. Leaves
+    // do NOT construct any of these themselves — keeping resolver / signer
+    // ownership in the router avoids per-flavor drift and lets test fixtures
+    // stub the bag in one place.
+    const teeSigner = this.tokenService.teeSigner()
+    const tokenContract = await this.tokenService.getTokenContract()
+    const resolveSpendMetadata = await this.makePaylinkSpendMetadataResolver(
+      claimParams.secret,
+      contractInstance.address,
+      instance,
+    )
+
+    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, {
+      ...options,
+      teeSigner,
+      resolveSpendMetadata,
+      tokenContract,
+      amount: claimParams.amount,
+    })
 
     return result
   }
@@ -356,7 +374,14 @@ export class PaylinkService extends ServiceBase {
 
   /**
    * Refund a paylink during the grace period, before the claim window opens (now < from_claimable)
-   * Routes to the appropriate leaf service based on paylink type
+   * Routes to the appropriate leaf service based on paylink type.
+   *
+   * `amount` is the depositor-supplied amount from the share-link
+   * `PaylinkParams` and is used both for the asserted-token
+   * `transfer_private_to_private(paylink, depositor, amount)` operation
+   * built by {@link buildTeeOperation} and for the post-sim cross-check
+   * against the destination note minted by the refund. The caller is
+   * responsible for sourcing it from the original `PaylinkParams.amount`.
    */
   public async refundPaylink(
     paylinkType: ContractName,
@@ -365,9 +390,10 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
     gracePeriod: boolean,
+    amount: bigint,
     options?: MethodOptions,
   ) {
-    const { contract: contractInstance, instance: _instance } =
+    const { contract: contractInstance, instance } =
       await this.reconstructPaylinkContractAndConsumeNote(
         paylinkType,
         secret,
@@ -384,21 +410,71 @@ export class PaylinkService extends ServiceBase {
       throw makePaylinkPreDispatchAbortError()
     }
 
+    const teeSigner = this.tokenService.teeSigner()
+    const tokenContract = await this.tokenService.getTokenContract()
+    const resolveSpendMetadata = await this.makePaylinkSpendMetadataResolver(
+      secret,
+      contractInstance.address,
+      instance,
+    )
+    const paymentMethod = options?.sendOptions?.fee?.paymentMethod as
+      | SponsoredFeePaymentMethod
+      | undefined
+
     const initFn = async () => {
-      let interaction: ContractFunctionInteraction
-      if (gracePeriod) {
-        interaction = contractInstance.methods.refund_pre_claim!()
-      } else {
-        interaction = contractInstance.methods.refund_post_claim!()
+      const result = await buildTeeOperation(
+        {
+          wallet: this.wallet,
+          node: this.wallet.node,
+          paymentMethod,
+        },
+        // batchSender = depositor — the tx originator. The TEE assertion is
+        // relaxed (see ServiceBase.buildTeeOperation comment 2) so we can
+        // pass `op.from = paylink.address` while routing the batch through
+        // the depositor's entrypoint.
+        this.sender.getAddress(),
+        {
+          tokenContract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "transfer",
+              from: contractInstance.address,
+              to: this.sender.getAddress(),
+              amount,
+            },
+          ],
+          buildOperationCall: (_op, capsules) => {
+            const method = gracePeriod
+              ? contractInstance.methods.refund_pre_claim!()
+              : contractInstance.methods.refund_post_claim!()
+            return method.with({ capsules })
+          },
+          resolveSpendMetadata,
+          additionalScopes: [contractInstance.address],
+        },
+      )
+
+      // Post-sim share-link tampering guard. Refund mints a destination note
+      // owned by the depositor; pick by owner to skip the paylink-owned
+      // change note (the leftover state-of-paylink note when the deposit
+      // had surplus over what's being refunded).
+      const destNote = result.tokenOperation.createdNotes.find((n) =>
+        n.owner.equals(this.sender.getAddress()),
+      )
+      if (!destNote || destNote.amount.toBigInt() !== amount) {
+        throw new Error(
+          `[PaylinkService.refundPaylink] Share-link amount mismatch: link says ${amount}, collected destination note ${destNote?.amount.toBigInt() ?? "missing"}`,
+        )
       }
 
-      return { interaction }
+      return { interaction: result.batchCall, sendOpts: result.sendOpts }
     }
 
     const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
 
     // Merge caller-supplied operationId / kind onto sendOptions so they reach
-    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
+    // `wallet.sendTx` via `BatchCall.send` (mirrors TokenBridgeService's
     // pattern). Refund DOES forward `kind` — PaylinkService acts as both
     // router and leaf for refund.
     const sendOptions =
@@ -419,6 +495,8 @@ export class PaylinkService extends ServiceBase {
         additionalScopes: [contractInstance.address],
       },
       profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
     })
   }
 

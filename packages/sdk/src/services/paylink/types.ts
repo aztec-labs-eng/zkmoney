@@ -19,17 +19,35 @@ export {
 
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractBase } from "@aztec/aztec.js/contracts"
+import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { TeeSigner } from "@oxide/tee/types.js"
 import type {
   BaseClaimInput,
   EmailClaimInput,
   DirectClaimInput,
   ZkProofClaimInput,
 } from "@obsidion/core/types"
+
+/**
+ * Per-claim TEE context required by `ClaimService.claimPayment` when it
+ * dispatches the paylink batch via `buildTeeOperation`. Constructed by
+ * `PaylinkService.claimPaylink` (the router) and passed through to the
+ * flavor leaf — leaves never build these themselves. Mirrors the
+ * options-bag fields `TokenService.sendToken` accepts for its TEE flow,
+ * with the addition of `amount` (sourced from the share-link `PaylinkParams`)
+ * for the cross-check assertion the leaf runs after sim.
+ */
+export interface ClaimPaymentTeeContext {
+  teeSigner: TeeSigner
+  resolveSpendMetadata: SpendMetadataResolver
+  tokenContract: Contract
+  amount: bigint
+}
 
 /**
  * Shared interface for all paylink claim services (email, zkPassport, twitter).
@@ -40,7 +58,7 @@ export interface ClaimService {
     contractInstance: ContractBase,
     proof: unknown,
     recipient: Account,
-    options?: MethodOptions,
+    options: MethodOptions<ClaimPaymentTeeContext>,
   ): Promise<ClaimTransactionResult>
   contractAddress?: AztecAddress
 }

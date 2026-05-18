@@ -60,12 +60,32 @@ function makeService(): {
 } {
   const wallet = makeStubWallet()
   const sender = makeStubSender()
-  const tokenService: any = {}
+  // tokenService stub: claimPaylink and refundPaylink both reach through
+  // `this.tokenService` for the TEE signer + token contract in U6. The
+  // cancel-gate tests stub `sendAndWait` / `getClaimService`, so these
+  // accessors are only exercised on the dispatch-through paths — undefined
+  // returns are tolerated there because nothing downstream uses them in
+  // these spy-based tests.
+  const tokenService: any = {
+    teeSigner: () => undefined,
+    getTokenContract: async () => undefined,
+  }
   const contractService: any = {}
   const service = new PaylinkService(wallet, sender, tokenService, contractService)
   const contractInstance = makeStubContractInstance()
-  const reconstructSpy = vi.fn(async () => contractInstance)
+  // U5 changed reconstructPaylinkContractAndConsumeNote to return
+  // `{ contract, instance }` so claimPaylink can derive the spend-metadata
+  // resolver from the instance. Mirror the new shape; instance fields are
+  // not consumed by these tests but the destructure in the production code
+  // requires the property to exist.
+  const reconstructSpy = vi.fn(async () => ({
+    contract: contractInstance,
+    instance: {} as any,
+  }))
   ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
+  // Stub the resolver factory to avoid going through the real
+  // CompleteAddress / deriveKeys pipeline (which would need real Fr values).
+  ;(service as any).makePaylinkSpendMetadataResolver = vi.fn(async () => async () => ({}))
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
   ;(service as any).prepareClaimInputs = prepareSpy
   return { service, reconstructSpy, prepareSpy, contractInstance }
@@ -182,6 +202,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       [Fr.fromString("0xaa")],
       new TxHash(Fr.fromString("0x3")),
       true, // gracePeriod
+      1000n, // amount (U6: refundPaylink now takes the depositor-supplied amount)
     ] as const
 
   it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {
