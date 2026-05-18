@@ -636,7 +636,7 @@ export class ObsidionWallet extends BaseWallet {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
-      scopes: this.scopesFrom(opts.from),
+      scopes: this.scopesFrom(opts.from, opts.additionalScopes),
       senderForTags: this.senderForTagsFrom(opts.from),
     })
 
