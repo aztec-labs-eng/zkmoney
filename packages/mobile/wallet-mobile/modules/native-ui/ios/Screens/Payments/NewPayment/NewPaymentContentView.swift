@@ -38,50 +38,78 @@ struct NewPaymentContentView: View {
     }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            ZStack(alignment: .top) {
-                AuroraBackground()
+        // Tab-root pattern (matches `ProfileTabContentView`,
+        // `ActivityView`, etc.): just gate the content on `viewModel.visible`
+        // with no `ModalContainerView` wrapper. The previous slide-in-from-
+        // the-right animation was a holdover from when this surface was
+        // pushed like a sub-screen — it's incongruous when entering the
+        // Payments tab from the tab bar, where every other tab simply
+        // appears in place.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
+    }
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        searchBar
-                        contactsSection
-                        otherPaymentMethodsSection
-                        comingSoonSection
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 100)
-                    .padding(.bottom, 48)
-                }
-                // Drop the keyboard as soon as the user starts scrolling so
-                // it doesn't sit on top of the list during browsing.
-                .scrollDismissesKeyboardCompat(.immediately)
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
 
-                ScreenNavBar(
-                    title: "New payment",
-                    onLeading: viewModel.showBack
-                        ? {
-                            isSearchFocused = false
-                            animateOut()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                onBack?()
-                            }
-                          }
-                        : nil
-                )
-                .padding(.horizontal, 16)
-                .background(alignment: .top) {
-                    AuroraTopBarBackdrop(maskFadeStart: 0.5)
-                        .ignoresSafeArea(edges: .top)
-                        .allowsHitTesting(false)
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    searchBar
+                    contactsSection
+                    otherPaymentMethodsSection
+                    comingSoonSection
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+                .padding(.bottom, 48)
             }
-            // Tap anywhere outside an interactive element (TextField, Button)
-            // to dismiss the search keyboard. SwiftUI's gesture priority means
-            // Button taps and the TextField's own focus tap are consumed by
-            // their respective views, so this only fires on truly empty area.
-            .contentShape(Rectangle())
-            .onTapGesture { isSearchFocused = false }
+            // Drop the keyboard as soon as the user starts scrolling so
+            // it doesn't sit on top of the list during browsing.
+            .scrollDismissesKeyboardCompat(.immediately)
+
+            ScreenNavBar(
+                title: "New payment",
+                onLeading: viewModel.showBack
+                    ? {
+                        isSearchFocused = false
+                        onBack?()
+                      }
+                    : nil
+            )
+            .padding(.horizontal, 16)
+            .background(alignment: .top) {
+                AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Tap anywhere outside an interactive element (TextField, Button)
+        // to dismiss the search keyboard. SwiftUI's gesture priority means
+        // Button taps and the TextField's own focus tap are consumed by
+        // their respective views, so this only fires on truly empty area.
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
+        // When this surface becomes visible (tab switch or initial mount),
+        // resign whatever was the first responder before we appeared.
+        // Without this, a keyboard from a prior screen can be mid-dismiss
+        // when we render — visually a quick flash of the keyboard appearing
+        // and then collapsing — which makes the tab entry feel jittery.
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                isSearchFocused = false
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil
+                )
+            }
+        }
+        .onAppear {
+            isSearchFocused = false
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
         }
     }
 

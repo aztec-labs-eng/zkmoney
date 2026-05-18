@@ -63,6 +63,15 @@ struct TabBarShell: View {
                 .opacity(viewModel.isHidden ? 0 : 1)
                 .animation(.spring(response: 0.35, dampingFraction: 0.85),
                            value: viewModel.isHidden)
+                // SwiftUI's `.opacity(0)` doesn't disable hit-testing, and
+                // `.offset` only moves the rendered position — the layout
+                // frame (and in some configurations the hit-test region)
+                // stays at the bottom of the screen. Without this gate, a
+                // "hidden" tab bar still steals touches from screens that
+                // overlay it (e.g. ContactDetail's Send/Request action bar
+                // and the amount-entry chips), which is invisible in Xcode
+                // Previews but reproduces on a real device.
+                .allowsHitTesting(!viewModel.isHidden)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

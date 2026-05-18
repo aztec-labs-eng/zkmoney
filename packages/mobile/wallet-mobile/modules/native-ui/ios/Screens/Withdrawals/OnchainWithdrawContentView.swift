@@ -84,6 +84,10 @@ struct OnchainWithdrawContentView: View {
                     .padding(.bottom, 24)
                 }
             }
+            // Tap-outside-to-dismiss (see equivalent comment in
+            // `ContactAmountFlowContentView`).
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField = nil }
         }
         .onChange(of: viewModel.visible) { visible in
             if visible {

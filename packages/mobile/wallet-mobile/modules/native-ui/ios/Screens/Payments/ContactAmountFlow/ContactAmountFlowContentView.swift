@@ -70,6 +70,18 @@ struct ContactAmountFlowContentView: View {
         .opacity(viewModel.visible ? 1 : 0)
         .allowsHitTesting(viewModel.visible)
         .colorScheme(.dark)
+        // Disable UIScrollView's `delaysContentTouches` so the Send/Request
+        // CTA and the amount chips respond immediately. Without this the
+        // ScrollView behind the bottom bar catches the touch first and adds
+        // a ~150ms delay, which presents as "needs multiple taps".
+        .disableScrollViewTouchDelay()
+        // Tap-outside-to-dismiss. Applied at the body level. SwiftUI's
+        // gesture priority normally lets child `Button`s (e.g. the amount
+        // chips) consume their own taps before this fires, but in practice
+        // some SwiftUI configurations let both fire — the chip handler
+        // compensates by deferring its focus assignment via DispatchQueue.
+        .contentShape(Rectangle())
+        .onTapGesture { isAmountFocused = false }
         // Focus the amount field only when this surface actually becomes
         // visible. The view is permanently mounted underneath the Payments
         // tab, so onAppear fires once at tab-load time — focusing then would
@@ -266,12 +278,27 @@ struct ContactAmountFlowContentView: View {
     private var negativeAmountField: some View {
         HStack(spacing: 0) {
             Text("-$")
-            TextField("0.00", text: $amountText)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .focused($isAmountFocused)
-                .fixedSize(horizontal: true, vertical: false)
-                .disabled(viewModel.step != "amount")
+            ZStack(alignment: .trailing) {
+                // Always-rendered display so the amount stays readable when
+                // the decimal-pad has been dismissed via tap-outside.
+                // SwiftUI's `TextField` with `.fixedSize(horizontal: true)` +
+                // `.multilineTextAlignment(.trailing)` at this display font
+                // size occasionally fails to paint its value when unfocused;
+                // pairing it with a Text overlay sidesteps that.
+                Text(amountText.isEmpty ? "0.00" : amountText)
+                    .foregroundColor(
+                        amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText
+                    )
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0.00", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .disabled(viewModel.step != "amount")
+            }
         }
         .font(.appDisplay)
         .foregroundColor(AppTheme.primaryText)
@@ -323,10 +350,24 @@ struct ContactAmountFlowContentView: View {
 
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
+                // Defer the focus assignment by one runloop tick so it
+                // survives the body-level tap-outside gesture, which may
+                // fire alongside the chip's `Button` tap in some SwiftUI
+                // configurations. Without this, both fire in the same frame
+                // and the focus state can end up `false`, leaving the user
+                // with a populated amount but no keyboard.
+                DispatchQueue.main.async {
+                    isAmountFocused = true
+                }
             }
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        // Push the chips/CTA well clear of the iPhone home-indicator gesture
+        // zone (~34pt safe-area inset that iOS extends into for ~10–15pt).
+        // With only 12pt below, the bottom half of the buttons and the entire
+        // chip row sit inside that interactive zone and feel unresponsive.
+        .padding(.bottom, 40)
         .background(AppTheme.surfaceDark.opacity(0.95))
     }
 

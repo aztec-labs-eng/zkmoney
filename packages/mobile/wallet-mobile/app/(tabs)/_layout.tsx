@@ -31,10 +31,18 @@ function NativeTabBar({ state, navigation }: BottomTabBarProps) {
   // (`TabBarShell`). The React wrapper just provides the slot the native
   // view fills; `pointerEvents="box-none"` lets touches in the empty area
   // above the pill fall through to the screen content.
+  //
+  // When the bar is hidden we *also* set `pointerEvents="none"` on the
+  // native view itself. SwiftUI's `allowsHitTesting(false)` inside
+  // `TabBarShell` makes the SwiftUI subtree non-responsive, but the Expo
+  // Module's hosting `UIView` underneath can still claim touches at the
+  // bottom of the screen — which surfaces as Send/Request buttons and
+  // amount chips feeling unresponsive on the overlay screens.
   return (
     <View style={styles.tabBarWrapper} pointerEvents="box-none">
       <NativeTabBarView
         style={styles.tabBar}
+        pointerEvents={tabBarHidden ? "none" : "auto"}
         activeTab={activeTab}
         tabs={TABS}
         isHidden={tabBarHidden}

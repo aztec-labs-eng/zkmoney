@@ -74,6 +74,14 @@ struct ContactDetailContentView: View {
             topBar
         }
         .colorScheme(.dark)
+        // The chat ScrollView extends behind the action bar (so content can
+        // fade under it). UIScrollView's default `delaysContentTouches=true`
+        // delays Button touches ~150ms to detect scrolls, which makes the
+        // Request/Send buttons feel sluggish and unreliable — especially the
+        // lower half that sits within the ScrollView's bounds. Disabling the
+        // delay on every UIScrollView in the hierarchy makes button taps
+        // register immediately.
+        .disableScrollViewTouchDelay()
         .opacity(viewModel.visible ? 1 : 0)
         .sheet(item: $selectedMessage) { message in
             detailSheet(for: message)

@@ -51,6 +51,14 @@ struct PaymentLinkAmountView: View {
             topBar
         }
         .colorScheme(.dark)
+        // Disable UIScrollView's `delaysContentTouches` so the Create-link
+        // CTA and the amount chips respond immediately (see equivalent
+        // comment in `ContactAmountFlowContentView`).
+        .disableScrollViewTouchDelay()
+        // Tap-outside-to-dismiss (see equivalent comment in
+        // `ContactAmountFlowContentView`).
+        .contentShape(Rectangle())
+        .onTapGesture { isAmountFocused = false }
         .onAppear { isAmountFocused = true }
     }
 
@@ -97,12 +105,24 @@ struct PaymentLinkAmountView: View {
     private var amountField: some View {
         HStack(spacing: 0) {
             Text("-$")
-            TextField("0.00", text: $amountText)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .focused($isAmountFocused)
-                .fixedSize(horizontal: true, vertical: false)
-                .accessibilityIdentifier("paylink-amount-input")
+            ZStack(alignment: .trailing) {
+                // Always-visible display so the amount stays readable when
+                // the decimal-pad is dismissed (see equivalent comment in
+                // `ContactAmountFlowContentView.negativeAmountField`).
+                Text(amountText.isEmpty ? "0.00" : amountText)
+                    .foregroundColor(
+                        amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText
+                    )
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0.00", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .accessibilityIdentifier("paylink-amount-input")
+            }
         }
         .tint(AppTheme.purpleAccent)
     }
@@ -141,10 +161,20 @@ struct PaymentLinkAmountView: View {
 
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
+                // Defer focus by one runloop tick so it survives the
+                // body-level tap-outside gesture if both fire in the same
+                // frame (see equivalent comment in
+                // `ContactAmountFlowContentView`).
+                DispatchQueue.main.async {
+                    isAmountFocused = true
+                }
             }
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        // Push the chips/CTA above the iPhone home-indicator gesture zone
+        // (see equivalent comment in `ContactAmountFlowContentView`).
+        .padding(.bottom, 40)
         .background(AppTheme.surfaceDark.opacity(0.95))
     }
 
