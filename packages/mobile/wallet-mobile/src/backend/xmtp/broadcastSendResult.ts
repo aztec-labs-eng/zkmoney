@@ -1,6 +1,7 @@
 import type {
   BroadcastInput,
   BroadcastStatus,
+  OutgoingBroadcastQueue,
   TransferBroadcaster,
 } from "@obsidion/front-core"
 import type { TokenTransferEventMessage } from "@obsidion/sdk"
@@ -28,6 +29,14 @@ export interface BroadcastSendResultArgs {
   networkId: string
   memo?: string
   logger?: Pick<Console, "log" | "warn">
+  /**
+   * Optional durable retry queue. When supplied with `accountAddress`,
+   * the broadcast is enqueued + drained so failures retry on the next
+   * foreground resume. Falls back to fire-and-forget `broadcaster.broadcast`.
+   */
+  queue?: OutgoingBroadcastQueue
+  /** Required when `queue` is supplied. */
+  accountAddress?: string
 }
 
 /**
@@ -50,6 +59,8 @@ export function broadcastSendResult(args: BroadcastSendResultArgs): void {
     token,
     networkId,
     memo,
+    queue,
+    accountAddress,
     logger = console,
   } = args
 
@@ -83,8 +94,25 @@ export function broadcastSendResult(args: BroadcastSendResultArgs): void {
     tokenSymbol: token.symbol,
     networkId,
     hasOffchainEvent: input.transferEventMessage !== undefined,
+    queued: !!queue && !!accountAddress,
   })
 
+  // Durable path: enqueue then drain. Failed attempts persist for
+  // retry on the next foreground resume.
+  if (queue && accountAddress) {
+    void (async () => {
+      try {
+        await queue.enqueue(input, { accountAddress, networkId, txHash })
+        const result = await queue.drain(accountAddress, networkId)
+        logger.log("[XmtpBroadcast] queued drain", { txHash, ...result })
+      } catch (err) {
+        logger.warn("[XmtpBroadcast] queue enqueue/drain threw:", err)
+      }
+    })()
+    return
+  }
+
+  // Fire-and-forget fallback when the queue isn't constructed yet.
   broadcaster
     .broadcast(input)
     .then((status: BroadcastStatus) => {

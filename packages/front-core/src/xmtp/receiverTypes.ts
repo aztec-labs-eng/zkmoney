@@ -13,7 +13,7 @@
 
 import type { AztecSendTransferContent } from "@obsidion/sdk"
 import type { TokenTransaction } from "../types/transactions"
-import { TokenInTxService } from "src/types/tokens"
+import type { TokenInTxService } from "../types/tokens"
 
 // ---------------------------------------------------------------------------
 // Envelopes — primitive shapes exchanged across the verifier seam
@@ -36,7 +36,11 @@ export type OffchainTransferEnvelope = {
   txHash: string
   /** Stringified bigint of the anchor block timestamp. */
   anchorBlockTimestamp: string
-  /** Block number of the on-chain event. */
+  /**
+   * Block number from the wire payload.
+   *  Since we don't know exactly the block number that the tx will be included in.
+   *  We give them the current blocknumber, and the recipient can poll onwards from there.
+   */
   blockNumber: number
 }
 
@@ -183,14 +187,45 @@ export type NewIncomingTokenTx = {
  *   wiring should mark the message id as flushed.
  * - `deferred`: verification could not complete this attempt; the wiring
  *   re-invokes on the next poll until the per-message budget exhausts.
+ *   When `reason === "block-not-yet-available"`, the variant additionally
+ *   carries a `pendingHint` payload — the driver MUST durably persist it
+ *   to the `PendingReceiveHintStore` BEFORE advancing the cursor. Other
+ *   defer reasons do not populate `pendingHint`.
  * - `duplicate`: a row with this `txHash` already exists. Pre-production
  *   posture: the receiver short-circuits without writing.
  */
 export type ReceiveStatus =
   | { status: "accepted"; txHash: string; transaction: TokenTransaction }
   | { status: "rejected"; reason: RejectReason; cause?: unknown }
-  | { status: "deferred"; reason: DeferReason; retryAfter?: number }
+  | {
+      status: "deferred"
+      reason: DeferReason
+      retryAfter?: number
+      /**
+       * Populated only when `reason === "block-not-yet-available"`.
+       */
+      pendingHint?: PendingHintWritePayload
+    }
   | { status: "duplicate"; txHash: string }
+
+/**
+ * Payload the receiver hands the driver when it returns
+ * `deferred("block-not-yet-available")`. The receiver is pure (no I/O on
+ * the hint store); the driver owns the actual `upsertHint(...)` call so
+ * it can coordinate the durable-write-before-cursor-advance ordering.
+ */
+export interface PendingHintWritePayload {
+  txHash: string
+  /** Sender's payload (carries the hint `blockNumber`). */
+  hintPayload: OffchainTransferEnvelope
+  /** Verifier claims resolved at receive time. */
+  claims: TransferEventClaimsEnvelope
+  senderTag: string
+  xmtpMessageId?: string
+  memo?: string
+  tokenSymbol?: string
+  tokenDecimals?: number
+}
 
 /**
  * Permanent rejection reasons. The wiring marks the message id as flushed
@@ -230,6 +265,17 @@ export type DeferReason =
   | "no-account"
   /** Store write threw (other than `NoAccountError`). */
   | "store-write-failure"
+  /** Node `getTxReceipt(txHash)` returned a receipt whose `blockNumber` is
+   *  undefined (mempool / proposed-but-not-mined) OR the receiver's PXE
+   *  has not yet scanned the including block. The receiver populates
+   *  `pendingHint` on the deferred status; the driver writes the hint to
+   *  `PendingReceiveHintStore` before advancing the cursor and the poller
+   *  takes over re-verification. */
+  | "block-not-yet-available"
+  /** `node.getTxReceipt` threw — node RPC outage or transient network
+   *  failure. Treated like other transient defers (no hint written;
+   *  cursor stays unmoved). */
+  | "node-unavailable"
 
 // ---------------------------------------------------------------------------
 // Pipeline input

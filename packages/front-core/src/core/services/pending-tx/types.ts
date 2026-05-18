@@ -21,7 +21,7 @@ export type {
 } from "@obsidion/sdk"
 
 /**
- * TTL ceilings (R18) — re-exported from `@obsidion/sdk` as the canonical source.
+ * TTL ceilings — re-exported from `@obsidion/sdk` as the canonical source.
  * Both stores (SDK in-memory + front-core encrypted) MUST share these so
  * behavior is identical regardless of backing store.
  */

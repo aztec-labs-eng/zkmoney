@@ -83,7 +83,7 @@ const stubTracker = (queue: any[] = []) => {
   return tracker
 }
 
-describe("TransactionStorage — cancel + replaced + kind (U10)", () => {
+describe("TransactionStorage — cancel + replaced + kind", () => {
   beforeEach(() => {
     resetSingletons()
     stubTracker()
@@ -221,7 +221,7 @@ describe("TransactionStorage — cancel + replaced + kind (U10)", () => {
         timestamp: 3000,
         status: "success" as const,
         txHash: "0xlegacy",
-        // no `kind` field — pre-U10 record
+        // no `kind` field — legacy record
       }
       await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify([legacyRow]))
 
@@ -316,7 +316,7 @@ describe("TransactionStorage — cancel + replaced + kind (U10)", () => {
     })
   })
 
-  describe("lazy-poll removal regression (round-11 MUST-FIX)", () => {
+  describe("lazy-poll removal regression", () => {
     // Seed a PENDING contract-call record + stub `node.getTxReceipt` that, if
     // invoked, would return mined-success. After calling
     // `TransactionStorage.get().getTransactions()` we assert:

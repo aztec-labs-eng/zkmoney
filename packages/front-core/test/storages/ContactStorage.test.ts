@@ -372,7 +372,7 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
     })
 
-    it("same Ethereum address under two providers produces two distinct rows (R4)", async () => {
+    it("same Ethereum address under two providers produces two distinct rows", async () => {
       const { contactStorage } = setup()
       await contactStorage.upsertL1WalletContact({
         name: "Rainbow",

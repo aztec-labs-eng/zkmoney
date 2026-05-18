@@ -14,6 +14,10 @@ import type {
   TransferEventClaimsEnvelope,
   VerifiedTransferEvent,
 } from "../../src/xmtp/receiverTypes"
+import type {
+  NodeLike,
+  TxReceiptLike,
+} from "../../src/core/services/transactions/nodeLike"
 import type { TokenTransaction } from "../../src/types/transactions"
 
 // ---------------------------------------------------------------------------
@@ -158,18 +162,36 @@ class FakeStore implements TransactionStoreWrites {
   }
 }
 
+/**
+ * Default fake `NodeLike` — returns a mined receipt at `blockNumber: 12345`
+ * (matching the sample payload). Override `impl` per test to drive the
+ * `block-not-yet-available` defer path and throw-handling.
+ */
+class FakeNode implements NodeLike {
+  calls: string[] = []
+  impl?: (txHash: string) => Promise<TxReceiptLike>
+
+  async getTxReceipt(txHash: string): Promise<TxReceiptLike> {
+    this.calls.push(txHash)
+    if (this.impl) return this.impl(txHash)
+    return { status: "checkpointed", blockNumber: 12345 }
+  }
+}
+
 function buildReceiver(opts: {
   verifier?: FakeVerifier
   tags?: FakeTagResolver
   contacts?: FakeContacts
   store?: FakeStore
+  node?: FakeNode
 } = {}) {
   const verifier = opts.verifier ?? new FakeVerifier()
   const tags = opts.tags ?? new FakeTagResolver()
   const contacts = opts.contacts ?? new FakeContacts()
   const store = opts.store ?? new FakeStore()
-  const receiver = new TransferReceiver(verifier, tags, contacts, store)
-  return { receiver, verifier, tags, contacts, store }
+  const node = opts.node ?? new FakeNode()
+  const receiver = new TransferReceiver(verifier, tags, contacts, store, node)
+  return { receiver, verifier, tags, contacts, store, node }
 }
 
 // ---------------------------------------------------------------------------
@@ -529,6 +551,98 @@ describe("TransferReceiver", () => {
       if (result.status !== "accepted") throw new Error("unreachable")
       expect(result.transaction.from).toBe(SENDER_L2)
       expect(store.addCalls).toHaveLength(1)
+    })
+  })
+
+  // ---------------------------------------------------------------------------
+  // Unit 5: block-not-yet-available defer + receipt-derived blockNumber override
+  // ---------------------------------------------------------------------------
+  describe("receipt probe (Unit 5)", () => {
+    it("defers with block-not-yet-available + pendingHint when receipt has no blockNumber", async () => {
+      const node = new FakeNode()
+      node.impl = async () => ({ status: "pending" }) // blockNumber undefined
+      const { receiver, verifier, store } = buildReceiver({ node })
+
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("deferred")
+      if (result.status !== "deferred") throw new Error("unreachable")
+      expect(result.reason).toBe("block-not-yet-available")
+      expect(result.pendingHint).toBeDefined()
+      expect(result.pendingHint?.txHash).toBe(TX_HASH)
+      expect(result.pendingHint?.senderTag).toBe("alice")
+      expect(result.pendingHint?.tokenSymbol).toBe("USDC")
+      expect(result.pendingHint?.tokenDecimals).toBe(6)
+      expect(result.pendingHint?.memo).toBe("thanks")
+      expect(result.pendingHint?.xmtpMessageId).toBe("xmtp-msg-1")
+      expect(result.pendingHint?.claims.sender).toBe(SENDER_L2)
+      expect(result.pendingHint?.claims.recipient).toBe(SELF_L2)
+      // Receipt probe ran; verifier did NOT run (no block yet).
+      expect(node.calls).toEqual([TX_HASH])
+      expect(verifier.calls).toHaveLength(0)
+      expect(store.addCalls).toHaveLength(0)
+    })
+
+    it("receipt has blockNumber → verifier called with receipt-derived blockNumber", async () => {
+      // Sender payload claims blockNumber=12345; receipt returns 12345 (the
+      // receipt-derived value is still what the verifier receives).
+      const node = new FakeNode()
+      node.impl = async () => ({ status: "checkpointed", blockNumber: 12345 })
+      const { receiver, verifier, store } = buildReceiver({ node })
+
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      expect(verifier.calls).toHaveLength(1)
+      expect(verifier.calls[0].claims.blockNumber).toBe(12345)
+      expect(verifier.calls[0].message.blockNumber).toBe(12345)
+      expect(store.addCalls).toHaveLength(1)
+    })
+
+    it("override wins: payload blockNumber=42, receipt blockNumber=43 → verifier sees 43", async () => {
+      const node = new FakeNode()
+      node.impl = async () => ({ status: "checkpointed", blockNumber: 43 })
+      const { receiver, verifier } = buildReceiver({ node })
+
+      const input = sampleInput({
+        content: sampleContent({
+          offchainEvent: {
+            ciphertext: paddedCiphertext(),
+            recipient: SELF_L2,
+            contractAddress: TOKEN_ADDR,
+            txHash: TX_HASH,
+            anchorBlockTimestamp: "1715000000",
+            // Sender's stale hint:
+            blockNumber: 42,
+          },
+        }),
+      })
+
+      const result = await receiver.processMessage(input)
+
+      expect(result.status).toBe("accepted")
+      expect(verifier.calls).toHaveLength(1)
+      // Override applied to BOTH envelope and claims.
+      expect(verifier.calls[0].claims.blockNumber).toBe(43)
+      expect(verifier.calls[0].message.blockNumber).toBe(43)
+    })
+
+    it("defers with node-unavailable when getTxReceipt throws", async () => {
+      const node = new FakeNode()
+      node.impl = async () => {
+        throw new Error("node 503")
+      }
+      const { receiver, verifier, store } = buildReceiver({ node })
+
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("deferred")
+      if (result.status !== "deferred") throw new Error("unreachable")
+      expect(result.reason).toBe("node-unavailable")
+      // No verifier call, no hint payload (driver leaves cursor unmoved).
+      expect(result.pendingHint).toBeUndefined()
+      expect(verifier.calls).toHaveLength(0)
+      expect(store.addCalls).toHaveLength(0)
     })
   })
 })

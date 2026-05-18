@@ -242,7 +242,7 @@ describe("withdrawRaceHandlers — replayTerminalRaceRecords", () => {
     const { stub: storage, calls: storageCalls } = makeStorageStub(withdrawal)
     const { stub: tracker, calls: trackerCalls } = makeTrackerStub()
 
-    // Codex round-5 NICE-TO-HAVE: force replay's OUTER catch to run.
+    // Force replay's OUTER catch to run.
     // `cancelByLocalId` rejection is caught inside `handleWithdrawRaceTerminal`,
     // so the replay-level catch isn't exercised. Make `getByL2TxHash` throw —
     // it sits between the inner load try/catch and the switch's per-branch

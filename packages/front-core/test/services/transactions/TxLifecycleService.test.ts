@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
 
 // Mock utils/faucet first
-vi.mock("../../src/utils/faucet", () => ({
+vi.mock("src/utils/faucet", () => ({
   faucetAssets: [
     {
       name: "WETH",
@@ -27,8 +27,8 @@ vi.mock("../../src/utils/faucet", () => ({
 }))
 
 // Mock backend
-vi.mock("../../src/core", async () => {
-  const actual = await vi.importActual("../../src/core")
+vi.mock("src/core", async () => {
+  const actual = await vi.importActual("src/core")
   return {
     ...actual,
     ASSET_CONSTANTS: {
@@ -78,25 +78,25 @@ vi.mock("../../src/core", async () => {
   }
 })
 
-import { TransactionService, TransactionStorage, TransactionTracker } from "../../src/core"
+import { TxLifecycleService, TransactionStorage, TransactionTracker } from "src/core"
 import {
   QueueStatus,
   TransactionProgress,
   PaylinkActionEnum,
   TokenActionEnum,
 } from "@obsidion/sdk"
-import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
-import { TOKEN_ACTIONS } from "../../src/core/services/transactions/constants"
+import type { TokenInTxService, Transaction, FaucetActionEnum } from "src/types"
+import { TOKEN_ACTIONS } from "src/core/services/transactions/constants"
 import EventEmitter from "eventemitter3"
 
 // Mock the services
-vi.mock("../../src/core/storages/TransactionStorage")
-vi.mock("../../src/core/services/transactions/TransactionTracker")
+vi.mock("src/core/storages/TransactionStorage")
+vi.mock("src/core/services/transactions/TransactionTracker")
 
-describe("TransactionService", () => {
-  let manager: TransactionService
+describe("TxLifecycleService", () => {
+  let manager: TxLifecycleService
   let mockQueueService: any
-  let mockTransactionService: any
+  let mockTransactionStorage: any
   let mockToken: TokenInTxService
 
   beforeEach(() => {
@@ -105,10 +105,10 @@ describe("TransactionService", () => {
 
     // Reset singleton instance
     // @ts-expect-error - accessing private property for testing
-    TransactionService.instance = null
+    TxLifecycleService.instance = null
 
     // Get fresh instance
-    manager = TransactionService.getInstance()
+    manager = TxLifecycleService.getInstance()
 
     // Setup mock token
     mockToken = {
@@ -139,7 +139,7 @@ describe("TransactionService", () => {
     vi.mocked(TransactionTracker.getInstance).mockReturnValue(mockQueueService)
 
     // Setup mock transaction service
-    mockTransactionService = {
+    mockTransactionStorage = {
       addTokenTransaction: vi.fn(),
       addFaucetTransaction: vi.fn(),
       createPaylinkTransaction: vi.fn(),
@@ -154,7 +154,7 @@ describe("TransactionService", () => {
 
     // Mock TransactionStorage instance methods via the singleton getter
     vi.mocked(TransactionStorage.get).mockReturnValue(
-      mockTransactionService as unknown as TransactionStorage,
+      mockTransactionStorage as unknown as TransactionStorage,
     )
   })
 
@@ -164,8 +164,8 @@ describe("TransactionService", () => {
 
   describe("getInstance", () => {
     it("should return singleton instance", () => {
-      const instance1 = TransactionService.getInstance()
-      const instance2 = TransactionService.getInstance()
+      const instance1 = TxLifecycleService.getInstance()
+      const instance2 = TxLifecycleService.getInstance()
       expect(instance1).toBe(instance2)
     })
   })
@@ -183,7 +183,7 @@ describe("TransactionService", () => {
         status: QueueStatus.PENDING,
       })
 
-      expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addTokenTransaction).toHaveBeenCalledWith(
         action,
         mockToken,
         "pending",
@@ -204,7 +204,7 @@ describe("TransactionService", () => {
         status: QueueStatus.PENDING,
       })
 
-      expect(mockTransactionService.addFaucetTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addFaucetTransaction).toHaveBeenCalledWith(
         mockToken,
         "pending",
         txHash,
@@ -225,7 +225,7 @@ describe("TransactionService", () => {
         payToEmailSecret: "secret123",
       })
 
-      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         action,
@@ -240,7 +240,7 @@ describe("TransactionService", () => {
       )
     })
 
-    it("should create paylink transaction with flavor='zk' (U3 widening)", () => {
+    it("should create paylink transaction with flavor='zk'", () => {
       // Locks the third member of the widened flavor union — without this,
       // a future validator narrowing would silently regress ZK claim rows.
       const queueId = "queue-zk"
@@ -252,7 +252,7 @@ describe("TransactionService", () => {
         token: mockToken,
       })
 
-      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalledWith(
         queueId,
         txHash,
         action,
@@ -294,7 +294,7 @@ describe("TransactionService", () => {
       manager.recordTransaction(queueId, txHash, action)
 
       // Token transaction should not be added
-      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
       // Should still update transaction hash with error
       expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
         queueId,
@@ -349,7 +349,7 @@ describe("TransactionService", () => {
       expect(queueId).toBe("queue123")
 
       // Verify transaction was created with txHash
-      expect(mockTransactionService.addTokenTransaction).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.addTokenTransaction).toHaveBeenCalledWith(
         action,
         mockToken,
         undefined,
@@ -371,7 +371,7 @@ describe("TransactionService", () => {
       manager.recordTransaction(queueId, txHash, action)
 
       // No token transaction should be created
-      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
     })
   })
 
@@ -393,7 +393,7 @@ describe("TransactionService", () => {
 
       // Verify transaction was synced
       expect(mockQueueService.getQueue).toHaveBeenCalled()
-      expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
         expect.objectContaining({ id: "queue123" }),
       ])
     })
@@ -406,7 +406,7 @@ describe("TransactionService", () => {
         manager.updateTransactionHash("nonexistent", "0xtxhash")
       }).not.toThrow()
 
-      expect(mockTransactionService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
     })
   })
 
@@ -427,7 +427,7 @@ describe("TransactionService", () => {
       )
 
       // Verify transaction completion
-      expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.SUCCESS,
         expect.any(Number),
@@ -450,7 +450,7 @@ describe("TransactionService", () => {
       )
 
       // Verify transaction completion
-      expect(mockTransactionService.updateTransactionCompletion).toHaveBeenCalledWith(
+      expect(mockTransactionStorage.updateTransactionCompletion).toHaveBeenCalledWith(
         queueId,
         QueueStatus.FAILED,
         expect.any(Number),
@@ -489,7 +489,7 @@ describe("TransactionService", () => {
       )
 
       // Verify transaction sync
-      expect(mockTransactionService.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).toHaveBeenCalledWith([
         expect.objectContaining({
           id: "queue123",
           status,
@@ -519,12 +519,12 @@ describe("TransactionService", () => {
         },
       ]
 
-      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getTransactions()
 
       expect(result).toEqual(mockTransactions)
-      expect(mockTransactionService.getTransactions).toHaveBeenCalled()
+      expect(mockTransactionStorage.getTransactions).toHaveBeenCalled()
     })
   })
 
@@ -554,7 +554,7 @@ describe("TransactionService", () => {
         },
       ]
 
-      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getActiveTransactions()
 
@@ -576,7 +576,7 @@ describe("TransactionService", () => {
         },
       ]
 
-      mockTransactionService.getTransactions.mockResolvedValue(mockTransactions)
+      mockTransactionStorage.getTransactions.mockResolvedValue(mockTransactions)
 
       const result = await manager.getActiveTransactions()
 
@@ -588,7 +588,7 @@ describe("TransactionService", () => {
     it("should clear all transactions", () => {
       manager.clearTransactions()
 
-      expect(mockTransactionService.clearTransactions).toHaveBeenCalled()
+      expect(mockTransactionStorage.clearTransactions).toHaveBeenCalled()
     })
   })
 
@@ -603,7 +603,7 @@ describe("TransactionService", () => {
       manager.recordTransaction("queue123", txHash, TOKEN_ACTIONS.SEND)
 
       // Transaction should not be added if queue fails
-      expect(mockTransactionService.addTokenTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addTokenTransaction).not.toHaveBeenCalled()
     })
 
     it("should handle empty queue when updating progress", () => {
@@ -614,7 +614,7 @@ describe("TransactionService", () => {
         manager.updateTransactionProgress("queue123", QueueStatus.PENDING, 0)
       }).not.toThrow()
 
-      expect(mockTransactionService.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.updateActiveTransactionsFromQueue).not.toHaveBeenCalled()
     })
 
     it("should handle missing required parameters for recordTransaction gracefully", () => {
@@ -623,7 +623,7 @@ describe("TransactionService", () => {
 
       // Missing token for faucet transaction - should not throw
       manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
-      expect(mockTransactionService.addFaucetTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.addFaucetTransaction).not.toHaveBeenCalled()
 
       // Clear mocks before next test
       vi.clearAllMocks()
@@ -634,7 +634,7 @@ describe("TransactionService", () => {
         recipient: "user@example.com",
         flavor: "email",
       })
-      expect(mockTransactionService.createPaylinkTransaction).toHaveBeenCalled()
+      expect(mockTransactionStorage.createPaylinkTransaction).toHaveBeenCalled()
 
       vi.clearAllMocks()
 
@@ -645,7 +645,7 @@ describe("TransactionService", () => {
         token: mockToken,
         recipient: "user@example.com",
       })
-      expect(mockTransactionService.createPaylinkTransaction).not.toHaveBeenCalled()
+      expect(mockTransactionStorage.createPaylinkTransaction).not.toHaveBeenCalled()
     })
   })
 })

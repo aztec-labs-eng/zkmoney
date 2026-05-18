@@ -1,7 +1,7 @@
 /**
  * SDK-side canonical declaration of `PendingTxRecord` and its boundary types.
  *
- * The wallet writes records of this shape from inside `sendTx` (R18). The
+ * The wallet writes records of this shape from inside `sendTx`. The
  * concrete store implementation that owns persistence — encrypted on-disk
  * (`PendingTxStore` in `front-core`) or in-memory (`InMemoryPendingTxStore`,
  * default) — implements `IPendingTxStore` against THIS shape so the wallet
@@ -43,7 +43,7 @@ export interface PendingTxRecord {
   /** Per-tx expiry anchor (kernel `expirationTimestamp`) — passive eviction hard stop. */
   readonly expiresAtMs: number
 
-  /** Wall-clock at submission. Used by U10 visibility-threshold gating. */
+  /** Wall-clock at submission. Used by visibility-threshold gating. */
   readonly submittedAt: number
 
   /**
@@ -76,7 +76,7 @@ export interface PendingTxRecord {
  * Encoded form of `ExecutionPayload` for at-rest serialization. Composed of
  * upstream member schemas — there is no top-level `ExecutionPayload.schema`.
  *
- * This shape is what `EncryptedStorageAdapter` (U6) sees on the wire; the
+ * This shape is what `EncryptedStorageAdapter` sees on the wire; the
  * encryption layer wraps the JSON-stringified bytes. Both encrypted and
  * in-memory stores honor the same encoded shape so behavior is identical
  * regardless of backing store.
@@ -101,7 +101,7 @@ export interface EncodedFeeOptions {
 }
 
 /**
- * TTL ceiling (R18). A record is considered expired when `Date.now()` is past
+ * TTL ceiling. A record is considered expired when `Date.now()` is past
  * `min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS)` plus the
  * `CLOCK_SKEW_MARGIN_MS` slop on the read side.
  *

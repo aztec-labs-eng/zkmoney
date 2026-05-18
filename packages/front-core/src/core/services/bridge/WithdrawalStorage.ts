@@ -10,9 +10,8 @@
  * mined and is used as a secondary lookup for tracker/relayer flows.
 
  *
- * This store does NOT extend DepositStorage or share its DepositRecord shape
- * (see mobile-bridge-local-storage-architecture-requirements.md R1–R3). The
- * activity tab / linked-wallet detail merge both shapes via
+ * This store does NOT extend DepositStorage or share its DepositRecord shape.
+ * The activity tab / linked-wallet detail merge both shapes via
  * ActivityFeed.
  */
 
@@ -224,7 +223,7 @@ export class WithdrawalStorage {
     }
     // Late-event guard: a `done` row outranks any cancel.
     if (existing.phase === "done") return existing
-    // Codex round-1 SHOULD-FIX: idempotence guard for already-cancelled rows.
+    // Idempotence guard for already-cancelled rows.
     // Without this, a stale pre-submit cancel route arriving after a
     // `via-on-chain-race` race-terminal would clobber the canonical
     // race cancelReason with `before-signing`, scrambling the UI's

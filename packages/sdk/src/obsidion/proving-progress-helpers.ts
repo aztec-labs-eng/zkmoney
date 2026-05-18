@@ -16,7 +16,7 @@ type ProveTxFn = (
 
 /**
  * Defensive abort-check helper used by the wallet's `withProvingScope` body
- * and by `proveTxWithProgress` at the pre/post `pxe.proveTx` seams (R8).
+ * and by `proveTxWithProgress` at the pre/post `pxe.proveTx` seams.
  *
  * If the registered `ProvingOperationContext`'s abort signal fired, throws an
  * `AbortError` (via {@link makeAbortError}). The wallet's outer `sendTx` catch
@@ -39,10 +39,10 @@ export function throwIfCancelled(): void {
  * prover (BBRNPrivateKernelProver on mobile). On non-mobile, the upstream
  * WASM prover does not emit, so progression is intentionally partial.
  *
- * R8: emits an explicit pre- and post-`pxe.proveTx` abort check. The
+ * Emits an explicit pre- and post-`pxe.proveTx` abort check. The
  * pre-check rejects the cooperative cancel before any expensive work begins;
  * the post-check rejects the cancel that arrived during proving so the
- * caller's submit path is not entered. The mobile prover/simulator (U4)
+ * caller's submit path is not entered. The mobile prover/simulator
  * also throws `AbortError` from inside `proveTx` itself when the signal
  * fires mid-circuit; this helper handles the cooperative-abort case
  * (no native injection) symmetrically.
@@ -60,12 +60,12 @@ export async function proveTxWithProgress(
   const opId = provingProgress.getCurrentOperationContext()?.operationId
   provingProgress.emitStageStart(ProvingStage.Simulating, opId)
   try {
-    // Pre-prove abort seam (R8). Must run AFTER the stage emit so a UI that
+    // Pre-prove abort seam. Must run AFTER the stage emit so a UI that
     // briefly shows "Simulating…" before cancel detection still clears via
     // the catch-block's `emitReset`.
     throwIfCancelled()
     const result = await pxe.proveTx(txRequest, proveOpts)
-    // Post-prove abort seam (R8). The native prover may have already thrown
+    // Post-prove abort seam. The native prover may have already thrown
     // its own AbortError; if not, the cooperative-cancel path lands here.
     throwIfCancelled()
     return result

@@ -1,6 +1,6 @@
 /**
  * Pure helper that builds a `TxExecutionRequest` targeting the obsidion alpha
- * account contract's `entrypoint_cancel(...)` private function (U5a).
+ * account contract's `entrypoint_cancel(...)` private function.
  *
  * The cancel entrypoint authenticates by master-key knowledge — there is no
  * Schnorr signature, no app payload, no `execute_calls` beyond the FPC fee
@@ -14,11 +14,11 @@
  *
  * The helper is intentionally pure (no PXE/node IO) so it can be unit-tested
  * without a sandbox. `ObsidionWallet.proveCancel` does the IO (read pending
- * record, R6 receipt probe, run prove inside `withProvingScope`).
+ * record, receipt probe, run prove inside `withProvingScope`).
  *
  * Mirrors the ABI shape of `recover_account` from `recovery.ts` since both
  * use the same master-key-knowledge auth pattern + FPC-fee-only call shape.
- * The Noir variant ships in U5b's contract changes (already merged); the
+ * The Noir variant ships in the contract changes (already merged); the
  * artifact at `packages/contracts/src/artifacts/ObsidionAccountAlpha.ts`
  * exposes:
  *   entrypoint_cancel(fee_method: u8, fee_call: FunctionCall, tx_nonce: Field,

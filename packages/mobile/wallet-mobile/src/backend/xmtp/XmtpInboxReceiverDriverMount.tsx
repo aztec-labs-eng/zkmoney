@@ -28,10 +28,13 @@ import {
   useAssetContext,
   useAztecContext,
   type IStorageAdapter,
+  type PendingHintNodeLike,
+  type PendingHintTxReceiptLike,
   type TransactionStoreWrites,
 } from "@obsidion/front-core"
 
 import { ENS_GATEWAY_URL } from "../../config"
+import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
@@ -62,12 +65,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     getSecretKeyRef.current = getSecretKey
   }, [obsidionAccount, rollupAddress, getSecretKey])
 
-  console.log("[XmtpDriverMount] deps state", {
-    tokenService: !!tokenService,
-    obsidionAccount: !!obsidionAccount,
-    rollupAddress: !!rollupAddress,
-  })
-
   // Restore the XMTP client on warm start. The `XmtpClientManager` singleton
   // gets wiped on every Metro hot reload (and on cold start before any
   // onboarding code runs again), so without this effect the manager stays
@@ -81,41 +78,34 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
   // short-circuiting on the cached `client === null` + `state.status` mix.
   useEffect(() => {
     if (!obsidionAccount) {
-      console.log("[XmtpDriverMount] warm-start eval", { reason: "no-account" })
       return
     }
     const manager = XmtpClientManager.getInstance()
     const status = manager.getState().status
     if (manager.isReady()) {
-      console.log("[XmtpDriverMount] warm-start eval", { reason: "ready" })
       return
     }
     if (status === "initializing") {
-      console.log("[XmtpDriverMount] warm-start eval", { reason: "initializing" })
       return
     }
-    console.log("[XmtpDriverMount] warm-start eval", { reason: "kicking", status })
     let cancelled = false
     void (async () => {
       try {
         if (status === "error") {
           await manager.reset()
         }
-        // SecureKeys.loadMasterSecret is not serialized on the native side —
-        // concurrent JSI callers (DepositFlow, useAccount.getAccountContract,
-        // etc.) can collide and one of them fails with KeyStoreError. If our
-        // call lost the race, `authService.getSecretKey()` swallows the
-        // error and returns undefined. Since `obsidionAccount` being truthy
-        // proves the secret exists in the keystore, retry with backoff
-        // instead of giving up — staying `idle` here strands the receiver
-        // driver until the next manual reload.
+        // MobileAlphaAuthService.getSecretKey() de-duplicates parallel
+        // callers via inFlightMSK, so concurrent JSI loads no longer
+        // collide. The retry remains as defense-in-depth for transient
+        // bridge failures during warm start — the native module may not
+        // be ready immediately on first frame, and a missing-account-
+        // but-secret-exists race during account hydration can transiently
+        // return undefined. Both conditions resolve within a few hundred
+        // milliseconds, so a bounded retry survives them without
+        // stranding the receiver driver in idle.
         const secret = await loadSecretWithRetry(getSecretKeyRef, () => cancelled)
-        console.log("[XmtpDriverMount] secret resolved", { ok: !!secret })
         if (!secret || cancelled) return
         const result = await new XmtpIdentityService().prepareXmtpIdentity(secret)
-        console.log("[XmtpDriverMount] prepareXmtpIdentity result", {
-          status: result.status,
-        })
       } catch (err) {
         console.warn("[XmtpInboxReceiverDriverMount] warm-start XMTP bootstrap failed:", err)
       }
@@ -126,9 +116,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
   }, [obsidionAccount])
 
   useEffect(() => {
-    console.log("[XmtpDriverMount] subscribe path eval", {
-      ready: !!tokenService && !!obsidionAccount && !!rollupAddress,
-    })
     if (!tokenService || !obsidionAccount || !rollupAddress) return
 
     // Wait until the XMTP client is ready before constructing the driver —
@@ -229,7 +216,31 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         },
       }
 
-      const receiver = new TransferReceiver(verifier, tags, contacts, store, receiverLogger)
+      // Structural node adapter so front-core stays @aztec-free at runtime.
+      // The Aztec `TxStatus` enum's string values match `AztecReceiptStatus`.
+      const nodeAdapter: PendingHintNodeLike = {
+        getTxReceipt: async (txHash: string): Promise<PendingHintTxReceiptLike> => {
+          // Lazy import — the only @aztec/stdlib symbol needed at runtime.
+          const { TxHash } = await import("@aztec/stdlib/tx")
+          const receipt = await obsidionWallet.node.getTxReceipt(TxHash.fromString(txHash))
+          return {
+            status: receipt.status as PendingHintTxReceiptLike["status"],
+            blockNumber: receipt.blockNumber,
+          }
+        },
+      }
+
+      // Shared singleton — the poller mount must see writes from this one.
+      const hintStore = await getOrCreateHintStore(asyncStorage)
+
+      const receiver = new TransferReceiver(
+        verifier,
+        tags,
+        contacts,
+        store,
+        nodeAdapter,
+        receiverLogger,
+      )
 
       const currentAccount = async (): Promise<CurrentAccountInfo | null> => {
         const account = obsidionAccountRef.current
@@ -251,6 +262,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           receiver,
           currentAccount,
           asyncStorage,
+          hintStore,
           // TODO(testing-only): drop debug:true once the receive flow is
           // exercised end-to-end. Verbose per-cycle logs to diagnose why the
           // bot's payment isn't lighting the bell.
@@ -274,7 +286,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     }
 
     const unsubscribe = manager.subscribe((state) => {
-      console.log("[XmtpDriverMount] subscribe state seen", { status: state.status })
       if (state.status !== "ready") return
       void ensureDriver()
     })

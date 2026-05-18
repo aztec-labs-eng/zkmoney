@@ -916,7 +916,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   }
 
   // Generate new section. Sort paylink keys alphabetically (matching the
-  // initial U1 layout) so reordering doesn't churn the diff.
+  // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
     ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
@@ -2060,7 +2060,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
-      // that compile paylinks but don't trigger the U3 USDC/emailRegistry
+      // that compile paylinks but don't trigger the USDC/emailRegistry
       // auto-refresh hook leave the snapshot stale.
       await refreshPaylinkClassIdSnapshot()
 

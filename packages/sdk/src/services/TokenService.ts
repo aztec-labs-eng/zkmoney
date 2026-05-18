@@ -1,9 +1,10 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { type OffchainMessage } from "@aztec/aztec.js/contracts"
 import { TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
@@ -335,27 +336,100 @@ export class TokenService extends ServiceContractBase {
 
   /**
    * Verify an off-chain `TokenTransferEventMessage` (broadcast over XMTP by a
-   * sender) against the recipient's local PXE state. Drives `offchain_receive`
-   * to surface the note locally, then cross-checks the `TransferEvent` log
-   * for `{from, to, amount}`.
+   * sender) against the recipient's local PXE state.
    *
-   * Note: the vendored `AssertedTokenContract.transfer` does NOT emit
-   * `TransferEvent` — the event type lives in the artifact for forward-compat
-   * with the obsidion-token flow but the bridge surface itself never emits.
-   * As a result this method currently returns `false` for AssertedToken-only
-   * deploys. It stays on the surface so XMTP receiver wiring compiles and so
-   * a follow-up that adds an event-emitting path on the bridge can flip the
-   * verifier on without an API change.
+   * AssertedToken's `transfer` does NOT emit a `TransferEvent`, so the
+   * previous obsidion-token verifier path (drive `offchain_receive` then
+   * cross-check a `TransferEvent` log for `{from, to, amount}`) collapses
+   * here. The XMTP envelope is sender-signed at a higher layer; verification
+   * is reduced to:
+   *   1. envelope metadata matches claims (contract, recipient, txHash)
+   *   2. `offchain_receive` simulation succeeds for the recipient (so the
+   *      ciphertext decrypts to a valid note and PXE surfaces it locally)
+   * A follow-up that restores an event-emitting path on the bridge can
+   * tighten this to event-based amount verification.
    */
   public async consumeTransferEventAndVerifyClaims(
-    _message: TokenTransferEventMessage,
-    _claims: TokenTransferEventClaims,
+    message: TokenTransferEventMessage,
+    claims: TokenTransferEventClaims,
   ): Promise<boolean> {
-    // AssertedToken does not emit a TransferEvent and does not expose
-    // offchain_receive. The XMTP receiver wiring keeps this method on the
-    // surface so it compiles; it returns false until an event-emitting path
-    // is added on the bridge.
-    return false
+    try {
+      const bridgeContract = await this.requireBridgeContract()
+
+      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
+      if (!message.recipient.equals(claims.recipient)) return false
+      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
+
+      await bridgeContract.methods
+        .offchain_receive([
+          {
+            ciphertext: message.ciphertext,
+            recipient: message.recipient,
+            // eslint-disable-next-line camelcase
+            tx_hash: message.txHash.hash,
+            // eslint-disable-next-line camelcase
+            anchor_block_timestamp: message.anchorBlockTimestamp,
+          },
+        ])
+        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
+
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  public async mintToken(
+    recipient: AztecAddress,
+    amount: string,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+    }>,
+  ) {
+    this.assertPositiveAmount(amount, "Mint")
+    this.emitInit()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
+
+    const bridgeContract = await this.requireBridgeContract()
+
+    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+
+    const humanReadableAmount = await this.formatAmount(rawAmount)
+
+    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+
+    const initFn = async () => {
+      const interaction = bridgeContract.methods.mint_to_private(recipient, rawAmount)
+      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
+    }
+
+    const buildResult = ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient,
+    }: {
+      txHash: string
+      receipt: unknown
+      amount: bigint
+      humanReadableAmount: string
+      recipient: AztecAddress
+    }) => ({
+      txHash,
+      receipt,
+      amount,
+      humanReadableAmount,
+      recipient: recipient.toString(),
+    })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   // ============================================================
@@ -452,18 +526,54 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
-    const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
-    if (typeof equals === "function") {
-      return equals.call(actual, expected)
+  /**
+   * Build a `TokenTransferEventMessage` from the offchain messages emitted
+   * during a private transfer. Used by the XMTP early-broadcast call site
+   * (`usePaymentFlow`) at txHash-time — i.e. immediately after
+   * `aztecNode.sendTx` returns, BEFORE the receipt exists. The caller
+   * supplies the current node head as the `blockNumber` hint; the receiver
+   * overrides it with the receipt-derived block before verifying (codec is
+   * unchanged).
+   *
+   * Returns `undefined` when no matching offchain message exists for the
+   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
+   * recipient mismatch).
+   *
+   * Inputs the caller already has at txHash-time:
+   *   - `offchainMessages`: from `result.sentTx`
+   *   - `recipient`: the send target
+   *   - `txHash`: the resolved `result.txHash`
+   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
+   */
+  public buildPreMineTransferEventMessage({
+    offchainMessages,
+    recipient,
+    txHash,
+    blockNumber,
+  }: {
+    offchainMessages: OffchainMessage[]
+    recipient: AztecAddress
+    txHash: TxHash
+    blockNumber: number
+  }): TokenTransferEventMessage | undefined {
+    const message = offchainMessages.find(
+      (candidate) =>
+        candidate.contractAddress.equals(this.requireTokenAddress()) &&
+        candidate.recipient.equals(recipient),
+    )
+
+    if (!message) {
+      return undefined
     }
 
-    const toString = (actual as { toString?: () => string } | undefined)?.toString
-    if (typeof toString !== "function") {
-      return false
+    return {
+      ciphertext: message.payload,
+      recipient: message.recipient,
+      contractAddress: message.contractAddress,
+      txHash,
+      anchorBlockTimestamp: message.anchorBlockTimestamp,
+      blockNumber,
     }
-
-    return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
   }
 
   private txHashesEqual(left: TxHash, right: TxHash): boolean {

@@ -39,7 +39,7 @@ struct WithdrawFundsContentView: View {
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
         if value <= 0 { return false }
-        // Prevent over-withdraw at the UI layer (R7). Real validation happens
+        // Prevent over-withdraw at the UI layer. Real validation happens
         // at submit time too; this is a fast gate for Continue button state.
         if viewModel.balanceRaw > 0 && value > viewModel.balanceRaw { return false }
         return true
@@ -332,7 +332,7 @@ struct WithdrawFundsContentView: View {
 
     private func withdrawConfirmationSheet(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 32) {
-            // U2 cancel-refactor: the X (close) button drives the cancel
+            // the X (close) button drives the cancel
             // surface during the `sending` step. `dismissBack` fires
             // `onBack`, which the TS layer routes through `handleWithdrawBack`
             // — during `sending`, that calls `withdrawFlow.cancel()` which

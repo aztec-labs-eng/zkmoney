@@ -54,7 +54,7 @@ import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } fro
 import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
 
 /**
- * Locally-defined `AbortError` factory + `checkAbort()` helper for U4 of the
+ * Locally-defined `AbortError` factory + `checkAbort()` helper for the
  * cancel/speed-up plan. Mirrors `makeAbortError()` from
  * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
  * here because the SDK's cancel barrel is not yet re-exported and the
@@ -68,7 +68,7 @@ function makeAbortError(): Error {
 }
 
 /**
- * Cooperative phase-boundary abort check (U4). Reads the wallet's registered
+ * Cooperative phase-boundary abort check. Reads the wallet's registered
  * `ProvingOperationContext.abortController.signal` from the proving-progress
  * singleton and throws `AbortError` if it has fired. Defensive — does not rely
  * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).

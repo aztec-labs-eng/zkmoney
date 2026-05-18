@@ -58,7 +58,7 @@ export type ReplacementLegKind = Extract<TxKind, "cancel" | "speedup">
  *                           Only emitted from the wallet's sendTx catch on AbortError.
  * - `mined-as-original`   — original tx mined; replacement (cancel/speedup) lost.
  * - `mined-as-replacement`— replacement mined; original fenced via nullifier collision.
- * - `already-mined-skip`  — R6: original already mined when proveCancel/proveSpeedUp was
+ * - `already-mined-skip`  — original already mined when proveCancel/proveSpeedUp was
  *                           invoked, so no replacement was submitted (no fee charged).
  * - `both-failed`         — both legs reached non-success terminal state.
  * - `submit-error`        — the replacement tx never made it past node.sendTx.
@@ -73,7 +73,7 @@ export type TxRaceTerminalState =
 
 /**
  * Reason populated alongside `submit-error` terminal state.
- * `submit-rejected-duplicate-nullifier-unknown` is R16's "node rejected with
+ * `submit-rejected-duplicate-nullifier-unknown` is the "node rejected with
  * duplicate-nullifier but neither leg mined yet — keep polling" case.
  */
 export type TxRaceErrorReason =

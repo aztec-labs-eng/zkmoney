@@ -258,12 +258,12 @@ export class PaylinkService extends ServiceBase {
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
 
-    // Pre-leaf cancel gate (U2). Closes the seconds-long window between
+    // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
     // `withProvingScope` finally opens. An ids-first Back during this window
     // calls `useInFlowCancel.cancel()` → `'no-active-prove'`; without this
     // gate the hook silent-no-ops while the leaf continues and submits.
-    // Throws the MARKED variant so U4's hook catch can distinguish
+    // Throws the MARKED variant so the hook catch can distinguish
     // hook-owned terminalize from orchestrator-owned terminalize.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
@@ -330,9 +330,9 @@ export class PaylinkService extends ServiceBase {
       txHash,
     )
 
-    // Pre-leaf cancel gate (U2). PaylinkService is both router AND leaf for
+    // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
-    // throw the MARKED AbortError so U4's hook catch routes the
+    // throw the MARKED AbortError so the hook catch routes the
     // terminalize through the hook-owned path.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
@@ -433,7 +433,7 @@ export class PaylinkService extends ServiceBase {
       })
     }
 
-    // U2: route through `wallet.sendTx` with the onProven hook so the deposit
+    // route through `wallet.sendTx` with the onProven hook so the deposit
     // tx becomes (a) cancellable both off-chain (via requestLocalCancel
     // aborting the prove) and on-chain (via proveCancel which pushes the
     // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`
@@ -498,7 +498,7 @@ export class PaylinkService extends ServiceBase {
     if (extractedCiphertext === undefined) {
       // Defensive: onProven didn't fire (would only happen if the wallet
       // skipped the callback site entirely, e.g. via the parked-fast-path
-      // before U2 wires onProven into that branch). Surface as a hard
+      // before onProven is wired into that branch). Surface as a hard
       // error so the paylink isn't silently broken.
       throw new Error(
         "PaylinkService.createPaylinkContract: ciphertext was not extracted from the proven tx",

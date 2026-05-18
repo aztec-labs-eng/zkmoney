@@ -38,7 +38,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
   }
 
   /**
-   * Send a token transfer. THROWS on failure (U1 cancel-refactor):
+   * Send a token transfer. THROWS on failure:
    * - `tokenService` not available → throws Error.
    * - Invalid recipient or amount → throws Error.
    * - Service-side rejection (incl. AbortError, SubmittedPendingRecordPersistError) → rethrows.
@@ -92,17 +92,17 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      // U1 (async-send): forward the caller-supplied `operationId` so
+      // forward the caller-supplied `operationId` so
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
       // Round-6 (immediate-cancel-dismiss): also forward `isCancelled`.
-      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
+      const txHandle = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
         ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
       })
 
-      setSendTxHash(sentTx.txHash.toString())
-      return sentTx
+      setSendTxHash(txHandle.txHash.toString())
+      return txHandle
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong")
       throw err

@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: profile gate counts for `entrypoint_cancel` versus a
+ * Testnet E2E: profile gate counts for `entrypoint_cancel` versus a
  * comparable regular `entrypoint` tx of the same payload.
  *
  * Answers: "how many gates does the cancel tx consume?" — both totals

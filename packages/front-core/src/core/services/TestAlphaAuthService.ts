@@ -20,7 +20,7 @@ const TEST_K256_KEY = "test_k256_private_key"
  * currently injects `TestModeAsyncStorageMasterKeyVault` (plain
  * AsyncStorage, no biometric gating) so on-device automation never
  * triggers a Face ID prompt; production mode uses
- * `SecureKeysMasterKeyVault` (iOS Keychain, biometric-gated) and is
+ * the iOS Keychain via `SecureKeys.*` (biometric-gated) and is
  * not constructed by this class.
  *
  * Use with EXPO_PUBLIC_IS_TEST_ACCOUNT=true for E2E testing with Maestro.
@@ -111,7 +111,7 @@ export class TestAlphaAuthService implements AlphaAuthService {
       try {
         const mskHex = await this.vault.load()
         if (!mskHex) {
-          // R10 boot-path partial-state detection: if K256 is present in
+          // Boot-path partial-state detection: if K256 is present in
           // storage but the vault has no MSK, the install is in the
           // upgrade-without-Reset state (old test build wrote MSK to the
           // Keychain-backed vault; new build reads from a different
@@ -228,7 +228,7 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }> {
     // F1 (Codex Stage 4 MUST-FIX): validate raw storage + vault presence
     // BEFORE constructing any AlphaAuthProvider. Calling getAuthProvider()
-    // first would cache an EcdsaK256AlphaAuthProvider on `this`; if R10's
+    // first would cache an EcdsaK256AlphaAuthProvider on `this`; if the
     // partial-state mismatch then fires, the service is left with a
     // working signer for an account in invalid state — a later
     // getAuthProvider() call would observe partial auth without re-reading
@@ -240,7 +240,7 @@ export class TestAlphaAuthService implements AlphaAuthService {
     if (!k256KeyHex && !mskHex) {
       throw new Error("No test account found in storage")
     }
-    // R10 partial-state recovery: K256 in storage but vault MSK missing
+    // Partial-state recovery: K256 in storage but vault MSK missing
     // happens when a tester upgrades from a pre-vault build without
     // wiping AsyncStorage. Surface a deterministic re-onboard error so
     // the UI can route to Reset App rather than silently misbehaving.

@@ -21,12 +21,12 @@ export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true
 // failure is visible in TestFlight/App Store crash logs rather than a
 // silently-wrong-behavior shipping. See
 // docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md
-// (R9, U4) for rationale.
+// for rationale.
 if (IS_TEST_ACCOUNT && !__DEV__) {
   throw new Error(
     "EXPO_PUBLIC_IS_TEST_ACCOUNT=true must not ship in a release build. " +
       "Set the EAS production profile to override it, then rebuild. " +
-      "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md (R9, U4).",
+      "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md.",
   )
 }
 
@@ -64,8 +64,7 @@ export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 
-// XMTP identity is served from ens-gateway after the consolidation
-// (docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md).
+// XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.
 
 /** Active rollup id used when resolving tags to L2 addresses. */

@@ -20,7 +20,7 @@ struct ClaimPaylinkContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                // U5 cancel-refactor: suppress the persistent back arrow's
+                // suppress the persistent back arrow's
                 // tap while `"cleaning-up"` is showing so a confused second
                 // tap can't double-fire (the hook latches anyway, but
                 // hiding the affordance keeps user intent crisp). All
@@ -287,7 +287,7 @@ struct ClaimPaylinkContentView: View {
             // Dedicated Cancel affordance during proving. Routes through
             // the same ids-first cancel path as the ScreenNavBar back arrow
             // — the user just gets a clearer, more discoverable button
-            // (parity with U6's refund Cancel button in `refundingView`).
+            // (parity with the refund Cancel button in `refundingView`).
             Button(action: { onCancelClaim?() }) {
                 Text("Cancel")
                     .font(.appCardTitle)
@@ -304,7 +304,7 @@ struct ClaimPaylinkContentView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - Cleaning Up Step (U5 cancel-refactor)
+    // MARK: - Cleaning Up Step
 
     /// Rendered while the cancel orchestrator drains the aborted prove and
     /// the storage writeback resolves. Mirrors the `claimingStep` shell

@@ -1,10 +1,9 @@
 /**
  * Shared types for the on-device bridge-flow stores.
  *
- * Deposit and withdrawal records are disjoint (see
- * `docs/brainstorms/mobile-bridge-local-storage-architecture-requirements.md`
- * R1–R3) — this module hosts withdrawal-specific types and the small set of
- * types that the activity aggregator uses to unify both flows at read time.
+ * Deposit and withdrawal records are disjoint — this module hosts
+ * withdrawal-specific types and the small set of types that the activity
+ * aggregator uses to unify both flows at read time.
  */
 
 import type { QueueStatus } from "@obsidion/sdk"

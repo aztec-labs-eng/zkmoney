@@ -32,6 +32,8 @@ export type {
   VerifiedTransferEvent,
 } from "../../../../front-core/src/xmtp/receiverTypes"
 
+export { TransferReceiver } from "../../../../front-core/src/xmtp/TransferReceiver"
+
 export { TagService } from "../../../../front-core/src/core/services/TagService"
 export type {
   TagLookupResult,
@@ -72,6 +74,23 @@ export type {
 
 export { RecordStorage } from "../../../../front-core/src/core/services/bridge/RecordStorage"
 export type { RecordStorageOptions } from "../../../../front-core/src/core/services/bridge/RecordStorage"
+
+export { PendingReceiveHintStore } from "../../../../front-core/src/core/services/transactions/PendingReceiveHintStore"
+export { PendingReceiveHintPoller } from "../../../../front-core/src/core/services/transactions/PendingReceiveHintPoller"
+export { OutgoingBroadcastQueue } from "../../../../front-core/src/core/services/xmtp/OutgoingBroadcastQueue"
+export type {
+  NodeLike as PendingHintNodeLike,
+  TxReceiptLike as PendingHintTxReceiptLike,
+} from "../../../../front-core/src/core/services/transactions/nodeLike"
+export type {
+  PendingReceiveHintRecord,
+  PendingHintDiscardReason,
+  UpsertHintInput,
+  UpsertHintResult,
+} from "../../../../front-core/src/core/services/transactions/types"
+
+export { TransferBroadcaster } from "../../../../front-core/src/xmtp/TransferBroadcaster"
+export type { BroadcastInput, BroadcastStatus } from "../../../../front-core/src/xmtp/types"
 
 export { WITHDRAWAL_TERMINAL_PHASES } from "../../../../front-core/src/core/services/bridge/types"
 export type {
@@ -161,9 +180,9 @@ export class TestAlphaAuthService {
   }
 }
 
-export class TransactionService {
+export class TxLifecycleService {
   static get(): never {
-    return unsupportedFrontCoreExport("TransactionService")
+    return unsupportedFrontCoreExport("TxLifecycleService")
   }
 }
 

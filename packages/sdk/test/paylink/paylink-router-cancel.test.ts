@@ -1,5 +1,5 @@
 /**
- * Unit tests for the PaylinkService cancel-orchestrator gates (U2).
+ * Unit tests for the PaylinkService cancel-orchestrator gates.
  *
  * - `claimPaylink` router: `isCancelled` returning `true` AFTER
  *   `reconstructPaylinkContractAndConsumeNote` and BEFORE leaf dispatch
@@ -80,7 +80,7 @@ const sampleClaimParams = {
   ciphertext: [Fr.fromString("0xaa")],
 }
 
-describe("PaylinkService.claimPaylink — isCancelled gate (U2)", () => {
+describe("PaylinkService.claimPaylink — isCancelled gate", () => {
   let getClaimServiceSpy: any
   let leafClaimPayment: any
 
@@ -159,7 +159,7 @@ describe("PaylinkService.claimPaylink — isCancelled gate (U2)", () => {
   })
 })
 
-describe("PaylinkService.refundPaylink — isCancelled gate + kind spread (U2)", () => {
+describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () => {
   // Spy on `sendAndWait` to capture the merged sendOptions without driving
   // the real interaction.send / wallet pipeline.
   function spySendAndWait(service: any): Array<any> {

@@ -161,7 +161,7 @@ function computeRowVisibilityFlags(args: {
   if (!args.pending) {
     return { canShowCancel: false }
   }
-  // U4 detail-sheet cleanup: pre-submit Cancel is no longer surfaced through
+  // pre-submit Cancel is no longer surfaced through
   // the activity sheet — the in-flow modal owns the pre-submit Cancel
   // affordance now. The detail sheet's Cancel button is post-submit-only
   // (on-chain replacement-tx race), gated on the pending record being
@@ -378,7 +378,7 @@ export function transformTransactions(
     // txHash, Cancel would flicker false during this window. The
     // queueId-only check is monotonic — true from row creation to
     // terminal write — so visibility is continuous.
-    // U4 detail-sheet cleanup: removed the `isPreSubmitSynth` admission.
+    // removed the `isPreSubmitSynth` admission.
     // Pre-submit Cancel is owned by the in-flow modal now; the detail-sheet
     // Cancel button is strictly the post-submit on-chain race path.
     const flags = computeRowVisibilityFlags({
@@ -388,13 +388,13 @@ export function transformTransactions(
       now: opts.now,
     })
 
-    // U6: paylink rows have `token?: TokenInTxService` (optional in the
+    // paylink rows have `token?: TokenInTxService` (optional in the
     // type), but the cancellable filter ensures `token != null` so this is
     // a safe non-null read. Default to 0/0 if token is somehow missing —
     // the row still renders, just without a fiat figure.
     const tokenAmount = tx.token?.amount ?? 0
     const tokenPrice = tx.token?.price ?? 0
-    // Codex round-3 MUST-FIX (U7/R6): emit `flowKind` on the activity row DTO
+    // Emit `flowKind` on the activity row DTO
     // so SwiftUI surfaces (CancelConfirmSheet, TxRaceTerminalPill,
     // eligibilityMicrocopy) can render kind-aware copy. Distinct from
     // `legKind` (original-vs-replacement-leg) — `flowKind` is the original
@@ -427,9 +427,9 @@ export function transformTransactions(
       // `hasPendingRecord` becomes true past the visibility threshold and
       // `computeRowVisibilityFlags` would otherwise surface the Cancel
       // affordance for these rows. The override is necessary, not
-      // redundant. See plan 2026-05-12-002 R3.
+      // redundant.
       canShowCancel: isPaylinkClaim || isPaylinkRefund ? false : flags.canShowCancel,
-      // U1+U5: synth-row identifying fields. `queueId` survives the synth →
+      // synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
       // for the detail sheet. `txHash` is the real on-chain hash (empty
       // until `patchTxHashForQueue` runs) — distinct from the overloaded
@@ -438,7 +438,7 @@ export function transformTransactions(
       operationId: tx.operationId,
       txHash: tx.txHash || undefined,
       detailedStatus: tx.detailedStatus,
-      // U3: pre-derived high-level pill, forwarded onto the detail DTO.
+      // pre-derived high-level pill, forwarded onto the detail DTO.
       // Race-terminal state is layered in by the remediation hook.
       highLevelStatus: deriveHighLevelStatus({
         detailedStatus: tx.detailedStatus,
@@ -449,7 +449,7 @@ export function transformTransactions(
 }
 
 /**
- * U3 (async-send pill): map the row's `detailedStatus` (and the optional race
+ * map the row's `detailedStatus` (and the optional race
  * terminal state from the remediation hook) to the high-level pill string the
  * detail sheet renders. Pure projection — derived once and forwarded; the
  * sheet does not own derivation. See plan lines 169-182.
@@ -524,7 +524,7 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
 }
 
 /**
- * U5: high-level pill projection for withdraw rows. Distinguishes
+ * high-level pill projection for withdraw rows. Distinguishes
  * cancel-driven failures ("cancelled") from generic L1-redeem failures
  * ("failed") via the new `cancelReason` field.
  */
@@ -539,7 +539,7 @@ function deriveWithdrawalHighLevelStatus(
 }
 
 /**
- * U5: terminal phase label for withdraw rows that branches on
+ * terminal phase label for withdraw rows that branches on
  * `cancelReason`. Failed-with-cancel-reason renders as "Cancelled" instead
  * of "Failed" so the activity-row presenter doesn't conflate the two.
  */
@@ -571,13 +571,13 @@ export function transformInFlightWithdrawals(
         pending: true,
         phaseLabel: terminalLabel ?? bridgePhaseSubline(w.phase),
         avatar: { type: "brandGradientIcon" as const, name: "arrow.up" },
-        // U5: surface synth-row identifying fields so the activity-row
+        // surface synth-row identifying fields so the activity-row
         // mount gate can resolve the cancel sheet for pre-submit-phase
         // withdraw rows. `canShowCancel` is monotonically true while the
         // L2 burn is being prepared (`phase === "submitting"`); flips
         // false once the row reaches `l2_mined` or any terminal phase.
         legKind: "send" as const,
-        // Codex round-4 MUST-FIX (U7/R6): emit flowKind so withdraw
+        // Emit flowKind so withdraw
         // activity rows render the right kind-aware copy when the user
         // opens the detail sheet's CancelConfirmSheet / TxRaceTerminalPill
         // / eligibility microcopy. Without this, withdraw rows fall back
@@ -608,12 +608,12 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
       kind: "withdraw",
       pending: isPending,
       avatar: { type: "brandGradientIcon", name: "arrow.up" },
-      // U5: same fields as the in-flight transformer, projected onto
+      // same fields as the in-flight transformer, projected onto
       // every withdraw row in the merged feed. Terminal rows have
       // `canShowCancel === false` (gated on phase === "submitting") so
       // the cancel sheet doesn't surface on already-mined / failed rows.
       legKind: "send" as const,
-      // Codex round-4 MUST-FIX (U7/R6): mirror flowKind onto the
+      // Mirror flowKind onto the
       // post-merge withdraw rows so the detail-sheet wire path renders
       // kind-aware copy uniformly across in-flight + completed rows.
       flowKind: "withdraw" as const,
@@ -669,17 +669,17 @@ function buildTxDetailDTO(
     // affordance renders. `remediation` mirrors the
     // `useActivityRowRemediation` hook output.
     leg: tx.legKind,
-    // Codex round-3 MUST-FIX (U7/R6): forward the original tx flow kind onto
+    // Forward the original tx flow kind onto
     // the detail DTO so SwiftUI surfaces (CancelConfirmSheet,
     // TxRaceTerminalPill, eligibilityMicrocopy) can render kind-aware copy.
     flowKind: tx.flowKind,
     canShowCancel: tx.canShowCancel,
     remediation,
-    // U1+U5: forward synth-row identifying fields so the detail sheet mount
+    // forward synth-row identifying fields so the detail sheet mount
     // gate keeps the sheet open for pre-submit rows (txHash === "").
     queueId: tx.queueId,
     operationId: tx.operationId,
-    // U3: high-level pill string. Race-terminal state (`mined-as-replacement`
+    // high-level pill string. Race-terminal state (`mined-as-replacement`
     // / `cancelled-local`) is layered onto this in `TxDetailWithRemediation`
     // because that information lives in the remediation hook.
     highLevelStatus: tx.highLevelStatus,
@@ -727,7 +727,7 @@ function TxDetailWithRemediation(props: {
   wallet: ObsidionWallet
   onClose: () => void
   /**
-   * U4: live `detailedStatus` for the row, sourced from `mergedTransactions`.
+   * live `detailedStatus` for the row, sourced from `mergedTransactions`.
    * Re-rendered on every queue/storage tick so the cancel router sees the
    * up-to-date pre/post-submit state. Distinct from `baseDetail` (the
    * snapshot taken at sheet-open) — the snapshot can become stale across
@@ -767,10 +767,10 @@ function TxDetailWithRemediation(props: {
     txLifecycleService,
     row: {
       canShowCancel: baseDetail.canShowCancel === true,
-      // `submittedAt` is informational only on the hook side — the U10
+      // `submittedAt` is informational only on the hook side — the
       // visibility flag above is the load-bearing input.
       submittedAt: 0,
-      // U4: thread the synth-row identifying fields so the hook can detect
+      // thread the synth-row identifying fields so the hook can detect
       // pre-submit eligibility and route the cancel router off-chain. The
       // `detailedStatus` here comes from `liveDetailedStatus` so cancel-router
       // reads see the up-to-date stage, not the stale sheet-open snapshot.
@@ -788,7 +788,7 @@ function TxDetailWithRemediation(props: {
     },
   })
 
-  // U4 detail-sheet cleanup: dropped the four-row stage feed for transfer-
+  // dropped the four-row stage feed for transfer-
   // kind rows. The in-flow modal owns the proving UX now; the detail sheet
   // stays terminal-focused. Bridge-kind rows still populate `steps` via
   // `buildBridgeTxDetailDTO`, which is unaffected.
@@ -801,7 +801,7 @@ function TxDetailWithRemediation(props: {
   // detail. Defaults: leg falls back to baseDetail.leg (the row's own
   // kind from `transformTransactions`); reason is undefined for non
   // submit-error terminals.
-  // U3: layer race-terminal state onto the high-level pill so a post-submit
+  // layer race-terminal state onto the high-level pill so a post-submit
   // on-chain cancel reads "Cancelled". The `detailedStatus`-derived pill
   // from `buildTxDetailDTO` covers the steady-state cases; this overrides
   // only when the remediation hook sees a race terminal.
@@ -814,12 +814,12 @@ function TxDetailWithRemediation(props: {
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
-      // U4 round-1 MUST-FIX (Codex): only clear `steps` for transfer-kind
+      // only clear `steps` for transfer-kind
       // rows — the modal owns proving UX for those. Bridge-kind rows
       // (deposit/withdrawal) populate `steps` from `buildBridgeTxDetailDTO`
       // and need them preserved so the SwiftUI detail sheet can render
       // L1/L2 phase tracking. Withdraw rows pass through this wrapper
-      // because the U6 mount gate admits them; an unconditional `steps:[]`
+      // because the mount gate admits them; an unconditional `steps:[]`
       // here would erase their bridge phase feed. Paylink + incomingRequest
       // collapse to transferSent/transferReceived in the kindMap, so the
       // two-kind check is sufficient.
@@ -855,7 +855,7 @@ function TxDetailWithRemediation(props: {
       highLevelStatus: layeredHighLevelStatus,
       remediation: {
         inFlight: remediation.inFlight === "cancel" ? "cancel" : null,
-        // U12-followup #1: drives the SwiftUI button↔spinner toggle. Without
+        // Drives the SwiftUI button↔spinner toggle. Without
         // this the activity-row Cancel button stayed tappable mid-prove and
         // the user could double-tap. With it, `inFlightStatusView` renders
         // ("Preparing cancellation…" / "Cancelling…") and the buttons hide.
@@ -875,13 +875,13 @@ function TxDetailWithRemediation(props: {
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
-              // FIX-MED2 (cancel-tx review round-2): use the persisted race
+              // FIX-MED2 (cancel-tx review): use the persisted race
               // kind so terminal copy renders the replacement leg even after
               // `inFlight` goes null. `inFlight` is the in-flight indicator
               // and is correctly null once the race is terminal — using it
               // would make every terminal row look like a regular send.
               leg: remediation.terminalLeg ?? baseDetail.leg,
-              // Codex round-3 MUST-FIX (U7/R6): pass flowKind so the SwiftUI
+              // Pass flowKind so the SwiftUI
               // pill renders flow-aware copy.
               flowKind: baseDetail.flowKind,
               reason: remediation.errorReason,
@@ -899,19 +899,19 @@ function TxDetailWithRemediation(props: {
           (remediation.inFlight ?? remediation.terminalLeg) === "cancel" ? "cancel" : undefined,
         ),
         originalStillPending: remediation.isStillPending,
-        // U12-followup #2/#7: surface the cancel tx hash so the SwiftUI
+        // Surface the cancel tx hash so the SwiftUI
         // detail sheet can render a "Cancelled by Tx ID" info row. Only
         // non-empty for terminal cancel races that actually submitted a
         // replacement leg.
         replacementTxHash: remediation.replacementTxHash,
-        // U12-followup #8 + cancel-ui round-1 MUST-FIX 2: gate the
+        // Gate the
         // confirmation-sheet fee copy on the actual fee path. Under
         // `USE_SPONSOR_FPC` the sponsor pays the prove fee → $0 to user.
         // Off sponsor-FPC (SponsorZk + Quote fallback) the user pays a
         // real fee — until we wire a real estimate, fall through to "—"
         // so the copy doesn't lie.
         cancelFeeEstimate: cancelFeeCopy(),
-        // cancel-ui round-1 SHOULD-FIX 3: precise eligibility flag so the
+        // Precise eligibility flag so the
         // SwiftUI microcopy ("You can cancel until your payment mines.")
         // gates on actual eligibility instead of the coarse visibility
         // flag. Buttons stay on the visibility flag for continuous
@@ -946,9 +946,9 @@ function TxDetailWithRemediation(props: {
  * Map a `TxRaceTransitionalSignal` to user-facing copy for the SwiftUI
  * `inFlightStatusView`. The polling loop emits these on per-tick observations
  * that aren't yet terminal. Earlier we returned `null` for the
- * `replacement-tx-*` signals on the assumption they resolve in one tick —
- * Codex (cancel-ui review round-1 MUST-FIX) flagged that these signals can
- * persist (the original may stay pending and the replacement leg may be
+ * `replacement-tx-*` signals on the assumption they resolve in one tick,
+ * but these signals can persist (the original may stay pending and the
+ * replacement leg may be
  * genuinely dead). Suppressing then leaves the sheet stuck on the generic
  * "Cancelling…" copy with no indication that the cancellation died.
  *
@@ -1041,7 +1041,7 @@ export default function ActivityTab() {
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
 
-  // U10: subscribe to the wallet's persistent pending-tx store so the
+  // subscribe to the wallet's persistent pending-tx store so the
   // `canShowCancel` flag hides the moment a record is TTL-evicted or
   // terminal-removed. Prefer the wallet's injected store
   // (re-evaluates when the wallet appears post-boot) over the singleton
@@ -1108,7 +1108,7 @@ export default function ActivityTab() {
   const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
   const mergedTransactions = useMemo(() => {
-    // U10: `Date.now()` is evaluated on every memo recompute. The driving
+    // `Date.now()` is evaluated on every memo recompute. The driving
     // tick comes from `useTransactions`' 3s refresh, the
     // `pendingTxStore.onUpdated` subscription via `usePendingTxList`, AND
     // `terminalFlashTick` (alpha's bridge terminal-flash scheduler). All
@@ -1170,10 +1170,10 @@ export default function ActivityTab() {
       return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : selectedTx
     }
     if (selectedTx.kind === "withdrawal") {
-      // Smoke-feedback round-3 SHOULD-FIX (Codex): match by ANY of the
+      // Match by ANY of the
       // three identifiers the row could have been opened with. The sheet
       // can be opened pre-Mining (id = localId, no l2TxHash on the
-      // record) and then U2's `detailedStatusOff` patches `l2TxHash` —
+      // record) and then `detailedStatusOff` patches `l2TxHash` —
       // after which the bridge DTO's id flips from localId to l2TxHash.
       // A single `record.l2TxHash ?? record.localId === selectedTx.id`
       // lookup loses the match across that transition because the live
@@ -1358,7 +1358,7 @@ export default function ActivityTab() {
     return s
   }, [mergedTransactions])
 
-  // U6: mount gate widened to admit `withdrawal` rows alongside the existing
+  // mount gate widened to admit `withdrawal` rows alongside the existing
   // transferSent / transferReceived. Paylink rows already pass under
   // `transferSent` via the kindMap (outgoingLink → transferSent). Withdraw
   // rows project to `withdrawal`; the cancel-eligible window is the
@@ -1468,7 +1468,7 @@ export default function ActivityTab() {
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
           onOpenExplorer={handleOpenExplorer}
-          // U4: read the live detailedStatus + real txHash from the most
+          // read the live detailedStatus + real txHash from the most
           // recent merge so the cancel router sees the up-to-date stage
           // AND uses the real txHash patched by `patchTxHashForQueue` (not
           // the queueId masquerading as `id` during the MINING-pre-patch

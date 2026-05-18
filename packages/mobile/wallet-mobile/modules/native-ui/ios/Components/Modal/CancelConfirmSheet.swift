@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// Activity-row Cancel disclosure sheet (U12 / R21). Presented when the user
+/// Activity-row Cancel disclosure sheet. Presented when the user
 /// taps Cancel on a stuck pending tx in the activity detail view. Confirming
 /// fires the `onConfirm` callback, which the host hook (`useActivityRowRemediation`)
 /// translates into `wallet.proveCancel(originalTxHash)` → `txLifecycleService.startRace(_, 'cancel', _, 2.5)`.
-///
-/// Plan reference: `docs/plans/2026-04-29-004-feat-cancel-transaction-plan.md`
-/// line 1386.
 struct CancelConfirmSheet: View {
     let estimatedFee: String  // e.g. "$0.04" — computed React-side, passed in.
-    /// U7/R6 (Codex round-3): original-flow kind. Drives kind-aware copy
+    /// original-flow kind. Drives kind-aware copy
     /// across the title, primary button, and disclaimer. Defaults to
     /// `.send` so legacy callsites compile unchanged.
     var flowKind: ActivityTxFlowKind = .send
@@ -51,7 +48,7 @@ struct CancelConfirmSheet: View {
                 .font(.appSectionHead)
                 .foregroundColor(AppTheme.primaryText)
 
-            // cancel-ui round-1 SHOULD-FIX 4: constrain the fee string so a
+            // Constrain the fee string so a
             // long React-side payload doesn't wrap awkwardly or push the
             // explainer copy below. Two-line cap with tail truncation
             // preserves the prefix "Cancelling costs ~" while limiting any

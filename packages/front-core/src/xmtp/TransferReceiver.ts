@@ -17,6 +17,15 @@
  *      a security gate)
  *   5. forward-resolve `senderTag → senderL2Address` via the tag registry
  *   6. build verifier envelope + claims (`useRawAmount: true`)
+ *   6a. `node.getTxReceipt(txHash)` — if `receipt.blockNumber` is undefined
+ *       (tx not mined OR receiver's PXE hasn't scanned the block yet),
+ *       return `deferred("block-not-yet-available")` with `pendingHint`
+ *       populated; the driver writes the hint to `PendingReceiveHintStore`
+ *       before advancing the cursor and the `PendingReceiveHintPoller`
+ *       handles re-verification. If receipt has a `blockNumber`, override
+ *       envelope/claims `blockNumber` with the receipt-derived value (the
+ *       receipt is the authority; the sender's hint is untrusted) and
+ *       continue. On `getTxReceipt` throw, return `deferred("node-unavailable")`.
  *   7. verifier.verify(envelope, claims) — `consumeTransferEventAndVerifyClaims`
  *   8. authoritative recipient check: `event.to === currentAccount.l2Address`
  *      (defense-in-depth against adapter misconfiguration)
@@ -38,12 +47,14 @@ import type {
   ITagForwardResolver,
   ITokenTransferVerifier,
   OffchainTransferEnvelope,
+  PendingHintWritePayload,
   ReceiveInput,
   ReceiveStatus,
   RejectReason,
   TransactionStoreWrites,
   TransferEventClaimsEnvelope,
 } from "./receiverTypes.js"
+import type { NodeLike } from "../core/services/transactions/nodeLike.js"
 import type { TokenInTxService } from "../types/tokens.js"
 
 /** Mirror of the codec-side cap so the receiver's gate matches the wire format. */
@@ -62,6 +73,7 @@ export class TransferReceiver {
     private readonly tags: ITagForwardResolver,
     private readonly contacts: ContactsByL2,
     private readonly store: TransactionStoreWrites,
+    private readonly node: NodeLike,
     private readonly logger: ReceiverLogger = noopLogger,
   ) {}
 
@@ -151,10 +163,63 @@ export class TransferReceiver {
       useRawAmount: true,
     }
 
+    // 6a. Receipt probe. Source of truth for the block the tx was mined in.
+    //     - On node throw → transient defer; no verifier call, no hint write.
+    //     - No `blockNumber` on receipt → the tx is either still in mempool
+    //       (pre-mine / proposed) OR PXE hasn't scanned the including block
+    //       yet. Either way the verifier can't possibly succeed yet, so we
+    //       hand a hint payload to the driver and let the
+    //       `PendingReceiveHintPoller` re-attempt verification once the
+    //       receipt resolves with a block.
+    //     - `blockNumber` present → override the sender-supplied hint with
+    //       the receipt-derived value before invoking the verifier. The
+    //       receipt is the authority (the sender's `blockNumber` is
+    //       attacker-controlled).
+    let receiptBlockNumber: number | undefined
+    try {
+      const receipt = await this.node.getTxReceipt(content.offchainEvent.txHash)
+      receiptBlockNumber = receipt.blockNumber
+    } catch (cause) {
+      this.logger.warn("[TransferReceiver] node.getTxReceipt threw", {
+        txHash: content.offchainEvent.txHash,
+        cause: describeCause(cause),
+      })
+      return deferred("node-unavailable")
+    }
+
+    if (receiptBlockNumber === undefined) {
+      // Build the hint payload so the driver can write it before advancing
+      // the cursor. The receiver itself does no I/O on the hint store —
+      // keeping it pure makes the cursor-advance ordering testable from
+      // the driver layer.
+      const pendingHint: PendingHintWritePayload = {
+        txHash: content.offchainEvent.txHash,
+        hintPayload: envelope,
+        claims,
+        senderTag,
+        xmtpMessageId: input.xmtpMessageId,
+        memo: content.memo,
+        tokenSymbol: content.tokenSymbol,
+        tokenDecimals: content.decimals,
+      }
+      return deferred("block-not-yet-available", { pendingHint })
+    }
+
+    // Override block number with the receipt-derived value. Early-broadcast
+    // payloads carry a search-start hint; the receipt is the actual mined block.
+    const overriddenEnvelope: OffchainTransferEnvelope = {
+      ...envelope,
+      blockNumber: receiptBlockNumber,
+    }
+    const overriddenClaims: TransferEventClaimsEnvelope = {
+      ...claims,
+      blockNumber: receiptBlockNumber,
+    }
+
     // 7. Verifier — the cryptographic gate. Stateless from the receiver's
     //    perspective: a `false` return is mapped to a transient deferred,
     //    and the wiring decides when to flush to a final rejection.
-    const verifyResult = await this.verifier.verify(envelope, claims)
+    const verifyResult = await this.verifier.verify(overriddenEnvelope, overriddenClaims)
     if (!verifyResult.ok) {
       if (verifyResult.reason === "rejected") {
         return deferred("verifier-rejected-transient")
@@ -303,8 +368,16 @@ function rejected(reason: RejectReason, cause?: unknown): ReceiveStatus {
   return { status: "rejected", reason, cause }
 }
 
-function deferred(reason: DeferReason): ReceiveStatus {
-  return { status: "deferred", reason, retryAfter: undefined }
+function deferred(
+  reason: DeferReason,
+  extras: { pendingHint?: PendingHintWritePayload } = {},
+): ReceiveStatus {
+  return {
+    status: "deferred",
+    reason,
+    retryAfter: undefined,
+    pendingHint: extras.pendingHint,
+  }
 }
 
 function describeCause(cause: unknown): string {
