@@ -4,7 +4,7 @@ import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { type OffchainMessage } from "@aztec/aztec.js/contracts"
+import { type Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
 import { TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
@@ -51,13 +51,11 @@ export type TokenTransferEventClaims = {
 /**
  * Static token metadata. The consolidated bridge does not expose `name()` /
  * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
- * per `ContractName`. USDC / DAI / WETH all share the same bridge artifact
- * and are distinguished by their deployed address.
+ * per `ContractName`. Only USDC is shipped today; other token names fall back
+ * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
  */
 const TOKEN_METADATA: Record<string, Omit<Token, "address">> = {
   USDC: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
-  DAI: { name: "Dai Stablecoin", symbol: "DAI", decimals: DEFAULT_DECIMALS },
-  WETH: { name: "Wrapped Ether", symbol: "WETH", decimals: DEFAULT_DECIMALS },
 }
 
 const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
@@ -94,6 +92,7 @@ export class TokenService extends ServiceContractBase {
     tokenName: ContractName = "USDC",
     contractAddress?: AztecAddress,
     teeSigner?: TeeSigner,
+    relayerUrl?: string,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -115,6 +114,29 @@ export class TokenService extends ServiceContractBase {
         service.contractAddress = address
       } catch {
         // Token not deployed yet — that's OK for deploy scenarios
+      }
+    }
+
+    // Fetch the relayer's L2 sender address and register it so the PXE
+    // can discover incoming claim notes from the bridge-relayer. Ported
+    // verbatim from the legacy `TokenBridgeService.create` so the
+    // relayer-sender registration side effect is preserved once
+    // `TokenBridgeService` is deleted in U7.
+    if (relayerUrl) {
+      try {
+        const res = await fetch(`${relayerUrl}/relayer-address`)
+        if (res.ok) {
+          const { address } = (await res.json()) as { address: string }
+          if (address) {
+            await wallet.pxe.registerSender(AztecAddress.fromString(address))
+            console.log(
+              "[TokenService] Registered relayer as sender:",
+              address.slice(0, 10) + "...",
+            )
+          }
+        }
+      } catch (err) {
+        console.warn("[TokenService] Could not register relayer sender:", err)
       }
     }
 
@@ -158,6 +180,31 @@ export class TokenService extends ServiceContractBase {
       this.bridgeContract = contract as AssertedTokenContract
     }
     return this.bridgeContract
+  }
+
+  /**
+   * Public async accessor for the underlying bridge contract. Delegates to
+   * the private {@link requireBridgeContract} which hydrates from
+   * `contractAddress` if the cached `Contract` instance hasn't been wired yet
+   * — `TokenService.create` only sets `contractAddress`, so a sync accessor
+   * would return undefined for fresh services. Cross-instance callers
+   * (`PaylinkService` in U6, `TokenService.sendToken` / `exitToL1Private` in
+   * U4) `await` this before passing the result to `buildTeeOperation`.
+   */
+  public async getTokenContract(): Promise<Contract> {
+    return (await this.requireBridgeContract()) as unknown as Contract
+  }
+
+  /**
+   * Public accessor for the wired TEE signer. The inherited
+   * `ServiceContractBase.getTeeSigner()` is `protected`, so cross-instance
+   * callers (e.g. `PaylinkService` reaching through its `tokenService`
+   * reference in U6) can't reach it. This thin public wrapper exposes the
+   * same signer for those flows. In-class callers like `TokenService.sendToken`
+   * keep using the protected `this.getTeeSigner()` directly.
+   */
+  public teeSigner(): TeeSigner {
+    return this.getTeeSigner()
   }
 
   // ============================================================
@@ -446,6 +493,140 @@ export class TokenService extends ServiceContractBase {
     })
   }
 
+  /**
+   * Exit tokens from L2 private balance to L1. Burns tokens on L2 and emits an
+   * L2->L1 message for withdrawal on L1.
+   *
+   * The consolidated bridge holds the balance state directly, so there is no
+   * cross-contract burn and no `authwit_nonce`. The bridge's
+   * `withdraw(from, l1_recipient, amount)` performs the burn internally and
+   * emits the L2->L1 message.
+   *
+   * Ported from the legacy `TokenBridgeService.exitToL1Private` — body still
+   * uses the old `submitAndWait + submit()` path; U4 routes it through
+   * `buildTeeOperation + sendAndWait`. Keep behavior identical for now.
+   */
+  public async exitToL1Private(
+    l1Recipient: EthAddress,
+    amount: string,
+    options?: MethodOptions<{
+      userAccount?: Account
+      useRawAmount?: boolean
+      /**
+       * Resolves spend metadata for each nullified note the TEE will sign
+       * over. Production (mobile/web) callers obtain this via
+       * `ObsidionAccountContractManager.makeSpendMetadataResolver()`. Test
+       * fixtures bind it directly to `buildSpendMetadata` from
+       * `@oxide/oxide-client` for Schnorr-fixture accounts. Required because
+       * `withdraw` always nullifies spending notes.
+       */
+      resolveSpendMetadata?: SpendMetadataResolver
+    }>,
+  ) {
+    await this.ensureContractsRegistered()
+
+    const userAccount = options?.userAccount ?? this.account
+    const useRawAmount = options?.useRawAmount ?? false
+
+    const bridgeContract = await this.requireBridgeContract()
+    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
+
+    // Merge caller-supplied operationId / kind onto sendOptions. NOTE:
+    // routing through oxide's `submit()` means the underlying BatchCall.send
+    // bypasses `wallet.sendTx`, so the wallet-override's op-id minting /
+    // withProvingScope / persistPendingRecord / cancelled-local emit machinery
+    // does NOT fire for this flow. The merged options are still forwarded for
+    // metadata consistency and to expose the fee payment method to submit().
+    // See `ServiceBase.submitAndWait` for the full follow-up TODO.
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
+    const sendOptions =
+      options?.operationId !== undefined || options?.kind !== undefined
+        ? {
+            ...sendOptionsBase,
+            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
+            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
+          }
+        : sendOptionsBase
+
+    this.emitInit()
+
+    const humanReadableAmount = await this.formatAmount(rawAmount)
+
+    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-dispatch window. Mirrors the gate in
+    // `TokenService.sendToken` and `PaylinkService.claimPaylink` /
+    // `refundPaylink`. Caller (`useWithdrawFlow.submit`) discriminates the
+    // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
+    // seed-record teardown. Fires before `submit()` runs so a tap during
+    // simulate/sign is still honored at the boundary, even though
+    // post-prove cancel inside the submit pipeline is no longer wired.
+    if (options?.isCancelled?.()) {
+      throw makePaylinkPreDispatchAbortError()
+    }
+
+    const teeSigner = this.getTeeSigner()
+    const resolveSpendMetadata = options?.resolveSpendMetadata
+    if (!resolveSpendMetadata) {
+      throw new Error(
+        "[TokenService.exitToL1Private] `resolveSpendMetadata` is required: withdraw nullifies notes, and oxide's submit() needs a resolver to hydrate them for TEE signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
+      )
+    }
+
+    const paymentMethod = sendOptions.fee?.paymentMethod as
+      | SponsoredFeePaymentMethod
+      | undefined
+
+    const submitFn = async () => {
+      const { receipt } = await submit(
+        {
+          wallet: this.wallet,
+          node: this.wallet.node,
+          paymentMethod,
+        },
+        userAccount.getAddress(),
+        {
+          contract: bridgeContract,
+          signer: teeSigner,
+          operations: [
+            {
+              kind: "withdraw",
+              from: userAccount.getAddress(),
+              l1Recipient,
+              amount: rawAmount,
+            },
+          ],
+          resolveSpendMetadata,
+        },
+      )
+      return { receipt, amount: rawAmount, humanReadableAmount }
+    }
+
+    const buildResult = ({
+      txHash,
+      amount,
+      humanReadableAmount,
+      receipt,
+    }: {
+      txHash: string
+      amount: bigint
+      humanReadableAmount: string
+      receipt: TxReceipt
+    }) => ({
+      txHash,
+      amount,
+      humanReadableAmount,
+      l1Recipient: l1Recipient.toString(),
+      blockNumber: receipt.blockNumber,
+    })
+
+    return this.submitAndWait(submitFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
+    })
+  }
+
   // ============================================================
   // PUBLIC DEPLOY OPERATIONS
   // ============================================================
@@ -505,6 +686,70 @@ export class TokenService extends ServiceContractBase {
     await this.contractService.setContractAddress(this.contractName, this.bridgeContract.address)
 
     return this.bridgeContract
+  }
+
+  /**
+   * Deploy a fresh bridge instance. The consolidated bridge takes only the L1
+   * portal address; chain id is read from `context.chain_id()` at call time
+   * (matches oxide). Returned bridge owns balance storage directly.
+   *
+   * Ported from the legacy `TokenBridgeService.deployBridge`.
+   *
+   * Registry-key concern: the inherited `ServiceBase.deployContract` writes
+   * the deployed address under `this.contractName`. Calling `deployBridge`
+   * on a `TokenService` instance constructed with `tokenName = "USDC"` would
+   * therefore save the bridge address under `"USDC"`, corrupting the USDC
+   * token cache. Option (a) was picked: callers construct a dedicated
+   * `TokenService` with `tokenName = DEFAULT_CONTRACTS.assertedToken` JUST
+   * for the bridge deploy, matching the backend's existing
+   * `assertedToken` / `USDC` split (`packages/backend/src/deploy.ts:1793` vs
+   * `:1838`). The method body therefore does NOT special-case anything — it
+   * relies on the caller having instantiated this `TokenService` with the
+   * right `tokenName`. U7 updates the call sites accordingly.
+   */
+  public async deployBridge(
+    portal: EthAddress,
+    name: string,
+    symbol: string,
+    decimals: number,
+    minter: AztecAddress,
+    admin: AztecAddress,
+    options?: MethodOptions<{
+      deployerAccount?: Account
+    }>,
+  ): Promise<AssertedTokenContract> {
+    await this.ensureContractsRegistered()
+
+    const deployerAccount = options?.deployerAccount ?? this.account
+    const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
+
+    if (options?.profile) {
+      const bridgeArtifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.assertedToken,
+      )
+      const deployMethod = AssertedTokenContract.deploy(
+        this.wallet,
+        bridgeArtifact,
+        portal,
+        name,
+        symbol,
+        decimals,
+        minter,
+        admin,
+      )
+      await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
+    }
+
+    const bridge = await this.deployContract(
+      [portal, name, symbol, decimals, minter, admin],
+      sendOptions,
+      {
+        salt: Fr.random(),
+        universalDeploy: true,
+      },
+    )
+
+    return bridge as AssertedTokenContract
   }
 
   // ============================================================
