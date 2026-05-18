@@ -4,10 +4,14 @@ import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { type Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
-import { TxHash, type TxReceipt } from "@aztec/stdlib/tx"
+import {
+  type Contract,
+  type ContractFunctionInteraction,
+  type OffchainMessage,
+} from "@aztec/aztec.js/contracts"
+import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
-import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceContractBase, buildTeeOperation } from "./ServiceBase.js"
 import {
   ContractName,
   DEFAULT_CONTRACTS,
@@ -17,9 +21,35 @@ import {
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
-import { submit } from "@oxide/oxide-client/l2_operations.js"
+import type { Operation } from "@oxide/oxide-client/l2_operations.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
+
+/**
+ * Per-operation call builder for the asserted-token contract. Mirrors oxide's
+ * internal `buildOperationCall` switch at
+ * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed as the
+ * `buildOperationCall` closure to {@link buildTeeOperation} for token-only
+ * batches (transfer / withdraw). Paylink batches inject their own builder.
+ */
+function tokenBuildOperationCall(
+  contract: Contract,
+  op: Operation,
+  capsules: Capsule[],
+): ContractFunctionInteraction {
+  switch (op.kind) {
+    case "claim":
+      return contract.methods
+        .claim!(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+        .with({ capsules })
+    case "transfer":
+      return contract.methods
+        .transfer_private_to_private!(op.from, op.to, op.amount, 0)
+        .with({ capsules })
+    case "withdraw":
+      return contract.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
+  }
+}
 
 export type Token = {
   address: string
@@ -277,17 +307,12 @@ export class TokenService extends ServiceContractBase {
     const userAccount = options?.userAccount ?? this.account
     const useRawAmount = options?.useRawAmount ?? false
 
-    const bridgeContract = await this.requireBridgeContract()
-
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId onto sendOptions. NOTE: routing
-    // through oxide's `submit()` means the underlying BatchCall.send bypasses
-    // `wallet.sendTx`, so the wallet-override's op-id minting /
-    // withProvingScope / persistPendingRecord / cancelled-local emit machinery
-    // does NOT fire for this flow. The merged options are still forwarded for
-    // metadata consistency and to expose the fee payment method to submit().
-    // See `ServiceBase.submitAndWait` for the full follow-up TODO.
+    // Merge caller-supplied operationId onto sendOptions. With the U4 dispatch
+    // path (`buildTeeOperation` + `sendAndWait`), the final `BatchCall.send`
+    // routes back through `wallet.sendTx`, so op-id minting / withProvingScope
+    // / persistPendingRecord / cancelled-local emits fire as expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined
@@ -300,16 +325,15 @@ export class TokenService extends ServiceContractBase {
     // Closes the post-prep / pre-dispatch window. Caller
     // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
     // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
-    // and owns the synth-row terminalize. Fires before `submit()` runs.
+    // and owns the synth-row terminalize. Fires before `buildTeeOperation` runs.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
     }
 
-    const teeSigner = this.getTeeSigner()
     const resolveSpendMetadata = options?.resolveSpendMetadata
     if (!resolveSpendMetadata) {
       throw new Error(
-        "[TokenService.sendToken] `resolveSpendMetadata` is required: transfer nullifies notes, and oxide's submit() needs a resolver to hydrate them for TEE signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
+        "[TokenService.sendToken] `resolveSpendMetadata` is required: transfer nullifies notes, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
       )
     }
 
@@ -317,69 +341,87 @@ export class TokenService extends ServiceContractBase {
       | SponsoredFeePaymentMethod
       | undefined
 
-    const submitFn = async () => {
-      // The consolidated bridge owns balances directly, so private transfer
-      // routes through `transfer(from, to, amount)` on the bridge contract,
-      // wrapped in oxide's submit() so the TEE-attested DA capsules accompany
-      // the tx — without them, `validate_note` fails on PXE discovery and the
-      // recipient's note is silently dropped.
-      const { receipt } = await submit(
-        {
-          wallet: this.wallet,
-          node: this.wallet.node,
-          paymentMethod,
-        },
-        userAccount.getAddress(),
-        {
-          contract: bridgeContract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "transfer",
-              from: userAccount.getAddress(),
-              to: recipient,
-              amount: rawAmount,
-            },
-          ],
-          resolveSpendMetadata,
-        },
-      )
-      return { receipt, amount: rawAmount, humanReadableAmount, recipient }
-    }
-
-    const buildResult = ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient,
-    }: {
-      txHash: string
-      receipt: TxReceipt
-      amount: bigint
-      humanReadableAmount: string
-      recipient: AztecAddress
-    }) => ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient: recipient.toString(),
-      // TODO(xmtp-followup): oxide's `submit()` does its own BatchCall.send and
-      // does not expose the offchainEffects collected during simulation, so
-      // the XMTP `TransferBroadcaster` cannot attach the offchain message at
-      // this seam. Restoring this requires either an interceptor callback on
-      // submit() or vendor-copying submit() inline. Until then, the sender
-      // side broadcasts without `offchainEvent` (XMTP receiver still verifies
-      // the on-chain claim via `consumeTransferEventAndVerifyClaims`).
-      transferEventMessage: undefined as TokenTransferEventMessage | undefined,
-    })
-
-    return this.submitAndWait(submitFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-      operationId: options?.operationId,
-    })
+    return this.sendAndWait(
+      async () => {
+        // The consolidated bridge owns balances directly, so private transfer
+        // routes through `transfer_private_to_private(from, to, amount)`. The
+        // TEE-attested DA capsules built by `buildTeeOperation` accompany the
+        // tx — without them, `validate_note` fails on PXE discovery and the
+        // recipient's note is silently dropped.
+        const tokenContract = await this.getTokenContract()
+        const { batchCall, sendOpts } = await buildTeeOperation(
+          {
+            wallet: this.wallet,
+            node: this.wallet.node,
+            paymentMethod,
+          },
+          userAccount.getAddress(),
+          {
+            tokenContract,
+            signer: this.getTeeSigner(),
+            operations: [
+              {
+                kind: "transfer",
+                from: userAccount.getAddress(),
+                to: recipient,
+                amount: rawAmount,
+              },
+            ],
+            buildOperationCall: (op, capsules) =>
+              tokenBuildOperationCall(tokenContract, op, capsules),
+            resolveSpendMetadata,
+            additionalScopes: undefined,
+          },
+        )
+        return {
+          interaction: batchCall,
+          sendOpts,
+          amount: rawAmount,
+          humanReadableAmount,
+          recipient,
+        }
+      },
+      ({
+        txHash,
+        receipt,
+        offchainMessages,
+        amount,
+        humanReadableAmount,
+        recipient,
+      }: {
+        txHash: string
+        receipt: TxReceipt
+        offchainMessages: OffchainMessage[]
+        amount: bigint
+        humanReadableAmount: string
+        recipient: AztecAddress
+      }) => {
+        // XMTP early-broadcast: now that the dispatch path exposes
+        // `offchainMessages` from the real send, the sender can populate
+        // `transferEventMessage` instead of leaving it undefined. The mined
+        // `receipt.blockNumber` is the authoritative block hint.
+        const transferEventMessage = this.buildPreMineTransferEventMessage({
+          offchainMessages,
+          recipient,
+          txHash: TxHash.fromString(txHash),
+          blockNumber: Number(receipt.blockNumber ?? 0),
+        })
+        return {
+          txHash,
+          receipt,
+          amount,
+          humanReadableAmount,
+          recipient: recipient.toString(),
+          transferEventMessage,
+        }
+      },
+      {
+        sendOptions,
+        profile: options?.profile,
+        operationId: options?.operationId,
+        kind: options?.kind,
+      },
+    )
   }
 
   /**
@@ -502,9 +544,10 @@ export class TokenService extends ServiceContractBase {
    * `withdraw(from, l1_recipient, amount)` performs the burn internally and
    * emits the L2->L1 message.
    *
-   * Ported from the legacy `TokenBridgeService.exitToL1Private` — body still
-   * uses the old `submitAndWait + submit()` path; U4 routes it through
-   * `buildTeeOperation + sendAndWait`. Keep behavior identical for now.
+   * Ported from the legacy `TokenBridgeService.exitToL1Private` and routed
+   * through `buildTeeOperation + sendAndWait` (U4), so the final
+   * `BatchCall.send` flows back through `wallet.sendTx` and the
+   * proving-progress + persist + cancel pipeline fires.
    */
   public async exitToL1Private(
     l1Recipient: EthAddress,
@@ -528,16 +571,13 @@ export class TokenService extends ServiceContractBase {
     const userAccount = options?.userAccount ?? this.account
     const useRawAmount = options?.useRawAmount ?? false
 
-    const bridgeContract = await this.requireBridgeContract()
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge caller-supplied operationId / kind onto sendOptions. NOTE:
-    // routing through oxide's `submit()` means the underlying BatchCall.send
-    // bypasses `wallet.sendTx`, so the wallet-override's op-id minting /
-    // withProvingScope / persistPendingRecord / cancelled-local emit machinery
-    // does NOT fire for this flow. The merged options are still forwarded for
-    // metadata consistency and to expose the fee payment method to submit().
-    // See `ServiceBase.submitAndWait` for the full follow-up TODO.
+    // Merge caller-supplied operationId / kind onto sendOptions. With the U4
+    // dispatch path (`buildTeeOperation` + `sendAndWait`), the final
+    // `BatchCall.send` routes back through `wallet.sendTx`, so op-id minting /
+    // withProvingScope / persistPendingRecord / cancelled-local emits fire as
+    // expected.
     const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
     const sendOptions =
       options?.operationId !== undefined || options?.kind !== undefined
@@ -557,18 +597,16 @@ export class TokenService extends ServiceContractBase {
     // `TokenService.sendToken` and `PaylinkService.claimPaylink` /
     // `refundPaylink`. Caller (`useWithdrawFlow.submit`) discriminates the
     // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
-    // seed-record teardown. Fires before `submit()` runs so a tap during
-    // simulate/sign is still honored at the boundary, even though
-    // post-prove cancel inside the submit pipeline is no longer wired.
+    // seed-record teardown. Fires before `buildTeeOperation` runs so a tap
+    // during simulate/sign is still honored at the boundary.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
     }
 
-    const teeSigner = this.getTeeSigner()
     const resolveSpendMetadata = options?.resolveSpendMetadata
     if (!resolveSpendMetadata) {
       throw new Error(
-        "[TokenService.exitToL1Private] `resolveSpendMetadata` is required: withdraw nullifies notes, and oxide's submit() needs a resolver to hydrate them for TEE signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
+        "[TokenService.exitToL1Private] `resolveSpendMetadata` is required: withdraw nullifies notes, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
       )
     }
 
@@ -576,55 +614,64 @@ export class TokenService extends ServiceContractBase {
       | SponsoredFeePaymentMethod
       | undefined
 
-    const submitFn = async () => {
-      const { receipt } = await submit(
-        {
-          wallet: this.wallet,
-          node: this.wallet.node,
-          paymentMethod,
-        },
-        userAccount.getAddress(),
-        {
-          contract: bridgeContract,
-          signer: teeSigner,
-          operations: [
-            {
-              kind: "withdraw",
-              from: userAccount.getAddress(),
-              l1Recipient,
-              amount: rawAmount,
-            },
-          ],
-          resolveSpendMetadata,
-        },
-      )
-      return { receipt, amount: rawAmount, humanReadableAmount }
-    }
-
-    const buildResult = ({
-      txHash,
-      amount,
-      humanReadableAmount,
-      receipt,
-    }: {
-      txHash: string
-      amount: bigint
-      humanReadableAmount: string
-      receipt: TxReceipt
-    }) => ({
-      txHash,
-      amount,
-      humanReadableAmount,
-      l1Recipient: l1Recipient.toString(),
-      blockNumber: receipt.blockNumber,
-    })
-
-    return this.submitAndWait(submitFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-      operationId: options?.operationId,
-      kind: options?.kind,
-    })
+    return this.sendAndWait(
+      async () => {
+        const tokenContract = await this.getTokenContract()
+        const { batchCall, sendOpts } = await buildTeeOperation(
+          {
+            wallet: this.wallet,
+            node: this.wallet.node,
+            paymentMethod,
+          },
+          userAccount.getAddress(),
+          {
+            tokenContract,
+            signer: this.getTeeSigner(),
+            operations: [
+              {
+                kind: "withdraw",
+                from: userAccount.getAddress(),
+                l1Recipient,
+                amount: rawAmount,
+              },
+            ],
+            buildOperationCall: (op, capsules) =>
+              tokenBuildOperationCall(tokenContract, op, capsules),
+            resolveSpendMetadata,
+            additionalScopes: undefined,
+          },
+        )
+        return {
+          interaction: batchCall,
+          sendOpts,
+          amount: rawAmount,
+          humanReadableAmount,
+        }
+      },
+      ({
+        txHash,
+        amount,
+        humanReadableAmount,
+        receipt,
+      }: {
+        txHash: string
+        amount: bigint
+        humanReadableAmount: string
+        receipt: TxReceipt
+      }) => ({
+        txHash,
+        amount,
+        humanReadableAmount,
+        l1Recipient: l1Recipient.toString(),
+        blockNumber: receipt.blockNumber,
+      }),
+      {
+        sendOptions,
+        profile: options?.profile,
+        operationId: options?.operationId,
+        kind: options?.kind,
+      },
+    )
   }
 
   // ============================================================
