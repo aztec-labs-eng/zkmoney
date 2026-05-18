@@ -48,6 +48,8 @@ export type TokenTransferEventClaims = {
   useRawAmount?: boolean
 }
 
+const TRANSFER_EVENT_LOG_PREFIX = "[TokenService.transferEvent]"
+
 /**
  * Static token metadata. The consolidated bridge does not expose `name()` /
  * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
@@ -266,9 +268,7 @@ export class TokenService extends ServiceContractBase {
       )
     }
 
-    const paymentMethod = sendOptions.fee?.paymentMethod as
-      | SponsoredFeePaymentMethod
-      | undefined
+    const paymentMethod = sendOptions.fee?.paymentMethod as SponsoredFeePaymentMethod | undefined
 
     const submitFn = async () => {
       // The consolidated bridge owns balances directly, so private transfer
@@ -276,7 +276,7 @@ export class TokenService extends ServiceContractBase {
       // wrapped in oxide's submit() so the TEE-attested DA capsules accompany
       // the tx — without them, `validate_note` fails on PXE discovery and the
       // recipient's note is silently dropped.
-      const { receipt } = await submit(
+      const { receipt, offchainMessages } = await submit(
         {
           wallet: this.wallet,
           node: this.wallet.node,
@@ -297,36 +297,59 @@ export class TokenService extends ServiceContractBase {
           resolveSpendMetadata,
         },
       )
-      return { receipt, amount: rawAmount, humanReadableAmount, recipient }
+      return {
+        receipt,
+        offchainMessages,
+        amount: rawAmount,
+        humanReadableAmount,
+        recipient,
+      }
     }
 
     const buildResult = ({
       txHash,
       receipt,
+      offchainMessages,
       amount,
       humanReadableAmount,
       recipient,
     }: {
       txHash: string
       receipt: TxReceipt
+      offchainMessages: OffchainMessage[]
       amount: bigint
       humanReadableAmount: string
       recipient: AztecAddress
-    }) => ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient: recipient.toString(),
-      // TODO(xmtp-followup): oxide's `submit()` does its own BatchCall.send and
-      // does not expose the offchainEffects collected during simulation, so
-      // the XMTP `TransferBroadcaster` cannot attach the offchain message at
-      // this seam. Restoring this requires either an interceptor callback on
-      // submit() or vendor-copying submit() inline. Until then, the sender
-      // side broadcasts without `offchainEvent` (XMTP receiver still verifies
-      // the on-chain claim via `consumeTransferEventAndVerifyClaims`).
-      transferEventMessage: undefined as TokenTransferEventMessage | undefined,
-    })
+    }) => {
+      if (receipt.blockNumber === undefined) {
+        throw new Error(
+          "TokenService.sendToken: mined receipt missing blockNumber (cannot build transferEventMessage)",
+        )
+      }
+      const match = offchainMessages.find(
+        (candidate) =>
+          candidate.contractAddress.equals(this.requireTokenAddress()) &&
+          candidate.recipient.equals(recipient),
+      )
+      const transferEventMessage: TokenTransferEventMessage | undefined = match
+        ? {
+            ciphertext: match.payload,
+            recipient: match.recipient,
+            contractAddress: match.contractAddress,
+            txHash: receipt.txHash,
+            anchorBlockTimestamp: match.anchorBlockTimestamp,
+            blockNumber: Number(receipt.blockNumber),
+          }
+        : undefined
+      return {
+        txHash,
+        receipt,
+        amount,
+        humanReadableAmount,
+        recipient: recipient.toString(),
+        transferEventMessage,
+      }
+    }
 
     return this.submitAndWait(submitFn, buildResult, {
       sendOptions,
@@ -351,12 +374,28 @@ export class TokenService extends ServiceContractBase {
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
       const expectedTxHash = claims.txHash ?? message.txHash
-      const eventBlock = BlockNumber(Number(claims.blockNumber))
-      const toBlock = BlockNumber(eventBlock + 1)
+      // `claims.blockNumber` is a scan hint, not a strict claim — widen on both sides so a
+      // stale-by-one or already-mined-further hint still catches the event. PXE's
+      // `[fromBlock, toBlock)` is inclusive/exclusive, so bump toBlock by 1 to include the latest.
+      const hint = Number(claims.blockNumber)
+      const latest = Number(await this.wallet.node.getBlockNumber())
+      const fromBlock = BlockNumber(Math.max(0, hint - 1))
+      const toBlock = BlockNumber(Math.max(hint, latest) + 1)
 
-      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
-      if (!message.recipient.equals(claims.recipient)) return false
-      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
+      if (!message.contractAddress.equals(this.requireTokenAddress())) {
+        return false
+      }
+      if (!message.recipient.equals(claims.recipient)) {
+        return false
+      }
+      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) {
+        return false
+      }
+
+      console.log(`${TRANSFER_EVENT_LOG_PREFIX} offchain_receive simulate`, {
+        tx_hash_fr: message.txHash.hash.toString(),
+        anchor_block_timestamp: message.anchorBlockTimestamp.toString(),
+      })
 
       await bridgeContract.methods
         .offchain_receive([
@@ -376,8 +415,8 @@ export class TokenService extends ServiceContractBase {
         {
           contractAddress: this.requireTokenAddress(),
           txHash: expectedTxHash,
-          fromBlock: eventBlock,
-          toBlock: toBlock,
+          fromBlock,
+          toBlock,
           scopes: [claims.recipient],
         },
       )
@@ -501,6 +540,12 @@ export class TokenService extends ServiceContractBase {
 
     this.bridgeContract = deploy.contract as AssertedTokenContract
     this.contractAddress = this.bridgeContract.address
+    this.tokenInfo = {
+      address: this.bridgeContract.address.toString(),
+      name,
+      symbol,
+      decimals,
+    }
 
     await this.contractService.setContractAddress(this.contractName, this.bridgeContract.address)
 
