@@ -221,15 +221,19 @@ struct ContactDetailContentView: View {
 /// fine on older OSes.
 private struct SheetPresentationModifier: ViewModifier {
     func body(content: Content) -> some View {
+        // System drag indicator is hidden — `ContactChatDetailSheet`
+        // renders its own `SheetDragHandle`, matching the convention used
+        // by every other sheet in the app (`ContactConfirmationSheet`,
+        // `CancelConfirmSheet`, `AddContactSheetView`, etc.).
         if #available(iOS 16.4, *) {
             content
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
                 .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         } else {
             content
         }

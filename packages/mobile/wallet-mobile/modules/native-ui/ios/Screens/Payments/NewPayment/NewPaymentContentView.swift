@@ -62,7 +62,7 @@ struct NewPaymentContentView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
-                .padding(.bottom, 48)
+                .padding(.bottom, 140)
             }
             // Drop the keyboard as soon as the user starts scrolling so
             // it doesn't sit on top of the list during browsing.
@@ -412,30 +412,52 @@ struct NewPaymentContentView: View {
 
 // MARK: - Preview
 
-#Preview("Empty") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = []
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { _ in print("contact_tap") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
+private struct NewPaymentContentViewPreviewHost: View {
+    let contacts: [ContactOption]
+
+    var body: some View {
+        let vm = NewPaymentViewModel()
+        vm.visible = true
+        vm.showBack = true
+        vm.contacts = contacts
+        return ZStack(alignment: .bottom) {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            NewPaymentContentView(
+                viewModel: vm,
+                onBack: { print("back") },
+                onContactTap: { c in print("contact_\(c.tag)") },
+                onAddContactTap: { q in print("add_contact_\(q)") },
+                onGoToContactsTap: { print("go_to_contacts") },
+                onPaymentMethodTap: { id in print("method_\(id)") },
+                onDepositTap: { print("deposit") }
+            )
+
+            TabBarShell(viewModel: Self.previewTabBarViewModel())
+                .frame(height: 100)
+        }
+    }
+
+    /// Standard 4-tab layout used in production. Lets the previews render
+    /// with the same `TabBarShell` overlay React adds at runtime.
+    private static func previewTabBarViewModel() -> TabBarViewModel {
+        let vm = TabBarViewModel()
+        vm.activeTab = "payments"
+        vm.tabs = [
+            TabConfig(name: "index", label: "Home", icon: "house.fill"),
+            TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+            TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+            TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+        ]
+        return vm
     }
 }
 
+#Preview("Empty") {
+    NewPaymentContentViewPreviewHost(contacts: [])
+}
+
 #Preview("With Contacts") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = [
+    NewPaymentContentViewPreviewHost(contacts: [
         ContactOption(
             id: "1",
             name: "Alice",
@@ -457,17 +479,5 @@ struct NewPaymentContentView: View {
             address: "0xfeedface",
             addressKind: "tag"
         ),
-    ]
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { c in print("contact_\(c.tag)") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
-    }
+    ])
 }

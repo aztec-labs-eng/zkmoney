@@ -678,16 +678,19 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
     let height: CGFloat
 
     func body(content: Content) -> some View {
+        // System drag indicator is hidden — `CancelConfirmSheet` renders
+        // its own `SheetDragHandle` (line 48). Previously both were shown
+        // simultaneously, producing two stacked handles.
         if #available(iOS 16.4, *) {
             content
                 .presentationDetents([.height(height)])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(24)
                 .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.height(height)])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         } else {
             content
         }

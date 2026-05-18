@@ -51,33 +51,45 @@ struct ContactConfirmationSheet: View {
     var onRetryCancel: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 32) {
-            // Adversarial round-1 HIGH (Codex/adversarial): the X-close
-            // button bypasses `interactiveDismissDisabled` (which only
-            // gates swipe-to-dismiss). During `.sending`, forcibly
-            // dismissing forces React to setFlowStep("amount") while BB
-            // native is still draining the prove. A re-tap of Confirm
-            // then throws `LocalProvingInFlight`. Only render the close
-            // button on terminal-ish states (`confirm`, `failed`) — during
-            // proving the modal is locked.
-            if sheetState == .confirm || sheetState == .failed {
-                ConfirmationSheetHeader(title: "Transaction confirmation", onClose: onClose)
-            } else {
-                ConfirmationSheetHeader(title: "Transaction confirmation", onClose: {})
-                    .opacity(0.5)
-                    .allowsHitTesting(false)
-            }
+        VStack(spacing: 24) {
+            // Custom drag handle (system one is hidden via
+            // `.presentationDragIndicator(.hidden)` in the parent modifier)
+            // so we can control its distance from the sheet's top edge.
+            // The system indicator sits at a fixed ~8pt from the top and
+            // can't be pushed down — rendering our own with a `.padding(.top, ...)`
+            // is the only way to add breathing room above it.
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            // The X-close button bypasses `interactiveDismissDisabled`
+            // (which only gates swipe-to-dismiss). During `.sending`,
+            // forcibly dismissing forces React to setFlowStep("amount")
+            // while BB native is still draining the prove, and a re-tap
+            // of Confirm then throws `LocalProvingInFlight`. So we render
+            // the title-only variant (no `onClose`) during proving.
+            ConfirmationSheetHeader(
+                title: "Transaction confirmation",
+                onClose: sheetState == .sending ? nil : onClose
+            )
 
             VStack(alignment: .leading, spacing: 24) {
                 fromToBlock
                 Divider().background(Color.white.opacity(0.1))
                 detailsBlock
             }
+            .padding(.top, 8)
 
             primaryActionArea
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 48)
+        .padding(.bottom, 48)
+        // Anchor the VStack to the top of the sheet so the drag handle's
+        // y-position stays fixed as `primaryActionArea` swaps between the
+        // shorter `.confirm` CTA (~56pt) and the taller `.sending` /
+        // `.failed` variants (~104pt). Without this, iOS centers the
+        // smaller content inside the 600pt detent and the whole stack
+        // visibly shifts up by ~25pt when the user taps Confirm.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .colorScheme(.dark)
         .animation(.easeOut(duration: 0.2), value: sheetState)
     }

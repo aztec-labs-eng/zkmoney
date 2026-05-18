@@ -26,8 +26,14 @@ struct ContactChatDetailSheet: View {
 
     var body: some View {
         VStack(spacing: 24) {
+            // Custom drag handle (system one is hidden via the parent's
+            // `SheetPresentationModifier`). Matches the pattern used by
+            // every other sheet in the app, including the 16pt top padding
+            // that gives the handle breathing room from the sheet's edge.
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
             ConfirmationSheetHeader(title: title, onClose: onClose)
-                .padding(.top, 24)
 
             hero
                 .padding(.top, 8)
