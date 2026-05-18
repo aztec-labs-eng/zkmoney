@@ -129,6 +129,16 @@ export interface SendAndWaitTxRequestOptions {
 }
 
 /**
+ * Dedupe `AztecAddress[]` by stringified hex. Object-identity dedupe would
+ * miss two `AztecAddress` instances built from the same hex (each call to
+ * `AztecAddress.fromString(...)` returns a fresh object), so {@link sendAndWait}
+ * canonicalizes via `.toString()` before keying.
+ */
+function dedupeByAddressString(addrs: AztecAddress[]): AztecAddress[] {
+  return Array.from(new Map(addrs.map((a) => [a.toString(), a])).values())
+}
+
+/**
  * Sidecar options returned alongside the assembled {@link BatchCall} from
  * {@link buildTeeOperation}. `BatchCall` has no `.with()` method, so the caller
  * receives `fee` and `additionalScopes` here and is responsible for merging
@@ -526,14 +536,38 @@ export class ServiceBase extends EventEmitter {
    * Helper to send a transaction and wait for completion with standardized emit lifecycle.
    * Supports optional profiling before sending the transaction.
    *
+   * `init.interaction` accepts either a `ContractFunctionInteraction` (the
+   * legacy single-call path used by every non-TEE caller) or a `BatchCall`
+   * (the path U4/U6 lands when token/paylink TEE flows route through
+   * {@link buildTeeOperation}). Both expose
+   * `.send({ wait: NO_WAIT })` and return `{ txHash, offchainMessages, offchainEffects }`.
+   *
+   * `BatchCall` has no `.with()` method, so the profile branch is guarded
+   * by an `instanceof ContractFunctionInteraction` check (see inline comment).
+   *
+   * Op-id parity with `ObsidionWallet.sendTx` (which emits
+   * `ProvingStage.Mining` start) is achieved by threading
+   * `options.operationId` / `options.kind` into the merged `sendOptions`
+   * — NOT by emitting a second Mining stage-start here, which would
+   * double-fire to subscribers (TxLifecycleService, mobile UI proving feed).
+   *
    * @param initFn Function that returns the interaction and any extra data { interaction, ...extra }
    * @param buildResult Function that transforms the result after tx is mined (can be async)
    * @param options Optional options including sendOptions and profile flag
    */
-  protected sendAndWait<TInit extends { interaction: ContractFunctionInteraction }, TResult>(
+  protected sendAndWait<
+    TInit extends {
+      interaction: ContractFunctionInteraction | BatchCall
+      sendOpts?: BuildTeeOperationSendOpts
+    },
+    TResult,
+  >(
     initFn: () => Promise<TInit>,
     buildResult: (
-      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt } & OffchainOutput,
+      data: Omit<TInit, "interaction" | "sendOpts"> & {
+        txHash: string
+        receipt: TxReceipt
+      } & OffchainOutput,
     ) => TResult | Promise<TResult>,
     options?: BaseServiceMethodOptions,
   ): {
@@ -548,8 +582,16 @@ export class ServiceBase extends EventEmitter {
           this.emitProveAndSend()
           const init = await initFn()
 
-          // Profile if requested (capsules from sendOptions must also be available during simulation)
-          if (options?.profile && options.sendOptions?.from) {
+          // Profile if requested (capsules from sendOptions must also be available during simulation).
+          // Profiling uses `.with({ capsules })`, which exists on `ContractFunctionInteraction` but
+          // NOT on `BatchCall` — when `init.interaction` is a `BatchCall` (TEE token/paylink flows
+          // landing under U4/U6), the profile branch is silently skipped. Accepted regression:
+          // paylink benchmark tests that pass `profile: true` lose profile data for TEE flows.
+          if (
+            options?.profile &&
+            options.sendOptions?.from &&
+            init.interaction instanceof ContractFunctionInteraction
+          ) {
             const capsules = options.sendOptions?.capsules
             const interactionToProfile = capsules?.length
               ? init.interaction.with({ capsules })
@@ -563,6 +605,31 @@ export class ServiceBase extends EventEmitter {
           // Send the transaction (sendOptions must be provided by the service method)
           if (!options?.sendOptions) {
             throw new Error("sendOptions must be provided to sendAndWait")
+          }
+
+          // Merge caller-supplied `sendOptions` with any `sendOpts` returned by
+          // `buildTeeOperation`. Semantics:
+          //   - `additionalScopes`: UNION of both arrays, deduped by
+          //     `AztecAddress.toString()` (object-identity dedupe would miss
+          //     two address instances built from the same hex).
+          //   - `fee`: shallow-merge. The {@link buildTeeOperation} contract
+          //     guarantees `sendOpts.fee` carries `paymentMethod` only — never
+          //     `gasSettings` — so the caller's `gasSettings` survives by
+          //     construction. If a future revision adds `gasSettings` to
+          //     `sendOpts.fee`, switch to explicit per-sub-key deep merge.
+          //   - `operationId` / `kind`: propagated from `options` so
+          //     `wallet.sendTx` picks them up for Mining-stage emits and
+          //     proving-scope registration.
+          //   - Other keys: shallow-merged from `options.sendOptions`.
+          const mergedSendOptions = {
+            ...options.sendOptions,
+            additionalScopes: dedupeByAddressString([
+              ...(options.sendOptions?.additionalScopes ?? []),
+              ...(init.sendOpts?.additionalScopes ?? []),
+            ]),
+            fee: { ...options.sendOptions?.fee, ...init.sendOpts?.fee },
+            operationId: options.operationId,
+            kind: options.kind,
           }
 
           // TODO: add simulation and gas estimation
@@ -580,7 +647,7 @@ export class ServiceBase extends EventEmitter {
 
           // Send with NO_WAIT to get txHash immediately
           const { txHash, offchainMessages, offchainEffects } = await init.interaction.send({
-            ...options.sendOptions,
+            ...mergedSendOptions,
             wait: NO_WAIT,
           })
 
@@ -603,10 +670,13 @@ export class ServiceBase extends EventEmitter {
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
-          provingProgress.emitStageComplete(ProvingStage.Mining)
+          provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
           this.emitSuccess(init.txHash)
-          const { interaction, ...rest } = init
-          return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
+          const { interaction, sendOpts, ...rest } = init
+          return await buildResult({ ...rest, receipt } as Omit<
+            TInit,
+            "interaction" | "sendOpts"
+          > & {
             txHash: string
             receipt: TxReceipt
           } & OffchainOutput)
