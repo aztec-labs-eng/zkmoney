@@ -60,7 +60,14 @@ struct PaymentLinkAmountView: View {
         TopNavBar(
             title: "Payment link",
             leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
+                    // Drop focus before navigating back so the decimal-pad
+                    // keyboard dismisses immediately. Without this, if the
+                    // surrounding navigator doesn't promptly tear down the
+                    // amount surface, the numpad can linger on screen.
+                    isAmountFocused = false
+                    onBack()
+                })
             },
             trailing: {
                 TopNavIconButton(systemName: "questionmark", accessibilityLabel: "Help", action: onHelp)

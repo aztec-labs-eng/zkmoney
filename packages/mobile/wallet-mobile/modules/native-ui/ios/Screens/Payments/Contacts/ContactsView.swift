@@ -47,7 +47,11 @@ struct ContactsView: View {
                     .padding(.top, 16)
                     .padding(.bottom, 48)
                 }
+                .scrollDismissesKeyboardCompat(.immediately)
             }
+            // Tap outside any interactive element dismisses the keyboard.
+            .contentShape(Rectangle())
+            .onTapGesture { isSearchFocused = false }
         }
     }
 

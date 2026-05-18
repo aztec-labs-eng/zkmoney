@@ -25,6 +25,10 @@ struct ClaimPaylinkContentView: View {
             // hiding the affordance keeps user intent crisp). All
             // other steps wire the existing animateOut → onBack flow.
             let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
+                // Drop focus before the modal animates out so the URL field's
+                // keyboard collapses in sync with the dismissal — otherwise
+                // it can outlive the modal during the 350ms animation.
+                isUrlFocused = false
                 animateOut()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     onBack?()

@@ -174,7 +174,16 @@ struct ContactAmountFlowContentView: View {
         TopNavBar(
             title: mode == .send ? "Send funds" : "Request funds",
             leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
+                    // Drop focus *before* navigating back so the decimal-pad
+                    // keyboard dismisses immediately. Otherwise — if React
+                    // doesn't flip `viewModel.visible` to false right away or
+                    // the navigation transition starts before the focus
+                    // change propagates — the keyboard can stay on screen
+                    // after the amount surface is no longer focused.
+                    isAmountFocused = false
+                    onBack()
+                })
             },
             trailing: {
                 EmptyView()

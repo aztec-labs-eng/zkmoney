@@ -85,6 +85,7 @@ struct ActivityView: View {
                 }
                 .padding(.top, ActivityPinnedHeader.height)
             }
+            .scrollDismissesKeyboardCompat(.immediately)
 
             ActivityPinnedHeader(
                 searchText: $searchText,
@@ -94,6 +95,18 @@ struct ActivityView: View {
             )
         }
         .colorScheme(.dark)
+        // Tap outside any interactive element (search field, row buttons,
+        // pinned-header chips) dismisses the search keyboard. The search
+        // field's `@FocusState` is private to `ActivitySearchBar`, so we
+        // resign the system's first responder rather than touching it
+        // directly — same end result.
+        .contentShape(Rectangle())
+        .onTapGesture {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+        }
     }
 
     private func dateGroupSection(_ section: DateGroupedSection<HomeTransaction>) -> some View {

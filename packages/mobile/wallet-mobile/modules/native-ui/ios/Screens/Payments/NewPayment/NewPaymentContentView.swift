@@ -53,6 +53,9 @@ struct NewPaymentContentView: View {
                     .padding(.top, 100)
                     .padding(.bottom, 48)
                 }
+                // Drop the keyboard as soon as the user starts scrolling so
+                // it doesn't sit on top of the list during browsing.
+                .scrollDismissesKeyboardCompat(.immediately)
 
                 ScreenNavBar(
                     title: "New payment",
@@ -73,6 +76,12 @@ struct NewPaymentContentView: View {
                         .allowsHitTesting(false)
                 }
             }
+            // Tap anywhere outside an interactive element (TextField, Button)
+            // to dismiss the search keyboard. SwiftUI's gesture priority means
+            // Button taps and the TextField's own focus tap are consumed by
+            // their respective views, so this only fires on truly empty area.
+            .contentShape(Rectangle())
+            .onTapGesture { isSearchFocused = false }
         }
     }
 
