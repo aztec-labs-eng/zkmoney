@@ -4,9 +4,9 @@ use aztec::protocol::{
     traits::ToField,
 };
 
-/// Domain magic for recipient hash computation
+/// Domain magic for hash computations.
 /// "OBSIDION_BRIDGE\0" = 16 bytes
-/// Must match BridgePolicy.sol and TypeScript implementation
+/// Must match TypeScript DOMAIN_MAGIC and L1 portal.
 global DOMAIN_MAGIC: [u8; 16] = [
     0x4f, 0x42, 0x53, 0x49, 0x44, 0x49, 0x4f, 0x4e, // "OBSIDION"
     0x5f, 0x42, 0x52, 0x49, 0x44, 0x47, 0x45, 0x00, // "_BRIDGE\0"
@@ -16,47 +16,52 @@ global DOMAIN_MAGIC: [u8; 16] = [
 /// The secret preimage is 0 - Aztec protocol internally computes hash(0) for verification
 pub global CONSTANT_SECRET: Field = 0;
 
-/// Compute the content hash for a claim message
-/// Must match the L1 portal's content hash format:
-///   sha256ToField(abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount))
+/// Compute the claim contentHash.
 ///
-/// Layout (68 bytes): selector(4) || recipientHash(32) || amount(32)
-/// selector = keccak256("claim(bytes32,uint256)")[0:4]
-pub fn get_claim_content_hash(recipient_hash: Field, amount: u128) -> Field {
-    let mut hash_bytes: [u8; 68] = [0; 68];
-    let recipient_hash_bytes: [u8; 32] = recipient_hash.to_be_bytes();
-    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+/// Layout (88 bytes): DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || nonce(8)
+///
+/// Must match L1 portal contentHash and TS computeClaimContentHash.
+pub fn get_claim_content_hash(recipient_hash: Field, amount: u128, nonce: u64) -> Field {
+    let mut hash_bytes: [u8; 88] = [0; 88];
 
-    // Selector: keccak256("claim(bytes32,uint256)")[0:4]
-    // Pre-computed using comptime keccak256
-    let selector = comptime { keccak256::keccak256("claim(bytes32,uint256)".as_bytes(), 22) };
-
-    for i in 0..4 {
-        hash_bytes[i] = selector[i];
+    // DOMAIN_MAGIC (16 bytes) at offset 0
+    for i in 0..16 {
+        hash_bytes[i] = DOMAIN_MAGIC[i];
     }
 
+    // recipientHash (32 bytes) at offset 16
+    let recipient_hash_bytes: [u8; 32] = recipient_hash.to_be_bytes();
     for i in 0..32 {
-        hash_bytes[i + 4] = recipient_hash_bytes[i];
-        hash_bytes[i + 36] = amount_bytes[i];
+        hash_bytes[16 + i] = recipient_hash_bytes[i];
+    }
+
+    // amount (32 bytes) at offset 48
+    let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
+    for i in 0..32 {
+        hash_bytes[48 + i] = amount_bytes[i];
+    }
+
+    // nonce (8 bytes) at offset 80
+    let nonce_bytes: [u8; 8] = (nonce as Field).to_be_bytes();
+    for i in 0..8 {
+        hash_bytes[80 + i] = nonce_bytes[i];
     }
 
     sha256_to_field(hash_bytes)
 }
 
-/// Compute the content hash for a withdraw message (L2->L1)
+/// Compute the content hash for a withdraw message (L2->L1).
 /// Must match the L1 portal's content hash format:
 ///   sha256ToField(abi.encodeWithSignature("withdraw(address,uint256,address)", recipient, amount, caller_on_l1))
 ///
 /// For the permissionless "relayer sweep" design (Option A), we commit caller_on_l1 = 0x0.
 ///
 /// Layout (100 bytes): selector(4) || recipient(32) || amount(32) || caller_on_l1(32)
-/// selector = keccak256("withdraw(address,uint256,address)")[0:4]
 pub fn get_withdraw_content_hash(recipient: EthAddress, amount: u128) -> Field {
     let mut hash_bytes: [u8; 100] = [0; 100];
     let amount_bytes: [u8; 32] = (amount as Field).to_be_bytes();
 
     // Selector: keccak256("withdraw(address,uint256,address)")[0:4]
-    // Pre-computed using comptime keccak256
     let selector = comptime { keccak256::keccak256("withdraw(address,uint256,address)".as_bytes(), 33) };
 
     for i in 0..4 {
@@ -79,48 +84,21 @@ pub fn get_withdraw_content_hash(recipient: EthAddress, amount: u128) -> Field {
     sha256_to_field(hash_bytes)
 }
 
-/// Compute stealth tag from shared secret and recipient address
+/// Compute the stealth recipientHash with domain separator.
 ///
-/// Layout (64 bytes): sharedSecret(32) || recipient(32)
+/// Layout (116 bytes):
+///   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32) || nonce(8)
 ///
-/// @param shared_secret The ECDH shared secret
-/// @param recipient The L2 recipient address
-/// @return The stealth tag (Field-compatible, < 2^254)
-pub fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
-    let mut hash_bytes: [u8; 64] = [0; 64];
-
-    // shared_secret (32 bytes) at offset 0
-    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
-    for i in 0..32 {
-        hash_bytes[i] = secret_bytes[i];
-    }
-
-    // recipient (32 bytes) at offset 32
-    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
-    for i in 0..32 {
-        hash_bytes[32 + i] = recipient_bytes[i];
-    }
-
-    sha256_to_field(hash_bytes)
-}
-
-/// Compute stealth recipient hash with domain separator
-///
-/// Layout (84 bytes):
-///   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || stealthTag(32) || nonce(8)
-///
-/// @param portal The L1 portal address
-/// @param stealth_tag The stealth tag (replaces raw recipient)
-/// @param nonce The deposit nonce (replaces derivation_index)
-/// @param l1_chain_id The L1 chain ID
-/// @return The recipient hash (Field-compatible, < 2^254)
-pub fn compute_stealth_recipient_hash(
+/// `salt` is the ECDH shared secret (reduced mod Fr).
+/// Must match L1 portal and TS computeRecipientHash.
+pub fn compute_recipient_hash(
     portal: EthAddress,
-    stealth_tag: Field,
+    recipient: AztecAddress,
+    salt: Field,
     nonce: u64,
     l1_chain_id: Field,
 ) -> Field {
-    let mut hash_bytes: [u8; 84] = [0; 84];
+    let mut hash_bytes: [u8; 116] = [0; 116];
 
     // DOMAIN_MAGIC (16 bytes) at offset 0
     for i in 0..16 {
@@ -139,16 +117,22 @@ pub fn compute_stealth_recipient_hash(
         hash_bytes[24 + i] = portal_bytes[12 + i]; // Last 20 bytes of 32-byte Field
     }
 
-    // stealth_tag (32 bytes) at offset 44
-    let tag_bytes: [u8; 32] = stealth_tag.to_be_bytes();
+    // recipient (32 bytes) at offset 44
+    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
     for i in 0..32 {
-        hash_bytes[44 + i] = tag_bytes[i];
+        hash_bytes[44 + i] = recipient_bytes[i];
     }
 
-    // nonce (8 bytes, big-endian) at offset 76
+    // salt (32 bytes) at offset 76
+    let salt_bytes: [u8; 32] = salt.to_be_bytes();
+    for i in 0..32 {
+        hash_bytes[76 + i] = salt_bytes[i];
+    }
+
+    // nonce (8 bytes, big-endian) at offset 108
     let nonce_bytes: [u8; 8] = (nonce as Field).to_be_bytes();
     for i in 0..8 {
-        hash_bytes[76 + i] = nonce_bytes[i];
+        hash_bytes[108 + i] = nonce_bytes[i];
     }
 
     sha256_to_field(hash_bytes)

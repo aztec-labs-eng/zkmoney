@@ -10,12 +10,15 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 interface IObsidionTokenPortal {
     /**
      * @notice Deposit tokens to Aztec using recipient hash authorization
-     * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
+     * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || salt || nonce)
      * @param amount Amount of tokens to deposit
+     * @param nonce Per-deposit nonce (must equal the nonce inside recipientHash)
      * @return key The message key
      * @return index The message leaf index
      */
-    function depositToAztec(bytes32 recipientHash, uint256 amount) external returns (bytes32 key, uint256 index);
+    function depositToAztec(bytes32 recipientHash, uint256 amount, uint64 nonce)
+        external
+        returns (bytes32 key, uint256 index);
 
     /**
      * @notice Withdraw tokens from the portal to an L1 recipient

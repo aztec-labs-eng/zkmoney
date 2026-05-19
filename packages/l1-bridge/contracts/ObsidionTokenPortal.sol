@@ -44,7 +44,13 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
     // ============ Events ============
 
-    event DepositToAztec(bytes32 indexed recipientHash, uint256 amount, bytes32 key, uint256 index);
+    event DepositToAztec(
+        bytes32 indexed recipientHash,
+        uint256 amount,
+        uint64 nonce,
+        bytes32 key,
+        uint256 index
+    );
     event WithdrawFromAztec(address indexed recipient, uint256 amount);
     event Paused(address indexed triggeredBy, address canonicalRollup, address cachedRollup);
     event Unpaused(address indexed admin, bytes32 l2Bridge, uint256 rollupVersion);
@@ -57,6 +63,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
     /// @dev This is publicly known - security comes from contentHash + L2 contract binding
     bytes32 public constant CONSTANT_SECRET_HASH =
         bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
+
+    /// @notice Domain separator for hashed message bodies — "OBSIDION_BRIDGE\0" (16 bytes)
+    /// @dev Must match Noir DOMAIN_MAGIC and TS DOMAIN_MAGIC.
+    bytes16 public constant DOMAIN_MAGIC = 0x4f42534944494f4e5f42524944474500;
 
     // ============ State ============
 
@@ -223,19 +233,22 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      *      - Layer 1: L2 bridge contract is the only allowed consumer
      *      - Layer 2: contentHash includes recipientHash for claim verification
      *
-     *      Content hash: sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)
+     *      Content hash layout (88 bytes):
+     *        DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || nonce(8)
+     *
      *      Secret hash: CONSTANT_SECRET_HASH (publicly known)
      *
      *      Auto-pause: if the canonical rollup in the registry no longer matches the cached
      *      rollup (and adminOverride is not active), the portal pauses itself and returns
      *      early (no-op). The pause state write persists because we return instead of reverting.
      *
-     * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || derivationIndex)
+     * @param recipientHash Hash of (DOMAIN || chainId || portal || recipient || salt || nonce)
      * @param amount Amount of tokens to deposit
+     * @param nonce Per-deposit nonce (must equal the nonce inside recipientHash)
      * @return key The message key
      * @return index The message leaf index
      */
-    function depositToAztec(bytes32 recipientHash, uint256 amount)
+    function depositToAztec(bytes32 recipientHash, uint256 amount, uint64 nonce)
         external
         override
         returns (bytes32 key, uint256 index)
@@ -243,9 +256,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
         if (!initialized) revert NotInitialized();
         if (_autoPauseIfRegistryMismatch()) return (bytes32(0), 0);
 
-        // Compute content hash following PLAN spec
+        // Compute content hash per spec:
+        //   sha256ToField(DOMAIN_MAGIC || recipientHash || amount || nonce)
         bytes32 contentHash = _sha256ToField(
-            abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount)
+            abi.encodePacked(DOMAIN_MAGIC, recipientHash, amount, nonce)
         );
 
         // Hold the tokens in the portal
@@ -258,7 +272,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
             CONSTANT_SECRET_HASH
         );
 
-        emit DepositToAztec(recipientHash, amount, key, index);
+        emit DepositToAztec(recipientHash, amount, nonce, key, index);
     }
 
     /**

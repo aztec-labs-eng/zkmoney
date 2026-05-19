@@ -36,9 +36,9 @@ export class TagService {
     attestAssertion?: string,
     keyId?: string,
     stealthKeys?: {
-      spendingPublicKey: string
-      viewingKeyNodeXpriv: string
-      refundBasePublicKey: string
+      resolverPublicKey: string
+      resolverKeyNodeXpriv: string
+      baseRecoveryPublicKey: string
       stealthSignature: string
     },
   ): Promise<{ tag: string }> {
