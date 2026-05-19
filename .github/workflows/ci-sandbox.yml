@@ -249,6 +249,19 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
+      - name: Install Foundry
+        # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
+        # spec) calls `deployBridgeContractsWithRealNitro`, which reads
+        # `packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json` —
+        # produced by `forge build` in l1-bridge. The bridge-relayer job
+        # has its own forge step; sdk-tests needs an equivalent.
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Init l1-bridge submodules
+        run:
+          git submodule update --init packages/l1-bridge/lib/forge-std
+          packages/l1-bridge/lib/openzeppelin-contracts
+
       - name: Get pnpm store directory
         shell: bash
         run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
@@ -262,6 +275,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build L1 Bridge Solidity (MockERC20.json + bridge artifacts)
+        run: cd packages/l1-bridge && forge build
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
