@@ -257,6 +257,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
+      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash
@@ -317,6 +318,7 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
+      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash

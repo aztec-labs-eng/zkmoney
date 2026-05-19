@@ -370,6 +370,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         paylinkParams.ciphertext,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
+        paylinkParams.amount,
         {
           sendOptions: {
             from: senderAccount.getAddress(),

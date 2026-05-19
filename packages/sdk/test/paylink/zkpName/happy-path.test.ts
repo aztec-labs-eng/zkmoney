@@ -228,6 +228,7 @@ describe("PaylinkZKPName: happy path", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
+      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash
@@ -270,6 +271,7 @@ describe("PaylinkZKPName: happy path", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
+      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash

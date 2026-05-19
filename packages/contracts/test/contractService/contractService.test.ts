@@ -191,9 +191,11 @@ describe("ContractService", () => {
     const service = buildService({ fetchFunction: fileFetch })
     await service.fetchAddressesForRegistry()
 
-    // DAI is in DEFAULT_CONTRACTS but not in the v0.9.0 sandbox deploy plan.
-    const dai = await service.getContractAddress(DEFAULT_CONTRACTS.DAI)
-    expect(dai).toBeUndefined()
+    // assertedToken is in DEFAULT_CONTRACTS but not always in the sandbox deploy
+    // plan we're loading against — verifies the "registered name, missing
+    // address" branch.
+    const assertedToken = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    expect(assertedToken).toBeUndefined()
   })
 
   it("does not throw if the requested version is missing from the registry", async () => {
