@@ -507,7 +507,7 @@ export class PaylinkService extends ServiceBase {
   public async createPaylinkContract(
     args: PaylinkInitParams,
     paylinkType: ContractName,
-    options?: MethodOptions,
+    options?: MethodOptions<{ resolveSpendMetadata?: SpendMetadataResolver }>,
   ) {
     // For unified contracts (paylinkEmail), use the type directly as the contract name
     // and specify the initializer method name (deposit instead of constructor)
@@ -532,7 +532,11 @@ export class PaylinkService extends ServiceBase {
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)
 
-    // create the auth witness for the token transfer inside deposit
+    // create the auth witness for the token transfer inside deposit. Paylink's
+    // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
+    // sender, paylink, amount)`. Inside the token, `_validate_from_private`
+    // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
+    // authwit branch — this witness is what satisfies it.
     const authwit = await this.tokenService.constructTransferCallAuthwit(
       args.amount,
       this.sender.getAddress(),
@@ -541,63 +545,76 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const interaction = isUnifiedContract
-      ? contract.methods.deposit!(...constructorArgs)
-      : contract.methods.constructor(...constructorArgs)
-
-    // Resolve fee payment method: use explicit option, or fall back to wallet's default
-    let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
+    // Resolve fee payment method: use explicit option, or fall back to wallet's default.
+    // Same cast pattern as TokenService — `buildTeeOperation` narrows to
+    // `SponsoredFeePaymentMethod | undefined`; runtime accepts any
+    // `FeePaymentMethod` since the helper only forwards it to
+    // `simulateTx`/`batchCall.request` which type-check against the parent
+    // interface.
+    let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod as
+      | SponsoredFeePaymentMethod
+      | undefined
     if (!feePaymentMethod) {
       const defaultOpts = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
-      feePaymentMethod = defaultOpts?.fee?.paymentMethod
+      feePaymentMethod = defaultOpts?.fee?.paymentMethod as SponsoredFeePaymentMethod | undefined
     }
 
-    if (options?.profile) {
-      await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {
-        from: this.sender.getAddress(),
+    // Paylink deposit nullifies sender notes via the inner
+    // `transfer_private_to_private(sender, paylink, amount)` call inside the
+    // asserted token. Route the whole batch through `buildTeeOperation` so the
+    // seed / TEE notes / TEE metadata / strict-mode capsules are populated for
+    // the inner call — without this, the token contract's
+    // `capsules::load(...).unwrap()` reverts on `AssertedNote::create`.
+    const resolveSpendMetadata = options?.resolveSpendMetadata
+    if (!resolveSpendMetadata) {
+      throw new Error(
+        "[PaylinkService.createPaylinkContract] `resolveSpendMetadata` is required: deposit nullifies sender notes via the inner `transfer_private_to_private` call, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
+      )
+    }
+    const teeSigner = this.getTeeSigner()
+    const tokenContract = await this.tokenService.getTokenContract()
+
+    const { batchCall, sendOpts } = await buildTeeOperation(
+      { wallet: this.wallet, node: this.wallet.node, paymentMethod: feePaymentMethod },
+      this.sender.getAddress(),
+      {
+        tokenContract,
+        signer: teeSigner,
+        operations: [
+          {
+            kind: "transfer",
+            from: this.sender.getAddress(),
+            to: instance.address,
+            amount: args.amount,
+          },
+        ],
+        buildOperationCall: (_op, capsules) =>
+          (isUnifiedContract
+            ? contract.methods.deposit!(...constructorArgs)
+            : contract.methods.constructor(...constructorArgs)
+          ).with({ authWitnesses: [authwit], capsules }),
+        resolveSpendMetadata,
         additionalScopes: [instance.address],
-        ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
-      })
-    }
-
-    // route through `wallet.sendTx` with the onProven hook so the deposit
-    // tx becomes (a) cancellable both off-chain (via requestLocalCancel
-    // aborting the prove) and on-chain (via proveCancel which pushes the
-    // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`
-    // so proving-progress events, persistPendingRecord, and the
-    // cancelled-local emit route to this row's synth lifecycle. The
-    // ciphertext extraction that the legacy bypass-the-wallet path did
-    // inline now happens inside the synchronous onProven callback —
-    // the wallet's prove-then-submit-then-persist pipeline is unchanged
-    // except for this one read.
-    //
-    // Fee handling: `interaction.request({ fee: { paymentMethod } })` merges
-    // the FPC fee setup call into the executionPayload BEFORE handing it to
-    // `wallet.sendTx`. Upstream `BaseWallet.completeFeeOptions` does NOT
-    // synthesize a fee payment method on its own (`walletFeePaymentMethod`
-    // is always undefined there) — the caller is responsible for merging the
-    // FPC call into the payload. The send / withdraw paths do this implicitly
-    // through `ServiceBase.sendAndWait` → `interaction.send(sendOptions)`;
-    // here we do it explicitly because we bypass `sendAndWait` to use
-    // `wallet.sendTx`'s onProven hook. Without this, the tx submits with no
-    // fee setup call and the validator rejects with
-    // `Insufficient fee payer balance`.
-    const executionPayload = await interaction.request({
-      authWitnesses: [authwit],
-      ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
-    })
+      },
+    )
 
     // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
     // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
     // in `PaylinkService.claimPaylink` / `refundPaylink` and in
-    // `TokenService.sendToken` / `TokenBridgeService.exitToL1Private`.
-    // Caller (`usePaylink.createDirectPaylink` /
-    // `usePaylinkEmail.createEmailPaylink`) discriminates the resulting
-    // AbortError via `isPaylinkPreDispatchAbortError` and owns the synth-row
-    // terminalize.
+    // `TokenService.sendToken` / `exitToL1Private`. Caller
+    // (`usePaylink.createDirectPaylink` / `usePaylinkEmail.createEmailPaylink`)
+    // discriminates the resulting AbortError via
+    // `isPaylinkPreDispatchAbortError` and owns the synth-row terminalize.
     if (options?.isCancelled?.()) {
       throw makePaylinkPreDispatchAbortError()
     }
+
+    // Convert the TEE-signed BatchCall into an ExecutionPayload so we can use
+    // `wallet.sendTx`'s `onProven` hook — needed for the synchronous
+    // ciphertext extraction below. `batchCall.request({ fee })` merges the FPC
+    // fee setup call into the payload exactly as the legacy single-interaction
+    // request did (verified at `aztec.js/src/contract/batch_call.ts:31-40`).
+    const executionPayload = await batchCall.request({ fee: sendOpts.fee })
 
     let extractedCiphertext: Fr[] | undefined
     const sendResult = await this.wallet.sendTx(executionPayload, {
