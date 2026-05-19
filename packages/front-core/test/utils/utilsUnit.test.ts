@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest"
 import {
-  ASSET_CONSTANTS,
-  getLogoForSymbol,
-  getPriceForSymbol,
   shortenAddress,
   shortenAddressSm,
   shortenTxHash,
@@ -94,21 +91,4 @@ describe("utilsUnitTests", () => {
     })
   })
 
-  describe("getLogoForSymbol", () => {
-    it("should get logo for symbol", () => {
-      expect(getLogoForSymbol("WETH")).toBe(ASSET_CONSTANTS.WETH.logo)
-      expect(getLogoForSymbol("DAI")).toBe(ASSET_CONSTANTS.DAI.logo)
-      expect(getLogoForSymbol("USDC")).toBe(ASSET_CONSTANTS.USDC.logo)
-      expect(getLogoForSymbol("ANY")).toBe(ASSET_CONSTANTS.ANY.logo)
-    })
-  })
-
-  describe("getPriceForSymbol", () => {
-    it("should get price for symbol", () => {
-      expect(getPriceForSymbol("WETH")).toBe(ASSET_CONSTANTS.WETH.price)
-      expect(getPriceForSymbol("DAI")).toBe(ASSET_CONSTANTS.DAI.price)
-      expect(getPriceForSymbol("USDC")).toBe(ASSET_CONSTANTS.USDC.price)
-      expect(getPriceForSymbol("ANY")).toBe(ASSET_CONSTANTS.ANY.price)
-    })
-  })
 })

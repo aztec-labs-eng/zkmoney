@@ -138,7 +138,6 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
   onDismiss?: () => void
   onConnectWalletTap?: () => void
-  onFaucetTap?: () => void
 }
 
 // ─── NativeOnchainTransferSheetView ───────────────────────────────────────────

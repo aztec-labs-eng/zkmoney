@@ -96,7 +96,7 @@ export interface DeployOptions {
   sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
-  /** Deploy specific tokens (e.g., ["USDC", "DAI"]) — overrides deployLocalTokens */
+  /** Deploy specific tokens (e.g., ["USDC"]) — overrides deployLocalTokens */
   deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────

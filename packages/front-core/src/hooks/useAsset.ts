@@ -5,21 +5,15 @@ import {
   BalanceStorage,
   TokenPriceStorage,
   TokenStorage,
-  NetworkStorage,
   TransactionStorage,
   WithdrawalStorage,
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import {
-  TokenService,
-  Token,
-  ContractService,
-  ContractName,
-} from "@obsidion/sdk"
+import { TokenService, Token, ContractService, ContractName } from "@obsidion/sdk"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
+import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -376,15 +370,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
 
     // Get all tokens, not just current account tokens
-    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-
-    // if testnet, push faucet assets to tokens (avoiding duplicates)
-    if (await NetworkStorage.get().isProd()) {
-      tokensToLoad = await addFaucetAssetsOnTestnet(
-        tokensToLoad,
-        tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-    }
+    const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
     if (tokensToLoad.length === 0) {
       setAssets([])
@@ -544,13 +530,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       }
     }
 
-    // 3. Try matching by name for common tokens (more reliable for some tokens)
+    // 3. Try matching by name for the USDC asset
     const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("weth")) {
-      return ASSET_CONSTANTS.WETH
-    } else if (nameLower.includes("dai")) {
-      return ASSET_CONSTANTS.DAI
-    } else if (nameLower.includes("usdc")) {
+    if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
       return ASSET_CONSTANTS.USDC
     }
 
@@ -580,49 +562,6 @@ export const useAsset = (options?: UseAssetOptions) => {
     return isSameAccount
   }
 
-  const addFaucetAssetsOnTestnet = async (
-    allTokens: Token[],
-    isTokensToUpdateBalance: boolean,
-  ): Promise<Token[]> => {
-    // Get existing symbols to avoid duplicates
-    const existingSymbols = new Set(allTokens.map((token) => token.symbol.toLowerCase()))
-
-    // Filter out faucet assets that already exist
-    const newFaucetAssets = faucetAssets.filter(
-      (asset) => !existingSymbols.has(asset.symbol.toLowerCase()),
-    )
-
-    for (const asset of newFaucetAssets) {
-      // What if new non default asset is added?
-      const address = await ContractService.getInstance().getContractAddress(
-        asset.symbol as ContractName,
-      )
-
-      if (!address) {
-        console.log("No address found for the asset")
-        continue
-      }
-
-      const token = {
-        address: address.toString(),
-        name: asset.name,
-        symbol: asset.symbol,
-        decimals: asset.decimals,
-      }
-
-      // looks duplicate ofTokenStorage.addToken in getFaucet
-      // but this is needed for balance loading after importing account
-      // ( supposin prev token local storage is gone )
-      await TokenStorage.get().addToken(token)
-
-      if (!isTokensToUpdateBalance) {
-        allTokens.push(token)
-      }
-    }
-
-    return allTokens
-  }
-
   // Refresh balances when an incoming XMTP-driven transfer is written into
   // the local store. `incomingTransfer` fires from
   // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
@@ -646,9 +585,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       // Pass the token the receive landed in explicitly — matches the
       // cold-start path (`initialTokens`) and avoids the empty-TokenStorage
       // case on sandbox/dev where `loadAssets` falls back to
-      // `TokenStorage.get().getTokens()` (empty because
-      // `addFaucetAssetsOnTestnet` only runs under `isProd()`), produces
-      // `tokensToLoad.length === 0`, and clobbers `assets` to `[]`.
+      // `TokenStorage.get().getTokens()` (empty because the asset list is
+      // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
+      // and clobbers `assets` to `[]`.
       const symbol = "USDC"
       const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
       const tokenAddress = tokenService.tokenAddress?.toString()
