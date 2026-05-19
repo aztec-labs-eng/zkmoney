@@ -15,7 +15,6 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import type { TxReceipt } from "@aztec/stdlib/tx"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -31,7 +30,7 @@ import { submit } from "@oxide/oxide-client/l2_operations.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { parseUnits } from "viem"
-import { getContract, createPublicClient, createWalletClient, http } from "viem"
+import { getContract, createPublicClient, createWalletClient, http, nonceManager, publicActions } from "viem"
 import type { Address, Hex, PublicClient, WalletClient } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
@@ -76,8 +75,14 @@ export async function tryDeploySandboxTeePortalStack(
   const l1Addrs = nodeInfo.l1ContractAddresses
 
   const publicClient = createPublicClient({ chain: foundry, transport: http(httpUrl) })
+  // Shared nonceManager: every wallet client built from this account in this test run
+  // (the relayer here, the internal extendedClient inside deployBridgeContractsWithRealNitro,
+  // and the one in initializePortalAndRegisterTeeForAssertedToken) reuses the same nonce
+  // store, so back-to-back txs can't collide on stale `getTransactionCount` reads against
+  // anvil between mining and the next call.
+  const relayerAccount = privateKeyToAccount(OXIDE_SANDBOX_RELAYER_PRIVATE_KEY, { nonceManager })
   const relayerWallet = createWalletClient({
-    account: privateKeyToAccount(OXIDE_SANDBOX_RELAYER_PRIVATE_KEY),
+    account: relayerAccount,
     chain: foundry,
     transport: http(httpUrl),
   })
@@ -238,11 +243,12 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
     l2BridgeAddress,
   )
 
-  const extendedL1Client = createExtendedL1Client(
-    [L1_RPC_URL.LOCAL],
-    OXIDE_SANDBOX_RELAYER_PRIVATE_KEY,
-    foundry,
-  )
+  // Reuse oxideStack.relayerWallet (built with the shared nonceManager in
+  // tryDeploySandboxTeePortalStack) instead of spinning up a fresh extendedL1Client
+  // from the raw private key — a second account would have an independent nonce
+  // store and could collide with the portal-wrapper's client between mining and
+  // the next `getTransactionCount` read.
+  const extendedL1Client = oxideStack.relayerWallet.extend(publicActions)
 
   await registerTeeSigner({
     signer: params.teeSigner as unknown as ITEESigner,
@@ -253,7 +259,7 @@ export async function initializePortalAndRegisterTeeForAssertedToken(params: {
     bridgeArtifact: params.bridgeArtifact,
     wallet: params.wallet as never,
     relayerAccount: params.relayerAccount,
-    l1Client: extendedL1Client,
+    l1Client: extendedL1Client as never,
     network: Network.SANDBOX,
     feePaymentMethod: params.feePaymentMethod,
   })
