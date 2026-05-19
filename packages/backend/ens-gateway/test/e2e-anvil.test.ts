@@ -38,7 +38,7 @@ import { fileURLToPath } from "url"
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
 import { PgStealthAddressStore } from "../src/stores/PgStealthAddressStore.js"
-import { deriveStealthKeys, extractViewingKeyNode, deriveRefundBaseKeys } from "@obsidion/l1-bridge"
+import { deriveResolverKeys, extractResolverKeyNode, deriveBaseRecoveryKeys } from "@obsidion/l1-bridge"
 import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./unit/pgTestHelper.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { L1_CHAIN_ID, L1_RPC_URL, SERVICE_PORTS } from "@obsidion/core/constants"
@@ -53,20 +53,20 @@ const ANVIL_RPC = L1_RPC_URL.LOCAL
 // Per-user stealth key material — each user needs a unique secret to avoid
 // CREATE2 salt collisions (same viewing key node + same nonce → same salt).
 interface UserKeyMaterial {
-  spendingPublicKey: Hex
+  resolverPublicKey: Hex
   viewingKeyXpriv: string
-  refundBasePublicKey: Hex
+  baseRecoveryPublicKey: Hex
 }
 
 function deriveUserKeys(index: number): UserKeyMaterial {
   const secret = BigInt("0x" + (index + 1).toString(16).padStart(2, "0").repeat(32))
-  const keys = deriveStealthKeys(secret)
-  const node = extractViewingKeyNode(keys.viewingPrivateKey)
-  const refundKeys = deriveRefundBaseKeys(secret)
+  const keys = deriveResolverKeys(secret)
+  const node = extractResolverKeyNode(keys.resolverPrivateKey)
+  const refundKeys = deriveBaseRecoveryKeys(secret)
   return {
-    spendingPublicKey: keys.spendingPublicKey,
+    resolverPublicKey: keys.resolverPublicKey,
     viewingKeyXpriv: node.privateExtendedKey,
-    refundBasePublicKey: refundKeys.refundBasePublicKey,
+    baseRecoveryPublicKey: refundKeys.baseRecoveryPublicKey,
   }
 }
 
@@ -142,9 +142,9 @@ async function registerUser(baseUrl: string, username: string): Promise<Response
       rollupId: ROLLUP_ID,
       signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
       xmtpAddress: dummyXmtp(username),
-      spendingPublicKey: keys.spendingPublicKey,
-      viewingKeyNodeXpriv: keys.viewingKeyXpriv,
-      refundBasePublicKey: keys.refundBasePublicKey,
+      resolverPublicKey: keys.resolverPublicKey,
+      resolverKeyNodeXpriv: keys.viewingKeyXpriv,
+      baseRecoveryPublicKey: keys.baseRecoveryPublicKey,
       stealthSignature: "0x" + "00".repeat(65), // IS_TEST_MODE skips validation
     }),
   })
@@ -312,7 +312,7 @@ describe("CREATE2 address matches on-chain", () => {
       address: factoryAddress,
       abi: Factory.abi,
       functionName: "computeAddress",
-      args: [record.salt, record.recipientHash, record.refundAddress, tokenAddress, portalAddress],
+      args: [record.salt, record.recipientHash, record.recoveryAddress, tokenAddress, portalAddress],
     })
 
     expect(getAddress(gatewayDepositAddress as string)).toBe(getAddress(onChainAddress as string))
@@ -370,7 +370,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
       address: factoryAddress,
       abi: Factory.abi,
       functionName: "deploy",
-      args: [record.salt, record.recipientHash, record.refundAddress, tokenAddress, portalAddress],
+      args: [record.salt, record.recipientHash, record.recoveryAddress, tokenAddress, portalAddress],
     })
     const deployReceipt = await publicClient.waitForTransactionReceipt({ hash: deployHash })
     expect(deployReceipt.status).toBe("success")
@@ -461,7 +461,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
         args: [
           record.salt,
           record.recipientHash,
-          record.refundAddress,
+          record.recoveryAddress,
           tokenAddress,
           portalAddress,
         ],
@@ -513,7 +513,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
       address: factoryAddress,
       abi: Factory.abi,
       functionName: "deploy",
-      args: [record.salt, record.recipientHash, record.refundAddress, tokenAddress, portalAddress],
+      args: [record.salt, record.recipientHash, record.recoveryAddress, tokenAddress, portalAddress],
       chain: foundry,
       account: ANVIL_ACCOUNT,
     })
@@ -545,7 +545,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
       address: factoryAddress,
       abi: Factory.abi,
       functionName: "deploy",
-      args: [record.salt, record.recipientHash, record.refundAddress, tokenAddress, portalAddress],
+      args: [record.salt, record.recipientHash, record.recoveryAddress, tokenAddress, portalAddress],
       chain: foundry,
       account: ANVIL_ACCOUNT,
     })
@@ -560,7 +560,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
         args: [
           record.salt,
           record.recipientHash,
-          record.refundAddress,
+          record.recoveryAddress,
           tokenAddress,
           portalAddress,
         ],

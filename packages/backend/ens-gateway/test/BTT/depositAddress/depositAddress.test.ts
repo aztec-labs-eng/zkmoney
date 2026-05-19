@@ -27,9 +27,9 @@ const FULL_RESOLUTION: TagResolution = {
   l2Address: "0x" + "aa".repeat(32),
   rollupId: TEST_ROLLUP_ID,
   taggingPublicKey: "0x" + "a1".repeat(32),
-  spendingPublicKey: "0x" + "bb".repeat(33),
-  viewingKeyNodeXpriv: "xprv-test-key",
-  refundBasePublicKey: "0x" + "cc".repeat(33),
+  resolverPublicKey: "0x" + "bb".repeat(33),
+  resolverKeyNodeXpriv: "xprv-test-key",
+  baseRecoveryPublicKey: "0x" + "cc".repeat(33),
 }
 
 const NO_STEALTH_RESOLUTION: TagResolution = {
@@ -42,7 +42,7 @@ const PARTIAL_STEALTH_RESOLUTION: TagResolution = {
   l2Address: "0x" + "aa".repeat(32),
   rollupId: TEST_ROLLUP_ID,
   taggingPublicKey: "0x" + "a1".repeat(32),
-  spendingPublicKey: "0x" + "bb".repeat(33),
+  resolverPublicKey: "0x" + "bb".repeat(33),
 }
 
 const TEST_DEPOSIT_ADDRESS = "0x" + "dd".repeat(20)
@@ -266,7 +266,7 @@ describe("createDepositAddressRouter GET /:tag", () => {
       })
     })
 
-    describe("when user has only spendingPublicKey (partial stealth keys)", () => {
+    describe("when user has only resolverPublicKey (partial stealth keys)", () => {
       beforeEach(() => {
         mockResolveTag.mockResolvedValue(PARTIAL_STEALTH_RESOLUTION)
       })
@@ -300,11 +300,11 @@ describe("createDepositAddressRouter GET /:tag", () => {
       it("should call generate with correct stealth keys", async () => {
         await get(TEST_TAG)
         expect(mockGenerate).toHaveBeenCalledWith(
-          FULL_RESOLUTION.spendingPublicKey,
+          FULL_RESOLUTION.resolverPublicKey,
           FULL_RESOLUTION.l2Address,
           TEST_TAG,
-          FULL_RESOLUTION.viewingKeyNodeXpriv,
-          FULL_RESOLUTION.refundBasePublicKey,
+          FULL_RESOLUTION.resolverKeyNodeXpriv,
+          FULL_RESOLUTION.baseRecoveryPublicKey,
         )
       })
 

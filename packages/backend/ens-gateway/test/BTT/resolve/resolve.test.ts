@@ -73,9 +73,9 @@ const FULL_RESOLUTION: TagResolution = {
   l2Address: "0x" + "aa".repeat(32),
   rollupId: TEST_ROLLUP,
   taggingPublicKey: "0x" + "a1".repeat(32),
-  spendingPublicKey: "0x" + "bb".repeat(33),
-  viewingKeyNodeXpriv: "xprv-test-key",
-  refundBasePublicKey: "0x" + "cc".repeat(33),
+  resolverPublicKey: "0x" + "bb".repeat(33),
+  resolverKeyNodeXpriv: "xprv-test-key",
+  baseRecoveryPublicKey: "0x" + "cc".repeat(33),
 }
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
@@ -176,11 +176,11 @@ describe("createResolveRouter GET /:sender/:data", () => {
     it("should generate a stealth deposit address", async () => {
       await get(VALID_SENDER, VALID_CALL_DATA)
       expect(mockGenerate).toHaveBeenCalledWith(
-        FULL_RESOLUTION.spendingPublicKey,
+        FULL_RESOLUTION.resolverPublicKey,
         FULL_RESOLUTION.l2Address,
         "alice",
-        FULL_RESOLUTION.viewingKeyNodeXpriv,
-        FULL_RESOLUTION.refundBasePublicKey,
+        FULL_RESOLUTION.resolverKeyNodeXpriv,
+        FULL_RESOLUTION.baseRecoveryPublicKey,
       )
     })
 

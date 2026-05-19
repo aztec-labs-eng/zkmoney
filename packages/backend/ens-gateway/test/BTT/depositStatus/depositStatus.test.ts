@@ -62,7 +62,7 @@ const BASE_RECORD: StealthAddressRecord = {
   depositAddress: VALID_ADDRESS as `0x${string}`,
   salt: "0x" + "00".repeat(32) as `0x${string}`,
   recipientHash: "0x" + "00".repeat(32) as `0x${string}`,
-  refundAddress: DUMMY_HEX as `0x${string}`,
+  recoveryAddress: DUMMY_HEX as `0x${string}`,
   ephemeralPublicKey: "0x" + "00".repeat(33) as `0x${string}`,
   sharedSecret: "0",
   stealthTag: "0x" + "00".repeat(32) as `0x${string}`,

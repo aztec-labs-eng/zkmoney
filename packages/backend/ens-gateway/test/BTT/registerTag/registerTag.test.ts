@@ -500,9 +500,9 @@ describe("createRegisterTagRouter POST /", () => {
   describe("given stealth keys are provided", () => {
     const STEALTH_BODY = {
       ...VALID_BODY,
-      spendingPublicKey: "0x" + "dd".repeat(33),
-      viewingKeyNodeXpriv: "xprv-test",
-      refundBasePublicKey: "0x" + "ee".repeat(33),
+      resolverPublicKey: "0x" + "dd".repeat(33),
+      resolverKeyNodeXpriv: "xprv-test",
+      baseRecoveryPublicKey: "0x" + "ee".repeat(33),
       stealthSignature: "0x" + "ff".repeat(64),
     }
 
@@ -539,9 +539,9 @@ describe("createRegisterTagRouter POST /", () => {
           TEST_L2,
           TEST_ROLLUP,
           expect.objectContaining({
-            spendingPublicKey: STEALTH_BODY.spendingPublicKey,
-            viewingKeyNodeXpriv: STEALTH_BODY.viewingKeyNodeXpriv,
-            refundBasePublicKey: STEALTH_BODY.refundBasePublicKey,
+            resolverPublicKey: STEALTH_BODY.resolverPublicKey,
+            resolverKeyNodeXpriv: STEALTH_BODY.resolverKeyNodeXpriv,
+            baseRecoveryPublicKey: STEALTH_BODY.baseRecoveryPublicKey,
           }),
         )
       })

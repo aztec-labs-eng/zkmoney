@@ -110,19 +110,19 @@ describe("users table — identity anchored on tagging public key", () => {
     const viewingKey = "xprv..."
     await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
       xmtpAddress: ALICE_XMTP,
-      spendingPublicKey: spendingKey,
-      viewingKeyNodeXpriv: viewingKey,
+      resolverPublicKey: spendingKey,
+      resolverKeyNodeXpriv: viewingKey,
     })
 
     const resA = await store.resolveTag("alice", ROLLUP_A)
-    expect(resA!.spendingPublicKey).toBe(spendingKey)
-    expect(resA!.viewingKeyNodeXpriv).toBe(viewingKey)
+    expect(resA!.resolverPublicKey).toBe(spendingKey)
+    expect(resA!.resolverKeyNodeXpriv).toBe(viewingKey)
 
     // Register on a second rollup — stealth keys + xmtp binding are the same
     await store.registerL2Address(ALICE_TPK, "0x" + "dd".repeat(32), ROLLUP_B)
     const resB = await store.resolveTag("alice", ROLLUP_B)
-    expect(resB!.spendingPublicKey).toBe(spendingKey)
-    expect(resB!.viewingKeyNodeXpriv).toBe(viewingKey)
+    expect(resB!.resolverPublicKey).toBe(spendingKey)
+    expect(resB!.resolverKeyNodeXpriv).toBe(viewingKey)
     expect(resB!.xmtpAddress).toBe(ALICE_XMTP)
   })
 })
@@ -447,14 +447,14 @@ describe("core invariants", () => {
     const spendingKey = "0x02" + "ab".repeat(32)
     await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
       xmtpAddress: ALICE_XMTP,
-      spendingPublicKey: spendingKey,
+      resolverPublicKey: spendingKey,
     })
 
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
     const resolution = await store.resolveTag("alice2", ROLLUP_A)
     expect(resolution!.taggingPublicKey).toBe(ALICE_TPK)
-    expect(resolution!.spendingPublicKey).toBe(spendingKey)
+    expect(resolution!.resolverPublicKey).toBe(spendingKey)
     expect(resolution!.l2Address).toBe(ALICE_ADDR)
   })
 

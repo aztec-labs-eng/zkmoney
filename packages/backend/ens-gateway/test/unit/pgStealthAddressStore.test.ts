@@ -26,7 +26,7 @@ function makeRecord(overrides: Partial<StealthAddressRecord> = {}): StealthAddre
     depositAddress: DEPOSIT_ADDR,
     salt: SALT,
     recipientHash: RECIPIENT_HASH,
-    refundAddress: REFUND_ADDR,
+    recoveryAddress: REFUND_ADDR,
     ephemeralPublicKey: EPH_KEY,
     sharedSecret: SHARED_SECRET,
     stealthTag: STEALTH_TAG,
@@ -70,7 +70,7 @@ describe("PgStealthAddressStore", () => {
       expect(fetched!.depositAddress).toBe(DEPOSIT_ADDR.toLowerCase())
       expect(fetched!.salt).toBe(SALT)
       expect(fetched!.recipientHash).toBe(RECIPIENT_HASH)
-      expect(fetched!.refundAddress).toBe(REFUND_ADDR)
+      expect(fetched!.recoveryAddress).toBe(REFUND_ADDR)
       expect(fetched!.ephemeralPublicKey).toBe(EPH_KEY)
       expect(fetched!.sharedSecret).toBe(SHARED_SECRET)
       expect(fetched!.stealthTag).toBe(STEALTH_TAG)
