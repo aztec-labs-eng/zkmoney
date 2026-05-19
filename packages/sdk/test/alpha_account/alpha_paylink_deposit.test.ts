@@ -167,6 +167,8 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       console.log("[Test] EmailRegistry:", emailRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
+      const resolveSpendMetadata = await alphaAccount.makeSpendMetadataResolver()
+
       const paylinkParams = await paylinkService.createPaylinkContract(
         {
           amount: 1000000n, // 1 USDC (6 decimals)
@@ -178,6 +180,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         {
+          resolveSpendMetadata,
           sendOptions: {
             fee: { paymentMethod: sponsoredFeePaymentMethod },
             from: alphaAccount.getAddress(),
