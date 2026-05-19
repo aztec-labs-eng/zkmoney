@@ -23,10 +23,14 @@ import {
 import { useSenderIdentity } from "../profile/useSenderIdentity"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
-// "intro" → "amount" → "confirm" → "sending" → "success".
+// "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
 // underlying Swift case is kept as dead code for follow-up cleanup per plan
 // docs/plans/2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
+// "intro" is preserved in the type union for backward compat with stored
+// state shapes; the intro step itself was lifted out into
+// `NativePaymentLinkIntroSheetView` (presented at the payments.tsx level)
+// so this full-screen flow now opens directly at `amount`.
 //
 // U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): on cancel,
 // the hook's `onCleaningUp` synchronously returns the modal to `"amount"`
@@ -54,7 +58,11 @@ interface SendFundsLinkNativeProps {
 }
 
 export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNativeProps) {
-  const [linkStep, setLinkStep] = useState<SendLinkStep>("intro")
+  // First step shown is `amount`. The `intro` step previously hosted here
+  // moved out into its own `NativePaymentLinkIntroSheetView` overlay on
+  // the NewPayment page (presented at the payments.tsx level), so this
+  // full-screen modal now opens straight into amount entry.
+  const [linkStep, setLinkStep] = useState<SendLinkStep>("amount")
   const [linkAmount, setLinkAmount] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
@@ -67,7 +75,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const paylinkParamsRef = useRef<PaylinkParams | null>(null)
-  const linkStepRef = useRef<SendLinkStep>("intro")
+  const linkStepRef = useRef<SendLinkStep>("amount")
   // U3 cancel-refactor: capture the queueId + operationId minted at the top
   // of `handleSendTap` so a Back tap during "sending" can route the
   // `cancelPreSubmitByQueueId` writeback to the right synth row, and the
@@ -137,7 +145,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   // gate need.
   useEffect(() => {
     if (!visible) {
-      setLinkStep("intro")
+      setLinkStep("amount")
       setLinkAmount("")
       setProvingStage("")
       setProvingElapsed(0)

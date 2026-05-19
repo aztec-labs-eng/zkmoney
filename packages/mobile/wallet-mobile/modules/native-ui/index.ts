@@ -591,6 +591,23 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
 }
 
+// ─── NativePaymentLinkIntroSheetView ────────────────────────────────────────
+
+/**
+ * Bottom-sheet picker shown when the user taps "Payment Link" on the
+ * NewPayment page. Overlays the underlying page (with its own backdrop)
+ * rather than living inside the full-screen `SendFundsLink` modal. Two
+ * options: Send payment (active) and Request payment (disabled).
+ */
+export interface NativePaymentLinkIntroSheetViewProps extends ViewProps {
+  visible: boolean
+  /** User tapped outside the sheet (on the dimmed backdrop). */
+  onDismiss?: () => void
+  /** User tapped "Send payment". TS dismisses the intro sheet and opens
+   *  the full `SendFundsLink` modal at the amount step. */
+  onSendPayment?: () => void
+}
+
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
 
 /**
@@ -1083,6 +1100,9 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
+      paymentLinkIntroSheet: requireNativeViewManager<NativePaymentLinkIntroSheetViewProps>(
+        "NativePaymentLinkIntroSheet",
+      ) as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -1136,6 +1156,7 @@ function resolveViews() {
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
+    paymentLinkIntroSheet: Fallback as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -1171,6 +1192,7 @@ export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
+export const NativePaymentLinkIntroSheetView = views.paymentLinkIntroSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
