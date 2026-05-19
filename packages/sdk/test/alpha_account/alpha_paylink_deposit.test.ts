@@ -38,6 +38,7 @@ import {
   createJwtPayload,
   GOOGLE_CLIENT_ID,
   DEFAULT_ACCOUNT_INDEX,
+  getChainTimestamp,
 } from "../utils/index.js"
 import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
@@ -173,7 +174,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           token: token,
           registry_address: emailRegistryAddress,
           from_claimable: 0n,
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         {

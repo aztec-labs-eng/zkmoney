@@ -96,7 +96,12 @@ export const setupTest = async (
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+  // Sandbox tests never have an address-registry backend running, so registry
+  // fetches just emit noisy `ECONNREFUSED` stderr before falling back to local
+  // artifacts. Default to local artifacts here (testnet's setup does the same
+  // — see test/testnet/setupTestnet.ts:130-131). Honor `USE_LOCAL_ARTIFACT`
+  // for compatibility with anyone explicitly opting out.
+  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT !== "false"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   // clear the contract service instance if exits
@@ -111,6 +116,12 @@ export const setupTest = async (
       useHardcodedArtifact: isLocalArtifact,
       useLocalArtifactForToken: isLocalArtifact,
     },
+    // addressRegistryURL: "" disables `fetchAddressesForRegistry` (the
+    // useHardcodedArtifact flag above only affects artifact loading; it does
+    // NOT short-circuit the registry HTTP fetch on getContractAddress paths).
+    // Sandbox tests have no address-registry backend running, so default to
+    // "" and skip the network call entirely.
+    "",
   )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()

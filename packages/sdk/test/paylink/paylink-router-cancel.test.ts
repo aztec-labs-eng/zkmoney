@@ -71,7 +71,21 @@ function makeService(): {
     getTokenContract: async () => undefined,
   }
   const contractService: any = {}
-  const service = new PaylinkService(wallet, sender, tokenService, contractService)
+  // PaylinkService.{claimPaylink,refundPaylink,createPaylinkContract} reach
+  // for `this.getTeeSigner()` to build the `ClaimSubmitContext`. The
+  // cancel-gate tests don't drive a real TEE batch (spied `sendAndWait`
+  // short-circuits before initFn runs), so a present-but-undefined stub is
+  // sufficient — the constructor's 7th arg wires it through ServiceBase.
+  const teeSignerStub: any = {}
+  const service = new PaylinkService(
+    wallet,
+    sender,
+    tokenService,
+    contractService,
+    undefined,
+    undefined,
+    teeSignerStub,
+  )
   const contractInstance = makeStubContractInstance()
   // U5 changed reconstructPaylinkContractAndConsumeNote to return
   // `{ contract, instance }` so claimPaylink can derive the spend-metadata
@@ -83,9 +97,6 @@ function makeService(): {
     instance: {} as any,
   }))
   ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
-  // Stub the resolver factory to avoid going through the real
-  // CompleteAddress / deriveKeys pipeline (which would need real Fr values).
-  ;(service as any).makePaylinkSpendMetadataResolver = vi.fn(async () => async () => ({}))
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
   ;(service as any).prepareClaimInputs = prepareSpy
   return { service, reconstructSpy, prepareSpy, contractInstance }
@@ -173,7 +184,10 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
       { operationId: "op-router-1", kind: "paylink-claim" },
     )
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
-    const leafOpts = leafClaimPayment.mock.calls[0][3]
+    // 5-arg signature post-U5: (contractInstance, proof, recipient,
+    // submitContext, options?). operationId / kind live on `options` at
+    // index 4.
+    const leafOpts = leafClaimPayment.mock.calls[0][4]
     expect(leafOpts.operationId).toBe("op-router-1")
     expect(leafOpts.kind).toBe("paylink-claim")
   })
@@ -225,7 +239,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     expect(sendCalls).toHaveLength(0)
   })
 
-  it("forwards operationId + kind: 'paylink-refund' onto sendOptions when caller passes them", async () => {
+  it("forwards operationId + kind: 'paylink-refund' onto the sendAndWait opts when caller passes them", async () => {
     const { service } = makeService()
     const sendCalls = spySendAndWait(service)
 
@@ -234,9 +248,14 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       kind: "paylink-refund",
     })
 
+    // U5: `operationId` / `kind` live as siblings of `sendOptions` on the
+    // `sendAndWait` opts (not nested inside `sendOptions`). `sendAndWait`
+    // itself merges them into the wallet-bound `sendOptions` before
+    // `.send()`. The previous shape duplicated them into both locations;
+    // the spy now asserts on the outer-arg position.
     expect(sendCalls).toHaveLength(1)
-    expect(sendCalls[0].sendOptions.operationId).toBe("op-refund-1")
-    expect(sendCalls[0].sendOptions.kind).toBe("paylink-refund")
+    expect(sendCalls[0].operationId).toBe("op-refund-1")
+    expect(sendCalls[0].kind).toBe("paylink-refund")
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
@@ -246,7 +265,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     await service.refundPaylink(...refundArgs())
 
     expect(sendCalls).toHaveLength(1)
-    expect("operationId" in sendCalls[0].sendOptions).toBe(false)
-    expect("kind" in sendCalls[0].sendOptions).toBe(false)
+    expect(sendCalls[0].operationId).toBeUndefined()
+    expect(sendCalls[0].kind).toBeUndefined()
   })
 })

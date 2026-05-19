@@ -26,19 +26,22 @@ import type { TokenService } from "../../src/services/TokenService.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 
-// Typecheck-only stub for the per-claim submit context. After U5, leaves
-// receive a `ClaimSubmitContext` (the router-prepared bag) as the 4th
-// positional arg. Runtime tests are not in scope here — the spy replaces
-// `sendAndWait` upstream of dispatch. Note that `preparePaylinkClaimSubmit`
-// runs BEFORE `sendAndWait` and uses `submitContext.tokenService` /
-// `submitContext.paylinkInstance`, so the runtime-success path of this
-// test would require a richer stub; the typecheck path needs only fields
-// shaped like the type.
+// Stub `ClaimSubmitContext` for the spy-based dispatch tests. The leaves call
+// `preparePaylinkClaimSubmit(...)` BEFORE `this.sendAndWait(...)`, and the
+// helper synchronously reaches into `submitContext.tokenService.getTokenContract()`
+// and `submitContext.paylinkInstance.address` (the paylink-flavoured resolver
+// closes over the address). Provide just enough shape that those calls don't
+// throw — the closures (initFn, resolveSpendMetadata) are never invoked
+// because `sendAndWait` is spied.
 const TEE_CTX_STUB: ClaimSubmitContext = {
-  tokenService: undefined as unknown as TokenService,
-  teeSigner: undefined as unknown as TeeSigner,
+  tokenService: {
+    getTokenContract: async () => undefined as any,
+  } as unknown as TokenService,
+  teeSigner: {} as unknown as TeeSigner,
   paylinkSecret: Fr.fromString("0x0"),
-  paylinkInstance: undefined as unknown as ContractInstanceWithAddress,
+  paylinkInstance: {
+    address: AztecAddress.fromBigInt(99n),
+  } as unknown as ContractInstanceWithAddress,
   depositTxHash: new TxHash(Fr.fromString("0x0")),
 }
 
@@ -103,33 +106,41 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
     service = new PaylinkDirectClaimService(wallet, sender)
   })
 
-  it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
+  it("forwards operationId and kind to sendAndWait when caller passes them", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
       operationId: "op-direct-1",
       kind: "paylink-claim",
     })
     expect(calls).toHaveLength(1)
-    expect(calls[0].sendOptions.operationId).toBe("op-direct-1")
-    expect(calls[0].sendOptions.kind).toBe("paylink-claim")
+    // U5: operationId/kind are siblings of `sendOptions` on the `sendAndWait`
+    // opts (not nested inside). `sendAndWait` merges them into the wallet-bound
+    // `sendOptions` internally before `.send()`.
+    expect(calls[0].operationId).toBe("op-direct-1")
+    expect(calls[0].kind).toBe("paylink-claim")
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
-    expect("operationId" in calls[0].sendOptions).toBe(false)
-    expect("kind" in calls[0].sendOptions).toBe(false)
+    expect(calls[0].operationId).toBeUndefined()
+    expect(calls[0].kind).toBeUndefined()
   })
 
-  it("preserves from = recipient.getAddress() and additionalScopes = [contract.address]", async () => {
+  it("preserves from = recipient.getAddress() and additionalScopes = [paylinkInstance.address]", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
       operationId: "op-direct-2",
       kind: "paylink-claim",
     })
     expect(calls[0].sendOptions.from).toEqual(recipient.getAddress())
-    expect(calls[0].sendOptions.additionalScopes).toEqual([contract.address])
+    // `additionalScopes` carries the paylink-contract address from
+    // `submitContext.paylinkInstance.address` — assembled by
+    // `preparePaylinkClaimSubmit` regardless of the contract arg.
+    expect(calls[0].sendOptions.additionalScopes).toEqual([
+      TEE_CTX_STUB.paylinkInstance.address,
+    ])
   })
 })
 
@@ -166,23 +177,23 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
     service = new PaylinkEmailClaimService(wallet, sender)
   })
 
-  it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
+  it("forwards operationId and kind to sendAndWait when caller passes them", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB, {
       operationId: "op-email-1",
       kind: "paylink-claim",
     })
     expect(calls).toHaveLength(1)
-    expect(calls[0].sendOptions.operationId).toBe("op-email-1")
-    expect(calls[0].sendOptions.kind).toBe("paylink-claim")
+    expect(calls[0].operationId).toBe("op-email-1")
+    expect(calls[0].kind).toBe("paylink-claim")
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
-    expect("operationId" in calls[0].sendOptions).toBe(false)
-    expect("kind" in calls[0].sendOptions).toBe(false)
+    expect(calls[0].operationId).toBeUndefined()
+    expect(calls[0].kind).toBeUndefined()
   })
 })
 
@@ -206,22 +217,22 @@ describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () =>
     service = new PaylinkZKPNameClaimService(wallet, sender)
   })
 
-  it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
+  it("forwards operationId and kind to sendAndWait when caller passes them", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB, {
       operationId: "op-zk-1",
       kind: "paylink-claim",
     })
     expect(calls).toHaveLength(1)
-    expect(calls[0].sendOptions.operationId).toBe("op-zk-1")
-    expect(calls[0].sendOptions.kind).toBe("paylink-claim")
+    expect(calls[0].operationId).toBe("op-zk-1")
+    expect(calls[0].kind).toBe("paylink-claim")
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
     await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
-    expect("operationId" in calls[0].sendOptions).toBe(false)
-    expect("kind" in calls[0].sendOptions).toBe(false)
+    expect(calls[0].operationId).toBeUndefined()
+    expect(calls[0].kind).toBeUndefined()
   })
 })

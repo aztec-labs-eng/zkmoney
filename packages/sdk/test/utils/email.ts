@@ -6,6 +6,7 @@ import path from "path"
 import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import type { AztecNode } from "@aztec/aztec.js/node"
 
 // ============ Constants ============
 
@@ -53,10 +54,11 @@ export interface JwtPayload {
  * reject test JWTs whose `iat` was set from `Date.now()`. Derive `iat` from
  * this helper instead to keep JWT timestamps inside the chain's window.
  */
-export const getChainTimestamp = async (node: {
-  getBlockHeader: (n: "latest" | number) => Promise<{ globalVariables: { timestamp: unknown } }>
-}): Promise<number> => {
+export const getChainTimestamp = async (node: AztecNode): Promise<number> => {
   const header = await node.getBlockHeader("latest")
+  if (!header) {
+    throw new Error("getChainTimestamp: getBlockHeader('latest') returned undefined")
+  }
   return Number(header.globalVariables.timestamp)
 }
 

@@ -18,6 +18,7 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   waitForPaylinkDepositMined,
+  getChainTimestamp,
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -157,7 +158,7 @@ describe("PaylinkTwitter: happy path", () => {
         hash: commitment,
         token: token,
         from_claimable: 0n,
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
       { profile, resolveSpendMetadata },
@@ -213,8 +214,8 @@ describe("PaylinkTwitter: happy path", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+        from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
       { profile, resolveSpendMetadata },

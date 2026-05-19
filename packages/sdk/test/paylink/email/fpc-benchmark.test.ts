@@ -12,7 +12,6 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
@@ -25,6 +24,8 @@ import {
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   registerFixtureRegistryEntries,
@@ -34,8 +35,9 @@ import {
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
+import { PublicKeyRegistry } from "../../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -86,6 +88,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let fixture: ZkJwtFixture
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  let resolveSpendMetadata: SpendMetadataResolver
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // ObsidionFPC fixture (populated in beforeAll)
   let fpcFixture: ObsidionFPCFixture
@@ -101,22 +105,25 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
-    // ── 1. Standard sandbox setup ──
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-      sponsoredFeePaymentMethod: _fpm,
-    } = await setupTest()
-
-    wallet = _wallet
-    // all the same accounts, not ideal, but need to as the proof is bound to them
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    recipientAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
-    sponsoredFeePaymentMethod = _fpm
+    // ── 1. Asserted-token sandbox bring-up ──
+    // The zk fixture is bound to a single account; route all three roles to
+    // DEFAULT_ACCOUNT_INDEX and align the sandbox's relayer + holder there too
+    // so the L1 deposit / L2 claim seeds that same account's private balance.
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
+    })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    teeSigner = sandbox.teeSigner
+    node = sandbox.node
+    sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
 
     // Bind the zkJWT claim fixture to the same caller that the sponsor-zk proof authorizes.
     fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
@@ -129,28 +136,15 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[DEFAULT_ACCOUNT_INDEX].secret)
 
-    // ── 3. Deploy token, email registry, patch+compile paylink ──
+    // ── 3. Token from sandbox + email registry + patch+compile paylink ──
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-
-    // Deploy bridge first (it will be the minter)
-    const bridge = await tokenService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
 
-    // Deploy email registry via server (same pattern as happy-path.test.ts)
+    // Deploy email registry via server (same pattern as happy-path-zk)
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
       // @ts-ignore
@@ -170,6 +164,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       emailRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
+    for (const key of publicKeys) {
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
+    }
 
     await registerFixtureRegistryEntries({
       emailRegistryServer,
@@ -205,6 +204,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
     // ── 4. Setup receiver PXE ──
@@ -216,7 +217,13 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // Compute tpkMHash for receiver (the account role that claims and pays FPC fees).
     receiverTpkMHash = await computeTpkMHash(accountsData[DEFAULT_ACCOUNT_INDEX].secret)
 
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      teeSigner,
+    )
 
     // Register ObsidionFPC on receiver PXE
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
@@ -238,9 +245,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
-    // Mint tokens for the sender via bridge drip (human-readable amount)
   }, 600_000)
 
   afterAll(() => {
@@ -275,6 +283,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -289,7 +298,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: emailRegistryAddress,
           from_claimable: 0n,
-          until_claimable: BigInt((await getChainTimestamp(node as any)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -377,6 +386,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -391,8 +401,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
-          from_claimable: BigInt((await getChainTimestamp(node as any)) + 86400),
-          until_claimable: BigInt((await getChainTimestamp(node as any)) + 86500),
+          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
