@@ -347,13 +347,11 @@ export class SweepPoller {
           depositAddress: record.depositAddress,
           salt: record.salt,
           recipientHash: record.recipientHash,
-          refundAddress: record.refundAddress,
+          recoveryAddress: record.recoveryAddress,
           recipient: record.recipient,
           ephemeralPubKey: record.ephemeralPublicKey,
-          stealthTag: record.stealthTag,
-          sharedSecret: record.sharedSecret,
+          blindingSalt: record.blindingSalt,
           nonce: record.nonce,
-          // No paylink params — this is a direct ENS deposit
         }),
       })
 

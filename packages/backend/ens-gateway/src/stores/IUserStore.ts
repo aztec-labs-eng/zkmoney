@@ -13,9 +13,9 @@ export interface TagResolution {
   l2Address: string
   rollupId: string
   taggingPublicKey: string
-  spendingPublicKey?: string
-  viewingKeyNodeXpriv?: string
-  refundBasePublicKey?: string
+  resolverPublicKey?: string
+  resolverKeyNodeXpriv?: string
+  baseRecoveryPublicKey?: string
   xmtpAddress?: string
 }
 
@@ -106,9 +106,9 @@ export interface IUserStore {
     rollupId: string,
     opts: {
       xmtpAddress: string
-      spendingPublicKey?: string
-      viewingKeyNodeXpriv?: string
-      refundBasePublicKey?: string
+      resolverPublicKey?: string
+      resolverKeyNodeXpriv?: string
+      baseRecoveryPublicKey?: string
     },
   ): Promise<void>
 

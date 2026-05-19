@@ -6,8 +6,8 @@
  * mobile client polls this endpoint to get a CREATE2 address it can fund from
  * a linked wallet, without needing to talk to the on-chain ENS resolver.
  *
- * Requires the user to have registered stealth keys (spendingPublicKey +
- * viewingKeyNodeXpriv). Returns 404 if the tag isn't registered or if the
+ * Requires the user to have registered stealth keys (resolverPublicKey +
+ * resolverKeyNodeXpriv). Returns 404 if the tag isn't registered or if the
  * user has no stealth keys on file.
  */
 
@@ -39,17 +39,17 @@ export function createDepositAddressRouter(
         resolution
           ? {
               l2Address: resolution.l2Address,
-              hasSpendingKey: !!resolution.spendingPublicKey,
-              hasViewingKey: !!resolution.viewingKeyNodeXpriv,
-              hasRefundKey: !!resolution.refundBasePublicKey,
+              hasResolverPubKey: !!resolution.resolverPublicKey,
+              hasResolverKeyNode: !!resolution.resolverKeyNodeXpriv,
+              hasBaseRecoveryKey: !!resolution.baseRecoveryPublicKey,
             }
           : "NOT FOUND (null)",
       )
 
       if (
-        !resolution?.spendingPublicKey ||
-        !resolution?.viewingKeyNodeXpriv ||
-        !resolution?.refundBasePublicKey
+        !resolution?.resolverPublicKey ||
+        !resolution?.resolverKeyNodeXpriv ||
+        !resolution?.baseRecoveryPublicKey
       ) {
         console.log(
           `[deposit-address] User "${tag}" missing stealth keys — not registered for L1 deposits`,
@@ -59,11 +59,11 @@ export function createDepositAddressRouter(
       }
 
       const stealth = await stealthService.generate(
-        resolution.spendingPublicKey as `0x${string}`,
+        resolution.resolverPublicKey as `0x${string}`,
         resolution.l2Address,
         tag,
-        resolution.viewingKeyNodeXpriv,
-        resolution.refundBasePublicKey as `0x${string}`,
+        resolution.resolverKeyNodeXpriv,
+        resolution.baseRecoveryPublicKey as `0x${string}`,
       )
       res.json({ depositAddress: stealth.depositAddress })
     } catch (err) {

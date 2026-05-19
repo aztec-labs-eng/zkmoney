@@ -50,9 +50,9 @@ export function createRegisterTagRouter(
           attestAssertion,
           keyId,
           xmtpAddress,
-          spendingPublicKey,
-          viewingKeyNodeXpriv,
-          refundBasePublicKey,
+          resolverPublicKey,
+          resolverKeyNodeXpriv,
+          baseRecoveryPublicKey,
           stealthSignature,
         } = req.body as RegisterTagRequest
 
@@ -128,14 +128,14 @@ export function createRegisterTagRouter(
 
         // ── Verify stealth keys if provided ────────────────────────────────
 
-        if (spendingPublicKey && viewingKeyNodeXpriv) {
+        if (resolverPublicKey && resolverKeyNodeXpriv) {
           const stealthResult = StealthAddressService.validateStealthKeys(
             {
               normalizedTag,
               l2Address,
-              spendingPublicKey,
-              viewingKeyNodeXpriv,
-              refundBasePublicKey,
+              resolverPublicKey,
+              resolverKeyNodeXpriv,
+              baseRecoveryPublicKey,
               stealthSignature,
             },
             config.IS_TEST_MODE,
@@ -151,9 +151,9 @@ export function createRegisterTagRouter(
         try {
           await userStore.register(normalizedTag, taggingPublicKey, l2Address, rollupId, {
             xmtpAddress,
-            spendingPublicKey: spendingPublicKey || undefined,
-            viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
-            refundBasePublicKey: refundBasePublicKey || undefined,
+            resolverPublicKey: resolverPublicKey || undefined,
+            resolverKeyNodeXpriv: resolverKeyNodeXpriv || undefined,
+            baseRecoveryPublicKey: baseRecoveryPublicKey || undefined,
           })
         } catch (err) {
           if (err instanceof XmtpAddressConflictError) {

@@ -62,9 +62,9 @@ export class PgUserStore implements IUserStore {
          lb.l2_address,
          lb.rollup_id,
          u.tagging_public_key,
-         u.spending_public_key,
-         u.viewing_key_node_xpriv,
-         u.refund_base_public_key,
+         u.resolver_public_key,
+         u.resolver_key_node_xpriv,
+         u.base_recovery_public_key,
          u.xmtp_address
        FROM name_bindings nb
        JOIN users u ON u.id = nb.user_id
@@ -80,9 +80,9 @@ export class PgUserStore implements IUserStore {
       l2Address: row.l2_address,
       rollupId: row.rollup_id,
       taggingPublicKey: row.tagging_public_key,
-      spendingPublicKey: row.spending_public_key ?? undefined,
-      viewingKeyNodeXpriv: row.viewing_key_node_xpriv ?? undefined,
-      refundBasePublicKey: row.refund_base_public_key ?? undefined,
+      resolverPublicKey: row.resolver_public_key ?? undefined,
+      resolverKeyNodeXpriv: row.resolver_key_node_xpriv ?? undefined,
+      baseRecoveryPublicKey: row.base_recovery_public_key ?? undefined,
       xmtpAddress: row.xmtp_address ?? undefined,
     }
   }
@@ -203,9 +203,9 @@ export class PgUserStore implements IUserStore {
     rollupId: string,
     opts: {
       xmtpAddress: string
-      spendingPublicKey?: string
-      viewingKeyNodeXpriv?: string
-      refundBasePublicKey?: string
+      resolverPublicKey?: string
+      resolverKeyNodeXpriv?: string
+      baseRecoveryPublicKey?: string
     },
   ): Promise<void> {
     const client = await this.pool.connect()
@@ -282,18 +282,18 @@ export class PgUserStore implements IUserStore {
       const insertUser = await client.query(
         `INSERT INTO users (
            tagging_public_key,
-           spending_public_key,
-           viewing_key_node_xpriv,
-           refund_base_public_key,
+           resolver_public_key,
+           resolver_key_node_xpriv,
+           base_recovery_public_key,
            xmtp_address
          )
          VALUES ($1, $2, $3, $4, $5)
          RETURNING id`,
         [
           taggingPublicKey,
-          opts.spendingPublicKey ?? null,
-          opts.viewingKeyNodeXpriv ?? null,
-          opts.refundBasePublicKey ?? null,
+          opts.resolverPublicKey ?? null,
+          opts.resolverKeyNodeXpriv ?? null,
+          opts.baseRecoveryPublicKey ?? null,
           opts.xmtpAddress,
         ],
       )

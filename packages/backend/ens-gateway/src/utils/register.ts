@@ -15,9 +15,9 @@ const REGISTRATION_DOMAIN = "OBSIDION_ENS_REGISTER:"
 
 export interface RegistrationInput {
   username: string
-  spendingPublicKey: string
+  resolverPublicKey: string
   l2Address: string
-  viewingKeyNodeXpriv: string
+  resolverKeyNodeXpriv: string
   signature: string
 }
 
@@ -46,18 +46,18 @@ export function validateUsername(username: string): { username: string } | { err
  *
  * Checks format (33 bytes, 02/03 prefix) and that it's a valid curve point.
  */
-export function validateSpendingPublicKey(spendingPublicKey: string): ValidationResult {
-  const pubKeyHex = spendingPublicKey.startsWith("0x")
-    ? spendingPublicKey.slice(2)
-    : spendingPublicKey
+export function validateResolverPublicKey(resolverPublicKey: string): ValidationResult {
+  const pubKeyHex = resolverPublicKey.startsWith("0x")
+    ? resolverPublicKey.slice(2)
+    : resolverPublicKey
 
   if (pubKeyHex.length !== 66) {
-    return { valid: false, error: "Invalid spending public key: must be 33 bytes (66 hex chars)" }
+    return { valid: false, error: "Invalid resolver public key: must be 33 bytes (66 hex chars)" }
   }
   if (!pubKeyHex.startsWith("02") && !pubKeyHex.startsWith("03")) {
     return {
       valid: false,
-      error: "Invalid spending public key: must start with 02 or 03 (compressed)",
+      error: "Invalid resolver public key: must start with 02 or 03 (compressed)",
     }
   }
 
@@ -65,7 +65,7 @@ export function validateSpendingPublicKey(spendingPublicKey: string): Validation
     const pubKeyBytes = hexToBytes(pubKeyHex)
     secp256k1.Point.fromHex(pubKeyBytes)
   } catch {
-    return { valid: false, error: "Invalid spending public key: not a valid secp256k1 point" }
+    return { valid: false, error: "Invalid resolver public key: not a valid secp256k1 point" }
   }
 
   return { valid: true }
@@ -74,11 +74,11 @@ export function validateSpendingPublicKey(spendingPublicKey: string): Validation
 /**
  * Validate that a string is a valid BIP-32 extended private key.
  */
-export function validateViewingKeyNodeXpriv(xpriv: string): ValidationResult {
+export function validateResolverKeyNodeXpriv(xpriv: string): ValidationResult {
   try {
     HDKey.fromExtendedKey(xpriv)
   } catch {
-    return { valid: false, error: "Invalid viewingKeyNodeXpriv: not a valid extended private key" }
+    return { valid: false, error: "Invalid resolverKeyNodeXpriv: not a valid extended private key" }
   }
   return { valid: true }
 }
@@ -86,27 +86,27 @@ export function validateViewingKeyNodeXpriv(xpriv: string): ValidationResult {
 /**
  * Compute the registration message hash.
  *
- * message = sha256("OBSIDION_ENS_REGISTER:" || username || spendingPublicKey || l2Address || viewingKeyNodeXpriv || refundBasePublicKey)
+ * message = sha256("OBSIDION_ENS_REGISTER:" || username || resolverPublicKey || l2Address || resolverKeyNodeXpriv || baseRecoveryPublicKey)
  */
 export function computeRegistrationMessageHash(
   username: string,
-  spendingPublicKey: string,
+  resolverPublicKey: string,
   l2Address: string,
-  viewingKeyNodeXpriv: string,
-  refundBasePublicKey?: string,
+  resolverKeyNodeXpriv: string,
+  baseRecoveryPublicKey?: string,
 ): Uint8Array {
   const preimage = new TextEncoder().encode(
-    `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}${refundBasePublicKey ?? ""}`,
+    `${REGISTRATION_DOMAIN}${username}${resolverPublicKey}${l2Address}${resolverKeyNodeXpriv}${baseRecoveryPublicKey ?? ""}`,
   )
   return sha256(preimage)
 }
 
 /**
- * Verify a registration signature against the expected spending public key.
+ * Verify a registration signature against the expected resolver public key.
  *
  * @param signature 65-byte hex string (r || s || v) with optional 0x prefix
  * @param messageHash The sha256 hash of the registration message
- * @param expectedPublicKey The compressed spending public key to verify against
+ * @param expectedPublicKey The compressed resolver public key to verify against
  * @returns `{ valid: true }` or `{ valid: false, error: string }`
  */
 export function verifyRegistrationSignature(
@@ -144,7 +144,7 @@ export function verifyRegistrationSignature(
   const recoveredPubKey = `0x${bytesToHex(recoveredPubKeyBytes)}`
 
   if (recoveredPubKey.toLowerCase() !== expectedPublicKey.toLowerCase()) {
-    return { valid: false, error: "Signature does not match spending public key" }
+    return { valid: false, error: "Signature does not match resolver public key" }
   }
 
   return { valid: true }
@@ -206,18 +206,18 @@ export function buildRegistrationSignature(
 
 export function signRegistration(
   username: string,
-  spendingPublicKey: string,
+  resolverPublicKey: string,
   l2Address: string,
-  viewingKeyNodeXpriv: string,
+  resolverKeyNodeXpriv: string,
   privateKey: Uint8Array,
-  refundBasePublicKey?: string,
+  baseRecoveryPublicKey?: string,
 ): `0x${string}` {
   const messageHash = computeRegistrationMessageHash(
     username,
-    spendingPublicKey,
+    resolverPublicKey,
     l2Address,
-    viewingKeyNodeXpriv,
-    refundBasePublicKey,
+    resolverKeyNodeXpriv,
+    baseRecoveryPublicKey,
   )
-  return buildRegistrationSignature(secp256k1, messageHash, privateKey, `0x${spendingPublicKey}`)
+  return buildRegistrationSignature(secp256k1, messageHash, privateKey, `0x${resolverPublicKey}`)
 }

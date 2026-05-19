@@ -6,7 +6,7 @@
  * Flow:
  * 1. Decode ABI-encoded callData from URL (contains DNS-encoded name + inner call)
  * 2. Parse username from DNS name
- * 3. Look up user's stealth spending public key + L2 address on the configured rollup
+ * 3. Look up user's resolver public key + L2 address on the configured rollup
  * 4. Generate fresh stealth deposit address
  * 5. Sign response
  * 6. Return ABI-encoded (address, uint64 expires, bytes sig)
@@ -64,21 +64,21 @@ export function createResolveRouter(
         const resolution = await userStore.resolveTag(username, rollupId)
         if (
           !resolution ||
-          !resolution.spendingPublicKey ||
-          !resolution.viewingKeyNodeXpriv ||
-          !resolution.refundBasePublicKey
+          !resolution.resolverPublicKey ||
+          !resolution.resolverKeyNodeXpriv ||
+          !resolution.baseRecoveryPublicKey
         ) {
           res.status(404).json({ error: `User "${username}" not found` })
           return
         }
 
-        // Generate fresh stealth address (deterministic via viewing key node)
+        // Generate fresh stealth address (deterministic via resolver key node)
         const stealth = await stealthService.generate(
-          resolution.spendingPublicKey as `0x${string}`,
+          resolution.resolverPublicKey as `0x${string}`,
           resolution.l2Address,
           username,
-          resolution.viewingKeyNodeXpriv,
-          resolution.refundBasePublicKey as `0x${string}`,
+          resolution.resolverKeyNodeXpriv,
+          resolution.baseRecoveryPublicKey as `0x${string}`,
         )
 
         // Compute expiry using the L1 chain's block timestamp so it stays in sync

@@ -30,8 +30,8 @@ import { deployEnsRegistryAtCanonical, setupNameHierarchy } from "./ens-utils.js
 import {
   deployBridgeContracts,
   loadArtifact,
-  deriveStealthKeys,
-  extractViewingKeyNode,
+  deriveResolverKeys,
+  extractResolverKeyNode,
 } from "../../../../l1-bridge/src/index.js"
 import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 
@@ -230,17 +230,17 @@ async function main() {
 
   header("Phase 6: Register Test User (alice)")
 
-  const aliceKeys = deriveStealthKeys(ALICE_SECRET)
-  const viewingKeyNode = extractViewingKeyNode(aliceKeys.viewingPrivateKey)
-  const aliceViewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
+  const aliceKeys = deriveResolverKeys(ALICE_SECRET)
+  const resolverKeyNode = extractResolverKeyNode(aliceKeys.resolverPrivateKey)
+  const aliceResolverKeyNodeXpriv = resolverKeyNode.privateExtendedKey
 
   // Sign the registration
   const registrationSignature = signRegistration(
     "alice",
-    aliceKeys.spendingPublicKey,
+    aliceKeys.resolverPublicKey,
     ALICE_L2_ADDRESS,
-    aliceViewingKeyNodeXpriv,
-    bigIntToBytes32(aliceKeys.spendingPrivateKey),
+    aliceResolverKeyNodeXpriv,
+    bigIntToBytes32(aliceKeys.resolverPrivateKey),
   )
 
   // POST to the gateway's /register endpoint
@@ -249,9 +249,9 @@ async function main() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       username: "alice",
-      spendingPublicKey: aliceKeys.spendingPublicKey,
+      resolverPublicKey: aliceKeys.resolverPublicKey,
       l2Address: ALICE_L2_ADDRESS,
-      viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
+      resolverKeyNodeXpriv: aliceResolverKeyNodeXpriv,
       signature: registrationSignature,
       taggingPublicKey: "0x" + "00".repeat(32), // dummy — local testing only
       rollupId: L1_CHAIN_ID.toString(),
@@ -265,7 +265,7 @@ async function main() {
 
   const regData = await registerRes.json()
   console.log(`  Registered: alice.zk.money`)
-  console.log(`  Spending public key: ${aliceKeys.spendingPublicKey}`)
+  console.log(`  Resolver public key: ${aliceKeys.resolverPublicKey}`)
 
   // ── Phase 7: Output Configuration & Stay Running ──────────────────────────
 

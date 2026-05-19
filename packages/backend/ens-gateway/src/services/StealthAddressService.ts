@@ -5,7 +5,7 @@
 
 import {
   generateStealthDeposit,
-  generateDeterministicRefundAddress,
+  generateDeterministicRecoveryAddress,
   computeSalt,
   computeDepositAddress,
   loadStealthDepositBytecode,
@@ -18,7 +18,7 @@ import type { GatewayConfig } from "../utils/config.js"
 import {
   computeRegistrationMessageHash,
   verifyRegistrationSignature,
-  validateSpendingPublicKey,
+  validateResolverPublicKey,
 } from "../utils/register.js"
 import type { Address, Hex } from "viem"
 
@@ -29,9 +29,9 @@ export type StealthKeysValidationResult =
 export interface ValidateStealthKeysInput {
   normalizedTag: string
   l2Address: string
-  spendingPublicKey: string
-  viewingKeyNodeXpriv: string
-  refundBasePublicKey: string | undefined
+  resolverPublicKey: string
+  resolverKeyNodeXpriv: string
+  baseRecoveryPublicKey: string | undefined
   stealthSignature: string | undefined
 }
 
@@ -40,8 +40,8 @@ export interface GeneratedStealthAddress {
   salt: Hex
   recipientHash: Hex
   ephemeralPublicKey: Hex
-  sharedSecret: bigint
-  stealthTag: Hex
+  /** ECDH shared secret (= spec `salt`) — needed for L2 claim */
+  blindingSalt: bigint
   nonce: bigint
 }
 
@@ -66,9 +66,9 @@ export class StealthAddressService {
     const {
       normalizedTag,
       l2Address,
-      spendingPublicKey,
-      viewingKeyNodeXpriv,
-      refundBasePublicKey,
+      resolverPublicKey,
+      resolverKeyNodeXpriv,
+      baseRecoveryPublicKey,
       stealthSignature,
     } = input
 
@@ -80,7 +80,7 @@ export class StealthAddressService {
       }
     }
 
-    const pubKeyResult = validateSpendingPublicKey(spendingPublicKey)
+    const pubKeyResult = validateResolverPublicKey(resolverPublicKey)
     if (!pubKeyResult.valid) {
       return { ok: false, status: 400, error: pubKeyResult.error }
     }
@@ -88,15 +88,15 @@ export class StealthAddressService {
     if (!isTestMode) {
       const messageHash = computeRegistrationMessageHash(
         normalizedTag,
-        spendingPublicKey,
+        resolverPublicKey,
         l2Address,
-        viewingKeyNodeXpriv,
-        refundBasePublicKey,
+        resolverKeyNodeXpriv,
+        baseRecoveryPublicKey,
       )
       const sigResult = verifyRegistrationSignature(
         stealthSignature,
         messageHash,
-        spendingPublicKey,
+        resolverPublicKey,
       )
       if (!sigResult.valid) {
         return {
@@ -116,49 +116,55 @@ export class StealthAddressService {
    *
    * Uses deterministic ephemeral key derivation from the user's viewing key node.
    *
-   * @param spendingPublicKey Recipient's compressed secp256k1 spending public key
+   * @param resolverPublicKey Recipient's compressed secp256k1 spending public key
    * @param l2Address Recipient's Aztec L2 address
    * @param username The ENS username this address is for
-   * @param viewingKeyNodeXpriv HD extended private key for deterministic ephemeral keys
+   * @param resolverKeyNodeXpriv HD extended private key for deterministic ephemeral keys
    * @returns Generated stealth address and all parameters needed for sweep
    */
   async generate(
-    spendingPublicKey: Hex,
+    resolverPublicKey: Hex,
     l2Address: string,
     username: string,
-    viewingKeyNodeXpriv: string,
-    refundBasePublicKey: Hex,
+    resolverKeyNodeXpriv: string,
+    baseRecoveryPublicKey: Hex,
   ): Promise<GeneratedStealthAddress> {
     const { AztecAddress } = await import("@aztec/aztec.js/addresses")
     const nonce = await this.store.nextNonce(username)
 
     // Deserialize viewing key node for deterministic ephemeral key derivation
-    const viewingKeyNode = HDKey.fromExtendedKey(viewingKeyNodeXpriv)
+    const resolverKeyNode = HDKey.fromExtendedKey(resolverKeyNodeXpriv)
 
     // Generate stealth deposit params (deterministic ephemeral key)
     const stealthParams = generateStealthDeposit(
-      spendingPublicKey,
+      resolverPublicKey,
       AztecAddress.fromString(l2Address),
       nonce,
       this.config.portalAddress,
       this.config.l1ChainId,
-      viewingKeyNode,
+      resolverKeyNode,
     )
 
-    // Derive per-deposit refund address via scalar indexing (base_pubkey * (nonce + 2))
+    // Derive per-deposit recovery address via scalar indexing (base_pubkey * (nonce + 2))
     // Only the user (who holds the base private key) can spend from these addresses
-    const refundAddress = generateDeterministicRefundAddress(refundBasePublicKey, nonce)
+    const recoveryAddress = generateDeterministicRecoveryAddress(baseRecoveryPublicKey, nonce)
 
     // Compute CREATE2 salt and address
-    const salt = computeSalt(stealthParams.recipientHash, refundAddress, this.config.tokenAddress)
+    const salt = computeSalt(
+      stealthParams.recipientHash,
+      recoveryAddress,
+      this.config.tokenAddress,
+      nonce,
+    )
 
     const depositAddress = computeDepositAddress(
       this.config.factoryAddress,
       salt,
       stealthParams.recipientHash,
-      refundAddress,
+      recoveryAddress,
       this.config.tokenAddress,
       this.config.portalAddress,
+      nonce,
       this.bytecode,
     )
 
@@ -167,10 +173,9 @@ export class StealthAddressService {
       depositAddress,
       salt,
       recipientHash: stealthParams.recipientHash,
-      refundAddress,
+      recoveryAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
-      stealthTag: stealthParams.stealthTag,
+      blindingSalt: `0x${stealthParams.salt.toString(16)}` as `0x${string}`,
       nonce: nonce.toString(),
       recipient: l2Address as `0x${string}`,
       username,
@@ -178,15 +183,12 @@ export class StealthAddressService {
       createdAt: Date.now(),
     })
 
-    // TODO: all we need to return here is the deposit address?
-
     return {
       depositAddress,
       salt,
       recipientHash: stealthParams.recipientHash,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret,
-      stealthTag: stealthParams.stealthTag,
+      blindingSalt: stealthParams.salt,
       nonce,
     }
   }

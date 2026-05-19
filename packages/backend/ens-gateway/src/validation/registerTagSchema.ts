@@ -36,9 +36,9 @@ export const registerTagSchema = z.object({
   // Optional fields
   attestAssertion: z.string().optional(),
   keyId: z.string().optional(),
-  spendingPublicKey: z.string().optional(),
-  viewingKeyNodeXpriv: z.string().optional(),
-  refundBasePublicKey: z.string().optional(),
+  resolverPublicKey: z.string().optional(),
+  resolverKeyNodeXpriv: z.string().optional(),
+  baseRecoveryPublicKey: z.string().optional(),
   stealthSignature: z.string().optional(),
 })
 

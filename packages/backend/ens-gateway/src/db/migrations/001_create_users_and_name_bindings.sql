@@ -15,9 +15,9 @@ BEGIN;
 CREATE TABLE users (
   id                        UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   tagging_public_key        TEXT NOT NULL UNIQUE,
-  spending_public_key       TEXT,
-  viewing_key_node_xpriv    TEXT,
-  refund_base_public_key    TEXT,
+  resolver_public_key       TEXT,
+  resolver_key_node_xpriv   TEXT,
+  base_recovery_public_key  TEXT,
   created_at                TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

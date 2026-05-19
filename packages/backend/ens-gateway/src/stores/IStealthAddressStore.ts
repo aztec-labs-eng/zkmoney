@@ -19,14 +19,12 @@ export interface StealthAddressRecord {
   salt: Hex
   /** Recipient hash (stealth tag-based) */
   recipientHash: Hex
-  /** Protocol-owned refund address */
-  refundAddress: Address
+  /** Protocol-owned recovery address */
+  recoveryAddress: Address
   /** Ephemeral public key (for recipient to derive shared secret) */
   ephemeralPublicKey: Hex
-  /** ECDH shared secret (needed for L2 claim) */
-  sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
+  /** ECDH shared secret (= spec `salt`) — needed for L2 claim */
+  blindingSalt: Hex
   /** Deposit nonce */
   nonce: string
   /** L2 recipient address */
