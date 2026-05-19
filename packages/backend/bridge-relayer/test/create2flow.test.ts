@@ -42,9 +42,9 @@ import {
   initializePortal,
   mintTestTokens,
   loadArtifact,
-  deriveStealthKeys,
-  deriveRefundBaseKeys,
-  extractViewingKeyNode,
+  deriveResolverKeys,
+  deriveBaseRecoveryKeys,
+  extractResolverKeyNode,
   computeSalt,
   computeDepositAddress,
   loadStealthDepositBytecode,
@@ -164,7 +164,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
   // Alice stealth identity
   const aliceSecret = Fr.random()
-  let aliceStealthKeys: ReturnType<typeof deriveStealthKeys>
+  let aliceStealthKeys: ReturnType<typeof deriveResolverKeys>
   let aliceViewingKeyNodeXpriv: string
   let aliceL2Address: AztecAddress
 
@@ -360,11 +360,11 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("SETTING UP ALICE'S STEALTH IDENTITY")
     console.log("=".repeat(60))
 
-    aliceStealthKeys = deriveStealthKeys(aliceSecret.toBigInt())
-    const aliceRefundKeys = deriveRefundBaseKeys(aliceSecret.toBigInt())
+    aliceStealthKeys = deriveResolverKeys(aliceSecret.toBigInt())
+    const aliceRefundKeys = deriveBaseRecoveryKeys(aliceSecret.toBigInt())
     const aliceXmtpAddress = deriveXmtpSigner(aliceSecret.toBigInt()).address
-    const viewingKeyNode = extractViewingKeyNode(aliceStealthKeys.viewingPrivateKey)
-    aliceViewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
+    const resolverKeyNode = extractResolverKeyNode(aliceStealthKeys.resolverPrivateKey)
+    aliceViewingKeyNodeXpriv = resolverKeyNode.privateExtendedKey
 
     // Derive Alice's L2 Aztec address
     const aliceKeys = await deriveKeys(aliceSecret)
@@ -379,7 +379,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     )
     await obsidionWallet.pxe.registerAccount(aliceSecret, aliceCompleteAddress.partialAddress)
 
-    console.log(`   Alice spending pub: ${aliceStealthKeys.spendingPublicKey}`)
+    console.log(`   Alice spending pub: ${aliceStealthKeys.resolverPublicKey}`)
     console.log(`   Alice L2 address: ${aliceL2Address.toString()}`)
 
     // -- Deploy ObsidionStealthResolver on L1 ---------------------------------
@@ -492,9 +492,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
         rollupId,
         signature: dummySignature,
         xmtpAddress: aliceXmtpAddress,
-        spendingPublicKey: aliceStealthKeys.spendingPublicKey,
-        viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
-        refundBasePublicKey: aliceRefundKeys.refundBasePublicKey,
+        resolverPublicKey: aliceStealthKeys.resolverPublicKey,
+        resolverKeyNodeXpriv: aliceViewingKeyNodeXpriv,
+        baseRecoveryPublicKey: aliceRefundKeys.baseRecoveryPublicKey,
         stealthSignature: dummyStealthSignature,
       }),
     })
@@ -577,14 +577,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const bytecode = loadStealthDepositBytecode()
     const salt = computeSalt(
       stealthRecord!.recipientHash,
-      stealthRecord!.refundAddress,
+      stealthRecord!.recoveryAddress,
       l1TokenAddress,
     )
     const expectedAddress = computeDepositAddress(
       factoryAddress,
       salt,
       stealthRecord!.recipientHash,
-      stealthRecord!.refundAddress,
+      stealthRecord!.recoveryAddress,
       l1TokenAddress,
       portalAddress,
       bytecode,
@@ -638,7 +638,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const sweepBody = {
       salt: stealthRecord!.salt,
       recipientHash: stealthRecord!.recipientHash,
-      refundAddress: stealthRecord!.refundAddress,
+      recoveryAddress: stealthRecord!.recoveryAddress,
       recipient: stealthRecord!.recipient,
       stealthTag: stealthRecord!.stealthTag,
       sharedSecret: sharedSecretHex,

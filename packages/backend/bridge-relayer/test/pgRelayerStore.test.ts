@@ -101,7 +101,7 @@ function makeSweepJob(overrides?: Partial<Job>): Job {
     params: {
       salt: "0xaaaa" as `0x${string}`,
       recipientHash: "0xbbbb" as `0x${string}`,
-      refundAddress: ALICE_EOA,
+      recoveryAddress: ALICE_EOA,
       recipient: ALICE_AZTEC.toString(),
       sharedSecret: "0xcccc" as `0x${string}`,
       stealthTag: "0xdddd" as `0x${string}`,

@@ -23,7 +23,7 @@ const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address st
 const validSweep = {
   salt: VALID_BYTES32,
   recipientHash: VALID_BYTES32,
-  refundAddress: VALID_ADDRESS,
+  recoveryAddress: VALID_ADDRESS,
   recipient: VALID_AZTEC_RECIPIENT,
   /** hexStringSchema: 0x-prefixed hex (not a decimal bigint string). */
   sharedSecret: "0x" + "aa".repeat(32),
@@ -87,19 +87,19 @@ describe("sweepRequestSchema", () => {
   it("rejects an Ethereum address that is too short", () => {
     const result = sweepRequestSchema.safeParse({
       ...validSweep,
-      refundAddress: "0x1234",
+      recoveryAddress: "0x1234",
     })
     expect(result.success).toBe(false)
     if (!result.success) {
       const fields = result.error.issues.map((i) => i.path[0])
-      expect(fields).toContain("refundAddress")
+      expect(fields).toContain("recoveryAddress")
     }
   })
 
   it("rejects an Ethereum address that is too long", () => {
     const result = sweepRequestSchema.safeParse({
       ...validSweep,
-      refundAddress: "0x" + "a".repeat(42),
+      recoveryAddress: "0x" + "a".repeat(42),
     })
     expect(result.success).toBe(false)
   })
@@ -250,10 +250,10 @@ describe("validateRequest middleware — /sweep", () => {
   it("returns 400 for an invalid Ethereum address", async () => {
     const res = await request(app)
       .post("/sweep")
-      .send({ ...validSweep, refundAddress: "0xinvalid" })
+      .send({ ...validSweep, recoveryAddress: "0xinvalid" })
     expect(res.status).toBe(400)
     const fields = res.body.details.map((d: { field: string }) => d.field)
-    expect(fields).toContain("refundAddress")
+    expect(fields).toContain("recoveryAddress")
   })
 
   it("defaults nonce to '0' and reaches the handler when nonce is omitted", async () => {

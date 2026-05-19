@@ -14,7 +14,7 @@ function makeSweepJob(overrides: Partial<Job> = {}): Job {
   const params: SweepJobParams = {
     salt: ("0x" + "aa".repeat(32)) as Hex,
     recipientHash: ("0x" + "bb".repeat(32)) as Hex,
-    refundAddress: ("0x" + "cc".repeat(20)) as Address,
+    recoveryAddress: ("0x" + "cc".repeat(20)) as Address,
     recipient: Fr.random().toString(),
     sharedSecret: ("0x" + "ee".repeat(32)) as Hex,
     stealthTag: ("0x" + "ff".repeat(32)) as Hex,
