@@ -2,24 +2,29 @@
  * Stealth Address Key Derivation and ECDH
  *
  * Provides stealth key derivation from Aztec secret keys and ECDH-based
- * stealth tag computation for unlinkable deposits.
+ * recipientHash computation for unlinkable deposits.
+ *
+ * Per-user keypairs (two total, per spec):
+ *   - resolverKey       — used for ECDH (resolverPublicKey) and as the HD
+ *                         master seed for deterministic ephemeral keys.
+ *   - baseRecoveryKey   — used to derive per-deposit recovery addresses
+ *                         (recoveryAddress = address_of(baseRecoveryPubKey * (nonce + 2))).
  *
  * Privacy model:
- * - Each deposit uses a fresh ephemeral key
- * - ECDH shared secret is computed between ephemeral key and recipient's spending key
- * - stealthTag = sha256ToField(sharedSecret || recipient) — unique per deposit
- * - Only the recipient (with spending private key) can derive the shared secret
- * - An L1 observer cannot link deposits to the same recipient
+ *   - Each deposit uses a fresh ephemeral key derived from the resolver HD node.
+ *   - ECDH shared secret (= `salt`) is computed between ephemeral key and
+ *     recipient's resolver public key.
+ *   - recipientHash = sha256ToField(DOMAIN | chainId | portal | recipient | salt | nonce)
+ *     — unique per deposit. Only the recipient (with resolver private key) can
+ *     re-derive `salt` and therefore reproduce the recipientHash.
+ *   - An L1 observer cannot link deposits to the same recipient.
  */
 
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils"
 import { keccak_256 } from "@noble/hashes/sha3"
 import { HDKey } from "@scure/bip32"
 
-import {
-  computeStealthTag as _computeStealthTag,
-  computeStealthRecipientHash as _computeStealthRecipientHash,
-} from "./hash.js"
+import { computeRecipientHash as _computeRecipientHash } from "./hash.js"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Address, bytesToBigInt, getAddress, Hex } from "viem"
@@ -38,27 +43,23 @@ export const STEALTH_PURPOSE = {
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
 
 /**
- * Refund base keypair for scalar-indexed refund addresses
+ * Base recovery keypair for scalar-indexed recovery addresses
  */
-export interface RefundBaseKeys {
+export interface BaseRecoveryKeys {
   /** Base private key (secp256k1 scalar) — user-side only, never shared */
-  refundBasePrivateKey: bigint
+  baseRecoveryPrivateKey: bigint
   /** Base public key (compressed, 33 bytes hex) — shared with gateway at registration */
-  refundBasePublicKey: Hex
+  baseRecoveryPublicKey: Hex
 }
 
 /**
- * Stealth keypair derived from an Aztec secret key
+ * Resolver keypair derived from an Aztec secret key.
  */
-export interface StealthKeys {
-  /** Spending private key (secp256k1 scalar) */
-  spendingPrivateKey: bigint
-  /** Spending public key (compressed, 33 bytes hex) */
-  spendingPublicKey: Hex
-  /** Viewing private key (secp256k1 scalar) — reserved for future scanning optimization */
-  viewingPrivateKey: bigint
-  /** Viewing public key (compressed, 33 bytes hex) */
-  viewingPublicKey: Hex
+export interface ResolverKeys {
+  /** Resolver private key (secp256k1 scalar) */
+  resolverPrivateKey: bigint
+  /** Resolver public key (compressed, 33 bytes hex) — used as ECDH peer key */
+  resolverPublicKey: Hex
 }
 
 /**
@@ -67,8 +68,8 @@ export interface StealthKeys {
 export interface ScannedStealthDeposit {
   nonce: bigint
   ephemeralPublicKey: Hex
-  sharedSecret: bigint
-  stealthTag: Hex
+  /** ECDH shared secret (= `salt` in spec) */
+  salt: bigint
   recipientHash: Hex
 }
 
@@ -80,129 +81,80 @@ export interface StealthDepositParams {
   ephemeralPrivateKey: bigint
   /** Ephemeral public key (shared publicly for recipient scanning) */
   ephemeralPublicKey: Hex
-  /** ECDH shared secret */
-  sharedSecret: bigint
-  /** Stealth tag — sha256ToField(sharedSecret || recipient) */
-  stealthTag: Hex
-  /** Recipient hash using stealth tag */
+  /** ECDH shared secret — referred to as `salt` in the spec */
+  salt: bigint
+  /** Recipient hash baked into the L1 portal message */
   recipientHash: Hex
 }
 
 /**
- * Derive stealth keypairs from an Aztec secret key.
+ * Derive the resolver keypair from an Aztec secret key.
  *
- * Uses domain-separated SHA-256 to derive secp256k1 scalars:
- *   spendingKey = sha256("OBSIDION_STEALTH_SPENDING:" || secretKey) mod n
- *   viewingKey  = sha256("OBSIDION_STEALTH_VIEWING:"  || secretKey) mod n
- *
- * @param secretKey The Aztec secret key (as hex string or bigint)
- * @returns Stealth spending and viewing keypairs
+ *   resolverKey = sha256("OBSIDION_STEALTH_RESOLVER:" || secretKey) mod n
  */
-export function deriveStealthKeys(secretKey: bigint | Hex): StealthKeys {
-  const secretBytes =
-    typeof secretKey === "bigint"
-      ? bigIntToBytes32(secretKey)
-      : hexToBytes((secretKey as string).slice(2).padStart(64, "0"))
-
-  // Derive spending key
-  const spendingPreimage = new Uint8Array([
-    ...new TextEncoder().encode("OBSIDION_STEALTH_SPENDING:"),
-    ...secretBytes,
-  ])
-  const spendingHash = sha256(Buffer.from(spendingPreimage))
-  const spendingPrivateKey = bytesToBigInt(spendingHash) % CURVE_ORDER
-  if (spendingPrivateKey === 0n) {
-    throw new Error("Invalid spending key derivation (zero)")
-  }
-
-  // Derive viewing key
-  const viewingPreimage = new Uint8Array([
-    ...new TextEncoder().encode("OBSIDION_STEALTH_VIEWING:"),
-    ...secretBytes,
-  ])
-  const viewingHash = sha256(Buffer.from(viewingPreimage))
-  const viewingPrivateKey = bytesToBigInt(viewingHash) % CURVE_ORDER
-  if (viewingPrivateKey === 0n) {
-    throw new Error("Invalid viewing key derivation (zero)")
-  }
-
-  const spendingPublicKey =
-    `0x${bytesToHex(secp256k1.getPublicKey(spendingPrivateKey, true))}` as Hex
-  const viewingPublicKey = `0x${bytesToHex(secp256k1.getPublicKey(viewingPrivateKey, true))}` as Hex
-
-  return {
-    spendingPrivateKey,
-    spendingPublicKey,
-    viewingPrivateKey,
-    viewingPublicKey,
-  }
-}
-
-/**
- * Derive a refund base keypair from an Aztec secret key.
- *
- * The base public key is shared with the gateway at registration. The gateway
- * can compute refund addresses (base_pubkey * index) but cannot derive the
- * private keys needed to spend from them — only the user (who holds the
- * base private key) can do that.
- *
- * @param secretKey The Aztec secret key (as hex string or bigint)
- * @returns Refund base keypair
- */
-export function deriveRefundBaseKeys(secretKey: bigint | Hex): RefundBaseKeys {
+export function deriveResolverKeys(secretKey: bigint | Hex): ResolverKeys {
   const secretBytes =
     typeof secretKey === "bigint"
       ? bigIntToBytes32(secretKey)
       : hexToBytes((secretKey as string).slice(2).padStart(64, "0"))
 
   const preimage = new Uint8Array([
-    ...new TextEncoder().encode("OBSIDION_STEALTH_REFUND_BASE:"),
+    ...new TextEncoder().encode("OBSIDION_STEALTH_RESOLVER:"),
     ...secretBytes,
   ])
   const hash = sha256(Buffer.from(preimage))
-  const refundBasePrivateKey = bytesToBigInt(hash) % CURVE_ORDER
-  if (refundBasePrivateKey === 0n) {
-    throw new Error("Invalid refund base key derivation (zero)")
+  const resolverPrivateKey = bytesToBigInt(hash) % CURVE_ORDER
+  if (resolverPrivateKey === 0n) {
+    throw new Error("Invalid resolver key derivation (zero)")
   }
 
-  const refundBasePublicKey =
-    `0x${bytesToHex(secp256k1.getPublicKey(refundBasePrivateKey, true))}` as Hex
+  const resolverPublicKey =
+    `0x${bytesToHex(secp256k1.getPublicKey(resolverPrivateKey, true))}` as Hex
 
-  return { refundBasePrivateKey, refundBasePublicKey }
+  return { resolverPrivateKey, resolverPublicKey }
 }
 
 /**
- * Extract a shareable HD viewing key node from a viewing private key.
- *
- * The returned HDKey can be serialized via `.privateExtendedKey` (xpriv string)
- * and shared with a gateway for deterministic stealth address generation.
- * The gateway can generate ephemeral keys but cannot spend funds.
- *
- * Path: m/5564'/{node}'
- *
- * @param viewingPrivateKey The viewing private key (from deriveStealthKeys)
- * @param node Node index for the derivation path (default 0)
- * @returns An HDKey that can derive deterministic ephemeral keys
+ * Derive a base recovery keypair from an Aztec secret key.
  */
-export function extractViewingKeyNode(viewingPrivateKey: bigint, node = 0): HDKey {
-  const viewingKeyBytes = bigIntToBytes32(viewingPrivateKey)
-  const master = HDKey.fromMasterSeed(viewingKeyBytes)
+export function deriveBaseRecoveryKeys(secretKey: bigint | Hex): BaseRecoveryKeys {
+  const secretBytes =
+    typeof secretKey === "bigint"
+      ? bigIntToBytes32(secretKey)
+      : hexToBytes((secretKey as string).slice(2).padStart(64, "0"))
+
+  const preimage = new Uint8Array([
+    ...new TextEncoder().encode("OBSIDION_STEALTH_BASE_RECOVERY:"),
+    ...secretBytes,
+  ])
+  const hash = sha256(Buffer.from(preimage))
+  const baseRecoveryPrivateKey = bytesToBigInt(hash) % CURVE_ORDER
+  if (baseRecoveryPrivateKey === 0n) {
+    throw new Error("Invalid base recovery key derivation (zero)")
+  }
+
+  const baseRecoveryPublicKey =
+    `0x${bytesToHex(secp256k1.getPublicKey(baseRecoveryPrivateKey, true))}` as Hex
+
+  return { baseRecoveryPrivateKey, baseRecoveryPublicKey }
+}
+
+/**
+ * Extract a shareable HD resolver key node from a resolver private key.
+ * Path: m/5564'/{node}'
+ */
+export function extractResolverKeyNode(resolverPrivateKey: bigint, node = 0): HDKey {
+  const resolverKeyBytes = bigIntToBytes32(resolverPrivateKey)
+  const master = HDKey.fromMasterSeed(resolverKeyBytes)
   return master.derive(`m/5564'/${node}'`)
 }
 
 /**
- * Generate a deterministic ephemeral private key from an HD viewing key node.
- *
- * Uses ENSIP-11 coin type encoding and splits large nonces for BIP-32 compliance.
+ * Generate a deterministic ephemeral private key from an HD resolver key node.
  * Path: m/coinTypePart1'/coinTypePart2'/0'/parentNonce'/childNonce'
- *
- * @param viewingKeyNode HD node from extractViewingKeyNode
- * @param nonce Sequential deposit nonce
- * @param chainId L1 chain ID
- * @returns Ephemeral private key as bigint
  */
 export function generateDeterministicEphemeralKey(
-  viewingKeyNode: HDKey,
+  resolverKeyNode: HDKey,
   nonce: bigint,
   chainId: bigint,
 ): bigint {
@@ -219,7 +171,7 @@ export function generateDeterministicEphemeralKey(
   const parentNonce = Number(nonce >> CHILD_NONCE_BITS)
   const childNonce = Number(nonce & CHILD_NONCE_MASK)
 
-  const derived = viewingKeyNode.derive(
+  const derived = resolverKeyNode.derive(
     `m/${coinTypePart1}'/${coinTypePart2}'/${STEALTH_PURPOSE.DEPOSIT}'/${parentNonce}'/${childNonce}'`,
   )
 
@@ -231,30 +183,20 @@ export function generateDeterministicEphemeralKey(
 }
 
 /**
- * Generate a deterministic refund address using scalar indexing.
+ * Generate a deterministic recovery address using scalar indexing.
  *
- * Computes refund_address = address_of(refundBasePublicKey * (nonce + 2)).
+ * recoveryAddress = address_of(baseRecoveryPublicKey * (nonce + 2))
  * The offset of 2 avoids the identity point (0) and trivial base point (1).
- *
- * The gateway can compute these addresses (it knows the public key and nonce)
- * but cannot derive the private keys — only the user (who holds the
- * refundBasePrivateKey) can compute refund_privkey = base_privkey * (nonce + 2).
- *
- * @param refundBasePublicKey Compressed secp256k1 public key (from deriveRefundBaseKeys)
- * @param nonce Sequential deposit nonce
- * @returns Ethereum address for the refund key at this nonce
  */
-export function generateDeterministicRefundAddress(
-  refundBasePublicKey: Hex,
+export function generateDeterministicRecoveryAddress(
+  baseRecoveryPublicKey: Hex,
   nonce: bigint,
 ): Address {
   const index = nonce + 2n
-  const basePoint = secp256k1.ProjectivePoint.fromHex(refundBasePublicKey.slice(2))
+  const basePoint = secp256k1.ProjectivePoint.fromHex(baseRecoveryPublicKey.slice(2))
   const stealthPoint = basePoint.multiply(index)
 
-  // Derive Ethereum address: uncompressed pubkey → keccak256 → last 20 bytes
   const uncompressed = stealthPoint.toRawBytes(false)
-  // Skip the 0x04 prefix byte (uncompressed marker)
   const pubKeyWithoutPrefix = uncompressed.slice(1)
   const hash = keccak_256(pubKeyWithoutPrefix)
   const addressBytes = hash.slice(12)
@@ -262,86 +204,55 @@ export function generateDeterministicRefundAddress(
 }
 
 /**
- * Derive the private key for a refund address at a given nonce.
+ * Derive the private key for a recovery address at a given nonce.
  *
- * refund_privkey = base_privkey * (nonce + 2) mod n
- *
- * Only the user (who holds refundBasePrivateKey) can call this.
- * The resulting key can sign transactions from the refund address
- * to call recover() on a StealthDeposit contract.
- *
- * @param refundBasePrivateKey The base private key (from deriveRefundBaseKeys)
- * @param nonce The deposit nonce
- * @returns The private key for the refund address at this nonce
+ * recovery_privkey = base_privkey * (nonce + 2) mod n
  */
-export function deriveRefundPrivateKey(refundBasePrivateKey: bigint, nonce: bigint): bigint {
+export function deriveRecoveryPrivateKey(
+  baseRecoveryPrivateKey: bigint,
+  nonce: bigint,
+): bigint {
   const index = nonce + 2n
-  return (refundBasePrivateKey * index) % CURVE_ORDER
+  return (baseRecoveryPrivateKey * index) % CURVE_ORDER
 }
 
 /**
  * Generate stealth deposit parameters for a recipient.
  *
- * Called by the sender to produce an unlinkable deposit:
- * 1. Generate ephemeral keypair (deterministic if viewingKeyNode provided, random otherwise)
- * 2. Compute ECDH shared secret with recipient's spending public key
- * 3. Derive stealth tag from shared secret and recipient address
- *
- * @param recipientSpendingPubKey Recipient's spending public key (compressed hex)
- * @param recipient The L2 recipient's Aztec address (hex)
- * @param nonce Deposit nonce (unique per deposit)
- * @param portalAddress The L1 portal address
- * @param chainId The L1 chain ID
- * @param viewingKeyNode Optional HD node for deterministic ephemeral key derivation
- * @returns Stealth deposit parameters including ephemeral keys and recipientHash
+ * 1. Generate ephemeral keypair (deterministic if resolverKeyNode provided, random otherwise)
+ * 2. Compute ECDH shared secret (= salt) with recipient's resolver public key
+ * 3. Compute recipientHash with (recipient, salt, nonce) embedded directly
  */
 export function generateStealthDeposit(
-  recipientSpendingPubKey: Hex,
+  recipientResolverPubKey: Hex,
   recipient: AztecAddress,
   nonce: bigint,
   portalAddress: Address,
   chainId: bigint,
-  viewingKeyNode?: HDKey,
+  resolverKeyNode?: HDKey,
 ): StealthDepositParams {
-  // Generate ephemeral keypair — deterministic if viewingKeyNode provided
-  const ephemeralPrivateKey = viewingKeyNode
-    ? generateDeterministicEphemeralKey(viewingKeyNode, nonce, chainId)
+  const ephemeralPrivateKey = resolverKeyNode
+    ? generateDeterministicEphemeralKey(resolverKeyNode, nonce, chainId)
     : generateEphemeralKey()
   const ephemeralPublicKey =
     `0x${bytesToHex(secp256k1.getPublicKey(ephemeralPrivateKey, true))}` as `0x${string}`
 
-  // Compute ECDH shared secret
-  const sharedSecret = computeSharedSecret(ephemeralPrivateKey, recipientSpendingPubKey)
+  // salt = ECDH shared secret
+  const salt = computeSharedSecret(ephemeralPrivateKey, recipientResolverPubKey)
 
-  // Compute stealth tag
-  const stealthTag = computeStealthTag(sharedSecret, recipient)
-
-  // Compute recipient hash using stealth tag (replaces raw recipient)
-  const recipientHash = computeStealthRecipientHash(portalAddress, stealthTag, nonce, chainId)
+  // recipientHash binds (portal, recipient, salt, nonce) per spec
+  const recipientHash = computeRecipientHash(portalAddress, recipient, salt, nonce, chainId)
 
   return {
     ephemeralPrivateKey,
     ephemeralPublicKey,
-    sharedSecret,
-    stealthTag,
+    salt,
     recipientHash,
   }
 }
 
 /**
  * Scan a range of nonces to recover stealth deposit addresses.
- *
- * Re-derives every stealth address for the given nonce range using the
- * user's secret key. The caller can then compute CREATE2 addresses from
- * the returned recipientHashes and check on-chain for deposits.
- *
- * @param secretKey The Aztec secret key
- * @param recipient The L2 recipient's Aztec address (hex)
- * @param portalAddress The L1 portal address
- * @param chainId The L1 chain ID
- * @param fromNonce Start of nonce range (inclusive)
- * @param toNonce End of nonce range (exclusive)
- * @returns Array of scanned stealth deposits
  */
 export function scanStealthDeposits(
   secretKey: bigint | Hex,
@@ -351,26 +262,25 @@ export function scanStealthDeposits(
   fromNonce: bigint,
   toNonce: bigint,
 ): ScannedStealthDeposit[] {
-  const keys = deriveStealthKeys(secretKey)
-  const viewingKeyNode = extractViewingKeyNode(keys.viewingPrivateKey)
+  const keys = deriveResolverKeys(secretKey)
+  const resolverKeyNode = extractResolverKeyNode(keys.resolverPrivateKey)
 
   const results: ScannedStealthDeposit[] = []
 
   for (let nonce = fromNonce; nonce < toNonce; nonce++) {
     const deposit = generateStealthDeposit(
-      keys.spendingPublicKey,
+      keys.resolverPublicKey,
       recipient,
       nonce,
       portalAddress,
       chainId,
-      viewingKeyNode,
+      resolverKeyNode,
     )
 
     results.push({
       nonce,
       ephemeralPublicKey: deposit.ephemeralPublicKey,
-      sharedSecret: deposit.sharedSecret,
-      stealthTag: deposit.stealthTag,
+      salt: deposit.salt,
       recipientHash: deposit.recipientHash,
     })
   }
@@ -381,43 +291,32 @@ export function scanStealthDeposits(
 /**
  * Check if a deposit is intended for a given recipient.
  *
- * The recipient derives the shared secret from their spending key and the
- * ephemeral public key, then checks if the resulting stealth tag matches.
- *
- * @param spendingPrivateKey Recipient's spending private key
- * @param myAddress Recipient's Aztec address (hex)
- * @param ephemeralPubKey Ephemeral public key from the deposit
- * @param stealthTag Stealth tag from the deposit
- * @returns True if this deposit is for the given recipient
+ * The recipient re-derives the salt from their resolver key and the deposit's
+ * ephemeral public key, then checks if the resulting recipientHash matches.
  */
 export function identifyDeposit(
-  spendingPrivateKey: bigint,
+  resolverPrivateKey: bigint,
   myAddress: AztecAddress,
   ephemeralPubKey: Hex,
-  stealthTag: Hex,
+  recipientHash: Hex,
+  nonce: bigint,
+  portalAddress: Address,
+  chainId: bigint,
 ): boolean {
-  const sharedSecret = computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
-  const expectedTag = computeStealthTag(sharedSecret, myAddress)
-  return expectedTag === stealthTag
+  const salt = computeSharedSecret(resolverPrivateKey, ephemeralPubKey)
+  const expected = computeRecipientHash(portalAddress, myAddress, salt, nonce, chainId)
+  return expected === recipientHash
 }
 
 /**
- * Recover the shared secret for an L2 claim.
- *
- * @param spendingPrivateKey Recipient's spending private key
- * @param ephemeralPubKey Ephemeral public key from the deposit
- * @returns The shared secret (needed for L2 stealth claim)
+ * Recover the shared secret (salt) for an L2 claim.
  */
-export function recoverSharedSecret(spendingPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
-  return computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
+export function recoverSalt(resolverPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
+  return computeSharedSecret(resolverPrivateKey, ephemeralPubKey)
 }
 
 // ── Internal Helpers ─────────────────────────────────────────────────────────
 
-/**
- * Compute ECDH shared secret between a private key and a public key.
- * Returns the x-coordinate of the shared point as a bigint.
- */
 function computeSharedSecret(privateKey: bigint, publicKey: Hex): bigint {
   const pubKeyBytes = hexToBytes(publicKey.slice(2))
   const sharedPoint = secp256k1.getSharedSecret(privateKey, pubKeyBytes, true)
@@ -425,13 +324,9 @@ function computeSharedSecret(privateKey: bigint, publicKey: Hex): bigint {
   return bytesToBigInt(sharedPoint.slice(1, 33))
 }
 
-// Re-export hash functions from hash.ts (canonical implementations)
-export const computeStealthTag = _computeStealthTag
-export const computeStealthRecipientHash = _computeStealthRecipientHash
+// Re-export hash.ts canonical implementation
+export const computeRecipientHash = _computeRecipientHash
 
-/**
- * Generate a random ephemeral private key for secp256k1
- */
 function generateEphemeralKey(): bigint {
   const privKey = secp256k1.utils.randomPrivateKey()
   return bytesToBigInt(privKey)

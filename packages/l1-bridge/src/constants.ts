@@ -39,6 +39,7 @@ export const DEPOSIT_TO_AZTEC_EVENT = {
   inputs: [
     { name: "recipientHash", type: "bytes32", indexed: true },
     { name: "amount", type: "uint256", indexed: false },
+    { name: "nonce", type: "uint64", indexed: false },
     { name: "key", type: "bytes32", indexed: false },
     { name: "index", type: "uint256", indexed: false },
   ],

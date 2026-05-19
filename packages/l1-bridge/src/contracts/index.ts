@@ -176,6 +176,7 @@ export const ObsidionTokenPortalAbi = [
     inputs: [
       { name: "recipientHash", type: "bytes32" },
       { name: "amount", type: "uint256" },
+      { name: "nonce", type: "uint64" },
     ],
     outputs: [
       { name: "key", type: "bytes32" },
@@ -207,6 +208,7 @@ export const ObsidionTokenPortalAbi = [
     inputs: [
       { name: "recipientHash", type: "bytes32", indexed: true },
       { name: "amount", type: "uint256", indexed: false },
+      { name: "nonce", type: "uint64", indexed: false },
       { name: "key", type: "bytes32", indexed: false },
       { name: "index", type: "uint256", indexed: false },
     ],
@@ -238,9 +240,10 @@ export const StealthDepositFactoryAbi = [
     inputs: [
       { name: "salt", type: "bytes32" },
       { name: "recipientHash", type: "bytes32" },
-      { name: "refundAddress", type: "address" },
+      { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
       { name: "portal", type: "address" },
+      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "addr", type: "address" }],
     stateMutability: "nonpayable",
@@ -251,9 +254,10 @@ export const StealthDepositFactoryAbi = [
     inputs: [
       { name: "salt", type: "bytes32" },
       { name: "recipientHash", type: "bytes32" },
-      { name: "refundAddress", type: "address" },
+      { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
       { name: "portal", type: "address" },
+      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "", type: "address" }],
     stateMutability: "view",
@@ -263,8 +267,9 @@ export const StealthDepositFactoryAbi = [
     type: "function",
     inputs: [
       { name: "recipientHash", type: "bytes32" },
-      { name: "refundAddress", type: "address" },
+      { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
+      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "", type: "bytes32" }],
     stateMutability: "pure",
@@ -277,19 +282,27 @@ export const StealthDepositFactoryAbi = [
     inputs: [
       { name: "depositAddress", type: "address", indexed: true },
       { name: "recipientHash", type: "bytes32", indexed: true },
-      { name: "refundAddress", type: "address", indexed: false },
+      { name: "recoveryAddress", type: "address", indexed: false },
       { name: "token", type: "address", indexed: false },
       { name: "portal", type: "address", indexed: false },
+      { name: "nonce", type: "uint64", indexed: false },
     ],
   },
 ] as const
 
 export const StealthDepositAbi = [
   {
-    name: "refundAddress",
+    name: "recoveryAddress",
     type: "function",
     inputs: [],
     outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "nonce",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "uint64" }],
     stateMutability: "view",
   },
   {

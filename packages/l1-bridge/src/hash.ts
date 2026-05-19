@@ -1,6 +1,5 @@
 import { hexToBytes } from "@noble/hashes/utils"
 import { sha256ToField } from "@aztec/foundation/crypto/sha256"
-import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
 
 import { DOMAIN_MAGIC } from "./constants.js"
@@ -11,7 +10,6 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 /**
  * Constant secret hash for NO_SECRET design
  * This is poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH) - publicly known
- * Computed using Aztec's computeSecretHash(Fr.ZERO) which uses Poseidon2
  * Security comes from contentHash verification, not secret knowledge
  */
 export const CONSTANT_SECRET_HASH =
@@ -24,147 +22,89 @@ export const CONSTANT_SECRET_HASH =
 export const CONSTANT_SECRET = 0n
 
 /**
- * Compute recipientHash with domain separator for collision resistance
- * Layout (84 bytes): DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || index(8)
+ * Compute the stealth recipientHash with domain separator.
  *
- * Must match BridgePolicy.sol::computeRecipientHash and L2 bridge::compute_recipient_hash
+ * Layout (116 bytes):
+ *   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32) || nonce(8)
  *
- * @param portal The TokenPortal address (L1)
+ * `salt` is the ECDH shared secret between the gateway's ephemeral key and
+ * the recipient's resolver public key. Embedding `recipient` and `salt`
+ * directly (instead of via a precomputed stealth tag) keeps the on-chain
+ * derivation symmetric with the L2 bridge — both recompute the same hash
+ * from first principles.
+ *
+ * Must match Noir compute_recipient_hash and L1 portal recipientHash.
+ *
+ * @param portal The L1 TokenPortal address
  * @param recipient The Aztec recipient address (L2)
- * @param derivationIndex The EOA derivation index
+ * @param salt The blinding factor (ECDH shared secret, reduced to Fr)
+ * @param nonce Per-deposit nonce
  * @param chainId The L1 chain ID
  * @returns The recipientHash as a hex string
  */
 export function computeRecipientHash(
   portal: Address,
-  recipient: Address,
-  derivationIndex: bigint,
-  chainId: bigint,
-): Hex {
-  // Build the 84-byte preimage
-  const data = new Uint8Array(84)
-
-  // DOMAIN_MAGIC (16 bytes)
-  data.set(DOMAIN_MAGIC, 0)
-
-  // chainId (8 bytes, big-endian)
-  const chainIdBytes = bigIntToBytes(chainId, 8)
-  data.set(chainIdBytes, 16)
-
-  // portal (20 bytes)
-  const portalBytes = hexToBytes(portal.slice(2).padStart(40, "0"))
-  data.set(portalBytes, 24)
-
-  // recipient (32 bytes)
-  const recipientBytes = hexToBytes(recipient.slice(2).padStart(64, "0"))
-  data.set(recipientBytes, 44)
-
-  // derivationIndex (8 bytes, big-endian)
-  const indexBytes = bigIntToBytes(derivationIndex, 8)
-  data.set(indexBytes, 76)
-
-  return sha256ToField([Buffer.from(data)]).toString()
-}
-
-/**
- * Compute the content hash for a claim message
- * Format: sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)
- *
- * Must match L1 portal and L2 bridge contentHash computation
- *
- * @param recipientHash The recipient hash (computed via computeRecipientHash)
- * @param amount The amount to claim
- * @returns The content hash as a hex string
- */
-export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex {
-  // Compute selector: keccak256("claim(bytes32,uint256)")[0:4]
-  const selectorPreimage = new TextEncoder().encode("claim(bytes32,uint256)")
-  const selectorHash = keccak256(Buffer.from(selectorPreimage))
-  const selector = Uint8Array.prototype.slice.call(selectorHash, 0, 4)
-
-  // recipientHash as 32-byte
-  const recipientHashBytes = hexToBytes(recipientHash.slice(2).padStart(64, "0"))
-
-  // amount as 32-byte big-endian
-  const amountBytes = bigIntToBytes(amount, 32)
-
-  // Build 68-byte preimage: selector(4) || recipientHash(32) || amount(32)
-  const data = new Uint8Array(68)
-  data.set(selector, 0)
-  data.set(recipientHashBytes, 4)
-  data.set(amountBytes, 36)
-
-  return sha256ToField([Buffer.from(data)]).toString()
-}
-
-/**
- * Compute stealth tag: sha256ToField(sharedSecret(32) || recipient(32))
- *
- * This is the core privacy primitive — the stealth tag replaces the raw
- * recipient address in the recipientHash, making deposits unlinkable.
- *
- * Must match Noir compute_stealth_tag and stealth.ts computeStealthTag.
- *
- * @param sharedSecret The ECDH shared secret
- * @param recipient The Aztec recipient address (L2)
- * @returns The stealth tag as a hex string
- */
-export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress): Hex {
-  const data = new Uint8Array(64)
-
-  // Reduce sharedSecret mod Fr to match Noir's Field semantics
-  const reducedSecret = sharedSecret % Fr.MODULUS
-  const secretBytes = bigIntToBytes(reducedSecret, 32)
-  data.set(secretBytes, 0)
-
-  // recipient (32 bytes)
-  const recipientBytes = hexToBytes(recipient.toString().slice(2).padStart(64, "0"))
-  data.set(recipientBytes, 32)
-
-  return sha256ToField([Buffer.from(data)]).toString()
-}
-
-/**
- * Compute stealth recipient hash with domain separator
- * Same layout as computeRecipientHash but with stealthTag replacing recipient
- * and nonce replacing derivationIndex.
- *
- * Layout (84 bytes): DOMAIN_MAGIC(16) || chainId(8) || portal(20) || stealthTag(32) || nonce(8)
- *
- * Must match Noir compute_stealth_recipient_hash.
- *
- * @param portal The TokenPortal address (L1)
- * @param stealthTag The stealth tag (replaces raw recipient)
- * @param nonce Deposit nonce (replaces derivationIndex)
- * @param chainId The L1 chain ID
- * @returns The recipientHash as a hex string
- */
-export function computeStealthRecipientHash(
-  portal: Address,
-  stealthTag: Hex,
+  recipient: AztecAddress | Hex,
+  salt: bigint,
   nonce: bigint,
   chainId: bigint,
 ): Hex {
-  const data = new Uint8Array(84)
+  const recipientStr = typeof recipient === "string" ? recipient : recipient.toString()
+  const data = new Uint8Array(116)
 
   // DOMAIN_MAGIC (16 bytes)
   data.set(DOMAIN_MAGIC, 0)
 
   // chainId (8 bytes, big-endian)
-  const chainIdBytes = bigIntToBytes(chainId, 8)
-  data.set(chainIdBytes, 16)
+  data.set(bigIntToBytes(chainId, 8), 16)
 
   // portal (20 bytes)
-  const portalBytes = hexToBytes(portal.slice(2).padStart(40, "0"))
-  data.set(portalBytes, 24)
+  data.set(hexToBytes(portal.slice(2).padStart(40, "0")), 24)
 
-  // stealthTag (32 bytes)
-  const tagBytes = hexToBytes(stealthTag.slice(2).padStart(64, "0"))
-  data.set(tagBytes, 44)
+  // recipient (32 bytes)
+  data.set(hexToBytes(recipientStr.slice(2).padStart(64, "0")), 44)
+
+  // salt (32 bytes) — reduce mod Fr to match Noir Field semantics
+  const reducedSalt = salt % Fr.MODULUS
+  data.set(bigIntToBytes(reducedSalt, 32), 76)
 
   // nonce (8 bytes, big-endian)
-  const nonceBytes = bigIntToBytes(nonce, 8)
-  data.set(nonceBytes, 76)
+  data.set(bigIntToBytes(nonce, 8), 108)
+
+  return sha256ToField([Buffer.from(data)]).toString()
+}
+
+/**
+ * Compute the claim contentHash.
+ *
+ * Layout (88 bytes):
+ *   DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || nonce(8)
+ *
+ * Must match L1 portal `depositToAztec` and L2 bridge `claim_private`.
+ *
+ * @param recipientHash The recipient hash (computed via computeRecipientHash)
+ * @param amount The amount to claim
+ * @param nonce Per-deposit nonce (must equal the nonce inside recipientHash)
+ * @returns The content hash as a hex string
+ */
+export function computeClaimContentHash(
+  recipientHash: Hex,
+  amount: bigint,
+  nonce: bigint,
+): Hex {
+  const data = new Uint8Array(88)
+
+  // DOMAIN_MAGIC (16 bytes)
+  data.set(DOMAIN_MAGIC, 0)
+
+  // recipientHash (32 bytes)
+  data.set(hexToBytes(recipientHash.slice(2).padStart(64, "0")), 16)
+
+  // amount (32 bytes, big-endian)
+  data.set(bigIntToBytes(amount, 32), 48)
+
+  // nonce (8 bytes, big-endian)
+  data.set(bigIntToBytes(nonce, 8), 80)
 
   return sha256ToField([Buffer.from(data)]).toString()
 }

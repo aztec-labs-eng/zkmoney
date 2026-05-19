@@ -93,6 +93,8 @@ export interface StealthSweepResult {
   amount: bigint
   /** The recipientHash used */
   recipientHash: Hex
+  /** Per-deposit nonce baked into recipientHash and contentHash */
+  nonce: bigint
   /** L1→L2 message leaf index (needed for L2 claim) */
   messageLeafIndex: bigint
   /** The message key emitted by the inbox */
@@ -144,22 +146,19 @@ export class SweepManager {
    * Get the stealth deposit address for given parameters.
    *
    * This is computed entirely off-chain — no transaction needed.
-   *
-   * @param recipientHash The stealth recipient hash
-   * @param refundAddress The sender's refund address
-   * @returns The deterministic deposit address
    */
-  getStealthDepositAddress(recipientHash: Hex, refundAddress: Address): Address {
+  getStealthDepositAddress(recipientHash: Hex, recoveryAddress: Address, nonce: bigint): Address {
     const bytecode = this.getStealthDepositBytecode()
-    const salt = computeSalt(recipientHash, refundAddress, this.config.tokenAddress)
+    const salt = computeSalt(recipientHash, recoveryAddress, this.config.tokenAddress, nonce)
 
     return computeDepositAddress(
       this.config.factoryAddress,
       salt,
       recipientHash,
-      refundAddress,
+      recoveryAddress,
       this.config.tokenAddress,
       this.config.portalAddress,
+      nonce,
       bytecode,
     )
   }
@@ -167,16 +166,12 @@ export class SweepManager {
   /**
    * Deploy the StealthDeposit contract via factory, atomically sweeping
    * tokens to the portal.
-   *
-   * @param salt The deterministic salt
-   * @param recipientHash The recipient hash for the L2 claim
-   * @param refundAddress The sender's refund address
-   * @returns Sweep result with messageLeafIndex for L2 claim
    */
   async submitSweep(
     salt: Hex,
     recipientHash: Hex,
-    refundAddress: Address,
+    recoveryAddress: Address,
+    nonce: bigint,
   ): Promise<StealthSweepResult> {
     if (!this.relayerClient || !this.relayerAccount || !this.relayerChain) {
       throw new Error("Relayer not configured")
@@ -193,9 +188,10 @@ export class SweepManager {
         args: [
           salt,
           recipientHash,
-          refundAddress,
+          recoveryAddress,
           this.config.tokenAddress,
           this.config.portalAddress,
+          nonce,
         ],
         account: this.relayerAccount,
         chain: this.relayerChain,
@@ -246,6 +242,7 @@ export class SweepManager {
       depositAddress,
       amount: event.args.amount,
       recipientHash: event.args.recipientHash,
+      nonce: BigInt(event.args.nonce),
       messageLeafIndex: event.args.index,
       messageKey: event.args.key,
       txHash,
@@ -319,15 +316,17 @@ export class SweepManager {
           const args = event.args as {
             recipientHash: Hex
             amount: bigint
+            nonce: bigint
             key: Hex
             index: bigint
           }
           console.log(
-            `[SweepManager] Found DepositToAztec for ${recipientHash} at block ${event.blockNumber} after ${chunksScanned} chunk(s) — amount=${args.amount}, leafIndex=${args.index}`,
+            `[SweepManager] Found DepositToAztec for ${recipientHash} at block ${event.blockNumber} after ${chunksScanned} chunk(s) — amount=${args.amount}, nonce=${args.nonce}, leafIndex=${args.index}`,
           )
           return {
             amount: args.amount,
             recipientHash: args.recipientHash,
+            nonce: BigInt(args.nonce),
             messageLeafIndex: args.index,
             messageKey: args.key,
             txHash: event.transactionHash,

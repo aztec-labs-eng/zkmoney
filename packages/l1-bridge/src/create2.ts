@@ -9,24 +9,28 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { getAddress, encodeAbiParameters, keccak256, concat, Address, Hex } from "viem"
+import { getAddress, encodeAbiParameters, keccak256, concat, toHex, Address, Hex } from "viem"
 
 /**
  * Compute the deterministic salt for a stealth deposit.
  *
- * salt = keccak256(recipientHash || refundAddress || token)
+ * salt = keccak256(recipientHash || recoveryAddress || token || nonce)
  *
- * @param recipientHash The recipient hash (stealth tag-based)
- * @param refundAddress The sender's refund address
+ * @param recipientHash The recipient hash
+ * @param recoveryAddress The sender's stealth recovery address
  * @param tokenAddress The ERC20 token address
+ * @param nonce Per-deposit nonce
  * @returns The salt as bytes32
  */
 export function computeSalt(
   recipientHash: Hex,
-  refundAddress: Address,
+  recoveryAddress: Address,
   tokenAddress: Address,
+  nonce: bigint,
 ): Hex {
-  return keccak256(concat([recipientHash, refundAddress, tokenAddress]))
+  return keccak256(
+    concat([recipientHash, recoveryAddress, tokenAddress, toHex(nonce, { size: 8 })]),
+  )
 }
 
 /**
@@ -38,7 +42,7 @@ export function computeSalt(
  * @param factoryAddress The StealthDepositFactory address
  * @param salt The deployment salt
  * @param recipientHash The recipient hash for the constructor
- * @param refundAddress The refund address for the constructor
+ * @param recoveryAddress The stealth recovery address for the constructor
  * @param tokenAddress The token address for the constructor
  * @param portalAddress The portal address for the constructor
  * @param stealthDepositBytecode The compiled StealthDeposit creation bytecode
@@ -48,15 +52,22 @@ export function computeDepositAddress(
   factoryAddress: Address,
   salt: Hex,
   recipientHash: Hex,
-  refundAddress: Address,
+  recoveryAddress: Address,
   tokenAddress: Address,
   portalAddress: Address,
+  nonce: bigint,
   stealthDepositBytecode: Hex,
 ): Address {
-  // Encode constructor args: (bytes32, address, address, address)
+  // Encode constructor args: (bytes32, address, address, address, uint64)
   const encodedArgs = encodeAbiParameters(
-    [{ type: "bytes32" }, { type: "address" }, { type: "address" }, { type: "address" }],
-    [recipientHash, refundAddress, tokenAddress, portalAddress],
+    [
+      { type: "bytes32" },
+      { type: "address" },
+      { type: "address" },
+      { type: "address" },
+      { type: "uint64" },
+    ],
+    [recipientHash, recoveryAddress, tokenAddress, portalAddress, nonce],
   )
 
   // initCode = creationBytecode + encodedArgs

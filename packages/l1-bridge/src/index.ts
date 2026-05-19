@@ -15,8 +15,6 @@ export { deriveMnemonicFromSecretKey, deriveL1PrivateKey, deriveL1Address } from
 export {
   computeRecipientHash,
   computeClaimContentHash,
-  computeStealthTag,
-  computeStealthRecipientHash,
   CONSTANT_SECRET_HASH,
   CONSTANT_SECRET,
 } from "./hash.js"
@@ -26,19 +24,19 @@ export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "
 
 // Stealth key derivation and ECDH
 export {
-  deriveStealthKeys,
-  deriveRefundBaseKeys,
+  deriveResolverKeys,
+  deriveBaseRecoveryKeys,
   generateStealthDeposit,
   identifyDeposit,
-  recoverSharedSecret,
-  extractViewingKeyNode,
+  recoverSalt,
+  extractResolverKeyNode,
   generateDeterministicEphemeralKey,
-  generateDeterministicRefundAddress,
-  deriveRefundPrivateKey,
+  generateDeterministicRecoveryAddress,
+  deriveRecoveryPrivateKey,
   scanStealthDeposits,
   STEALTH_PURPOSE,
-  type StealthKeys,
-  type RefundBaseKeys,
+  type ResolverKeys,
+  type BaseRecoveryKeys,
   type StealthDepositParams,
   type ScannedStealthDeposit,
 } from "./stealth.js"

@@ -53,7 +53,7 @@ contract MockPortal {
         underlying = IERC20(_token);
     }
 
-    function depositToAztec(bytes32 recipientHash, uint256 amount) external returns (bytes32 key, uint256 index) {
+    function depositToAztec(bytes32 recipientHash, uint256 amount, uint64 /*nonce*/) external returns (bytes32 key, uint256 index) {
         underlying.transferFrom(msg.sender, address(this), amount);
         lastRecipientHash = recipientHash;
         lastAmount = amount;
@@ -67,31 +67,29 @@ contract StealthDepositTest is Test {
     StealthDepositFactory public factory;
     MockERC20 public token;
     MockPortal public portal;
-    address public refundAddr;
+    address public recoveryAddr;
 
     function setUp() public {
         factory = new StealthDepositFactory();
         token = new MockERC20();
         portal = new MockPortal(address(token));
-        refundAddr = address(0xBEEF);
+        recoveryAddr = address(0xBEEF);
     }
 
     // ── computeAddress matches actual deployment ──────────────────────────────
 
     function test_ComputeAddressMatchesDeployment() public {
         bytes32 recipientHash = bytes32(uint256(0x1234));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
         // Compute predicted address
-        address predicted = factory.computeAddress(
-            salt, recipientHash, refundAddr, address(token), address(portal)
-        );
+        address predicted = factory.computeAddress(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Fund the predicted address with tokens
         token.mint(predicted, 1000e6);
 
         // Deploy
-        address actual = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        address actual = factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Addresses must match
         assertEq(actual, predicted, "CREATE2 address mismatch");
@@ -101,15 +99,13 @@ contract StealthDepositTest is Test {
 
     function test_ConstructorSweepsTokens() public {
         bytes32 recipientHash = bytes32(uint256(0xABCD));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
-        address predicted = factory.computeAddress(
-            salt, recipientHash, refundAddr, address(token), address(portal)
-        );
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
+        address predicted = factory.computeAddress(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         uint256 amount = 500e6;
         token.mint(predicted, amount);
 
-        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Tokens should have been swept to the portal
         assertEq(token.balanceOf(address(portal)), amount, "portal should have received tokens");
@@ -122,50 +118,50 @@ contract StealthDepositTest is Test {
 
     function test_ZeroBalanceDeployIsNoOp() public {
         bytes32 recipientHash = bytes32(uint256(0xDEAD));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
         // Deploy without funding — should not revert
-        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // No tokens should have been sent to portal
         assertEq(portal.depositCount(), 0, "no deposits should have been made");
     }
 
-    // ── recover() only callable by refundAddress ──────────────────────────────
+    // ── recover() only callable by recoveryAddress ────────────────────────────
 
-    function test_RecoverOnlyRefundAddress() public {
+    function test_RecoverOnlyRecoveryAddress() public {
         bytes32 recipientHash = bytes32(uint256(0x9999));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
         // Deploy the stealth deposit (no tokens, so no sweep)
-        address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        address deployed = factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Send some tokens to the deployed contract (simulating wrong token)
         token.mint(deployed, 100e6);
 
-        // Non-refund address should fail
+        // Non-recovery address should fail
         vm.prank(address(0xBAD));
-        vm.expectRevert("only refundAddress");
+        vm.expectRevert("only recoveryAddress");
         StealthDeposit(deployed).recover(address(token), 100e6);
 
-        // Refund address should succeed
-        vm.prank(refundAddr);
+        // Recovery address should succeed
+        vm.prank(recoveryAddr);
         StealthDeposit(deployed).recover(address(token), 100e6);
-        assertEq(token.balanceOf(refundAddr), 100e6, "refund address should have recovered tokens");
+        assertEq(token.balanceOf(recoveryAddr), 100e6, "recovery address should have recovered tokens");
     }
 
     // ── Duplicate salt reverts ────────────────────────────────────────────────
 
     function test_DuplicateSaltReverts() public {
         bytes32 recipientHash = bytes32(uint256(0x5555));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
         // First deploy succeeds
-        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Second deploy with same salt reverts
         vm.expectRevert();
-        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
     }
 
     // ── Different params produce different addresses ──────────────────────────
@@ -174,15 +170,11 @@ contract StealthDepositTest is Test {
         bytes32 hash1 = bytes32(uint256(0x1111));
         bytes32 hash2 = bytes32(uint256(0x2222));
 
-        bytes32 salt1 = factory.computeSalt(hash1, refundAddr, address(token));
-        bytes32 salt2 = factory.computeSalt(hash2, refundAddr, address(token));
+        bytes32 salt1 = factory.computeSalt(hash1, recoveryAddr, address(token), 0);
+        bytes32 salt2 = factory.computeSalt(hash2, recoveryAddr, address(token), 0);
 
-        address addr1 = factory.computeAddress(
-            salt1, hash1, refundAddr, address(token), address(portal)
-        );
-        address addr2 = factory.computeAddress(
-            salt2, hash2, refundAddr, address(token), address(portal)
-        );
+        address addr1 = factory.computeAddress(salt1, hash1, recoveryAddr, address(token), address(portal), 0);
+        address addr2 = factory.computeAddress(salt2, hash2, recoveryAddr, address(token), address(portal), 0);
 
         assertTrue(addr1 != addr2, "different recipientHash should give different addresses");
     }
@@ -191,36 +183,34 @@ contract StealthDepositTest is Test {
 
     function test_FactoryEmitsEvent() public {
         bytes32 recipientHash = bytes32(uint256(0x7777));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
-        address predicted = factory.computeAddress(
-            salt, recipientHash, refundAddr, address(token), address(portal)
-        );
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
+        address predicted = factory.computeAddress(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         vm.expectEmit(true, true, false, true);
         emit StealthDepositFactory.StealthDepositDeployed(
-            predicted, recipientHash, refundAddr, address(token), address(portal)
+            predicted, recipientHash, recoveryAddr, address(token), address(portal), 0
         );
 
-        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
     }
 
-    // ── Refund address is immutable ───────────────────────────────────────────
+    // ── Recovery address is immutable ─────────────────────────────────────────
 
-    function test_RefundAddressIsImmutable() public {
+    function test_RecoveryAddressIsImmutable() public {
         bytes32 recipientHash = bytes32(uint256(0x8888));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
-        address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
-        assertEq(StealthDeposit(deployed).refundAddress(), refundAddr, "refundAddress should match");
+        address deployed = factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
+        assertEq(StealthDeposit(deployed).recoveryAddress(), recoveryAddr, "recoveryAddress should match");
     }
 
-    // ── recoverETH() only callable by refundAddress ─────────────────────────
+    // ── recoverETH() only callable by recoveryAddress ─────────────────────────
 
     function test_RecoverETH() public {
         bytes32 recipientHash = bytes32(uint256(0xAAAA));
-        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        bytes32 salt = factory.computeSalt(recipientHash, recoveryAddr, address(token), 0);
 
-        address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+        address deployed = factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal), 0);
 
         // Force ETH into the contract via a self-destructing contract
         vm.deal(address(this), 1 ether);
@@ -230,16 +220,16 @@ contract StealthDepositTest is Test {
 
         assertEq(deployed.balance, 1 ether, "contract should have 1 ETH");
 
-        // Non-refund address should fail
+        // Non-recovery address should fail
         vm.prank(address(0xBAD));
-        vm.expectRevert("only refundAddress");
+        vm.expectRevert("only recoveryAddress");
         StealthDeposit(deployed).recoverETH();
 
-        // Refund address should succeed
-        uint256 balBefore = refundAddr.balance;
-        vm.prank(refundAddr);
+        // Recovery address should succeed
+        uint256 balBefore = recoveryAddr.balance;
+        vm.prank(recoveryAddr);
         StealthDeposit(deployed).recoverETH();
-        assertEq(refundAddr.balance - balBefore, 1 ether, "refund address should have recovered ETH");
+        assertEq(recoveryAddr.balance - balBefore, 1 ether, "recovery address should have recovered ETH");
         assertEq(deployed.balance, 0, "contract should have zero ETH");
     }
 }
