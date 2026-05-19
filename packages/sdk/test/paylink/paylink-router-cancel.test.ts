@@ -9,6 +9,11 @@
  * - `refundPaylink`: same gate AFTER consumeNote and BEFORE sendAndWait,
  *   plus the leaf-spread test (`kind: "paylink-refund"` lands on the
  *   merged `sendOptions`).
+ *
+ * - `prepareDepositSubmit` (helper used by `createPaylinkContract`):
+ *   gate #1 (pre-buildTeeOperation) fires before any async setup work
+ *   (fee resolution, resolver validation, sim + sign). The two-gate
+ *   contract is documented in the helper's docstring.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -16,6 +21,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 // Mock PaylinkStorageClient (same pattern as paylinkService.test.ts).
@@ -317,6 +323,83 @@ describe("assertNotCancelled — behavioral contract", () => {
       caught = e
     }
     expect(caught).toBe(inner)
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
+  })
+})
+
+describe("prepareDepositSubmit — gate #1 (pre-buildTeeOperation)", () => {
+  // Minimal stubs sufficient for gate #1 short-circuit. None of these should
+  // be accessed when the gate fires — that's the whole point of the gate.
+  function depositArgs(options?: { isCancelled?: () => boolean }): any {
+    const tripwire = (label: string) => () => {
+      throw new Error(`tripwire: ${label} accessed past gate #1`)
+    }
+    const wallet: any = {
+      // If gate #1 fails to short-circuit, fee resolution would call this.
+      getDefaultSendOptions: vi.fn(tripwire("wallet.getDefaultSendOptions")),
+    }
+    return {
+      wallet,
+      node: {} as any,
+      sender: AztecAddress.fromBigInt(11n),
+      teeSigner: {} as any,
+      tokenContract: {
+        address: AztecAddress.fromBigInt(22n),
+        methods: { reset_note_index: tripwire("tokenContract.methods.reset_note_index") },
+      } as any,
+      depositInteraction: {} as any,
+      paylinkInstance: { address: AztecAddress.fromBigInt(33n) } as any,
+      authwit: {} as any,
+      options: { ...(options ?? {}), resolveSpendMetadata: async () => ({} as any) },
+      _wallet: wallet,
+    }
+  }
+
+  it("throws MARKED AbortError when isCancelled() returns true; does NOT touch wallet/tokenContract past the gate", async () => {
+    const args = depositArgs({ isCancelled: () => true })
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(true)
+    // Tripwires must NOT have been hit — gate #1 fires before any downstream work.
+    expect(args._wallet.getDefaultSendOptions).not.toHaveBeenCalled()
+  })
+
+  it("does NOT throw an AbortError when isCancelled() returns false (back-compat for live deposits)", async () => {
+    const args = depositArgs({ isCancelled: () => false })
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
+    // Gate #1 must NOT have fired — verified by NOT seeing the MARKED AbortError.
+    // The helper will fail downstream when it tries to call `wallet.simulateTx`
+    // / TEE-sign with stub inputs; that's expected (these are unit tests for
+    // the cancel gate, not the full TEE pipeline). The important assertion is
+    // that whatever error surfaces is NOT the MARKED pre-dispatch abort.
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
+  })
+
+  it("does NOT throw an AbortError when options omits isCancelled (back-compat)", async () => {
+    const args = depositArgs(/* no isCancelled */)
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
     expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
   })
 })

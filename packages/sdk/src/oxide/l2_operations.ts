@@ -11,7 +11,7 @@
 //      colleague's upstream PR (`ch/paylinkInterface`, commit `300e8ac`).
 //   3. The `submit()` function and its local `buildOperationCall` helper
 //      are NOT vendored. Our dispatch path is `buildTeeOperation` in
-//      `services/ServiceBase.ts`; callers provide their own
+//      `services/teeOperation.ts`; callers provide their own
 //      `buildOperationCall` closure (which knows how to handle the new
 //      `outerCall` variant).
 //

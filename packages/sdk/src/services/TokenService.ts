@@ -10,8 +10,8 @@ import {
 } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
-import { MethodOptions, ServiceContractBase, buildTeeOperation } from "./ServiceBase.js"
-import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
+import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
+import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
 import { resolveFeePaymentMethod } from "./helpers/feeResolution.js"
 import {
   ContractName,

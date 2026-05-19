@@ -3,9 +3,8 @@
 
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase, buildTeeOperation } from "./ServiceBase.js"
-import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
-import { resolveFeePaymentMethod } from "./helpers/feeResolution.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -44,10 +43,7 @@ import {
   type ClaimService,
   type ClaimSubmitContext,
 } from "./paylink/types.js"
-import {
-  preparePaylinkClaimSubmit,
-  buildOperationCall as paylinkOuterCallBuilder,
-} from "./paylink/paylinkClaimSubmit.js"
+import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
 
 import { hashAndTruncate } from "../utils/helper.js"
@@ -459,68 +455,39 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const feePaymentMethod = await resolveFeePaymentMethod(
-      options,
-      undefined,
-      this.wallet,
-      this.sender.getAddress(),
-    )
-
     // Paylink deposit nullifies sender notes via the inner
     // `transfer_private_to_private(sender, paylink, amount)` call inside the
-    // asserted token. Route the whole batch through `buildTeeOperation` with
-    // a `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
+    // asserted token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
+    // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
     // strict-mode capsules are populated for the inner call — without this,
     // the token contract's `capsules::load(...).unwrap()` reverts on
     // `AssertedNote::create`. The outer call is the paylink's
-    // `deposit(...)` / `constructor(...)` initializer; the token's
-    // `_validate_from_private` authwit branch is satisfied by `authwit`.
-    const resolveSpendMetadata = requireSpendMetadataResolver(
-      options ?? {},
-      "PaylinkService.createPaylinkContract",
-    )
-    const teeSigner = this.getTeeSigner()
-    const tokenContract = await this.tokenService.getTokenContract()
-
+    // `deposit(...)` initializer; the token's `_validate_from_private` authwit
+    // branch is satisfied by `authwit`.
     const depositInteraction = contract.methods.deposit!(...constructorArgs)
+    const { executionPayload, sendOpts } = await prepareDepositSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      sender: this.sender.getAddress(),
+      teeSigner: this.getTeeSigner(),
+      tokenContract: await this.tokenService.getTokenContract(),
+      depositInteraction,
+      paylinkInstance: instance,
+      authwit,
+      options,
+    })
 
-    const { batchCall, sendOpts } = await buildTeeOperation(
-      { wallet: this.wallet, node: this.wallet.node, paymentMethod: feePaymentMethod },
-      this.sender.getAddress(),
-      {
-        tokenContract,
-        signer: teeSigner,
-        operations: [
-          {
-            kind: "outerCall",
-            interaction: depositInteraction,
-            authwits: [authwit],
-            additionalScopes: [instance.address],
-          },
-        ],
-        // Reuse the exported `outerCall` builder so deposit + claim + refund
-        // all share the same single-line interaction-with-capsules-and-
-        // authwits assembly.
-        buildOperationCall: paylinkOuterCallBuilder,
-        resolveSpendMetadata,
-      },
-    )
-
-    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
-    // in `PaylinkService.claimPaylink` / `refundPaylink` and in
-    // `TokenService.sendToken` / `exitToL1Private`. Caller
-    // (`usePaylink.createDirectPaylink` / `usePaylinkEmail.createEmailPaylink`)
-    // discriminates the resulting AbortError via
-    // `isPaylinkPreDispatchAbortError` and owns the synth-row terminalize.
+    // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`wallet.sendTx` window. Mirrors the gate in
+    // every other TEE dispatch path. Gate #1 fires inside
+    // `prepareDepositSubmit` before sim + TEE sign.
+    //
+    // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
+    // between this gate and `wallet.sendTx`'s internal proving / submit work
+    // will not be honored. Every other dispatch path tolerates the same
+    // race — papering over it would require pushing the gate into
+    // `wallet.sendTx` itself, which is out of scope here.
     assertNotCancelled(options)
-
-    // Convert the TEE-signed BatchCall into an ExecutionPayload so we can use
-    // `wallet.sendTx`'s `onProven` hook — needed for the synchronous
-    // ciphertext extraction below. `batchCall.request({ fee })` merges the FPC
-    // fee setup call into the payload exactly as the legacy single-interaction
-    // request did (verified at `aztec.js/src/contract/batch_call.ts:31-40`).
-    const executionPayload = await batchCall.request({ fee: sendOpts.fee })
 
     let extractedCiphertext: Fr[] | undefined
     const sendResult = await this.wallet.sendTx(executionPayload, {

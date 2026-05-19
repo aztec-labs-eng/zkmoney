@@ -9,11 +9,8 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { Capsule } from "@aztec/stdlib/tx"
 
 import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
-import {
-  type BuildTeeOperationSendOpts,
-  type MethodOptions,
-  buildTeeOperation,
-} from "../ServiceBase.js"
+import { type MethodOptions } from "../ServiceBase.js"
+import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../teeOperation.js"
 import type { Operation } from "../../oxide/index.js"
 import type { ClaimSubmitContext } from "./types.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
