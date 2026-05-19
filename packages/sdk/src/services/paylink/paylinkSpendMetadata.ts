@@ -1,4 +1,3 @@
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { CompleteAddress } from "@aztec/stdlib/contract"
@@ -76,25 +75,3 @@ async function buildPaylinkSpendMetadata(input: {
   }
 }
 
-/**
- * Compose two resolvers — useful when an outer call nullifies notes from
- * multiple owners (e.g. a hypothetical "transfer + paylink_top_up" combo
- * call where the sender's notes AND the paylink's notes are both spent).
- * The first-matching resolver wins; falls through to `fallback` for
- * unmatched owners.
- *
- * Not used by the current flows (deposit only nullifies sender notes;
- * claim/refund only nullify paylink-contract notes) but kept here so the
- * composition pattern is documented.
- */
-export function composeSpendMetadataResolvers(
-  primary: { owner: AztecAddress; resolver: SpendMetadataResolver },
-  fallback: SpendMetadataResolver,
-): SpendMetadataResolver {
-  return async (nullified) => {
-    if (nullified.owner.equals(primary.owner)) {
-      return primary.resolver(nullified)
-    }
-    return fallback(nullified)
-  }
-}

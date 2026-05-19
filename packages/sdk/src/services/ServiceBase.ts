@@ -49,9 +49,7 @@ import {
   TEEMetadata,
   type DepositClaim,
   type OutboxExit,
-  type SignTokenOperationOutput,
   type TeeSigner,
-  type TokenOperation,
 } from "@oxide/tee/types.js"
 
 /**
@@ -128,15 +126,9 @@ export interface BuildTeeOperationSendOpts {
  * through `sendAndWait` (which itself goes through `wallet.sendTx`) so the
  * full pipeline (proving-progress emits, withProvingScope, pendingTxStore,
  * cancel) fires for TEE flows.
- *
- * `tokenOperation` and `signOutput` carry spend-metadata-derived nullifier
- * material — keep them local to the dispatch site; do NOT log, persist, or
- * propagate beyond the immediate caller.
  */
 export interface BuildTeeOperationResult {
   batchCall: BatchCall
-  tokenOperation: TokenOperation
-  signOutput: SignTokenOperationOutput
   sendOpts: BuildTeeOperationSendOpts
 }
 
@@ -304,6 +296,11 @@ export async function buildTeeOperation(
   }
 
   // 3. TokenOperation + TEE sign.
+  // Destructure scalar fields immediately so the closures below capture
+  // small locals instead of the full secret-bearing objects. Defense-in-depth
+  // against accidental serialization in error-reporting paths — the load-
+  // bearing security improvement is the API-boundary narrowing (these objects
+  // no longer leave the function via the return type).
   const tokenOperation = await buildTokenOperation(
     node,
     tokenContract.address,
@@ -316,12 +313,14 @@ export async function buildTeeOperation(
     },
   )
   const signOutput = await signer.signTokenOperation(tokenOperation)
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes } = signOutput
+  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes, exitSignatures } = signOutput
+  const { createdNotes } = tokenOperation
+  const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
 
   // 4. Build + run the real send.
   // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
   const sigCapsules = await Promise.all(
-    tokenOperation.createdNotes.map(async (note, j) => {
+    createdNotes.map(async (note, j) => {
       const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
       const sig = signatures[j]!
       return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi])
@@ -345,7 +344,7 @@ export async function buildTeeOperation(
     withdrawOps.map(async (op, k) => {
       const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
-      const sig = signOutput.exitSignatures[k]!
+      const sig = exitSignatures[k]!
       return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi])
     }),
   )
@@ -372,7 +371,7 @@ export async function buildTeeOperation(
           new TEEMetadata(
             signer.publicKey.x,
             signer.publicKey.y,
-            await tokenOperation.anchorBlockHeader.hash(),
+            await opAnchorBlockHeader.hash(),
           ),
         ),
         buildTeeExitMessageHashesCapsule(tokenContract.address, exitMessageHashes),
@@ -382,8 +381,6 @@ export async function buildTeeOperation(
 
   return {
     batchCall: new BatchCall(wallet, realBatchCalls),
-    tokenOperation,
-    signOutput,
     sendOpts: { fee, additionalScopes },
   }
 }
