@@ -9,6 +9,13 @@
  * This isolates whether the PaylinkEmail deposit + alpha account authwit
  * interaction works in Node.js (WASM ACVM) vs failing on mobile (native JSI ACVM).
  *
+ * Uses `setupAssertedTokenSandbox` to provision the L1 portal + TEE
+ * registration + asserted-token contract (same fixture as paylink/email
+ * happy-path / failures), then creates an ObsidionAccount on the same wallet
+ * and funds it via an L1 deposit → L2 claim into the alpha's address. The
+ * deposit tx itself runs as the alpha account's first tx (entrypoint_setup
+ * is bundled), exercising ObsidionAccountEntrypoint end-to-end.
+ *
  * Run:
  *   pnpm test test/alpha_account/alpha_paylink_deposit.test.ts
  */
@@ -17,22 +24,21 @@ import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { parseUnits } from "viem"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenContract } from "../../src/index.js"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { patchAndCompilePaylinkEmailZk } from "../utils/patchPaylinkEmailZk.js"
-import { TIMEOUT, deployTestToken } from "../utils/index.js"
+import { TIMEOUT } from "../utils/index.js"
 import {
-  setupTest,
   setupJwtMocking,
   restoreFetch,
   createJwtPayload,
@@ -40,6 +46,7 @@ import {
   DEFAULT_ACCOUNT_INDEX,
   getChainTimestamp,
 } from "../utils/index.js"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
 
@@ -48,46 +55,43 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
   let deployerAccount: BaseAccount
   let contractService: ContractService
   let alphaAccount: ObsidionAccount
-  let tokenContract: TokenContract
   let tokenService: TokenService
   let paylinkService: PaylinkService
-  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress
   let emailRegistryAddress: AztecAddress
   let restorePatch: (() => void) | undefined
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
-    // 1. Setup test environment with alpha account support
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
-    } = await setupTest(false)
+    // 1. Sandbox bring-up: deploys the L1 portal + TEE stack, registers the
+    //    TEE signer on L2, deploys asserted-token (USDC), and L1-claims an
+    //    initial private balance into `accounts[DEFAULT_ACCOUNT_INDEX]`.
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
+    })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    teeSigner = sandbox.teeSigner
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    token = sandbox.tokenContract.address
 
-    wallet = _wallet
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    contractService = _contractService
-    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
-
-    // 2. Create alpha account (K256) - same as mobile's test account mode
+    // 2. Create alpha account (K256) — same as mobile's test account mode.
     const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
     const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
     const secretKey = Fr.random()
     alphaAccount = await wallet.createObsidionAccount(secretKey, authProvider)
 
-    // 3. Deploy token and fund alpha account (deployer mints to alpha)
-    const tokenResult = await deployTestToken(
-      wallet,
-      deployerAccount.getAddress(),
-      deployerAccount.getAddress(),
-      alphaAccount.getAddress(),
-      BigInt(100e6), // 100 USDC (6 decimals)
-    )
-    tokenContract = tokenResult.contract as TokenContract
-    token = tokenContract.address
+    // 3. Fund the alpha's private balance directly via L1 deposit → L2 claim.
+    //    The claim sender stays the Schnorr `deployerAccount` (default), so
+    //    we don't need to initialize the alpha account before it owns funds.
+    await sandbox.fundPrivateBalance({
+      amount: parseUnits("100", sandbox.tokenDecimals),
+      recipient: alphaAccount.getAddress(),
+    })
 
-    // 4. Deploy email registry
+    // 4. Deploy email registry (deployer = Schnorr account 0).
     const jwtPayload = createJwtPayload("test@example.com", "testnonce")
     setupJwtMocking(jwtPayload)
 
@@ -104,20 +108,18 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     )
     emailRegistryAddress = emailRegistryContract.address
 
-    // Add Google public keys
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
     for (const key of publicKeys) {
       await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
-    // 5. Patch and compile PaylinkEmail with actual addresses
+    // 5. Patch + compile PaylinkEmail with the real token + registry addresses
+    //    so the contract's hard-coded constants line up with our deployment.
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
-
-    // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
       "../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
@@ -127,18 +129,12 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     )
     contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
 
-    // 6. Switch wallet to use alpha account as sender
+    // 6. Switch wallet to the alpha account as the sender.
     await wallet.setAccounts([alphaAccount])
 
-    // 7. Initialize alpha account (first tx via entrypoint_setup)
-    const randomRecipient = await AztecAddress.random()
-    await tokenContract.methods
-      .transfer_private_to_private(alphaAccount.getAddress(), randomRecipient, 1n, 0)
-      .send({ from: alphaAccount.getAddress() })
-    console.log("Alpha account initialized via first tx")
-
-    // 8. Create services for paylink deposit (registry USDC may differ from deployTestToken)
-    tokenService = await TokenService.create(wallet, alphaAccount, "USDC", token)
+    // 7. Bind a TokenService + PaylinkService to the alpha account, wired
+    //    with the sandbox's teeSigner so `getTeeSigner()` is satisfied.
+    tokenService = await TokenService.create(wallet, alphaAccount, "USDC", token, teeSigner)
 
     paylinkService = new PaylinkService(
       wallet,
@@ -146,6 +142,8 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
   }, TIMEOUT)
 
@@ -167,6 +165,10 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       console.log("[Test] EmailRegistry:", emailRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
+      // Alpha-account-owned notes are nullified by the deposit's inner
+      // `transfer_private_to_private`, so we hand the TEE dispatch helper
+      // the alpha's resolver (Schnorr-fixture resolver wouldn't recognize
+      // the owner address).
       const resolveSpendMetadata = await alphaAccount.makeSpendMetadataResolver()
 
       const paylinkParams = await paylinkService.createPaylinkContract(
@@ -179,13 +181,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
-        {
-          resolveSpendMetadata,
-          sendOptions: {
-            fee: { paymentMethod: sponsoredFeePaymentMethod },
-            from: alphaAccount.getAddress(),
-          },
-        },
+        { resolveSpendMetadata },
       )
 
       console.log("[Test] Paylink deposit succeeded!")
