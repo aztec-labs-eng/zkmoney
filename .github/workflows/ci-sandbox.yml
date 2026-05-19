@@ -227,17 +227,16 @@ jobs:
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
             'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
-      - name: Install Foundry
+      - name: Init l1-bridge submodules
         # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
         # spec) calls `deployBridgeContractsWithRealNitro`, which reads
         # `packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json` —
-        # produced by `forge build` in l1-bridge. The bridge-relayer job
-        # has its own forge step; sdk-tests needs an equivalent.
-        # Must run before `aztec start` — once anvil is up the foundryup
-        # installer refuses to write to `~/.foundry/bin/anvil`.
-        uses: foundry-rs/foundry-toolchain@v1
-
-      - name: Init l1-bridge submodules
+        # produced by `forge build` further down. The Aztec installer
+        # ships a bundled `forge` under `~/.aztec/current/internal-bin`
+        # (first in PATH), so we deliberately do NOT add `foundry-toolchain`
+        # here — installing a newer `forge` to `~/.foundry/bin` would shadow
+        # the bundled one and break Aztec's `forge script` deploy (newer
+        # foundry requires `--batch`).
         run:
           git submodule update --init packages/l1-bridge/lib/forge-std
           packages/l1-bridge/lib/openzeppelin-contracts
