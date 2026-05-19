@@ -35,8 +35,9 @@ import {
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -48,6 +49,19 @@ import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
+import { parseUnits } from "viem"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { LocalTeeSigner } from "@oxide/tee/signer.js"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import {
+  initializePortalAndRegisterTeeForAssertedToken,
+  l1DepositAndClaimPrivateBalance,
+  tryDeploySandboxTeePortalStack,
+  type SandboxTeePortalStack,
+} from "../../utils/assertedTokenOxideSandbox"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
 
@@ -59,6 +73,7 @@ describe("PaylinkEmail: failure cases", () => {
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress
   let tokenService: TokenService
   let node: AztecNode
@@ -73,6 +88,9 @@ describe("PaylinkEmail: failure cases", () => {
   let emailRegistryArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
+  let teeSigner: LocalTeeSigner
+  let oxideStack: SandboxTeePortalStack | null
+  let resolveSpendMetadata: SpendMetadataResolver
 
   // The fixture's pre_email_hash corresponds to this email; any deposit that
   // commits to this hash is claimable with the fixture zkProof.
@@ -84,7 +102,9 @@ describe("PaylinkEmail: failure cases", () => {
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
     } = await setupTest()
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     wallet = _wallet
     deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
@@ -98,25 +118,87 @@ describe("PaylinkEmail: failure cases", () => {
     // Bind the fixture to this recipient; regenerates if the on-disk one is stale.
     fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
+    // ─── AssertedToken oxide-stack bootstrap (mirrors happy-path-zk.test.ts) ───
+    const rollupVersion = BigInt((await wallet.node.getNodeInfo()).rollupVersion)
+    teeSigner = await LocalTeeSigner.random({
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: AztecAddress.ZERO,
+      rollupVersion,
+    })
 
-    const bridge = await bridgeService.deployBridge(
+    oxideStack = await tryDeploySandboxTeePortalStack(wallet.node, teeSigner)
+    if (!oxideStack) {
+      throw new Error(
+        "Paylink-email failures test requires Anvil on L1 (same host as `aztec start --local-network`). " +
+          "Could not reach L1 RPC — need TEEPortal deploy + registerTeeSigner + L1 deposit → L2 claim funding.",
+      )
+    }
+
+    const accountsData = await getInitialTestAccountsData()
+    resolveSpendMetadata = async (nullified) => {
+      const accountData = accountsData.find((account) => account.address.equals(nullified.owner))
+      if (!accountData) {
+        throw new Error(`No test account data for nullified note owner ${nullified.owner}`)
+      }
+      return buildSpendMetadata({
+        secret: accountData.secret,
+        salt: accountData.salt,
+        signingKey: accountData.signingKey,
+        creationTxHash: nullified.creationTxHash,
+      })
+    }
+
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", undefined, teeSigner)
+    const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
+    const tokenContract = await tokenService.deployToken(
+      portalEth,
+      "USD Coin",
+      "USDC",
+      9,
       senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
+      senderAccount.getAddress(),
       { deployerAccount: senderAccount },
     )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
+    teeSigner = teeSigner.withBridgeContext({
+      l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: tokenContract.address,
+      rollupVersion,
+    })
+    tokenService.setTeeSigner(teeSigner)
+
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
+
+    const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    await initializePortalAndRegisterTeeForAssertedToken({
+      teeSigner,
+      oxideStack,
+      l2BridgeAddress: tokenContract.address,
+      wallet,
+      relayerAccount: senderAccount,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      bridgeArtifact,
+    })
+
+    // Fund the sender — L1 deposit → L2 claim, replaces the legacy dripToken faucet.
+    const senderBridgeSharedSecret = Fr.random()
+    await l1DepositAndClaimPrivateBalance({
+      oxideStack,
+      wallet,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      claimSender: senderAccount,
+      recipient: senderAccount.getAddress(),
+      amount: parseUnits("1000", 9),
+      sharedSecretFr: senderBridgeSharedSecret,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      teeSigner,
+      tokenContract,
+    })
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
@@ -177,7 +259,13 @@ describe("PaylinkEmail: failure cases", () => {
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      undefined,
+      teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -195,11 +283,6 @@ describe("PaylinkEmail: failure cases", () => {
       contractService,
       emailRegistryAddress,
     )
-
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -228,18 +311,26 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
-    )
-    await expect(claimResult.txPromise).rejects.toThrow()
+    // In the oxide submit() flow, simulation runs inside claimPaylink (to build
+    // TEE-signed capsules from sim output), so contract reverts surface as a
+    // synchronous throw from claimPaylink itself rather than as a rejected
+    // txPromise. Wrap both paths.
+    await expect(
+      (async () => {
+        const claimResult = await receiverPaylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          toZkProofClaimInput(fixture),
+          { profile },
+        )
+        await claimResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   // =============================================
@@ -261,18 +352,22 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
-    )
-    await expect(claimResult.txPromise).rejects.toThrow()
+    await expect(
+      (async () => {
+        const claimResult = await receiverPaylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          toZkProofClaimInput(fixture),
+          { profile },
+        )
+        await claimResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   // =============================================
@@ -294,18 +389,22 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      toZkProofClaimInput(fixture),
-      { profile },
-    )
-    await expect(claimResult.txPromise).rejects.toThrow()
+    await expect(
+      (async () => {
+        const claimResult = await receiverPaylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          toZkProofClaimInput(fixture),
+          { profile },
+        )
+        await claimResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   // =============================================
@@ -327,7 +426,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -382,21 +481,25 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await receiverPaylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.ciphertext,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true, // grace period
-      { profile },
-    )
-    await expect(refundResult.txPromise).rejects.toThrow()
+    await expect(
+      (async () => {
+        const refundResult = await receiverPaylinkService.refundPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams.secret,
+          paylinkParams.initHash,
+          paylinkParams.ciphertext,
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          true, // grace period
+          { profile },
+        )
+        await refundResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   // =============================================
@@ -418,21 +521,25 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.ciphertext,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true, // grace period (refund_pre_claim)
-      { profile },
-    )
-    await expect(refundResult.txPromise).rejects.toThrow()
+    await expect(
+      (async () => {
+        const refundResult = await paylinkService.refundPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams.secret,
+          paylinkParams.initHash,
+          paylinkParams.ciphertext,
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          true, // grace period (refund_pre_claim)
+          { profile },
+        )
+        await refundResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 
   it("refund_post_claim fails when claim window is still open (now <= until_claimable)", async () => {
@@ -450,20 +557,24 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    const refundResult = await paylinkService.refundPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams.secret,
-      paylinkParams.initHash,
-      paylinkParams.ciphertext,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
-      false, // post-claim (refund_post_claim)
-      { profile },
-    )
-    await expect(refundResult.txPromise).rejects.toThrow()
+    await expect(
+      (async () => {
+        const refundResult = await paylinkService.refundPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams.secret,
+          paylinkParams.initHash,
+          paylinkParams.ciphertext,
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          false, // post-claim (refund_post_claim)
+          { profile },
+        )
+        await refundResult.txPromise
+      })(),
+    ).rejects.toThrow()
   })
 })

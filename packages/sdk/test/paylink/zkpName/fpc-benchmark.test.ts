@@ -35,9 +35,20 @@ import {
   DEFAULT_CONTRACTS,
   sendEmptyTxs,
   TokenService,
-  TokenBridgeService,
 } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { parseUnits } from "viem"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { LocalTeeSigner } from "@oxide/tee/signer.js"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import {
+  initializePortalAndRegisterTeeForAssertedToken,
+  l1DepositAndClaimPrivateBalance,
+  tryDeploySandboxTeePortalStack,
+  type SandboxTeePortalStack,
+} from "../../utils/assertedTokenOxideSandbox"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -74,6 +85,9 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  let teeSigner: LocalTeeSigner
+  let oxideStack: SandboxTeePortalStack | null
+  let resolveSpendMetadata: SpendMetadataResolver
 
   // ObsidionFPC fixture (populated in beforeAll)
   let fpcFixture: ObsidionFPCFixture
@@ -112,26 +126,83 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
-    // ── 3. Deploy token, patch+compile paylink ──
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
+    // ── 3. AssertedToken oxide-stack bootstrap (replaces legacy bridge + dripToken) ──
+    const rollupVersion = BigInt((await wallet.node.getNodeInfo()).rollupVersion)
+    teeSigner = await LocalTeeSigner.random({
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: AztecAddress.ZERO,
+      rollupVersion,
+    })
+    oxideStack = await tryDeploySandboxTeePortalStack(wallet.node, teeSigner)
+    if (!oxideStack) {
+      throw new Error(
+        "Paylink-zkpName FPC benchmark requires Anvil on L1 (same host as `aztec start --local-network`).",
+      )
+    }
 
-    const bridge = await bridgeService.deployBridge(
+    resolveSpendMetadata = async (nullified) => {
+      const accountData = accountsData.find((account) => account.address.equals(nullified.owner))
+      if (!accountData) {
+        throw new Error(`No test account data for nullified note owner ${nullified.owner}`)
+      }
+      return buildSpendMetadata({
+        secret: accountData.secret,
+        salt: accountData.salt,
+        signingKey: accountData.signingKey,
+        creationTxHash: nullified.creationTxHash,
+      })
+    }
+
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", undefined, teeSigner)
+    const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
+    const tokenContract = await tokenService.deployToken(
+      portalEth,
+      "USD Coin",
+      "USDC",
+      9,
       senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
+      senderAccount.getAddress(),
       { deployerAccount: senderAccount },
     )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
+    teeSigner = teeSigner.withBridgeContext({
+      l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: tokenContract.address,
+      rollupVersion,
+    })
+    tokenService.setTeeSigner(teeSigner)
+
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
+
+    const bridgeArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
+    await initializePortalAndRegisterTeeForAssertedToken({
+      teeSigner,
+      oxideStack,
+      l2BridgeAddress: tokenContract.address,
+      wallet,
+      relayerAccount: senderAccount,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      bridgeArtifact,
+    })
+
+    const senderBridgeSharedSecret = Fr.random()
+    await l1DepositAndClaimPrivateBalance({
+      oxideStack,
+      wallet,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      claimSender: senderAccount,
+      recipient: senderAccount.getAddress(),
+      amount: parseUnits("1000", 9),
+      sharedSecretFr: senderBridgeSharedSecret,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      teeSigner,
+      tokenContract,
+    })
 
     // Patch TOKEN_ADDRESS and compile PaylinkZKPName
     restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
@@ -166,7 +237,13 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     // Compute tpkMHash for receiver
     receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      undefined,
+      teeSigner,
+    )
 
     // Register ObsidionFPC on receiver PXE
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
@@ -185,12 +262,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       contractService,
       undefined,
     )
-
-    // Mint tokens for the sender via bridge drip
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -231,6 +302,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -332,6 +404,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
