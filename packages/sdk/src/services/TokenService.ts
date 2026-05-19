@@ -12,6 +12,7 @@ import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase, buildTeeOperation } from "./ServiceBase.js"
 import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
+import { resolveFeePaymentMethod } from "./helpers/feeResolution.js"
 import {
   ContractName,
   DEFAULT_CONTRACTS,
@@ -23,36 +24,6 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
-
-/**
- * Per-operation call builder for the asserted-token contract. Mirrors oxide's
- * internal `buildOperationCall` switch at
- * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed as the
- * `buildOperationCall` closure to {@link buildTeeOperation} for token-only
- * batches (transfer / withdraw). Paylink batches inject their own builder.
- */
-function tokenBuildOperationCall(
-  contract: Contract,
-  op: Operation,
-  capsules: Capsule[],
-): ContractFunctionInteraction {
-  switch (op.kind) {
-    case "claim":
-      return contract.methods
-        .claim!(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
-        .with({ capsules })
-    case "transfer":
-      return contract.methods
-        .transfer_private_to_private!(op.from, op.to, op.amount, 0)
-        .with({ capsules })
-    case "withdraw":
-      return contract.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
-    case "outerCall":
-      throw new Error(
-        "tokenBuildOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
-      )
-  }
-}
 
 export type Token = {
   address: string
@@ -228,6 +199,44 @@ export class TokenService extends ServiceContractBase {
     return (await this.requireBridgeContract()) as unknown as Contract
   }
 
+  /**
+   * Per-operation call builder for the asserted-token contract. Mirrors oxide's
+   * internal `buildOperationCall` switch at
+   * `oxide/yarn-project/oxide-client/src/l2_operations.ts:86-97`. Passed (after
+   * binding `tokenContract`) as the `buildOperationCall` closure to
+   * {@link buildTeeOperation} for token-only batches (transfer / withdraw).
+   * Paylink batches inject their own builder via `paylinkOuterCallBuilder`.
+   *
+   * **Sync constraint:** `buildOperationCall` is a synchronous callback returning
+   * `ContractFunctionInteraction`. Do NOT introduce `await` inside — callers
+   * resolve `await this.getTokenContract()` BEFORE the closure is constructed,
+   * and pass the resolved contract via the first argument.
+   */
+  private buildTokenOperationCall(
+    tokenContract: Contract,
+    op: Operation,
+    capsules: Capsule[],
+  ): ContractFunctionInteraction {
+    switch (op.kind) {
+      case "claim":
+        return tokenContract.methods
+          .claim!(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+          .with({ capsules })
+      case "transfer":
+        return tokenContract.methods
+          .transfer_private_to_private!(op.from, op.to, op.amount, 0)
+          .with({ capsules })
+      case "withdraw":
+        return tokenContract.methods
+          .withdraw!(op.from, op.l1Recipient, op.amount)
+          .with({ capsules })
+      case "outerCall":
+        throw new Error(
+          "TokenService.buildTokenOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
+        )
+    }
+  }
+
   // ============================================================
   // PUBLIC QUERY OPERATIONS
   // ============================================================
@@ -324,7 +333,12 @@ export class TokenService extends ServiceContractBase {
       "TokenService.sendToken",
     )
 
-    const paymentMethod = sendOptions.fee?.paymentMethod
+    const paymentMethod = await resolveFeePaymentMethod(
+      options,
+      undefined,
+      this.wallet,
+      userAccount.getAddress(),
+    )
 
     return this.sendAndWait(
       async () => {
@@ -353,7 +367,7 @@ export class TokenService extends ServiceContractBase {
               },
             ],
             buildOperationCall: (op, capsules) =>
-              tokenBuildOperationCall(tokenContract, op, capsules),
+              this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
             additionalScopes: undefined,
           },
@@ -591,7 +605,12 @@ export class TokenService extends ServiceContractBase {
       "TokenService.exitToL1Private",
     )
 
-    const paymentMethod = sendOptions.fee?.paymentMethod
+    const paymentMethod = await resolveFeePaymentMethod(
+      options,
+      undefined,
+      this.wallet,
+      userAccount.getAddress(),
+    )
 
     return this.sendAndWait(
       async () => {
@@ -615,7 +634,7 @@ export class TokenService extends ServiceContractBase {
               },
             ],
             buildOperationCall: (op, capsules) =>
-              tokenBuildOperationCall(tokenContract, op, capsules),
+              this.buildTokenOperationCall(tokenContract, op, capsules),
             resolveSpendMetadata,
             additionalScopes: undefined,
           },

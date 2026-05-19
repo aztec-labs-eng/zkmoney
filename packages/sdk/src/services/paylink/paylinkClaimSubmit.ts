@@ -17,6 +17,7 @@ import {
 import type { Operation } from "../../oxide/index.js"
 import type { ClaimSubmitContext } from "./types.js"
 import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
+import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
 
 /**
  * Closure that wires an `outerCall` operation to the underlying interaction
@@ -104,20 +105,14 @@ export async function preparePaylinkClaimSubmit(args: {
 }): Promise<PreparedPaylinkClaimSubmit> {
   const { wallet, node, interaction, batchSender, submitContext, options } = args
 
-  // Step 1. Fee resolution order:
-  //   options.sendOptions.fee.paymentMethod
-  //     → submitContext.feePaymentMethod
-  //     → wallet.getDefaultSendOptions(batchSender).fee.paymentMethod
-  // An explicit per-call override always wins over the router-prepared
-  // context, which in turn wins over the wallet default.
-  let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
-  if (!feePaymentMethod) {
-    feePaymentMethod = submitContext.feePaymentMethod
-  }
-  if (!feePaymentMethod) {
-    const defaultOpts = await wallet.getDefaultSendOptions(batchSender)
-    feePaymentMethod = defaultOpts?.fee?.paymentMethod
-  }
+  // Step 1. Fee resolution: see `resolveFeePaymentMethod` for the chain
+  // (caller explicit → submitContext → wallet default).
+  const feePaymentMethod = await resolveFeePaymentMethod(
+    options,
+    submitContext.feePaymentMethod,
+    wallet,
+    batchSender,
+  )
 
   // Step 2. Paylink-flavoured spend-metadata resolver. The deposit tx hash
   // overrides the nullification effect's `creationTxHash` (which can be

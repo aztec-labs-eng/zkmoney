@@ -5,6 +5,7 @@ import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase, buildTeeOperation } from "./ServiceBase.js"
 import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
+import { resolveFeePaymentMethod } from "./helpers/feeResolution.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -458,12 +459,12 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    // Resolve fee payment method: use explicit option, or fall back to wallet's default.
-    let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
-    if (!feePaymentMethod) {
-      const defaultOpts = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
-      feePaymentMethod = defaultOpts?.fee?.paymentMethod
-    }
+    const feePaymentMethod = await resolveFeePaymentMethod(
+      options,
+      undefined,
+      this.wallet,
+      this.sender.getAddress(),
+    )
 
     // Paylink deposit nullifies sender notes via the inner
     // `transfer_private_to_private(sender, paylink, amount)` call inside the
