@@ -1,18 +1,20 @@
 /**
  * Unit tests for `resolveFeePaymentMethod` — the 3-step fee chain used by
- * every public method that ultimately dispatches through `buildTeeOperation`.
+ * paylink-flavoured dispatch sites that need a 3-step fallback
+ * (`prepareDepositSubmit`, `preparePaylinkClaimSubmit`). NOT used by
+ * `TokenService.sendToken` / `exitToL1Private`; see the helper's docstring
+ * for the rationale.
  *
  * Chain order:
  *   1. options.sendOptions.fee.paymentMethod (caller's explicit override)
  *   2. submitContextFeePaymentMethod (router-prepared, e.g. claim/refund)
  *   3. wallet.getDefaultSendOptions(sender).fee.paymentMethod (wallet default)
  *
- * The DIVERGENT-branch test (#5) protects the one documented behavior change
- * from the pre-refactor TokenService code: callers passing a truthy
- * `sendOptions` object without `fee.paymentMethod` now reach the wallet
- * default instead of evaluating to `undefined`. A package-wide structural
- * grep confirmed no current caller exercises this branch, but the test
- * pins the new semantics so a future regression would surface.
+ * The DIVERGENT-branch test (#5) pins behavior for paylink callers that pass
+ * a truthy `sendOptions` object without `fee.paymentMethod`: they reach the
+ * wallet default rather than evaluating to `undefined`. No current paylink
+ * caller exercises this branch, but the test guards the semantics so a
+ * future regression would surface.
  */
 import { describe, it, expect, vi } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"

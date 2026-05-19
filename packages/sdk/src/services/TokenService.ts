@@ -12,7 +12,6 @@ import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
-import { resolveFeePaymentMethod } from "./helpers/feeResolution.js"
 import {
   ContractName,
   DEFAULT_CONTRACTS,
@@ -333,12 +332,14 @@ export class TokenService extends ServiceContractBase {
       "TokenService.sendToken",
     )
 
-    const paymentMethod = await resolveFeePaymentMethod(
-      options,
-      undefined,
-      this.wallet,
-      userAccount.getAddress(),
-    )
+    // Reuse the already-resolved fee payment method from `sendOptionsBase` —
+    // `getSendOptions` returned either the caller's `sendOptions` or the wallet
+    // default. Calling `resolveFeePaymentMethod` again here would invoke
+    // `wallet.getDefaultSendOptions` a second time (e.g. on the sponsor-zk path
+    // that creates a fresh proof each call, burning quota or failing single-use
+    // providers). The non-paylink TokenService paths have no `submitContext`
+    // and therefore don't need the 3-step chain.
+    const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
       async () => {
@@ -605,12 +606,11 @@ export class TokenService extends ServiceContractBase {
       "TokenService.exitToL1Private",
     )
 
-    const paymentMethod = await resolveFeePaymentMethod(
-      options,
-      undefined,
-      this.wallet,
-      userAccount.getAddress(),
-    )
+    // See `sendToken` for the same rationale: reuse the already-resolved fee
+    // payment method from `sendOptionsBase` to avoid a duplicate
+    // `wallet.getDefaultSendOptions` call (which would create a second
+    // sponsor-zk payment-method proof on that path).
+    const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
       async () => {

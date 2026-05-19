@@ -3,13 +3,13 @@ import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 
 /**
- * Single fee-resolution chain shared by every public method that ultimately
- * dispatches through `buildTeeOperation`. Used by:
+ * Single fee-resolution chain shared by paylink-flavoured dispatch sites that
+ * need a 3-step fallback. Used by:
  *
- *   - `PaylinkService.createPaylinkContract` (deposit; no submitContext)
- *   - `paylinkClaimSubmit.preparePaylinkClaimSubmit` (claim / refund; has submitContext)
- *   - `TokenService.sendToken` (transfer; no submitContext)
- *   - `TokenService.exitToL1Private` (withdraw; no submitContext)
+ *   - `paylinkDepositSubmit.prepareDepositSubmit` (deposit; no submitContext —
+ *     2-step degenerate case).
+ *   - `paylinkClaimSubmit.preparePaylinkClaimSubmit` (claim / refund; has
+ *     `submitContext.feePaymentMethod` threaded from the upstream caller).
  *
  * Resolution order (first defined value wins):
  *
@@ -24,16 +24,12 @@ import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
  * Returns `undefined` when all three are absent; downstream code tolerates
  * `undefined` and lets the wallet pick its own default at send time.
  *
- * **Documented behavior change (only for theoretical callers, none current):**
- * Pre-refactor TokenService code resolved fee via `getSendOptions(...) ?? wallet
- * default` and then read `sendOptions.fee?.paymentMethod`. The or-else was on
- * `sendOptions` as a whole, not on `fee.paymentMethod`. If a caller passed a
- * truthy `sendOptions` object without a `fee.paymentMethod` (e.g.
- * `sendOptions = { from }`), `paymentMethod` evaluated to `undefined` and the
- * wallet default was NOT consulted. After this refactor, that branch hits
- * step 3 and the wallet default applies. A package-wide structural grep
- * (xmtp-bot, web-bench, backend tests, sdk tests, front-core, mobile hooks)
- * confirmed no current caller exercises this branch.
+ * NOT used by `TokenService.sendToken` / `exitToL1Private`. Those paths read
+ * `paymentMethod` directly from the `sendOptions` already resolved by
+ * `ServiceBase.getSendOptions`, which avoids invoking
+ * `wallet.getDefaultSendOptions` a second time — important because the
+ * sponsor-zk fee-payment method generates a fresh proof per call, so a
+ * duplicate resolution would burn quota or fail single-use providers.
  */
 export async function resolveFeePaymentMethod(
   options: { sendOptions?: { fee?: { paymentMethod?: FeePaymentMethod } } } | undefined,
