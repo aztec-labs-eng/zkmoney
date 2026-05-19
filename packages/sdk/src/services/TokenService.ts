@@ -225,18 +225,6 @@ export class TokenService extends ServiceContractBase {
     return (await this.requireBridgeContract()) as unknown as Contract
   }
 
-  /**
-   * Public accessor for the wired TEE signer. The inherited
-   * `ServiceContractBase.getTeeSigner()` is `protected`, so cross-instance
-   * callers (e.g. `PaylinkService` reaching through its `tokenService`
-   * reference in U6) can't reach it. This thin public wrapper exposes the
-   * same signer for those flows. In-class callers like `TokenService.sendToken`
-   * keep using the protected `this.getTeeSigner()` directly.
-   */
-  public teeSigner(): TeeSigner {
-    return this.getTeeSigner()
-  }
-
   // ============================================================
   // PUBLIC QUERY OPERATIONS
   // ============================================================

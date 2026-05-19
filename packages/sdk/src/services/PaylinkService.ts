@@ -53,6 +53,7 @@ import type {
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
+import type { TeeSigner } from "@oxide/tee/types.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -111,8 +112,9 @@ export class PaylinkService extends ServiceBase {
     contractService: ContractService,
     registryAddress?: AztecAddress,
     paylinkStorageUrl?: string,
+    teeSigner?: TeeSigner,
   ) {
-    super(wallet)
+    super(wallet, teeSigner)
     this.sender = sender
     this.tokenService = tokenService
     this.contractService = contractService
@@ -285,8 +287,9 @@ export class PaylinkService extends ServiceBase {
     // Resolve the per-claim TEE context once and thread it through. Leaves
     // do NOT construct any of these themselves — keeping resolver / signer
     // ownership in the router avoids per-flavor drift and lets test fixtures
-    // stub the bag in one place.
-    const teeSigner = this.tokenService.teeSigner()
+    // stub the bag in one place. PaylinkService holds its own TeeSigner
+    // directly (lifted to ServiceBase) — no broker through TokenService.
+    const teeSigner = this.getTeeSigner()
     const tokenContract = await this.tokenService.getTokenContract()
     const resolveSpendMetadata = await this.makePaylinkSpendMetadataResolver(
       claimParams.secret,
@@ -410,7 +413,7 @@ export class PaylinkService extends ServiceBase {
       throw makePaylinkPreDispatchAbortError()
     }
 
-    const teeSigner = this.tokenService.teeSigner()
+    const teeSigner = this.getTeeSigner()
     const tokenContract = await this.tokenService.getTokenContract()
     const resolveSpendMetadata = await this.makePaylinkSpendMetadataResolver(
       secret,

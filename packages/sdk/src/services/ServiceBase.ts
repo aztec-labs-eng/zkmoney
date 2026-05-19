@@ -18,12 +18,7 @@ import {
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import {
-  Capsule,
-  TxReceipt,
-  TxHash,
-  TxProfileResult,
-} from "@aztec/stdlib/tx"
+import { Capsule, TxReceipt, TxHash, TxProfileResult } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
@@ -47,10 +42,7 @@ import {
   buildTokenOperation,
   collectTokenEffects,
 } from "@oxide/oxide-client/token_operations_collector.js"
-import type {
-  L2SubmitContext,
-  Operation,
-} from "@oxide/oxide-client/l2_operations.js"
+import type { L2SubmitContext, Operation } from "@oxide/oxide-client/l2_operations.js"
 import { getWithdrawContentHash } from "@oxide/tee/oxide/content_hash.js"
 import {
   TEEMetadata,
@@ -388,10 +380,48 @@ export class ServiceBase extends EventEmitter {
   protected _lastProfileSteps: { method: string; gateCount: number }[] | undefined = undefined
   /** Delegate whose profile steps are used as fallback when this service has none. */
   protected _profileDelegate: ServiceBase | undefined = undefined
+  /**
+   * Optional TEE signer for services that drive oxide's submit-style flows
+   * (TokenService for transfer/withdraw, PaylinkService for claim/refund).
+   * Services that don't dispatch TEE-signed batches (IdentityRegistry,
+   * ClientFee, EmailRegistry, ...) leave it undefined; calling
+   * {@link getTeeSigner} on a service without a wired signer throws.
+   *
+   * Lives on ServiceBase (not ServiceContractBase) so PaylinkService — which
+   * extends ServiceBase directly but still dispatches via `buildTeeOperation`
+   * — can hold its own signer without brokering through TokenService.
+   */
+  private _teeSigner?: TeeSigner
 
-  constructor(wallet: ObsidionWallet) {
+  constructor(wallet: ObsidionWallet, teeSigner?: TeeSigner) {
     super()
     this.wallet = wallet
+    this._teeSigner = teeSigner
+  }
+
+  /**
+   * Inject or replace the TEE signer post-construction. Mirrors the relayer
+   * `BridgeService.setTeeSigner` pattern — useful when the bridge context
+   * (l1Portal / l2Bridge addresses) is only known after the L2 bridge has
+   * been deployed and the signer needs to be reified with it.
+   */
+  public setTeeSigner(teeSigner: TeeSigner): void {
+    this._teeSigner = teeSigner
+  }
+
+  /**
+   * Returns the wired TEE signer, throwing a clear error if none was passed
+   * at construction or via {@link setTeeSigner}. Service methods that route
+   * through `buildTeeOperation` call this; methods that don't need a signer
+   * never touch it.
+   */
+  protected getTeeSigner(): TeeSigner {
+    if (!this._teeSigner) {
+      throw new Error(
+        `[${this.constructor.name}] TEE signer not wired. Pass \`teeSigner\` to the constructor / static \`create(...)\` or call \`setTeeSigner(...)\` before invoking a flow that requires oxide's submit().`,
+      )
+    }
+    return this._teeSigner
   }
 
   public get lastProfileSteps(): { method: string; gateCount: number }[] | undefined {
@@ -604,19 +634,6 @@ export class ServiceBase extends EventEmitter {
             kind: options.kind,
           }
 
-          // TODO: add simulation and gas estimation
-
-          // //simulate first to check if the transaction is valid
-          // try {
-          //   const sim = await init.interaction.simulate({
-          //     ...options.sendOptions,
-          //   })
-          //   console.log("sim: ", sim)
-          // } catch (error: any) {
-          //   console.log("[ServiceBase] SimulationError:", error?.message ?? error)
-          //   throw error
-          // }
-
           // Send with NO_WAIT to get txHash immediately
           const { txHash, offchainMessages, offchainEffects } = await init.interaction.send({
             ...mergedSendOptions,
@@ -660,7 +677,6 @@ export class ServiceBase extends EventEmitter {
       },
     )
   }
-
 }
 
 export abstract class ServiceContractBase extends ServiceBase {
@@ -672,13 +688,6 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected contractName: ContractName
   protected contract: ContractBase | undefined
   protected deployer?: Account
-  /**
-   * Optional TEE signer for services that drive oxide's `submit()` /
-   * `withdrawPublished()` flows. Services that don't need it (Paylink,
-   * IdentityRegistry, ...) leave it undefined; calling {@link getTeeSigner}
-   * on a service without a wired signer throws.
-   */
-  private _teeSigner?: TeeSigner
 
   constructor(
     contractName: ContractName,
@@ -688,39 +697,13 @@ export abstract class ServiceContractBase extends ServiceBase {
     contractService?: ContractService,
     teeSigner?: TeeSigner,
   ) {
-    super(wallet)
+    super(wallet, teeSigner)
     this.contractService = contractService ?? ContractService.getInstance()
     this.contractName = contractName
     this.contractAddress = contractAddress
     this.deployer = deployer
-    this._teeSigner = teeSigner
 
     this.registerContract()
-  }
-
-  /**
-   * Inject or replace the TEE signer post-construction. Mirrors the relayer
-   * `BridgeService.setTeeSigner` pattern — useful when the bridge context
-   * (l1Portal / l2Bridge addresses) is only known after the L2 bridge has
-   * been deployed and the signer needs to be reified with it.
-   */
-  public setTeeSigner(teeSigner: TeeSigner): void {
-    this._teeSigner = teeSigner
-  }
-
-  /**
-   * Returns the wired TEE signer, throwing a clear error if none was passed
-   * at construction or via {@link setTeeSigner}. Service methods that route
-   * through oxide's `submit()` call this; methods that don't need a signer
-   * never touch it.
-   */
-  protected getTeeSigner(): TeeSigner {
-    if (!this._teeSigner) {
-      throw new Error(
-        `[${this.constructor.name}] TEE signer not wired. Pass \`teeSigner\` to the constructor / static \`create(...)\` or call \`setTeeSigner(...)\` before invoking a flow that requires oxide's submit().`,
-      )
-    }
-    return this._teeSigner
   }
 
   protected getDeployer(): AztecAddress {
