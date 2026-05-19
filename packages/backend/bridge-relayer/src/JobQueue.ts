@@ -28,14 +28,12 @@ export interface SweepJobParams {
   salt: Hex
   /** Recipient hash from the stealth deposit scheme */
   recipientHash: Hex
-  /** L1 refund address for failed sweeps */
-  refundAddress: Address
+  /** L1 stealth recovery address */
+  recoveryAddress: Address
   /** L2 recipient address (Aztec) as a string */
   recipient: string
-  /** ECDH shared secret for stealth verification */
-  sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
+  /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
+  blindingSalt: Hex
   /** Deposit nonce (as string to survive JSON round-trip) */
   nonce: string
 }

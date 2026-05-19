@@ -57,18 +57,16 @@ export const sweepRequestSchema = z.object({
   salt: bytes32HexSchema,
   /** Recipient hash from the stealth deposit scheme */
   recipientHash: bytes32HexSchema,
-  /** L1 refund address for failed sweeps (Ethereum address) */
-  refundAddress: ethAddressSchema,
+  /** L1 stealth recovery address (Ethereum address) */
+  recoveryAddress: ethAddressSchema,
   /** L2 Aztec recipient address as a string */
   recipient: z
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
-  /** ECDH shared secret for stealth verification (0x-prefixed hex) */
-  sharedSecret: hexStringSchema,
-  /** Stealth tag */
-  stealthTag: bytes32HexSchema,
-  /** Deposit nonce — string parseable to bigint (default "0" if omitted) */
-  nonce: bigintStringSchema.optional().default("0"),
+  /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
+  blindingSalt: hexStringSchema,
+  /** Deposit nonce — string parseable to bigint */
+  nonce: bigintStringSchema,
 })
 
 /**

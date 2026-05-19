@@ -58,12 +58,12 @@ export function createSweepWorker(
     const result = await bridgeService.processDeposit(
       params.salt,
       params.recipientHash,
-      params.refundAddress,
+      params.recoveryAddress,
       recipientAddress,
+      BigInt(params.nonce),
       {
         recipient: recipientAddress,
-        sharedSecret: params.sharedSecret,
-        stealthTag: params.stealthTag,
+        blindingSalt: params.blindingSalt,
         nonce: BigInt(params.nonce),
       },
       feePaymentMethod,

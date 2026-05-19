@@ -13,6 +13,8 @@ import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
+// `Hex` for ClaimParams; full import handled below
+
 import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -54,10 +56,8 @@ export interface ClaimParams {
   recipient: AztecAddress
   /** Amount to claim */
   amount: bigint
-  /** ECDH shared secret for stealth verification */
-  sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
+  /** ECDH shared secret (= `salt` in the spec) */
+  blindingSalt: Hex
   /** Deposit nonce */
   nonce: bigint
   /** L1→L2 message leaf index from sweep result */
@@ -100,7 +100,7 @@ export class L2Claimer {
 
   private async computeMessageHash(params: ClaimParams): Promise<Fr> {
     const nodeInfo = await this.wallet.node.getNodeInfo()
-    const contentHash = computeClaimContentHash(params.recipientHash, params.amount)
+    const contentHash = computeClaimContentHash(params.recipientHash, params.amount, params.nonce)
     const sender = new L1Actor(
       EthAddress.fromString(this.config.portalAddress),
       Number(this.config.l1ChainId),
@@ -178,15 +178,11 @@ export class L2Claimer {
 
     const bridge = await this.getBridgeContract()
 
-    // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
-    // (these 256-bit values may exceed the BN254 field modulus)
-    const sharedSecretBigInt = BigInt(params.sharedSecret)
-    const stealthTagBigInt = BigInt(params.stealthTag)
-    const sharedSecretFr = Fr.fromBufferReduce(
-      Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
-    )
-    const stealthTagFr = Fr.fromBufferReduce(
-      Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
+    // Convert secp256k1-derived salt to a BN254 field element using fromBufferReduce
+    // (the 256-bit value may exceed the BN254 field modulus)
+    const saltBigInt = BigInt(params.blindingSalt)
+    const saltFr = Fr.fromBufferReduce(
+      Buffer.from(saltBigInt.toString(16).padStart(64, "0"), "hex"),
     )
 
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
@@ -217,8 +213,7 @@ export class L2Claimer {
             .claim_private(
               params.recipient,
               params.amount,
-              sharedSecretFr,
-              stealthTagFr,
+              saltFr,
               params.nonce,
               new Fr(params.messageLeafIndex),
             )
