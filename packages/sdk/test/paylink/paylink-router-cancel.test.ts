@@ -15,7 +15,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 // Mock PaylinkStorageClient (same pattern as paylinkService.test.ts).
@@ -267,5 +267,56 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     expect(sendCalls).toHaveLength(1)
     expect(sendCalls[0].operationId).toBeUndefined()
     expect(sendCalls[0].kind).toBeUndefined()
+  })
+})
+
+describe("assertNotCancelled — behavioral contract", () => {
+  it("no-ops when options is undefined", () => {
+    expect(() => assertNotCancelled(undefined)).not.toThrow()
+  })
+
+  it("no-ops when options.isCancelled is undefined", () => {
+    expect(() => assertNotCancelled({})).not.toThrow()
+  })
+
+  it("no-ops when predicate returns false", () => {
+    expect(() => assertNotCancelled({ isCancelled: () => false })).not.toThrow()
+  })
+
+  it("throws MARKED AbortError when predicate returns true", () => {
+    let caught: unknown
+    try {
+      assertNotCancelled({ isCancelled: () => true })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(true)
+  })
+
+  it("no-ops when predicate returns truthy non-boolean (strict-equality-with-true contract)", () => {
+    // 1, {}, "yes" are all truthy but not `true` — the strict `=== true`
+    // check in assertNotCancelled means these do NOT trigger throw, even
+    // though the inline gates' `if (truthy)` check would have.
+    expect(() => assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean })).not.toThrow()
+    expect(() => assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean })).not.toThrow()
+    expect(() => assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean })).not.toThrow()
+  })
+
+  it("propagates predicate exception unmodified (no try/catch wrap)", () => {
+    const inner = new Error("predicate-bomb")
+    let caught: unknown
+    try {
+      assertNotCancelled({
+        isCancelled: () => {
+          throw inner
+        },
+      })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBe(inner)
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
   })
 })

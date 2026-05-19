@@ -4,6 +4,7 @@
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase, buildTeeOperation } from "./ServiceBase.js"
+import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -57,7 +58,7 @@ import {
   PaylinkTwitterClaimService,
   PaylinkZKPNameClaimService,
 } from "./index.js"
-import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
+import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
@@ -129,6 +130,28 @@ export class PaylinkService extends ServiceBase {
     this.contractService = contractService
     this.registryAddress = registryAddress
     this.storageClient = new PaylinkStorageClient(paylinkStorageUrl)
+  }
+
+  /**
+   * Single source of truth for `ClaimSubmitContext` shape, used by both
+   * `claimPaylink` (claim path) and `refundPaylink` (refund path). Keeps
+   * the field set aligned between the two routers and the
+   * `preparePaylinkClaimSubmit` consumer.
+   */
+  private buildClaimSubmitContext(args: {
+    paylinkSecret: Fr
+    paylinkInstance: ContractInstanceWithAddress
+    depositTxHash: TxHash
+    feePaymentMethod?: FeePaymentMethod
+  }): ClaimSubmitContext {
+    return {
+      tokenService: this.tokenService,
+      teeSigner: this.getTeeSigner(),
+      paylinkSecret: args.paylinkSecret,
+      paylinkInstance: args.paylinkInstance,
+      depositTxHash: args.depositTxHash,
+      feePaymentMethod: args.feePaymentMethod,
+    }
   }
 
   /**
@@ -283,9 +306,7 @@ export class PaylinkService extends ServiceBase {
     // gate the hook silent-no-ops while the leaf continues and submits.
     // Throws the MARKED variant so the hook catch can distinguish
     // hook-owned terminalize from orchestrator-owned terminalize.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
@@ -299,14 +320,12 @@ export class PaylinkService extends ServiceBase {
     // place. `preparePaylinkClaimSubmit` (called by each leaf) builds the
     // paylink-flavoured spend-metadata resolver internally from the secret /
     // instance / deposit-tx-hash carried here.
-    const submitContext: ClaimSubmitContext = {
-      tokenService: this.tokenService,
-      teeSigner: this.getTeeSigner(),
+    const submitContext = this.buildClaimSubmitContext({
       paylinkSecret: claimParams.secret,
       paylinkInstance: instance,
       depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
-    }
+    })
 
     const result = await service.claimPayment(
       contractInstance,
@@ -376,22 +395,18 @@ export class PaylinkService extends ServiceBase {
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
     // throw the MARKED AbortError so the hook catch routes the
     // terminalize through the hook-owned path.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
     const interaction = gracePeriod
       ? contractInstance.methods.refund_pre_claim!()
       : contractInstance.methods.refund_post_claim!()
 
-    const submitContext: ClaimSubmitContext = {
-      tokenService: this.tokenService,
-      teeSigner: this.getTeeSigner(),
+    const submitContext = this.buildClaimSubmitContext({
       paylinkSecret: secret,
       paylinkInstance: instance,
       depositTxHash: txHash,
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
-    }
+    })
 
     const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
       wallet: this.wallet,
@@ -459,12 +474,10 @@ export class PaylinkService extends ServiceBase {
     // `AssertedNote::create`. The outer call is the paylink's
     // `deposit(...)` / `constructor(...)` initializer; the token's
     // `_validate_from_private` authwit branch is satisfied by `authwit`.
-    const resolveSpendMetadata = options?.resolveSpendMetadata
-    if (!resolveSpendMetadata) {
-      throw new Error(
-        "[PaylinkService.createPaylinkContract] `resolveSpendMetadata` is required: deposit nullifies sender notes via the inner `transfer_private_to_private` call, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
-      )
-    }
+    const resolveSpendMetadata = requireSpendMetadataResolver(
+      options ?? {},
+      "PaylinkService.createPaylinkContract",
+    )
     const teeSigner = this.getTeeSigner()
     const tokenContract = await this.tokenService.getTokenContract()
 
@@ -499,9 +512,7 @@ export class PaylinkService extends ServiceBase {
     // (`usePaylink.createDirectPaylink` / `usePaylinkEmail.createEmailPaylink`)
     // discriminates the resulting AbortError via
     // `isPaylinkPreDispatchAbortError` and owns the synth-row terminalize.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
     // Convert the TEE-signed BatchCall into an ExecutionPayload so we can use
     // `wallet.sendTx`'s `onProven` hook — needed for the synchronous

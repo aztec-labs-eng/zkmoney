@@ -11,6 +11,7 @@ import {
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase, buildTeeOperation } from "./ServiceBase.js"
+import { requireSpendMetadataResolver } from "./helpers/spendMetadata.js"
 import {
   ContractName,
   DEFAULT_CONTRACTS,
@@ -19,7 +20,7 @@ import {
 } from "@obsidion/contracts"
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
+import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
 
@@ -316,16 +317,12 @@ export class TokenService extends ServiceContractBase {
     // (`useTokenAction.sendToken` → `usePaymentFlow.handleConfirmSend`)
     // discriminates the resulting AbortError via `isPaylinkPreDispatchAbortError`
     // and owns the synth-row terminalize. Fires before `buildTeeOperation` runs.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
-    const resolveSpendMetadata = options?.resolveSpendMetadata
-    if (!resolveSpendMetadata) {
-      throw new Error(
-        "[TokenService.sendToken] `resolveSpendMetadata` is required: transfer nullifies notes, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
-      )
-    }
+    const resolveSpendMetadata = requireSpendMetadataResolver(
+      options ?? {},
+      "TokenService.sendToken",
+    )
 
     const paymentMethod = sendOptions.fee?.paymentMethod
 
@@ -587,16 +584,12 @@ export class TokenService extends ServiceContractBase {
     // resulting AbortError via `isPaylinkPreDispatchAbortError` and owns the
     // seed-record teardown. Fires before `buildTeeOperation` runs so a tap
     // during simulate/sign is still honored at the boundary.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
-    const resolveSpendMetadata = options?.resolveSpendMetadata
-    if (!resolveSpendMetadata) {
-      throw new Error(
-        "[TokenService.exitToL1Private] `resolveSpendMetadata` is required: withdraw nullifies notes, and the TEE dispatch helper needs a resolver to hydrate them for signing. Pass `accountManager.makeSpendMetadataResolver()` (ObsidionAccount) or `buildSpendMetadata`-backed resolver (Schnorr fixtures).",
-      )
-    }
+    const resolveSpendMetadata = requireSpendMetadataResolver(
+      options ?? {},
+      "TokenService.exitToL1Private",
+    )
 
     const paymentMethod = sendOptions.fee?.paymentMethod
 
