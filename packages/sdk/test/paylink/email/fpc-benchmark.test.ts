@@ -426,7 +426,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         paylinkParams.ciphertext,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
-        paylinkParams.amount,
         {
           sendOptions: {
             from: senderAccount.getAddress(),

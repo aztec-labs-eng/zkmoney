@@ -17,7 +17,7 @@ import {
   toSimulateOptions,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Capsule, TxReceipt, TxHash, TxProfileResult } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -41,8 +41,9 @@ import {
   type SpendMetadataResolver,
   buildTokenOperation,
   collectTokenEffects,
-} from "@oxide/oxide-client/token_operations_collector.js"
-import type { L2SubmitContext, Operation } from "@oxide/oxide-client/l2_operations.js"
+  type L2SubmitContext,
+  type Operation,
+} from "../oxide/index.js"
 import { getWithdrawContentHash } from "@oxide/tee/oxide/content_hash.js"
 import {
   TEEMetadata,
@@ -116,7 +117,7 @@ function dedupeByAddressString(addrs: AztecAddress[]): AztecAddress[] {
  * per-sub-key deep merge.
  */
 export interface BuildTeeOperationSendOpts {
-  fee?: { paymentMethod: SponsoredFeePaymentMethod }
+  fee?: { paymentMethod: FeePaymentMethod }
   additionalScopes?: AztecAddress[]
 }
 
@@ -222,7 +223,7 @@ export async function buildTeeOperation(
     operations,
     buildOperationCall,
     resolveSpendMetadata,
-    additionalScopes,
+    additionalScopes: argsAdditionalScopes,
   } = args
   if (operations.length === 0) {
     throw new Error("buildTeeOperation called with no operations")
@@ -230,6 +231,18 @@ export async function buildTeeOperation(
 
   const { wallet, node, paymentMethod } = ctx
   const fee = paymentMethod ? { paymentMethod } : undefined
+
+  // Union `args.additionalScopes` with the per-op `additionalScopes` carried
+  // by `outerCall` operations. Both feed the sim's key-validation oracle and
+  // the returned `sendOpts.additionalScopes` (so the caller's `.send()` sees
+  // the same scope set the sim was attested against). Dedupe by address
+  // string so the same scope passed via both paths doesn't double-list.
+  const additionalScopes = dedupeByAddressString([
+    ...(argsAdditionalScopes ?? []),
+    ...operations.flatMap((op) =>
+      op.kind === "outerCall" && op.additionalScopes ? op.additionalScopes : [],
+    ),
+  ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
   const resetCall = tokenContract.methods.reset_note_index!()

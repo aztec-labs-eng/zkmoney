@@ -202,7 +202,6 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       [Fr.fromString("0xaa")],
       new TxHash(Fr.fromString("0x3")),
       true, // gracePeriod
-      1000n, // amount (U6: refundPaylink now takes the depositor-supplied amount)
     ] as const
 
   it("throws makePaylinkPreDispatchAbortError when isCancelled() returns true AFTER consumeNote", async () => {

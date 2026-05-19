@@ -20,12 +20,16 @@ export {
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { TxReceipt } from "@aztec/aztec.js/tx"
+import { TxReceipt, TxHash } from "@aztec/aztec.js/tx"
+import { Fr } from "@aztec/aztec.js/fields"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TokenService } from "../TokenService.js"
 import type {
   BaseClaimInput,
   EmailClaimInput,
@@ -41,6 +45,11 @@ import type {
  * options-bag fields `TokenService.sendToken` accepts for its TEE flow,
  * with the addition of `amount` (sourced from the share-link `PaylinkParams`)
  * for the cross-check assertion the leaf runs after sim.
+ *
+ * Used by the parent plan's `kind: 'transfer'` paylink dispatch. U5 replaces
+ * this with {@link ClaimSubmitContext}, which carries the higher-level
+ * `tokenService` reference instead of the resolved `tokenContract` /
+ * `resolveSpendMetadata` bag — the helper resolves both internally.
  */
 export interface ClaimPaymentTeeContext {
   teeSigner: TeeSigner
@@ -50,15 +59,46 @@ export interface ClaimPaymentTeeContext {
 }
 
 /**
+ * Shared submit context for the `outerCall` paylink dispatch path. Carries
+ * the references the `preparePaylinkClaimSubmit` helper needs to resolve
+ * the per-call fee, build the paylink-flavoured spend-metadata resolver,
+ * and fetch the token contract / TEE signer.
+ *
+ * Constructed once by `PaylinkService.claimPaylink` (the router) AND by
+ * `PaylinkService.refundPaylink`, then threaded into the helper. The four
+ * `PaylinkClaimService` leaves consume `submitContext` instead of
+ * reconstructing the bag themselves.
+ *
+ * `feePaymentMethod` is optional — the helper's resolution order is
+ *   `options.sendOptions.fee.paymentMethod` →
+ *   `submitContext.feePaymentMethod` →
+ *   `wallet.getDefaultSendOptions(batchSender).fee.paymentMethod`
+ * so the caller can omit it and let the wallet default win.
+ */
+export interface ClaimSubmitContext {
+  tokenService: TokenService
+  teeSigner: TeeSigner
+  paylinkSecret: Fr
+  paylinkInstance: ContractInstanceWithAddress
+  depositTxHash: TxHash
+  feePaymentMethod?: FeePaymentMethod
+}
+
+/**
  * Shared interface for all paylink claim services (email, zkPassport, twitter).
  * Enables PaylinkService to route claims without `as any` casts.
+ *
+ * `submitContext` carries the TEE references the leaf threads through
+ * `preparePaylinkClaimSubmit`; `options` is the standard `MethodOptions`
+ * (caller's `sendOptions`, `operationId`, `kind`, `profile`, `isCancelled`).
  */
 export interface ClaimService {
   claimPayment(
     contractInstance: ContractBase,
     proof: unknown,
     recipient: Account,
-    options: MethodOptions<ClaimPaymentTeeContext>,
+    submitContext: ClaimSubmitContext,
+    options?: MethodOptions,
   ): Promise<ClaimTransactionResult>
   contractAddress?: AztecAddress
 }

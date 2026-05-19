@@ -188,7 +188,6 @@ describe("PaylinkZKPName: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
@@ -225,7 +224,6 @@ describe("PaylinkZKPName: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
@@ -258,7 +256,6 @@ describe("PaylinkZKPName: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()

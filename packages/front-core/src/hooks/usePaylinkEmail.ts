@@ -735,7 +735,6 @@ export const usePaylinkEmail = () => {
           paylinkParams.ciphertext,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
-          paylinkParams.amount,
           {
             operationId,
             kind: "paylink-refund",

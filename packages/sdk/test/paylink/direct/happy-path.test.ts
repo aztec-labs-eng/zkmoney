@@ -4,11 +4,16 @@
  *   - deposit -> refund pre-claim (refund_pre_claim)
  *   - deposit -> refund post-claim (refund_post_claim)
  *
- * Prerequisites: aztec start (sandbox only)
+ * Prerequisites: aztec start --local-network + Anvil on L1_RPC_URL.LOCAL
  *
- * Note: PaylinkDirect uses the shared paylink_note lib with hardcoded TOKEN_ADDRESS.
- * We must deploy a token, patch the lib with the real address, recompile, and use
- * the fresh artifact.
+ * Bootstraps via `setupAssertedTokenSandbox` (L1 portal + TEE-signer
+ * registration + L1→L2 deposit-claim funding). Aligns the sandbox's
+ * relayer/holder indices with `SENDER_ACCOUNT_INDEX = 1` so the depositor
+ * starts with funds.
+ *
+ * Note: PaylinkDirect uses the shared paylink_note lib with hardcoded
+ * TOKEN_ADDRESS. We patch the lib with the sandbox-deployed token address,
+ * recompile, and use the fresh artifact.
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
@@ -17,13 +22,13 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   waitForPaylinkDepositMined,
 } from "../../utils"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -35,6 +40,7 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
 import {
@@ -62,40 +68,34 @@ describe("PaylinkDirect: deposit flows", () => {
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
+  let resolveSpendMetadata: SpendMetadataResolver
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-    } = await setupTest()
-
-    wallet = _wallet
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
-
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-
-    // Deploy bridge first (it will be the minter)
-    const bridge = await tokenService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
+    // Align the sandbox's relayer/holder indices with `SENDER_ACCOUNT_INDEX`
+    // so the depositor (sender) is funded and the token service has them as
+    // the holder. Without this, the sandbox default (relayer=0, holder=2)
+    // leaves index 1 unfunded.
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: SENDER_ACCOUNT_INDEX,
+      holderAccountIndex: SENDER_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
     })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    node = sandbox.node
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    // Patch paylink_note lib with actual token address and compile paylink_direct
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
+
+    // Patch paylink_note lib with the deployed token address and compile
+    // paylink_direct against it.
     restorePatch = await patchAndCompilePaylink("paylink_direct", {
       tokenAddress: token.toString(),
     })
@@ -112,14 +112,27 @@ describe("PaylinkDirect: deposit flows", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    // No registryAddress needed for direct paylinks
-    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
+    paylinkService = new PaylinkService(
+      wallet,
+      senderAccount,
+      tokenService,
+      contractService,
+      undefined,
+      undefined,
+      sandbox.teeSigner,
+    )
 
     // Set up receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      sandbox.teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -131,8 +144,10 @@ describe("PaylinkDirect: deposit flows", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
+      undefined,
+      undefined,
+      sandbox.teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
@@ -147,10 +162,7 @@ describe("PaylinkDirect: deposit flows", () => {
   // =============================================
 
   it("deposit -> claim (direct, no proof)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      {},
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     expect(commitment).toBe(0n)
 
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -162,7 +174,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -221,10 +233,7 @@ describe("PaylinkDirect: deposit flows", () => {
   // =============================================
 
   it("deposit -> refund pre-claim (grace period)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      {},
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
     // Set claim window far in the future so we're in the grace period
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -236,7 +245,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -257,7 +266,6 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash
@@ -282,10 +290,7 @@ describe("PaylinkDirect: deposit flows", () => {
   // =============================================
 
   it("deposit -> refund post-claim (claim window expired)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      {},
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
 
     // Set claim window in the past so it's already expired
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -297,7 +302,7 @@ describe("PaylinkDirect: deposit flows", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkDirect,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -318,7 +323,6 @@ describe("PaylinkDirect: deposit flows", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
-      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash

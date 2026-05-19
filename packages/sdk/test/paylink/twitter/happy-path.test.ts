@@ -17,20 +17,21 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   waitForPaylinkDepositMined,
 } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { attestation2 } from "../../fixtures/twitter/twitterTLSFixture"
+import { attestation2 } from "./twitterTLSFixture"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AttestationFile } from "../../../src/twitter/att_verifier_parsing/src"
@@ -57,36 +58,28 @@ describe("PaylinkTwitter: happy path", () => {
   let tokenArtifact: ContractArtifact
   let commitment: FieldLike
   let restorePatch: (() => void) | undefined
+  let resolveSpendMetadata: SpendMetadataResolver
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-    } = await setupTest()
-
-    wallet = _wallet
-    senderAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
-
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-
-    const bridge = await tokenService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: SENDER_ACCOUNT_INDEX,
+      holderAccountIndex: SENDER_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
     })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    teeSigner = sandbox.teeSigner
+    node = sandbox.node
+    senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
+
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
 
     // Patch TOKEN_ADDRESS and compile PaylinkTwitter
@@ -106,13 +99,27 @@ describe("PaylinkTwitter: happy path", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
+    paylinkService = new PaylinkService(
+      wallet,
+      senderAccount,
+      tokenService,
+      contractService,
+      undefined,
+      undefined,
+      teeSigner,
+    )
 
     // Receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -124,6 +131,9 @@ describe("PaylinkTwitter: happy path", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
+      undefined,
+      undefined,
+      teeSigner,
     )
 
   }, 600_000)
@@ -150,7 +160,7 @@ describe("PaylinkTwitter: happy path", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -207,7 +217,7 @@ describe("PaylinkTwitter: happy path", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -221,7 +231,6 @@ describe("PaylinkTwitter: happy path", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash
@@ -250,7 +259,7 @@ describe("PaylinkTwitter: happy path", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -264,7 +273,6 @@ describe("PaylinkTwitter: happy path", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
-      paylinkParams.amount,
       { profile },
     )
     await refundResult.txHash

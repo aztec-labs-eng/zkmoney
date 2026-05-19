@@ -1,59 +1,34 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { parseUnits } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
 import { TokenService } from "../../src/index.js"
-import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { setupTest } from "../utils"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 
 describe("TokenService — exitToL1Private", () => {
-  let wallet: ObsidionWalletTest
   let tokenService: TokenService
-
   let deployerAccount: BaseAccount
-  let userAccount: BaseAccount
-
-  const tokenDecimals = 9
+  let resolveSpendMetadata: SpendMetadataResolver
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-    } = await setupTest(false)
-
-    wallet = _wallet
-    deployerAccount = _accounts[0]
-    userAccount = _accounts[1]
-
-    tokenService = await TokenService.create(wallet, deployerAccount, "USDC")
-
-    // Deploy bridge (it will be the minter)
-    const bridge = await tokenService.deployBridge(
-      deployerAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount },
-    )
-
-    // Deploy token with bridge as minter
-    await tokenService.deployToken("USD Coin", "USDC", tokenDecimals, {
-      minter: bridge.address,
-      deployerAccount,
-    })
+    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    deployerAccount = sandbox.accounts[0]!
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    const exitRawAmount = 100_000_000n
+    const exitRawAmount = 100_000_000n // 0.1 USDC in raw (6 decimals → adjust amount only if scale matters)
 
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
-    const result = await tokenService.exitToL1Private(
-      EthAddress.ZERO,
-      exitRawAmount.toString(),
-      { userAccount: deployerAccount, useRawAmount: true },
-    )
+    const result = await tokenService.exitToL1Private(EthAddress.ZERO, exitRawAmount.toString(), {
+      userAccount: deployerAccount,
+      useRawAmount: true,
+      resolveSpendMetadata,
+    })
     const settled = await result.txPromise
 
     expect(result.txHash).toBeDefined()
@@ -83,11 +58,11 @@ describe("TokenService — exitToL1Private", () => {
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThan(0n)
 
-    const result = await tokenService.exitToL1Private(
-      EthAddress.ZERO,
-      balanceBefore.toString(),
-      { userAccount: deployerAccount, useRawAmount: true },
-    )
+    const result = await tokenService.exitToL1Private(EthAddress.ZERO, balanceBefore.toString(), {
+      userAccount: deployerAccount,
+      useRawAmount: true,
+      resolveSpendMetadata,
+    })
     await result.txPromise
 
     const balanceAfter = await tokenService.getBalance(deployerAccount)
@@ -96,11 +71,11 @@ describe("TokenService — exitToL1Private", () => {
 
   it("should fail when exiting more than available balance", async () => {
     // Balance is 0 after previous test — any amount should fail
-    const result = await tokenService.exitToL1Private(
-      EthAddress.ZERO,
-      "1",
-      { userAccount: deployerAccount, useRawAmount: true },
-    )
+    const result = await tokenService.exitToL1Private(EthAddress.ZERO, "1", {
+      userAccount: deployerAccount,
+      useRawAmount: true,
+      resolveSpendMetadata,
+    })
     await expect(result.txPromise).rejects.toThrow()
   })
 })

@@ -16,24 +16,30 @@
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkDirectClaimService } from "../../src/services/paylink/claimServices/PaylinkDirectClaimService.js"
 import { PaylinkEmailClaimService } from "../../src/services/paylink/claimServices/PaylinkEmailClaimService.js"
 import { PaylinkZKPNameClaimService } from "../../src/services/paylink/claimServices/PaylinkZKPNameClaimService.js"
-import type { ClaimPaymentTeeContext } from "../../src/services/paylink/types.js"
+import type { ClaimSubmitContext } from "../../src/services/paylink/types.js"
+import type { TokenService } from "../../src/services/TokenService.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
-import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { Contract } from "@aztec/aztec.js/contracts"
+import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 
-// Typecheck-only stubs for the per-claim TEE context fields. U6 added these
-// to `ClaimService.claimPayment` so the leaf can route the asserted-token
-// transfer through `buildTeeOperation`. Runtime tests are not in scope here
-// (the spy replaces `sendAndWait` before `buildTeeOperation` would fire),
-// so we only need a value that satisfies the type checker.
-const TEE_CTX_STUB: ClaimPaymentTeeContext = {
+// Typecheck-only stub for the per-claim submit context. After U5, leaves
+// receive a `ClaimSubmitContext` (the router-prepared bag) as the 4th
+// positional arg. Runtime tests are not in scope here — the spy replaces
+// `sendAndWait` upstream of dispatch. Note that `preparePaylinkClaimSubmit`
+// runs BEFORE `sendAndWait` and uses `submitContext.tokenService` /
+// `submitContext.paylinkInstance`, so the runtime-success path of this
+// test would require a richer stub; the typecheck path needs only fields
+// shaped like the type.
+const TEE_CTX_STUB: ClaimSubmitContext = {
+  tokenService: undefined as unknown as TokenService,
   teeSigner: undefined as unknown as TeeSigner,
-  resolveSpendMetadata: undefined as unknown as SpendMetadataResolver,
-  tokenContract: undefined as unknown as Contract,
-  amount: 0n,
+  paylinkSecret: Fr.fromString("0x0"),
+  paylinkInstance: undefined as unknown as ContractInstanceWithAddress,
+  depositTxHash: new TxHash(Fr.fromString("0x0")),
 }
 
 function makeStubWallet(): any {
@@ -99,8 +105,7 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
 
   it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, undefined, recipient, {
-      ...TEE_CTX_STUB,
+    await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
       operationId: "op-direct-1",
       kind: "paylink-claim",
     })
@@ -111,7 +116,7 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, undefined, recipient, { ...TEE_CTX_STUB })
+    await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
     expect("operationId" in calls[0].sendOptions).toBe(false)
     expect("kind" in calls[0].sendOptions).toBe(false)
@@ -119,8 +124,7 @@ describe("PaylinkDirectClaimService.claimPayment — sendOptions spread", () => 
 
   it("preserves from = recipient.getAddress() and additionalScopes = [contract.address]", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, undefined, recipient, {
-      ...TEE_CTX_STUB,
+    await service.claimPayment(contract, undefined, recipient, TEE_CTX_STUB, {
       operationId: "op-direct-2",
       kind: "paylink-claim",
     })
@@ -164,8 +168,7 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
 
   it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, makeStubProof(), recipient, {
-      ...TEE_CTX_STUB,
+    await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB, {
       operationId: "op-email-1",
       kind: "paylink-claim",
     })
@@ -176,7 +179,7 @@ describe("PaylinkEmailClaimService.claimPayment — sendOptions spread", () => {
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, makeStubProof(), recipient, { ...TEE_CTX_STUB })
+    await service.claimPayment(contract, makeStubProof(), recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
     expect("operationId" in calls[0].sendOptions).toBe(false)
     expect("kind" in calls[0].sendOptions).toBe(false)
@@ -205,8 +208,7 @@ describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () =>
 
   it("forwards operationId and kind onto sendOptions when caller passes them", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, {} as any, recipient, {
-      ...TEE_CTX_STUB,
+    await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB, {
       operationId: "op-zk-1",
       kind: "paylink-claim",
     })
@@ -217,7 +219,7 @@ describe("PaylinkZKPNameClaimService.claimPayment — sendOptions spread", () =>
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
     const calls = spySendAndWait(service)
-    await service.claimPayment(contract, {} as any, recipient, { ...TEE_CTX_STUB })
+    await service.claimPayment(contract, {} as any, recipient, TEE_CTX_STUB)
     expect(calls).toHaveLength(1)
     expect("operationId" in calls[0].sendOptions).toBe(false)
     expect("kind" in calls[0].sendOptions).toBe(false)

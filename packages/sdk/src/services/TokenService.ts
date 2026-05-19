@@ -3,7 +3,6 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   type Contract,
   type ContractFunctionInteraction,
@@ -21,8 +20,7 @@ import {
 import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
-import type { Operation } from "@oxide/oxide-client/l2_operations.js"
-import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
 
 /**
@@ -48,6 +46,10 @@ function tokenBuildOperationCall(
         .with({ capsules })
     case "withdraw":
       return contract.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
+    case "outerCall":
+      throw new Error(
+        "tokenBuildOperationCall: outerCall operations are routed through PaylinkService's own builder, not the token-side builder",
+      )
   }
 }
 
@@ -325,9 +327,7 @@ export class TokenService extends ServiceContractBase {
       )
     }
 
-    const paymentMethod = sendOptions.fee?.paymentMethod as
-      | SponsoredFeePaymentMethod
-      | undefined
+    const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
       async () => {
@@ -598,9 +598,7 @@ export class TokenService extends ServiceContractBase {
       )
     }
 
-    const paymentMethod = sendOptions.fee?.paymentMethod as
-      | SponsoredFeePaymentMethod
-      | undefined
+    const paymentMethod = sendOptions.fee?.paymentMethod
 
     return this.sendAndWait(
       async () => {

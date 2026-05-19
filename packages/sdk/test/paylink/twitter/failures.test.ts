@@ -191,7 +191,6 @@ describe("PaylinkTwitter: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
@@ -228,7 +227,6 @@ describe("PaylinkTwitter: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim)
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
@@ -261,7 +259,6 @@ describe("PaylinkTwitter: failure cases", () => {
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim)
-      paylinkParams.amount,
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
