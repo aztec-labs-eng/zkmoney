@@ -1,7 +1,6 @@
 export * from "./shortenAddr"
 export * from "./constants"
 export * from "./compAddrToAztecAddr"
-export * from "./faucet"
 export * from "./environment"
 export * from "./validate"
 export * from "./normalizeTag"

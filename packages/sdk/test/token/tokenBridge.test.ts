@@ -4,20 +4,17 @@ import { parseUnits } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 
 import { TokenService } from "../../src/index.js"
-import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { setupTest } from "../utils"
 
-describe("TokenBridgeService — exitToL1Private", () => {
+describe("TokenService — exitToL1Private", () => {
   let wallet: ObsidionWalletTest
   let tokenService: TokenService
-  let bridgeService: TokenBridgeService
 
   let deployerAccount: BaseAccount
   let userAccount: BaseAccount
 
   const tokenDecimals = 9
-  const mintAmount = "500"
 
   beforeAll(async () => {
     const {
@@ -29,11 +26,10 @@ describe("TokenBridgeService — exitToL1Private", () => {
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
 
-    tokenService = await TokenService.create(wallet, deployerAccount, "DAI")
-    bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
+    tokenService = await TokenService.create(wallet, deployerAccount, "USDC")
 
     // Deploy bridge (it will be the minter)
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       deployerAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -41,26 +37,19 @@ describe("TokenBridgeService — exitToL1Private", () => {
     )
 
     // Deploy token with bridge as minter
-    await tokenService.deployToken("Dai Stablecoin", "DAI", tokenDecimals, {
+    await tokenService.deployToken("USD Coin", "USDC", tokenDecimals, {
       minter: bridge.address,
       deployerAccount,
     })
-
-    // Set token on bridge
-    await bridgeService.setToken(tokenService.tokenAddress, { userAccount: deployerAccount })
-
-    // Drip tokens to deployer
-    const dripTx = await bridgeService.dripToken(mintAmount, { userAccount: deployerAccount })
-    await dripTx.txPromise
   })
 
   it("should exit tokens to L1 and reduce private balance", async () => {
-    const exitRawAmount = 100_000_000n // 0.1 DAI in raw (9 decimals)
+    const exitRawAmount = 100_000_000n
 
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
-    const result = await bridgeService.exitToL1Private(
+    const result = await tokenService.exitToL1Private(
       EthAddress.ZERO,
       exitRawAmount.toString(),
       { userAccount: deployerAccount, useRawAmount: true },
@@ -94,7 +83,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
     const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThan(0n)
 
-    const result = await bridgeService.exitToL1Private(
+    const result = await tokenService.exitToL1Private(
       EthAddress.ZERO,
       balanceBefore.toString(),
       { userAccount: deployerAccount, useRawAmount: true },
@@ -107,7 +96,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
 
   it("should fail when exiting more than available balance", async () => {
     // Balance is 0 after previous test — any amount should fail
-    const result = await bridgeService.exitToL1Private(
+    const result = await tokenService.exitToL1Private(
       EthAddress.ZERO,
       "1",
       { userAccount: deployerAccount, useRawAmount: true },

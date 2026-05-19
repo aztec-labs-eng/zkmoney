@@ -43,7 +43,7 @@ describe("TokenService (AssertedToken)", () => {
     userAccount = _accounts[2]
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-    tokenService = await TokenService.create(wallet, userAccount, "DAI")
+    tokenService = await TokenService.create(wallet, userAccount, "USDC")
   })
 
   it("should deploy token", async () => {
@@ -52,8 +52,8 @@ describe("TokenService (AssertedToken)", () => {
     // are not exercising the L1↔L2 bridge in this suite.
     tokenContract = await tokenService.deployToken(
       EthAddress.ZERO,
-      "Dai Stablecoin",
-      "DAI",
+      "USD Coin",
+      "USDC",
       9,
       deployerAccount.getAddress(),
       deployerAccount.getAddress(),
@@ -213,7 +213,7 @@ describe("TokenService (AssertedToken)", () => {
       const tempService = await TokenService.create(
         wallet,
         userAccount,
-        "WETH",
+        "USDC",
       )
       try {
         await tempService.getBalance(deployerAccount)
@@ -227,11 +227,11 @@ describe("TokenService (AssertedToken)", () => {
       const tempService = await TokenService.create(
         wallet,
         userAccount,
-        "DAI",
+        "USDC",
       )
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
-      expect(tokenInfo.name).toBe("Dai Stablecoin")
+      expect(tokenInfo.name).toBe("USD Coin")
     })
 
     it("should handle invalid amount formats", async () => {

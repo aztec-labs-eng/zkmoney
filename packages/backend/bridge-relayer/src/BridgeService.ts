@@ -56,7 +56,7 @@ export interface BridgeServiceConfig {
  *
  * The L2 bridge is the vendored `AssertedToken` contract; its constructor is
  * `(portal_address, name, symbol, decimals, minter, admin)` — matching the
- * shape `TokenBridgeService.deployBridge` uses on the SDK side. Token metadata
+ * shape `TokenService.deployBridge` uses on the SDK side. Token metadata
  * (`name`, `symbol`, `decimals`) and the two roles (`minterAddress`,
  * `adminAddress`) must be supplied; `tokenAddress` remains on the interface as
  * an ignored field so out-of-tree callers don't break.

@@ -56,7 +56,6 @@ import {
   DEFAULT_CONTRACTS,
   Network,
   TokenService,
-  TokenBridgeService,
   deriveXmtpSigner,
 } from "@obsidion/sdk"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -821,7 +820,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   // 1. Alice transfers `DEPOSIT_AMOUNT / 2` → Bob via the rewired
   //    `TokenService.sendToken`. Asserts both private balances update.
   // 2. Bob withdraws his balance to a fresh L1 address via the rewired
-  //    `TokenBridgeService.exitToL1Private`. Captures the burn tx hash +
+  //    `TokenService.exitToL1Private`. Captures the burn tx hash +
   //    block number.
   // 3. Drives the relayer's `L1Withdrawer.withdrawToL1` against the burn —
   //    `withdrawPublished` reads the `publish_withdrawal` log, signs the
@@ -885,19 +884,12 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect(bobBalanceAfter.result).toBe(TRANSFER_AMOUNT)
     console.log(`   Bob balance after transfer: ${bobBalanceAfter.result}`)
 
-    // -- Step d: Bob constructs a TokenBridgeService and withdraws to L1.
+    // -- Step d: Bob exits to L1 via the merged TokenService.
     const bobTokenService = await TokenService.create(
       obsidionWallet,
       bobSigningAccount as unknown as Account,
       DEFAULT_CONTRACTS.assertedToken,
       l2BridgeAddress,
-      teeSignerForSdk,
-    )
-    const bobBridgeService = await TokenBridgeService.create(
-      obsidionWallet,
-      bobSigningAccount as unknown as Account,
-      bobTokenService,
-      undefined, // no relayer URL — the SDK doesn't talk to the relayer
       teeSignerForSdk,
     )
 
@@ -924,7 +916,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(
       `   Bob → L1 recipient ${l1RecipientAddress}: ${TRANSFER_AMOUNT / 10n ** 6n} tokens`,
     )
-    const withdrawHandle = await bobBridgeService.exitToL1Private(
+    const withdrawHandle = await bobTokenService.exitToL1Private(
       EthAddress.fromString(l1RecipientAddress),
       TRANSFER_AMOUNT.toString(),
       {

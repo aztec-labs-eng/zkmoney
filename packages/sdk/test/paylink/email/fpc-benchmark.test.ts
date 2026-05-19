@@ -33,7 +33,7 @@ import {
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -132,10 +132,9 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // ── 3. Deploy token, email registry, patch+compile paylink ──
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -150,8 +149,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    // Set token on bridge
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     // Deploy email registry via server (same pattern as happy-path.test.ts)
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
@@ -244,10 +241,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {

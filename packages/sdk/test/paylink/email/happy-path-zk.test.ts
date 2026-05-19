@@ -42,7 +42,7 @@ import {
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
@@ -96,9 +96,8 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     )
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -113,7 +112,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
@@ -217,8 +215,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       emailRegistryAddress,
     )
 
-    const dripTx = await bridgeService.dripToken("1000", { userAccount: senderAccount })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {

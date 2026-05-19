@@ -13,7 +13,6 @@ import {
 } from "src/core"
 import {
   TokenService,
-  TokenBridgeService,
   Token,
   ContractService,
   ContractName,
@@ -43,7 +42,6 @@ export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
-  const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
@@ -59,17 +57,20 @@ export const useAsset = (options?: UseAssetOptions) => {
           await tokenService.setAccount(obsidionAccount)
         }
       } else {
+        // TokenService now owns the merged surface (transfer + exitToL1Private
+        // + deployBridge + getTokenContract); the relayer-sender registration
+        // side effect previously on `TokenBridgeService.create` is preserved
+        // by passing `options?.relayerUrl` as the 6th positional arg.
         // TODO: pass real AttestedLedger once available in front-core
-        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount, "USDC")
-        setTokenService(newTokenService)
-
-        const newBridgeService = await TokenBridgeService.create(
+        const newTokenService = await TokenService.create(
           obsidionWallet,
           obsidionAccount,
-          newTokenService,
+          "USDC",
+          undefined,
+          undefined,
           options?.relayerUrl,
         )
-        setBridgeService(newBridgeService)
+        setTokenService(newTokenService)
 
         let initialTokens: Token[] | undefined
         if (options?.initialTokensToLoad) {
@@ -677,7 +678,6 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
-    bridgeService,
 
     // assets
     assets,

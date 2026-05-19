@@ -30,7 +30,7 @@ import {
   profileStepsFor,
 } from "../../utils/benchmarkReporter.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -109,9 +109,8 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
 
     // ── 3. Deploy token, patch+compile paylink ──
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -126,7 +125,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     // Patch TOKEN_ADDRESS and compile PaylinkTwitter
     restorePatch = await patchAndCompilePaylink("paylink_twitter", {
@@ -181,11 +179,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
       undefined,
     )
 
-    // Mint tokens for the sender via bridge drip
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {

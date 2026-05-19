@@ -37,7 +37,6 @@ import {
   PublicKeyRegistry,
   IdentityRegistryService,
   TokenService,
-  TokenBridgeService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
@@ -1790,9 +1789,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         await contractService.removeContract("assertedToken")
       }
 
-      // Deploy token bridge (minter for USDC)
-      const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
-      const bridgeService = await TokenBridgeService.create(wallet, adminAccount, usdcService)
+      // Deploy token bridge (minter for USDC).
+      //
+      // Use a dedicated TokenService instance bound to `assertedToken` so the
+      // inherited `deployContract` writes the bridge address under the
+      // `assertedToken` registry key (U3 option (a)). A USDC-bound service is
+      // created separately below for `deployToken`.
+      const bridgeDeployService = await TokenService.create(
+        wallet,
+        adminAccount,
+        DEFAULT_CONTRACTS.assertedToken,
+      )
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
       )
@@ -1806,7 +1813,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const portalEthAddress = l1PortalAddress
           ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
-        const bridge = await bridgeService.deployBridge(
+        const bridge = await bridgeDeployService.deployBridge(
           portalEthAddress,
           "Bridge",
           "BRIDGE",
@@ -1846,6 +1853,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const portalEthAddress = l1PortalAddress
           ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
+        // USDC deploy uses its own TokenService instance so the deployed
+        // address is saved under the "USDC" registry key.
+        const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
         const deployed = await usdcService.deployToken(
           portalEthAddress,
           "USDC",
@@ -1880,12 +1890,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
     if (options.tokenAddresses.USDC) {
       saveDeploymentProgress("USDC", options.tokenAddresses.USDC, artifactHash, options)
-    }
-    if (options.tokenAddresses.DAI) {
-      saveDeploymentProgress("DAI", options.tokenAddresses.DAI, artifactHash, options)
-    }
-    if (options.tokenAddresses.WETH) {
-      saveDeploymentProgress("WETH", options.tokenAddresses.WETH, artifactHash, options)
     }
     console.log("   ✅ Token addresses registered")
   }

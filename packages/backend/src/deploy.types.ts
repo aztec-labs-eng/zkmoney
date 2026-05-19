@@ -67,7 +67,7 @@ export interface DeployOptions {
   includes?: DeployableContract[]
   /**
    * Skip these contracts (takes precedence over includes)
-   * Supports comma-separated values: ["USDC", "DAI", "WETH"]
+   * Supports comma-separated values: ["USDC"]
    */
   excludes?: DeployableContract[]
   /** Force redeploy even if contract already exists (default: false) */
@@ -91,8 +91,6 @@ export interface DeployOptions {
    */
   tokenAddresses?: {
     USDC?: string
-    DAI?: string
-    WETH?: string
   }
   /** Override the computed SponsoredFPC address for bootstrapping (e.g. Aztec team's announced address) */
   sponsoredFpcAddress?: string

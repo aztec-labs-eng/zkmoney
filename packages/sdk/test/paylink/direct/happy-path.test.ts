@@ -22,7 +22,7 @@ import {
 } from "../../utils"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -78,10 +78,9 @@ describe("PaylinkDirect: deposit flows", () => {
     node = _wallet.node
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -95,9 +94,6 @@ describe("PaylinkDirect: deposit flows", () => {
     token = tokenContract.address
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
-
-    // Set token on bridge
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     // Patch paylink_note lib with actual token address and compile paylink_direct
     restorePatch = await patchAndCompilePaylink("paylink_direct", {
@@ -137,11 +133,6 @@ describe("PaylinkDirect: deposit flows", () => {
       contractService,
     )
 
-    // Mint tokens for the sender via bridge drip
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {

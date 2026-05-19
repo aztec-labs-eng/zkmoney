@@ -20,7 +20,7 @@ import {
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -68,9 +68,8 @@ describe("PaylinkTwitter: failure cases", () => {
     node = _wallet.node
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
-    const bridge = await bridgeService.deployBridge(
+    const bridge = await tokenService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
       0n,
@@ -85,7 +84,6 @@ describe("PaylinkTwitter: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     restorePatch = await patchAndCompilePaylink("paylink_twitter", {
       tokenAddress: token.toString(),
@@ -121,10 +119,6 @@ describe("PaylinkTwitter: failure cases", () => {
       contractService,
     )
 
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
