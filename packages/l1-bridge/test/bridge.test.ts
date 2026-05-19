@@ -54,8 +54,8 @@ describe("L1 Bridge", () => {
       const derivationIndex = 0n
       const chainId = 1n
 
-      const hash1 = computeRecipientHash(portal, recipient, derivationIndex, chainId)
-      const hash2 = computeRecipientHash(portal, recipient, derivationIndex, chainId)
+      const hash1 = computeRecipientHash(portal, recipient, 0n, derivationIndex, chainId)
+      const hash2 = computeRecipientHash(portal, recipient, 0n, derivationIndex, chainId)
 
       expect(hash1).toBe(hash2)
       expect(hash1).toMatch(/^0x[a-fA-F0-9]{64}$/)
@@ -66,8 +66,8 @@ describe("L1 Bridge", () => {
       const recipient = ("0x" + "ab".repeat(32)) as `0x${string}`
       const chainId = 1n
 
-      const hash0 = computeRecipientHash(portal, recipient, 0n, chainId)
-      const hash1 = computeRecipientHash(portal, recipient, 1n, chainId)
+      const hash0 = computeRecipientHash(portal, recipient, 0n, 0n, chainId)
+      const hash1 = computeRecipientHash(portal, recipient, 0n, 1n, chainId)
 
       expect(hash0).not.toBe(hash1)
     })
@@ -78,7 +78,7 @@ describe("L1 Bridge", () => {
       const derivationIndex = 0n
       const chainId = 1n
 
-      const hash = computeRecipientHash(portal, recipient, derivationIndex, chainId)
+      const hash = computeRecipientHash(portal, recipient, 0n, derivationIndex, chainId)
 
       // First byte should be 0 for Field compatibility
       expect(hash.slice(2, 4)).toBe("00")
@@ -90,8 +90,8 @@ describe("L1 Bridge", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
       const amount = 1000000n // 1e6
 
-      const hash1 = computeClaimContentHash(recipientHash, amount)
-      const hash2 = computeClaimContentHash(recipientHash, amount)
+      const hash1 = computeClaimContentHash(recipientHash, amount, 0n)
+      const hash2 = computeClaimContentHash(recipientHash, amount, 0n)
 
       expect(hash1).toBe(hash2)
       expect(hash1).toMatch(/^0x[a-fA-F0-9]{64}$/)
@@ -100,8 +100,8 @@ describe("L1 Bridge", () => {
     it("should produce different hashes for different amounts", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
 
-      const hash1 = computeClaimContentHash(recipientHash, 1000n)
-      const hash2 = computeClaimContentHash(recipientHash, 2000n)
+      const hash1 = computeClaimContentHash(recipientHash, 1000n, 0n)
+      const hash2 = computeClaimContentHash(recipientHash, 2000n, 0n)
 
       expect(hash1).not.toBe(hash2)
     })
@@ -110,7 +110,7 @@ describe("L1 Bridge", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
       const amount = 1000000000000000000n
 
-      const hash = computeClaimContentHash(recipientHash, amount)
+      const hash = computeClaimContentHash(recipientHash, amount, 0n)
 
       // First byte should be 0 for Field compatibility
       expect(hash.slice(2, 4)).toBe("00")
@@ -120,22 +120,22 @@ describe("L1 Bridge", () => {
   describe("CREATE2 Salt", () => {
     it("should compute deterministic salt", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
+      const recoveryAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
-      const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
+      const salt1 = computeSalt(recipientHash, recoveryAddress, tokenAddress, 0n)
+      const salt2 = computeSalt(recipientHash, recoveryAddress, tokenAddress, 0n)
 
       expect(salt1).toBe(salt2)
       expect(salt1).toMatch(/^0x[a-fA-F0-9]{64}$/)
     })
 
     it("should produce different salts for different recipient hashes", () => {
-      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
+      const recoveryAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
+      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, recoveryAddress, tokenAddress, 0n)
+      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, recoveryAddress, tokenAddress, 0n)
 
       expect(salt1).not.toBe(salt2)
     })
@@ -144,8 +144,8 @@ describe("L1 Bridge", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
-      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
+      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress, 0n)
+      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress, 0n)
 
       expect(salt1).not.toBe(salt2)
     })

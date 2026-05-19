@@ -2,9 +2,9 @@ import { useCallback } from "react"
 import assert from "assert"
 import { TagService, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
-  deriveStealthKeys,
-  deriveRefundBaseKeys,
-  extractViewingKeyNode,
+  deriveResolverKeys,
+  deriveBaseRecoveryKeys,
+  extractResolverKeyNode,
 } from "@obsidion/l1-bridge/stealth"
 
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../config"
@@ -58,26 +58,26 @@ export function useOnboardingTagRegistration() {
         .generateTagAssertion(Buffer.from(msgHash))
         .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
-      const stealth = deriveStealthKeys(secretKey.toBigInt())
-      const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
-      const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
-      const xpriv = viewingKeyNode.privateExtendedKey
+      const resolver = deriveResolverKeys(secretKey.toBigInt())
+      const baseRecovery = deriveBaseRecoveryKeys(secretKey.toBigInt())
+      const resolverKeyNode = extractResolverKeyNode(resolver.resolverPrivateKey)
+      const xpriv = resolverKeyNode.privateExtendedKey
       const msgHashStealth = computeRegistrationMessageHash(
         tag,
-        stealth.spendingPublicKey,
+        resolver.resolverPublicKey,
         l2Address,
         xpriv,
-        refundBase.refundBasePublicKey,
+        baseRecovery.baseRecoveryPublicKey,
       )
       const stealthSig = signWithSecp256k1(
-        stealth.spendingPrivateKey,
+        resolver.resolverPrivateKey,
         msgHashStealth,
-        stealth.spendingPublicKey,
+        resolver.resolverPublicKey,
       )
       const stealthKeys = {
-        spendingPublicKey: stealth.spendingPublicKey,
-        viewingKeyNodeXpriv: xpriv,
-        refundBasePublicKey: refundBase.refundBasePublicKey,
+        resolverPublicKey: resolver.resolverPublicKey,
+        resolverKeyNodeXpriv: xpriv,
+        baseRecoveryPublicKey: baseRecovery.baseRecoveryPublicKey,
         stealthSignature: stealthSig,
       }
       assert(stealthKeys, "Stealth keys not derived")

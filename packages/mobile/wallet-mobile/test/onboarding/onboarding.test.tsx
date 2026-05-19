@@ -198,15 +198,15 @@ vi.mock("@/utils/stealthAuth", () => ({
 }))
 
 vi.mock("@obsidion/l1-bridge/stealth", () => ({
-  deriveStealthKeys: vi.fn(() => ({
-    spendingPrivateKey: "0xspending-private-key",
-    spendingPublicKey: "0xspending-public-key",
-    viewingPrivateKey: "0xviewing-private-key",
+  deriveResolverKeys: vi.fn(() => ({
+    resolverPrivateKey: "0xspending-private-key",
+    resolverPublicKey: "0xspending-public-key",
+    resolverPrivateKey: "0xviewing-private-key",
   })),
-  deriveRefundBaseKeys: vi.fn(() => ({
-    refundBasePublicKey: "0xrefund-base-public-key",
+  deriveBaseRecoveryKeys: vi.fn(() => ({
+    baseRecoveryPublicKey: "0xrefund-base-public-key",
   })),
-  extractViewingKeyNode: vi.fn(() => ({
+  extractResolverKeyNode: vi.fn(() => ({
     privateExtendedKey: "xpriv-viewing-key",
   })),
 }))
@@ -321,9 +321,9 @@ describe("OnboardingScreen tag registration", () => {
       xmtpAddress: mocks.xmtpAddress,
       attestAssertion: "attestation",
       keyId: "key-id",
-      spendingPublicKey: "0xspending-public-key",
-      viewingKeyNodeXpriv: "xpriv-viewing-key",
-      refundBasePublicKey: "0xrefund-base-public-key",
+      resolverPublicKey: "0xspending-public-key",
+      resolverKeyNodeXpriv: "xpriv-viewing-key",
+      baseRecoveryPublicKey: "0xrefund-base-public-key",
       stealthSignature: "0xstealth-signature",
     })
     expect(register?.body).not.toHaveProperty("xmtpInboxId")

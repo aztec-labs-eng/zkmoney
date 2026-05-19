@@ -1,9 +1,9 @@
 /**
  * Stealth key signing utilities for tag registration.
  *
- * Signs stealth key material (spendingPublicKey, viewingKeyNodeXpriv)
- * with the user's secp256k1 spending private key, proving ownership
- * of the stealth keys during tag registration.
+ * Signs stealth key material (resolverPublicKey, resolverKeyNodeXpriv,
+ * baseRecoveryPublicKey) with the user's secp256k1 resolver private key,
+ * proving ownership of the stealth keys during tag registration.
  */
 
 import { sha256 } from "@aztec/foundation/crypto/sha256"
@@ -15,12 +15,12 @@ const REGISTRATION_DOMAIN = "OBSIDION_ENS_REGISTER:"
 
 export function computeRegistrationMessageHash(
   username: string,
-  spendingPublicKey: string,
+  resolverPublicKey: string,
   l2Address: string,
-  viewingKeyNodeXpriv: string,
-  refundBasePublicKey?: string,
+  resolverKeyNodeXpriv: string,
+  baseRecoveryPublicKey?: string,
 ): Uint8Array {
-  const preimage = `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}${refundBasePublicKey ?? ""}`
+  const preimage = `${REGISTRATION_DOMAIN}${username}${resolverPublicKey}${l2Address}${resolverKeyNodeXpriv}${baseRecoveryPublicKey ?? ""}`
   return sha256(Buffer.from(preimage, "utf-8"))
 }
 
