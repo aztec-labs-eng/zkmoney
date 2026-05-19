@@ -16,12 +16,20 @@
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { parseUnits } from "viem"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
+import { LocalTeeSigner } from "@oxide/tee/signer.js"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 
 import {
   DEFAULT_ACCOUNT_INDEX,
@@ -42,13 +50,20 @@ import {
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { PublicKeyRegistry } from "../../../src/email"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
+import {
+  initializePortalAndRegisterTeeForAssertedToken,
+  l1DepositAndClaimPrivateBalance,
+  tryDeploySandboxTeePortalStack,
+  type SandboxTeePortalStack,
+} from "../../utils/assertedTokenOxideSandbox"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")
 
@@ -58,6 +73,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let senderAccount: BaseAccount
   let recipientAccount: BaseAccount
   let contractService: ContractService
+  let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress
   let tokenService: TokenService
   let node: AztecNode
@@ -73,12 +89,16 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let emailRegistryService: EmailRegistryService
+  let teeSigner: LocalTeeSigner
+  let oxideStack: SandboxTeePortalStack | null
+  let resolveSpendMetadata: SpendMetadataResolver
 
   beforeAll(async () => {
     const {
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
+      sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
     } = await setupTest()
 
     wallet = _wallet
@@ -86,6 +106,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     senderAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
     recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
+    sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
     node = _wallet.node
 
     // Bind the fixture to this recipient; regenerates via nargo + bb.js if the
@@ -95,25 +116,100 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       `[zkJWT test] fixture caller=${fixture.public_inputs[0]} proof=${fixture.proof.length} public_inputs=${fixture.public_inputs.length}`,
     )
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
+    // ─── AssertedToken oxide-stack bootstrap (mirrors tokenEvent.test.ts) ───
+    // Required: AssertedToken's spend pipeline runs through oxide submit() with
+    // TEE-signed capsules. Without portal init + registerTeeSigner the inner
+    // `transfer_private_to_private` notes won't validate PXE-side.
+    const rollupVersion = BigInt((await wallet.node.getNodeInfo()).rollupVersion)
+    teeSigner = await LocalTeeSigner.random({
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: AztecAddress.ZERO,
+      rollupVersion,
+    })
 
-    const bridge = await bridgeService.deployBridge(
+    oxideStack = await tryDeploySandboxTeePortalStack(wallet.node, teeSigner)
+    if (!oxideStack) {
+      throw new Error(
+        "Paylink-email zk test requires Anvil on L1 (same host as `aztec start --local-network`). " +
+          "Could not reach L1 RPC — need TEEPortal deploy + registerTeeSigner + L1 deposit → L2 claim funding.",
+      )
+    }
+
+    // Schnorr-fixture spend resolver — sender side spends its own balance notes.
+    // Re-used for `tokenService.sendToken`-style flows and `paylinkService.createPaylinkContract`.
+    const accountsData = await getInitialTestAccountsData()
+    resolveSpendMetadata = async (nullified) => {
+      const accountData = accountsData.find((account) => account.address.equals(nullified.owner))
+      if (!accountData) {
+        throw new Error(`No test account data for nullified note owner ${nullified.owner}`)
+      }
+      return buildSpendMetadata({
+        secret: accountData.secret,
+        salt: accountData.salt,
+        signingKey: accountData.signingKey,
+        creationTxHash: nullified.creationTxHash,
+      })
+    }
+
+    // Deploy AssertedToken; deployer = sender so it can hold the minted note
+    // post-bridge-claim. Decimals=9 for USDC parity with the legacy test.
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", undefined, teeSigner)
+    const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
+    const tokenContract = await tokenService.deployToken(
+      portalEth,
+      "USD Coin",
+      "USDC",
+      9,
       senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
+      senderAccount.getAddress(),
       { deployerAccount: senderAccount },
     )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
+    // Bind the TEE signer to the deployed token + portal addresses so
+    // signTokenOperation picks up the right L1Portal/L2Bridge tuple.
+    teeSigner = teeSigner.withBridgeContext({
+      l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      l2Bridge: tokenContract.address,
+      rollupVersion,
+    })
+    tokenService.setTeeSigner(teeSigner)
+
+    await contractService.setContractAddress(DEFAULT_CONTRACTS.assertedToken, tokenContract.address)
+
+    const bridgeArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
+    )
+    await initializePortalAndRegisterTeeForAssertedToken({
+      teeSigner,
+      oxideStack,
+      l2BridgeAddress: tokenContract.address,
+      wallet,
+      relayerAccount: senderAccount,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      bridgeArtifact,
+    })
+
+    // Fund the sender via L1 deposit → L2 claim. Replaces the legacy
+    // `bridgeService.dripToken("1000")` faucet (which now throws on the
+    // consolidated AssertedToken bridge).
+    const senderBridgeSharedSecret = Fr.random()
+    await l1DepositAndClaimPrivateBalance({
+      oxideStack,
+      wallet,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      claimSender: senderAccount,
+      recipient: senderAccount.getAddress(),
+      amount: parseUnits("1000", 9),
+      sharedSecretFr: senderBridgeSharedSecret,
+      l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
+      teeSigner,
+      tokenContract,
+    })
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
@@ -198,7 +294,13 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      undefined,
+      teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -216,9 +318,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       contractService,
       emailRegistryAddress,
     )
-
-    const dripTx = await bridgeService.dripToken("1000", { userAccount: senderAccount })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -238,9 +337,10 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         token: token,
         registry_address: emailRegistryAddress,
         from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node as any)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

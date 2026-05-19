@@ -162,6 +162,26 @@ export class TokenService extends ServiceContractBase {
     return this.bridgeContract
   }
 
+  /**
+   * Public accessor for the AssertedTokenContract instance. Needed by callers
+   * that drive `submit()` themselves — notably `PaylinkService`, which routes
+   * deposit/claim/refund through `submit({operations: [{kind: "outerCall"}]})`
+   * and needs the token contract for `collectTokenEffects` filtering and
+   * capsule slot derivation.
+   */
+  public async getTokenContract(): Promise<AssertedTokenContract> {
+    return this.requireBridgeContract()
+  }
+
+  /**
+   * Public re-exposure of the inherited protected `getTeeSigner`. Callers that
+   * compose with TokenService — e.g. `PaylinkService` routing through the
+   * same oxide pipeline — need the signer without subclassing.
+   */
+  public getTokenTeeSigner(): TeeSigner {
+    return this.getTeeSigner()
+  }
+
   // ============================================================
   // PUBLIC QUERY OPERATIONS
   // ============================================================

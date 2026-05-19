@@ -21,15 +21,35 @@ import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import { TxReceipt } from "@aztec/aztec.js/tx"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
+import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
+import type { TokenService } from "../TokenService.js"
 import type {
   BaseClaimInput,
   EmailClaimInput,
   DirectClaimInput,
   ZkProofClaimInput,
 } from "@obsidion/core/types"
+
+/**
+ * Extra context every claim service needs to drive oxide's `submit()`
+ * outer-call pipeline:
+ *   - `tokenService` exposes the AssertedTokenContract + TEE signer used as
+ *     the inner spending-method target.
+ *   - `paylinkSecret` / `paylinkInstance` / `depositTxHash` derive the
+ *     `SpendMetadataResolver` for the paylink-contract-owned note that the
+ *     internal `transfer(paylink -> claimer, amount)` nullifies.
+ */
+export interface ClaimSubmitContext {
+  tokenService: TokenService
+  paylinkSecret: Fr
+  paylinkInstance: ContractInstanceWithAddress
+  depositTxHash: TxHash
+}
 
 /**
  * Shared interface for all paylink claim services (email, zkPassport, twitter).
@@ -40,6 +60,7 @@ export interface ClaimService {
     contractInstance: ContractBase,
     proof: unknown,
     recipient: Account,
+    submitContext: ClaimSubmitContext,
     options?: MethodOptions,
   ): Promise<ClaimTransactionResult>
   contractAddress?: AztecAddress

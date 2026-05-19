@@ -636,8 +636,8 @@ export class ObsidionWallet extends BaseWallet {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
-      scopes: this.scopesFrom(opts.from),
-      senderForTags: this.senderForTagsFrom(opts.from),
+      scopes: this.scopesFrom(opts.from, opts.additionalScopes),
+      senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
     })
 
     const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
