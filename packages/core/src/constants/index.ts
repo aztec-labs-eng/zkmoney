@@ -249,10 +249,10 @@ export const SERVICE_PORTS = {
 // emailRegistry, which auto-triggers the same refresh).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x2087b5edee06a996611cbb05d3814dc93e532c0c14e87f4b9e58c43e9c9c8de8",
-  paylinkEmail: "0x26822c4ebb253f06619c92b1a5975a923aa4f6f25cc00cf4d7599cb0667c3bb2",
-  paylinkTwitter: "0x16465fe770668fb6bb8e48d4d4b2e598f1707cf6accae7fb3ab15b49c0bd30a6",
-  paylinkZKPName: "0x1e4b6a576b6da0dd11ef8811c09d2a98fe09a5147bf40ec7d8111c7570100084",
+  paylinkDirect: "0x18b961440ef158589fe44d9585a847430062488801fc7b89c6aec689dcda4119",
+  paylinkEmail: "0x0398afe5c69876074abf830f59b216694358c7afaf8cdbfef0fd1f324945f205",
+  paylinkTwitter: "0x08a4ad509ba65c74e5b63c9672aac6d41fa5e17488c6bf25d81a6bee5e8bc5d3",
+  paylinkZKPName: "0x2d1ec119e2439efbe18682388af88a56a140b358272bbaa8e962ecd5d3a111b2",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
