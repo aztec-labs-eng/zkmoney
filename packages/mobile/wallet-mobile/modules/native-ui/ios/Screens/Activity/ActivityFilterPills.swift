@@ -36,21 +36,20 @@ struct ActivityFilterPills: View {
             }
         }) {
             Text(filter.displayLabel)
-                .font(.appBodyMedium)
+                .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                 .foregroundColor(isActive ? .white : AppTheme.secondaryText)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
-                .background(
-                    Group {
-                        if isActive {
-                            brandGradient
-                        } else {
-                            Color.white.opacity(0.03)
-                        }
+                .background {
+                    if isActive {
+                        Capsule().fill(brandGradient)
                     }
-                )
-                .clipShape(Capsule())
-                .shadow(color: .black.opacity(0.1), radius: 5.5, x: 0, y: 0)
+                }
+                .modifier(LiquidGlassCapsuleModifier(
+                    fallbackColor: Color.white.opacity(0.03),
+                    shadowColor: .black.opacity(0.1),
+                    shadowRadius: 11
+                ))
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityIdentifier("activity-filter-\(filter.rawValue)")

@@ -15,6 +15,10 @@ struct ContactChatMessage: Identifiable, Hashable {
         case outgoingSend(status: Status)
         case outgoingRequest
         case incomingRequest
+        /// Onchain transfer out of the wallet (right-aligned, gradient bubble).
+        case withdrawal(status: Status)
+        /// Onchain transfer into the wallet (left-aligned, white-10% bubble).
+        case deposit(status: Status)
     }
 
     enum Status: Hashable {
@@ -28,7 +32,9 @@ struct ContactChatMessage: Identifiable, Hashable {
 /// Wire shape for chat messages crossing the bridge. Roles are encoded as
 /// short strings: `received-confirmed`, `received-pending`, `received-failed`,
 /// `received-cancelled`, `sent-confirmed`, `sent-pending`, `sent-failed`,
-/// `sent-cancelled`, `request-out`, `request-in`.
+/// `sent-cancelled`, `request-out`, `request-in`, `withdrawal-confirmed`,
+/// `withdrawal-pending`, `withdrawal-failed`, `withdrawal-cancelled`,
+/// `deposit-confirmed`, `deposit-pending`, `deposit-failed`, `deposit-cancelled`.
 struct ContactChatMessageDTO: Codable {
     let id: String
     let dateLabel: String
@@ -39,16 +45,24 @@ struct ContactChatMessageDTO: Codable {
     var resolved: ContactChatMessage? {
         let role: ContactChatMessage.Role
         switch self.role {
-        case "received-confirmed": role = .incomingReceive(status: .confirmed)
-        case "received-pending":   role = .incomingReceive(status: .pending)
-        case "received-failed":    role = .incomingReceive(status: .failed)
-        case "received-cancelled": role = .incomingReceive(status: .cancelled)
-        case "sent-confirmed":     role = .outgoingSend(status: .confirmed)
-        case "sent-pending":       role = .outgoingSend(status: .pending)
-        case "sent-failed":        role = .outgoingSend(status: .failed)
-        case "sent-cancelled":     role = .outgoingSend(status: .cancelled)
-        case "request-out":        role = .outgoingRequest
-        case "request-in":         role = .incomingRequest
+        case "received-confirmed":    role = .incomingReceive(status: .confirmed)
+        case "received-pending":      role = .incomingReceive(status: .pending)
+        case "received-failed":       role = .incomingReceive(status: .failed)
+        case "received-cancelled":    role = .incomingReceive(status: .cancelled)
+        case "sent-confirmed":        role = .outgoingSend(status: .confirmed)
+        case "sent-pending":          role = .outgoingSend(status: .pending)
+        case "sent-failed":           role = .outgoingSend(status: .failed)
+        case "sent-cancelled":        role = .outgoingSend(status: .cancelled)
+        case "request-out":           role = .outgoingRequest
+        case "request-in":            role = .incomingRequest
+        case "withdrawal-confirmed":  role = .withdrawal(status: .confirmed)
+        case "withdrawal-pending":    role = .withdrawal(status: .pending)
+        case "withdrawal-failed":     role = .withdrawal(status: .failed)
+        case "withdrawal-cancelled":  role = .withdrawal(status: .cancelled)
+        case "deposit-confirmed":     role = .deposit(status: .confirmed)
+        case "deposit-pending":       role = .deposit(status: .pending)
+        case "deposit-failed":        role = .deposit(status: .failed)
+        case "deposit-cancelled":     role = .deposit(status: .cancelled)
         default: return nil
         }
         return ContactChatMessage(

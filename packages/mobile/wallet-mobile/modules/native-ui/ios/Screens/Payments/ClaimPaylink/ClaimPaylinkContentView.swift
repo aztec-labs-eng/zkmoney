@@ -19,21 +19,22 @@ struct ClaimPaylinkContentView: View {
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                // suppress the persistent back arrow's
-                // tap while `"cleaning-up"` is showing so a confused second
-                // tap can't double-fire (the hook latches anyway, but
-                // hiding the affordance keeps user intent crisp). All
-                // other steps wire the existing animateOut → onBack flow.
-                let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
-                    animateOut()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        onBack?()
-                    }
+            // U5 cancel-refactor: suppress the persistent back arrow's
+            // tap while `"cleaning-up"` is showing so a confused second
+            // tap can't double-fire (the hook latches anyway, but
+            // hiding the affordance keeps user intent crisp). All
+            // other steps wire the existing animateOut → onBack flow.
+            let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
+                // Drop focus before the modal animates out so the URL field's
+                // keyboard collapses in sync with the dismissal — otherwise
+                // it can outlive the modal during the 350ms animation.
+                isUrlFocused = false
+                animateOut()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    onBack?()
                 }
-                ScreenNavBar(title: "Claim Payment Link", onLeading: leadingAction)
-                .padding(.horizontal, 16)
-
+            }
+            ZStack(alignment: .top) {
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 20) {
                         switch viewModel.step {
@@ -50,9 +51,17 @@ struct ClaimPaylinkContentView: View {
                         }
                     }
                     .padding(.horizontal, 24)
-                    .padding(.top, 24)
+                    .padding(.top, 100)
                     .padding(.bottom, 48)
                 }
+
+                ScreenNavBar(title: "Claim Payment Link", onLeading: leadingAction)
+                    .padding(.horizontal, 16)
+                    .background(alignment: .top) {
+                        ModalTopBarBackdrop(maskFadeStart: 0.5)
+                            .ignoresSafeArea(edges: .top)
+                            .allowsHitTesting(false)
+                    }
             }
         }
     }

@@ -30,20 +30,6 @@ struct StoryReelView: View {
         ZStack(alignment: .top) {
             StoryReelBackground()
 
-            VStack(spacing: 24) {
-                progressBars
-                    .padding(.horizontal, 24)
-
-                heroImage
-
-                titleBlock
-
-                Spacer(minLength: 0)
-            }
-            .padding(.top, 96)
-            .padding(.bottom, 40)
-            .frame(maxWidth: 402)
-
             HStack(spacing: 0) {
                 tapZone(action: goPrevious)
                 tapZone(action: goNext)
@@ -54,17 +40,33 @@ struct StoryReelView: View {
                     .onEnded { _ in isPaused = false }
             )
 
-            HStack {
-                Spacer()
-                GlassCircleButton(action: { onExit?() }, accessibilityLabel: "Close") {
-                    Image(systemName: "xmark")
-                        .font(.appBodySemibold)
-                        .foregroundColor(.white)
+            VStack(spacing: 4) {
+                progressBars
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+
+                HStack {
+                    Spacer()
+                    GlassCircleButton(action: { onExit?() }, accessibilityLabel: "Close") {
+                        Image(systemName: "xmark")
+                            .font(.appBodySemibold)
+                            .foregroundColor(.white)
+                    }
+                    .accessibilityIdentifier("story-close")
                 }
-                .accessibilityIdentifier("story-close")
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+
+                heroImage
+                    .padding(.top, 37)
+
+                titleBlock
+                    .padding(.top, 24)
+
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 13)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 402)
         }
         .colorScheme(.dark)
         .onAppear {
@@ -110,7 +112,7 @@ struct StoryReelView: View {
             .resizable()
             .aspectRatio(contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: 380)
-            .padding(.horizontal, 48)
+            .padding(.horizontal, 24)
             .id(slides[index].id)
             .transition(.opacity)
     }
@@ -126,7 +128,7 @@ struct StoryReelView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(slides[index].body)
-                .font(.appSectionHead)
+                .font(.scaledSen(18, weight: .regular, relativeTo: .headline))
                 .foregroundColor(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
@@ -194,7 +196,7 @@ private struct ProgressBar: View {
                     .frame(width: geo.size.width * max(0, min(1, fill)))
             }
         }
-        .frame(height: 8)
+        .frame(height: 4)
     }
 }
 

@@ -80,6 +80,17 @@ struct AddressEntrySheetWrapperView: View {
     private func animateDismiss() {
         pendingDismissWork?.cancel()
 
+        // Dismiss the system keyboard *before* the sheet animates out.
+        // The inner `focusedField` lives on the content view and isn't
+        // reachable from this wrapper, so we ask the system to resign whatever
+        // is currently the first responder. This covers scrim taps, drag-down
+        // dismissals, and the wrapper-level `onCancel` path — none of which
+        // go through the inner Continue button's explicit focus drop.
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+
         withAnimation(.easeIn(duration: 0.2)) {
             scrimOpacity = 0
         }

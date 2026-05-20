@@ -135,6 +135,7 @@ struct AddContactSheetView: View {
                 .padding(.top, 4)
                 .padding(.bottom, 48)
             }
+            .scrollDismissesKeyboardCompat(.immediately)
         }
         .frame(maxHeight: UIScreen.main.bounds.height * 0.92)
         .background(
@@ -142,6 +143,11 @@ struct AddContactSheetView: View {
                 .fill(Color(hex: "#0F0E18"))
                 .ignoresSafeArea(edges: .bottom)
         )
+        // Tap on any empty area of the sheet dismisses the search keyboard.
+        // Button taps and the TextField focus tap are consumed by their own
+        // gestures, so this only fires on truly empty regions.
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
     }
 
     private var dragHandle: some View {

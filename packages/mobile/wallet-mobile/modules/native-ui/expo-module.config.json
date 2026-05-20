@@ -20,6 +20,7 @@
       "NativeSecurityPrivacyModule",
       "NativeAccountPrivacyModule",
       "NativeEditTagSheetModule",
+      "NativePaymentLinkIntroSheetModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",
       "NativeConnectWalletModule",
@@ -31,6 +32,7 @@
       "NativeErrorScreenModule",
       "NativeNotificationsModule",
       "NativeQRModule",
+      "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
       "AppAttestModule"

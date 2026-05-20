@@ -9,11 +9,7 @@ struct ConnectWalletContentView: View {
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                // Nav bar
-                ScreenNavBar(title: "Connect a Wallet", onLeading: dismissBack(animateOut: animateOut))
-                    .padding(.horizontal, 16)
-
+            ZStack(alignment: .top) {
                 // Content
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 24) {
@@ -55,17 +51,27 @@ struct ConnectWalletContentView: View {
                         }
                     }
                     .padding(.horizontal, 24)
-                    .padding(.top, 8)
+                    .padding(.top, 100)
                     .padding(.bottom, 16)
                 }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    PrimaryGradientButton(
+                        title: "Transfer manually",
+                        style: .dark,
+                        action: { onTransferManuallyTap?() }
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
+                }
 
-                PrimaryGradientButton(
-                    title: "Transfer manually",
-                    style: .dark,
-                    action: { onTransferManuallyTap?() }
-                )
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+                // Nav bar
+                ScreenNavBar(title: "Connect a Wallet", onLeading: dismissBack(animateOut: animateOut))
+                    .padding(.horizontal, 16)
+                    .background(alignment: .top) {
+                        ModalTopBarBackdrop(maskFadeStart: 0.5)
+                            .ignoresSafeArea(edges: .top)
+                            .allowsHitTesting(false)
+                    }
             }
         }
     }

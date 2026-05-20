@@ -50,12 +50,14 @@ function ProfileTabContent() {
   const { setTabBarHidden } = useBottomSheet()
   const { recoverSigningKey, obsidionAccount, getSecretKey } = useAccountContext()
 
-  // Single-writer tab-bar sync — reset on unmount/blur-equivalent.
+  // Single-writer tab-bar sync — hide only while a bottom sheet (e.g.
+  // EditTag) is presented. Security/Account subpages keep the tab bar
+  // visible per the screens-where-tab-bar-shows spec.
   useEffect(() => {
-    const shouldHide = state.route !== "root" || state.activeSheet !== "none"
+    const shouldHide = state.activeSheet !== "none"
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [state.route, state.activeSheet, setTabBarHidden])
+  }, [state.activeSheet, setTabBarHidden])
 
   const handleNotificationsToggle = useCallback(
     async (event: { nativeEvent: { enabled: boolean } }) => {

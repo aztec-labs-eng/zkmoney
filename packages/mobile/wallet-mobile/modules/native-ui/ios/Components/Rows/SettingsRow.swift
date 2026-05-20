@@ -14,6 +14,10 @@ import SwiftUI
 /// explicit about what they render.
 struct SettingsRow<Trailing: View>: View {
     var icon: String? = nil
+    /// Optional custom leading view (type-erased). When set, takes precedence
+    /// over `icon`. Use this for rows whose Figma icon doesn't have a matching
+    /// SF Symbol — wrap your shape in `IconCircleChrome { ... }`.
+    var customIcon: AnyView? = nil
     let label: String
     var labelSize: CGFloat = 16
     var disabled: Bool = false
@@ -23,11 +27,13 @@ struct SettingsRow<Trailing: View>: View {
     var body: some View {
         Button(action: { if !disabled { onTap?() } }) {
             HStack(spacing: 12) {
-                if let icon = icon {
+                if let customIcon = customIcon {
+                    customIcon
+                } else if let icon = icon {
                     IconCircle(systemName: icon)
                 }
                 Text(label)
-                    .font(.sen(labelSize, weight: .medium))
+                    .font(.inter(labelSize, weight: .medium))
                     .foregroundColor(disabled ? .white.opacity(0.4) : AppTheme.primaryText)
                 Spacer()
                 trailing()
@@ -36,7 +42,7 @@ struct SettingsRow<Trailing: View>: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())
-        .disabled(disabled || onTap == nil)
+        .disabled(disabled)
         .accessibilityElement(children: .combine)
     }
 }
@@ -53,26 +59,22 @@ struct PencilIcon: View {
 }
 
 /// External-link glyph — used on "Follow us on X", "Rate us on App Store" rows.
+/// Traced from Figma `Share-Box-Line Streamline Remix` (16x16 viewBox).
 struct ExternalLinkIcon: View {
     var body: some View {
-        Image(systemName: "arrow.up.right.square")
-            .font(.system(size: 15, weight: .medium))
-            .foregroundColor(.white.opacity(0.7))
+        ShareBoxLineIconShape()
+            .fill(Color.white.opacity(0.7))
+            .frame(width: 16, height: 16)
     }
 }
 
-/// Red warning dot with an exclamation mark — used on Security rows that
-/// need user attention (e.g. unclaimed secret key).
+/// Streamline Remix `Spam-2-Fill` warning sign in `#E6657E` — used on Security
+/// rows that need user attention (e.g. unclaimed secret key). Traced from Figma.
 struct WarningDot: View {
     var body: some View {
-        Circle()
-            .fill(AppTheme.accentPink)
-            .frame(width: 18, height: 18)
-            .overlay(
-                Image(systemName: "exclamationmark")
-                    .font(.appMicro)
-                    .foregroundColor(.white)
-            )
+        Spam2FillIconShape()
+            .fill(Color(hex: "#E6657E"))
+            .frame(width: 24, height: 24)
             .accessibilityLabel("Needs attention")
     }
 }
