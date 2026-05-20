@@ -5,56 +5,46 @@ import {StealthDeposit} from "./StealthDeposit.sol";
 
 /**
  * @title StealthDepositFactory
- * @notice Factory for deploying StealthDeposit contracts via CREATE2.
- *
- *         The salt is deterministic from the deposit parameters, ensuring
- *         each unique (recipientHash, recoveryAddress, token, nonce) combination
- *         maps to a unique deposit address.
+ * @notice CREATE2 factory for `StealthDeposit`. Per-resolution uniqueness is
+ *         supplied entirely by the constructor args — `recipientHash` (which
+ *         embeds the gateway's per-resolution salt) and `recoveryAddress`
+ *         (per-resolution scalar-mul of the user's base recovery key). The
+ *         salt is therefore just a `keccak256` of those args.
  */
 contract StealthDepositFactory {
-    /// @notice Emitted when a stealth deposit is deployed and swept
     event StealthDepositDeployed(
         address indexed depositAddress,
         bytes32 indexed recipientHash,
         address recoveryAddress,
         address token,
-        address portal,
-        uint64 nonce
+        address portal
     );
 
-    /**
-     * @notice Deploy a StealthDeposit contract via CREATE2
-     */
     function deploy(
         bytes32 salt,
         bytes32 recipientHash,
         address recoveryAddress,
         address token,
-        address portal,
-        uint64 nonce
+        address portal
     ) external returns (address addr) {
         addr = address(
-            new StealthDeposit{salt: salt}(recipientHash, recoveryAddress, token, portal, nonce)
+            new StealthDeposit{salt: salt}(recipientHash, recoveryAddress, token, portal)
         );
 
-        emit StealthDepositDeployed(addr, recipientHash, recoveryAddress, token, portal, nonce);
+        emit StealthDepositDeployed(addr, recipientHash, recoveryAddress, token, portal);
     }
 
-    /**
-     * @notice Compute the CREATE2 address for a StealthDeposit deployment
-     */
     function computeAddress(
         bytes32 salt,
         bytes32 recipientHash,
         address recoveryAddress,
         address token,
-        address portal,
-        uint64 nonce
+        address portal
     ) external view returns (address) {
         bytes32 bytecodeHash = keccak256(
             abi.encodePacked(
                 type(StealthDeposit).creationCode,
-                abi.encode(recipientHash, recoveryAddress, token, portal, nonce)
+                abi.encode(recipientHash, recoveryAddress, token, portal)
             )
         );
 
@@ -69,15 +59,11 @@ contract StealthDepositFactory {
         );
     }
 
-    /**
-     * @notice Compute the deterministic salt from deposit parameters
-     */
-    function computeSalt(
-        bytes32 recipientHash,
-        address recoveryAddress,
-        address token,
-        uint64 nonce
-    ) external pure returns (bytes32) {
-        return keccak256(abi.encodePacked(recipientHash, recoveryAddress, token, nonce));
+    function computeSalt(bytes32 recipientHash, address recoveryAddress, address token)
+        external
+        pure
+        returns (bytes32)
+    {
+        return keccak256(abi.encodePacked(recipientHash, recoveryAddress, token));
     }
 }

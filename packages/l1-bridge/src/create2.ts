@@ -9,28 +9,29 @@ import { readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { getAddress, encodeAbiParameters, keccak256, concat, toHex, Address, Hex } from "viem"
+import { getAddress, encodeAbiParameters, keccak256, concat, Address, Hex } from "viem"
 
 /**
  * Compute the deterministic salt for a stealth deposit.
  *
- * salt = keccak256(recipientHash || recoveryAddress || token || nonce)
+ * salt = keccak256(recipientHash || recoveryAddress || token)
+ *
+ * Per-resolution uniqueness is already provided by `recipientHash` (which
+ * embeds the gateway's per-resolution `salt` from ECDH) and `recoveryAddress`
+ * (per-resolution scalar mul of the user's base recovery key), so no explicit
+ * nonce is needed here.
  *
  * @param recipientHash The recipient hash
  * @param recoveryAddress The sender's stealth recovery address
  * @param tokenAddress The ERC20 token address
- * @param nonce Per-deposit nonce
  * @returns The salt as bytes32
  */
 export function computeSalt(
   recipientHash: Hex,
   recoveryAddress: Address,
   tokenAddress: Address,
-  nonce: bigint,
 ): Hex {
-  return keccak256(
-    concat([recipientHash, recoveryAddress, tokenAddress, toHex(nonce, { size: 8 })]),
-  )
+  return keccak256(concat([recipientHash, recoveryAddress, tokenAddress]))
 }
 
 /**
@@ -55,19 +56,12 @@ export function computeDepositAddress(
   recoveryAddress: Address,
   tokenAddress: Address,
   portalAddress: Address,
-  nonce: bigint,
   stealthDepositBytecode: Hex,
 ): Address {
-  // Encode constructor args: (bytes32, address, address, address, uint64)
+  // Encode constructor args: (bytes32, address, address, address)
   const encodedArgs = encodeAbiParameters(
-    [
-      { type: "bytes32" },
-      { type: "address" },
-      { type: "address" },
-      { type: "address" },
-      { type: "uint64" },
-    ],
-    [recipientHash, recoveryAddress, tokenAddress, portalAddress, nonce],
+    [{ type: "bytes32" }, { type: "address" }, { type: "address" }, { type: "address" }],
+    [recipientHash, recoveryAddress, tokenAddress, portalAddress],
   )
 
   // initCode = creationBytecode + encodedArgs
