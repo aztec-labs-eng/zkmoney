@@ -631,20 +631,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     await bridgeService.registerBridgeContracts()
 
     // Step c: POST /sweep to the relayer
-    // sharedSecret comes from Postgres as a decimal string — convert to 0x-prefixed 32-byte hex
-    const sharedSecretBigInt = BigInt(stealthRecord!.sharedSecret)
-    const sharedSecretHex = ("0x" +
-      sharedSecretBigInt.toString(16).padStart(64, "0")) as `0x${string}`
     const sweepBody = {
       salt: stealthRecord!.salt,
       recipientHash: stealthRecord!.recipientHash,
       recoveryAddress: stealthRecord!.recoveryAddress,
       recipient: stealthRecord!.recipient,
-      stealthTag: stealthRecord!.stealthTag,
-      sharedSecret: sharedSecretHex,
-      nonce: stealthRecord!.nonce,
+      blindingSalt: stealthRecord!.blindingSalt,
     }
-    console.log(`   Sweep body: salt=${sweepBody.salt.slice(0, 10)}... nonce=${sweepBody.nonce}`)
+    console.log(`   Sweep body: salt=${sweepBody.salt.slice(0, 10)}...`)
 
     // TODO: we have the sweeper polling for resolved addresses, in this case we should not have to call the resolver.
 
