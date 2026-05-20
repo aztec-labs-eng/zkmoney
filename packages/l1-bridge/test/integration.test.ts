@@ -46,7 +46,11 @@ import {
   extractResolverKeyNode,
   StealthDepositFactoryAbi,
   StealthDepositAbi,
+  signRecover,
+  recoverTypedDataHash,
+  RECOVER_ETH_ASSET,
 } from "../src/index.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -65,7 +69,7 @@ const L1_CHAIN_ID = 31337n
 const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 
 // Mock recipient (Aztec-style bytes32)
-const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
+const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as AztecAddress
 
 /**
  * Load a test contract artifact from Foundry test output
@@ -488,6 +492,101 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       functionName: "nonce",
     })
     expect(nonce).toBe(1n)
+  })
+
+  it("recoverTypedDataHash matches the on-chain recoverDigest view", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x71n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+    await deployViaFactory(recipientHash)
+
+    const destination = relayerWallet.account!.address
+    const amount = 5n * 10n ** 6n
+
+    // ERC20 asset
+    const onChainTokenDigest = (await publicClient.readContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverDigest",
+      args: [otherTokenAddress, amount, destination, 1n],
+    })) as Hash
+
+    const offChainTokenDigest = recoverTypedDataHash({
+      contractAddress: depositAddr,
+      chainId: L1_CHAIN_ID,
+      asset: otherTokenAddress,
+      amount,
+      destination,
+      expectedNonce: 1n,
+    })
+    expect(offChainTokenDigest.toLowerCase()).toBe(onChainTokenDigest.toLowerCase())
+
+    // ETH asset (asset = address(0) sentinel)
+    const onChainEthDigest = (await publicClient.readContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverDigest",
+      args: [RECOVER_ETH_ASSET, amount, destination, 1n],
+    })) as Hash
+
+    const offChainEthDigest = recoverTypedDataHash({
+      contractAddress: depositAddr,
+      chainId: L1_CHAIN_ID,
+      asset: RECOVER_ETH_ASSET,
+      amount,
+      destination,
+      expectedNonce: 1n,
+    })
+    expect(offChainEthDigest.toLowerCase()).toBe(onChainEthDigest.toLowerCase())
+  })
+
+  it("signRecover produces a signature accepted by recoverWithSig", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x72n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+    await deployViaFactory(recipientHash)
+
+    const destination = relayerWallet.account!.address
+    const stuckAmount = 7n * 10n ** 6n
+    await mintTestTokens(funderWallet, publicClient, otherTokenAddress, depositAddr, stuckAmount)
+
+    // funder is the recoveryAddress in this suite
+    const recoveryPrivateKey = BigInt(FUNDER_PRIVATE_KEY)
+    const sig = signRecover(recoveryPrivateKey, {
+      contractAddress: depositAddr,
+      chainId: L1_CHAIN_ID,
+      asset: otherTokenAddress,
+      amount: stuckAmount,
+      destination,
+      expectedNonce: 1n,
+    })
+
+    const balanceBefore = (await publicClient.readContract({
+      address: otherTokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [destination],
+    })) as bigint
+
+    const recoverHash = await relayerWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverWithSig",
+      args: [otherTokenAddress, stuckAmount, destination, 1n, sig],
+      account: relayerWallet.account!,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: recoverHash })
+
+    const balanceAfter = (await publicClient.readContract({
+      address: otherTokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [destination],
+    })) as bigint
+    expect(balanceAfter - balanceBefore).toBe(stuckAmount)
   })
 
   it("should allow recoveryAddress to recover ETH", async () => {

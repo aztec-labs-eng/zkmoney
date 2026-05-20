@@ -35,10 +35,15 @@ export {
   deriveRecoveryPrivateKey,
   scanStealthDeposits,
   STEALTH_PURPOSE,
+  RECOVER_ETH_ASSET,
+  recoverTypedDataHash,
+  signRecover,
+  signDigest,
   type ResolverKeys,
   type BaseRecoveryKeys,
   type StealthDepositParams,
   type ScannedStealthDeposit,
+  type RecoverSigParams,
 } from "./stealth.js"
 
 // Byte conversion utilities

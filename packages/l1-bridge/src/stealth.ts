@@ -27,7 +27,7 @@ import { HDKey } from "@scure/bip32"
 import { computeRecipientHash as _computeRecipientHash } from "./hash.js"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { Address, bytesToBigInt, getAddress, Hex } from "viem"
+import { Address, bytesToBigInt, getAddress, hashTypedData, Hex } from "viem"
 import { bigIntToBytes32 } from "./utils.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
@@ -314,6 +314,104 @@ export function identifyDeposit(
  */
 export function recoverSalt(resolverPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
   return computeSharedSecret(resolverPrivateKey, ephemeralPubKey)
+}
+
+// ── Signed Recovery (EIP-712) ────────────────────────────────────────────────
+
+/**
+ * ETH sentinel for the unified `Recover` typed message: `asset == address(0)`
+ * means the StealthDeposit will sweep ETH instead of an ERC20.
+ */
+export const RECOVER_ETH_ASSET = "0x0000000000000000000000000000000000000000" as const
+
+export interface RecoverSigParams {
+  /** Address of the deployed StealthDeposit contract. */
+  contractAddress: Address
+  /** L1 chain id the contract was deployed to. */
+  chainId: bigint
+  /** ERC20 to recover, or `RECOVER_ETH_ASSET` for ETH. */
+  asset: Address
+  /** Amount of `asset` to send to `destination`. */
+  amount: bigint
+  /** Recipient of the recovered funds. */
+  destination: Address
+  /** Expected next nonce on the deposit (current `nonce` + 1). */
+  expectedNonce: bigint
+}
+
+const RECOVER_DOMAIN_NAME = "ObsidionStealthDeposit"
+const RECOVER_DOMAIN_VERSION = "1"
+
+const RECOVER_TYPES = {
+  Recover: [
+    { name: "asset", type: "address" },
+    { name: "amount", type: "uint256" },
+    { name: "destination", type: "address" },
+    { name: "nonce", type: "uint64" },
+  ],
+} as const
+
+/**
+ * Compute the EIP-712 digest a StealthDeposit will check inside
+ * `recoverWithSig`. Equivalent to calling `recoverDigest(...)` on-chain — used
+ * for off-chain signing and for parity assertions in tests.
+ */
+export function recoverTypedDataHash(params: RecoverSigParams): Hex {
+  return hashTypedData({
+    domain: {
+      name: RECOVER_DOMAIN_NAME,
+      version: RECOVER_DOMAIN_VERSION,
+      chainId: Number(params.chainId),
+      verifyingContract: params.contractAddress,
+    },
+    types: RECOVER_TYPES,
+    primaryType: "Recover",
+    message: {
+      asset: params.asset,
+      amount: params.amount,
+      destination: params.destination,
+      nonce: params.expectedNonce,
+    },
+  })
+}
+
+/**
+ * Sign a unified Recover message with the per-deposit recovery private key.
+ * Produces the 65-byte secp256k1 signature (`r || s || v`) that
+ * `StealthDeposit.recoverWithSig` expects.
+ *
+ * The recovery key for a given deposit is `deriveRecoveryPrivateKey(
+ * baseRecoveryPrivateKey, nonce)`, where `nonce` is the gateway's
+ * per-resolution scalar index — NOT the StealthDeposit's per-contract nonce.
+ */
+export function signRecover(
+  recoveryPrivateKey: bigint,
+  params: RecoverSigParams,
+): Hex {
+  const digest = recoverTypedDataHash(params)
+  return signDigest(recoveryPrivateKey, digest)
+}
+
+/**
+ * Low-level: sign an arbitrary 32-byte digest with secp256k1 and return the
+ * canonical 65-byte Ethereum signature (`r || s || v`, v ∈ {27, 28}).
+ */
+export function signDigest(privateKey: bigint, digest: Hex): Hex {
+  const digestBytes = hexToBytes(digest.slice(2))
+  if (digestBytes.length !== 32) throw new Error("digest must be 32 bytes")
+
+  const sig = secp256k1.sign(digestBytes, bigIntToBytes32(privateKey), { lowS: true })
+  if (sig.recovery === undefined) throw new Error("missing recovery id")
+
+  const r = bigIntToBytes32(sig.r)
+  const s = bigIntToBytes32(sig.s)
+  const v = new Uint8Array([sig.recovery + 27])
+
+  const out = new Uint8Array(65)
+  out.set(r, 0)
+  out.set(s, 32)
+  out.set(v, 64)
+  return `0x${bytesToHex(out)}` as Hex
 }
 
 // ── Internal Helpers ─────────────────────────────────────────────────────────
