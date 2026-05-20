@@ -41,17 +41,27 @@ function makeBridgeContext(overrides: Partial<BridgeContext> = {}): BridgeContex
   }
 }
 
-function makeFakeInnerSigner(overrides: Partial<typeof inner> = {}): any {
-  const inner = {
-    publicKey: { x: 0n, y: 0n } as any,
-    ethAddress: { toString: () => "0xenclave-eth" } as any,
-    encryptionPublicKey: {} as any,
+type FakeInnerSigner = {
+  publicKey: any
+  ethAddress: any
+  encryptionPublicKey: any
+  signTokenOperation: ReturnType<typeof vi.fn>
+  signExitFinalization: ReturnType<typeof vi.fn>
+  signFrozenExitFinalization: ReturnType<typeof vi.fn>
+  signForcedExitFinalization: ReturnType<typeof vi.fn>
+}
+
+function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInnerSigner {
+  return {
+    publicKey: { x: 0n, y: 0n },
+    ethAddress: { toString: () => "0xenclave-eth" },
+    encryptionPublicKey: {},
     signTokenOperation: vi.fn(async () => "tokenOpSig"),
     signExitFinalization: vi.fn(async () => "exitFinSig"),
     signFrozenExitFinalization: vi.fn(async () => "frozenExitFinSig"),
     signForcedExitFinalization: vi.fn(async () => "forcedExitFinSig"),
+    ...overrides,
   }
-  return { ...inner, ...overrides }
 }
 
 describe("RemoteTEESignerClient", () => {
