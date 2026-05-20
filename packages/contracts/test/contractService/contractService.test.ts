@@ -187,13 +187,17 @@ describe("ContractService", () => {
     expect(artifact.functions.length).toBeGreaterThan(0)
   })
 
-  it("returns undefined for a DEFAULT_CONTRACTS entry with no sandbox deployment", async () => {
-    const service = buildService({ fetchFunction: fileFetch })
+  it("returns undefined for a DEFAULT_CONTRACTS entry with no deployment on the active network", async () => {
+    // Build with sandbox — sandbox slots are intentionally left empty in
+    // the checked-in registry (sandbox is wiped at the start of every CI
+    // run). All DEFAULT_CONTRACTS entries have empty `sandbox` addresses,
+    // so any of them exercises the "registered name, missing address"
+    // branch. Previously this test used testnet + assertedToken, which
+    // worked only while the testnet slot was unpopulated; the new oxide
+    // testnet deployment populates it.
+    const service = buildService({ fetchFunction: fileFetch, network: Network.SANDBOX })
     await service.fetchAddressesForRegistry()
 
-    // assertedToken is in DEFAULT_CONTRACTS but not always in the sandbox deploy
-    // plan we're loading against — verifies the "registered name, missing
-    // address" branch.
     const assertedToken = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(assertedToken).toBeUndefined()
   })

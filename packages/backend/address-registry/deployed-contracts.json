@@ -34,8 +34,7 @@
     },
     "assertedToken": {
       "address": {
-        "_comment_testnet": "Cleared 2026-05-14 — TEE-attested portal constructor (real Nitro + EscapeDoor verifier wired in) is incompatible with the previous testnet address. Repopulate on next testnet deploy via deployBridgeContractsWithRealNitro.",
-        "testnet": "",
+        "testnet": "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
         "mainnet": "",
         "sandbox": ""
       },
@@ -52,8 +51,8 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x3a9f72d0b3ece5b6a160b3b9eac6a55cd0286552",
-      "portal": "0x81e707dfda736722245ca2989c042a64eaba6fcc",
+      "token": "0xb64c551e93ef91fe04682e5254a0aa424162b531",
+      "portal": "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3",
       "factory": "0x2b7a7af897aa80f06bdca962e4b47767c53f1e47"
     }
   }
