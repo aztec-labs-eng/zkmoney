@@ -164,5 +164,16 @@ else
   compose up -d --remove-orphans --wait --wait-timeout 300
 fi
 
+# Classic docker prune handles stopped containers, dangling images, unused
+# networks. Volumes (pgdata, paylink-data) are intentionally preserved.
 docker system prune -f --filter "until=24h" >/dev/null
+
+# BuildKit caches (per-image layer cache + `--mount=type=cache` mounts like
+# pnpm-store) live in a separate storage area and are NOT touched by
+# `docker system prune`. Without this, the pnpm-store cache + cold deps-
+# stage layers grow unbounded across deploys. 72h retention keeps the cache
+# warm across a few days of consecutive deploys, then ages out — long
+# enough to absorb a weekend without re-downloading every dependency.
+docker builder prune -f --filter "until=72h" >/dev/null
+
 echo "deploy-ok"
