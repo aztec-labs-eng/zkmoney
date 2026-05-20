@@ -93,12 +93,18 @@ export class ServiceBase extends EventEmitter {
   }
 
   /**
-   * Inject or replace the TEE signer post-construction. Mirrors the relayer
-   * `BridgeService.setTeeSigner` pattern — useful when the bridge context
-   * (l1Portal / l2Bridge addresses) is only known after the L2 bridge has
-   * been deployed and the signer needs to be reified with it.
+   * Inject, replace, or clear the TEE signer post-construction. Mirrors the
+   * relayer `BridgeService.setTeeSigner` pattern — useful when the bridge
+   * context (l1Portal / l2Bridge addresses) is only known after the L2
+   * bridge has been deployed and the signer needs to be reified with it.
+   *
+   * Passing `undefined` clears the wired signer; subsequent `getTeeSigner()`
+   * calls will throw the standard "TEE signer not wired" error. The clear
+   * path supports React-hook fan-out where the same service instance can
+   * see a config change (network switch, account change) that invalidates
+   * the previously-fanned-in signer.
    */
-  public setTeeSigner(teeSigner: TeeSigner): void {
+  public setTeeSigner(teeSigner?: TeeSigner): void {
     this._teeSigner = teeSigner
   }
 

@@ -9,6 +9,9 @@ import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { EthAddress } from "@aztec/foundation/eth-address"
+import { type ViemClient } from "@aztec/ethereum/types"
+import type { Hex } from "viem"
 import {
   NOTE_SIGNATURE_CAPSULE_SLOT,
   WITHDRAWAL_SIGNATURE_CAPSULE_SLOT,
@@ -19,6 +22,8 @@ import {
   buildTeeNotesCapsule,
   buildTeeRequiredNullifiersCapsule,
 } from "@oxide/oxide-client/capsules.js"
+import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
+import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
 import {
   type SpendMetadataResolver,
   buildTokenOperation,
@@ -33,6 +38,76 @@ import {
   type OutboxExit,
   type TeeSigner,
 } from "@oxide/tee/types.js"
+
+/**
+ * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
+ * RPCs when callers don't override. The oxide vendor default is 60s, which
+ * is too long for a UI bootstrap on the critical path of the asset screen.
+ * Backend / script callers that want the longer ceiling can pass
+ * `opts.timeoutMs` explicitly.
+ */
+const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 10_000
+
+export interface LoadTeeSignerOptions {
+  /** Override the connect + per-RPC timeout. Defaults to 10s. */
+  timeoutMs?: number
+}
+
+/**
+ * Internal helper that takes a pre-built {@link TEEPortalContract} and
+ * connects a {@link RemoteTeeSigner} against the supplied enclave URL.
+ *
+ * Used by the public {@link loadTeeSigner} and exposed only for tests that
+ * want to inject a fully-mocked portal without going through the
+ * `TEEPortalContract` constructor.
+ *
+ * Not re-exported from the package barrel.
+ */
+export async function _loadTeeSignerFromPortal(
+  url: string,
+  portal: TEEPortalContract,
+  opts?: LoadTeeSignerOptions,
+): Promise<TeeSigner> {
+  return await RemoteTeeSigner.connect(url, portal, {
+    timeoutMs: opts?.timeoutMs ?? DEFAULT_TEE_SIGNER_TIMEOUT_MS,
+  })
+}
+
+/**
+ * Connect a {@link RemoteTeeSigner} that signs against the enclave at `url`,
+ * cross-checking the enclave's boot attestation against the on-chain TEE
+ * binding registered in the L1 `TEEPortal` at `portalAddress`.
+ *
+ * Throws when:
+ *   - the binding does not exist (TEE never registered)
+ *   - the binding's PCR0 is not in the portal's approved set
+ *   - the attestation's `(grumpkin pubkey, x25519 pubkey)` do not match
+ *     the binding's keys
+ *   - the underlying HTTP `getAttestation` call times out or rejects
+ *
+ * NOTE: the full Nitro COSE_Sign1 attestation is NOT re-verified client-side
+ * by `connect()`. That verification was done L1-side at register-enclave
+ * time; the client trusts the on-chain binding as the integrity root and
+ * cross-checks the live attestation's keys against it. This is the intended
+ * threat model — see the testnet TEE wiring plan for the trade-offs.
+ *
+ * @param url           Enclave HTTP proxy endpoint (e.g.
+ *                      `http://127.0.0.1:8080/rpc` for local dev or the EC2
+ *                      proxy URL for testnet).
+ * @param portalAddress L1 `TEEPortal` contract address (typically sourced
+ *                      from `ContractService.getL1Addresses().portal`).
+ * @param viemClient    Read-capable viem client targeting the L1 chain.
+ * @param opts          Optional timeout override; defaults to 10s.
+ */
+export async function loadTeeSigner(
+  url: string,
+  portalAddress: Hex | EthAddress,
+  viemClient: ViemClient,
+  opts?: LoadTeeSignerOptions,
+): Promise<TeeSigner> {
+  const portal = new TEEPortalContract(viemClient, portalAddress)
+  return await _loadTeeSignerFromPortal(url, portal, opts)
+}
 
 /**
  * Dedupe `AztecAddress[]` by stringified hex. Object-identity dedupe would

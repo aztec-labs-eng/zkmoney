@@ -945,6 +945,9 @@ importers:
       '@obsidion/proving-progress':
         specifier: workspace:*
         version: link:../proving-progress
+      '@oxide/l1-contracts':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/l1-contracts
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
