@@ -186,7 +186,8 @@ let factoryAddress: Address
 
 let server: ReturnType<ReturnType<typeof createApp>["app"]["listen"]>
 let baseUrl: string
-let sweepPoller: ReturnType<typeof createApp>["sweepPoller"]
+let transferListener: ReturnType<typeof createApp>["transferListener"]
+let sweepReconciler: ReturnType<typeof createApp>["sweepReconciler"]
 
 // ── Setup & teardown ─────────────────────────────────────────────────────────
 
@@ -253,7 +254,6 @@ beforeAll(async () => {
     relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`, // not used in these tests
     port: 0,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999, // disabled — we trigger manually
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_RESOLVER,
@@ -263,7 +263,8 @@ beforeAll(async () => {
   }
 
   const result = createApp(config)
-  sweepPoller = result.sweepPoller
+  transferListener = result.transferListener
+  sweepReconciler = result.sweepReconciler
 
   await new Promise<void>((resolve) => {
     server = result.app.listen(0, () => {
@@ -277,7 +278,8 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(async () => {
-  sweepPoller?.stop()
+  transferListener?.stop()
+  sweepReconciler?.stop()
   if (server) server.close()
   await teardownTestDb()
 })

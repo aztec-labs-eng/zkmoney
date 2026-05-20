@@ -19,6 +19,12 @@ export interface GatewayConfig {
   signerPrivateKey: `0x${string}`
   /** L1 RPC URL */
   l1RpcUrl: string
+  /**
+   * L1 WebSocket URL used by TransferListener to subscribe to USDC Transfer
+   * events. When unset, the listener falls back to HTTP polling (slower
+   * detection but still functional for local anvil / unit tests).
+   */
+  l1WsUrl?: string
   /** L1 chain ID */
   l1ChainId: bigint
   /** Rollup ID */
@@ -35,8 +41,6 @@ export interface GatewayConfig {
   port: number
   /** Seconds before signed response expires */
   responseTtl: number
-  /** Milliseconds between sweep poll ticks */
-  sweepPollInterval: number
   /**
    * Hard-stale timeout for sweeping records. After this many ms in the
    * sweeping state, the reconcile loop resets the record back to pending
@@ -70,6 +74,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
     return {
       signerPrivateKey: DUMMY_KEY,
       l1RpcUrl: "",
+      l1WsUrl: undefined,
       l1ChainId: 0n,
       rollupId: "",
       factoryAddress: DUMMY_HEX,
@@ -78,7 +83,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
       relayerUrl: "",
       port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
       responseTtl: 0,
-      sweepPollInterval: 999_999_999,
       sweepStaleAfterMs: 999_999_999,
       sweepReconcileInterval: 999_999_999,
       resolverAddress: DUMMY_HEX,
@@ -145,6 +149,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
         ? process.env.L1_RPC_URL_SANDBOX
         : process.env.L1_RPC_URL_TESTNET) ??
       L1_RPC_URL.LOCAL,
+    l1WsUrl: process.env.L1_WS_URL || undefined,
     l1ChainId: process.env.L1_CHAIN_ID
       ? BigInt(process.env.L1_CHAIN_ID)
       : BigInt(L1_CHAIN_ID.LOCAL),
@@ -155,7 +160,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
     relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
-    sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
     sweepReconcileInterval: parseInt(process.env.SWEEP_RECONCILE_INTERVAL ?? "30000", 10),
     resolverAddress: (l1.resolver as `0x${string}`) || DUMMY_HEX,

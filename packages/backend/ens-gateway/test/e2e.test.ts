@@ -64,7 +64,6 @@ function mockConfig(): GatewayConfig {
     relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
     port: 0,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999,
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_RESOLVER,
