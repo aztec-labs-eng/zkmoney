@@ -42,11 +42,11 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x04c9a20c26d60dd709663056c5b1c423ff76a43ed52d2bd46aab59ad7a111b73",
+        "testnet": "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x25c48993e2de57b925a66d4eadca2bf8f30d675d5cce7d6b8ac70649a841603d"
+      "artifactHash": "0x0a9cb5b0720e58f15c567c373e1997a2d0efec3e3e706e6ea734359d748b8350"
     }
   },
   "l1Addresses": {
