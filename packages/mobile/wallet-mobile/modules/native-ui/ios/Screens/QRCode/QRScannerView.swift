@@ -2,13 +2,24 @@ import SwiftUI
 import AVFoundation
 import UIKit
 
+/// `true` when the view tree is being rendered by Xcode Previews. We use this
+/// to stub the camera — `AVCaptureSession` can't actually run inside the
+/// preview process, and without a stub the scanner view ends up stuck on
+/// `.denied`, which makes the rest of the UI impossible to iterate on.
+private var isRunningInPreview: Bool {
+    ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
+}
+
 struct QRScannerView: View {
     var onClose: () -> Void = {}
     var onScanResult: (String) -> Void = { _ in }
+    /// Preview-only override. When set, the view skips `viewModel.start()`
+    /// and parks the viewModel in the given state so a designer can iterate
+    /// on every permission / capture screen without a real AVCaptureSession.
+    var previewState: QRScannerState? = nil
 
     @StateObject private var viewModel = QRScannerViewModel()
     @State private var flashOn: Bool = false
-    @State private var scanProgress: CGFloat = 0
 
     private let frameSize: CGFloat = 277
     private let bracketArmLength: CGFloat = 48
@@ -24,7 +35,7 @@ struct QRScannerView: View {
             Color.black.ignoresSafeArea()
 
             if viewModel.state == .live || viewModel.state == .scanned {
-                CameraPreview(session: viewModel.session)
+                cameraLayer
                     .ignoresSafeArea()
 
                 Color.black.opacity(viewModel.state == .scanned ? 0.7 : 0.35)
@@ -49,15 +60,35 @@ struct QRScannerView: View {
         }
         .colorScheme(.dark)
         .onAppear {
-            startScanAnimation()
             viewModel.onScanResult = { payload in
                 onScanResult(payload)
             }
-            viewModel.start()
+            if let previewState {
+                viewModel.state = previewState
+                viewModel.torchAvailable = (previewState == .live)
+            } else {
+                viewModel.start()
+            }
         }
         .onDisappear {
             viewModel.stop()
             flashOn = false
+        }
+    }
+
+    /// Live camera feed in the real app; a dark gradient placeholder in Xcode
+    /// Previews so the brackets / scan line / top nav can be iterated on
+    /// without a working AVCaptureSession.
+    @ViewBuilder
+    private var cameraLayer: some View {
+        if isRunningInPreview {
+            LinearGradient(
+                colors: [Color(white: 0.22), Color.black],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        } else {
+            CameraPreview(session: viewModel.session)
         }
     }
 
@@ -74,13 +105,27 @@ struct QRScannerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
             }
 
-            ScanLine()
-                .frame(width: 32, height: frameSize)
-                .offset(x: -frameSize / 2 + frameSize * scanProgress)
-                .mask(
-                    Rectangle()
-                        .frame(width: frameSize, height: frameSize)
-                )
+            // Drive the sweep from a continuous time source rather than a
+            // `@State` + `withAnimation(.repeatForever)` pair. The latter
+            // doesn't trigger reliably inside Xcode previews — and even
+            // when it does, the static snapshot can catch the line at a
+            // hidden edge position. TimelineView gives a deterministic
+            // offset per frame both at runtime and in previews.
+            TimelineView(.animation) { context in
+                let t = context.date.timeIntervalSinceReferenceDate
+                let period: Double = 3.6
+                // Sinusoidal sweep: 0 → 1 → 0 over `period` seconds, with
+                // easeInOut characteristics (slows near the edges).
+                let progress = 0.5 - 0.5 * cos(t * 2 * .pi / period)
+
+                ScanLine()
+                    .frame(width: 32, height: frameSize)
+                    .offset(x: -frameSize / 2 + frameSize * CGFloat(progress))
+                    .mask(
+                        Rectangle()
+                            .frame(width: frameSize, height: frameSize)
+                    )
+            }
         }
     }
 
@@ -185,13 +230,6 @@ struct QRScannerView: View {
         }
     }
 
-    private func startScanAnimation() {
-        scanProgress = 0
-        withAnimation(.easeInOut(duration: 1.8).repeatForever(autoreverses: true)) {
-            scanProgress = 1
-        }
-    }
-
     private func openSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
         UIApplication.shared.open(url)
@@ -262,19 +300,41 @@ private struct ScanCornerShape: Shape {
     }
 }
 
+/// Two-layer scan beam matching Figma node 3405:18501 (`Scan`):
+/// - A soft violet glow that's most opaque on the leading edge (left) and
+///   fades to transparent on the trailing edge (right).
+/// - A sharp 2pt leading-edge line on the left with a vertical violet→cyan
+///   gradient along its length.
 private struct ScanLine: View {
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: Color.clear, location: 0.0),
-                .init(color: Color(hex: "#9907FF").opacity(0.2), location: 0.3),
-                .init(color: Color(hex: "#9907FF").opacity(0.9), location: 0.5),
-                .init(color: Color(hex: "#9907FF").opacity(0.2), location: 0.7),
-                .init(color: Color.clear, location: 1.0),
-            ],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        ZStack(alignment: .leading) {
+            // Soft violet glow — Figma `blur` rect, linear gradient
+            // `#A000FF` @ 0.5 opacity on the left → `#0099FF` @ 0 on the right.
+            LinearGradient(
+                colors: [
+                    Color(hex: "#A000FF").opacity(0.5),
+                    Color(hex: "#0099FF").opacity(0),
+                ],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+
+            // Sharp 2pt leading line — Figma `Line 2`. Its radial gradient
+            // (with a stretched matrix transform) collapses visually to a
+            // top-to-bottom violet→cyan along the 277pt-tall line.
+            Rectangle()
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(hex: "#AD33FF"),
+                            Color(hex: "#0396FF"),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .frame(width: 2)
+        }
     }
 }
 
@@ -340,6 +400,15 @@ final class QRScannerViewModel: NSObject, ObservableObject, AVCaptureMetadataOut
 
     func start() {
         hasScanned = false
+
+        // In Xcode Previews the AVCapture stack isn't usable; pretend we're
+        // already live with a torch available so the rest of the UI renders.
+        if isRunningInPreview {
+            state = .live
+            torchAvailable = true
+            return
+        }
+
         let status = AVCaptureDevice.authorizationStatus(for: .video)
         switch status {
         case .authorized:
@@ -475,9 +544,33 @@ private final class CameraPreviewUIView: UIView {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Live") {
     QRScannerView(
         onClose: { print("close") },
         onScanResult: { result in print("scanned_\(result)") }
+    )
+}
+
+#Preview("Scanned") {
+    QRScannerView(
+        onClose: { print("close") },
+        onScanResult: { _ in },
+        previewState: .scanned
+    )
+}
+
+#Preview("Denied") {
+    QRScannerView(
+        onClose: { print("close") },
+        onScanResult: { _ in },
+        previewState: .denied
+    )
+}
+
+#Preview("Restricted") {
+    QRScannerView(
+        onClose: { print("close") },
+        onScanResult: { _ in },
+        previewState: .restricted
     )
 }

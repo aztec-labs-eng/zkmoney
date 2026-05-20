@@ -20,10 +20,7 @@ struct ManualTransferContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             ZStack {
-                VStack(spacing: 0) {
-                    ScreenNavBar(title: "Onchain Deposit", onLeading: dismissBack(animateOut: animateOut))
-                        .padding(.horizontal, 16)
-
+                ZStack(alignment: .top) {
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(spacing: 24) {
                             heroSection
@@ -31,13 +28,22 @@ struct ManualTransferContentView: View {
                             qrToggleSection
                         }
                         .padding(.horizontal, 24)
-                        .padding(.top, 8)
+                        .padding(.top, 100)
                         .padding(.bottom, 16)
                     }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        bottomActions
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 16)
+                    }
 
-                    bottomActions
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
+                    ScreenNavBar(title: "Onchain Deposit", onLeading: dismissBack(animateOut: animateOut))
+                        .padding(.horizontal, 16)
+                        .background(alignment: .top) {
+                            ModalTopBarBackdrop(maskFadeStart: 0.5)
+                                .ignoresSafeArea(edges: .top)
+                                .allowsHitTesting(false)
+                        }
                 }
 
                 // QR modal overlay — dimmed backdrop + gradient-bordered QR card.

@@ -129,6 +129,10 @@ export interface NativeHomeViewProps extends ViewProps {
 export interface NativeTabBarViewProps extends ViewProps {
   activeTab: string
   tabs: TabConfig[]
+  /// When true, the SwiftUI shell slides the tab bar off-screen and fades
+  /// it out. Lets the native side animate the hide/show transition instead
+  /// of the host conditionally unmounting the view.
+  isHidden?: boolean
   onTabPress?: (event: { nativeEvent: { tab: string } }) => void
 }
 
@@ -587,6 +591,23 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
 }
 
+// ─── NativePaymentLinkIntroSheetView ────────────────────────────────────────
+
+/**
+ * Bottom-sheet picker shown when the user taps "Payment Link" on the
+ * NewPayment page. Overlays the underlying page (with its own backdrop)
+ * rather than living inside the full-screen `SendFundsLink` modal. Two
+ * options: Send payment (active) and Request payment (disabled).
+ */
+export interface NativePaymentLinkIntroSheetViewProps extends ViewProps {
+  visible: boolean
+  /** User tapped outside the sheet (on the dimmed backdrop). */
+  onDismiss?: () => void
+  /** User tapped "Send payment". TS dismisses the intro sheet and opens
+   *  the full `SendFundsLink` modal at the amount step. */
+  onSendPayment?: () => void
+}
+
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
 
 /**
@@ -742,6 +763,13 @@ export interface NativeQRViewProps extends ViewProps {
   onHelp?: () => void
   onShare?: () => void
   onScan?: () => void
+  onScanResult?: (event: { nativeEvent: { payload: string } }) => void
+}
+
+// ─── NativeQRScannerView ────────────────────────────────────────────────────
+
+export interface NativeQRScannerViewProps extends ViewProps {
+  onClose?: () => void
   onScanResult?: (event: { nativeEvent: { payload: string } }) => void
 }
 
@@ -1079,6 +1107,9 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
+      paymentLinkIntroSheet: requireNativeViewManager<NativePaymentLinkIntroSheetViewProps>(
+        "NativePaymentLinkIntroSheet",
+      ) as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -1103,6 +1134,9 @@ function resolveViews() {
       qr: requireNativeViewManager<NativeQRViewProps>(
         "NativeQR",
       ) as React.ComponentType<NativeQRViewProps>,
+      qrScanner: requireNativeViewManager<NativeQRScannerViewProps>(
+        "NativeQRScanner",
+      ) as React.ComponentType<NativeQRScannerViewProps>,
       story: requireNativeViewManager<NativeStoryViewProps>(
         "NativeStory",
       ) as React.ComponentType<NativeStoryViewProps>,
@@ -1132,6 +1166,7 @@ function resolveViews() {
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
+    paymentLinkIntroSheet: Fallback as React.ComponentType<NativePaymentLinkIntroSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -1140,6 +1175,7 @@ function resolveViews() {
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
+    qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
   }
@@ -1167,6 +1203,7 @@ export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
+export const NativePaymentLinkIntroSheetView = views.paymentLinkIntroSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
@@ -1175,5 +1212,6 @@ export const NativeManualTransferView = views.manualTransfer
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
+export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail

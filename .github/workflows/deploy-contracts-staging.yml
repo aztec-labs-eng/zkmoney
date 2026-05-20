@@ -1,0 +1,124 @@
+# Deploy contracts (staging — gated, public)
+#
+# Real staging-tier contracts deploy. Same shape as deploy-contracts-dev.yml but writes to
+# the live `staging/` S3 prefix and is gated by the `staging` GH Actions environment
+# (required reviewers + protection rules configured in repo settings). Run after a dev
+# rehearsal has been validated. Promotion to prod is a separate workflow
+# (deploy-contracts-promote.yml, TBD).
+#
+# Network is still `testnet` — staging tier deploys against Aztec testnet. The "tier" axis
+# (dev/staging/prod) is orthogonal to the L2 network. See iac/README.md.
+#
+# Required GH secret:
+#   AWS_DEPLOY_ROLE_STAGING — full ARN of the staging deploy role (separate from dev)
+#
+# Required GH variable:
+#   OBSIDION_REGISTRY_BUCKET — S3 bucket name backing the CloudFront distribution
+
+name: Deploy contracts (staging)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Contract version (e.g. 0.9.0)"
+        required: true
+        type: string
+      includes:
+        description: "Comma-separated contract names to deploy (empty = all)"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry-run only (no L1/L2 txs, no S3 write)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-contracts-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.14.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: pnpm }
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # Per-key fetches: ADMIN_SECRET_KEY + L1_RPC_URL live under /common/
+          # (shared across services); L1_PRIVATE_KEY is deploy-specific.
+          fetch() {
+            local path="$1"; local key="$2"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+          }
+          fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
+          fetch /obsidion/staging/common/ L1_RPC_URL
+          fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+        run: |
+          set -euo pipefail
+          args=(--network testnet --version "${{ inputs.version }}")
+          if [ -n "${{ inputs.includes }}" ]; then
+            args+=(--includes "${{ inputs.includes }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dryrun)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        # Bucket is already tier-scoped (e.g. obsidion-address-registry-staging),
+        # so objects live at the bucket root under `addresses/`. The CloudFront
+        # distribution's `default_root_object = "addresses/latest.json"` reads
+        # from this exact path — no `staging/` prefix.
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          src=packages/backend/address-registry/deployed-contracts.json
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${version}.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=31536000,immutable"
+          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json \
+            "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}

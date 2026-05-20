@@ -15,6 +15,7 @@ struct NewPaymentContentView: View {
     var onDepositTap: (() -> Void)?
 
     @State private var searchText: String = ""
+    @State private var showingScanner: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     private var contacts: [ContactOption] { viewModel.contacts }
@@ -38,34 +39,78 @@ struct NewPaymentContentView: View {
     }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                ScreenNavBar(
-                    title: "New Payment",
-                    onLeading: viewModel.showBack
-                        ? {
-                            isSearchFocused = false
-                            animateOut()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                onBack?()
-                            }
-                          }
-                        : nil
-                )
-                .padding(.horizontal, 16)
+        // Tab-root pattern (matches `ProfileTabContentView`,
+        // `ActivityView`, etc.): just gate the content on `viewModel.visible`
+        // with no `ModalContainerView` wrapper. The previous slide-in-from-
+        // the-right animation was a holdover from when this surface was
+        // pushed like a sub-screen — it's incongruous when entering the
+        // Payments tab from the tab bar, where every other tab simply
+        // appears in place.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
+    }
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        searchBar
-                        contactsSection
-                        otherPaymentMethodsSection
-                        comingSoonSection
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 48)
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    searchBar
+                    contactsSection
+                    otherPaymentMethodsSection
+                    comingSoonSection
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+                .padding(.bottom, 140)
             }
+            // Drop the keyboard as soon as the user starts scrolling so
+            // it doesn't sit on top of the list during browsing.
+            .scrollDismissesKeyboardCompat(.immediately)
+
+            ScreenNavBar(
+                title: "New payment",
+                onLeading: viewModel.showBack
+                    ? {
+                        isSearchFocused = false
+                        onBack?()
+                      }
+                    : nil
+            )
+            .padding(.horizontal, 16)
+            .background(alignment: .top) {
+                AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Tap anywhere outside an interactive element (TextField, Button)
+        // to dismiss the search keyboard. SwiftUI's gesture priority means
+        // Button taps and the TextField's own focus tap are consumed by
+        // their respective views, so this only fires on truly empty area.
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
+        // When this surface becomes visible (tab switch or initial mount),
+        // resign whatever was the first responder before we appeared.
+        // Without this, a keyboard from a prior screen can be mid-dismiss
+        // when we render — visually a quick flash of the keyboard appearing
+        // and then collapsing — which makes the tab entry feel jittery.
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                isSearchFocused = false
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil
+                )
+            }
+        }
+        .onAppear {
+            isSearchFocused = false
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
         }
     }
 
@@ -78,13 +123,20 @@ struct NewPaymentContentView: View {
                     .fill(AppTheme.secondaryText)
                     .frame(width: 18, height: 18)
 
-                TextField("Search tag or email", text: $searchText)
-                    .font(.appBodyMedium)
-                    .foregroundColor(.white)
-                    .focused($isSearchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                ZStack(alignment: .leading) {
+                    if searchText.isEmpty {
+                        Text("Search @tag, name or wallet")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    TextField("", text: $searchText)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .foregroundColor(.white)
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
 
                 if !searchText.isEmpty {
                     Button(action: {
@@ -104,10 +156,13 @@ struct NewPaymentContentView: View {
                 shadowRadius: 5.5
             ))
 
-            Button(action: {}) {
+            Button(action: {
+                isSearchFocused = false
+                showingScanner = true
+            }) {
                 ScanIconShape()
                     .fill(AppTheme.secondaryText)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .frame(width: 40, height: 40)
             .modifier(LiquidGlassCircleModifier(
@@ -115,6 +170,17 @@ struct NewPaymentContentView: View {
                 shadowColor: .black.opacity(0.1),
                 shadowRadius: 5.5
             ))
+            .accessibilityLabel("Scan QR code")
+            .accessibilityIdentifier("new-payment-scan")
+            .fullScreenCover(isPresented: $showingScanner) {
+                QRScannerView(
+                    onClose: { showingScanner = false },
+                    onScanResult: { payload in
+                        searchText = payload
+                        showingScanner = false
+                    }
+                )
+            }
         }
     }
 
@@ -134,7 +200,7 @@ struct NewPaymentContentView: View {
     private var recentContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent contacts")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(contacts)
@@ -150,15 +216,13 @@ struct NewPaymentContentView: View {
                     .padding(.vertical, 4)
             }
             .buttonStyle(ScaleButtonStyle())
-
-            addContactRow
         }
     }
 
     private var searchMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(filteredContacts.count == 1 ? "Contact" : "Contacts")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(filteredContacts)
@@ -168,7 +232,7 @@ struct NewPaymentContentView: View {
     private var noMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Add")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             Button(action: {
@@ -200,9 +264,9 @@ struct NewPaymentContentView: View {
 
                     Spacer()
 
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
+                    ChevronRightIconShape()
+                        .fill(Color.white.opacity(0.5))
+                        .frame(width: 5, height: 8.5)
                 }
                 .padding(.vertical, 4)
                 .padding(12)
@@ -229,62 +293,21 @@ struct NewPaymentContentView: View {
         .cardContainer()
     }
 
-    // MARK: - Add Contact entry row (empty-search state)
-
-    private var addContactRow: some View {
-        Button(action: {
-            isSearchFocused = false
-            onAddContactTap?("")
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    PlusIconShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 15)
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "New Contact",
-                        font: .system(size: 16, weight: .medium)
-                    )
-
-                    Text("@tag, email")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
-            }
-            .padding(.vertical, 4)
-            .padding(12)
-            .cardContainer()
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityLabel("Add new contact")
-    }
-
     // MARK: - Other Payment Methods
 
     private var otherPaymentMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Other payment methods")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
                 id: "payment-link",
-                systemIcon: "link",
+                customIcon: {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
                 title: "Payment link",
                 description: "Send or request a payment to anyone"
             )
@@ -301,13 +324,6 @@ struct NewPaymentContentView: View {
                 title: "Onchain transfer",
                 description: "Deposit or withdraw USDC to any wallet"
             )
-
-            paymentMethodCard(
-                id: "claim-paylink",
-                systemIcon: "arrow.down.circle",
-                title: "Claim payment link",
-                description: "Paste a link to claim funds"
-            )
         }
     }
 
@@ -316,30 +332,35 @@ struct NewPaymentContentView: View {
     private var comingSoonSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Coming soon")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             comingSoonMethodCard(
-                systemIcon: "building.columns",
-                iconSize: 18,
                 title: "Bank Transfer",
-                description: "Buy assets directly from your bank"
+                description: "Buy assets directly from your bank",
+                icon: {
+                    BankFillIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 18, height: 18)
+                }
             )
 
             comingSoonMethodCard(
-                systemIcon: "envelope",
-                iconSize: 20,
                 title: "Pay to email",
-                description: "Send or request link to someone's inbox"
+                description: "Send or request link to someone's inbox",
+                icon: {
+                    MailLineIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 20, height: 18)
+                }
             )
         }
     }
 
-    private func comingSoonMethodCard(
-        systemIcon: String,
-        iconSize: CGFloat,
+    private func comingSoonMethodCard<Icon: View>(
         title: String,
-        description: String
+        description: String,
+        @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
         PaymentCard {
             ListRow(
@@ -347,7 +368,7 @@ struct NewPaymentContentView: View {
                 subtitle: description,
                 disabled: true,
                 leading: {
-                    DimMethodIcon(systemName: systemIcon, size: iconSize)
+                    DimMethodIconChrome(icon: icon)
                 },
                 trailing: {
                     ComingSoonPill()
@@ -356,24 +377,6 @@ struct NewPaymentContentView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), coming soon")
-    }
-
-    private func paymentMethodCard(
-        id: String,
-        systemIcon: String,
-        title: String,
-        description: String
-    ) -> some View {
-        paymentMethodCard(
-            id: id,
-            customIcon: {
-                Image(systemName: systemIcon)
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(.white)
-            },
-            title: title,
-            description: description
-        )
     }
 
     private func paymentMethodCard<Icon: View>(
@@ -409,9 +412,9 @@ struct NewPaymentContentView: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
+                ChevronRightIconShape()
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: 5, height: 8.5)
             }
             .padding(.vertical, 4)
             .padding(12)
@@ -424,30 +427,52 @@ struct NewPaymentContentView: View {
 
 // MARK: - Preview
 
-#Preview("Empty") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = []
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { _ in print("contact_tap") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
+private struct NewPaymentContentViewPreviewHost: View {
+    let contacts: [ContactOption]
+
+    var body: some View {
+        let vm = NewPaymentViewModel()
+        vm.visible = true
+        vm.showBack = true
+        vm.contacts = contacts
+        return ZStack(alignment: .bottom) {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            NewPaymentContentView(
+                viewModel: vm,
+                onBack: { print("back") },
+                onContactTap: { c in print("contact_\(c.tag)") },
+                onAddContactTap: { q in print("add_contact_\(q)") },
+                onGoToContactsTap: { print("go_to_contacts") },
+                onPaymentMethodTap: { id in print("method_\(id)") },
+                onDepositTap: { print("deposit") }
+            )
+
+            TabBarShell(viewModel: Self.previewTabBarViewModel())
+                .frame(height: 100)
+        }
+    }
+
+    /// Standard 4-tab layout used in production. Lets the previews render
+    /// with the same `TabBarShell` overlay React adds at runtime.
+    private static func previewTabBarViewModel() -> TabBarViewModel {
+        let vm = TabBarViewModel()
+        vm.activeTab = "payments"
+        vm.tabs = [
+            TabConfig(name: "index", label: "Home", icon: "house.fill"),
+            TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+            TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+            TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+        ]
+        return vm
     }
 }
 
+#Preview("Empty") {
+    NewPaymentContentViewPreviewHost(contacts: [])
+}
+
 #Preview("With Contacts") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = [
+    NewPaymentContentViewPreviewHost(contacts: [
         ContactOption(
             id: "1",
             name: "Alice",
@@ -469,17 +494,5 @@ struct NewPaymentContentView: View {
             address: "0xfeedface",
             addressKind: "tag"
         ),
-    ]
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { c in print("contact_\(c.tag)") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
-    }
+    ])
 }

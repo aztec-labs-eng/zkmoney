@@ -1,0 +1,222 @@
+# Deploy contracts (dev — gated, public)
+#
+# Mirror of deploy-contracts-staging.yml but targets the dev tier's dedicated
+# address-registry bucket + distribution. Writes addresses/<version>.json +
+# addresses/latest.json to S3, then invalidates `/addresses/latest.json` at
+# the edge so the new pointer is read on the next wallet/service fetch.
+#
+# Network defaults to `testnet` — the dev tier deploys against Aztec testnet.
+# The tier axis (dev/staging/prod) is orthogonal to the L2 network.
+#
+# Required GH secret (scoped to the `dev` environment):
+#   AWS_DEPLOY_ROLE_DEV — OIDC role from iac/envs/dev (s3:PutObject on the
+#                         registry bucket + cloudfront:CreateInvalidation on
+#                         the registry distribution + the SSM perms used by
+#                         deploy-backend-dev).
+#
+# Required GH variables (scoped to the `dev` environment):
+#   OBSIDION_REGISTRY_BUCKET             — S3 bucket name (output
+#                                          `address_registry_bucket_name`)
+#   OBSIDION_REGISTRY_DISTRIBUTION_ID    — CloudFront distribution ID (output
+#                                          `address_registry_distribution_id`).
+
+name: Deploy contracts (dev)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Contract version (e.g. 0.9.0)"
+        required: true
+        type: string
+      includes:
+        description: "Comma-separated contract names to deploy (empty = all)"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry-run only (no L1/L2 txs, no S3 write)"
+        required: false
+        type: boolean
+        default: false
+      deploy_l1:
+        description: "Also deploy L1 bridge contracts (MockERC20, TokenPortal, StealthDepositFactory). Default false — fresh tiers must enable this once."
+        required: false
+        type: boolean
+        default: false
+      force:
+        description: "Bypass per-contract idempotency checks (redeploys everything). Use only when you intentionally want to discard prior addresses."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-contracts-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to dev
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 9.14.4 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20, cache: pnpm }
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # Per-key fetches across three namespaces:
+          #   /common/  — shared across services
+          #   /deploy/  — deploy-specific keys
+          #   /compose/ — runtime-shared values reused at deploy time
+          #               (EMAIL_REGISTRY_URL — same hostname is wired into
+          #                the deployed email-registry contract and read by
+          #                the running service; no point duplicating)
+          #   /fees/    — OBSIDION_FPC_OPERATOR_KEY is the same key the
+          #               running fees service uses to sign approvals.
+          fetch() {
+            local path="$1"; local key="$2"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+          }
+          fetch /obsidion/dev/common/ ADMIN_SECRET_KEY
+          fetch /obsidion/dev/common/ L1_RPC_URL
+          fetch /obsidion/dev/deploy/ L1_PRIVATE_KEY
+          fetch /obsidion/dev/deploy/ DEPLOYER_PRIVATE_KEY
+          fetch /obsidion/dev/deploy/ GOOGLE_CLIENT_ID
+          fetch /obsidion/dev/compose/ EMAIL_REGISTRY_URL
+          fetch /obsidion/dev/fees/ OBSIDION_FPC_OPERATOR_KEY
+
+      # ─── Sync deploy checkpoint from S3 ──────────────────────────────────────
+      #
+      # `deploy.ts` uses `packages/backend/address-registry/deployed-contracts.json`
+      # as its idempotency checkpoint — every `deployIfNeeded` call reads it
+      # to decide whether to skip already-deployed contracts. The committed
+      # copy can be stale (it carries whatever the previous deploy wrote when
+      # someone last committed it). For workflow runs we want the
+      # *production* state to be the source of truth, not whatever happens
+      # to be on the checked-out branch.
+      #
+      # Fetch the current `addresses/latest.json` pointer from S3, then pull
+      # the per-version object it references, and write it on top of the
+      # local file. On a fresh tier (S3 empty) we initialize with `{}` so
+      # deploy.ts treats every contract as not-yet-deployed.
+      - name: Sync deploy checkpoint from S3
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+        run: |
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+
+          # Check existence with head-object — distinguishes "no such key"
+          # (NoSuchKey / 404) from real AWS errors. We treat NoSuchKey as
+          # "fresh tier" but bail on anything else so a broken S3 doesn't
+          # silently masquerade as an empty checkpoint and trigger a full
+          # accidental redeploy.
+          err=$(aws s3api head-object \
+                  --bucket "$S3_BUCKET" \
+                  --key "addresses/latest.json" 2>&1 >/dev/null || true)
+          if [ -z "$err" ]; then
+            aws s3 cp "s3://${S3_BUCKET}/addresses/latest.json" /tmp/latest.json
+            version=$(jq -r .version /tmp/latest.json)
+            if [ -z "$version" ] || [ "$version" = "null" ]; then
+              echo "::error::addresses/latest.json present but has no .version field"
+              exit 1
+            fi
+            aws s3 cp "s3://${S3_BUCKET}/addresses/${version}.json" "$dst"
+            echo "Hydrated deploy checkpoint from S3 version ${version}"
+          elif echo "$err" | grep -q "Not Found"; then
+            echo "No latest.json in S3 — fresh tier, starting from empty checkpoint"
+            echo '{}' > "$dst"
+          else
+            echo "::error::Unexpected error checking S3:"
+            echo "$err"
+            exit 1
+          fi
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+        run: |
+          set -euo pipefail
+          args=(--network testnet --version "${{ inputs.version }}")
+          if [ -n "${{ inputs.includes }}" ]; then
+            args+=(--includes "${{ inputs.includes }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dryrun)
+          fi
+          if [ "${{ inputs.deploy_l1 }}" = "true" ]; then
+            args+=(--deployL1)
+          fi
+          if [ "${{ inputs.force }}" = "true" ]; then
+            args+=(--force)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        # Bucket is tier-scoped (e.g. obsidion-address-registry-dev), so
+        # objects live at the bucket root under `addresses/`. The CloudFront
+        # distribution's `default_root_object = "addresses/latest.json"` reads
+        # from this exact path — no `dev/` prefix.
+        #
+        # The ENS resolver address is intentionally NOT carried in
+        # `l1Addresses.<network>.resolver` — the gateway reads it directly
+        # from `RESOLVER_ADDRESS` (SSM `/obsidion/dev/ens-gateway/`), so the
+        # per-release registry only carries values produced by the Aztec
+        # deploy itself.
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          src=packages/backend/address-registry/deployed-contracts.json
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${version}.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=31536000,immutable"
+          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json \
+            "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
+      - name: Invalidate /addresses/latest.json
+        if: ${{ inputs.dry_run != true }}
+        # `latest.json` is the only path with a short TTL (60s); per-version
+        # objects are immutable. Invalidate the pointer so the wallet picks up
+        # the new version on the next fetch instead of waiting for the TTL.
+        run: |
+          set -euo pipefail
+          aws cloudfront create-invalidation \
+            --distribution-id "${DISTRIBUTION_ID}" \
+            --paths "/addresses/latest.json"
+        env:
+          DISTRIBUTION_ID: ${{ vars.OBSIDION_REGISTRY_DISTRIBUTION_ID }}

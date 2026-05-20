@@ -28,6 +28,12 @@ public class NativeTabBarModule: Module {
                     view.viewModel.tabs = decoded
                 }
             }
+
+            Prop("isHidden") { (view, isHidden: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.isHidden = isHidden ?? false
+                }
+            }
         }
     }
 }

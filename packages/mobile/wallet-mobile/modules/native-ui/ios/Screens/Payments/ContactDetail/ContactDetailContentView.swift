@@ -23,17 +23,26 @@ struct ContactDetailContentView: View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
-            VStack(spacing: 0) {
+            // Chat fills the entire ZStack so the scroll view extends *behind*
+            // the bottom action bar. `bottomInset` reserves visual space so
+            // the latest bubble sits above the bar at rest, while older
+            // content scrolls under the bar through its fading backdrop.
+            Group {
                 if viewModel.messages.isEmpty {
-                    Spacer(minLength: 0)
-                    ContactDetailEmptyState()
-                    Spacer(minLength: 0)
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        ContactDetailEmptyState()
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.top, 100)
                 } else {
                     ContactChatHistoryView(
                         messages: viewModel.messages,
                         contact: viewModel.contact,
                         currentUserName: viewModel.currentUserName,
                         currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                        topInset: 124,
+                        bottomInset: 120,
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
@@ -44,17 +53,35 @@ struct ContactDetailContentView: View {
                     )
                     .padding(.horizontal, 24)
                 }
+            }
 
+            // Action bar overlay anchored to the bottom. The empty Spacer is
+            // layout-only (non-hit-testable) so taps on the chat above pass
+            // through; only the actionButtons themselves capture touches.
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
                 actionButtons
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
                     .padding(.top, 24)
+                    .padding(.bottom, 40)
+                    .background(alignment: .bottom) {
+                        AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+                            .ignoresSafeArea(edges: .bottom)
+                            .allowsHitTesting(false)
+                    }
             }
-            .padding(.top, 100)
 
             topBar
         }
         .colorScheme(.dark)
+        // The chat ScrollView extends behind the action bar (so content can
+        // fade under it). UIScrollView's default `delaysContentTouches=true`
+        // delays Button touches ~150ms to detect scrolls, which makes the
+        // Request/Send buttons feel sluggish and unreliable — especially the
+        // lower half that sits within the ScrollView's bounds. Disabling the
+        // delay on every UIScrollView in the hierarchy makes button taps
+        // register immediately.
+        .disableScrollViewTouchDelay()
         .opacity(viewModel.visible ? 1 : 0)
         .sheet(item: $selectedMessage) { message in
             detailSheet(for: message)
@@ -78,6 +105,11 @@ struct ContactDetailContentView: View {
                 )
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Actions
@@ -156,6 +188,30 @@ struct ContactDetailContentView: View {
                     selectedMessage = nil
                 }
             )
+        case .withdrawal:
+            // Onchain withdrawal — reuse the outgoing transfer detail sheet.
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: true),
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
+        case .deposit:
+            // Onchain deposit — reuse the incoming transfer detail sheet.
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: false),
+                amount: message.amount.replacingOccurrences(of: "-", with: "+"),
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
         }
     }
 }
@@ -165,15 +221,19 @@ struct ContactDetailContentView: View {
 /// fine on older OSes.
 private struct SheetPresentationModifier: ViewModifier {
     func body(content: Content) -> some View {
+        // System drag indicator is hidden — `ContactChatDetailSheet`
+        // renders its own `SheetDragHandle`, matching the convention used
+        // by every other sheet in the app (`ContactConfirmationSheet`,
+        // `CancelConfirmSheet`, `AddContactSheetView`, etc.).
         if #available(iOS 16.4, *) {
             content
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
                 .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDragIndicator(.hidden)
         } else {
             content
         }
@@ -228,6 +288,13 @@ private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -
                 timeLabel: "11:15",
                 amount: "-$25.00",
                 role: .outgoingSend(status: .confirmed)
+            ),
+            ContactChatMessage(
+                id: "3",
+                dateLabel: "04 February",
+                timeLabel: "15:15",
+                amount: "-$15.00",
+                role: .incomingReceive(status: .pending)
             ),
         ]
     }

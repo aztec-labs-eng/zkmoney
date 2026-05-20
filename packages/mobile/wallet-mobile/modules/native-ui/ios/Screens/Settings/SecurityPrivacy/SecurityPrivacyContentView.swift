@@ -69,7 +69,7 @@ struct SecurityPrivacyContentView: View {
 
     private var body_: some View {
         ZStack {
-            ProfileBackgroundView().ignoresSafeArea()
+            AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
@@ -87,10 +87,10 @@ struct SecurityPrivacyContentView: View {
     }
 
     private func groupedCard(title: String, items: [SecurityItemData]) -> some View {
-        TitledGlassRowCard(title: title) {
+        TitledGlassRowCard(title: title, horizontalPadding: 12, verticalPadding: 12) {
             ForEach(items) { item in
                 SettingsRow(
-                    icon: item.iconName,
+                    customIcon: AnyView(IconCircleChrome { iconShape(for: item.key) }),
                     label: item.displayLabel,
                     disabled: item.key == "signing-key" && viewModel.isRecovering,
                     onTap: { onItemTap?(item.key) }
@@ -98,17 +98,38 @@ struct SecurityPrivacyContentView: View {
                     HStack(spacing: 12) {
                         if item.needsAttention { WarningDot() }
                         if item.toggleable {
-                            Toggle("", isOn: Binding(
+                            GradientToggle(isOn: Binding(
                                 get: { item.toggleValue },
                                 set: { newValue in onBiometricsToggle?(newValue) }
                             ))
-                            .labelsHidden()
-                            .tint(Color(hex: "#2E6DFE"))
                         }
                         RowChevron()
                     }
                 }
             }
+        }
+    }
+
+    /// Maps a `SecurityItemData.key` to the matching Figma Streamline Remix
+    /// shape at 22pt — sized to read like the 24pt Figma glyph inside the
+    /// 44pt liquid-glass circle.
+    @ViewBuilder
+    private func iconShape(for key: String) -> some View {
+        switch key {
+        case "passkey":
+            AdminFillIconShape().fill(Color.white).frame(width: 22, height: 22)
+        case "email":
+            MailFillIconShape().fill(Color.white).frame(width: 22, height: 22)
+        case "biometrics":
+            FingerprintFillIconShape().fill(Color.white).frame(width: 22, height: 22)
+        case "secret-key":
+            UploadCloudFillIconShape().fill(Color.white).frame(width: 22, height: 22)
+        case "signing-key":
+            Key2FillIconShape().fill(Color.white).frame(width: 22, height: 22)
+        default:
+            Image(systemName: "questionmark.circle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(.white)
         }
     }
 

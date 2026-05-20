@@ -6,7 +6,7 @@ struct ActivityPinnedHeader: View {
     var onBack: () -> Void = {}
     var onFilter: () -> Void = {}
 
-    static let height: CGFloat = 180
+    static let height: CGFloat = 196
 
     var body: some View {
         VStack(spacing: 16) {
@@ -15,14 +15,19 @@ struct ActivityPinnedHeader: View {
                 onFilter: onFilter
             )
 
-            VStack(spacing: 8) {
+            VStack(spacing: 16) {
                 ActivitySearchBar(text: $searchText)
                     .padding(.horizontal, 24)
 
                 ActivityFilterPills(activeFilter: $activeFilter)
             }
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, 32)
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.85)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 }
 

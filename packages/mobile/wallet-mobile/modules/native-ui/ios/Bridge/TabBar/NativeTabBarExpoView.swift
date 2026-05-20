@@ -2,7 +2,7 @@ import ExpoModulesCore
 import SwiftUI
 
 public final class NativeTabBarExpoView: ExpoView {
-    private var hostingController: UIHostingController<TabBarContentView>?
+    private var hostingController: UIHostingController<TabBarShell>?
     let viewModel = TabBarViewModel()
 
     let onTabPress = EventDispatcher()
@@ -10,7 +10,7 @@ public final class NativeTabBarExpoView: ExpoView {
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = TabBarContentView(
+            let contentView = TabBarShell(
                 viewModel: viewModel,
                 onTabPress: { [weak self] tab in
                     self?.onTabPress(["tab": tab])

@@ -121,7 +121,7 @@ struct TabBarContentView: View {
             .modifier(LiquidGlassCapsuleModifier(
                 fallbackColor: AppTheme.tabBarActiveBackground,
                 tintColor: .white,
-                tintOpacity: 0.15
+                tintOpacity: 0.25
             ))
             .allowsHitTesting(false)
     }
@@ -148,7 +148,7 @@ struct TabBarContentView: View {
                     .frame(width: 24, height: 24)
 
                 Text(tab.label)
-                    .font(.appCaptionMedium)
+                    .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                     .foregroundColor(isFocused ? .white : AppTheme.inactiveTabText)
             }
             .background(
@@ -282,15 +282,23 @@ struct TabBarContentView: View {
         case "house.fill":
             HomeIconShape()
                 .fill(color)
-                .frame(width: 18, height: 18)
+                .frame(width: 22, height: 19.6)
         case "paperplane.fill":
             SendIconShape()
                 .fill(color)
                 .frame(width: 19, height: 17)
         case "clock.fill":
-            ClockIconShape()
+            HistoryClockIconShape()
+                .fill(color, style: FillStyle(eoFill: true))
+                .frame(width: 20, height: 20)
+        case "arrow.up.arrow.down":
+            PaymentsArrowsIconShape()
                 .fill(color)
-                .frame(width: 21, height: 21)
+                .frame(width: 20, height: 18)
+        case "person.crop.circle.fill", "person.fill":
+            ProfileSilhouetteIconShape()
+                .fill(color, style: FillStyle(eoFill: true))
+                .frame(width: 16, height: 21)
         default:
             Image(systemName: key)
                 .font(.appSectionHeadMedium)
@@ -308,6 +316,10 @@ private extension Array {
 class TabBarViewModel: ObservableObject {
     @Published var activeTab: String = "index"
     @Published var tabs: [TabConfig] = []
+    /// When true, the shell slides the tab bar off-screen and fades it out.
+    /// Driven from React via the `isHidden` prop on `<NativeTabBarView>`
+    /// (e.g. while a bottom sheet is open).
+    @Published var isHidden: Bool = false
 }
 
 // MARK: - Preview

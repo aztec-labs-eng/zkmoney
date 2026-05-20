@@ -152,6 +152,11 @@ struct EditTagSheetContentView: View {
 
     private func submitIfEligible() {
         guard !submitDisabled else { return }
+        // Drop focus first so the keyboard dismisses immediately. The
+        // `.onChange(of: viewModel.visible)` backstop only fires once React
+        // closes the sheet, which can lag behind the tap by enough to leave
+        // the keyboard hanging.
+        isFocused = false
         onSubmit?(trimmedInput)
     }
 

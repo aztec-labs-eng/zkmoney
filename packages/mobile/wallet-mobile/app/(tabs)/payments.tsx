@@ -17,6 +17,7 @@ import {
   NativeNewPaymentView,
   NativeOnchainTransferSheetView,
   NativeAddContactSheetView,
+  NativePaymentLinkIntroSheetView,
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
@@ -110,6 +111,7 @@ export default function PaymentsTab() {
   const [contactsViewVisible, setContactsViewVisible] = useState(false)
   const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
+  const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
@@ -124,6 +126,7 @@ export default function PaymentsTab() {
     contactDetailVisible ||
       amountFlowVisible ||
       sendLinkVisible ||
+      paymentLinkIntroVisible ||
       claimPaylinkVisible ||
       onchainTransferVisible,
   )
@@ -132,8 +135,11 @@ export default function PaymentsTab() {
     contactDetailVisible ||
     amountFlowVisible ||
     sendLinkVisible ||
+    paymentLinkIntroVisible ||
     claimPaylinkVisible ||
-    onchainTransferVisible
+    onchainTransferVisible ||
+    addContactSheet.sheetProps.visible ||
+    selectedTx !== null
 
   useEffect(() => {
     setTabBarHidden(paymentsOverlayHidesTabBar)
@@ -196,10 +202,14 @@ export default function PaymentsTab() {
   // ─── Send / Request flow ────────────────────────────────────────────────
 
   const onSendComplete = useCallback(() => {
-    setSelectedContact(null)
-    setContactDetailVisible(false)
+    // Close the amount-entry sheet but keep `selectedContact` so the user
+    // lands back on `ContactDetail` for the same contact — they can see
+    // the new transaction appear in the chat history. Previously this
+    // also cleared `selectedContact` and hid `ContactDetail`, which
+    // bounced the user all the way back to the NewPayment root.
     setAmountFlowVisible(false)
-  }, [setContactDetailVisible, setAmountFlowVisible])
+    setContactDetailVisible(true)
+  }, [setAmountFlowVisible, setContactDetailVisible])
 
   const onRequestComplete = useCallback(() => {
     setAmountFlowVisible(false)
@@ -402,7 +412,10 @@ export default function PaymentsTab() {
         onPaymentMethodTap={(event) => {
           const id = event.nativeEvent.id
           if (id === "payment-link") {
-            setSendLinkVisible(true)
+            // Show the intro bottom-sheet over NewPayment. The user picks
+            // "Send payment" (or dismisses) from there; only then does the
+            // full-screen `SendFundsLinkNative` modal open at the amount step.
+            setPaymentLinkIntroVisible(true)
           } else if (id === "onchain-transfer") {
             openOnchainTransferSheet()
           } else if (id === "claim-paylink") {
@@ -437,6 +450,17 @@ export default function PaymentsTab() {
         style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
         pointerEvents={addContactSheet.sheetProps.visible ? "auto" : "none"}
         {...addContactSheet.sheetProps}
+      />
+
+      <NativePaymentLinkIntroSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={paymentLinkIntroVisible ? "auto" : "none"}
+        visible={paymentLinkIntroVisible}
+        onDismiss={() => setPaymentLinkIntroVisible(false)}
+        onSendPayment={() => {
+          setPaymentLinkIntroVisible(false)
+          setSendLinkVisible(true)
+        }}
       />
 
       <NativeContactDetailView
