@@ -1,11 +1,11 @@
 /**
- * Cancel-tx-request unit tests for `ObsidionWallet.proveCancel` (U5a).
+ * Cancel-tx-request unit tests for `ObsidionWallet.proveCancel`.
  *
  * Mock PXE / mock node — no sandbox required. Verifies:
  *   - Happy path: persisted record + receipt mocked as not-yet-mined → returns
  *     `{ provenCancelTx, cancelTxHash }`.
- *   - R6 skip: `receipt.isMined() === true` → `{ skipped: 'already-mined' }`.
- *   - R6 robustness (round-6 BLOCKER #1 fix): `getTxReceipt` throws / returns
+ *   - Pre-mine skip: `receipt.isMined() === true` → `{ skipped: 'already-mined' }`.
+ *   - Pre-mine robustness: `getTxReceipt` throws / returns
  *     undefined / returns DROPPED / throws unknown-tx — all proceed to prove.
  *   - NoPendingTxRecord: store has no record → rejects with that error.
  *   - Concurrency: regular `wallet.sendTx` mid-prove → throws
@@ -213,7 +213,7 @@ afterEach(() => {
 describe("ObsidionWallet.proveCancel — happy path", () => {
   it("returns { provenCancelTx, cancelTxHash } when receipt is not-yet-mined", async () => {
     const build = buildStubWallet({
-      // Receipt absent — caller proceeds (R6 robustness path: undefined).
+      // Receipt absent — caller proceeds (robustness path: undefined).
       getTxReceipt: async () => undefined,
     })
     const record = await seedRecord(build.store)
@@ -232,7 +232,7 @@ describe("ObsidionWallet.proveCancel — happy path", () => {
   })
 })
 
-describe("ObsidionWallet.proveCancel — R6 pre-mine probe", () => {
+describe("ObsidionWallet.proveCancel — pre-mine probe", () => {
   it("skips when receipt.isMined() === true (positive evidence)", async () => {
     const build = buildStubWallet({
       getTxReceipt: async () => ({ isMined: () => true, status: "proven" }),

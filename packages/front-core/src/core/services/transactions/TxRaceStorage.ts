@@ -3,7 +3,7 @@
  * Speed Up race lifecycle.
  *
  * Singleton on top of `RecordStorage<TxRaceRecord>` wrapped through
- * `EncryptedStorageAdapter`. The encryption requirement is the same R19
+ * `EncryptedStorageAdapter`. The encryption requirement is the same
  * argument as `PendingTxStore`: the record carries the `replacementTxHash`
  * and the cancel/speedup discriminator, both of which are user-correlatable
  * metadata.
@@ -88,7 +88,7 @@ export class TxRaceStorage {
 
   /**
    * Singleton accessor. The adapter MUST be an `EncryptedStorageAdapter` —
-   * mirrors the brand-check in `PendingTxStore` (R19). First call must pass
+   * mirrors the brand-check in `PendingTxStore`. First call must pass
    * an adapter; subsequent calls return the same instance.
    */
   static get(storage?: IStorageAdapter): TxRaceStorage {
@@ -102,7 +102,7 @@ export class TxRaceStorage {
         throw new Error(
           "TxRaceStorage requires an EncryptedStorageAdapter — passing a plain " +
             "IStorageAdapter is rejected because the persisted record contains " +
-            "the replacement tx hash and cancel/speedup discriminator (R19).",
+            "the replacement tx hash and cancel/speedup discriminator.",
         )
       }
       TxRaceStorage.instance = new TxRaceStorage(storage)

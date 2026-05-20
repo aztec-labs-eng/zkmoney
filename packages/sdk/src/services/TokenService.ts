@@ -1,13 +1,14 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
+import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
-import { ContractName, ObsidionTokenContract } from "@obsidion/contracts"
+import { ContractName, ObsidionTokenContract, type TransferEvent } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
+import { TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
 
 export type Token = {
@@ -16,6 +17,25 @@ export type Token = {
   symbol: string
   decimals: number
   logo?: string
+}
+
+export type TokenTransferEventMessage = {
+  ciphertext: Fr[]
+  recipient: AztecAddress
+  contractAddress: AztecAddress
+  txHash: TxHash
+  anchorBlockTimestamp: bigint
+  blockNumber: number
+}
+
+export type TokenTransferEventClaims = {
+  sender: AztecAddress
+  recipient: AztecAddress
+  amount: string | number | bigint
+  blockNumber: number | bigint
+  txHash?: TxHash
+  recipientAccount?: Account
+  useRawAmount?: boolean
 }
 
 export class TokenService extends ServiceContractBase {
@@ -172,7 +192,7 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    // Merge the caller-supplied `operationId` (U1: async-send plan) onto the
+    // Merge the caller-supplied `operationId` onto the
     // send options so it lands on `wallet.sendTx`'s opts via `interaction.send`.
     // `ServiceBase.sendAndWait` spreads `options.sendOptions` into the wallet
     // call; the op id has to live on the same object that gets spread.
@@ -212,24 +232,89 @@ export class TokenService extends ServiceContractBase {
       amount,
       humanReadableAmount,
       recipient,
+      offchainMessages,
     }: {
       txHash: string
-      receipt: unknown
+      receipt: TxReceipt
       amount: bigint
       humanReadableAmount: string
       recipient: AztecAddress
+      offchainMessages: OffchainMessage[]
     }) => ({
       txHash,
       receipt,
       amount,
       humanReadableAmount,
       recipient: recipient.toString(),
+      transferEventMessage: this.buildTransferEventMessage({
+        offchainMessages,
+        recipient,
+        txHash: TxHash.fromString(txHash),
+        receipt,
+      }),
     })
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions,
       profile: options?.profile,
     })
+  }
+
+  public async consumeTransferEventAndVerifyClaims(
+    message: TokenTransferEventMessage,
+    claims: TokenTransferEventClaims,
+  ): Promise<boolean> {
+    try {
+      const tokenContract = await this.requireTokenContract()
+      const expectedAmount = claims.useRawAmount
+        ? BigInt(claims.amount)
+        : await this.parseAmount(claims.amount.toString())
+      const expectedTxHash = claims.txHash ?? message.txHash
+      const eventBlock = BlockNumber(Number(claims.blockNumber))
+      const toBlock = BlockNumber(eventBlock + 1)
+
+      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
+      if (!message.recipient.equals(claims.recipient)) return false
+      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
+
+      await tokenContract.methods
+        .offchain_receive([
+          {
+            ciphertext: message.ciphertext,
+            recipient: message.recipient,
+            // eslint-disable-next-line camelcase
+            tx_hash: message.txHash.hash,
+            // eslint-disable-next-line camelcase
+            anchor_block_timestamp: message.anchorBlockTimestamp,
+          },
+        ])
+        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
+
+      const events = await this.wallet.getPrivateEvents<TransferEvent>(
+        ObsidionTokenContract.events.TransferEvent,
+        {
+          contractAddress: this.requireTokenAddress(),
+          txHash: expectedTxHash,
+          fromBlock: eventBlock,
+          toBlock: toBlock,
+          scopes: [claims.recipient],
+        },
+      )
+      console.log("[xmtp-testnet] events", {
+        eventBlock,
+        toBlock,
+        events,
+      })
+      return events.some(({ event }) => {
+        return (
+          this.addressesEqual(event.from, claims.sender) &&
+          this.addressesEqual(event.to, claims.recipient) &&
+          BigInt(event.amount) === expectedAmount
+        )
+      })
+    } catch {
+      return false
+    }
   }
 
   public async mintToken(
@@ -312,17 +397,14 @@ export class TokenService extends ServiceContractBase {
       tokenArtifact,
       [name, symbol, decimals, minter, admin],
       "constructor_with_minter",
+      { salt: Fr.random(), universalDeploy: true },
     )
 
     if (options?.profile) {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod.send({
-      contractAddressSalt: Fr.random(),
-      universalDeploy: true,
-      ...sendOptions,
-    })
+    const deploy = await deployMethod.send(sendOptions)
 
     this.tokenContract = deploy.contract as ObsidionTokenContract
     this.contractAddress = this.tokenContract.address
@@ -363,6 +445,100 @@ export class TokenService extends ServiceContractBase {
     if (numAmount <= 0) {
       throw new Error(`${operation} amount must be greater than zero`)
     }
+  }
+
+  private buildTransferEventMessage({
+    offchainMessages,
+    recipient,
+    txHash,
+    receipt,
+  }: {
+    offchainMessages: OffchainMessage[]
+    recipient: AztecAddress
+    txHash: TxHash
+    receipt: TxReceipt
+  }): TokenTransferEventMessage | undefined {
+    const blockNumber = receipt.blockNumber
+    if (blockNumber === undefined) {
+      return undefined
+    }
+
+    return this.buildPreMineTransferEventMessage({
+      offchainMessages,
+      recipient,
+      txHash,
+      blockNumber: Number(blockNumber),
+    })
+  }
+
+  /**
+   * Pre-mine variant of `buildTransferEventMessage`. Used by the XMTP
+   * early-broadcast call site (`usePaymentFlow`) at txHash-time — i.e.
+   * immediately after `aztecNode.sendTx` returns, BEFORE the receipt
+   * exists. The caller supplies the current node head as the
+   * `blockNumber` hint; the receiver overrides it with the receipt-derived
+   * block before verifying (codec is unchanged).
+   *
+   * Unlike the private post-mine helper, this does NOT short-circuit on a
+   * missing `blockNumber` — the caller always provides one. It still
+   * returns `undefined` when no matching offchain message exists for the
+   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
+   * recipient mismatch).
+   *
+   * Inputs the caller already has at txHash-time:
+   *   - `offchainMessages`: from `result.sentTx`
+   *   - `recipient`: the send target
+   *   - `txHash`: the resolved `result.txHash`
+   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
+   */
+  public buildPreMineTransferEventMessage({
+    offchainMessages,
+    recipient,
+    txHash,
+    blockNumber,
+  }: {
+    offchainMessages: OffchainMessage[]
+    recipient: AztecAddress
+    txHash: TxHash
+    blockNumber: number
+  }): TokenTransferEventMessage | undefined {
+    const message = offchainMessages.find(
+      (candidate) =>
+        candidate.contractAddress.equals(this.requireTokenAddress()) &&
+        candidate.recipient.equals(recipient),
+    )
+
+    if (!message) {
+      return undefined
+    }
+
+    return {
+      ciphertext: message.payload,
+      recipient: message.recipient,
+      contractAddress: message.contractAddress,
+      txHash,
+      anchorBlockTimestamp: message.anchorBlockTimestamp,
+      blockNumber,
+    }
+  }
+
+  // TODO: These should be generic helpers, could just be asserts
+  private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
+    const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
+    if (typeof equals === "function") {
+      return equals.call(actual, expected)
+    }
+
+    const toString = (actual as { toString?: () => string } | undefined)?.toString
+    if (typeof toString !== "function") {
+      return false
+    }
+
+    return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
+  }
+
+  private txHashesEqual(left: TxHash, right: TxHash): boolean {
+    return left.equals(right)
   }
 
   // ============================================================

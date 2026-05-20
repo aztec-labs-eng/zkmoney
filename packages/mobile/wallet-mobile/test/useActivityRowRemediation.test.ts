@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Tests for `useActivityRowRemediation` (U11).
+ * Tests for `useActivityRowRemediation`.
  *
  * Covers all plan-listed scenarios (lines 1346-1354):
  *  1.  Happy path Cancel immediately.
@@ -12,7 +12,7 @@
  *  4.  Mutual exclusion.
  *  5.  Missing record at SDK boundary (`NoPendingTxRecord`).
  *  6.  TTL eviction.
- *  7.  R6 already-mined skip.
+ *  7.  Already-mined skip.
  *  8.  Cold-launch with persisted race record.
  *  9.  Cross-nonce guard `'another-prove-in-progress'`.
  *  10. Cross-nonce guard `'draft-held'`.
@@ -157,7 +157,7 @@ function makeRow({
   return { canShowCancel, submittedAt, synthRow }
 }
 
-// speedup-smoke U4 (round-3 NICE-TO-HAVE 1): functional pending-store
+// speedup-smoke: functional pending-store
 // harness. Returns a wallet whose `pendingTxStore` honors a mutable
 // record map and lets tests fire `onUpdated` events synchronously to
 // drive the hook's MINING-window pending-record wait.
@@ -218,7 +218,7 @@ function resetState() {
 
 // ─── Tests ────────────────────────────────────────────────────────────────
 
-describe("useActivityRowRemediation (U11)", () => {
+describe("useActivityRowRemediation", () => {
   beforeEach(() => {
     resetState()
   })
@@ -292,7 +292,7 @@ describe("useActivityRowRemediation (U11)", () => {
     expect(result.current.canCancel).toBe(false)
   })
 
-  it("scenario 7: R6 already-mined skip — proveCancel returns skipped → startRace called with undefined replacement", async () => {
+  it("scenario 7: already-mined skip — proveCancel returns skipped → startRace called with undefined replacement", async () => {
     const wallet = makeWallet()
     wallet.proveCancel.mockResolvedValue({ skipped: "already-mined" })
     const service = makeService()

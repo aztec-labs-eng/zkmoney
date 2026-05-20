@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * SendFundsLinkNative — U6 cancel-orchestrator wiring tests for the refund
+ * SendFundsLinkNative — cancel-orchestrator wiring tests for the refund
  * branch.
  *
  * The hook-level `useInFlowCancel` state machine (4-branch, double-tap
@@ -16,7 +16,7 @@
  *     hook's `isCancelled` callback flips synchronously on the post-
  *     dispatch Cancel / Back tap.
  *   - The `"success"` step is entered synchronously on the post-dispatch
- *     Cancel / Back tap (U2 immediate-dismiss; the wrapper sets it before
+ *     Cancel / Back tap (immediate-dismiss; the wrapper sets it before
  *     calling the hook so the `'no-active-prove'` / `'suspended-no-op'`
  *     paths also land on `"success"` without waiting for the hook to fire
  *     `onCleaningUp`). The previous `"refund-cleaning-up"` intermediate
@@ -116,14 +116,10 @@ vi.mock("@obsidion/proving-progress", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
-  TransactionService: {
+  TxLifecycleService: {
     getInstance: () => ({
       startTrackingTx: mocks.startTrackingTxImpl,
       completeTransaction: mocks.completeTransaction,
-    }),
-  },
-  TxLifecycleService: {
-    getInstance: () => ({
       cancelPreSubmitByQueueId: mocks.cancelPreSubmitByQueueId,
     }),
   },
@@ -160,8 +156,8 @@ vi.mock("expo-clipboard", () => ({
   setStringAsync: vi.fn(async () => undefined),
 }))
 
-vi.mock("../../src/profile/useSenderIdentity", () => ({
-  useSenderIdentity: () => ({ name: "Alice", handle: "@alice" }),
+vi.mock("../../src/profile/useUserProfile", () => ({
+  useCurrentWalletIdentity: () => ({ tag: "alice", name: "Alice", handle: "@alice" }),
 }))
 
 vi.mock("../../modules/native-ui", () => ({
@@ -258,7 +254,7 @@ afterEach(() => {
 
 // ─── Tests ────────────────────────────────────────────────────────────────
 
-describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () => {
+describe("SendFundsLinkNative — cancel-orchestrator wiring (refund)", () => {
   it("happy-path refund cancel: onCancelPaylink → 'refunding' with Cancel button → onRefundCancel → 'success' (immediate-dismiss) → emit + writeback", async () => {
     // Block refundDirectPaylink so the refunding window stays open until
     // the test resolves it. The hook is responsible for writing CANCELLED.
@@ -269,7 +265,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
           resolveRefund = res
         }),
     )
-    // Keep getCurrentOperationContext truthy so the U1 sync-flush inside
+    // Keep getCurrentOperationContext truthy so the sync-flush inside
     // cancel() does NOT fire the immediate-clear path — we want the
     // standard 'aborted-local' flow where the wrapper sets step to
     // "success" and the hook's onCleaningUp also sets "success"
@@ -300,7 +296,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
 
     // Tap the dedicated Cancel button → ids-first path. The hook's
     // `requestLocalCancel` is invoked and returns 'aborted-local'; the
-    // wrapper synchronously sets step to "success" (U2 immediate-dismiss),
+    // wrapper synchronously sets step to "success" (immediate-dismiss),
     // and the hook's onCleaningUp also sets "success" (idempotent).
     await act(async () => {
       ;(getProps().onRefundCancel as () => void)()
@@ -401,8 +397,8 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
     expect(getProps().step).toBe("refunding")
 
     // Cancel triggers requestLocalCancel → 'too-late' → onTooLate alert
-    // + onDone. The wrapper synchronously sets step to "success" (U2
-    // immediate-dismiss; the ids-first branch is unconditional), but the
+    // + onDone. The wrapper synchronously sets step to "success"
+    // (immediate-dismiss; the ids-first branch is unconditional), but the
     // hook's `onTooLate` then dismisses via onDone() so the user sees
     // the activity row instead of the success screen.
     await act(async () => {
@@ -417,7 +413,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
     await flushMicrotasks()
   })
 
-  it("'no-active-prove' branch: hook short-circuits (no emit, no writeback) but wrapper still transitions UI to 'success' (U2 immediate-dismiss); AbortError result then terminalizes the stranded row AND unblocks a second refund attempt (round-3 SHOULD-FIX)", async () => {
+  it("'no-active-prove' branch: hook short-circuits (no emit, no writeback) but wrapper still transitions UI to 'success' (immediate-dismiss); AbortError result then terminalizes the stranded row AND unblocks a second refund attempt", async () => {
     let resolveRefund: ((r: PaylinkResult) => void) | undefined
     mocks.refundDirectPaylink.mockImplementationOnce(
       () =>
@@ -440,15 +436,15 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
       ;(getProps().onRefundCancel as () => void)()
     })
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
-    // Wrapper-level setLinkStep("success") covers this path (U2 round-2
+    // Wrapper-level setLinkStep("success") covers this path (round-2
     // MUST-FIX): with the hook short-circuited, only the wrapper moves
     // the UI back. Without this, step would be stranded on "refunding".
     expect(getProps().step).toBe("success")
     expect(mocks.emitTerminalState).not.toHaveBeenCalled()
     expect(mocks.cancelPreSubmitByQueueId).not.toHaveBeenCalled()
 
-    // Resolve refund with AbortError. Round-3 SHOULD-FIX (Codex): pre-fix,
-    // the AbortError branch returned without cleaning up — refs stayed
+    // Resolve refund with AbortError. Pre-fix, the AbortError branch
+    // returned without cleaning up — refs stayed
     // stuck because neither onCleaningUp nor onPreDispatchAbortTerminalized
     // fired in the no-active path. Post-fix, the helper terminalizes the
     // synth row and clears the four refund refs.
@@ -505,7 +501,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
 
     // Tap OS/nav Back. Same body as the Cancel button — delegates to the
     // refund hook's cancel() and synchronously sets step to "success"
-    // (U2 immediate-dismiss).
+    // (immediate-dismiss).
     await act(async () => {
       ;(getProps().onBack as () => void)()
     })
@@ -522,7 +518,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
     await flushMicrotasks()
   })
 
-  it("double-tap on refund Cancel after U2 dismiss: second tap is swallowed by the wrapper's linkStep guard (no extra requestLocalCancel)", async () => {
+  it("double-tap on refund Cancel after dismiss: second tap is swallowed by the wrapper's linkStep guard (no extra requestLocalCancel)", async () => {
     let resolveRefund: ((r: PaylinkResult) => void) | undefined
     mocks.refundDirectPaylink.mockImplementation(
       () =>
@@ -544,7 +540,7 @@ describe("SendFundsLinkNative — U6 cancel-orchestrator wiring (refund)", () =>
     await act(async () => {
       ;(getProps().onRefundCancel as () => void)()
     })
-    // After U2 immediate-dismiss, step is "success" (not "refund-cleaning-up").
+    // After immediate-dismiss, step is "success" (not "refund-cleaning-up").
     expect(getProps().step).toBe("success")
     expect(mocks.requestLocalCancel).toHaveBeenCalledTimes(1)
 

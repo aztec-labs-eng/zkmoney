@@ -3,6 +3,17 @@ export type SecurityLevel = "low" | "medium" | "high"
 export type ZkPassportState = "unverified" | "verified"
 export type XAccountState = "unlinked" | "linked"
 
+export interface CurrentWalletIdentity {
+  /** Lowercase tag without leading `@`; empty when unavailable/not-loaded. */
+  tag: string
+  /** `@tag` when a tag is known; empty otherwise. */
+  handle: string
+  /** Display name derived from tag until profile owns a separate name field. */
+  name: string
+  /** Hex AztecAddress for the active account, if one is available. */
+  l2Address?: string
+}
+
 export type OpenExternalUrlKind =
   | "twitter"
   | "app-store"
@@ -60,13 +71,13 @@ export interface UserProfileAppInfo {
 }
 
 /**
- * Aggregated profile shape threaded through every Profile native view.
+ * Aggregated profile/settings shape threaded through every Profile native view.
  *
  * Structural allow-list: fields are booleans, enums, masked strings, or
  * metadata. Raw secret-key or credential material MUST NOT be added here.
  * The boundary is enforced by `types-secret-boundary.test.ts`.
  */
-export interface UserProfile {
+export interface UserProfileSettings {
   identity: UserProfileIdentity
   visibility: UserProfileVisibility
   notifications: UserProfileNotifications
@@ -82,7 +93,7 @@ export interface SecurityLevelSignals {
   signingKeyBackup: boolean
 }
 
-/** Persisted shape of `UserProfileStorage`. Subset of `UserProfile`. */
+/** Persisted shape of `UserProfileStorage`. Subset of `UserProfileSettings`. */
 export interface PersistedUserProfile {
   tag?: string
   email?: string

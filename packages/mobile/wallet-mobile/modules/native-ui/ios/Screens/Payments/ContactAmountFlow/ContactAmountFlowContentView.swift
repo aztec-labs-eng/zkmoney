@@ -11,7 +11,7 @@ import SwiftUI
 /// - `failed`   → cards + ContactConfirmationSheet (mode: .failed)
 /// - `success`  → SendSuccessView covering everything
 ///
-/// U1 cancel-refactor: the modal stays mounted from Confirm tap through
+/// the modal stays mounted from Confirm tap through
 /// `result.txHash` resolution, with `mode`-driven rendering replacing the
 /// previous `confirm` modal + full-screen `provingOverlay` flicker.
 struct ContactAmountFlowContentView: View {
@@ -24,7 +24,7 @@ struct ContactAmountFlowContentView: View {
     var onDone: () -> Void = {}
     var onRetry: () -> Void = {}
     /// User tapped Cancel during the in-flow proving step. Calls
-    /// `wallet.requestLocalCancel()` (U1 cancel-refactor — abort, not park).
+    /// `wallet.requestLocalCancel()` (abort, not park).
     var onRequestLocalCancel: () -> Void = {}
     /// User tapped "View in Activity" on the submitted-tracking-failed
     /// failure UI. Dismisses the modal and navigates to activity tab.
@@ -49,7 +49,7 @@ struct ContactAmountFlowContentView: View {
 
     var body: some View {
         ZStack {
-            // "handed-off" (U1 async-send): the React layer has dispatched the
+            // "handed-off": the React layer has dispatched the
             // wallet send and is about to flip `visible` to false so the user
             // lands on the activity tab. Hide mainContent like "success" so we
             // don't flash back to the amount-entry view between transitions.
@@ -126,7 +126,7 @@ struct ContactAmountFlowContentView: View {
         }
     }
 
-    /// U1 cancel-refactor: the modal stays mounted across confirm/sending/
+    /// the modal stays mounted across confirm/sending/
     /// failed states. The SET handler only fires `onCancelConfirm` when
     /// step is "confirm" — during the other states a swipe-down is disabled
     /// by `interactiveDismissDisabled` (sending) or flows through the
@@ -311,7 +311,7 @@ struct ContactAmountFlowContentView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            // U9: when the parked-prove hook has surfaced a button state
+            // when the parked-prove hook has surfaced a button state
             // (held / failed), it overrides the standard CTA. Otherwise
             // we render the legacy Send / Try again button.
             if let parkedState = viewModel.parkedSendButtonState {
@@ -390,7 +390,7 @@ struct ContactAmountFlowContentView: View {
             )
     }
 
-    // U1 cancel-refactor: the proving-overlay block is removed. The modal
+    // the proving-overlay block is removed. The modal
     // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
     // failed states and renders the proving-stage text + Cancel button +
     // failed-state CTAs inline via its `sheetState` prop.
@@ -432,7 +432,7 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
     }
 }
 
-/// U9: matches the U8 hook's `parkedSendButtonState` shape one-for-one.
+/// matches the hook's `parkedSendButtonState` shape one-for-one.
 /// Optional `failedReason` carries the parked-prove failure message that
 /// renders above the Send button when a prior attempt failed.
 struct ParkedSendButtonState: Equatable {
@@ -464,14 +464,14 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var provingElapsed: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
-    /// U1 cancel-refactor: failure discriminator for the `.failed` mode of
+    /// failure discriminator for the `.failed` mode of
     /// `ContactConfirmationSheet`. "generic" → "Try again"; "submitted-tracking-failed"
     /// → "View in Activity"; "cancel-failed" → "Retry cancel". React drives
     /// this from `usePaymentFlow` based on the catch-classified error.
     @Published var failureKind: String = "generic"
-    /// U9: optional override for the Send-button rendering on the
+    /// optional override for the Send-button rendering on the
     /// user-input view. Nil → standard CTA; non-nil → parked-prove
-    /// rendering (held / failed states). Mirrors the U8 hook surface.
+    /// rendering (held / failed states). Mirrors the hook surface.
     @Published var parkedSendButtonState: ParkedSendButtonState? = nil
 }
 

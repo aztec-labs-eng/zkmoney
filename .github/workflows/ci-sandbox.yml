@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260421
+  AZTEC_VERSION: 4.3.0-nightly.20260513
   USE_LOCAL_ARTIFACT: "true"
 
 jobs:
@@ -43,6 +43,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Cache contract artifacts
         id: cache-contracts
@@ -54,13 +55,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         if: steps.cache-contracts.outputs.cache-hit != 'true'
@@ -113,13 +110,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -189,6 +182,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
@@ -199,13 +193,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -268,8 +258,8 @@ jobs:
       - name: Run Email Registry Obsidion Account Tests
         run: cd packages/sdk && pnpm test -- emailRegistryObsidionAccount.test.ts
 
-      # - name: Run Identity Registry Tests
-      #   run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
+      - name: Run Identity Registry Tests
+        run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
 
       - name: Run Token Service Tests
         run: cd packages/sdk && pnpm test -- token/
@@ -283,10 +273,8 @@ jobs:
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
-      # paylink_zkpName stays disabled — zkPassport claim flow has independent v4.3.0 drift
-      # unrelated to the process_message fix (refund flows pass). Revisit separately.
-      # - name: Run Paylink ZKP Name Tests
-      #   run: cd packages/sdk && pnpm test -- paylink/zkpName
+      - name: Run Paylink ZKP Name Tests
+        run: cd packages/sdk && pnpm test -- paylink/zkpName
 
       # - name: Run Paylink Twitter Tests
       #   run: cd packages/sdk && pnpm test -- paylink/twitter
@@ -323,6 +311,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
@@ -333,13 +322,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -415,6 +400,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
@@ -425,13 +411,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -516,6 +498,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
@@ -526,13 +509,9 @@ jobs:
             hashFiles('packages/contracts/contracts/**/src/**/*.nr',
             'packages/contracts/contracts/**/Nargo.toml',
             'packages/contracts/circuits/**/src/**/*.nr',
-            'packages/contracts/circuits/**/Nargo.toml',
-            'scripts/build_contracts.sh',
+            'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
-            'packages/sdk/package.json',
-            'package.json',
-            'pnpm-lock.yaml',
-            'pnpm-workspace.yaml') }}
+            'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4

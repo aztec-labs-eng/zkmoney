@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import { assert } from "ts-essentials"
-import { TransactionService, getEstTime, TokenStorage } from "../core"
+import { TxLifecycleService, getEstTime, TokenStorage } from "../core"
 import { FaucetActionEnum, TokenInTxService } from "src/types"
 import {
   ContractName,
@@ -14,13 +14,13 @@ import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 export function useFaucet(bridgeService: TokenBridgeService | null) {
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
-      const transactionService = TransactionService.getInstance()
+      const txLifecycleService = TxLifecycleService.getInstance()
 
       if (!bridgeService) {
         throw new Error("Bridge Service not available")
       }
 
-      const newQueueId = await transactionService.startTrackingTx(
+      const newQueueId = await txLifecycleService.startTrackingTx(
         FaucetActionEnum.FAUCET,
         await getEstTime(150000),
         bridgeService,
@@ -63,17 +63,17 @@ export function useFaucet(bridgeService: TokenBridgeService | null) {
           price: getPriceForSymbol(token.symbol),
         })
 
-        transactionService.recordTransaction(newQueueId, txHash, FaucetActionEnum.FAUCET, {
+        txLifecycleService.recordTransaction(newQueueId, txHash, FaucetActionEnum.FAUCET, {
           token: receivedTokens[0],
         })
 
         await result.txPromise
 
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
+        txLifecycleService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txHash)
 
         return token
       } catch (error: any) {
-        transactionService.completeTransaction(
+        txLifecycleService.completeTransaction(
           newQueueId,
           QueueStatus.FAILED,
           error instanceof Error ? error.message : "Failed to get faucet tokens",

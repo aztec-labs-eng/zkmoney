@@ -1,7 +1,7 @@
 /**
  * Unit tests for `TestAlphaAuthService` covering the MasterKeyVault
  * round-trip, K256/MSK isolation, getDerivedKey output equality with
- * poseidon2HashWithSeparator, and R10 partial-state recovery.
+ * poseidon2HashWithSeparator, and partial-state recovery.
  *
  * Pattern reference: MobileAlphaAuthService.cache.test.ts — mocks
  * poseidon2 + Fr because bb.js / Barretenberg sync is unreliable under
@@ -67,10 +67,6 @@ class InMemoryVault implements MasterKeyVault {
     this.value = hex
   }
 
-  async exists(): Promise<boolean> {
-    return this.value !== undefined
-  }
-
   raw(): string | undefined {
     return this.value
   }
@@ -95,7 +91,7 @@ function freshService(): {
   return { service, storage, vault }
 }
 
-describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
+describe("TestAlphaAuthService — MasterKeyVault wiring", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
@@ -129,7 +125,7 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
     expect(await service.getSecretKey()).toBeUndefined()
   })
 
-  // U5: Make the test-mode upgrade error deterministic on the boot path.
+  // Make the test-mode upgrade error deterministic on the boot path.
   // `useAccount.getAccountContract` calls `getSecretKey` directly, so a
   // tester upgrading from a Keychain-backed test build (K256 already in
   // AsyncStorage but vault.load() returning undefined) must hit the same
@@ -137,7 +133,7 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
   // not a generic "secretKey missing" error. The string is verified
   // character-identically against `recoverPasskey`'s line 220-222 throw
   // so any UI / log handler routing on it keeps working.
-  it("getSecretKey throws TestAccountStateMismatch when K256 is in storage but the vault is empty (R10 boot-path)", async () => {
+  it("getSecretKey throws TestAccountStateMismatch when K256 is in storage but the vault is empty (boot-path)", async () => {
     const { service, storage } = freshService()
     await storage.setItem(TEST_K256_KEY, "deadbeef".repeat(8))
     await expect(service.getSecretKey()).rejects.toThrow(
@@ -205,19 +201,7 @@ describe("TestAlphaAuthService — MasterKeyVault wiring (R3)", () => {
   })
 })
 
-describe("MasterKeyVault contract (R2)", () => {
-  it("after store(hex), exists() returns true and load() returns the same hex", async () => {
-    const vault = new InMemoryVault()
-    expect(await vault.exists()).toBe(false)
-    expect(await vault.load()).toBeUndefined()
-
-    await vault.store(MSK_HEX)
-    expect(await vault.exists()).toBe(true)
-    expect(await vault.load()).toBe(MSK_HEX)
-  })
-})
-
-describe("TestAlphaAuthService.getDerivedKey (R1, R8)", () => {
+describe("TestAlphaAuthService.getDerivedKey", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
@@ -492,7 +476,7 @@ describe("TestAlphaAuthService — clear() during in-flight work", () => {
   })
 })
 
-describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", () => {
+describe("TestAlphaAuthService — pre-slot clear() race", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
@@ -501,7 +485,7 @@ describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", (
   })
 
   it("clear() racing getDerivedKey BEFORE the body installs its slot does NOT resurrect cache", async () => {
-    // Codex R3 finding: even after slot-install-sync, the deferred body
+    // Even after slot-install-sync, the deferred body
     // calling `await this.getSecretKey()` post-clear would install a
     // fresh MSK slot, load from the vault, and re-cache cachedMSK
     // (resurrecting MSK state after logout even though the derived
@@ -530,7 +514,7 @@ describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", (
   })
 })
 
-describe("TestAlphaAuthService.recoverPasskey — R10 partial-state recovery", () => {
+describe("TestAlphaAuthService.recoverPasskey — partial-state recovery", () => {
   beforeEach(() => {
     resetSingleton(
       TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },

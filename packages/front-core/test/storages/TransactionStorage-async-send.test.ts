@@ -36,7 +36,7 @@ const sampleToken = (overrides: Partial<TokenInTxService> = {}): TokenInTxServic
   ...overrides,
 })
 
-describe("TransactionStorage — U1 async-send synth-row API", () => {
+describe("TransactionStorage — async-send synth-row API", () => {
   beforeEach(() => {
     resetSingletons()
   })
@@ -167,7 +167,7 @@ describe("TransactionStorage — U1 async-send synth-row API", () => {
       const beforeFailedAttempt = (await transactions.getTransactions())[0]
       expect(beforeFailedAttempt.detailedStatus).toBe(QueueStatus.CANCELLED)
 
-      // U1 puts queueId back to undefined on completion, so this no-op
+      // queueId is reset to undefined on completion, so this no-op
       // returns immediately because queueId match fails. Use updateByTxHash
       // — but the row had no txHash, so there's nothing for FAILED to land
       // on. That's exactly the protection the empty-hash guard provides:

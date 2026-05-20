@@ -27,8 +27,6 @@ export interface ISecureKeysMSKAPI {
   storeMasterSecret(mskHex: string): Promise<void>
   /** Load the master secret key from the Keychain (Face ID / Touch ID gated) */
   loadMasterSecret(): Promise<string>
-  /** Check if a master secret key exists in the Keychain */
-  masterSecretExists(): Promise<boolean>
   /** Delete the master secret key from the Keychain */
   deleteMasterSecret(): Promise<boolean>
 }
@@ -59,6 +57,5 @@ export interface ISecureKeysModule {
   // Master Secret Key operations (active)
   storeMasterSecret(mskHex: string): Promise<void>
   loadMasterSecret(): Promise<string>
-  masterSecretExists(): Promise<boolean>
   deleteMasterSecret(): Promise<boolean>
 }

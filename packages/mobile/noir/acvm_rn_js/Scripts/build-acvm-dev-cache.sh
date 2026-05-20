@@ -95,7 +95,7 @@ if [ "$BUILD_MODE" = "release" ]; then
 else
   CARGO_FLAGS=""
 fi
-eval "$DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE cargo +nightly build --manifest-path \"$RUST_DIR/Cargo.toml\" --target $RUST_TARGET $CARGO_FLAGS --jobs $CONSERVATIVE_JOBS"
+eval "$DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE cargo +1.89.0 build --manifest-path \"$RUST_DIR/Cargo.toml\" --target $RUST_TARGET $CARGO_FLAGS --jobs $CONSERVATIVE_JOBS"
 end_time=$(date +%s)
 build_duration=$((end_time - start_time))
 

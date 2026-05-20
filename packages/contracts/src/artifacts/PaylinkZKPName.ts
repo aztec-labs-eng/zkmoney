@@ -4,7 +4,7 @@
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
 import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type OptionLike, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
-import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
+import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, type DeployInstantiationOptions, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
@@ -15,7 +15,7 @@ import type { Wallet } from '@aztec/aztec.js/wallet';
 export class PaylinkZKPNameContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    super(address, artifact, wallet)
+    super(address, artifact, wallet);
   }
   
 
@@ -26,72 +26,45 @@ export class PaylinkZKPNameContract extends ContractBase {
    * @param wallet - The wallet to use when interacting with the contract.
    * @returns A new Contract instance.
    */
-  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as PaylinkZKPNameContract
+  public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet): PaylinkZKPNameContract {
+    return Contract.at(address, artifact, wallet) as PaylinkZKPNameContract;
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
+   * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
+   *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
-    return new DeployMethod<PaylinkZKPNameContract>(
-      PublicKeys.default(),
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
+    return DeployMethod.create<PaylinkZKPNameContract>(
       wallet,
-      artifact,
-      (instance, w) => PaylinkZKPNameContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(2),
-    )
-  }
-
-  /**
-   * Creates a tx to deploy a new instance of this contract using the specified public keys hash to derive the address.
-   */
-  public static deployWithPublicKeys(
-    publicKeys: PublicKeys,
-    wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), name_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
-  ) {
-    return new DeployMethod<PaylinkZKPNameContract>(
-      publicKeys,
-      wallet,
-      artifact,
-      (instance, w) => PaylinkZKPNameContract.at(instance.address, artifact, w),
-      Array.from(arguments).slice(3),
-    )
+      {
+        artifact,
+        postDeployCtor: (instance, wallet) => PaylinkZKPNameContract.at(instance.address, artifact, wallet),
+        args: [amount, name_hash, from_claimable, until_claimable],
+      },
+      instantiation,
+    );
   }
 
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
   public static deployWithOpts<M extends keyof PaylinkZKPNameContract["methods"]>(
-    opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
+    opts: { method?: M; wallet: Wallet; instantiation?: DeployInstantiationOptions; artifact: ContractArtifact },
     ...args: Parameters<PaylinkZKPNameContract["methods"][M]>
   ) {
-    return new DeployMethod<PaylinkZKPNameContract>(
-      opts.publicKeys ?? PublicKeys.default(),
+    return DeployMethod.create<PaylinkZKPNameContract>(
       opts.wallet,
-      opts.artifact,
-      (instance, w) => PaylinkZKPNameContract.at(instance.address, opts.artifact, w),
-      Array.from(arguments).slice(1),
-      opts.method ?? "constructor",
-    )
-  }
-  
-
-  
-  /**
-   * Returns this contract's artifact.
-   */
-  public static get artifact(): ContractArtifact {
-    return this.artifact
-  }
-
-  /**
-   * Returns this contract's artifact with public bytecode.
-   */
-  public static get artifactForPublic(): ContractArtifact {
-    return loadContractArtifactForPublic(this.artifact as unknown as NoirCompiledContract)
+      {
+        artifact: opts.artifact,
+        postDeployCtor: (instance, wallet) => PaylinkZKPNameContract.at(instance.address, opts.artifact, wallet),
+        args,
+        constructorNameOrArtifact: opts.method ?? "constructor",
+      },
+      opts.instantiation,
+    );
   }
   
 

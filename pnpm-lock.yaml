@@ -15,26 +15,26 @@ importers:
   packages/backend:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/noir-contracts.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -143,29 +143,29 @@ importers:
   packages/backend/bridge-relayer:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/l1-artifacts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/noir-contracts.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -246,11 +246,11 @@ importers:
   packages/backend/email-registry:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -268,7 +268,7 @@ importers:
         version: 16.6.1
       drizzle-orm:
         specifier: ^0.38.4
-        version: 0.38.4(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(@types/react@19.1.17)(bun-types@1.3.12)(pg@8.20.0)(react@19.1.0)
+        version: 0.38.4(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(@types/react@19.1.17)(bun-types@1.3.13)(pg@8.20.0)(react@19.1.0)
       express:
         specifier: ^4.21.2
         version: 4.22.1
@@ -308,7 +308,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.3.12
+        version: 1.3.13
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -337,11 +337,11 @@ importers:
   packages/backend/ens-gateway:
     dependencies:
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@ensdomains/ens-contracts':
         specifier: ^1.7.0
         version: 1.7.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
@@ -375,6 +375,9 @@ importers:
       express:
         specifier: ^4.21.2
         version: 4.22.1
+      express-rate-limit:
+        specifier: ^7.1.5
+        version: 7.5.1(express@4.22.1)
       pg:
         specifier: ^8.13.1
         version: 8.20.0
@@ -410,14 +413,14 @@ importers:
   packages/backend/fees:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/entrypoints':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../../core
@@ -491,7 +494,7 @@ importers:
     devDependencies:
       '@types/bun':
         specifier: latest
-        version: 1.3.12
+        version: 1.3.13
       '@types/cors':
         specifier: ^2.8.17
         version: 2.8.19
@@ -508,87 +511,90 @@ importers:
         specifier: ^1.6.1
         version: 1.6.1(@types/node@22.19.17)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))
 
-  packages/backend/sender-discovery:
+  packages/cli/xmtp-bot:
     dependencies:
-      '@noble/curves':
-        specifier: ^1.8.2
-        version: 1.9.7
+      '@aztec/accounts':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/aztec.js':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/foundation':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/noir-contracts.js':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/pxe':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/stdlib':
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
-      '@obsidion/core':
+      '@obsidion/contracts':
         specifier: workspace:*
-        version: link:../../core
-      cbor-x:
-        specifier: ^1.6.0
-        version: 1.6.4
-      cors:
-        specifier: ^2.8.5
-        version: 2.8.6
+        version: link:../../contracts
+      '@obsidion/sdk':
+        specifier: workspace:*
+        version: link:../../sdk
+      '@xmtp/content-type-primitives':
+        specifier: ^2.0.2
+        version: 2.0.3
+      '@xmtp/node-sdk':
+        specifier: ^4.5.0
+        version: 4.6.0
+      commander:
+        specifier: ^12.1.0
+        version: 12.1.0
       dotenv:
         specifier: ^16.4.7
         version: 16.6.1
-      drizzle-orm:
-        specifier: ^0.38.4
-        version: 0.38.4(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(@types/react@19.1.17)(bun-types@1.3.12)(pg@8.20.0)(react@19.1.0)
-      express:
-        specifier: ^4.21.2
-        version: 4.22.1
-      express-rate-limit:
-        specifier: ^7.1.5
-        version: 7.5.1(express@4.22.1)
-      pg:
-        specifier: ^8.20.0
-        version: 8.20.0
       tsx:
         specifier: ^4.19.3
         version: 4.21.0
-      typescript:
-        specifier: 5.7.3
-        version: 5.7.3
+      viem:
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
       zod:
         specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
-      '@types/cors':
-        specifier: ^2.8.17
-        version: 2.8.19
-      '@types/express':
-        specifier: ^5.0.0
-        version: 5.0.6
-      '@types/pg':
-        specifier: ^8.16.0
-        version: 8.20.0
-      '@types/supertest':
-        specifier: ^6.0.3
-        version: 6.0.3
-      supertest:
-        specifier: ^7.1.4
-        version: 7.2.2
+      '@types/node':
+        specifier: ^20.11.0
+        version: 20.19.40
+      typescript:
+        specifier: 5.7.3
+        version: 5.7.3
       vitest:
         specifier: ^2.1.5
-        version: 2.1.9(@types/node@22.19.17)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+        version: 2.1.9(@types/node@20.19.40)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))
 
   packages/contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/wallet-sdk':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
@@ -600,11 +606,11 @@ importers:
   packages/core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
     devDependencies:
       '@types/node':
         specifier: ^18.19.83
@@ -616,29 +622,29 @@ importers:
   packages/front-core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/entrypoints':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/kv-store':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@aztec/simulator':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -792,11 +798,11 @@ importers:
         version: 2.47.6(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
     devDependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.17
@@ -835,47 +841,47 @@ importers:
   packages/sdk:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/constants':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/entrypoints':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/ethereum':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/kv-store':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/l1-artifacts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/noir-contracts.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/noir-protocol-circuits-types':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/protocol-contracts':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/wallet-sdk':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       '@noble/ciphers':
         specifier: ^1.2.1
         version: 1.3.0
@@ -903,15 +909,18 @@ importers:
       '@shield-labs/utils':
         specifier: 0.1.0
         version: 0.1.0(typescript@5.7.3)
+      '@xmtp/content-type-primitives':
+        specifier: ^2.0.2
+        version: 2.0.3
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
       '@zkpassport/registry':
-        specifier: 0.12.0
-        version: 0.12.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: 0.14.0
+        version: 0.14.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@zkpassport/utils':
-        specifier: 0.32.0
-        version: 0.32.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: 0.36.1
+        version: 0.36.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       buffer:
         specifier: ^6.0.3
         version: 6.0.3
@@ -953,8 +962,8 @@ importers:
         version: 3.25.76
     devDependencies:
       '@aztec/bb.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@obsidion/bridge-relayer':
         specifier: workspace:*
         version: link:../backend/bridge-relayer
@@ -973,6 +982,9 @@ importers:
       '@vitest/coverage-v8':
         specifier: 2.1.9
         version: 2.1.9(vitest@2.1.9(@types/node@18.19.130)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)))
+      '@xmtp/node-sdk':
+        specifier: ^4.5.0
+        version: 4.6.0
       fake-indexeddb:
         specifier: ^6.2.3
         version: 6.2.5
@@ -986,26 +998,26 @@ importers:
   packages/web-bench:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/bb.js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/foundation':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/noir-acvm_js':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/noir-noirc_abi':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260421
-        version: 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        specifier: v4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -1237,110 +1249,114 @@ packages:
     resolution: {integrity: sha512-iY8yvjE0y651BixKNPgmv1WrQc+GZ142sb0z4gYnChDDY2YqI4P/jsSopBWrKfAt7LOJAkOXt7rC/hms+WclQQ==}
     engines: {node: '>=18.0.0'}
 
-  '@aztec/accounts@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-5TBp2mn7RsRlngiHJTopbZXNMk65hUtWx8Xl5xU4ID2oFQEsMtED/MUbq3Dt2Uh4noDbFHtlojn4vnfhk4tIkw==}
+  '@aztec/accounts@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-RUBf/MP0+0Vt4QOF+TVmuJVp1LGGqKYtGSV9py4dBVgCyc5FW7e4esCBq+eP+bf+iF95bh6/XWc85tKifaDdTQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/aztec.js@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-4G6FjdRZUOeOe3xgSP70y2Ba1oZY/dH/g9fXtQrCPW0eHXd+UpxA5JGaWEp3kv8ySY3XCq+p8Aigpn6mqm+YKw==}
+  '@aztec/aztec.js@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-EHHh9uSWh0Y6hg0PZ+r7jCCbjVXejbucCLszuQ4OtRXYzsVVkwXSQL40LFa5UHhTkKXpw9Owc+LilNp94foAGg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/bb-prover@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-BfvhPd3EQLrSPiuurs6UaDdsgWqAIfkeI9MqNvRoEQO1fCVSLqN/0ybxzVBRMV9bTTzgna8Qi+Wyfqnv4YXNBw==}
-    engines: {node: '>=20.10'}
-    hasBin: true
-
-  '@aztec/bb.js@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-pTd8PUsEbxY6xyRuIIOq2JiL0vH7RuDF/7r2d7wa6eTs3eciCj4iWoS1ukH3QMjuJDr9/55GkwoVOBg/2pQFAw==}
-    hasBin: true
-
-  '@aztec/blob-lib@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-abUJg1DTgoAHfiaGubkHbwG2cngrexqjbVSalaeBcwHxz4bDr8mZIa+Sp0iXrC8NGJqeX2oFCLmnPoOef6JRhQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/builder@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-ktjLV5YzbY9oaJUAwHFY4zN4NOdjABWp+1FpR1DIYuNVs9uiBJ1QulVOSqoOps4zzOHKQBzcwvDeWZDWRLWvzg==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/constants@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-QbocyoNG/sYCAmOb4QIf6YQmyMHM4rZjusYqsahN0qywotwkImpSsUGHZ9+Hv99b0C08JHa46Ob5g1yrqRVZLQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/entrypoints@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-B2eRNgb5dlCxPy6w5Qd8G+JPHJ1z9YUldwKQUbjpGWxWPhjDocx1F/kVytuTIt28cmhVljt5rvUAdP1/Z1dNVw==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/ethereum@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-MFzDQOo0JPz5l5jAQFkGWHkTcka+Q5JWYJa+RKqcveWGDTKvg+PFDJ+I2hczDe373+ifEZE1/8P/Fv5uG0XCWA==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/foundation@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-xnvVa3Ls149QjECYmBJXhSGLNNrJ1Bx7HBoN2x36Pt7nov5Z/FkzcGtHb7rKg+MM5lE/XvXfZnUBidQjYLP1vA==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/key-store@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-8tduvPhBn/dOA1Q+vLQrCJ/fUuDZmA1GH+vfM7kridBQU+8L0Hca2G7Ao2nK0g9ZQXgcUXWa6+3RF/cxDpu7gQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/kv-store@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-4uUpoXNVdo4R7f9XAZpwEjoFpsCaXYKu1coArnX1RPYx7ZbmOAGRnb3oBEd0EI5ZfdRF72kkz7lNHUHb4Qczqg==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/l1-artifacts@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-Q2g2KmAL377khi6XoxVsH1YAO207qqjQ/axT8NWb1Cbcr2RgGb4cBC2MXN4qXwziNVvzN50h5eCGgNe6MTWTfg==}
-
-  '@aztec/merkle-tree@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-cqYJaFNY4kDdECUQzqDYIqbfKd74dakaHly6+lJCfGzN8FJxZT2SbMamab/cPUsTm47JV9xOIWUlkEuwuUjZOw==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/native@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-TcNw8VSiwB/xhNkoT0wap/HdEqUoSpr3aIqgIdRhHIRPBx1b8urKAuupIKUbBt3aODDB/2A6u65U2Rykiy2FiA==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-acvm_js@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-luzvEszpfo6q/iQB+NfD8Jq97EI067ba+SxlxWdc8++bDGWbi7FLDwYM52r6BbxnmFrrMcltFddBmTn9ClydVA==}
-
-  '@aztec/noir-contracts.js@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-C7nq7ZLgfwo8n1y1ccxIM77WsJwl5Gve+ZYmexwsYTbiEJoqEmAVKUFkEMEUbNOchdwCHBN7cNGS6YX+cKanVQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-noir_codegen@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-5sh0JIX3CRejvUr6EUxsBB6qLFBidaBuyt0l4WmqVvtgH2cBXbXesuL38fZOGBx8s7WEUBbWB/jCVGISuAWrkQ==}
-    hasBin: true
-
-  '@aztec/noir-noirc_abi@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-6UxBUF8Hp+Ml8kfHgp/nVIi0qBY1X5Iq/gtKxFvRufuvW4Vg7WreYR2zyTt3PJ3dXYpTaLjMk6+ghLWB7KKKXg==}
-
-  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-qHpwHzR3Onymtn7jFP9KZRlOufrBEZJhhLbFWXDlWYA3v2Eqv7hy/sEpigNL3vPauU0CpS37Z4nbJyaS1aRRxQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-types@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-hAYEzf2Xg0JIMdGK7/9kb/rS3yeFyZEjj9aLBf3lpcDBjVPRGFUaBzbH6WgYFbmkC8YOEGQ7HwZKHq8ob+2YjA==}
-
-  '@aztec/protocol-contracts@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-6uSb/G+RLOhvM4g+7904DdKzJLv2RCLSoFOPDvyZYuuYRMMoozi+Pmee/8mu46J4SW6XlognbeV+sWfCXJZO1g==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/pxe@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-F6Y/bgB0xeFhGvI2yv/jhn19BFhG2MP88ARW6Icj8JnPkl9gWRmeRSS1zPoQh2gykTw79wqDh+yFNjoIQOanIg==}
+  '@aztec/bb-prover@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-VmaDYzf3t7ulhJU9P5ETMRHHRwQ0Fj9i2+9S5Wiwcd3kpYTD3rjFtPIHNVUCx/HtSL5W0TD2dz4ECDHOCuS8Dg==}
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/simulator@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-iE2Diej6Pb1JaEKpYlWko336Uw5hyFI8UUbo3RGRu1ai2fm7L9QgqNPLedF5ba5epteRItkiiTldX4TRLYzu8A==}
+  '@aztec/bb.js@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-C7YR9ABwx3acNoZI5yozQ0RT3ywl7YGQbN8shlPy8V440ZJlPbi0xeMyLfV2y9HED7S+11CR3oDrY7y1YysJrQ==}
+    hasBin: true
+
+  '@aztec/blob-lib@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-r2lsXMwcYIIDzoJlCSt1Sdc2X+apFeDGwnXNsh1E4GQvhEWqKxY7I199mWnIUxiM7Tn9HMapyRaBcV53tDgeVQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/stdlib@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-Fn2rBypEeloneYNuukNhXPTsSYoBixR4ovicnlvavykE6R98j04nRO5eeq4pub6M2lBTH4cDHmckRTN+N0q1hQ==}
+  '@aztec/builder@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-/F9lwDSVlyw6PFfU2jU4FMJe2BinuSJZhGf4s0XkOkMDVtHlaXUEsGlGy9M52G48eh1efyq6l3zMPUzPbMP4pA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/telemetry-client@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-Y2doCSI7jyOp9TulgGi40uqWjRBFLaKvj4EJCKrNCjPLe2t8ghmiu7cj/emEguCXTJzlhjtE0Mhn2FAPz216Kg==}
+  '@aztec/constants@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-ExOvysvfJ4UPT2sin0YOd/CE6lYI8VLeCzNVUb1xD0pNEwqPGSzjggRAfMAGbIKTOso1X4eOz988nHdjP/G4UQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/validator-ha-signer@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-zqLLG5hGmjOF2L9CLXKCH9CRqxIqtjp4BtSHd1bFryGEZ5IiQ/KDo4YQc7+u9YUUOelEfIh5D/GPjUKcvwGHdw==}
+  '@aztec/entrypoints@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-N9SLG1JsLEO0EQyQsTLdYiM7M3S6HujRuVsKk3exRJ/rcPvUA9Dd7+7di5dVxTLMl9DWiAAVB8eqomqSMShv0w==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/ethereum@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-HBr/g5irlK1tWks4eFYEw8qTQxSthVk8qpLumOLvK4Y2Db5+py9CCGKetStk1v9ZPQ0sWr07Ju/PmkjIWcocAg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/foundation@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-R9OKK9M+nL3sBGP00MqSJ5fwCbCG8jqW50E13+9gWFyPdXfo+F8SP4ET78VouXXzXsYMjH0ZtEKkk6cs9SvTpg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/key-store@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-PmwKqYMT0aUsnz2cZNitQ+iokMLl4+HxmUTwVhxWUJmZiIT1ZW2rlKHbtvtKCGgtwRqDfHVmfJtFLQ9xtpRllg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/kv-store@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-xVMLfMFjNJhODPLClDU+yCSPmGP7YpELRBU4dBvaYQLySM7OlRXd1criDE3uw4z0O09vd33FvZXTxtkPm62rSw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/l1-artifacts@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-VblTMyCq3mL5KwDDoSNyGgCVulNKzLEh1VRL3PJvl5OjsqCXa9lKqZSuWsPdI7aYLso133anWa0ewdcu7UVTrQ==}
+
+  '@aztec/merkle-tree@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-Z4cNMPcXhf38wGLlGfaFDBHBa3VnR9X6X5vfuFhJhfmRRVixxittJWZHcQwiPUFycp4zrYTR4pHOF3Rh6+1TGw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/native@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-H4Ks3ARu1PQUC5DY2zuc7mdc+ro34BS7zy2IEijCX6TusSnnc6MgHFb7ZqTidR82QL3ISfKEUsTwbxCZWtDTkQ==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-acvm_js@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-JCVcVLFxofip/FfFCmjLi0+72uSDKY1wX+lMCvHu4r9vBpdKctMIf3lwcXeLSlSd2SUWSDs9OCfWDVuor4CbQw==}
+
+  '@aztec/noir-contracts.js@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-oJtb3OleeKQmrj0hVS0z+Ksx/TqJyqvNhx9pQRW80bE0cYlJQpzB9NU6UqoZUMEvd2hTn0dO/AsF5NDQtk8ICg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-noir_codegen@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-N2g/VWb8109gAa/LIVbbJexnQgUwHyZAJG+jXQD1Y7SP0g6S32etZFzg1kxeJYvi1UU6wVZ8K0sr+A+zwRO6qQ==}
+    hasBin: true
+
+  '@aztec/noir-noirc_abi@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-vNXSESLTcv0v2VxFeMI6Pshup/OkQbDgFgVBE6Ra+s8uJ/F+tAKbGKs06AqaCOVgAucJyZMzHOx2559nir1Keg==}
+
+  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-jTHF/tw1R6v+/dVOfF8har24TqwV60qTdYihuAor/Tay6hFwHIt9Ml36RwDf8bCpdSdHT2DDOE/O/hBV0r9pkA==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-types@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-fruNvJROmG/MmWtrTLG1jEBclONdmjmxp7SZTZcqG8Yx/wfw79SrA1qZEo3Sbjo+dEO7w0MmqeGn8hOrzvSYFw==}
+
+  '@aztec/protocol-contracts@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-Q9sEs7erELK+0tic5H+RVjlNY2QzFcb0y/N4vWbRK6lL+FlCYdEuNzJbMsMWf0IURYrYXIpkhP8T3MXa5wrh8A==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/pxe@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-22QiDEBecwYVG49xYAHDX3nAt+gksIUx8y/ULlZZsOGakcdjllB22zj22ey+cLYyZZC9ni3oorZhqunUYXZQVA==}
+    engines: {node: '>=20.10'}
+    hasBin: true
+
+  '@aztec/simulator@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-BuoZB0Ulq/yGBtWoZ0Qu3+J9BAe91ewtrpczQl5d4A/jGgIzexrLwT/v6/xeEpM4xSYr7fMVVq72rwAyAXhZBA==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/sqlite3mc-wasm@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-bJ4daL7ZhemOQKaGYMPItGelKCJSQwQXQlCTnAHzr0WxMe9fwn3l717ekJYO+uJPVKpLWii7rSjPWh236NQXPw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/stdlib@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-6ZLBRvGAYegdnvrBOb4OIjyshN8h4SU6SPg2lTsiIWwQkvqfhl+hfym6IVur/mk4d38uGk1HuAvLwEPRbYNQFA==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/telemetry-client@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-b16aNAFB2BELSq5mnnd3rqlUkHtPFFFmwewmltQWOJsgdjEuNW7rLo6wzRX3yR5j4eHWHzWUWKGAW8BCx7tGxA==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/validator-ha-signer@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-OIrfrMcUqOLnHU7+XU6kpBTxVOauyexFoclWjN/yJbM20Vb1nfTshUPH4jybFWSEcnvbsWYCMGBMbHjBGA5FHw==}
     engines: {node: '>=20.10'}
 
   '@aztec/viem@2.38.2':
@@ -1351,12 +1367,12 @@ packages:
       typescript:
         optional: true
 
-  '@aztec/wallet-sdk@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-kPtgnqQ5SG3O49GqWMzu4tzmQqXpjU+lNfvgXrA9jzayMYU/+x6sSGneewNvK0prao7V4NuHO9LgfK1JMzm8gQ==}
+  '@aztec/wallet-sdk@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-iFusgBgswRVl4b5F7YNZQa6y+fjs/MrJB7RfYKSNE99CbWg1p3cGhCNCrqNzhHnDd9gwdXEPkSIUZSoQuomkkw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/world-state@4.3.0-nightly.20260421':
-    resolution: {integrity: sha512-aHqdFBwX1goRQdfVC3r9b49Qj22PgrM0rOvn2l3GNTYW34UaLMry1atySfdxbT669HVvU7yI/5Dyp+gHYyMFbQ==}
+  '@aztec/world-state@4.3.0-nightly.20260513':
+    resolution: {integrity: sha512-el57JQdof5mGfY7c8Z7pZLaX4KfUkG5qktib+lyDCw3U1+jw7SeRFGX0JWawc4PdvS6vhKHTv164alsOlWwEig==}
     engines: {node: '>=20.10'}
 
   '@babel/code-frame@7.29.0':
@@ -2433,6 +2449,10 @@ packages:
     resolution: {integrity: sha512-gbKGcRUYIjA3/zCCNaWDciTMFI0dCkvou3TL8Zmy5Nc7sJ47a0jtOeZoTaMxkuqRo9cRhjOdZJXegxYE5FN/xw==}
     engines: {node: ^14.21.3 || >=16}
 
+  '@noble/curves@2.2.0':
+    resolution: {integrity: sha512-T/BoHgFXirb0ENSPBquzX0rcjXeM6Lo892a2jlYJkqk83LqZx0l1Of7DzlKJ6jkpvMrkHSnAcgb5JegL8SeIkQ==}
+    engines: {node: '>= 20.19.0'}
+
   '@noble/hashes@1.3.2':
     resolution: {integrity: sha512-MVC8EAQp7MvEcm30KWENFjgR+Mkmf+D189XJTkFIlwohU5hcBbn1ZkKq7KVTi2Hme3PMGF390DaL52beVrIihQ==}
     engines: {node: '>= 16'}
@@ -2447,6 +2467,10 @@ packages:
 
   '@noble/hashes@2.0.1':
     resolution: {integrity: sha512-XlOlEbQcE9fmuXxrVTXCTlG2nlRXa9Rj3rr5Ue/+tX+nmkgbX720YHh0VR3hBF9xDvwnb8D2shVGOwNx+ulArw==}
+    engines: {node: '>= 20.19.0'}
+
+  '@noble/hashes@2.2.0':
+    resolution: {integrity: sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg==}
     engines: {node: '>= 20.19.0'}
 
   '@noble/secp256k1@2.3.0':
@@ -3090,10 +3114,6 @@ packages:
     resolution: {integrity: sha512-O/IEdcCUKkubz60tFbGA7ceITTAJsty+lBjNoorP4Z6XRqaFb/OjQjZODophEcuq68nKm6/0r+6/lLQ+XVpk8g==}
     engines: {node: '>=18.0.0'}
 
-  '@sqlite.org/sqlite-wasm@3.50.4-build1':
-    resolution: {integrity: sha512-Qig2Wso7gPkU1PtXwFzndh+CTRzrIFxVGqv6eCetjU7YqxlHItj+GvQYwYTppCRgAPawtRN/4AJcEgB9xDHGug==}
-    hasBin: true
-
   '@swc/core-darwin-arm64@1.15.24':
     resolution: {integrity: sha512-uM5ZGfFXjtvtJ+fe448PVBEbn/CSxS3UAyLj3O9xOqKIWy3S6hPTXSPbszxkSsGDYKi+YFhzAsR4r/eXLxEQ0g==}
     engines: {node: '>=10'}
@@ -3181,6 +3201,18 @@ packages:
   '@swc/types@0.1.26':
     resolution: {integrity: sha512-lyMwd7WGgG79RS7EERZV3T8wMdmPq3xwyg+1nmAM64kIhx5yl+juO2PYIHb7vTiPgPCj8LYjsNV2T5wiQHUEaw==}
 
+  '@taceo/oprf-client@0.9.0':
+    resolution: {integrity: sha512-kokCCLYjLSH3I7n4D2Yhg1ybNquMRnbHh3r/YTgHIiXxJ+FLsbE9AGT8vhwTmwe2m4X1U3r57yKMsIiaeu/DAg==}
+    engines: {node: '>=22'}
+
+  '@taceo/oprf-core@0.4.0':
+    resolution: {integrity: sha512-Mlo2pjb8O9HDGvjpcun06ZWrW7oBblQESr9EDhW1WvHLDkKDgdlKdx43EVzJMGHcFXaVT4/1MnC1De/5KTQTNg==}
+    engines: {node: '>=22'}
+
+  '@taceo/poseidon2@0.2.0':
+    resolution: {integrity: sha512-+EyFO7zaRrlsdzNEvzTLELDkrgjUgZgSlxGUSQghmmtlZ14nZklYX7D+gecyOkVe/47AGDtA+uZ9sdXiNB8rng==}
+    engines: {node: '>=22'}
+
   '@testing-library/dom@10.4.1':
     resolution: {integrity: sha512-o4PXJQidqJl82ckFaXUeoAW+XysPLauYI43Abki5hABd853iMhitooc6znOnczgbTYmEP6U6/y1ZyKAIsvMKGg==}
     engines: {node: '>=18'}
@@ -3225,8 +3257,8 @@ packages:
   '@types/body-parser@1.19.6':
     resolution: {integrity: sha512-HLFeCYgz89uk22N5Qg3dvGvsv46B8GLvKKo1zKG4NybA8U2DiEO3w9lqGg29t/tfLRJpJ6iQxnVw4OnB7MoM9g==}
 
-  '@types/bun@1.3.12':
-    resolution: {integrity: sha512-DBv81elK+/VSwXHDlnH3Qduw+KxkTIWi7TXkAeh24zpi5l0B2kUg9Ga3tb4nJaPcOFswflgi/yAvMVBPrxMB+A==}
+  '@types/bun@1.3.13':
+    resolution: {integrity: sha512-9fqXWk5YIHGGnUau9TEi+qdlTYDAnOj+xLCmSTwXfAIqXr2x4tytJb43E9uCvt09zJURKXwAtkoH4nLQfzeTXw==}
 
   '@types/caseless@0.12.5':
     resolution: {integrity: sha512-hWtVTC2q7hc7xZ/RLbxapMvDMgUnDvKvMOpKal4DrMyfGBUfB1oKaZlIRr6mJL+If3bAP6sV/QneGzF6tJjZDg==}
@@ -3290,6 +3322,9 @@ packages:
 
   '@types/node@18.19.130':
     resolution: {integrity: sha512-GRaXQx6jGfL8sKfaIDD6OupbIHBr9jv7Jnaml9tB7l4v068PAOXqfcujMMo5PhbIs6ggR1XODELqahT2R8v0fg==}
+
+  '@types/node@20.19.40':
+    resolution: {integrity: sha512-xxx6M2IpSTnnKcR0cMvIiohkiCx20/oRPtWGbenFygKCGl3zqUzdNjQ/1V4solq1LU+dgv0nQzeGOuqkqZGg0Q==}
 
   '@types/node@22.19.17':
     resolution: {integrity: sha512-wGdMcf+vPYM6jikpS/qhg6WiqSV/OhG+jeeHT/KlVqxYfD40iYJf9/AE1uQxVWFvU7MipKRkRv8NSHiCGgPr8Q==}
@@ -3645,24 +3680,44 @@ packages:
   '@vitest/utils@3.2.4':
     resolution: {integrity: sha512-fB2V0JFrQSMsCo9HiSq3Ezpdv4iYaXRG1Sx8edX3MwxfyNn83mKiGzOcH+Fkxt4MHxr3y42fQi1oeAInqgX2QA==}
 
+  '@xmtp/content-type-group-updated@2.0.3':
+    resolution: {integrity: sha512-X4h8KBZftFUGA0Zr/im22E52oDdI/krO8Ulh+PcZVvSBhr7Unj4zaDKWkNKQKylwiIcuCi6/tqf3iqfuptw9nw==}
+
+  '@xmtp/content-type-primitives@2.0.3':
+    resolution: {integrity: sha512-JOTaNHhcqNO1uAZV9wE8TLEtEgMApuzuoAKMuMRXsKXfAb86G7Pe84moVsr20r7VaIqDjhDlzPw1GYYs7DMODw==}
+
+  '@xmtp/content-type-text@2.0.2':
+    resolution: {integrity: sha512-nlRufOYPrG5sNbruNPCsb6Qk9/jmJ5lMooPsZEo4Dbwda/2S4bSvrrIncT6if7M2SCha3hxtlgJlFGeTtHy4gQ==}
+
+  '@xmtp/node-bindings@1.6.8':
+    resolution: {integrity: sha512-2yZvemWzzkG3Z5rDZSXDhoIhqOaMR7fdNiWyVxXdAfmTL73lyWQMl+J/kJfvXMmLnWcp9get9zqZZnVj1lnQCg==}
+    engines: {node: '>=22'}
+
+  '@xmtp/node-sdk@4.6.0':
+    resolution: {integrity: sha512-Be3CWSGu8wFk0vbjVVQStFKQhSGzmwdMJbvWqDtfn1A5BlBJ+i2RIuE1joyUiVqzna46FdKOxCzd7ReMtymw1Q==}
+    engines: {node: '>=22'}
+
+  '@xmtp/proto@3.78.0':
+    resolution: {integrity: sha512-JHkkvbdyqpWo1YOg88uOrc2GAsPnfXhIWaUKyIjXQdt4LltR4iAMgXcr1CFN+xjUmOBkAwwJ2JywUYv/uA4yZA==}
+
   '@zk-kit/utils@1.4.1':
     resolution: {integrity: sha512-IoXzy3ElfkvRfC/s6uk3eFQO8uxkCdAOVxKlJlaEjM7pgckX5AK46Q+7n5yMQD/v/o6OL0mMtet065o5EpUocA==}
 
   '@zkpassport/poseidon2@0.6.2':
     resolution: {integrity: sha512-6sFHX9kAcrmDmBEEndvjZ8DA9FomunirQ5oCV6oD7bqr/lP0n0OBSRn86SZgQBXwRR+vq7sk16y31OgRBIOJ5Q==}
 
-  '@zkpassport/registry@0.12.0':
-    resolution: {integrity: sha512-QdVSJBSkSKBFslP3tTuVr1wCYDnkBtA9Lo6rEQ8BS1jnUMzq6whPBMwwRodoxbMXYmhE/5DyAAHb3o7wQtKZZw==}
+  '@zkpassport/registry@0.14.0':
+    resolution: {integrity: sha512-6E6740NYx3wYIPZyWyIpNgnExJFHzSdZ4jzspTGHfKJalfpIQ8QMpTPSAruuHEymWD0c8qtz1kL9ioTjAp7GBA==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.31.1':
-    resolution: {integrity: sha512-vDez7u8l2w+/JqiZuzEmaPeGCHn782jRtGmx8px0rZVGGQuerrE/qDm4tUj8z8QPYuMPR1nD5e68EOjopzJTxA==}
+  '@zkpassport/utils@0.36.0':
+    resolution: {integrity: sha512-FL1NCIqHASdSabnjIJIohm0HQi664XUhCxWPyZSdsN0KwXiBhrY3C7YGrW5XToxcXPnbVTy8/LAd3AXdVZcffQ==}
     peerDependencies:
       typescript: ^5.0.0
 
-  '@zkpassport/utils@0.32.0':
-    resolution: {integrity: sha512-9yqbq3f6UeIBjPHJa466BQuXNuO34C6Cl3WpCeNiRsuaJORt0JT9f654pU43H6eZgI7To5WWuja4+XzUe+XHGQ==}
+  '@zkpassport/utils@0.36.1':
+    resolution: {integrity: sha512-e2BwHTQaGCQHNk5oLYtzIRv7m37caxYNn9dk/aKVTLuEj6eahYn7iUruFsqkl671SHZPBqAZQg3LvaQn6z2oYw==}
     peerDependencies:
       typescript: ^5.0.0
 
@@ -4314,8 +4369,8 @@ packages:
   builtin-status-codes@3.0.0:
     resolution: {integrity: sha512-HpGFw18DgFWlncDfjTa2rcQ4W88O1mC8e8yZ2AvQY5KDaktSTwo+KRf6nHK6FRI5FyRyb/5T6+TSxfP7QyGsmQ==}
 
-  bun-types@1.3.12:
-    resolution: {integrity: sha512-HqOLj5PoFajAQciOMRiIZGNoKxDJSr6qigAttOX40vJuSp6DN/CxWp9s3C1Xwm4oH7ybueITwiaOcWXoYVoRkA==}
+  bun-types@1.3.13:
+    resolution: {integrity: sha512-QXKeHLlOLqQX9LgYaHJfzdBaV21T63HhFJnvuRCcjZiaUDpbs5ED1MgxbMra71CsryN/1dAoXuJJJwIv/2drVA==}
 
   bytes@3.1.2:
     resolution: {integrity: sha512-/Nf7TyzTx6S3yRJObOAV7956r8cr2+Oj8AC5dt8wSP3BQAoeX58NoHyCU8P8zGkNXStjTSi6fzO6F0pBdcYbEg==}
@@ -7858,6 +7913,9 @@ packages:
   rx-lite@4.0.8:
     resolution: {integrity: sha512-Cun9QucwK6MIrp3mry/Y7hqD1oFqTYLQ4pGxaHTjIdaFDWRGGLikqp6u8LcWJnzpoALg9hap+JGk8sFIUuEGNA==}
 
+  rxjs@7.8.2:
+    resolution: {integrity: sha512-dhKf903U/PQZY6boNNtAGdWbG85WAbjT/1xYoZIC7FAY0yWapOBQVsVrDl58W86//e1VpMNBtRV4MaXfdMySFA==}
+
   safe-array-concat@1.1.3:
     resolution: {integrity: sha512-AURm5f0jYEOydBj7VQlVvDrjeFgthDdEF5H1dP+6mNpoXOMo1quQqJ4wvJDyRZ9+pO3kGWoOdmV08cSv2aJV6Q==}
     engines: {node: '>=0.4'}
@@ -8675,6 +8733,7 @@ packages:
 
   uuid@9.0.1:
     resolution: {integrity: sha512-b+1eJOlsR9K8HJpow9Ok3fiWOWSIcIzXodvv0rQjVoOVNpWMpxf1wZNpt4y9h10odCNrqnYp1OBzRktckBe3sA==}
+    deprecated: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
     hasBin: true
 
   v8-compile-cache-lib@3.0.1:
@@ -9545,13 +9604,13 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.2.4': {}
 
-  '@aztec/accounts@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/accounts@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/aztec.js': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/entrypoints': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/aztec.js': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/entrypoints': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -9564,15 +9623,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/aztec.js@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/aztec.js@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/entrypoints': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/entrypoints': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       axios: 1.14.0
       tslib: 2.8.1
       viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
@@ -9588,42 +9647,18 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/aztec.js@4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)':
+  '@aztec/bb-prover@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/entrypoints': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      axios: 1.14.0
-      tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/bb-prover@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
-    dependencies:
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/simulator': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/simulator': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -9640,18 +9675,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb-prover@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
+  '@aztec/bb-prover@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
     dependencies:
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/simulator': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/simulator': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -9668,18 +9703,18 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb-prover@4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/bb-prover@4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/simulator': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/simulator': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -9696,7 +9731,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/bb.js@4.3.0-nightly.20260421':
+  '@aztec/bb.js@4.3.0-nightly.20260513':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -9705,19 +9740,19 @@ snapshots:
       pako: 2.1.0
       tslib: 2.8.1
 
-  '@aztec/blob-lib@4.3.0-nightly.20260421':
+  '@aztec/blob-lib@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
       '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/builder@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/builder@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       commander: 12.1.0
     transitivePeerDependencies:
       - '@types/pg'
@@ -9730,38 +9765,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/constants@4.3.0-nightly.20260421':
+  '@aztec/constants@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/foundation': 4.3.0-nightly.20260421
+      '@aztec/foundation': 4.3.0-nightly.20260513
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/entrypoints@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/entrypoints@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      tslib: 2.8.1
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/entrypoints@4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)':
-    dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       tslib: 2.8.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -9775,12 +9791,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/ethereum@4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/ethereum@4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/blob-lib': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260421
+      '@aztec/blob-lib': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
       '@viem/anvil': 0.0.10(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       dotenv: 16.6.1
       lodash.chunk: 4.2.0
@@ -9795,9 +9811,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/foundation@4.3.0-nightly.20260421':
+  '@aztec/foundation@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/bb.js': 4.3.0-nightly.20260421
+      '@aztec/bb.js': 4.3.0-nightly.20260513
       '@koa/cors': 5.0.0
       '@noble/curves': 1.7.0
       '@noble/hashes': 1.8.0
@@ -9822,12 +9838,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/key-store@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/key-store@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -9840,14 +9856,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/kv-store@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/native': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@sqlite.org/sqlite-wasm': 3.50.4-build1
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/sqlite3mc-wasm': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       idb: 8.0.3
       lmdb: 3.5.3
       msgpackr: 1.11.9
@@ -9864,15 +9880,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/l1-artifacts@4.3.0-nightly.20260421':
+  '@aztec/l1-artifacts@4.3.0-nightly.20260513':
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/merkle-tree@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/merkle-tree@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       sha256: 0.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -9886,19 +9902,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/native@4.3.0-nightly.20260421':
+  '@aztec/native@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
       msgpackr: 1.11.9
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/noir-acvm_js@4.3.0-nightly.20260421': {}
+  '@aztec/noir-acvm_js@4.3.0-nightly.20260513': {}
 
-  '@aztec/noir-contracts.js@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/noir-contracts.js@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/aztec.js': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/aztec.js': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -9911,26 +9927,26 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-noir_codegen@4.3.0-nightly.20260421':
+  '@aztec/noir-noir_codegen@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/noir-types': 4.3.0-nightly.20260421
+      '@aztec/noir-types': 4.3.0-nightly.20260513
       glob: 13.0.6
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noirc_abi@4.3.0-nightly.20260421':
+  '@aztec/noir-noirc_abi@4.3.0-nightly.20260513':
     dependencies:
-      '@aztec/noir-types': 4.3.0-nightly.20260421
+      '@aztec/noir-types': 4.3.0-nightly.20260513
 
-  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/blob-lib': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/noir-acvm_js': 4.3.0-nightly.20260421
-      '@aztec/noir-noir_codegen': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/blob-lib': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/noir-acvm_js': 4.3.0-nightly.20260513
+      '@aztec/noir-noir_codegen': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -9944,13 +9960,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-types@4.3.0-nightly.20260421': {}
+  '@aztec/noir-types@4.3.0-nightly.20260513': {}
 
-  '@aztec/protocol-contracts@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/protocol-contracts@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       lodash.chunk: 4.2.0
       lodash.omit: 4.18.0
       tslib: 2.8.1
@@ -9965,40 +9981,21 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/protocol-contracts@4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)':
+  '@aztec/pxe@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      lodash.chunk: 4.2.0
-      lodash.omit: 4.18.0
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/pxe@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
-    dependencies:
-      '@aztec/bb-prover': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/builder': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/key-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/simulator': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb-prover': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/builder': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/key-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/simulator': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -10017,21 +10014,21 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
+  '@aztec/pxe@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
-      '@aztec/bb-prover': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/builder': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/key-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/simulator': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb-prover': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/builder': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/key-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/simulator': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -10050,21 +10047,21 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
+  '@aztec/pxe@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
     dependencies:
-      '@aztec/bb-prover': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/builder': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/key-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/simulator': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb-prover': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/builder': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/key-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/simulator': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -10083,21 +10080,21 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/pxe@4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/bb-prover': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/builder': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/key-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/simulator': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb-prover': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/builder': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/key-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/simulator': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -10116,19 +10113,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
+  '@aztec/simulator@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/native': 4.3.0-nightly.20260421
-      '@aztec/noir-acvm_js': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/noir-acvm_js': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -10144,19 +10141,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
+  '@aztec/simulator@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/native': 4.3.0-nightly.20260421
-      '@aztec/noir-acvm_js': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/noir-acvm_js': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -10172,19 +10169,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/simulator@4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/native': 4.3.0-nightly.20260421
-      '@aztec/noir-acvm_js': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/noir-types': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
-      '@aztec/world-state': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/noir-acvm_js': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)
+      '@aztec/world-state': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -10200,17 +10197,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/stdlib@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/sqlite3mc-wasm@4.3.0-nightly.20260513': {}
+
+  '@aztec/stdlib@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@aws-sdk/client-s3': 3.1023.0
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/blob-lib': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/validator-ha-signer': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/blob-lib': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/validator-ha-signer': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@google-cloud/storage': 7.19.0
       axios: 1.14.0
       json-stringify-deterministic: 1.0.12
@@ -10234,44 +10233,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/stdlib@4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)':
+  '@aztec/telemetry-client@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
-      '@aws-sdk/client-s3': 3.1023.0
-      '@aztec/bb.js': 4.3.0-nightly.20260421
-      '@aztec/blob-lib': 4.3.0-nightly.20260421
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260421
-      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260421
-      '@aztec/validator-ha-signer': 4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)
-      '@google-cloud/storage': 7.19.0
-      axios: 1.14.0
-      json-stringify-deterministic: 1.0.12
-      lodash.chunk: 4.2.0
-      lodash.isequal: 4.5.0
-      lodash.omit: 4.18.0
-      lodash.times: 4.3.2
-      msgpackr: 1.11.9
-      pako: 2.1.0
-      tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/telemetry-client@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
-    dependencies:
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.1)
@@ -10300,10 +10265,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/telemetry-client@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
+  '@aztec/telemetry-client@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)':
     dependencies:
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.1)
@@ -10332,27 +10297,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/validator-ha-signer@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/validator-ha-signer@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      node-pg-migrate: 8.0.4(@types/pg@8.20.0)(pg@8.20.0)
-      pg: 8.20.0
-      tslib: 2.8.1
-      zod: 3.25.76
-    transitivePeerDependencies:
-      - '@types/pg'
-      - bufferutil
-      - debug
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/validator-ha-signer@4.3.0-nightly.20260421(@types/pg@8.20.0)(typescript@5.7.3)':
-    dependencies:
-      '@aztec/ethereum': 4.3.0-nightly.20260421(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
       node-pg-migrate: 8.0.4(@types/pg@8.20.0)(pg@8.20.0)
       pg: 8.20.0
       tslib: 2.8.1
@@ -10373,7 +10321,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
-      isows: 1.0.7(ws@8.18.3)
+      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.9.6(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -10390,7 +10338,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.1.0(typescript@5.7.3)(zod@4.3.6)
-      isows: 1.0.7(ws@8.18.3)
+      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.9.6(typescript@5.7.3)(zod@4.3.6)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -10400,14 +10348,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/wallet-sdk@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/aztec.js': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/entrypoints': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/pxe': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/aztec.js': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/entrypoints': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/pxe': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -10420,14 +10368,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
+  '@aztec/wallet-sdk@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
-      '@aztec/aztec.js': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/entrypoints': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/pxe': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/aztec.js': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/entrypoints': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/pxe': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -10440,16 +10388,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/world-state@4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@aztec/world-state@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260421
-      '@aztec/foundation': 4.3.0-nightly.20260421
-      '@aztec/kv-store': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/merkle-tree': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/native': 4.3.0-nightly.20260421
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/stdlib': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260421(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/kv-store': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/merkle-tree': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/telemetry-client': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)
       tslib: 2.8.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -11152,6 +11100,10 @@ snapshots:
     dependencies:
       '@noble/hashes': 1.8.0
 
+  '@noble/curves@2.2.0':
+    dependencies:
+      '@noble/hashes': 2.2.0
+
   '@noble/hashes@1.3.2': {}
 
   '@noble/hashes@1.6.0': {}
@@ -11159,6 +11111,8 @@ snapshots:
   '@noble/hashes@1.8.0': {}
 
   '@noble/hashes@2.0.1': {}
+
+  '@noble/hashes@2.2.0': {}
 
   '@noble/secp256k1@2.3.0': {}
 
@@ -11923,8 +11877,6 @@ snapshots:
     dependencies:
       tslib: 2.8.1
 
-  '@sqlite.org/sqlite-wasm@3.50.4-build1': {}
-
   '@swc/core-darwin-arm64@1.15.24':
     optional: true
 
@@ -11985,6 +11937,22 @@ snapshots:
     dependencies:
       '@swc/counter': 0.1.3
 
+  '@taceo/oprf-client@0.9.0':
+    dependencies:
+      '@noble/curves': 2.2.0
+      '@noble/hashes': 2.0.1
+      '@taceo/oprf-core': 0.4.0
+
+  '@taceo/oprf-core@0.4.0':
+    dependencies:
+      '@noble/curves': 2.2.0
+      '@noble/hashes': 2.0.1
+      '@taceo/poseidon2': 0.2.0
+
+  '@taceo/poseidon2@0.2.0':
+    dependencies:
+      '@noble/curves': 2.2.0
+
   '@testing-library/dom@10.4.1':
     dependencies:
       '@babel/code-frame': 7.29.0
@@ -12028,9 +11996,9 @@ snapshots:
       '@types/connect': 3.4.38
       '@types/node': 22.19.17
 
-  '@types/bun@1.3.12':
+  '@types/bun@1.3.13':
     dependencies:
-      bun-types: 1.3.12
+      bun-types: 1.3.13
 
   '@types/caseless@0.12.5': {}
 
@@ -12099,6 +12067,10 @@ snapshots:
   '@types/node@18.19.130':
     dependencies:
       undici-types: 5.26.5
+
+  '@types/node@20.19.40':
+    dependencies:
+      undici-types: 6.21.0
 
   '@types/node@22.19.17':
     dependencies:
@@ -12470,6 +12442,14 @@ snapshots:
     optionalDependencies:
       vite: 5.4.21(@types/node@18.19.130)
 
+  '@vitest/mocker@2.1.9(vite@5.4.21(@types/node@20.19.40))':
+    dependencies:
+      '@vitest/spy': 2.1.9
+      estree-walker: 3.0.3
+      magic-string: 0.30.21
+    optionalDependencies:
+      vite: 5.4.21(@types/node@20.19.40)
+
   '@vitest/mocker@2.1.9(vite@5.4.21(@types/node@22.19.17))':
     dependencies:
       '@vitest/spy': 2.1.9
@@ -12560,6 +12540,35 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
+  '@xmtp/content-type-group-updated@2.0.3':
+    dependencies:
+      '@xmtp/content-type-primitives': 2.0.3
+      '@xmtp/proto': 3.78.0
+
+  '@xmtp/content-type-primitives@2.0.3':
+    dependencies:
+      '@xmtp/proto': 3.78.0
+
+  '@xmtp/content-type-text@2.0.2':
+    dependencies:
+      '@xmtp/content-type-primitives': 2.0.3
+
+  '@xmtp/node-bindings@1.6.8': {}
+
+  '@xmtp/node-sdk@4.6.0':
+    dependencies:
+      '@xmtp/content-type-group-updated': 2.0.3
+      '@xmtp/content-type-primitives': 2.0.3
+      '@xmtp/content-type-text': 2.0.2
+      '@xmtp/node-bindings': 1.6.8
+
+  '@xmtp/proto@3.78.0':
+    dependencies:
+      long: 5.3.2
+      protobufjs: 7.5.4
+      rxjs: 7.8.2
+      undici: 5.29.0
+
   '@zk-kit/utils@1.4.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)':
     dependencies:
       buffer: 6.0.3
@@ -12570,10 +12579,10 @@ snapshots:
 
   '@zkpassport/poseidon2@0.6.2': {}
 
-  '@zkpassport/registry@0.12.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@zkpassport/registry@0.14.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@zkpassport/poseidon2': 0.6.2
-      '@zkpassport/utils': 0.31.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@zkpassport/utils': 0.36.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       debug: 4.4.3
       tslib: 2.8.1
       typescript: 5.7.3
@@ -12582,12 +12591,12 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/utils@0.31.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@zkpassport/utils@0.36.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@lapo/asn1js': 2.1.3
       '@noble/ciphers': 1.3.0
-      '@noble/curves': 1.9.7
-      '@noble/hashes': 1.8.0
+      '@noble/curves': 2.2.0
+      '@noble/hashes': 2.0.1
       '@noble/secp256k1': 2.3.0
       '@peculiar/asn1-cms': 2.6.1
       '@peculiar/asn1-ecc': 2.6.1
@@ -12595,6 +12604,7 @@ snapshots:
       '@peculiar/asn1-schema': 2.6.0
       '@peculiar/asn1-x509': 2.6.1
       '@peculiar/x509': 1.14.3
+      '@taceo/oprf-client': 0.9.0
       '@zk-kit/utils': 1.4.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       '@zkpassport/poseidon2': 0.6.2
       date-fns: 4.1.0
@@ -12605,12 +12615,12 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@zkpassport/utils@0.32.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
+  '@zkpassport/utils@0.36.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)':
     dependencies:
       '@lapo/asn1js': 2.1.3
       '@noble/ciphers': 1.3.0
-      '@noble/curves': 1.9.7
-      '@noble/hashes': 1.8.0
+      '@noble/curves': 2.2.0
+      '@noble/hashes': 2.0.1
       '@noble/secp256k1': 2.3.0
       '@peculiar/asn1-cms': 2.6.1
       '@peculiar/asn1-ecc': 2.6.1
@@ -12618,6 +12628,7 @@ snapshots:
       '@peculiar/asn1-schema': 2.6.0
       '@peculiar/asn1-x509': 2.6.1
       '@peculiar/x509': 1.14.3
+      '@taceo/oprf-client': 0.9.0
       '@zk-kit/utils': 1.4.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
       '@zkpassport/poseidon2': 0.6.2
       date-fns: 4.1.0
@@ -13633,7 +13644,7 @@ snapshots:
 
   builtin-status-codes@3.0.0: {}
 
-  bun-types@1.3.12:
+  bun-types@1.3.13:
     dependencies:
       '@types/node': 22.19.17
 
@@ -14240,12 +14251,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  drizzle-orm@0.38.4(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(@types/react@19.1.17)(bun-types@1.3.12)(pg@8.20.0)(react@19.1.0):
+  drizzle-orm@0.38.4(@opentelemetry/api@1.9.1)(@types/pg@8.20.0)(@types/react@19.1.17)(bun-types@1.3.13)(pg@8.20.0)(react@19.1.0):
     optionalDependencies:
       '@opentelemetry/api': 1.9.1
       '@types/pg': 8.20.0
       '@types/react': 19.1.17
-      bun-types: 1.3.12
+      bun-types: 1.3.13
       pg: 8.20.0
       react: 19.1.0
 
@@ -16011,7 +16022,7 @@ snapshots:
 
   isomorphic-timers-promises@1.0.1: {}
 
-  isows@1.0.7(ws@8.18.3):
+  isows@1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
     dependencies:
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
@@ -17901,6 +17912,10 @@ snapshots:
 
   rx-lite@4.0.8: {}
 
+  rxjs@7.8.2:
+    dependencies:
+      tslib: 2.8.1
+
   safe-array-concat@1.1.3:
     dependencies:
       call-bind: 1.0.8
@@ -18926,7 +18941,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
-      isows: 1.0.7(ws@8.18.3)
+      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.14.7(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -18943,7 +18958,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@4.3.6)
-      isows: 1.0.7(ws@8.18.3)
+      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
       ox: 0.14.7(typescript@5.7.3)(zod@4.3.6)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -19051,6 +19066,24 @@ snapshots:
       - supports-color
       - terser
 
+  vite-node@2.1.9(@types/node@20.19.40):
+    dependencies:
+      cac: 6.7.14
+      debug: 4.4.3
+      es-module-lexer: 1.7.0
+      pathe: 1.1.2
+      vite: 5.4.21(@types/node@20.19.40)
+    transitivePeerDependencies:
+      - '@types/node'
+      - less
+      - lightningcss
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
   vite-node@2.1.9(@types/node@22.19.17):
     dependencies:
       cac: 6.7.14
@@ -19130,6 +19163,15 @@ snapshots:
       rollup: 4.60.1
     optionalDependencies:
       '@types/node': 18.19.130
+      fsevents: 2.3.3
+
+  vite@5.4.21(@types/node@20.19.40):
+    dependencies:
+      esbuild: 0.21.5
+      postcss: 8.5.8
+      rollup: 4.60.1
+    optionalDependencies:
+      '@types/node': 20.19.40
       fsevents: 2.3.3
 
   vite@5.4.21(@types/node@22.19.17):
@@ -19228,6 +19270,42 @@ snapshots:
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 18.19.130
+      jsdom: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
+    transitivePeerDependencies:
+      - less
+      - lightningcss
+      - msw
+      - sass
+      - sass-embedded
+      - stylus
+      - sugarss
+      - supports-color
+      - terser
+
+  vitest@2.1.9(@types/node@20.19.40)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
+    dependencies:
+      '@vitest/expect': 2.1.9
+      '@vitest/mocker': 2.1.9(vite@5.4.21(@types/node@20.19.40))
+      '@vitest/pretty-format': 2.1.9
+      '@vitest/runner': 2.1.9
+      '@vitest/snapshot': 2.1.9
+      '@vitest/spy': 2.1.9
+      '@vitest/utils': 2.1.9
+      chai: 5.3.3
+      debug: 4.4.3
+      expect-type: 1.3.0
+      magic-string: 0.30.21
+      pathe: 1.1.2
+      std-env: 3.10.0
+      tinybench: 2.9.0
+      tinyexec: 0.3.2
+      tinypool: 1.1.1
+      tinyrainbow: 1.2.0
+      vite: 5.4.21(@types/node@20.19.40)
+      vite-node: 2.1.9(@types/node@20.19.40)
+      why-is-node-running: 2.3.0
+    optionalDependencies:
+      '@types/node': 20.19.40
       jsdom: 25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     transitivePeerDependencies:
       - less

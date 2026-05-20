@@ -19,6 +19,7 @@ import {
 } from "@aztec/aztec.js/authorization"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 
 export type InitializationChecker = (address: AztecAddress) => Promise<boolean>
 
@@ -120,19 +121,42 @@ export class ObsidionAccount implements Account {
     })()
   }
 
+  /**
+   * Build a per-intent AuthWitness for the alpha account.
+   *
+   * The alpha account contract (`packages/contracts/contracts/alpha/alpha_account/src/main.nr`)
+   * authorizes intents via membership in `storage.intents_hashes`, populated by
+   * `entrypoint_with_intent.execute_calls` from the `intent_hashes` argument that is
+   * itself bound by the user's combined-payload signature in
+   * `ObsidionAccountEntrypoint.createTxExecutionRequest` (lines 123 and 246). The
+   * per-intent witness bytes are never read on-chain — `verify_private_authwit`
+   * only consults the stored intent-hash note. See the doc comment above
+   * `verify_private_authwit` in the Noir source for the contract-side invariant.
+   *
+   * Behavior:
+   *   - `CallIntent | IntentInnerHash`: derive the message hash and return a
+   *     witness-less `AuthWitness` (`MAX_WITNESS_LEN × Fr.ZERO`). The single real
+   *     signature per tx is the combined-payload sign emitted by the entrypoint.
+   *   - Raw `Fr | Buffer`: throw. The alpha account auth model is intent-hash
+   *     storage, not arbitrary message signing. A caller passing a pre-computed
+   *     hash here is almost certainly expecting a real signature (custom auth,
+   *     off-chain attestation) — returning a zero witness would be a footgun.
+   *     If such a use case ever lands, route it through a new dedicated API.
+   *
+   * Do NOT re-introduce a signing call here. The entrypoint's
+   * `authProvider.createAuthWit(payloadHash)` is the one real per-tx signature.
+   */
   async createAuthWit(
     messageHashOrIntent: Fr | Buffer | CallIntent | IntentInnerHash,
   ): Promise<AuthWitness> {
-    let messageHash: Fr
-    if (Buffer.isBuffer(messageHashOrIntent)) {
-      messageHash = Fr.fromBuffer(messageHashOrIntent)
-    } else if (messageHashOrIntent instanceof Fr) {
-      messageHash = messageHashOrIntent
-    } else {
-      messageHash = await this.getMessageHash(messageHashOrIntent)
+    if (Buffer.isBuffer(messageHashOrIntent) || messageHashOrIntent instanceof Fr) {
+      throw new Error(
+        "ObsidionAccount.createAuthWit: raw-hash input not supported. The alpha account's auth model authorizes intents via stored intent hashes, not signed witness bytes. Pass a CallIntent or IntentInnerHash, or sign the hash through a different surface.",
+      )
     }
 
-    return this.currentAuthProvider.createAuthWit(messageHash)
+    const messageHash = await this.getMessageHash(messageHashOrIntent)
+    return new AuthWitness(messageHash, new Array(MAX_WITNESS_LEN).fill(Fr.ZERO))
   }
 
   private getMessageHash(intent: IntentInnerHash | CallIntent): Promise<Fr> {

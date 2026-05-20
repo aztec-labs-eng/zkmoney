@@ -1,5 +1,5 @@
 /**
- * Tests for U4: the release-mode runtime assertion that refuses to load
+ * Tests for the release-mode runtime assertion that refuses to load
  * `config.ts` when `EXPO_PUBLIC_IS_TEST_ACCOUNT=true` AND `__DEV__=false`.
  *
  * Re-imports `config.ts` per case via `vi.resetModules()`; mocks
@@ -19,7 +19,6 @@ vi.mock("@obsidion/sdk", () => ({
   AZTEC_NODE_URL: "http://localhost:8080",
   L1_RPC_URL: { LOCAL: "http://localhost:8545" },
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
-  SERVICE_PORTS: { senderDiscovery: 5050 },
   TESTNET_NODE_URL: "http://testnet:8080",
 }))
 
@@ -33,7 +32,7 @@ async function importConfig(): Promise<typeof import("../src/config")> {
   return import("../src/config")
 }
 
-describe("config.ts U4 release-mode assertion", () => {
+describe("config.ts release-mode assertion", () => {
   beforeEach(() => {
     vi.resetModules()
   })

@@ -6,8 +6,8 @@
  *
  * The store is passed in by the caller (the wallet's injected
  * `IPendingTxStore`) — front-core does not own a context for it yet. When
- * U7 lands the lifecycle service, it will likely add a context provider;
- * this hook is forward-compatible (pass `undefined` to disable).
+ * the lifecycle service eventually lands a context provider, this hook
+ * stays forward-compatible (pass `undefined` to disable).
  */
 
 import { useCallback, useEffect, useState } from "react"

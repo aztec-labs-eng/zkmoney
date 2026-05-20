@@ -6,8 +6,10 @@ import {
   Contract,
   ContractBase,
   ContractFunctionInteraction,
+  DeployInstantiationOptions,
   DeployMethod,
   DeployOptions,
+  type OffchainOutput,
   SendInteractionOptions,
   SimulateInteractionOptions,
   NO_WAIT,
@@ -39,7 +41,7 @@ export interface BaseServiceMethodOptions {
   /** If true, profile the transaction before sending (logs gate counts) */
   profile?: boolean
   /**
-   * Caller-supplied operation id (U1: async send + dual-cancel plan). When
+   * Caller-supplied operation id. When
    * the React-side `usePaymentFlow` mints a fresh op id at Confirm tap, it
    * threads the id through here so `wallet.sendTx` sees it on the merged
    * send options. The wallet's `withProvingScope` then registers the
@@ -48,7 +50,7 @@ export interface BaseServiceMethodOptions {
    */
   operationId?: string
   /**
-   * Original-flow kind (U3 + U5: cancel-tx parity). Threaded through
+   * Original-flow kind. Threaded through
    * `wallet.sendTx`'s `opts.kind` so withdraw / paylink-create flows route
    * their proving-progress events, persisted record, and `cancelled-local`
    * emission with the right discriminator. Defaults to `"send"` at the
@@ -224,10 +226,15 @@ export class ServiceBase extends EventEmitter {
   protected sendAndWait<TInit extends { interaction: ContractFunctionInteraction }, TResult>(
     initFn: () => Promise<TInit>,
     buildResult: (
-      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt },
+      data: Omit<TInit, "interaction"> & { txHash: string; receipt: TxReceipt } & OffchainOutput,
     ) => TResult | Promise<TResult>,
     options?: BaseServiceMethodOptions,
-  ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
+  ): {
+    txPromise: Promise<TResult>
+    txHash: Promise<string>
+    // adding this for the offchin effects, little bit of duplication with the txhash
+    sentTx: Promise<TInit & { txHash: string } & OffchainOutput>
+  } {
     return createAsyncTransaction(
       async () => {
         try {
@@ -265,12 +272,17 @@ export class ServiceBase extends EventEmitter {
           // }
 
           // Send with NO_WAIT to get txHash immediately
-          const { txHash } = await init.interaction.send({
+          const { txHash, offchainMessages, offchainEffects } = await init.interaction.send({
             ...options.sendOptions,
             wait: NO_WAIT,
           })
 
-          return { ...init, txHash: txHash.toString() }
+          return {
+            ...init,
+            txHash: txHash.toString(),
+            offchainMessages: offchainMessages,
+            offchainEffects: offchainEffects,
+          }
         } catch (error) {
           provingProgress.emitReset()
           this.emitFailed(undefined)
@@ -290,7 +302,7 @@ export class ServiceBase extends EventEmitter {
           return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
             txHash: string
             receipt: TxReceipt
-          })
+          } & OffchainOutput)
         } catch (error) {
           provingProgress.emitReset()
           this.emitFailed(init.txHash)
@@ -469,9 +481,10 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Prove the transaction (instrumented with simulating-stage emit)
-          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, [
-            init.txRequest.origin,
-          ])
+          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, {
+            scopes: [init.txRequest.origin],
+            senderForTags: init.txRequest.origin,
+          })
           const tx = provenTx.toTx()
 
           // Send the transaction (mining-stage emit lands here, before node.sendTx)
@@ -609,13 +622,14 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected async deployContract(
     args: any[],
     options?: DeployOptions,
+    instantiation?: DeployInstantiationOptions,
   ): Promise<ContractBase | undefined> {
     if (this.deploymentInProgress) {
       console.log(`Deployment for contract ${this.contractName} already in progress, waiting...`)
       return this.deploymentInProgress
     }
 
-    this.deploymentInProgress = this.deployContractInternal(args, options)
+    this.deploymentInProgress = this.deployContractInternal(args, options, instantiation)
 
     return await this.deploymentInProgress
   }
@@ -623,6 +637,7 @@ export abstract class ServiceContractBase extends ServiceBase {
   private async deployContractInternal(
     args: any[],
     options?: DeployOptions,
+    instantiation?: DeployInstantiationOptions,
   ): Promise<ContractBase | undefined> {
     console.debug(`deploying contract ${this.contractName}...`)
 
@@ -634,7 +649,13 @@ export abstract class ServiceContractBase extends ServiceBase {
         : await this.wallet.getDefaultSendOptions(this.getDeployer())
 
       // Update internal address and store in ContractService
-      const deployed = await Contract.deploy(this.wallet, artifact, args).send(defaultOptions)
+      const deployed = await Contract.deploy(
+        this.wallet,
+        artifact,
+        args,
+        undefined,
+        instantiation,
+      ).send(defaultOptions)
       this.contract = deployed.contract
       this.contractAddress = this.contract.address
 

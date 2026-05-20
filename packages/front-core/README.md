@@ -3,8 +3,8 @@
 ## What belongs here
 
 Persistence (storage classes, `IStorageAdapter`), non-contract business
-logic, HTTP services (relayer, gateway, sender-discovery,
-ENS/CCIP-Read clients), in-memory aggregators, pure data transforms,
+logic, HTTP services (relayer, gateway, ENS/CCIP-Read clients),
+in-memory aggregators, pure data transforms,
 domain services that don't call contracts, and the React contexts/hooks
 built on top of all of those. Anything you'd want to share with a
 hypothetical web build of the wallet belongs here.

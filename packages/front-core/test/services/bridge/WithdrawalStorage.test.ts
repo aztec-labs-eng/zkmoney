@@ -220,7 +220,7 @@ describe("WithdrawalStorage", () => {
     })
   })
 
-  describe("cancelByLocalId (U5)", () => {
+  describe("cancelByLocalId", () => {
     it("patches phase=failed with cancelReason and a descriptive error message", async () => {
       const store = await newStore()
       await store.create(makeRecord({ phase: "submitting" }))

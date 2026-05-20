@@ -60,7 +60,7 @@ const sampleWithdrawal = (overrides: Partial<WithdrawalRecord> = {}): Withdrawal
   ...overrides,
 })
 
-describe("TxLifecycleService — U5 cross-store cancel router", () => {
+describe("TxLifecycleService — cross-store cancel router", () => {
   beforeEach(() => {
     resetSingletons()
     provingProgress.emitReset()
@@ -291,7 +291,7 @@ describe("TxLifecycleService — U5 cross-store cancel router", () => {
     })
   })
 
-  // U3: `recordPreSubmitPaylinkRow` is the single auto-registering writer for
+  // `recordPreSubmitPaylinkRow` is the single auto-registering writer for
   // every paylink-flavored pre-submit synth row — `paylink-create` (back-compat
   // default), `paylink-claim`, and `paylink-refund`. The `flavor` discriminator
   // now also accepts `"zk"` so ZK claim rows can be distinguished from email
@@ -510,7 +510,7 @@ describe("TxLifecycleService — U5 cross-store cancel router", () => {
       expect(txs[0].kind).toBe("paylink-create")
     })
 
-    it("payToEmailSecret is scrubbed when CANCELLED lands on a claim row (R10)", async () => {
+    it("payToEmailSecret is scrubbed when CANCELLED lands on a claim row", async () => {
       const { lifecycle, transactions } = await setup()
       await lifecycle.recordPreSubmitPaylinkRow("q-claim-scrub", "op-claim-scrub", {
         action: PaylinkActionEnum.CLAIM,
@@ -530,7 +530,7 @@ describe("TxLifecycleService — U5 cross-store cancel router", () => {
       expect(ptx.paylink).toBeUndefined()
     })
 
-    it("payToEmailSecret is scrubbed when CANCELLED lands on a refund row (R10)", async () => {
+    it("payToEmailSecret is scrubbed when CANCELLED lands on a refund row", async () => {
       const { lifecycle, transactions } = await setup()
       await lifecycle.recordPreSubmitPaylinkRow("q-refund-scrub", "op-refund-scrub", {
         action: PaylinkActionEnum.CLAIM_BACK,

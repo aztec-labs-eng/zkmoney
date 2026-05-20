@@ -17,6 +17,7 @@ export const TRANSACTION_PROGRESS = {
 export const TOKEN_ACTIONS = {
   // Token actions
   SEND: TokenActionEnum.SEND,
+  RECEIVE: TokenActionEnum.RECEIVE,
 } as const
 
 export const TRANSACTION_ACTIONS = {
@@ -40,7 +41,7 @@ export const QUEUE_STATUS = {
 // Log prefixes
 export const LOG_PREFIX = "[TransactionStorage]" as const
 
-// ─── Activity-row visibility threshold (U10) ─────────────────────────────────
+// ─── Activity-row visibility threshold ───────────────────────────────────────
 //
 // Drives the per-row `canShowCancel` flag from `submittedAt`. The default is
 // tuned for the wallet's current product brief; the activity feed reads it

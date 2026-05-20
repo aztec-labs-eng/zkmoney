@@ -4,25 +4,22 @@ import SwiftUI
 ///
 /// Two callsites:
 ///
-/// 1. **Send screen (U9)** — `.cancelledLocal` is shown briefly when a
+/// 1. **Send screen** — `.cancelledLocal` is shown briefly when a
 ///    local-prove cancel succeeds, then auto-dismissed by the surrounding
 ///    overlay. Only `.cancelledLocal` makes sense here; the activity-row
 ///    cases live on the activity feed.
-/// 2. **Activity-row detail sheet (U12)** — every other case. Each
+/// 2. **Activity-row detail sheet** — every other case. Each
 ///    `TxRaceTerminalState × TxKind` combination from `proving-progress`
 ///    has a dedicated render so a future terminal-state addition fails
 ///    the exhaustive switch at compile time.
-///
-/// Plan reference: `docs/plans/2026-04-29-004-feat-cancel-transaction-plan.md`
-/// lines 1389-1403.
 enum TxRaceTerminalKind: Equatable {
-    /// U9: send-screen local-prove cancel success. Green check.
+    /// send-screen local-prove cancel success. Green check.
     case cancelledLocal
 
-    // ─── U12: activity-row terminal states ──────────────────────────────────
+    // ─── Activity-row terminal states ───────────────────────────────────────
 
     /// Cancel replacement leg mined first. Renders "Payment cancelled".
-    /// U7/R6 (Codex round-3): `flow` carries the original-flow kind so the
+    /// `flow` carries the original-flow kind so the
     /// rendered copy reads "Payment cancelled" / "Withdrawal cancelled" /
     /// "Paylink cancelled" depending on the source flow.
     case minedAsReplacement(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
@@ -31,12 +28,12 @@ enum TxRaceTerminalKind: Equatable {
     /// through. Cancellation didn't make it in time." with optional `viewTxLink`.
     case minedAsOriginal(kind: ActivityTxLegKind, flow: ActivityTxFlowKind, viewTxLink: URL?)
 
-    /// R6 — original was already mined when proveCancel ran; no replacement
+    /// Original was already mined when proveCancel ran; no replacement
     /// was submitted, no fee charged. Amber "Payment was already sent."
     case alreadyMinedSkip(kind: ActivityTxLegKind, flow: ActivityTxFlowKind)
 
     /// Both legs reached non-success terminal state. Top-level state
-    /// (NOT a sub-case of `submit-error` — see Codex round-1 finding #13).
+    /// (NOT a sub-case of `submit-error`).
     /// Red "Something went wrong. Neither your payment nor the cancellation
     /// completed. No funds were moved." with a "View details" link.
     case bothFailed
@@ -62,7 +59,7 @@ enum TxRaceErrorReasonString: String, Equatable {
 
 struct TxRaceTerminalPill: View {
     let kind: TxRaceTerminalKind
-    /// U12 callbacks. Optional — sheets without a "View tx" / "View details"
+    /// Optional callbacks — sheets without a "View tx" / "View details"
     /// / "Retry" affordance simply don't tap-handle the absent action.
     var onViewTx: (() -> Void)?
     var onViewDetails: (() -> Void)?
@@ -95,7 +92,7 @@ struct TxRaceTerminalPill: View {
             )
 
         case .minedAsReplacement(_, let flow):
-            // U7/R6 (Codex round-3): kind-aware copy.
+            // kind-aware copy.
             pillRow(
                 icon: "checkmark.seal.fill",
                 tint: AppTheme.accentGreen,
@@ -262,7 +259,7 @@ struct TxRaceTerminalPill: View {
         .accessibilityIdentifier("tx-race-retry")
     }
 
-    // MARK: - U7/R6 (Codex round-3) kind-aware copy
+    // MARK: - kind-aware copy
     //
     // Static so callers can render identical copy outside this view (e.g.
     // for analytics labels or alerts) without instantiating the pill.

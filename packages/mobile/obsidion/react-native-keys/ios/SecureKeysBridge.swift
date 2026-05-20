@@ -409,28 +409,6 @@ struct BigUInt: Comparable {
         }
     }
     
-    /// Check if MSK exists
-    @objc public func masterSecretExists(completion: @escaping (Bool, NSError?) -> Void) {
-        NSLog("[SecureKeys] 🔍 masterSecretExists called")
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self = self else {
-                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
-                return
-            }
-            
-            do {
-                let exists = try self.masterSecretExistsInternal()
-                DispatchQueue.main.async {
-                    completion(exists, nil)
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    completion(false, SecureKeysNSError.fromError(error))
-                }
-            }
-        }
-    }
-    
     /// Delete MSK
     @objc public func deleteMasterSecret(completion: @escaping (Bool, NSError?) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -438,28 +416,12 @@ struct BigUInt: Comparable {
                 completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
                 return
             }
-            
+
             do {
-                // Debug: Check if master secret exists before deletion
-                let existsBefore = try self.masterSecretExistsInternal()
                 NSLog("[SecureKeys] deleteMasterSecret called")
-                NSLog("[SecureKeys] Master secret exists BEFORE deletion: \(existsBefore)")
-                
                 try self.deleteMasterSecretInternal()
-                NSLog("[SecureKeys] deleteMasterSecretInternal() completed without error")
-                
-                // Debug: Verify master secret no longer exists after deletion
-                let existsAfter = try self.masterSecretExistsInternal()
-                NSLog("[SecureKeys] Master secret exists AFTER deletion: \(existsAfter)")
-                
-                if existsBefore && !existsAfter {
-                    NSLog("[SecureKeys] ✅ Master secret successfully deleted")
-                } else if !existsBefore {
-                    NSLog("[SecureKeys] ⚠️ No master secret existed to delete")
-                } else {
-                    NSLog("[SecureKeys] ❌ Master secret still exists after deletion attempt")
-                }
-                
+                NSLog("[SecureKeys] ✅ deleteMasterSecretInternal() completed without error")
+
                 DispatchQueue.main.async {
                     completion(true, nil)
                 }
@@ -745,42 +707,6 @@ struct BigUInt: Comparable {
             throw KeyStoreError("Unable to load master secret: \(status.message)")
         }
     }
-    
-    // private func masterSecretExistsInternal() throws -> Bool {
-    //     var query = masterSecretQueryBase()
-    //     query[kSecReturnData as String] = kCFBooleanFalse
-    //     query[kSecMatchLimit as String] = kSecMatchLimitOne
-        
-    //     let status = SecItemCopyMatching(query as CFDictionary, nil)
-    //     switch status {
-    //     case errSecSuccess:
-    //         return true
-    //     case errSecItemNotFound:
-    //         return false
-    //     default:
-    //         throw KeyStoreError("Unable to check master secret: \(status.message)")
-    //     }
-    // }
-    private func masterSecretExistsInternal() throws -> Bool {
-    NSLog("[SecureKeys] 🔍 masterSecretExistsInternal called")
-    let ctx = createContext(usage: "Authenticate to check master secret", duration: 3)
-
-    var query = masterSecretQueryBase()
-    query[kSecReturnData as String] = kCFBooleanFalse
-    query[kSecMatchLimit as String] = kSecMatchLimitOne
-    query[kSecUseAuthenticationContext as String] = ctx
-
-    let status = SecItemCopyMatching(query as CFDictionary, nil)
-    switch status {
-    case errSecSuccess:
-        return true
-    case errSecItemNotFound:
-        return false
-    default:
-        throw KeyStoreError("Unable to check master secret: \(status.message)")
-    }
-}
-
     
     private func deleteMasterSecretInternal() throws {
         let query = masterSecretQueryBase()

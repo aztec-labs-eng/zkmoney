@@ -27,7 +27,7 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
-  // U1 (async-send synth-row): caller-supplied opId threaded from React → wallet.sendTx so
+  // caller-supplied opId threaded from React → wallet.sendTx so
   // proving-progress stage events can be correlated to this row before/after submit. Required
   // for the in-memory queue→storage write-through bridge in TxLifecycleService; absence means
   // the row pre-dates async-send and the bridge skips it.
@@ -49,12 +49,22 @@ export type BaseTransaction = {
   kind?: OriginalFlowKind
 }
 
-// Token-related transaction
+// Token-related transaction.
+//
+// For `action: "send"`, `to` holds the recipient and `from` is the local user.
+// For `action: "receive"`, `from` holds the sender (tag or raw L2 address) and
+// `to` is the local user. The receive-only fields below are populated by the
+// XMTP transfer receiver (see packages/front-core/src/xmtp/TransferReceiver.ts).
 export type TokenTransaction = BaseTransaction & {
   action: TokenAction
   token: TokenInTxService
   from?: string
   to?: string
+  // Receive-only display metadata. Populated when ingesting an incoming
+  // transfer over XMTP; unset for outgoing transactions.
+  memo?: string
+  senderL2Address?: string
+  xmtpMessageId?: string
 }
 
 export type ContractCallTransaction = BaseTransaction & {

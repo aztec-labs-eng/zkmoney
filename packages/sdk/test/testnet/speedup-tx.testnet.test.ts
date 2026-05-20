@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: full Speed Up flow against the public Aztec testnet.
+ * Testnet E2E: full Speed Up flow against the public Aztec testnet.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Mirrors
  * `cancel-tx.testnet.test.ts` — fee path through Obsidion's sponsorFPC,
@@ -80,7 +80,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
     "proveSpeedUp build path: simulation reaches entrypoint against testnet (seeded record, no submit)",
     async () => {
       // Mirrors the cancel build-path test: seed an InMemoryPendingTxStore
-      // with a fake record. proveSpeedUp's R6 probe calls
+      // with a fake record. proveSpeedUp's pre-mine probe calls
       // node.getTxReceipt on a hash the testnet doesn't know about →
       // returns undefined → proceeds to prove.
       // For a fresh account the simulator fails on the init-nullifier
@@ -129,7 +129,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
       )
 
       // Validates:
-      //   1. proveSpeedUp's R6 probe correctly proceeds to prove (fake
+      //   1. proveSpeedUp's pre-mine probe correctly proceeds to prove (fake
       //      hash → undefined receipt → falls through).
       //   2. The fee envelope decodes correctly (regression for the
       //      `GasFees.mul(multiplier)` shape on persisted records).
@@ -279,7 +279,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
           `keys: ${Object.keys(speedupResult).join(", ")}`,
       )
       if ("skipped" in speedupResult) {
-        throw new Error("Unexpected R6 short-circuit — nothing was submitted yet")
+        throw new Error("Unexpected short-circuit — nothing was submitted yet")
       }
 
       // ─── Step 4: submit ORIGINAL ─────────────────────────────────────
@@ -434,7 +434,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
       if ("skipped" in speedupResult) {
         const r = await setup.wallet.node.getTxReceipt(originalTxHash)
         expect(r?.isMined?.()).toBe(true)
-        console.log(`[bias] R6 short-circuit — original already mined block ${r?.blockNumber}`)
+        console.log(`[bias] short-circuit — original already mined block ${r?.blockNumber}`)
         return
       }
       let speedupSubmitErr: Error | null = null
@@ -520,7 +520,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
 
   /**
    * Note on payload byte-equality: the speed-up tx must reuse the
-   * original `executionPayload` byte-for-byte (R24 paylink-ciphertext
+   * original `executionPayload` byte-for-byte (paylink-ciphertext
    * preservation also relies on this). Once a deployed token is wired
    * into the harness, hash the payload passed into `proveSpeedUp`
    * against the persisted record's `executionPayload` to assert byte

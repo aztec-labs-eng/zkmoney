@@ -257,6 +257,76 @@ target 'walletmobile' do
       end
     end
 
+    # Strip SQLCipher's user_target_xcconfig pollution from the app-aggregate xcconfig.
+    #
+    # XMTP transitively depends on SQLCipher, whose podspec sets:
+    #   user_target_xcconfig = {
+    #     "GCC_PREPROCESSOR_DEFINITIONS" => "SQLITE_HAS_CODEC=1 _SQLITE3_H_=1 _FTS5_H=1 _SQLITE3RTREE_H_=1",
+    #     "OTHER_CFLAGS" => "-DSQLITE_HAS_CODEC -DSQLITE_TEMP_STORE=2 ... -DSQLCIPHER_CRYPTO_CC ..."
+    #   }
+    # CocoaPods merges every user_target_xcconfig into the aggregate
+    # Pods-walletmobile.{debug,release}.xcconfig, which then feeds $(inherited)
+    # into every compilation — including Apple's system SQLite3 PCM under
+    # Xcode 26 explicit modules.
+    #
+    # The real killers are the *_H_ header include guards (_SQLITE3_H_,
+    # _FTS5_H, _SQLITE3RTREE_H_): SQLCipher defines them as a trick so
+    # consumers never pull in Apple's sqlite3.h content accidentally. But
+    # when Xcode 26 tries to PCM-build Apple's system SQLite3 module, those
+    # guards are pre-defined and Apple's sqlite3.h short-circuits to empty —
+    # leaving sqlite3_context / sqlite3_stmt / sqlite3 undefined in
+    # sqlite3ext.h's struct sqlite3_api_routines, and the PCM build fails
+    # with "unknown type name".
+    #
+    # SQLCipher's own target keeps all these via pod_target_xcconfig (separate
+    # field), so SQLCipher still compiles correctly. This patch only removes
+    # the pollution from the aggregate xcconfig consumed by the app target.
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.label == 'Pods-walletmobile'
+      aggregate_target.xcconfigs.each do |config_name, _xcconfig|
+        config_path = aggregate_target.xcconfig_path(config_name)
+        next unless config_path && File.exist?(config_path)
+        contents = File.read(config_path)
+        before = contents.dup
+
+        # Defines that SQLCipher's user_target_xcconfig injects into
+        # GCC_PREPROCESSOR_DEFINITIONS (bare-ident form, e.g. "_SQLITE3_H_=1")
+        sqlcipher_gcc_defs = %w[
+          SQLITE_HAS_CODEC=1
+          _SQLITE3_H_=1
+          _FTS5_H=1
+          _SQLITE3RTREE_H_=1
+        ]
+        sqlcipher_gcc_defs.each do |d|
+          contents = contents.gsub(/\s#{Regexp.escape(d)}\b/, '')
+        end
+
+        # Flags that SQLCipher's user_target_xcconfig injects into OTHER_CFLAGS
+        # (-D prefix form). Remove anything starting with -DSQLITE_* or
+        # -DSQLCIPHER_* or -DHAVE_USLEEP that originates from SQLCipher's
+        # OTHER_CFLAGS list. We DO NOT strip our own -DREACT_NATIVE_MINOR_VERSION
+        # or similar; only defines that reference SQLite/SQLCipher internals.
+        sqlcipher_cflag_defs = [
+          /-DSQLITE_HAS_CODEC\b/,
+          /-DSQLITE_TEMP_STORE(?:=\d+)?\b/,
+          /-DSQLITE_SOUNDEX\b/,
+          /-DSQLITE_THREADSAFE\b/,
+          /-DSQLITE_ENABLE_[A-Z0-9_]+\b/,
+          /-DSQLITE_MAX_VARIABLE_NUMBER(?:=\d+)?\b/,
+          /-DSQLCIPHER_CRYPTO_CC\b/,
+          /-DHAVE_USLEEP(?:=\d+)?\b/,
+        ]
+        sqlcipher_cflag_defs.each do |re|
+          contents = contents.gsub(/\s#{re.source}/, '')
+        end
+
+        if contents != before
+          File.write(config_path, contents)
+          puts "✅ Stripped SQLCipher user_target_xcconfig pollution from #{File.basename(config_path)}"
+        end
+      end
+    end
+
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|

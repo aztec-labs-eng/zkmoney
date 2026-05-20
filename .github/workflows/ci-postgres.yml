@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260421
+  AZTEC_VERSION: 4.3.0-nightly.20260513
 
 jobs:
   ens-gateway:
@@ -58,48 +58,6 @@ jobs:
         env:
           ANVIL: "true"
         run: cd packages/backend/ens-gateway && pnpm test
-
-  sender-discovery:
-    name: Sender Discovery
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@v4
-
-      - name: Get pnpm store directory
-        shell: bash
-        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
-
-      - name: Cache pnpm store
-        uses: actions/cache@v4
-        with:
-          path: ${{ env.STORE_PATH }}
-          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
-          restore-keys: pnpm-store-
-
-      # sender-discovery/app.ts now imports `Network` from `@obsidion/core/constants`
-      # (was previously `@obsidion/contracts`, which transitively pulled 16 Noir
-      # JSON artifacts and @aztec/pxe/client/lazy). After the @obsidion/core
-      # refactor, sender-discovery has zero static dependency on the artifact
-      # codegen pipeline — only @obsidion/core's pure types/constants are needed.
-      # The Aztec CLI install, Noir compile, pxe build, and contracts build
-      # steps that this job previously needed have been removed.
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build @obsidion/core
-        run: pnpm --filter @obsidion/core build
-
-      - name: Run sender-discovery tests
-        run: cd packages/backend/sender-discovery && pnpm test
 
   email-registry:
     name: Email Registry

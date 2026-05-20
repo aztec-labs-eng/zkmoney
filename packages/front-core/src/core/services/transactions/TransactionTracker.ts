@@ -16,7 +16,7 @@ export type TransactionQueueItem = {
   type?: TransactionType
 }
 
-// U1 (async-send): exported so the in-memory queue→storage write-through bridge in
+// exported so the in-memory queue→storage write-through bridge in
 // `TxLifecycleService` can subscribe by reference rather than by string literal — matches
 // the existing pattern used by `removeAllListeners`.
 export const QUEUE_UPDATE_EVENT = "queueUpdated"
@@ -84,7 +84,7 @@ export class TransactionTracker extends EventEmitter {
 
   /**
    * Read a single queue item by id without copying the whole queue. Used by the
-   * cancel-router (U6) to make an atomic pre-submit / post-submit decision: the
+   * cancel-router to make an atomic pre-submit / post-submit decision: the
    * router needs to read the row's current `status` synchronously inside the
    * tap handler so a stage transition arriving mid-decision can't flip the
    * branch out from under it. Returns a snapshot copy so callers cannot mutate

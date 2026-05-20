@@ -34,6 +34,7 @@ function tokenTx(overrides: {
   status?: "pending" | "success" | "failed"
   to?: string
   from?: string
+  senderL2Address?: string
   amount?: number
   timestamp?: number
   txHash?: string
@@ -46,6 +47,7 @@ function tokenTx(overrides: {
     token: { amount: overrides.amount ?? 5 } as any,
     to: overrides.to,
     from: overrides.from,
+    senderL2Address: overrides.senderL2Address,
   } as unknown as Transaction
 }
 
@@ -170,6 +172,22 @@ describe("buildChatMessages", () => {
     const result = buildChatMessages(maria, { transactions: [forMaria, forTheo] })
     expect(result).toHaveLength(1)
     expect(result[0].id).toBe("0xa")
+  })
+
+  it("matches XMTP-received transfers via senderL2Address when from is a tag", () => {
+    // TransferReceiver writes the sender's tag into `from` and the canonical
+    // L2 address into `senderL2Address` — the contact's stored address must
+    // match the latter for the receive to land in chat history.
+    const xmtpReceive = tokenTx({
+      action: "receive",
+      from: "maria",
+      senderL2Address: MARIA_ADDRESS,
+      txHash: "0xxmtp",
+    })
+    const result = buildChatMessages(maria, { transactions: [xmtpReceive] })
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("0xxmtp")
+    expect(result[0].role).toBe("received-confirmed")
   })
 
   it("returns empty array when the contact has no address", () => {

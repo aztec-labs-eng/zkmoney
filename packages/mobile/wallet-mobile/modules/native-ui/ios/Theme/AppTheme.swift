@@ -20,7 +20,7 @@ enum AppTheme {
     static let addFundsButtonBackground = Color.white.opacity(0.2)
     static let sendFundsButtonBackground = Color.white.opacity(0.03)
 
-    // MARK: - Semantic colors (added 2026-04-27 — see docs/plans/2026-04-27-002-refactor-swift-theme-tokens-typography-plan.md)
+    // MARK: - Semantic colors
 
     /// Off-white used for primary text on dark surfaces.
     static let primaryText = Color(hex: "#FDFDFD")
@@ -37,13 +37,13 @@ enum AppTheme {
     /// Translucent pink fill used as a destructive-button or error-banner background.
     static let pinkSurface = Color(hex: "#E6657E").opacity(0.1)
 
-    /// Amber accent — used by U12 `TxRaceTerminalPill` for the
+    /// Amber accent — used by `TxRaceTerminalPill` for the
     /// `mined-as-original` (cancel) and `already-mined-skip` (cancel) cases
     /// where the payment went through despite the user's cancellation attempt.
     /// Picked distinct from `accentGold` (warning/awaiting) by leaning warmer.
     static let accentAmber = Color(hex: "#F5A524")
 
-    /// Cool blue/grey accent — used by U12 `TxRaceTerminalPill` for the
+    /// Cool blue/grey accent — used by `TxRaceTerminalPill` for the
     /// `mined-as-original` / `already-mined-skip` (speedup) cases where the
     /// race was redundant but caused no harm (informational, not warning).
     static let accentBlueGrey = Color(hex: "#7AA8C7")

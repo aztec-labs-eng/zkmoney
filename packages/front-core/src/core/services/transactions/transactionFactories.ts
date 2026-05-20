@@ -55,7 +55,7 @@ const isTokenTx = (params: Partial<TxParams>): params is Partial<TokenTransactio
   return (
     ACTION.action in params &&
     typeof params.action === "string" &&
-    params.action === TOKEN_ACTIONS.SEND
+    (params.action === TOKEN_ACTIONS.SEND || params.action === TOKEN_ACTIONS.RECEIVE)
   )
 }
 

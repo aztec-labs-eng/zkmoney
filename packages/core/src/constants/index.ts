@@ -104,6 +104,7 @@ export enum AUTH_TYPE {
 
 export enum TokenActionEnum {
   SEND = "send",
+  RECEIVE = "receive",
 }
 
 // PaylinkActionEnum (formerly EmailPaymentActionEnum) — stored string values
@@ -248,14 +249,14 @@ export const SERVICE_PORTS = {
 // emailRegistry, which auto-triggers the same refresh).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x09b10c4e8c6f2b5f80033c1f1a78762b241a2deb38ec06387fc78e1330523497",
-  paylinkEmail: "0x017ab77c7f96b3eb7a71586736c9aa50d82cd076e5acb1c54d00fb4b3420d9e8",
-  paylinkTwitter: "0x0fac90eaba35c04882ae40ee7a600529c5533122fa00c529634b8eb5d770b791",
-  paylinkZKPName: "0x2b686c4d36495a16fee20229b9d7a7f46e45ae08c6be47ded57f07f2c61e0b6c",
+  paylinkDirect: "0x2087b5edee06a996611cbb05d3814dc93e532c0c14e87f4b9e58c43e9c9c8de8",
+  paylinkEmail: "0x26822c4ebb253f06619c92b1a5975a923aa4f6f25cc00cf4d7599cb0667c3bb2",
+  paylinkTwitter: "0x16465fe770668fb6bb8e48d4d4b2e598f1707cf6accae7fb3ab15b49c0bd30a6",
+  paylinkZKPName: "0x1e4b6a576b6da0dd11ef8811c09d2a98fe09a5147bf40ec7d8111c7570100084",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x051791d94aa32016b25481d6f8d673bb5af379450c1737adc9a2b9b7445f7e06"
+  "0x2fdc7aa4fc910698b6a0ba65471497fa0a9bb310908de53a364da54b2e6772ed"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── Test fixtures ────────────────────────────────────────────────────

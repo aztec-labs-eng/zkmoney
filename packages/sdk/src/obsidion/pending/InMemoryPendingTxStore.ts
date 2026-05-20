@@ -130,7 +130,7 @@ export class InMemoryPendingTxStore implements IPendingTxStore {
   }
 
   /**
-   * TTL formula (R18) — must match `PendingTxStore` in front-core:
+   * TTL formula — must match `PendingTxStore` in front-core:
    *   ttl_anchor = min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS)
    *   expired-at-now <=> Date.now() > ttl_anchor + CLOCK_SKEW_MARGIN_MS
    */

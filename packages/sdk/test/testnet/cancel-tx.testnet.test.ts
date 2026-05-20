@@ -1,5 +1,5 @@
 /**
- * U18 testnet E2E: full Cancel flow against the public Aztec testnet.
+ * Testnet E2E: full Cancel flow against the public Aztec testnet.
  *
  * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Funded via
  * Obsidion's own `sponsorFPC` (resolved through the address-registry
@@ -193,7 +193,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
     "proveCancel build path: simulation reaches entrypoint_cancel against testnet (seeded record, no submit)",
     async () => {
       // Seed an InMemoryPendingTxStore with a fake record. proveCancel's
-      // R6 probe will call node.getTxReceipt on a hash the testnet
+      // pre-mine probe will call node.getTxReceipt on a hash the testnet
       // doesn't know about → returns undefined → proceeds to prove.
       // We DO NOT submit the resulting cancel tx; the goal is to
       // validate the build path (master-key derivation +
@@ -391,7 +391,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
           `keys: ${Object.keys(cancelResult).join(", ")}`,
       )
       if ("skipped" in cancelResult) {
-        throw new Error("Unexpected R6 short-circuit — nothing was submitted yet")
+        throw new Error("Unexpected short-circuit — nothing was submitted yet")
       }
 
       // ─── Step 4: submit ORIGINAL (mempool sees it first) ─────────────
@@ -573,7 +573,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       if ("skipped" in cancelResult) {
         const r = await setup.wallet.node.getTxReceipt(originalTxHash)
         expect(r?.isMined?.()).toBe(true)
-        console.log(`[bias] R6 short-circuit — original already mined block ${r?.blockNumber}`)
+        console.log(`[bias] short-circuit — original already mined block ${r?.blockNumber}`)
         return
       }
       let cancelSubmitErr: Error | null = null
@@ -648,7 +648,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
 
   it.todo(
     "3× repeat: capture per-run proving wall-clock and time-to-mine; " +
-      "log to test-results/testnet/cancel-tx.jsonl for the U17 measurement gate",
+      "log to test-results/testnet/cancel-tx.jsonl for the measurement gate",
   )
 
   /**
@@ -657,6 +657,6 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
    * tx — it pushes the tx_nullifier without needing any deployed
    * contract to call. Once a token is wired into the harness, swap the
    * empty payload for a `transfer_in_private` call so the test also
-   * covers payload-replay correctness on a winning original (R24).
+   * covers payload-replay correctness on a winning original.
    */
 })

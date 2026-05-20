@@ -255,7 +255,7 @@ export function useWithdrawIntegration(
 
   // ── WithdrawFunds screen handlers ────────────────────────────────────────
 
-  // U2 cancel-refactor: when the user taps Back during `sending`, route
+  // when the user taps Back during `sending`, route
   // to `withdrawFlow.cancel()` (abort, not park). The hook calls
   // `wallet.requestLocalCancel`; on `aborted-local`, it writes CANCELLED
   // via the cross-store router and transitions through `cleaning-up`

@@ -66,6 +66,32 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   private inFlightMSK: Promise<Fr | undefined> | undefined
   private inFlightDerivedKeys: Map<string, Promise<Uint8Array>> = new Map()
 
+  // Bumped on every clear(). Awaited cache writes capture the pre-await
+  // value and abort the write if the counter advanced (i.e., a logout
+  // fired during the await). Mirrors the identity-guard pattern in
+  // getSecretKey, adapted for writes rather than loads.
+  private clearGeneration = 0
+
+  // Constant-time byte comparison for the cached-MSK match in createPasskey.
+  // RN has no Node `crypto.timingSafeEqual`; XOR-fold runs in fixed time
+  // relative to input length. Used only for ~32-byte keys.
+  private static bytesEqualConstantTime(a: Uint8Array, b: Uint8Array): boolean {
+    if (a.length !== b.length) return false
+    let diff = 0
+    for (let i = 0; i < a.length; i++) {
+      diff |= a[i] ^ b[i]
+    }
+    return diff === 0
+  }
+
+  // Caller invariant: do NOT call createPasskey while getSecretKey is in
+  // flight. The two are meant to run serially. Production callers
+  // (useAccount.createAccount, useAccount.recoverSigningKey) honor this:
+  // `await authService.getSecretKey()` is fully settled before
+  // `authService.createPasskey(...)` is invoked. If a future caller violates
+  // this invariant, add `await this.inFlightMSK` at the top of
+  // createPasskey before inspecting cachedMSK.
+
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider
 
@@ -180,14 +206,38 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     credentialId: string
     pubkey: string
   }> {
-    const mskExists = await SecureKeys.masterSecretExists()
-    if (!mskExists) {
+    const generation = this.clearGeneration
+    const incomingBytes = new Uint8Array(Fr.fromString(secretKey).toBuffer())
+    let wroteMasterSecret = false
+
+    if (this.cachedMSK) {
+      // MSK already cached. Either same key (silent no-op) or wrong key (throw).
+      if (!MobileAlphaAuthService.bytesEqualConstantTime(this.cachedMSK, incomingBytes)) {
+        throw new Error("createPasskey called with a different MSK than the one cached")
+      }
+      // Same key — skip the store (avoids SecItemDelete+failed-SecItemAdd
+      // atomicity gap) and skip the seed (cachedMSK already matches).
+    } else {
+      // Cold cache. Write to Keychain. DO NOT seed cachedMSK yet — defer
+      // until after passkey creation succeeds so a failure rolls back cleanly.
       updateStatus?.("Securing your master key...")
       await SecureKeys.storeMasterSecret(secretKey)
+      wroteMasterSecret = true
     }
 
     updateStatus?.("Creating passkey...")
-    const credential = await this.passkeyAPI.createNewWebauthnCredential(secretKey, accountName)
+    let credential
+    try {
+      credential = await this.passkeyAPI.createNewWebauthnCredential(secretKey, accountName)
+    } catch (err) {
+      // Roll back only if WE wrote the Keychain item. Use the explicit
+      // boolean — a concurrent clear() during the await above can null
+      // cachedMSK and would falsely make us think we wrote when we didn't.
+      if (wroteMasterSecret) {
+        await SecureKeys.deleteMasterSecret().catch(() => {})
+      }
+      throw err
+    }
 
     const pubkeyBuf: Buffer = credential.pubkey as Buffer
     const signFn = this.createSignFn(credential.credentialId)
@@ -196,7 +246,16 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       pubkeyBuf.subarray(32, 64),
       signFn,
     )
-    this.cachedProvider = authProvider
+
+    // Seed cache only after the full flow succeeded. Generation guard
+    // protects against a logout that fired during one of the awaits.
+    if (this.clearGeneration === generation) {
+      if (!this.cachedMSK) {
+        this.cachedMSK = incomingBytes
+        this.cachedDerivedKeys.clear()
+      }
+      this.cachedProvider = authProvider
+    }
 
     return {
       authProvider,
@@ -225,12 +284,12 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     )
     this.cachedProvider = authProvider
 
-    const hex = await SecureKeys.loadMasterSecret()
-    if (!hex) throw new Error("Master secret key not found in keychain")
+    const secretKey = await this.getSecretKey()
+    if (!secretKey) throw new Error("Master secret key not found in keychain")
 
     return {
       authProvider,
-      secretKey: Fr.fromString(hex),
+      secretKey,
       credentialId: credential.id,
       pubkey: pubkeyBuf.toString("hex"),
     }
@@ -248,6 +307,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     this.cachedDerivedKeys.clear()
     this.inFlightMSK = undefined
     this.inFlightDerivedKeys.clear()
+    this.clearGeneration++
   }
 
   /**

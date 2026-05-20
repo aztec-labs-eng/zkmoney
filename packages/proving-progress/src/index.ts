@@ -48,7 +48,7 @@ export type ProvingStage = (typeof ProvingStage)[keyof typeof ProvingStage]
 export interface ProvingProgressEvent {
   stage: ProvingStage
   startTime: number
-  /** Optional correlator added in U2 for the cancel/speed-up plan. */
+  /** Optional correlator for the cancel/speed-up plan. */
   operationId?: string
   /**
    * Optional real on-chain `txHash`, populated only when the wallet emits
@@ -63,7 +63,7 @@ export interface ProvingProgressEvent {
   txHash?: string
 }
 
-// ─── Operation context (U2) ──────────────────────────────────────────────────
+// ─── Operation context ──────────────────────────────────────────────────────
 
 export type ProvingOperationContextState = "active" | "suspended"
 
@@ -71,7 +71,7 @@ export type ProvingOperationContextState = "active" | "suspended"
  * The wallet-process-wide single-flight registry for in-flight local proves.
  *
  * - `state: 'active'` is the normal in-flight state.
- * - `state: 'suspended'` is set by the wallet's `suspendCurrentProve` (R27)
+ * - `state: 'suspended'` is set by the wallet's `suspendCurrentProve`
  *   so a stray `requestLocalCancel` cannot kill a parked prove. The wallet
  *   flips it back to `'active'` via `setOperationContextState` when the
  *   parked-fast-path begins submission.
@@ -95,10 +95,10 @@ export interface OperationContextChangeEvent {
   context: ProvingOperationContext | undefined
 }
 
-/** Discriminated payload for the `parked-prove-status` event (R27). */
+/** Discriminated payload for the `parked-prove-status` event. */
 export type ParkedProveStatus = "none" | "pending" | "ready" | "failed"
 
-/** Parked-prove status event payload — string is enough for U8 callers, but */
+/** Parked-prove status event payload — string is enough for callers, but */
 /** an object shape gives us room to add `reason` later without breaking subscribers. */
 export interface ParkedProveStatusEvent {
   status: ParkedProveStatus
@@ -127,7 +127,7 @@ const emptyCompletedStages = (): Record<ProvingStage, boolean> => ({
 const STAGE_SNAPSHOT_TERMINAL_TTL_MS = 5 * 60 * 1000
 
 class ProvingProgressEmitter extends EventEmitter {
-  // ─── Per-op stage snapshot map (U2) ─────────────────────────────────────────
+  // ─── Per-op stage snapshot map ──────────────────────────────────────────────
   //
   // Tracks the last-known stage + completed-stages set for each op id so the
   // detail sheet's stage-feed hook can rebuild identical UI on re-mount.
@@ -218,14 +218,14 @@ class ProvingProgressEmitter extends EventEmitter {
     this.emit("reset")
   }
 
-  // ─── New (U2) ──────────────────────────────────────────────────────────────
+  // ─── New ───────────────────────────────────────────────────────────────────
 
   emitCancelRequested(operationId?: string) {
     this.emit("cancel-requested", { operationId })
   }
 
   /**
-   * Per-op-id terminal emission tracker for `cancelled-local` dedupe (U4).
+   * Per-op-id terminal emission tracker for `cancelled-local` dedupe.
    * The activity-row pre-submit cancel-router emits `cancelled-local` first
    * (with `phase: 'pre-submit'`); the wallet's `sendTx` AbortError catch then
    * emits a second `cancelled-local` (without `phase`) for the same op id.
@@ -271,7 +271,7 @@ class ProvingProgressEmitter extends EventEmitter {
       if (this.terminalEmissions.has(dedupeKey)) {
         // Already emitted for this op id — drop the duplicate so a later
         // wallet-catch emission can't erase the activity-row router's
-        // `phase: 'pre-submit'` discriminator (round-2 SHOULD-FIX).
+        // `phase: 'pre-submit'` discriminator.
         return
       }
       this.terminalEmissions.add(dedupeKey)
@@ -293,7 +293,7 @@ class ProvingProgressEmitter extends EventEmitter {
     this.emit("parked-prove-status", ev)
   }
 
-  // ─── Operation-context registry (U2) ───────────────────────────────────────
+  // ─── Operation-context registry ────────────────────────────────────────────
   //
   // Single-flight enforcement for local proves. Replaces the earlier
   // free-floating setAbortSignal that any caller could stomp.
@@ -373,7 +373,7 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 }
 
-// ─── Hot-reload-safe singleton (Codex round-2 SHOULD-FIX) ────────────────────
+// ─── Hot-reload-safe singleton ───────────────────────────────────────────────
 //
 // Metro hot-reload re-evaluates this module, which would orphan any context
 // registered by the prior module instance. Pin the singleton to globalThis so

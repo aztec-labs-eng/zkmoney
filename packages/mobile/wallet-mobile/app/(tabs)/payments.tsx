@@ -30,7 +30,7 @@ import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { useSenderIdentity } from "../../src/profile/useSenderIdentity"
+import { useCurrentWalletIdentity } from "../../src/profile/useUserProfile"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import {
   buildChatMessages,
@@ -94,10 +94,12 @@ export default function PaymentsTab() {
     refreshContacts: contactsDirectory.refresh,
   })
 
-  // ─── Current user identity ──────────────────────────────────────────────
+  // ─── Current wallet identity ────────────────────────────────────────────
 
-  const { name: currentUserName, handle: currentUserHandle } = useSenderIdentity()
-  const currentUserTag = normalizeTag(currentUserHandle) || "you"
+  const currentWalletIdentity = useCurrentWalletIdentity()
+  const currentUserName = currentWalletIdentity.name
+  const currentUserHandle = currentWalletIdentity.handle
+  const currentUserTag = currentWalletIdentity.tag || normalizeTag(currentUserHandle) || "you"
   const currentUserAvatarColors = useMemo(
     () => avatarColorsForTag(currentUserTag),
     [currentUserTag],
@@ -226,7 +228,8 @@ export default function PaymentsTab() {
     addOutgoingRequest: paymentRequests.addOutgoing,
     onSendComplete,
     onRequestComplete,
-    // Off-chain Cancel surface (U1 cancel-refactor). Without this prop,
+    senderTag: currentWalletIdentity.tag,
+    // Off-chain Cancel surface. Without this prop,
     // `paymentFlow.cancel()` falls into the no-wallet fallback that just
     // clears UI state — proving keeps running and the proven tx submits.
     wallet: obsidionWallet,

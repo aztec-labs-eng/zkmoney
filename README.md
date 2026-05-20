@@ -2,7 +2,7 @@
 
 Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
 
-Aztec SDK: **v4.3.0-nightly.20260421** | Testnet: `rpc.testnet.aztec-labs.com`
+Aztec SDK: **v4.3.0-nightly.20260513** | Testnet: `rpc.testnet.aztec-labs.com`
 
 ## Packages
 
@@ -14,7 +14,7 @@ packages/
   front-core/        — Shared React hooks & services (@obsidion/front-core)
   backend/           — Express API services
                        (address-registry, fees, bridge-relayer, ens-gateway, email-registry,
-                        paylinkStorage, sender-discovery)
+                        paylinkStorage)
   l1-bridge/         — Solidity L1 bridge (Forge)
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
@@ -136,7 +136,6 @@ cd packages/backend/email-registry && pnpm start     # Email registry (localhost
 cd packages/backend/fees && pnpm start               # Fee payment service (localhost:5040)
 cd packages/backend/ens-gateway && pnpm start        # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
 cd packages/backend/bridge-relayer && pnpm start     # L1 deposit sweeper (localhost:3457)
-cd packages/backend/sender-discovery && pnpm start   # Sender discovery (localhost:5050)
 ```
 
 For local testnet wiring of all services together, see

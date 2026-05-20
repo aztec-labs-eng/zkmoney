@@ -551,7 +551,7 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
       )
     }
   }
-  requireTool("nargo")
+  requireTool("aztec-nargo")
   requireTool("bb")
 
   const zkJwtDir = resolve(repoRoot, "packages/contracts/circuits/zkJWT")
@@ -564,7 +564,7 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
   // 1. Compile zkJWT. Brillig soundness warnings on sha256/jwt_lib are pre-existing
   //    dependency warnings, not failures.
   console.log("   Compiling zkJWT circuit...")
-  execSync("nargo compile", { cwd: zkJwtDir, stdio: "inherit" })
+  execSync("aztec-nargo compile", { cwd: zkJwtDir, stdio: "inherit" })
 
   // 1a. Sync the freshly-compiled zkJWT artifact into src/artifacts/target/zkJWT/.
   //     `nargo compile` only writes to circuits/zkJWT/target/, but every consumer
@@ -916,7 +916,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   }
 
   // Generate new section. Sort paylink keys alphabetically (matching the
-  // initial U1 layout) so reordering doesn't churn the diff.
+  // initial layout) so reordering doesn't churn the diff.
   const sortedKeys: ContractName[] = (
     ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
   ).filter((k) => paylinks[k] !== undefined)
@@ -2079,7 +2079,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
-      // that compile paylinks but don't trigger the U3 USDC/emailRegistry
+      // that compile paylinks but don't trigger the USDC/emailRegistry
       // auto-refresh hook leave the snapshot stale.
       await refreshPaylinkClassIdSnapshot()
 

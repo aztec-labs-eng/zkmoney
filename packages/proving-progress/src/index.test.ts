@@ -34,7 +34,7 @@ describe("provingProgress singleton", () => {
     expect(typeof events[0]?.startTime).toBe("number")
   })
 
-  it("emitStageStart accepts an optional operationId correlator (U2)", () => {
+  it("emitStageStart accepts an optional operationId correlator", () => {
     const events: ProvingProgressEvent[] = []
     provingProgress.on("stage-start", (e: ProvingProgressEvent) => events.push(e))
     provingProgress.emitStageStart(ProvingStage.Witgen, "send_42")
@@ -82,7 +82,7 @@ describe("provingProgress singleton", () => {
   })
 })
 
-// ─── U2 additions ───────────────────────────────────────────────────────────
+// ─── Additions ──────────────────────────────────────────────────────────────
 
 const newCtx = (
   overrides: Partial<ProvingOperationContext> = {},
@@ -94,7 +94,7 @@ const newCtx = (
   ...overrides,
 })
 
-describe("provingProgress operation-context registry (U2)", () => {
+describe("provingProgress operation-context registry", () => {
   it("happy path: register / read / clear", () => {
     const ctx = newCtx()
     provingProgress.registerOperationContext(ctx)
@@ -129,7 +129,7 @@ describe("provingProgress operation-context registry (U2)", () => {
   })
 })
 
-describe("provingProgress terminal-state event (U2)", () => {
+describe("provingProgress terminal-state event", () => {
   it("accepts cancelled-local with kind 'send' and required operationId", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
@@ -143,7 +143,7 @@ describe("provingProgress terminal-state event (U2)", () => {
     ])
   })
 
-  it("rejects cancelled-local missing operationId (round-4 dedupe requirement)", () => {
+  it("rejects cancelled-local missing operationId", () => {
     expect(() =>
       provingProgress.emitTerminalState({
         state: "cancelled-local",
@@ -152,7 +152,7 @@ describe("provingProgress terminal-state event (U2)", () => {
     ).toThrow(/operationId/)
   })
 
-  it("dedupes cancelled-local emissions with the same operationId (round-4 MUST-FIX 6)", () => {
+  it("dedupes cancelled-local emissions with the same operationId", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
     provingProgress.emitTerminalState({
@@ -301,7 +301,7 @@ describe("provingProgress terminal-state event (U2)", () => {
   })
 })
 
-describe("provingProgress parked-prove status (U2 / R27)", () => {
+describe("provingProgress parked-prove status", () => {
   it("emitParkedProveStatus fires with the supplied status", () => {
     const events: ParkedProveStatusEvent[] = []
     provingProgress.on("parked-prove-status", (e: ParkedProveStatusEvent) => events.push(e))
@@ -322,7 +322,7 @@ describe("provingProgress hot-reload-safe singleton", () => {
   })
 })
 
-describe("provingProgress getCurrentStageSnapshot (U2)", () => {
+describe("provingProgress getCurrentStageSnapshot", () => {
   it("returns null for an op id that has never seen events", () => {
     expect(provingProgress.getCurrentStageSnapshot("unknown_op")).toBeNull()
   })
@@ -338,7 +338,7 @@ describe("provingProgress getCurrentStageSnapshot (U2)", () => {
     expect(snap?.completed[ProvingStage.Witgen]).toBe(false)
   })
 
-  it("snapshot survives clearOperationContext (round-2 MUST-FIX 3)", () => {
+  it("snapshot survives clearOperationContext", () => {
     const ctx: ProvingOperationContext = {
       abortController: new AbortController(),
       operationId: "snap_op_clear",

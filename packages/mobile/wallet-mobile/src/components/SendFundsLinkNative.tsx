@@ -7,7 +7,6 @@ import {
 } from "../../modules/native-ui"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
-  TransactionService,
   TxLifecycleService,
   usePaylinkEmail,
   usePaylink,
@@ -20,7 +19,7 @@ import {
   QueueStatus,
   type PaylinkParams,
 } from "@obsidion/sdk"
-import { useSenderIdentity } from "../profile/useSenderIdentity"
+import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
 // "amount" → "confirm" → "sending" → "success".
@@ -32,12 +31,12 @@ import { useInFlowCancel } from "../hooks/useInFlowCancel"
 // `NativePaymentLinkIntroSheetView` (presented at the payments.tsx level)
 // so this full-screen flow now opens directly at `amount`.
 //
-// U2 cancel-refactor (immediate-dismiss, post-2026-05-12 plan): on cancel,
+// Immediate-dismiss: on cancel,
 // the hook's `onCleaningUp` synchronously returns the modal to `"amount"`
 // with the user's input fields preserved; BB-drain ref cleanup runs
 // out-of-band via the hook's auto-drain subscription + `onAbortDrained`.
 //
-// U6 cancel-refactor (+U2 immediate-dismiss): `"refunding"` is entered
+// `"refunding"` is entered
 // after "Cancel paylink" on the success sheet triggers a refund. Its
 // dedicated Cancel button is wired to the second `useInFlowCancel` mount
 // (`kind: "paylink-refund"`); cancel synchronously returns to `"success"`
@@ -81,14 +80,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   // `cancelPreSubmitByQueueId` writeback to the right synth row, and the
   // `cancelled-local` terminal-state emit carries the matching operationId.
   const paylinkIdsRef = useRef<{ queueId: string; operationId: string } | null>(null)
-  // U3 round-1 MUST-FIX (Codex): attempt-token guard. handleSendTap awaits
+  // attempt-token guard. handleSendTap awaits
   // `startTrackingTx` BEFORE minting paylink ids; if the user taps Back
   // during that await, handleBack invalidates this token. When the await
   // resolves, handleSendTap detects the invalidation, completes the just-
   // minted synth row as CANCELLED, and bails before invoking the wallet —
   // closes the orphan-prove window the caller-pre-mint refactor opened.
   const inFlightAttemptRef = useRef<symbol | null>(null)
-  // U6 cancel-refactor: refund-flow analogs of the create-flow refs above.
+  // refund-flow analogs of the create-flow refs above.
   // `refundIdsRef` stores the {queueId, operationId} for the in-flight
   // refund attempt; `refundInFlightAttemptRef` is the per-attempt Symbol
   // guard for the pre-mint `startTrackingTx` await window;
@@ -117,7 +116,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const directHook = usePaylink()
   const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
-  const { name: senderName, handle: senderHandle } = useSenderIdentity()
+  const currentWalletIdentity = useCurrentWalletIdentity()
+  const senderName = currentWalletIdentity.name
+  const senderHandle = currentWalletIdentity.handle
 
   // USDC balance for the From card (best-effort; defaults to 0 while assets load).
   const balance = useMemo(() => {
@@ -132,12 +133,12 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => {}, [paylinkService, assets])
+  useEffect(() => { }, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
   //
-  // U6 cancel-refactor: the four refund refs (`refundIdsRef`,
+  // the four refund refs (`refundIdsRef`,
   // `refundInFlightAttemptRef`, `refundCancelRequestedRef`,
   // `refundAwaitingPreDispatchAbortRef`) are also protected during the
   // refund steps so a transient hide during refund prove / cancel doesn't
@@ -159,11 +160,11 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // protected windows so refund can complete or return to the
       // success screen with intact data.
       //
-      // U2 cancel-refactor (immediate-dismiss): onCleaningUp moves the
+      // Immediate-dismiss: onCleaningUp moves the
       // step to "amount" / "success" synchronously; gates rely on the
       // active terminal-state phase, not an intermediate enum value.
       const isCreateProtected = linkStepRef.current === "sending"
-      // Codex round-1 MUST-FIX: refund must ALSO be protected while a
+      // Refund must ALSO be protected while a
       // refund cancel is in flight (refundCancelRequestedRef === true) or
       // a pre-dispatch abort is pending (refundAwaitingPreDispatchAbortRef
       // === true). Without these, backgrounding the app between the
@@ -253,7 +254,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
   }, [onDone])
 
-  // U1+U2 cancel-refactor: shared cancel state machine + double-tap latch +
+  // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the
   // modal to `linkStep = "amount"` (the user's input screen, with their
   // entered amount preserved). The hook's `onAbortDrained` cleans up the
@@ -263,12 +264,12 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     kind: "paylink-create",
     getIds: useCallback(() => paylinkIdsRef.current, []),
     onCleaningUp: useCallback(() => {
-      // U2 immediate-dismiss: return to amount with linkAmount preserved.
+      // return to amount with linkAmount preserved.
       setLinkStep("amount")
       setErrorMessage("")
     }, []),
     onAbortDrained: useCallback(() => {
-      // U2: BB-drain ref cleanup. The post-await SDK closures in
+      // BB-drain ref cleanup. The post-await SDK closures in
       // handleSendTap gate on inFlightAttemptRef's Symbol — clearing it
       // once BB finishes ensures a stale resume bails. paylinkIdsRef
       // becomes available for the next attempt to populate.
@@ -294,8 +295,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }, []),
   })
 
-  // Round-4 SHOULD-FIX (Codex): centralized helper that clears every
-  // refund-flow ref as one atomic bundle. Every terminal branch in the
+  // Centralized helper that clears every refund-flow ref as one atomic
+  // bundle. Every terminal branch in the
   // refund pipeline must call this — partial resets leave the
   // visibility-reset effect's `isRefundProtected` predicate stuck true
   // and could let a stray late AbortError clobber a row whose tx already
@@ -309,7 +310,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     refundAwaitingPreDispatchAbortRef.current = false
   }, [])
 
-  // U6 cancel-refactor: hook callback fired after the SDK pre-dispatch
+  // hook callback fired after the SDK pre-dispatch
   // abort path terminalizes the refund synth row. Returns the user to the
   // success screen (the source of the refund trigger) and clears all
   // refund-flow refs. Mirrors the claim version in ClaimPaylinkNative.
@@ -318,7 +319,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     setLinkStep("success")
   }, [clearAllRefundRefs])
 
-  // U6 cancel-refactor (+U2 immediate-dismiss): second `useInFlowCancel`
+  // second `useInFlowCancel`
   // mount. Two mounts is the only mechanically correct option — `kind` is
   // captured at mount via closure inside the hook, so a single instance
   // with kind-switching is not viable. Separate refs, separate callbacks,
@@ -334,14 +335,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // clear it here. The SDK pre-dispatch path uses
       // `onPreDispatchAbortTerminalized` which already clears the flag.
       refundAwaitingPreDispatchAbortRef.current = false
-      // U2 immediate-dismiss: return to the success screen (the originating
+      // return to the success screen (the originating
       // surface where the user tapped "Cancel paylink" / the in-render
       // Cancel button). URL/QR remain visible.
       setLinkStep("success")
       setErrorMessage("")
     }, []),
     onAbortDrained: useCallback(() => {
-      // U2: BB-drain ref cleanup for refund. Codex round-1 MUST-FIX guard:
+      // BB-drain ref cleanup for refund. Guard:
       // if `refundAwaitingPreDispatchAbortRef.current === true`, the SDK
       // pre-dispatch abort path is mid-flight and `onPreDispatchAbortTerminalized`
       // owns the cleanup — skip here so we don't clobber its sequence.
@@ -351,7 +352,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       refundCancelRequestedRef.current = false
     }, []),
     onTooLate: useCallback(() => {
-      // Round-4 SHOULD-FIX (Codex): handleRefundCancel / handleBack set
+      // handleRefundCancel / handleBack set
       // `refundAwaitingPreDispatchAbortRef.current = true` before calling the
       // hook. The hook fires `onTooLate` (not `onCleaningUp`) on the too-late
       // branch, so the flag would otherwise stay armed. With it armed, the
@@ -379,13 +380,13 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }, []),
   })
 
-  // U6: synchronous predicate threaded into the refund hook's `isCancelled`
+  // synchronous predicate threaded into the refund hook's `isCancelled`
   // opts. A Back / Cancel tap during the pre-`consumeNote` await flips this
   // to true so both the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate observe the cancellation request.
   const refundIsCancelled = useCallback(() => refundCancelRequestedRef.current, [])
 
-  // U2 cancel-refactor (immediate-dismiss): `useInFlowCancel`'s internal
+  // Immediate-dismiss: `useInFlowCancel`'s internal
   // auto-drain subscription owns latch reset + ref cleanup via the
   // `onAbortDrained` callbacks wired on each mount.
 
@@ -462,7 +463,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkAmount(amount)
       setErrorMessage("")
 
-      // U3 round-1 MUST-FIX (Codex): claim an attempt token BEFORE any
+      // claim an attempt token BEFORE any
       // await so a Back tap during the pre-mint window can invalidate this
       // attempt and bail before the wallet is touched. Flip linkStep to
       // "sending" synchronously so the Cancel affordance is wired up via
@@ -487,10 +488,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           inFlightAttemptRef.current = null
           return
         }
-        const transactionService = TransactionService.getInstance()
+        const txLifecycleService = TxLifecycleService.getInstance()
         let queueId: string
         try {
-          queueId = await transactionService.startTrackingTx(
+          queueId = await txLifecycleService.startTrackingTx(
             PaylinkActionEnum.PAY,
             240000,
             paylinkService,
@@ -510,7 +511,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         // Tear down the just-minted synth row and bail before the wallet
         // entrypoint so no orphan prove kicks off.
         if (inFlightAttemptRef.current !== attemptId) {
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -563,13 +564,13 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
           setErrorMessage(`${validationType} protection not yet supported`)
           setLinkStep("amount")
-          // Codex round-4 SHOULD-FIX: clear in-flight + ids refs so the next
-          // Send tap isn't deadlocked by the entry guard at handleSendTap.
+          // Clear in-flight + ids refs so the next Send tap isn't deadlocked
+          // by the entry guard at handleSendTap.
           // The just-minted queueId never reached the wallet, so writing
           // CANCELLED keeps the synth row consistent with what actually
           // happened (no on-chain effect, user-facing cancel from the
           // unsupported-protection branch).
-          transactionService.completeTransaction(
+          txLifecycleService.completeTransaction(
             queueId,
             QueueStatus.CANCELLED,
             undefined,
@@ -581,15 +582,15 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         }
 
         if (!result?.success || !result.paymentLink) {
-          // U3: handleBack already wrote CANCELLED + the hook's onCleaningUp
+          // handleBack already wrote CANCELLED + the hook's onCleaningUp
           // returned the modal to "amount"; AbortError reaches us here as
           // `result.error === "AbortError"`. Don't override the
           // already-restored amount step with a redundant return-to-amount.
           if (result?.error === "AbortError") {
             return
           }
-          // Codex round-5 SHOULD-FIX: SubmittedPendingRecordPersistError
-          // path. The deploy tx is on-chain — re-tapping Send would
+          // SubmittedPendingRecordPersistError path. The deploy tx is
+          // on-chain — re-tapping Send would
           // double-escrow. Mirror the `'too-late'` UX from handleBack:
           // alert the user, dismiss to home, surface in Activity.
           if (result?.submittedTrackingFailed) {
@@ -611,8 +612,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           setErrorMessage(message)
           setLinkStep("amount")
           paylinkIdsRef.current = null
-          // Codex round-4 SHOULD-FIX: clear the in-flight token so the next
-          // Send tap can pass the entry guard. Without this, the modal
+          // Clear the in-flight token so the next Send tap can pass the
+          // entry guard. Without this, the modal
           // deadlocks on the second attempt after any non-Abort failure.
           inFlightAttemptRef.current = null
           return
@@ -628,8 +629,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           console.log("[SendFundsLink] Clipboard write failed:", clipboardError)
           setErrorMessage("Failed to copy link")
           setLinkStep("amount")
-          // Codex round-4 SHOULD-FIX: clear refs so the modal isn't
-          // deadlocked. The deploy tx already succeeded; we keep the row in
+          // Clear refs so the modal isn't deadlocked. The deploy tx
+          // already succeeded; we keep the row in
           // its current pre-mining state (the polling loop will reconcile to
           // SUCCESS) and do NOT clear the row — only the local in-flight
           // bookkeeping refs.
@@ -651,15 +652,15 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             amount,
           ),
         )
-        // U3: clear the cancel-routing ids on success — there's no longer
+        // clear the cancel-routing ids on success — there's no longer
         // a row to cancel, and a stale ref leaking to the next paylink-
         // create attempt would write CANCELLED to the wrong queueId.
         paylinkIdsRef.current = null
         inFlightAttemptRef.current = null
         setLinkStep("success")
 
-        // Codex round-3 MUST-FIX (U2): gate the recipient notification on the
-        // row reaching SUCCESS. `wallet.sendTx({ wait: NO_WAIT })` returns
+        // gate the recipient notification on the row reaching SUCCESS.
+        // `wallet.sendTx({ wait: NO_WAIT })` returns
         // post-submit but pre-mine, so a synchronous email here would notify
         // the recipient about a paylink that a later cancel race could
         // invalidate. `scheduleEmailNotificationOnSuccess` subscribes to the
@@ -680,7 +681,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           )
         }
       } catch (error) {
-        // U3: AbortError early-return. handleBack already wrote CANCELLED
+        // AbortError early-return. handleBack already wrote CANCELLED
         // and the hook's onCleaningUp already returned linkStep to "amount";
         // falling through would clobber error/state cleanup with a redundant
         // "amount" set after BB native finishes draining.
@@ -724,7 +725,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
   }, [paylinkUrl])
 
-  // U6 cancel-refactor: refund trigger from the success sheet's "Cancel
+  // refund trigger from the success sheet's "Cancel
   // paylink" CTA. Routes through the cancel-orchestrator pattern (the
   // second `useInFlowCancel` mount above) so the user can abort the refund
   // prove via the dedicated Cancel button rendered on the `"refunding"`
@@ -735,14 +736,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       return
     }
 
-    // U6: synchronous double-tap guard (mirror handleSendTap:291-293).
+    // synchronous double-tap guard (mirror handleSendTap:291-293).
     if (refundInFlightAttemptRef.current !== null) {
       return
     }
     const paylinkParams = paylinkParamsRef.current
     setErrorMessage("")
 
-    // U6: mint per-attempt Symbol synchronously at function entry; reset
+    // mint per-attempt Symbol synchronously at function entry; reset
     // ALL four refund-flow refs so a prior hung-attempt's lingering refs
     // don't poison this fresh attempt. Flip to `"refunding"` BEFORE any
     // await so the user has an abort affordance (the dedicated Cancel
@@ -760,8 +761,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setLinkStep("success")
       return
     }
-    const transactionService = TransactionService.getInstance()
-    // Round-3 SHOULD-FIX (Codex): refund AbortError cleanup helper. When
+    const txLifecycleService = TxLifecycleService.getInstance()
+    // Refund AbortError cleanup helper. When
     // `refundAwaitingPreDispatchAbortRef.current` is STILL true at AbortError
     // time, `requestLocalCancel` returned `'no-active-prove'` /
     // `'suspended-no-op'` — neither `onCleaningUp` nor
@@ -771,7 +772,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     // No-op when the flag is already false (the happy and aborted-local
     // paths). linkStep is already "success" from handleRefundCancel/handleBack.
     const stuckRefundCleanupIfNoOpCancel = (
-      txService: ReturnType<typeof TransactionService.getInstance>,
+      txService: ReturnType<typeof TxLifecycleService.getInstance>,
     ): void => {
       if (!refundAwaitingPreDispatchAbortRef.current) return
       const stuckIds = refundIdsRef.current
@@ -787,7 +788,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
     let queueId: string
     try {
-      queueId = await transactionService.startTrackingTx(
+      queueId = await txLifecycleService.startTrackingTx(
         PaylinkActionEnum.CLAIM_BACK,
         240000,
         paylinkService,
@@ -808,7 +809,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     // Tear down the just-minted synth row so no orphan PROVING row is
     // left behind, and bail before the SDK is dispatched.
     if (refundInFlightAttemptRef.current !== attemptId) {
-      transactionService.completeTransaction(
+      txLifecycleService.completeTransaction(
         queueId,
         QueueStatus.CANCELLED,
         undefined,
@@ -843,12 +844,12 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           // = true before calling the hook. For the `'aborted-local'` path,
           // the hook's `onCleaningUp` cleared it. For the SDK pre-dispatch
           // terminalize path, `onPreDispatchAbortTerminalized` cleared it.
-          // If it's STILL true here (round-3 SHOULD-FIX, Codex), the wallet
+          // If it's STILL true here, the wallet
           // returned `'no-active-prove'` / `'suspended-no-op'` and neither
           // callback fired — refs would otherwise be stranded, silently
           // blocking the next Cancel paylink tap via the entry guard.
           // Terminalize the synth row and clear refs so the user can retry.
-          stuckRefundCleanupIfNoOpCancel(transactionService)
+          stuckRefundCleanupIfNoOpCancel(txLifecycleService)
           return
         }
         if (result.error && result.error.startsWith("Submitted; tracking failed")) {
@@ -879,9 +880,9 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         return
       }
       if (result.error === "AbortError") {
-        // Round-3 SHOULD-FIX (Codex), symmetric with direct-paylink path:
-        // clear stranded refs from the no-op cancel path.
-        stuckRefundCleanupIfNoOpCancel(transactionService)
+        // Symmetric with direct-paylink path: clear stranded refs from
+        // the no-op cancel path.
+        stuckRefundCleanupIfNoOpCancel(txLifecycleService)
         return
       }
       if (result.error && result.error.startsWith("Submitted; tracking failed")) {
@@ -901,10 +902,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         error instanceof Error &&
         (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) {
-        // Round-3 SHOULD-FIX (Codex), symmetric with result-AbortError paths:
-        // clear stranded refs if SDK threw without firing the terminalize
+        // Symmetric with result-AbortError paths: clear stranded refs if
+        // SDK threw without firing the terminalize
         // callback.
-        stuckRefundCleanupIfNoOpCancel(transactionService)
+        stuckRefundCleanupIfNoOpCancel(txLifecycleService)
         return
       }
       console.error("Failed to cancel paylink:", error)
@@ -925,14 +926,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     clearAllRefundRefs,
   ])
 
-  // U6 cancel-refactor (+U2 immediate-dismiss): explicit Cancel-during-
+  // explicit Cancel-during-
   // refund-prove affordance, bound to the dedicated Cancel button in the
   // `"refunding"` SwiftUI render. Same body as `handleBack`'s refunding
   // branch below.
   //
   // The wrapper-level `setLinkStep("success")` is load-bearing for the
-  // `'no-active-prove'` / `'suspended-no-op'` paths (Codex round-2
-  // MUST-FIX). When `requestLocalCancel` returns `'no-active-prove'`
+  // `'no-active-prove'` / `'suspended-no-op'` paths. When
+  // `requestLocalCancel` returns `'no-active-prove'`
   // (e.g., a Cancel during the `startTrackingTx` await, before
   // `withProvingScope` registered a context), the hook's `onCleaningUp`
   // does NOT fire — the 4-branch state machine treats no-active /
@@ -962,7 +963,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [linkStep, inFlowCancelRefund])
 
   const handleBack = useCallback(() => {
-    // U1 cancel-refactor: paylink-create cancel during the sending step
+    // paylink-create cancel during the sending step
     // delegates to the shared `useInFlowCancel` hook. Wrapper-layer
     // concerns stay here:
     //   - The `linkStep === "sending"` outer guard (Cancel only meaningful
@@ -986,14 +987,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       inFlowCancel.cancel()
       return
     }
-    // U6 cancel-refactor (+U2 immediate-dismiss): refund-flow handleBack.
-    // Ids-first ordering (mirror ClaimPaylinkNative's U5 pattern). The
+    // refund-flow handleBack.
+    // Ids-first ordering (mirror ClaimPaylinkNative's pattern). The
     // dedicated `handleRefundCancel` covers the in-render Cancel button;
     // this handles the OS/nav Back during the same windows.
     if (linkStep === "refunding") {
       // (a) Post-dispatch window — ids have landed; delegate to the hook.
       // setLinkStep("success") synchronously here matches handleRefundCancel
-      // (see Codex round-2 MUST-FIX comment there): covers both
+      // (see comment there): covers both
       // 'aborted-local' (where onCleaningUp also sets success, idempotent)
       // and 'no-active-prove' / 'suspended-no-op' paths where the hook
       // would otherwise leave the modal stranded on "refunding".

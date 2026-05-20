@@ -17,6 +17,7 @@ Operator-run before merge of any cancel/speedup-touching PR.
 | `speedup-tx.testnet.test.ts` | Same shape: setup smoke + build-path proveSpeedUp + tightened race + biased race + `InvalidMultiplier` rejection. | smoke runs always; race tests gated on `TESTNET_FULL_SPEEDUP=1` |
 | `duplicate-nullifier-shape.testnet.test.ts` | Captures the actual node duplicate-nullifier rejection wire shape (post-mine replay). Writes JSON to `test-results/testnet/`. | gated on `TESTNET_DUPLICATE_NULLIFIER_CAPTURE=1` |
 | `pending-record-resume.testnet.test.ts` | (Scaffold — `it.todo`.) Process-death recovery: NO_WAIT submit → wallet discarded → fresh wallet + TxLifecycleService over same `IPendingTxStore` → `resumeAll()` reconciles. Validates round-6 BLOCKER #2. Lives here but will likely move to front-core (TxLifecycleService is front-core, SDK can't import upward). | n/a — scaffold |
+| `packages/mobile/wallet-mobile/test/testnet/xmtp-transfer-lifecycle.testnet.test.ts` | Mobile receiver lifecycle over real Aztec testnet + XMTP dev: sender submits a private token transfer, broadcasts the pre-mine XMTP payload, receiver stores a pending hint, waits for the mined receipt, consumes the offchain event, and promotes the receive row. | gated on `TESTNET_XMTP_TRANSFER_LIFECYCLE=1`; wallet-mobile manual run only |
 
 ## Funding model — Obsidion `sponsorFPC`, NOT Aztec `SponsoredFPC`
 
@@ -62,6 +63,9 @@ TESTNET_FULL_SPEEDUP=1 pnpm --prefix packages/sdk vitest run test/testnet/speedu
 # Capture the duplicate-nullifier wire shape (~2 min)
 TESTNET_DUPLICATE_NULLIFIER_CAPTURE=1 pnpm --prefix packages/sdk vitest run test/testnet/duplicate-nullifier-shape.testnet.test.ts
 
+# Full mobile XMTP transfer lifecycle (~10-20 min; deploys token + two PXEs + XMTP dev)
+TESTNET_XMTP_TRANSFER_LIFECYCLE=1 pnpm --prefix packages/mobile/wallet-mobile exec vitest run test/testnet/xmtp-transfer-lifecycle.testnet.test.ts
+
 # CI / no-network skip
 TESTNET_SKIP=1 pnpm --prefix packages/sdk test
 ```
@@ -81,6 +85,7 @@ endpoint (default `http://localhost:8082/addresses`).
 | `TESTNET_FULL_CANCEL` | unset | `1` opts into the cancel race tests. |
 | `TESTNET_FULL_SPEEDUP` | unset | `1` opts into the speedup race tests. |
 | `TESTNET_DUPLICATE_NULLIFIER_CAPTURE` | unset | `1` opts into the duplicate-nullifier capture run. |
+| `TESTNET_XMTP_TRANSFER_LIFECYCLE` | unset | `1` opts into the wallet-mobile XMTP transfer lifecycle E2E. Uses XMTP `dev` and real Aztec testnet; not part of normal SDK or mobile CI. |
 
 ## Variance
 
@@ -93,6 +98,12 @@ Per-test logging records absolute and relative timing (proving
 wall-clock, time-to-mine, race window).
 
 Per-run JSON output lives under `test-results/testnet/` (gitignored).
+
+The mobile XMTP lifecycle test has two extra sources of variance: XMTP dev
+delivery and the receiver PXE scan catching up after the testnet receipt has a
+block number. It intentionally covers only the happy path so failures point at
+the transaction/XMTP lifecycle rather than tag-service, ENS, or negative-case
+behavior. The sender tag is resolved locally inside the test.
 
 ## Tightened race pattern (cancel + speedup full path)
 

@@ -1,7 +1,7 @@
 # Obsidion Wallet
 
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
-version: `v4.3.0-nightly.20260421`.
+version: `v4.3.0-nightly.20260513`.
 
 ## Tech Stack
 
@@ -81,7 +81,6 @@ cd packages/backend/email-registry && pnpm start    # Email registry (localhost:
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
 cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
 cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
-cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5050)
 ```
 
 For local testnet wiring of all services together, see
@@ -115,7 +114,6 @@ packages/
   backend/           — Express API server
     fees/            — Fee payment contract service
     bridge-relayer/  — L1 deposit sweeper (Bun runtime)
-    sender-discovery/ — Note discovery hint service (App Attest + Ed25519)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     paylinkStorage/  — Paylink storage (Zod validation)
@@ -179,7 +177,7 @@ contracts (and therefore core).
 
 **4. `@obsidion/front-core`** — Persistence (storage classes,
 `IStorageAdapter`), non-contract business logic, HTTP services
-(relayer, gateway, sender-discovery), in-memory aggregators, pure data
+(relayer, gateway), in-memory aggregators, pure data
 transforms, domain services that don't call contracts, and React
 contexts/hooks built on those. Anything you'd want to share with a
 hypothetical web build of the wallet belongs here. Depends on sdk for
@@ -279,8 +277,8 @@ import from the deeper ones, never the reverse.
    `createAztecNodeClient` to validate a node URL via RPC, which is fine
    under gotcha #1 — node RPC is not contract interaction.
 
-3. **HTTP services are front-core.** Relayer, gateway, sender-discovery
-   clients, etc. are pure HTTP wrappers. They don't call contracts.
+3. **HTTP services are front-core.** Relayer, gateway clients, etc. are
+   pure HTTP wrappers. They don't call contracts.
    (See "Pending follow-ups" below for SDK-side HTTP clients that
    pre-date this rule and haven't migrated yet.)
 
@@ -303,10 +301,10 @@ The rules above describe the *target* layering. A handful of pieces
 pre-date the rules and haven't migrated yet — they're called out here so
 new code doesn't follow them as precedent:
 
-- **`SenderDiscoveryService`, `PaylinkStorageClient`, `EmailRegistryStoreClient`
-  in `@obsidion/sdk`** — pure HTTP clients that should logically live in
-  `@obsidion/front-core`. Migrating them is a separate workstream; for
-  now they stay in sdk because their consumers also live there.
+- **`PaylinkStorageClient`, `EmailRegistryStoreClient` in `@obsidion/sdk`**
+  — pure HTTP clients that should logically live in `@obsidion/front-core`.
+  Migrating them is a separate workstream; for now they stay in sdk
+  because their consumers also live there.
 - **`DepositAddressService` and `fees/dateUtils.ts` in
   `wallet-mobile/src/platform/`** — `DepositAddressService` is a pure
   HTTP client to the ENS gateway, and `dateUtils` is a pure-TS leaf
