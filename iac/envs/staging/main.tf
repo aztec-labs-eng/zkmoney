@@ -54,6 +54,10 @@ locals {
       # Feature flag string `true` / `false`. Gates the App Attest middleware on
       # registerTag / updateTag / attestKey routes — production sets `true`.
       APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
+      # Feature flag string `true` / `false`. When `true`, skips App Attest signature
+      # verification, Schnorr signature verification, and rate limiting. Staging is
+      # production-equivalent — value should stay `false` (or unset) here.
+      IS_TEST_MODE = "Skip attest/Schnorr/rate-limit checks (true|false)"
       # L1_RPC_URL comes from /common/.
       # DATABASE_URL patched in by rds-bootstrap.sh.
       # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.

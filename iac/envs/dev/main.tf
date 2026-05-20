@@ -78,6 +78,10 @@ locals {
       # Feature flag string `true` / `false`. Gates the App Attest middleware on
       # registerTag / updateTag / attestKey routes — production sets `true`.
       APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
+      # Feature flag string `true` / `false`. When `true`, skips App Attest signature
+      # verification, Schnorr signature verification, and rate limiting — for dev
+      # tier convenience. Production sets `false` (or leaves unset).
+      IS_TEST_MODE = "Skip attest/Schnorr/rate-limit checks (true|false)"
     }
   }
 
