@@ -12,6 +12,7 @@ import ObsidionTokenBridgeArtifactJson from "../artifacts/target/token_bridge/ob
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
 import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
 import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json" with { type: "json" }
+import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha_account_simulated/obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json" with { type: "json" }
 import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
 import PaylinkTwitterContractArtifactJson from "../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json" with { type: "json" }
@@ -69,4 +70,25 @@ export const getHardcodedArtifact = async (
   }
 
   return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+}
+
+/**
+ * Loads the simulated stub artifact for `ObsidionAccountAlpha`. Cached
+ * once per process. The wallet uses this during kernelless simulation
+ * to install a `currentContractClassId` override on the user's account
+ * via `SimulationOverrides`.
+ *
+ * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
+ * the stub has no on-chain address and is never deployed -- it only
+ * exists in PXE's class registry to satisfy the override dispatch path.
+ */
+let _cachedSimulatedAlphaAccountArtifact: ContractArtifact | null = null
+
+export const getSimulatedAlphaAccountArtifact = (): ContractArtifact => {
+  if (!_cachedSimulatedAlphaAccountArtifact) {
+    _cachedSimulatedAlphaAccountArtifact = loadContractArtifact(
+      ObsidionAccountAlphaSimulatedArtifactJson as unknown as NoirCompiledContract,
+    )
+  }
+  return _cachedSimulatedAlphaAccountArtifact
 }

@@ -40,7 +40,7 @@ describe("TokenService (ObsidionToken)", () => {
       wallet: _wallet,
       accounts: _accounts,
       sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
-    } = await setupTest(false)
+    } = await setupTest()
 
     wallet = _wallet
     deployerAccount = _accounts[0]

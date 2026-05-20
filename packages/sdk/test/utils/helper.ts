@@ -72,15 +72,9 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
-export const setupTest = async (
-  // disable this if you test obsidion account's entrypoint logic
-  simulatedSimulations: boolean = true,
-): Promise<TestSetupResult> => {
+export const setupTest = async (): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
   const wallet = await ObsidionWalletTest.create(node)
-  if (simulatedSimulations) {
-    wallet.enableSimulatedSimulations()
-  }
   const accountsData = await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
   const accounts = await Promise.all(
@@ -142,12 +136,10 @@ export const setupTest = async (
  * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
  *
  * @param node - The shared AztecNode from the primary setup
- * @param simulatedSimulations - Whether to enable simulated simulations
  * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
  */
 export const setupAdditionalPXE = async (
   node: AztecNode,
-  simulatedSimulations: boolean = true,
   dataDirectory?: string,
 ): Promise<{
   wallet: ObsidionWalletTest
@@ -161,10 +153,6 @@ export const setupAdditionalPXE = async (
   const wallet = await ObsidionWalletTest.create(node, {
     dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
   })
-
-  if (simulatedSimulations) {
-    wallet.enableSimulatedSimulations()
-  }
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()

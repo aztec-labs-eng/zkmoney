@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
+import { BatchCall, Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
@@ -146,19 +146,29 @@ export class TokenService extends ServiceContractBase {
 
     const address = this.requireTokenAddress()
     const tokenContract = await this.requireTokenContract()
-    const [nameCall, symbolCall, decimalsCall] = await Promise.all([
-      tokenContract.methods.name().getFunctionCall(),
-      tokenContract.methods.symbol().getFunctionCall(),
-      tokenContract.methods.decimals().getFunctionCall(),
+    // BatchCall.simulate merges all three calls into one ExecutionPayload and
+    // dispatches via wallet.simulateTx. Three leading public-static reads
+    // get auto-fast-pathed through `simulateViaNode` -- one RPC round-trip,
+    // no entrypoint construction, no private kernel work. Result `[i].result`
+    // is ABI-decoded per call.
+    const batch = new BatchCall(this.wallet, [
+      tokenContract.methods.name(),
+      tokenContract.methods.symbol(),
+      tokenContract.methods.decimals(),
     ])
-    const results = await this.wallet.simulatePublicCalls([nameCall, symbolCall, decimalsCall])
-    const tokenNameFr = results[0]?.[0]
-    if (!tokenNameFr) throw new Error("Failed to get token name")
-    const decodedName = readFieldCompressedString(tokenNameFr)
-    const tokenSymbolFr = results[1]?.[0]
-    if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
-    const decodedSymbol = readFieldCompressedString(tokenSymbolFr)
-    const parsedDecimals = Number(results[2]?.[0]?.toBigInt() ?? 0)
+    const [nameRes, symbolRes, decimalsRes] = await batch.simulate({
+      from: this.account.getAddress(),
+    })
+
+    // `readFieldCompressedString` expects the raw FieldCompressedString
+    // payload: a single struct field where the upstream tuple-unwrap of a
+    // one-field return type yields an `Fr` directly. Both `name()` and
+    // `symbol()` follow this shape.
+    if (!nameRes?.result) throw new Error("Failed to get token name")
+    const decodedName = readFieldCompressedString(nameRes.result)
+    if (!symbolRes?.result) throw new Error("Failed to get token symbol")
+    const decodedSymbol = readFieldCompressedString(symbolRes.result)
+    const parsedDecimals = Number(decimalsRes?.result ?? 0n)
 
     this.tokenInfo = {
       address: address.toString(),

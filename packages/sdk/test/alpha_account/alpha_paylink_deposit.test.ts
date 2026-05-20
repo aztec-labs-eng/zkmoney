@@ -62,7 +62,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       accounts: _accounts,
       contractService: _contractService,
       sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
-    } = await setupTest(false)
+    } = await setupTest()
 
     wallet = _wallet
     deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]

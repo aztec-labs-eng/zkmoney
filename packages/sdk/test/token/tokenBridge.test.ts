@@ -23,7 +23,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
     const {
       wallet: _wallet,
       accounts: _accounts,
-    } = await setupTest(false)
+    } = await setupTest()
 
     wallet = _wallet
     deployerAccount = _accounts[0]

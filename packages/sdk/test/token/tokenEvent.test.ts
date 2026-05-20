@@ -19,7 +19,7 @@ describe("TokenService transfer events", () => {
   const transferAmount = 25n
 
   beforeAll(async () => {
-    const setup = await setupTest(false)
+    const setup = await setupTest()
     wallet = setup.wallet
     node = setup.node
     alice = setup.accounts[0]

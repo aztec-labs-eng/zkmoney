@@ -51,7 +51,7 @@ beforeAll(async () => {
     wallet,
     accounts: _accounts,
     sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
-  } = await setupTest(false)
+  } = await setupTest()
 
   obsidionWallet = wallet
   deployer = _accounts[0]

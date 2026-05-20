@@ -39,11 +39,8 @@ import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/cont
  * - createSchnorrAccount / createECDSAKAccount / createECDSARAccount: Create standard Aztec accounts
  * - proveTx: Prove transactions without sending (privacy risk)
  * - getNotes: Access internal note data (exposes contract internals)
- * - enableSimulatedSimulations: Toggle simulation mode
  */
 export class ObsidionWalletTest extends ObsidionWallet {
-  private simulatedSimulations = false
-
   constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, walletOpts)
   }
@@ -192,32 +189,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
     // If fee payer is provided, use the default behavior from BaseWallet
     return super.completeFeeOptions(config)
-  }
-
-  // -- Simulated Simulations Toggle --
-
-  /**
-   * Enable the "simulated simulation" path for simulateTx.
-   * When enabled, simulations use TypeScript emulation instead of actual circuit execution.
-   *
-   * WARNING: Not cryptographically sound - only for testing speed.
-   */
-  enableSimulatedSimulations(): void {
-    this.simulatedSimulations = true
-  }
-
-  /**
-   * Disable the "simulated simulation" path for simulateTx.
-   */
-  disableSimulatedSimulations(): void {
-    this.simulatedSimulations = false
-  }
-
-  /**
-   * Check if simulated simulations are enabled.
-   */
-  isSimulatedSimulationsEnabled(): boolean {
-    return this.simulatedSimulations
   }
 
   // -- Unsafe Testing Utilities --

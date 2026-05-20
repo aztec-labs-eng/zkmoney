@@ -1,11 +1,22 @@
-import { BaseWallet, type FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import {
+  BaseWallet,
+  buildMergedSimulationResult,
+  extractOptimizablePublicStaticCalls,
+  simulateViaNode,
+  type FeeOptions,
+} from "@aztec/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   FPCPaymentType,
   getFPCContractName,
+  getSimulatedAlphaAccountArtifact,
   ContractName,
 } from "@obsidion/contracts"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { SimulationOverrides, type ContractOverrides } from "@aztec/stdlib/tx"
+import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
+import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
@@ -14,7 +25,8 @@ import {
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
-import { ExecutionPayload, mergeExecutionPayloads, type TxExecutionRequest, type TxProvingResult } from "@aztec/stdlib/tx"
+import { collectOffchainEffects, ExecutionPayload, mergeExecutionPayloads, type TxExecutionRequest, type TxProvingResult } from "@aztec/stdlib/tx"
+import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
@@ -23,7 +35,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
-import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
+import { FEE_MULTIPLIER } from "../utils/index.js"
 import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -56,6 +68,7 @@ import {
   NO_WAIT,
   type SendReturn,
   extractOffchainOutput,
+  getGasLimits,
 } from "@aztec/aztec.js/contracts"
 import type { SendOptions } from "@aztec/aztec.js/wallet"
 import { waitForTx } from "@aztec/aztec.js/node"
@@ -560,51 +573,43 @@ export class ObsidionWallet extends BaseWallet {
     }))
   }
 
-  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    if (calls.length === 0) {
-      return []
-    }
-
-    const nodeInfo = await this._getCachedNodeInfo()
-    const tx = await createTxFromPublicCalls(nodeInfo, calls)
-    const result = await this.node.simulatePublicCalls(tx, true)
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
-    return returnValues
-  }
-
-  async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: "fr"): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: "bool"): Promise<boolean>
-  async simulatePublicCall(call: FunctionCall, returnType: "address"): Promise<AztecAddress>
-  async simulatePublicCall(call: FunctionCall, returnType: "bigint"): Promise<bigint>
-  async simulatePublicCall(
-    call: FunctionCall,
-    returnType?: "fr" | "bool" | "address" | "bigint",
-  ): Promise<Fr | undefined | boolean | AztecAddress | bigint> {
-    const result = await this.simulatePublicCalls([call])
-    const value = result[0]?.[0]
-
-    switch (returnType) {
-      case "bool":
-        return value?.toBigInt() !== 0n
-      case "address":
-        if (!value) throw new Error("Failed to get address from public call")
-        return AztecAddress.fromField(value)
-      case "bigint":
-        return value?.toBigInt() ?? 0n
-      case "fr":
-      default:
-        return value
-    }
-  }
-
+  /**
+   * Simulates a tx through two paths in parallel and merges the results:
+   *
+   *   1. Leading public-static calls go directly to `simulateViaNode`,
+   *      which builds a minimal tx via `generateSimulatedProvingResult`
+   *      and dispatches to `node.simulatePublicCalls` -- no entrypoint
+   *      construction, no private-side work, auto-batched by
+   *      `MAX_ENQUEUED_CALLS_PER_CALL`.
+   *
+   *   2. The remaining calls (anything from the first non-public-static
+   *      call onward) go through `simulateViaStubEntrypoint`, which builds
+   *      a txRequest against the `ObsidionAccountAlphaSimulated` stub and
+   *      asks PXE to simulate with a `currentContractClassId` override
+   *      pointing at the stub's class. PXE's default `skipKernels: true`
+   *      kicks in (overrides aren't compatible with `skipKernels: false`),
+   *      so the simulation skips kernel proving entirely.
+   *
+   * `buildMergedSimulationResult` stitches the two return-value streams
+   * back into original call order. Mirrors what upstream
+   * `BaseWallet.simulateTx` does, but with our stub overrides layered onto
+   * the private-side leg.
+   *
+   * The `executionPayload`'s `authWitnesses` flow through unchanged on the
+   * stub leg -- our stub's `verify_private_authwit` returns
+   * `IS_VALID_SELECTOR` unconditionally, so the witnesses don't need to be
+   * real for simulation. Real proving still requires real witnesses.
+   */
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     if (opts.from === NO_FROM) {
-      throw new Error("ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress")
+      throw new Error(
+        "ObsidionWallet.simulateTx does not support NO_FROM -- use a concrete AztecAddress",
+      )
     }
+
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,
       feePayer: executionPayload.feePayer,
@@ -612,32 +617,119 @@ export class ObsidionWallet extends BaseWallet {
       forEstimation: !!opts.fee?.estimateGas,
     })
 
+    const { optimizableCalls, remainingCalls } =
+      extractOptimizablePublicStaticCalls(executionPayload)
+    const remainingPayload: ExecutionPayload = {
+      ...executionPayload,
+      calls: remainingCalls,
+    }
+
+    // Match the upstream pattern: prefer PXE's synced header; fall back to
+    // a fresh node header if PXE hasn't synced yet. The fallback matters
+    // on cold-start where PXE was just constructed.
+    const chainInfo = await this.getChainInfo()
+    let blockHeader
+    try {
+      blockHeader = await this.pxe.getSyncedBlockHeader()
+    } catch {
+      blockHeader = await this.node.getBlockHeader()
+    }
+    if (!blockHeader) {
+      throw new Error("Could not resolve a block header for simulation")
+    }
+
+    const [optimizedResults, normalResult] = await Promise.all([
+      optimizableCalls.length > 0
+        ? simulateViaNode(
+            this.node,
+            optimizableCalls,
+            opts.from,
+            chainInfo,
+            feeOptions.gasSettings,
+            blockHeader,
+            opts.skipFeeEnforcement ?? true,
+            this.getContractName.bind(this),
+          )
+        : Promise.resolve([]),
+      remainingCalls.length > 0
+        ? this.simulateViaStubEntrypoint(remainingPayload, {
+            from: opts.from,
+            feeOptions,
+            additionalScopes: opts.additionalScopes,
+            skipTxValidation: opts.skipTxValidation ?? true,
+            skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+            sendMessagesAs: opts.sendMessagesAs,
+          })
+        : Promise.resolve(null),
+    ])
+
+    return buildMergedSimulationResult(optimizedResults, normalResult)
+  }
+
+  /**
+   * Builds a stub-account txRequest and runs `pxe.simulateTx` with a
+   * `SimulationOverrides` re-pointing the user's account class to
+   * `ObsidionAccountAlphaSimulated`. PXE defaults `skipKernels: true` --
+   * we MUST NOT override that to `false` here because PXE explicitly
+   * throws "Simulating with overridden contracts is not compatible with
+   * kernel execution" when contracts overrides are non-empty.
+   *
+   * Returns a `TxSimulationResultWithAppOffset` so the upstream
+   * `buildMergedSimulationResult` can re-slot the return values into
+   * original call order alongside any public-static fast-path results.
+   */
+  protected async simulateViaStubEntrypoint(
+    executionPayload: ExecutionPayload,
+    opts: {
+      from: AztecAddress
+      feeOptions: FeeOptions
+      additionalScopes?: AztecAddress[]
+      skipTxValidation: boolean
+      skipFeeEnforcement: boolean
+      sendMessagesAs?: AztecAddress
+    },
+  ): Promise<TxSimulationResultWithAppOffset> {
+    const { from, feeOptions, additionalScopes, skipTxValidation, skipFeeEnforcement, sendMessagesAs } = opts
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
-    const executionOptions: DefaultAccountEntrypointOptions = {
+    const finalExecutionPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
+      : executionPayload
+
+    const scopes = this.scopesFrom(from, additionalScopes)
+    const overrides = await this.buildAccountOverrides(scopes)
+
+    const stubEntrypoint = await this.createStubAccountEntrypoint(from)
+    // Always non-setup -- the alpha account distinguishes setup from
+    // normal entrypoints at the contract level (entrypoint_setup vs
+    // entrypoint), but for simulation we don't need to drive the setup
+    // initialization nullifier path. The stub's `entrypoint*` dispatch
+    // matches the production `entrypoint*` selectors, which is what
+    // downstream simulation cares about. First-tx simulation pre-setup
+    // is out of scope for this PR.
+    const executionOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
+      isSetup: false,
     }
-
-    const finalPayload = feeExecutionPayload
-      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
-      : executionPayload
-
-    const realAccount = await this.getAccountFromAddress(opts.from)
-    const txRequest = await realAccount.createTxExecutionRequest(
-      finalPayload,
+    const txRequest = await stubEntrypoint.createTxExecutionRequest(
+      finalExecutionPayload,
       feeOptions.gasSettings,
       await this.getChainInfo(),
       executionOptions,
     )
 
+    // No `skipKernels` here -- PXE defaults it to `true`. Passing `false`
+    // with non-empty `overrides.contracts` triggers a hard PXE error.
     const result = await this.pxe.simulateTx(txRequest, {
       simulatePublic: true,
-      skipTxValidation: true,
-      skipFeeEnforcement: true,
-      scopes: this.scopesFrom(opts.from),
-      senderForTags: this.senderForTagsFrom(opts.from),
+      skipTxValidation,
+      skipFeeEnforcement,
+      overrides,
+      scopes,
+      senderForTags: this.senderForTagsFrom(from, sendMessagesAs),
     })
 
     const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
@@ -745,11 +837,78 @@ export class ObsidionWallet extends BaseWallet {
       // Always compute fee options first — both the parked-fast-path and the
       // normal path need them (the fast-path uses them only to compute the
       // candidate canonical key; the prove was done with the parked feeOptions).
-      const feeOptions = await this.completeFeeOptions({
+      let feeOptions = await this.completeFeeOptions({
         from: opts.from,
         feePayer: executionPayload.feePayer,
         gasSettings: opts.fee?.gasSettings,
       })
+
+      // ─── (0) Kernelless pre-simulation ──────────────────────────────────
+      //
+      // Routed through `wallet.simulateTx` so the upstream split-and-merge
+      // takes care of (a) public-static fast-path, (b) stub-account
+      // overrides on the entrypoint leg. The result drives two side-effects:
+      //
+      //   - `authWitnesses`: contract code emitted `CallAuthorizationRequest`s
+      //     via `emit_offchain_effect` during simulation. We capture them and
+      //     hand them back to the same payload so proving sees the witnesses
+      //     it needs without the caller having to know about them.
+      //
+      //   - `gasSettings`: `getGasLimits(simResult)` gives us the EXACT gas
+      //     the prove will consume. Replaces the prior `GasSettings.fallback`
+      //     default that systematically over-allocated and starved
+      //     SubscriptionFPC-style fee paths.
+      //
+      // Padding is intentionally `0` -- this wallet treats gas as
+      // deterministic per call (the upstream estimator's output is exact for
+      // given inputs). Caller-supplied `opts.fee.gasSettings.{gasLimits,
+      // teardownGasLimits}` still wins -- only the simulation-derived limits
+      // fill in where the caller left them blank.
+      //
+      // Position matters: the parked-fast-path's canonical key reads from
+      // (executionPayload, feeOptions, txNonce). Both the authwit
+      // appendsto `executionPayload.authWitnesses` AND the gas overwrite
+      // happen BEFORE the fast-path check, so the candidate key the
+      // fast-path computes matches the parked key (which was computed
+      // post-simulation in the original sendTx call).
+      const simResult = await this.simulateTx(executionPayload, {
+        from: opts.from,
+        additionalScopes: opts.additionalScopes,
+        sendMessagesAs: opts.sendMessagesAs,
+        skipTxValidation: true,
+        skipFeeEnforcement: true,
+        fee: { estimateGas: true },
+      })
+
+      const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
+      const capturedWitnesses = await Promise.all(
+        offchainEffects.map(async (effect) => {
+          try {
+            const req = await CallAuthorizationRequest.fromFields(effect.data)
+            return await this.createAuthWit(req.onBehalfOf, {
+              consumer: effect.contractAddress,
+              innerHash: req.innerHash,
+            })
+          } catch {
+            // Non-authwit offchain effects (e.g. paylink ciphertext payloads)
+            // also flow through `emit_offchain_effect`. `fromFields` rejects
+            // those, and we silently ignore -- they're not our problem here.
+            return undefined
+          }
+        }),
+      )
+      for (const aw of capturedWitnesses) {
+        if (aw) executionPayload.authWitnesses.push(aw)
+      }
+
+      const estimated = getGasLimits(simResult, 0)
+      const accurateGasSettings = GasSettings.from({
+        ...feeOptions.gasSettings,
+        gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits,
+        teardownGasLimits:
+          opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
+      })
+      feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
 
       // ─── (1) Parked-prove fast path ─────────────────────────────────────
       const parkedFastPath = await this.tryParkedFastPath(
@@ -2022,21 +2181,133 @@ export class ObsidionWallet extends BaseWallet {
     await this.pendingTxStore.create(record)
   }
 
-  private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
-  private _nodeInfoPromise: Promise<{ info: any; blockHeader: any }> | null = null
-  private _nodeInfoCacheExpiry = 0
+  // ────────────────────────────────────────────────────────────────────────
+  // Kernelless-simulation stub infrastructure
+  //
+  // The wallet replaces the user's account contract class with
+  // `ObsidionAccountAlphaSimulated` in `SimulationOverrides` so PXE
+  // dispatches the entrypoint selectors against the stripped-validation
+  // stub. Combined with the PXE default `skipKernels: true`, this lets us
+  // simulate without running the WebAuthn/ECDSA signature circuit -- saving
+  // the bulk of pre-prove work and producing accurate gas estimates.
+  //
+  // See `packages/contracts/contracts/alpha/alpha_account_simulated/` for
+  // the Noir source and the rationale for what's preserved vs stripped.
+  // ────────────────────────────────────────────────────────────────────────
 
-  private async _getCachedNodeInfo(): Promise<{ info: any; blockHeader: any }> {
-    const now = Date.now()
-    if (this._nodeInfoPromise && now < this._nodeInfoCacheExpiry) {
-      return this._nodeInfoPromise
-    }
-    this._nodeInfoPromise = (async () => {
-      const info = await this.node.getNodeInfo()
-      const blockHeader = (await this.node.getBlockHeader())!
-      return { info, blockHeader }
+  /**
+   * Cached class id of the simulated stub artifact. Populated by
+   * `initStubClass`; `undefined` until the first simulation request.
+   * Direct field rather than getter so consumers reading it post-init
+   * don't pay an async hop.
+   */
+  private stubAccountClassId: Fr | undefined
+
+  /**
+   * Single-flight init promise. Without this, concurrent first
+   * simulations would each call `pxe.registerContractClass` -- PXE
+   * dedupes by class hash but the round-trip is wasted.
+   */
+  private stubAccountClassIdPromise: Promise<Fr> | undefined
+
+  /**
+   * Registers the simulated stub artifact with PXE and caches its class
+   * id. Idempotent: subsequent calls return the cached id without a PXE
+   * round-trip. Safe to call concurrently -- a single-flight promise
+   * serializes the registration.
+   *
+   * Called lazily from `buildAccountOverrides` so existing constructors /
+   * `create*` paths don't need to become async, and tests that never
+   * exercise simulation skip the registration entirely.
+   */
+  protected async initStubClass(): Promise<Fr> {
+    if (this.stubAccountClassId) return this.stubAccountClassId
+    if (this.stubAccountClassIdPromise) return this.stubAccountClassIdPromise
+
+    this.stubAccountClassIdPromise = (async () => {
+      const artifact = getSimulatedAlphaAccountArtifact()
+      await this.pxe.registerContractClass(artifact)
+      const { id } = await getContractClassFromArtifact(artifact)
+      this.stubAccountClassId = id
+      return id
     })()
-    this._nodeInfoCacheExpiry = now + ObsidionWallet.NODE_INFO_CACHE_TTL_MS
-    return this._nodeInfoPromise
+
+    try {
+      return await this.stubAccountClassIdPromise
+    } catch (err) {
+      // Clear the promise so the next caller retries; otherwise a
+      // transient PXE failure poisons the cache forever.
+      this.stubAccountClassIdPromise = undefined
+      throw err
+    }
+  }
+
+  /**
+   * Builds a `SimulationOverrides` whose `contracts` map re-points each
+   * given account address to the stub class. PXE will dispatch the
+   * entrypoint selector against `ObsidionAccountAlphaSimulated`'s ABI
+   * for these addresses; everything else (the contracts the entrypoint
+   * invokes downstream -- tokens, FPCs, paylink, etc.) runs against
+   * its real class.
+   *
+   * Addresses not yet known to PXE (no `getContractInstance` record) are
+   * skipped silently rather than throwing -- in the first-tx setup flow
+   * the wallet kicks off a simulation before the production class has
+   * been registered for the user's instance, and the simulation should
+   * still proceed for that case.
+   */
+  protected async buildAccountOverrides(
+    addresses: AztecAddress[],
+  ): Promise<SimulationOverrides> {
+    if (addresses.length === 0) {
+      return new SimulationOverrides({})
+    }
+
+    await this.initStubClass()
+    const stubClassId = this.stubAccountClassId!
+    const stubArtifact = getSimulatedAlphaAccountArtifact()
+    const contracts: ContractOverrides = {}
+
+    for (const address of addresses) {
+      const instance = await this.pxe.getContractInstance(address)
+      if (!instance) continue
+      contracts[address.toString()] = {
+        instance: {
+          ...instance,
+          currentContractClassId: stubClassId,
+        },
+        artifact: stubArtifact,
+      }
+    }
+
+    return new SimulationOverrides(contracts)
+  }
+
+  /**
+   * Constructs an `ObsidionAccountEntrypoint` against the user's address
+   * but plugged into a no-op `StubAlphaAuthProvider`. The entrypoint's
+   * `createTxExecutionRequest` produces a structurally well-formed
+   * `TxExecutionRequest` (with a zeroed AuthWitness) that the stub
+   * artifact's selectors will dispatch correctly.
+   *
+   * Bound to the wallet's current chain info on each call -- chain id
+   * and version are tiny, no point caching.
+   */
+  protected async createStubAccountEntrypoint(
+    from: AztecAddress,
+  ): Promise<ObsidionAccountEntrypoint> {
+    // `ObsidionAccountEntrypoint`'s constructor takes raw chainId/version
+    // numbers (see `ObsidionAccount.ts` for the canonical call site:
+    // `new ObsidionAccountEntrypoint(addr, provider, nodeInfo.l1ChainId,
+    // nodeInfo.rollupVersion)`). `getChainInfo()` returns Fr-wrapped values
+    // for the `ChainInfo` shape that downstream `createTxExecutionRequest`
+    // wants -- different consumers, different number representation.
+    const nodeInfo = await this.node.getNodeInfo()
+    return new ObsidionAccountEntrypoint(
+      from,
+      new StubAlphaAuthProvider(),
+      nodeInfo.l1ChainId,
+      nodeInfo.rollupVersion,
+    )
   }
 }
