@@ -78,7 +78,11 @@ COPY --from=deps /repo/packages ./packages
 
 # Now the real source tree on top. node_modules layer above stays cached
 # regardless of source edits — only this COPY's hash changes.
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+#
+# tsconfig.json at the workspace root is referenced via `"extends": "../../tsconfig.json"`
+# in every package tsconfig (proving-progress, sdk, contracts, l1-bridge, …);
+# without it, `tsc -b` errors with TS5083 on the first package it walks.
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY packages packages
 
 # Build the SDK chain. pnpm walks workspace topology to compile in the right
