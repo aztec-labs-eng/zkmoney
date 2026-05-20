@@ -22,25 +22,18 @@ use aztec::macros::aztec;
 // Stub design vs production, per code path:
 //
 //   entrypoint{,_with_intent}:
-//     - `assert_is_initialized_private(self.context)` - KEPT (read request,
-//       same cost as production)
-//     - `set_sender(self.address)` - KEPT
-//     - `validate_normal(...)` - REPLACED with `validate_normal_stub(...)`,
-//       which still reads `storage.enabled_keys.at(<stub-key>).get_note()`
-//       to match the read-request side effect, but with the stub-key slot
-//       pre-populated (see initializer below) so the read does not fault.
-//       The expensive `verify_webauthn_p256` call is dropped.
-//     - `execute_calls(...)` - KEPT (with the same `with_authwit` branch
-//       and `intents_hashes` storage write as production).
+//     - `assert_is_initialized_private(self.context)` - KEPT.
+//     - `validate_normal(...)` - DROPPED entirely (its signature and key
+//       checks have no gas-emitting side effects beyond a single read
+//       request).
+//     - `execute_calls(...)` - KEPT, including the `with_authwit` branch
+//       and `intents_hashes` storage write.
 //
 //   entrypoint_setup{,_with_intent}:
-//     - `set_sender(...)` - KEPT
-//     - `mark_as_initialized_from_private_initializer(...)` - KEPT (emits
-//       init nullifier)
-//     - `validate_setup(...)` - REPLACED with `validate_setup_stub(...)`:
-//       runs the same `_enable_key` write (emits nullifier + note hash +
-//       encrypted log) but drops `load_alpha_webauthn_witness` +
-//       `verify_webauthn_p256`.
+//     - `mark_as_initialized_from_private_initializer(...)` - KEPT.
+//     - `validate_setup(...)` - DROPPED, but the underlying `_enable_key`
+//       write is reproduced inline (nullifier + note hash + encrypted
+//       log) so gas matches production.
 //     - `execute_calls(...)` - KEPT.
 //
 //   verify_private_authwit:
@@ -113,7 +106,7 @@ pub contract ObsidionAccountAlphaSimulated {
     use alpha_lib::utils::{
         compute_combined_payloads_and_intents_hash, compute_intents_hash,
         compute_intents_hash_from_inner_hash, handle_recovery_fee, INTENT_HASHES_LEN,
-        push_tx_nullifier_if_cancellable, set_as_fee_payer, set_sender,
+        push_tx_nullifier_if_cancellable, set_as_fee_payer,
     };
 
     use alpha_lib::keys::compute_key_id;
@@ -138,7 +131,6 @@ pub contract ObsidionAccountAlphaSimulated {
     #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
         assert_is_initialized_private(self.context);
-        set_sender(self.address);
         execute_calls(
             self.storage,
             self.context,
@@ -159,7 +151,6 @@ pub contract ObsidionAccountAlphaSimulated {
         cancellable: bool,
     ) {
         assert_is_initialized_private(self.context);
-        set_sender(self.address);
         execute_calls(
             self.storage,
             self.context,
@@ -180,7 +171,6 @@ pub contract ObsidionAccountAlphaSimulated {
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
-        set_sender(self.address);
         mark_as_initialized_from_private_initializer(self.context, false);
         _enable_key(self.storage, pub_key_x, pub_key_y);
         execute_calls(
@@ -204,7 +194,6 @@ pub contract ObsidionAccountAlphaSimulated {
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
-        set_sender(self.address);
         mark_as_initialized_from_private_initializer(self.context, false);
         _enable_key(self.storage, pub_key_x, pub_key_y);
         execute_calls(
