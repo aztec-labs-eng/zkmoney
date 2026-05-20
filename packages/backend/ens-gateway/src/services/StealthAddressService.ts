@@ -149,12 +149,14 @@ export class StealthAddressService {
     // Only the user (who holds the base private key) can spend from these addresses
     const recoveryAddress = generateDeterministicRecoveryAddress(baseRecoveryPublicKey, nonce)
 
-    // Compute CREATE2 salt and address
+    // Compute CREATE2 salt and address. Per-resolution uniqueness flows
+    // through `recipientHash` (which already embeds the gateway's salt)
+    // plus the per-resolution recoveryAddress, so no nonce is needed in
+    // the salt itself.
     const salt = computeSalt(
       stealthParams.recipientHash,
       recoveryAddress,
       this.config.tokenAddress,
-      nonce,
     )
 
     const depositAddress = computeDepositAddress(
@@ -164,7 +166,6 @@ export class StealthAddressService {
       recoveryAddress,
       this.config.tokenAddress,
       this.config.portalAddress,
-      nonce,
       this.bytecode,
     )
 

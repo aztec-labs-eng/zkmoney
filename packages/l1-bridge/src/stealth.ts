@@ -240,8 +240,10 @@ export function generateStealthDeposit(
   // salt = ECDH shared secret
   const salt = computeSharedSecret(ephemeralPrivateKey, recipientResolverPubKey)
 
-  // recipientHash binds (portal, recipient, salt, nonce) per spec
-  const recipientHash = computeRecipientHash(portalAddress, recipient, salt, nonce, chainId)
+  // recipientHash binds (portal, recipient, salt). The gateway's per-resolution
+  // nonce changes the HD ephemeral key and therefore the salt itself — no
+  // explicit nonce in the hash is needed.
+  const recipientHash = computeRecipientHash(portalAddress, recipient, salt, chainId)
 
   return {
     ephemeralPrivateKey,
@@ -299,12 +301,11 @@ export function identifyDeposit(
   myAddress: AztecAddress,
   ephemeralPubKey: Hex,
   recipientHash: Hex,
-  nonce: bigint,
   portalAddress: Address,
   chainId: bigint,
 ): boolean {
   const salt = computeSharedSecret(resolverPrivateKey, ephemeralPubKey)
-  const expected = computeRecipientHash(portalAddress, myAddress, salt, nonce, chainId)
+  const expected = computeRecipientHash(portalAddress, myAddress, salt, chainId)
   return expected === recipientHash
 }
 

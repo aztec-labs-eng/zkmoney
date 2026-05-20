@@ -65,8 +65,6 @@ export const sweepRequestSchema = z.object({
     .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
   /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
   blindingSalt: hexStringSchema,
-  /** Deposit nonce — string parseable to bigint */
-  nonce: bigintStringSchema,
 })
 
 /**

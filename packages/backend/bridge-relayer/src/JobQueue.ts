@@ -34,8 +34,6 @@ export interface SweepJobParams {
   recipient: string
   /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
   blindingSalt: Hex
-  /** Deposit nonce (as string to survive JSON round-trip) */
-  nonce: string
 }
 
 /**

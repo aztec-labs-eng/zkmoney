@@ -11,7 +11,7 @@
  * 4. Relayer deploys via factory — constructor auto-sweeps to portal
  * 5. Verify tokens arrived at portal with correct recipientHash
  * 6. Test recover() flow for stuck tokens
- * 7. Test recoverETH() flow for forced ETH
+ * 7. Test recover(address(0), ...) flow for forced ETH
  */
 import { describe, it, expect, beforeAll } from "vitest"
 import {
@@ -19,6 +19,8 @@ import {
   createWalletClient,
   http,
   parseEther,
+  zeroAddress,
+  type Hash,
   type PublicClient,
   type WalletClient,
 } from "viem"
@@ -68,7 +70,10 @@ const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
 /**
  * Load a test contract artifact from Foundry test output
  */
-function loadTestArtifact(testFile: string, contractName: string): { abi: any; bytecode: `0x${string}` } {
+function loadTestArtifact(
+  testFile: string,
+  contractName: string,
+): { abi: any; bytecode: `0x${string}` } {
   const artifactPath = join(__dirname, "..", "out", testFile, `${contractName}.json`)
   const artifact = JSON.parse(readFileSync(artifactPath, "utf-8"))
   return {
@@ -118,6 +123,9 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   let factoryAddress: `0x${string}`
   let portalAddress: `0x${string}`
   let tokenAddress: `0x${string}`
+  // Second ERC20 for the recover() "wrong token" tests, since the bridge
+  // token is now locked from recover() (D14).
+  let otherTokenAddress: `0x${string}`
 
   // Stealth deposit bytecode (for off-chain address computation)
   let stealthDepositBytecode: `0x${string}`
@@ -154,7 +162,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     })
     recoveryAddress = funderAccount.address
 
-    // Deploy MockERC20
+    // Deploy MockERC20 (the bridge token — locked from recover() per Unit 1 / D14)
     const mockERC20 = loadTestArtifact("StealthDeposit.t.sol", "MockERC20")
     const tokenHash = await relayerWallet.deployContract({
       account: relayerAccount,
@@ -165,6 +173,20 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     })
     const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
     tokenAddress = tokenReceipt.contractAddress!
+
+    // Deploy a SECOND MockERC20 to play the role of a mistakenly-sent token
+    // for the recover() flow. The bridge token is reserved for sweep() egress.
+    const otherTokenHash = await relayerWallet.deployContract({
+      account: relayerAccount,
+      chain: foundry,
+      abi: mockERC20.abi,
+      bytecode: mockERC20.bytecode,
+      args: [],
+    })
+    const otherTokenReceipt = await publicClient.waitForTransactionReceipt({
+      hash: otherTokenHash,
+    })
+    otherTokenAddress = otherTokenReceipt.contractAddress!
 
     // Deploy MockPortal (takes token address as constructor arg)
     const mockPortal = loadTestArtifact("StealthDeposit.t.sol", "MockPortal")
@@ -198,8 +220,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
   // ── Helper: compute deposit address off-chain ─────────────────────────────
 
-  function computeAddress(recipientHash: `0x${string}`, nonce: bigint = 0n): `0x${string}` {
-    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress, nonce)
+  function computeAddress(recipientHash: `0x${string}`): `0x${string}` {
+    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress)
     return computeDepositAddress(
       factoryAddress,
       salt,
@@ -207,20 +229,19 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       recoveryAddress,
       tokenAddress,
       portalAddress,
-      nonce,
       stealthDepositBytecode,
     )
   }
 
   // ── Helper: deploy via factory ────────────────────────────────────────────
 
-  async function deployViaFactory(recipientHash: `0x${string}`, nonce: bigint = 0n): Promise<`0x${string}`> {
-    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress, nonce)
+  async function deployViaFactory(recipientHash: `0x${string}`): Promise<`0x${string}`> {
+    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress)
     const txHash = await relayerWallet.writeContract({
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
       functionName: "deploy",
-      args: [salt, recipientHash, recoveryAddress, tokenAddress, portalAddress, nonce],
+      args: [salt, recipientHash, recoveryAddress, tokenAddress, portalAddress],
       account: relayerWallet.account!,
       chain: foundry,
     })
@@ -233,7 +254,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should compute deterministic deposit address off-chain", () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 0n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x1n, L1_CHAIN_ID)
     const addr1 = computeAddress(recipientHash)
     const addr2 = computeAddress(recipientHash)
 
@@ -244,8 +265,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should match off-chain address with on-chain computeAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 0n, L1_CHAIN_ID)
-    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress, 0n)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x2n, L1_CHAIN_ID)
+    const salt = computeSalt(recipientHash, recoveryAddress, tokenAddress)
 
     // Off-chain
     const offChain = computeAddress(recipientHash)
@@ -255,7 +276,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
       functionName: "computeAddress",
-      args: [salt, recipientHash, recoveryAddress, tokenAddress, portalAddress, 0n],
+      args: [salt, recipientHash, recoveryAddress, tokenAddress, portalAddress],
     })
 
     expect(offChain.toLowerCase()).toBe((onChain as string).toLowerCase())
@@ -264,7 +285,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should sweep tokens to portal on deploy", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 1n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x3n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Fund the predicted address
@@ -304,7 +325,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should deploy with zero balance without reverting", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 2n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x4n, L1_CHAIN_ID)
 
     // Deploy without funding — should not revert
     await deployViaFactory(recipientHash)
@@ -316,7 +337,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should produce correct recipientHash and contentHash for L2 claim", () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 0n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x5n, L1_CHAIN_ID)
     const contentHash = computeClaimContentHash(recipientHash, DEPOSIT_AMOUNT, 0n)
 
     // Both should be field-compatible (top byte 0x00)
@@ -328,19 +349,19 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     if (!infraAvailable) return
 
     // Use a unique recipientHash so we get a fresh contract
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 10n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x6n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Deploy with no balance (just creates the contract)
     await deployViaFactory(recipientHash)
 
-    // Simulate stuck tokens: mint tokens directly to the deployed contract
+    // Simulate stuck tokens: mint the *wrong* (non-bridge) token to the deployed contract
     const stuckAmount = 50n * 10n ** 6n
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
+    await mintTestTokens(funderWallet, publicClient, otherTokenAddress, depositAddr, stuckAmount)
 
     // Verify tokens are stuck
     const stuckBalance = await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [depositAddr],
@@ -349,7 +370,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // Record recoveryAddress balance before recovery
     const refundBalanceBefore = (await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [recoveryAddress],
@@ -360,7 +381,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: depositAddr,
       abi: StealthDepositAbi,
       functionName: "recover",
-      args: [tokenAddress, stuckAmount],
+      args: [otherTokenAddress, stuckAmount, recoveryAddress],
       account: funderWallet.account!,
       chain: foundry,
     })
@@ -368,16 +389,16 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // Deposit contract should be empty
     const afterBalance = await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [depositAddr],
     })
     expect(afterBalance).toBe(0n)
 
-    // RefundAddress should have received the tokens
+    // RecoveryAddress should have received the tokens
     const refundBalanceAfter = (await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [recoveryAddress],
@@ -388,12 +409,18 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should reject recover() from non-recoveryAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 11n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x7n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
-    // Deploy and send some tokens
+    // Deploy and send some non-bridge tokens
     await deployViaFactory(recipientHash)
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 6n)
+    await mintTestTokens(
+      funderWallet,
+      publicClient,
+      otherTokenAddress,
+      depositAddr,
+      10n * 10n ** 6n,
+    )
 
     // Try to recover from a different account (relayer, not recoveryAddress)
     await expect(
@@ -401,17 +428,72 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
         address: depositAddr,
         abi: StealthDepositAbi,
         functionName: "recover",
-        args: [tokenAddress, 10n * 10n ** 6n],
+        args: [otherTokenAddress, 10n * 10n ** 6n, recoveryAddress],
         account: relayerWallet.account!,
         chain: foundry,
       }),
     ).rejects.toThrow()
   })
 
-  it("should allow recoveryAddress to recoverETH", async () => {
+  it("should allow signed recovery from an arbitrary submitter", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 12n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x70n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+    const destination = relayerWallet.account!.address
+    const stuckAmount = 25n * 10n ** 6n
+
+    await deployViaFactory(recipientHash)
+    await mintTestTokens(funderWallet, publicClient, otherTokenAddress, depositAddr, stuckAmount)
+
+    const digest = (await publicClient.readContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverDigest",
+      args: [otherTokenAddress, stuckAmount, destination, 1n],
+    })) as Hash
+
+    const recoveryAccount = funderWallet.account
+    if (!recoveryAccount?.sign) throw new Error("recovery account cannot sign raw hashes")
+    const sig = await recoveryAccount.sign({ hash: digest })
+
+    const balanceBefore = (await publicClient.readContract({
+      address: otherTokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [destination],
+    })) as bigint
+
+    const recoverHash = await relayerWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverWithSig",
+      args: [otherTokenAddress, stuckAmount, destination, 1n, sig],
+      account: relayerWallet.account!,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: recoverHash })
+
+    const balanceAfter = (await publicClient.readContract({
+      address: otherTokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [destination],
+    })) as bigint
+    expect(balanceAfter - balanceBefore).toBe(stuckAmount)
+
+    const nonce = await publicClient.readContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "nonce",
+    })
+    expect(nonce).toBe(1n)
+  })
+
+  it("should allow recoveryAddress to recover ETH", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x8n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Deploy the contract
@@ -441,8 +523,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     const recoverEthHash = await funderWallet.writeContract({
       address: depositAddr,
       abi: StealthDepositAbi,
-      functionName: "recoverETH",
-      args: [],
+      functionName: "recover",
+      args: [zeroAddress, sendETHAmount, recoveryAddress],
       account: funderWallet.account!,
       chain: foundry,
     })
@@ -458,10 +540,10 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     expect(recoveryEthAfter).toBe(recoveryEthBefore + sendETHAmount - gasCost)
   })
 
-  it("should reject recoverETH from non-recoveryAddress", async () => {
+  it("should reject ETH recovery from non-recoveryAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 13n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x9n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     await deployViaFactory(recipientHash)
@@ -470,8 +552,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       relayerWallet.writeContract({
         address: depositAddr,
         abi: StealthDepositAbi,
-        functionName: "recoverETH",
-        args: [],
+        functionName: "recover",
+        args: [zeroAddress, 0n, recoveryAddress],
         account: relayerWallet.account!,
         chain: foundry,
       }),
@@ -481,8 +563,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should produce different deposit addresses for different recipients", () => {
     if (!infraAvailable) return
 
-    const hash1 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 0n, L1_CHAIN_ID)
-    const hash2 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 1n, L1_CHAIN_ID)
+    const hash1 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x10n, L1_CHAIN_ID)
+    const hash2 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0x20n, L1_CHAIN_ID)
 
     const addr1 = computeAddress(hash1)
     const addr2 = computeAddress(hash2)
@@ -493,7 +575,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should revert on duplicate deploy with same salt", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, 20n, L1_CHAIN_ID)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0xan, L1_CHAIN_ID)
 
     // First deploy succeeds
     await deployViaFactory(recipientHash)
@@ -532,7 +614,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     )
 
     // 4. Compute CREATE2 deposit address using stealth refund address
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, nonce)
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,
@@ -540,7 +622,6 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       stealthRecoveryAddress,
       tokenAddress,
       portalAddress,
-      nonce,
       stealthDepositBytecode,
     )
 
@@ -549,7 +630,13 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
       functionName: "deploy",
-      args: [salt, stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, portalAddress, nonce],
+      args: [
+        salt,
+        stealthDeposit.recipientHash,
+        stealthRecoveryAddress,
+        tokenAddress,
+        portalAddress,
+      ],
       account: relayerWallet.account!,
       chain: foundry,
     })
@@ -563,13 +650,16 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     })
     expect((onChainRefund as string).toLowerCase()).toBe(stealthRecoveryAddress.toLowerCase())
 
-    // 6. Simulate stuck tokens: send wrong tokens to the deployed contract
+    // 6. Simulate stuck tokens: send a *non-bridge* ERC20 by mistake.
+    //    (The bridge token can't be recover()-ed per D14; it has only one
+    //    egress, the sweep() → portal path.)
     const stuckAmount = 25n * 10n ** 6n
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
+    await mintTestTokens(funderWallet, publicClient, otherTokenAddress, depositAddr, stuckAmount)
 
     // 7. User derives the refund private key (only they can do this)
     const recoveryPrivKey = deriveRecoveryPrivateKey(baseRecoveryKeys.baseRecoveryPrivateKey, nonce)
-    const recoveryPrivKeyHex = `0x${recoveryPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
+    const recoveryPrivKeyHex =
+      `0x${recoveryPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
 
     // 8. Create a wallet from the refund private key and call recover()
     const refundAccount = privateKeyToAccount(recoveryPrivKeyHex)
@@ -595,7 +685,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: depositAddr,
       abi: StealthDepositAbi,
       functionName: "recover",
-      args: [tokenAddress, stuckAmount],
+      args: [otherTokenAddress, stuckAmount, refundAccount.address],
       account: refundAccount,
       chain: foundry,
     })
@@ -603,7 +693,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // 10. Verify: contract is empty, refund address has the tokens
     const contractBalance = await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [depositAddr],
@@ -611,7 +701,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     expect(contractBalance).toBe(0n)
 
     const refundBalance = await publicClient.readContract({
-      address: tokenAddress,
+      address: otherTokenAddress,
       abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [refundAccount.address],
@@ -643,7 +733,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       nonce,
     )
 
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, nonce)
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,
@@ -651,7 +741,6 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       stealthRecoveryAddress,
       tokenAddress,
       portalAddress,
-      nonce,
       stealthDepositBytecode,
     )
 
@@ -660,7 +749,13 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
       functionName: "deploy",
-      args: [salt, stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, portalAddress, nonce],
+      args: [
+        salt,
+        stealthDeposit.recipientHash,
+        stealthRecoveryAddress,
+        tokenAddress,
+        portalAddress,
+      ],
       account: relayerWallet.account!,
       chain: foundry,
     })
@@ -679,7 +774,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // Derive refund private key and create wallet
     const recoveryPrivKey = deriveRecoveryPrivateKey(baseRecoveryKeys.baseRecoveryPrivateKey, nonce)
-    const recoveryPrivKeyHex = `0x${recoveryPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
+    const recoveryPrivKeyHex =
+      `0x${recoveryPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
     const refundAccount = privateKeyToAccount(recoveryPrivKeyHex)
 
     // Fund refund address with ETH for gas
@@ -704,8 +800,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     const recoverHash = await refundWallet.writeContract({
       address: depositAddr,
       abi: StealthDepositAbi,
-      functionName: "recoverETH",
-      args: [],
+      functionName: "recover",
+      args: [zeroAddress, sendETHAmount, refundAccount.address],
       account: refundAccount,
       chain: foundry,
     })
@@ -745,7 +841,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       nonce,
     )
 
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, nonce)
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,
@@ -753,7 +849,6 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       stealthRecoveryAddress,
       tokenAddress,
       portalAddress,
-      nonce,
       stealthDepositBytecode,
     )
 
@@ -762,14 +857,26 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
       functionName: "deploy",
-      args: [salt, stealthDeposit.recipientHash, stealthRecoveryAddress, tokenAddress, portalAddress, nonce],
+      args: [
+        salt,
+        stealthDeposit.recipientHash,
+        stealthRecoveryAddress,
+        tokenAddress,
+        portalAddress,
+      ],
       account: relayerWallet.account!,
       chain: foundry,
     })
     await publicClient.waitForTransactionReceipt({ hash: deployHash })
 
-    // Send stuck tokens
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 6n)
+    // Send stuck non-bridge tokens
+    await mintTestTokens(
+      funderWallet,
+      publicClient,
+      otherTokenAddress,
+      depositAddr,
+      10n * 10n ** 6n,
+    )
 
     // Relayer (not the refund address) tries to recover — should revert
     await expect(
@@ -777,7 +884,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
         address: depositAddr,
         abi: StealthDepositAbi,
         functionName: "recover",
-        args: [tokenAddress, 10n * 10n ** 6n],
+        args: [otherTokenAddress, 10n * 10n ** 6n, stealthRecoveryAddress],
         account: relayerWallet.account!,
         chain: foundry,
       }),

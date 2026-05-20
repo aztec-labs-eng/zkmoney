@@ -22,23 +22,22 @@ export const CONSTANT_SECRET_HASH =
 export const CONSTANT_SECRET = 0n
 
 /**
- * Compute the stealth recipientHash with domain separator.
+ * Compute the stealth recipientHash.
  *
- * Layout (116 bytes):
- *   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32) || nonce(8)
+ * Layout (108 bytes):
+ *   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32)
  *
- * `salt` is the ECDH shared secret between the gateway's ephemeral key and
- * the recipient's resolver public key. Embedding `recipient` and `salt`
- * directly (instead of via a precomputed stealth tag) keeps the on-chain
- * derivation symmetric with the L2 bridge — both recompute the same hash
- * from first principles.
+ * Per-resolution uniqueness is provided by `salt` alone — the gateway
+ * generates a fresh ECDH shared secret per resolution by deriving a fresh
+ * ephemeral key from its HD path. Two resolutions for the same recipient
+ * produce different salts and therefore different recipientHashes (and
+ * different CREATE2 addresses). No explicit resolution nonce is needed.
  *
- * Must match Noir compute_recipient_hash and L1 portal recipientHash.
+ * Must match Noir `compute_recipient_hash` and the L1 portal's recipientHash.
  *
  * @param portal The L1 TokenPortal address
  * @param recipient The Aztec recipient address (L2)
  * @param salt The blinding factor (ECDH shared secret, reduced to Fr)
- * @param nonce Per-deposit nonce
  * @param chainId The L1 chain ID
  * @returns The recipientHash as a hex string
  */
@@ -46,11 +45,10 @@ export function computeRecipientHash(
   portal: Address,
   recipient: AztecAddress | Hex,
   salt: bigint,
-  nonce: bigint,
   chainId: bigint,
 ): Hex {
   const recipientStr = typeof recipient === "string" ? recipient : recipient.toString()
-  const data = new Uint8Array(116)
+  const data = new Uint8Array(108)
 
   // DOMAIN_MAGIC (16 bytes)
   data.set(DOMAIN_MAGIC, 0)
@@ -68,9 +66,6 @@ export function computeRecipientHash(
   const reducedSalt = salt % Fr.MODULUS
   data.set(bigIntToBytes(reducedSalt, 32), 76)
 
-  // nonce (8 bytes, big-endian)
-  data.set(bigIntToBytes(nonce, 8), 108)
-
   return sha256ToField([Buffer.from(data)]).toString()
 }
 
@@ -78,19 +73,24 @@ export function computeRecipientHash(
  * Compute the claim contentHash.
  *
  * Layout (88 bytes):
- *   DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || nonce(8)
+ *   DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || sweepNonce(8)
  *
- * Must match L1 portal `depositToAztec` and L2 bridge `claim_private`.
+ * `sweepNonce` is the shared `nonce` value consumed by this particular
+ * `StealthDeposit` sweep. It is 0 for the constructor sweep. Later `sweep()`
+ * calls use the next shared nonce, which may skip values consumed by signed
+ * recovery. It is distinct from the address nonce baked into `recipientHash`.
+ *
+ * Must match L1 portal `depositToAztec` and L2 bridge `get_claim_content_hash`.
  *
  * @param recipientHash The recipient hash (computed via computeRecipientHash)
- * @param amount The amount to claim
- * @param nonce Per-deposit nonce (must equal the nonce inside recipientHash)
+ * @param amount The amount swept in this particular L1→L2 message
+ * @param sweepNonce Per-sweep counter from the StealthDeposit contract
  * @returns The content hash as a hex string
  */
 export function computeClaimContentHash(
   recipientHash: Hex,
   amount: bigint,
-  nonce: bigint,
+  sweepNonce: bigint,
 ): Hex {
   const data = new Uint8Array(88)
 
@@ -103,8 +103,8 @@ export function computeClaimContentHash(
   // amount (32 bytes, big-endian)
   data.set(bigIntToBytes(amount, 32), 48)
 
-  // nonce (8 bytes, big-endian)
-  data.set(bigIntToBytes(nonce, 8), 80)
+  // sweepNonce (8 bytes, big-endian)
+  data.set(bigIntToBytes(sweepNonce, 8), 80)
 
   return sha256ToField([Buffer.from(data)]).toString()
 }

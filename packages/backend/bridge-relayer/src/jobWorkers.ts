@@ -60,11 +60,12 @@ export function createSweepWorker(
       params.recipientHash,
       params.recoveryAddress,
       recipientAddress,
-      BigInt(params.nonce),
       {
         recipient: recipientAddress,
         blindingSalt: params.blindingSalt,
-        nonce: BigInt(params.nonce),
+        // Constructor sweep always uses sweepNonce 0. The resweep flow
+        // will supply a different value from a dedicated job type.
+        sweepNonce: 0n,
       },
       feePaymentMethod,
       async (phase, partialResult) => {

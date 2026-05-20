@@ -83,8 +83,8 @@ token: {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim_private(recipient: struct, amount: integer, salt: field, nonce: integer, message_leaf_index: field) */
-    claim_private: ((recipient: AztecAddressLike, amount: (bigint | number), salt: FieldLike, nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim_private(recipient: struct, amount: integer, salt: field, sweep_nonce: integer, message_leaf_index: field) */
+    claim_private: ((recipient: AztecAddressLike, amount: (bigint | number), salt: FieldLike, sweep_nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(admin: struct, portal: struct, l1_chain_id: field) */
     constructor: ((admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

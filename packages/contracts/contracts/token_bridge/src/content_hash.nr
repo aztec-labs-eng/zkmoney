@@ -18,10 +18,14 @@ pub global CONSTANT_SECRET: Field = 0;
 
 /// Compute the claim contentHash.
 ///
-/// Layout (88 bytes): DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || nonce(8)
+/// Layout (88 bytes): DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || sweep_nonce(8)
+///
+/// `sweep_nonce` is the per-sweep counter on the StealthDeposit contract:
+/// 0 for the constructor sweep, 1, 2, ... for each subsequent sweep() call.
+/// Distinct from the address_nonce baked into recipient_hash.
 ///
 /// Must match L1 portal contentHash and TS computeClaimContentHash.
-pub fn get_claim_content_hash(recipient_hash: Field, amount: u128, nonce: u64) -> Field {
+pub fn get_claim_content_hash(recipient_hash: Field, amount: u128, sweep_nonce: u64) -> Field {
     let mut hash_bytes: [u8; 88] = [0; 88];
 
     // DOMAIN_MAGIC (16 bytes) at offset 0
@@ -41,8 +45,8 @@ pub fn get_claim_content_hash(recipient_hash: Field, amount: u128, nonce: u64) -
         hash_bytes[48 + i] = amount_bytes[i];
     }
 
-    // nonce (8 bytes) at offset 80
-    let nonce_bytes: [u8; 8] = (nonce as Field).to_be_bytes();
+    // sweep_nonce (8 bytes) at offset 80
+    let nonce_bytes: [u8; 8] = (sweep_nonce as Field).to_be_bytes();
     for i in 0..8 {
         hash_bytes[80 + i] = nonce_bytes[i];
     }
@@ -84,21 +88,23 @@ pub fn get_withdraw_content_hash(recipient: EthAddress, amount: u128) -> Field {
     sha256_to_field(hash_bytes)
 }
 
-/// Compute the stealth recipientHash with domain separator.
+/// Compute the stealth recipientHash.
 ///
-/// Layout (116 bytes):
-///   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32) || nonce(8)
+/// Layout (108 bytes):
+///   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32)
 ///
-/// `salt` is the ECDH shared secret (reduced mod Fr).
+/// Per-resolution uniqueness flows entirely through `salt` (the ECDH shared
+/// secret, which the gateway varies per resolution via a fresh ephemeral
+/// key). No explicit resolution nonce is needed.
+///
 /// Must match L1 portal and TS computeRecipientHash.
 pub fn compute_recipient_hash(
     portal: EthAddress,
     recipient: AztecAddress,
     salt: Field,
-    nonce: u64,
     l1_chain_id: Field,
 ) -> Field {
-    let mut hash_bytes: [u8; 116] = [0; 116];
+    let mut hash_bytes: [u8; 108] = [0; 108];
 
     // DOMAIN_MAGIC (16 bytes) at offset 0
     for i in 0..16 {
@@ -127,12 +133,6 @@ pub fn compute_recipient_hash(
     let salt_bytes: [u8; 32] = salt.to_be_bytes();
     for i in 0..32 {
         hash_bytes[76 + i] = salt_bytes[i];
-    }
-
-    // nonce (8 bytes, big-endian) at offset 108
-    let nonce_bytes: [u8; 8] = (nonce as Field).to_be_bytes();
-    for i in 0..8 {
-        hash_bytes[108 + i] = nonce_bytes[i];
     }
 
     sha256_to_field(hash_bytes)

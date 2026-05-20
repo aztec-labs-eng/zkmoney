@@ -294,7 +294,6 @@ export class BridgeService extends ServiceContractBase {
     recipientHash: Hex,
     recoveryAddress: Address,
     recipient: AztecAddress,
-    nonce: bigint,
     claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
     onPhase?: (phase: JobPhase, partialResult?: { sweepTxHash?: Hex }) => void | Promise<void>,
@@ -313,11 +312,11 @@ export class BridgeService extends ServiceContractBase {
     const sweepManager = this.getSweepManager()
     let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
     try {
-      sweep = await sweepManager.submitSweep(salt, recipientHash, recoveryAddress, nonce)
+      sweep = await sweepManager.submitSweep(salt, recipientHash, recoveryAddress)
       this.serviceLogger.info(`Sweep complete: ${sweep.txHash}`)
       this.serviceLogger.info(`  Amount: ${sweep.amount}, Message leaf: ${sweep.messageLeafIndex}`)
     } catch (sweepErr) {
-      const depositAddress = sweepManager.getStealthDepositAddress(recipientHash, recoveryAddress, nonce)
+      const depositAddress = sweepManager.getStealthDepositAddress(recipientHash, recoveryAddress)
       const alreadyDeployed = await sweepManager.isAlreadyDeployed(depositAddress)
 
       if (!alreadyDeployed) {

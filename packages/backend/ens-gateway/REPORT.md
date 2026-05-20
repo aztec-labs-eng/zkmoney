@@ -125,7 +125,8 @@ This means:
 
 ### Token Recovery
 
-If wrong tokens are sent, the `refundAddress` (set to a protocol-owned address in the ENS flow) can call `StealthDeposit.recover(token, amount)` to retrieve them.
+If wrong tokens are sent, the `refundAddress` (set to a protocol-owned address in the ENS flow)
+can call `StealthDeposit.recover(token, amount, destination)` to retrieve them.
 
 ---
 

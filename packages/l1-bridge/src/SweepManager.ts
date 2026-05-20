@@ -93,8 +93,8 @@ export interface StealthSweepResult {
   amount: bigint
   /** The recipientHash used */
   recipientHash: Hex
-  /** Per-deposit nonce baked into recipientHash and contentHash */
-  nonce: bigint
+  /** Per-sweep counter from the StealthDeposit contract at the moment of this sweep */
+  sweepNonce: bigint
   /** L1→L2 message leaf index (needed for L2 claim) */
   messageLeafIndex: bigint
   /** The message key emitted by the inbox */
@@ -147,9 +147,9 @@ export class SweepManager {
    *
    * This is computed entirely off-chain — no transaction needed.
    */
-  getStealthDepositAddress(recipientHash: Hex, recoveryAddress: Address, nonce: bigint): Address {
+  getStealthDepositAddress(recipientHash: Hex, recoveryAddress: Address): Address {
     const bytecode = this.getStealthDepositBytecode()
-    const salt = computeSalt(recipientHash, recoveryAddress, this.config.tokenAddress, nonce)
+    const salt = computeSalt(recipientHash, recoveryAddress, this.config.tokenAddress)
 
     return computeDepositAddress(
       this.config.factoryAddress,
@@ -158,7 +158,6 @@ export class SweepManager {
       recoveryAddress,
       this.config.tokenAddress,
       this.config.portalAddress,
-      nonce,
       bytecode,
     )
   }
@@ -171,7 +170,6 @@ export class SweepManager {
     salt: Hex,
     recipientHash: Hex,
     recoveryAddress: Address,
-    nonce: bigint,
   ): Promise<StealthSweepResult> {
     if (!this.relayerClient || !this.relayerAccount || !this.relayerChain) {
       throw new Error("Relayer not configured")
@@ -191,7 +189,6 @@ export class SweepManager {
           recoveryAddress,
           this.config.tokenAddress,
           this.config.portalAddress,
-          nonce,
         ],
         account: this.relayerAccount,
         chain: this.relayerChain,
@@ -242,7 +239,7 @@ export class SweepManager {
       depositAddress,
       amount: event.args.amount,
       recipientHash: event.args.recipientHash,
-      nonce: BigInt(event.args.nonce),
+      sweepNonce: BigInt(event.args.nonce),
       messageLeafIndex: event.args.index,
       messageKey: event.args.key,
       txHash,
@@ -326,7 +323,7 @@ export class SweepManager {
           return {
             amount: args.amount,
             recipientHash: args.recipientHash,
-            nonce: BigInt(args.nonce),
+            sweepNonce: BigInt(args.nonce),
             messageLeafIndex: args.index,
             messageKey: args.key,
             txHash: event.transactionHash,

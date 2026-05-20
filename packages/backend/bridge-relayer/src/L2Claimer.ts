@@ -58,8 +58,11 @@ export interface ClaimParams {
   amount: bigint
   /** ECDH shared secret (= `salt` in the spec) */
   blindingSalt: Hex
-  /** Deposit nonce */
-  nonce: bigint
+  /**
+   * Per-sweep counter from the StealthDeposit contract: 0 for the
+   * constructor sweep, 1, 2, ... for each subsequent sweep() call.
+   */
+  sweepNonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
@@ -100,7 +103,11 @@ export class L2Claimer {
 
   private async computeMessageHash(params: ClaimParams): Promise<Fr> {
     const nodeInfo = await this.wallet.node.getNodeInfo()
-    const contentHash = computeClaimContentHash(params.recipientHash, params.amount, params.nonce)
+    const contentHash = computeClaimContentHash(
+      params.recipientHash,
+      params.amount,
+      params.sweepNonce,
+    )
     const sender = new L1Actor(
       EthAddress.fromString(this.config.portalAddress),
       Number(this.config.l1ChainId),
@@ -214,7 +221,7 @@ export class L2Claimer {
               params.recipient,
               params.amount,
               saltFr,
-              params.nonce,
+              params.sweepNonce,
               new Fr(params.messageLeafIndex),
             )
             .send(sendOptions),

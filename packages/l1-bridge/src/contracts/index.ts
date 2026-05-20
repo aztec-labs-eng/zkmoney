@@ -243,7 +243,6 @@ export const StealthDepositFactoryAbi = [
       { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
       { name: "portal", type: "address" },
-      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "addr", type: "address" }],
     stateMutability: "nonpayable",
@@ -257,7 +256,6 @@ export const StealthDepositFactoryAbi = [
       { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
       { name: "portal", type: "address" },
-      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "", type: "address" }],
     stateMutability: "view",
@@ -269,7 +267,6 @@ export const StealthDepositFactoryAbi = [
       { name: "recipientHash", type: "bytes32" },
       { name: "recoveryAddress", type: "address" },
       { name: "token", type: "address" },
-      { name: "nonce", type: "uint64" },
     ],
     outputs: [{ name: "", type: "bytes32" }],
     stateMutability: "pure",
@@ -285,12 +282,12 @@ export const StealthDepositFactoryAbi = [
       { name: "recoveryAddress", type: "address", indexed: false },
       { name: "token", type: "address", indexed: false },
       { name: "portal", type: "address", indexed: false },
-      { name: "nonce", type: "uint64", indexed: false },
     ],
   },
 ] as const
 
 export const StealthDepositAbi = [
+  // Immutables
   {
     name: "recoveryAddress",
     type: "function",
@@ -299,29 +296,97 @@ export const StealthDepositAbi = [
     stateMutability: "view",
   },
   {
+    name: "bridgeToken",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "recipientHash",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "bytes32" }],
+    stateMutability: "view",
+  },
+  {
+    name: "portal",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  // Mutable counter
+  {
     name: "nonce",
     type: "function",
     inputs: [],
     outputs: [{ name: "", type: "uint64" }],
     stateMutability: "view",
   },
+  // Re-sweep
   {
-    name: "recover",
-    type: "function",
-    inputs: [
-      { name: "_token", type: "address" },
-      { name: "_amount", type: "uint256" },
-    ],
-    outputs: [],
-    stateMutability: "nonpayable",
-  },
-  {
-    name: "recoverETH",
+    name: "sweep",
     type: "function",
     inputs: [],
     outputs: [],
     stateMutability: "nonpayable",
   },
+  // Signed recovery
+  {
+    name: "recoverWithSig",
+    type: "function",
+    inputs: [
+      { name: "asset", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "destination", type: "address" },
+      { name: "expectedNonce", type: "uint64" },
+      { name: "sig", type: "bytes" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  // Digest view helpers (clients fetch the exact bytes to sign)
+  {
+    name: "recoverDigest",
+    type: "function",
+    inputs: [
+      { name: "asset", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "destination", type: "address" },
+      { name: "expectedNonce", type: "uint64" },
+    ],
+    outputs: [{ name: "", type: "bytes32" }],
+    stateMutability: "view",
+  },
+  // Direct (msg.sender == recoveryAddress)
+  {
+    name: "recover",
+    type: "function",
+    inputs: [
+      { name: "asset", type: "address" },
+      { name: "amount", type: "uint256" },
+      { name: "destination", type: "address" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  // Events
+  {
+    name: "Swept",
+    type: "event",
+    inputs: [
+      { name: "nonce", type: "uint64", indexed: true },
+      { name: "amount", type: "uint256", indexed: false },
+    ],
+  },
+  // Errors
+  { name: "OnlyRecoveryAddress", type: "error", inputs: [] },
+  { name: "TokenNotRecoverable", type: "error", inputs: [] },
+  { name: "NothingToSweep", type: "error", inputs: [] },
+  { name: "BadNonce", type: "error", inputs: [] },
+  { name: "BadSignature", type: "error", inputs: [] },
+  { name: "EthTransferFailed", type: "error", inputs: [] },
 ] as const
 
 export const ObsidionStealthResolverAbi = [

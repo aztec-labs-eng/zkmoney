@@ -351,7 +351,6 @@ export class SweepPoller {
           recipient: record.recipient,
           ephemeralPubKey: record.ephemeralPublicKey,
           blindingSalt: record.blindingSalt,
-          nonce: record.nonce,
         }),
       })
 

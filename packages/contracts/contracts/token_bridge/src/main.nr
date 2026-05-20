@@ -102,25 +102,29 @@ pub contract ObsidionTokenBridge {
     /// Claim bridged tokens to a private balance.
     ///
     /// The caller must already know `salt` - the ECDH shared secret between
-    /// the gateway's ephemeral key and the recipient's resolver key.
-    /// Re-deriving the recipientHash + contentHash from first principles is
-    /// the gate: only someone who knows (recipient, salt, nonce, amount) can
-    /// reproduce a matching contentHash and consume the L1->L2 message.
+    /// the gateway's ephemeral key and the recipient's resolver key. The
+    /// `sweep_nonce` discriminates between multiple L1->L2 messages emitted
+    /// by the same StealthDeposit (constructor sweep = 0, sweep() calls
+    /// increment 1, 2, ...).
+    ///
+    /// Re-deriving recipient_hash + content_hash from first principles is
+    /// the gate: only someone who knows (recipient, salt, amount, sweep_nonce)
+    /// can reproduce a matching content_hash and consume the L1->L2 message.
     #[external("private")]
     fn claim_private(
         recipient: AztecAddress,
         amount: u128,
         salt: Field,
-        nonce: u64,
+        sweep_nonce: u64,
         message_leaf_index: Field,
     ) {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
         let recipient_hash =
-            compute_recipient_hash(config.portal, recipient, salt, nonce, config.l1_chain_id);
+            compute_recipient_hash(config.portal, recipient, salt, config.l1_chain_id);
 
-        let content_hash = get_claim_content_hash(recipient_hash, amount, nonce);
+        let content_hash = get_claim_content_hash(recipient_hash, amount, sweep_nonce);
 
         self.context.consume_l1_to_l2_message(
             content_hash,
