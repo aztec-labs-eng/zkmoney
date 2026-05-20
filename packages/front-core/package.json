@@ -6,7 +6,7 @@
   "license": "(MIT-0 OR Apache-2.0)",
   "type": "module",
   "scripts": {
-    "build": "pnpm --filter @obsidion/proving-progress build && rm -rf dist && tsc -b && tsc-alias && cp -r src/assets dist/",
+    "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b && tsc-alias && cp -r src/assets dist/",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "build:sdk": "pnpm --prefix ../sdk build",
     "test": "pnpm build:sdk && vitest run",
@@ -25,6 +25,7 @@
     "@aztec/simulator": "v4.3.0-nightly.20260513",
     "@noble/curves": "^1.7.0",
     "@obsidion/core": "workspace:*",
+    "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@react-oauth/google": "^0.12.1",
