@@ -107,7 +107,7 @@ function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd } = useBalance()
-  const { loadAssets } = useAssetContext()
+  const { loadAssets, assetsLoading } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
@@ -408,6 +408,49 @@ function HomeWithAccount() {
     dispatchTopOverlay({ type: "SHOW", overlay: "qrScanner" })
   }, [])
 
+  // ─── Pull-to-refresh ─────────────────────────────────────────────────────
+  // `isRefreshing` drives the native `UIRefreshControl` spinner via the
+  // `NativeHomeView` prop bridge. We track two signals:
+  //
+  // - `pullInFlight`: set true while our handler is awaiting `loadAssets`.
+  // - `assetsLoading`: the context's global load flag, true while *any*
+  //   `loadAssets` call (ours OR a background listener like
+  //   `onIncomingTransfer`) is fetching balances.
+  //
+  // The spinner is bound to `pullInFlight || assetsLoading` so it stays
+  // visible until every concurrent load settles — important because we
+  // intentionally do NOT pass `bypassLoadingCheck: true`: forcing a
+  // concurrent simulation against the PXE while a background load is
+  // running yields malformed JSON-RPC error responses ("Cannot read
+  // property 'message' of undefined") and clobbers `assets` to `[]` via
+  // `getAssets`'s catch block.
+  const [pullInFlight, setPullInFlight] = useState(false)
+  const isRefreshing = pullInFlight || assetsLoading
+
+  const handleRefresh = useCallback(async () => {
+    if (pullInFlight) return
+    setPullInFlight(true)
+    try {
+      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      if (usdcAddr) {
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      }
+    } catch (err) {
+      console.warn("[Home] pull-to-refresh failed:", err)
+    } finally {
+      setPullInFlight(false)
+    }
+  }, [pullInFlight, loadAssets])
+
   const handleAvatarTap = useCallback(() => {
     if (!topOverlay.hasUnviewedStory) return
     dispatchTopOverlay({ type: "SHOW", overlay: "story" })
@@ -633,6 +676,8 @@ function HomeWithAccount() {
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
         onSeeAllTap={handleSeeAllTap}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefresh}
       />
 
       <NativeConnectWalletView

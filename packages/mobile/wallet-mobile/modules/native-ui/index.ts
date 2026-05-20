@@ -122,6 +122,14 @@ export interface NativeHomeViewProps extends ViewProps {
   onBalanceErrorReport?: () => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   onSeeAllTap?: () => void
+  /**
+   * Drives the native `UIRefreshControl` spinner. Set to `true` while the
+   * balance reload is in flight and `false` when it finishes so the
+   * spinner dismisses.
+   */
+  isRefreshing?: boolean
+  /** Fires when the user pulls the home scroll view past the threshold. */
+  onRefresh?: () => void
 }
 
 // ─── NativeTabBarView ────────────────────────────────────────────────────────
