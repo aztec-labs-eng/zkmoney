@@ -972,8 +972,24 @@ export class ObsidionWallet extends BaseWallet {
           }
         }),
       )
+      // Deduplicate by `requestHash` -- the alpha account's `intent_hashes`
+      // arg is computed from `executionPayload.authWitnesses.map(aw => aw.requestHash)`,
+      // and `compute_intents_hash` is order- and multiplicity-sensitive. If
+      // a caller (e.g. `PaylinkService.createPaylinkContract`) pre-supplies an
+      // authwit for the same call that the contract emits an offchain effect
+      // for during simulation, naively appending the captured copy doubles
+      // the entry -- the resulting `[H, H, 0, 0]` slot differs from the
+      // `[H, 0, 0, 0]` slot the simulator wrote at, and `verify_private_authwit`'s
+      // `get_note()` fails at proving time with "Failed to get a note".
+      const existingHashes = new Set(
+        executionPayload.authWitnesses.map((aw) => aw.requestHash.toString()),
+      )
       for (const aw of capturedWitnesses) {
-        if (aw) executionPayload.authWitnesses.push(aw)
+        if (!aw) continue
+        const hash = aw.requestHash.toString()
+        if (existingHashes.has(hash)) continue
+        executionPayload.authWitnesses.push(aw)
+        existingHashes.add(hash)
       }
 
       const estimated = getGasLimits(simResult, 0)
