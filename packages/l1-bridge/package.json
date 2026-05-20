@@ -68,10 +68,10 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
-    "@aztec/aztec.js": "v4.3.0-nightly.20260513",
-    "@aztec/ethereum": "v4.3.0-nightly.20260513",
-    "@aztec/foundation": "v4.3.0-nightly.20260513",
-    "@aztec/l1-artifacts": "v4.3.0-nightly.20260513",
+    "@aztec/aztec.js": "v4.3.0-rc.1",
+    "@aztec/ethereum": "v4.3.0-rc.1",
+    "@aztec/foundation": "v4.3.0-rc.1",
+    "@aztec/l1-artifacts": "v4.3.0-rc.1",
     "@types/node": "^22.19.6",
     "@vitest/coverage-v8": "^3.0.0",
     "dotenv": "^16.6.1",

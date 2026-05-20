@@ -227,7 +227,6 @@ describe("ZK Sponsor Flow Integration", () => {
     // --- Setup Aztec sandbox ---
     const node = createAztecNodeClient(SANDBOX_URL)
     wallet = await ObsidionWalletTest.create(node)
-    wallet.enableSimulatedSimulations()
 
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(

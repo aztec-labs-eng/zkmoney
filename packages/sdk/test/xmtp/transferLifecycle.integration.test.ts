@@ -82,7 +82,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   const transferAmount = 25n
 
   beforeAll(async () => {
-    const setup = await setupTest(false)
+    const setup = await setupTest()
     wallet = setup.wallet
     alice = setup.accounts[0]
     bob = setup.accounts[1]

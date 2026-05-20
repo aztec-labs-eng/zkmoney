@@ -41,7 +41,7 @@ let pxe: PXE
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
 beforeAll(async () => {
-  const setup = await setupTest(false)
+  const setup = await setupTest()
   obsidionWallet = setup.wallet
   deployer = setup.accounts[0]
   node = setup.node

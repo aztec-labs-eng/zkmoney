@@ -19,6 +19,7 @@ import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
   InMemoryPendingTxStore,
@@ -155,6 +156,7 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
     walletFeePaymentMethod: undefined,
     accountFeePaymentMethodOptions: 0,
   }))
+  ;(wallet as any).simulateTx = stubSimulateTx
   ;(wallet as any).getAccountFromAddress = vi.fn(async () => ({
     createTxExecutionRequest: vi.fn(async () => ({ _stub: "txRequest" })),
   }))
