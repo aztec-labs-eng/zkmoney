@@ -115,7 +115,7 @@ describe("ZkPassport Proof Verification", () => {
   it("remove_zkID fails when no zkID is found", async () => {
     // Service returns Promise<{ txPromise, txHash }> - await to get result, then await txPromise
     const result = await identityRegistryService.removeZkIDWithAddress(userAccount, { profile })
-    await expect(result.txPromise).rejects.toThrow(/reverted/i)
+    await expect(result.txPromise).rejects.toThrow(/reverted|assertion failed/i)
   })
 
   it.skip("chained inputs should match", async () => {
@@ -170,7 +170,7 @@ describe("ZkPassport Proof Verification", () => {
         profile,
       },
     )
-    await expect(result.txPromise).rejects.toThrowError(/reverted/i)
+    await expect(result.txPromise).rejects.toThrowError(/reverted|assertion failed/i)
   })
 
   it("should remove the zkPassport ID from the registry", async () => {

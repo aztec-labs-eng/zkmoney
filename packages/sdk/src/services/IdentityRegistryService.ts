@@ -180,7 +180,7 @@ export class IdentityRegistryService extends ServiceContractBase {
     const simResult = await identityRegistry.methods
       .is_valid_zkID(zkIdField)
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return Boolean(simResult.result)
   }
 
   public async getZkIDFromAddress(address: AztecAddress, account: Account): Promise<bigint> {
@@ -188,7 +188,7 @@ export class IdentityRegistryService extends ServiceContractBase {
     const response = await identityRegistry.methods
       .get_zkID_from_address(address)
       .simulate({ from: account.getAddress() })
-    return BigInt(response.toString())
+    return BigInt(response.result as bigint)
   }
 
   public async getAddressFromZkID(zk_id: bigint, account: Account): Promise<AztecAddress> {
@@ -197,7 +197,7 @@ export class IdentityRegistryService extends ServiceContractBase {
     const response = await identityRegistry.methods
       .get_address_from_zkID(zkIdField)
       .simulate({ from: account.getAddress() })
-    return AztecAddress.fromBigInt(BigInt(response.toString()))
+    return response.result as AztecAddress
   }
 
   public async getIsValidAddress(address: AztecAddress, account: Account): Promise<boolean> {
@@ -205,6 +205,6 @@ export class IdentityRegistryService extends ServiceContractBase {
     const simResult = await identityRegistry.methods
       .is_valid_address(address)
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return Boolean(simResult.result)
   }
 }

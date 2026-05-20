@@ -43,7 +43,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const simResult = await emailRegistry.methods
       .is_valid_jwk(jwkField)
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return Boolean(simResult.result)
   }
 
   /**
@@ -57,7 +57,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const simResult = await emailRegistry.methods
       .is_aud_allowed(audField)
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return Boolean(simResult.result)
   }
 
   public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
