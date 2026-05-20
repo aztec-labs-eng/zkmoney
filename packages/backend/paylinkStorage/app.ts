@@ -28,6 +28,11 @@ app.use((req, res, next) => {
 
 app.use(express.json())
 
+// Liveness probe.
+app.get("/health", (_req, res) => {
+  res.json({ ok: true, service: "paylink-storage", network: process.env.NETWORK ?? "sandbox" })
+})
+
 app.use("/paylink", paylinkRouter)
 
 app.listen(PORT, () => {

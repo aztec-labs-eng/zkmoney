@@ -1,5 +1,12 @@
 {
-  "0.1.0": {
+  "l1Addresses": {
+    "testnet": {
+      "token": "0xb98e3fc003287bfc9409ef52f12f32d4a8c1d074",
+      "portal": "0x7a3c732df115735784da0aa3ad0ce0d160111843",
+      "factory": "0x24596cade44a7c6cad5009c2dc3dea3be3cd4b37"
+    }
+  },
+  "0.0.1": {
     "adminAccount": {
       "address": {
         "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
@@ -47,13 +54,6 @@
         "sandbox": ""
       },
       "artifactHash": "0x25c48993e2de57b925a66d4eadca2bf8f30d675d5cce7d6b8ac70649a841603d"
-    }
-  },
-  "l1Addresses": {
-    "testnet": {
-      "token": "0x3a9f72d0b3ece5b6a160b3b9eac6a55cd0286552",
-      "portal": "0x81e707dfda736722245ca2989c042a64eaba6fcc",
-      "factory": "0x2b7a7af897aa80f06bdca962e4b47767c53f1e47"
     }
   }
 }
