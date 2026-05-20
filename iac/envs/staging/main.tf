@@ -1,0 +1,1010 @@
+locals {
+  env         = "staging"
+  name_prefix = "obsidion-${local.env}"
+
+  # Naming, per packages/backend/src/secrets/README.md:
+  #   /obsidion/<env>/common/<KEY>     (shared across services, write once)
+  #   /obsidion/<env>/<service>/<KEY>  (service-specific)
+  # The loader fetches both paths and merges (service overrides common).
+  # Each KEY is its own SecureString parameter — granular IAM, native
+  # per-key version history, walked via GetParametersByPath at startup.
+  secrets = {
+    common = {
+      L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
+      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
+    }
+    deploy = {
+      L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
+      DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key (also used for ens-gateway sepolia setup scripts)"
+      # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
+    }
+    bridge-relayer = {
+      RELAYER_PRIVATE_KEY = "Bridge relayer L1 EOA private key"
+      AZTEC_NODE_URL      = "Aztec node URL the relayer connects to"
+      # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
+      # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
+    }
+    fees = {
+      OBSIDION_FPC_OPERATOR_KEY = "ObsidionFPC operator signer key"
+      APP_ATTEST_SIGNING_KEY    = "Apple App Attest approval signer key (hex)"
+      # ADDRESS_REGISTRY_URL is set as a plain task env var, not here.
+    }
+    email-registry = {
+      # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
+      # No admin key on email-registry HTTP — that lives in email-registry-jwk.
+      DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.obsidion.xyz,obsidion.xyz)"
+      # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
+      EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.obsidion.xyz/email)"
+    }
+    email-registry-jwk = {
+      # ADMIN_SECRET_KEY comes from /common/. Service-specific keys would
+      # land here if any are added later.
+    }
+    mailgun-deliver = {
+      MAILGUN_API_KEY = "Mailgun API key"
+      MAILGUN_DOMAIN  = "Mailgun sending domain"
+      MAILGUN_FROM    = "Mailgun From: header"
+    }
+    ens-gateway = {
+      GATEWAY_SIGNER_PRIVATE_KEY = "ENS CCIP-Read response signer (reused by ens-gateway-poller worker)"
+      # L1_RPC_URL comes from /common/.
+      # DATABASE_URL patched in by rds-bootstrap.sh.
+      # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.
+    }
+  }
+}
+
+module "secrets" {
+  for_each = local.secrets
+  source   = "../../modules/service-secret"
+
+  env     = local.env
+  service = each.key
+  keys    = each.value
+}
+
+# ─── Foundational shared layer ───────────────────────────────────────────────
+
+module "core" {
+  source = "../../modules/core-backend"
+
+  name_prefix         = local.name_prefix
+  azs                 = var.azs
+  alb_certificate_arn = var.alb_certificate_arn
+
+  # Staging defaults: cost-optimized, single-AZ RDS, single NAT.
+  single_nat_gateway     = true
+  db_multi_az            = false
+  db_instance_class      = "db.t4g.micro"
+  db_skip_final_snapshot = false
+  db_deletion_protection = true
+}
+
+# ─── Address registry ───────────────────────────────────────────────────────
+
+module "address_registry" {
+  source = "../../modules/address-registry"
+
+  bucket_name         = var.address_registry_bucket_name
+  aliases             = var.address_registry_aliases
+  acm_certificate_arn = var.address_registry_acm_certificate_arn
+}
+
+# ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
+# Per-service tags (`fees-<sha>`, `ens-gateway-<sha>`, …) keep history separate
+# without paying the ceremony of one repo per service.
+
+module "ecr" {
+  source = "../../modules/ecr-repo"
+  name   = local.name_prefix
+}
+
+# ─── Private DNS for in-VPC service-to-service calls ─────────────────────────
+# One namespace per tier. Internal services (bridge-relayer today) register
+# under it; callers reach them at <service>.<namespace>:<port>.
+
+module "cloudmap" {
+  source = "../../modules/cloudmap-namespace"
+
+  namespace   = "${local.name_prefix}.local"
+  vpc_id      = module.core.vpc_id
+  description = "Private DNS for ${local.name_prefix} internal services"
+}
+
+# ─── Bastion (RDS bootstrap + ad-hoc psql) ──────────────────────────────────
+
+module "bastion" {
+  source = "../../modules/bastion"
+
+  name_prefix = local.name_prefix
+  vpc_id      = module.core.vpc_id
+  subnet_id   = module.core.private_subnet_ids[0]
+}
+
+# Bastion to RDS on 5432. Cross-module rule: lives at the env layer so neither
+# module owns the other's SG.
+resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
+  security_group_id            = module.core.rds_security_group_id
+  referenced_security_group_id = module.bastion.security_group_id
+  ip_protocol                  = "tcp"
+  from_port                    = 5432
+  to_port                      = 5432
+  description                  = "Postgres from bastion (rds-bootstrap.sh + ad-hoc psql)"
+}
+
+# ─── Services ────────────────────────────────────────────────────────────────
+
+# TODO(sender-discovery): decide keep vs. drop. Service exists at
+# packages/backend/sender-discovery/ + in compose, but is intentionally absent from staging IaC
+# pending that decision. Keep path: add secret bundle, ecs-service module, rds-bootstrap entry.
+
+module "fees" {
+  source = "../../modules/ecs-service"
+
+  name        = "fees"
+  name_prefix = local.name_prefix
+
+  image          = "${module.ecr.url}:fees-${var.fees_image_tag}"
+  container_port = 5040
+
+  env = {
+    NETWORK                 = "testnet"
+    PORT                    = "5040"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    # Plain env var (not a secret) — fees reads this to look up obsidionFPC
+    # via ContractService.fetchAddressesForRegistry().
+    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+  }
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["fees"].arn_pattern]
+
+  listener_rule = {
+    host_headers = ["fees.${var.service_domain_suffix}"]
+    priority     = 100
+  }
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
+}
+
+# ── ens-gateway ──────────────────────────────────────────────────────────────
+# CCIP-Read gateway. secp256k1 signing (EIP-191), so the key lives in KMS, app
+# calls KMS.Sign at runtime. CloudFront in front of the ALB hostname for
+# edge caching (same name yields the same answer until on-chain state changes).
+
+module "ens_gateway_signing_key" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-ens-gateway-signer"
+  description = "ens-gateway CCIP-Read response signer (EIP-191 / secp256k1)"
+  # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
+  # (attached after the task role exists).
+}
+
+module "ens_gateway" {
+  source = "../../modules/ecs-service"
+
+  name        = "ens-gateway"
+  name_prefix = local.name_prefix
+
+  image          = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
+  container_port = 5030
+
+  env = {
+    NETWORK                 = "testnet"
+    PORT                    = "5030"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    # KMS resource + IAM are wired ahead of the code swap from privateKeyToAccount → kmsAccount.
+    # Until that lands, ens-gateway still signs with GATEWAY_SIGNER_PRIVATE_KEY from the secret bundle.
+    GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
+    # The poller runs as its own worker (module.ens_gateway_poller below);
+    # turn off the embedded one so only one process advances the cursor.
+    SWEEP_POLLER_ENABLED = "false"
+    # bridge-relayer is internal — Cloud Map private DNS, no ALB hop.
+    RELAYER_URL = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+  }
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["ens-gateway"].arn_pattern]
+
+  listener_rule = {
+    # CloudFront fronts this; the ALB host is internal-only, but we still
+    # match on it so the listener rule is unambiguous. Lock down further by
+    # adding origin_custom_headers + a host-header match if you want
+    # CloudFront-only ingress.
+    host_headers = ["ens-gateway.${var.service_domain_suffix}"]
+    priority     = 110
+  }
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
+}
+
+# ens-gateway task role gets kms:Sign as a separate attachment so the key + service modules
+# can be evaluated independently.
+data "aws_iam_policy_document" "ens_gateway_kms_sign" {
+  statement {
+    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
+    resources = [module.ens_gateway_signing_key.key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ens_gateway_kms_sign" {
+  name   = "kms-sign"
+  role   = module.ens_gateway.task_role_name
+  policy = data.aws_iam_policy_document.ens_gateway_kms_sign.json
+}
+
+# ens-gateway sweep poller — same image, different entry. Singleton; pinned
+# to FARGATE (no Spot) because mid-tick interruption costs us nothing for
+# the next tick (cursor doesn't advance until success), but the reconcile
+# loop deserves the stability.
+
+module "ens_gateway_poller" {
+  source = "../../modules/ecs-worker"
+
+  name        = "ens-gateway-poller"
+  name_prefix = local.name_prefix
+
+  image   = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
+  command = ["node", "--import", "tsx", "poller.ts"]
+
+  env = {
+    NETWORK                 = "testnet"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    RELAYER_URL             = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+  }
+
+  # Same secret bundle as the HTTP service — both processes read DATABASE_URL,
+  # RELAYER_URL, L1_RPC_URL, and the KMS key ARN. The poller ignores any
+  # HTTP-only keys.
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["ens-gateway"].arn_pattern]
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+}
+
+module "ens_gateway_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name               = "${local.name_prefix}-ens-gateway"
+  comment            = "ens-gateway CCIP-Read edge cache"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["ens-gateway.${var.service_domain_suffix}"]
+  acm_certificate_arn = var.cloudfront_certificate_arn_us_east_1
+
+  web_acl_arn = module.waf_cloudfront.web_acl_arn
+
+  # Forward Host explicitly so the ALB listener rule's host_headers match on
+  # the public hostname (ens-gateway.<suffix>) instead of the ALB's internal
+  # DNS name. Without this, every CloudFront-fronted request would hit the
+  # listener default action (404). Authorization + Origin retained from the
+  # module default.
+  forward_headers = ["Host", "Authorization", "Origin"]
+
+  # CCIP-Read responses are deterministic per (name, function) pair until
+  # on-chain state changes. Short default TTL is conservative; raise once
+  # we measure cache hit rate.
+  cache_ttl = {
+    min     = 0
+    default = 30
+    max     = 300
+  }
+}
+
+# ── bridge-relayer ───────────────────────────────────────────────────────────
+# Internal HTTP service. Receives /sweep dispatches from ens-gateway-poller,
+# signs L1 transactions, manages the L1 EOA nonce. Singleton (singleton matches
+# singleton-nonce) until C.11 advisory-lock leader election.
+#
+# L1 EOA key lives in KMS. The single most sensitive key in the system never leaves the
+# HSM. Service code calls KMS.Sign instead of holding RELAYER_PRIVATE_KEY in
+# process memory.
+
+module "bridge_relayer_l1_eoa" {
+  source = "../../modules/kms-signing-key"
+
+  name        = "${local.name_prefix}-bridge-relayer-l1-eoa"
+  description = "bridge-relayer L1 EOA signer (secp256k1). Signs sweeps, withdraws, deposits."
+  # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
+  # below (attached after the task role exists).
+}
+
+module "bridge_relayer" {
+  source = "../../modules/ecs-internal-service"
+
+  name        = "bridge-relayer"
+  name_prefix = local.name_prefix
+
+  image          = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
+  container_port = 3457
+
+  env = {
+    NETWORK                 = "testnet"
+    PORT                    = "3457"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    # KMS resource + IAM are wired ahead of the code swap from privateKeyToAccount → kmsAccount.
+    # Until that lands, bridge-relayer still signs L1 txs with RELAYER_PRIVATE_KEY.
+    L1_EOA_KMS_KEY_ARN = module.bridge_relayer_l1_eoa.key_arn
+  }
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["bridge-relayer"].arn_pattern]
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  cloudmap_namespace_id       = module.cloudmap.id
+}
+
+data "aws_iam_policy_document" "bridge_relayer_kms_sign" {
+  statement {
+    actions   = ["kms:Sign", "kms:GetPublicKey", "kms:DescribeKey"]
+    resources = [module.bridge_relayer_l1_eoa.key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "bridge_relayer_kms_sign" {
+  name   = "kms-sign"
+  role   = module.bridge_relayer.task_role_name
+  policy = data.aws_iam_policy_document.bridge_relayer_kms_sign.json
+}
+
+# ─── WAF (regional + cloudfront) ─────────────────────────────────────────────
+# Rate limiting + OWASP / IP-rep managed rules at the edge. Two ACLs because WAFv2 scopes can't mix.
+
+module "waf_alb" {
+  source = "../../modules/waf-managed"
+
+  name        = "${local.name_prefix}-alb"
+  description = "Regional WAF for the public ALB (fees, email-registry HTTP)"
+  scope       = "REGIONAL"
+  alb_arn     = module.core.alb_arn
+
+  # Staging defaults; tune per-tier. Anonymous IP block off in staging so
+  # corporate VPN traffic isn't dropped during demos.
+  rate_limit_per_5min = 2000
+  block_anonymous_ips = false
+}
+
+module "waf_cloudfront" {
+  source = "../../modules/waf-managed"
+  providers = {
+    aws = aws.us_east_1
+  }
+
+  name        = "${local.name_prefix}-cloudfront"
+  description = "CloudFront WAF (ens-gateway distribution today; future cacheable HTTP services)"
+  scope       = "CLOUDFRONT"
+
+  rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
+  block_anonymous_ips = false
+}
+
+# ── email-registry (HTTP) + JWK cron ────────────────────────────────────────
+# Privilege split: HTTP serves public traffic, JWK cron holds ADMIN_SECRET_KEY in
+# a separate process. Same image, different CMD.
+
+module "email_registry" {
+  source = "../../modules/ecs-service"
+
+  name        = "email-registry"
+  name_prefix = local.name_prefix
+
+  image          = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+  container_port = 5010
+
+  env = {
+    NETWORK                 = "testnet"
+    PORT                    = "5010"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    # Mailgun delivery is async via SQS — handler enqueues, Lambda calls Mailgun.
+    # Removes synchronous Mailgun-HTTP-from-the-request-handler.
+    MAILGUN_QUEUE_URL = module.mailgun_queue.url
+  }
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry"].arn_pattern]
+
+  listener_rule = {
+    host_headers = ["email-registry.${var.service_domain_suffix}"]
+    priority     = 120
+  }
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
+}
+
+# JWK cron — same image, jwk-cron.ts entry. Holds ADMIN_SECRET_KEY via a
+# distinct runtime secret bundle; the HTTP service has no access to it because
+# its task role is granted only its own secret ARN.
+module "email_registry_jwk_cron" {
+  source = "../../modules/ecs-worker"
+
+  name        = "email-registry-jwk-cron"
+  name_prefix = local.name_prefix
+
+  image   = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+  command = ["node", "--import", "tsx", "jwk-cron.ts"]
+
+  env = {
+    NETWORK                 = "testnet"
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+  }
+
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry-jwk"].arn_pattern]
+
+  vpc_id                      = module.core.vpc_id
+  subnet_ids                  = module.core.private_subnet_ids
+  ecs_cluster_arn             = module.core.ecs_cluster_arn
+  ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
+  ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+}
+
+# ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
+# The email-registry HTTP handler enqueues `{paylinkId, recipientEmail, …}`
+# to this FIFO queue (message_group_id = paylinkId for ordering, content
+# dedup catches double-sends within 5 min). A Lambda consumer drains the
+# queue, calls Mailgun, retries via SQS visibility-timeout on failure, DLQs
+# after 3 attempts.
+#
+# Removes synchronous Mailgun-HTTP-from-the-request-handler — delivery is now
+# durable and idempotent end-to-end.
+
+module "mailgun_queue" {
+  source = "../../modules/sqs-fifo-queue"
+
+  name = "${local.name_prefix}-mailgun-deliver"
+
+  # 60s visibility — Mailgun calls are sub-second; over-budget for retries.
+  visibility_timeout_seconds = 60
+  max_receive_count          = 3
+}
+
+module "mailgun_consumer" {
+  source = "../../modules/lambda-sqs-consumer"
+
+  name = "${local.name_prefix}-mailgun-deliver"
+
+  # CI builds the zip from packages/backend/email-registry/src/lambda/mailgun-deliver.ts
+  # and uploads. Until then, deploy a stub zip (placeholder) to bring the
+  # function up. The ECR-based path is also viable; zip is lighter for a
+  # consumer with no Aztec deps.
+  zip_path        = var.mailgun_lambda_zip_path
+  zip_source_hash = filebase64sha256(var.mailgun_lambda_zip_path)
+  handler         = "index.handler"
+  runtime         = "nodejs20.x"
+
+  queue_arn           = module.mailgun_queue.arn
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["mailgun-deliver"].arn_pattern]
+
+  env = {
+    OBSIDION_SECRETS_SOURCE = "aws"
+    OBSIDION_TIER           = local.env
+    AWS_REGION              = var.aws_region
+    MAILGUN_PARAMETER_PATH  = module.secrets["mailgun-deliver"].path_prefix
+  }
+
+  # Mailgun has per-account rate limits. Cap concurrency so a queue burst
+  # doesn't blow our Mailgun quota. Tune per account.
+  reserved_concurrency = 5
+}
+
+# Allow the email-registry HTTP service to publish to the queue.
+data "aws_iam_policy_document" "email_registry_send_mailgun" {
+  statement {
+    actions   = ["sqs:SendMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+    resources = [module.mailgun_queue.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "email_registry_send_mailgun" {
+  name   = "sqs-send-mailgun"
+  role   = module.email_registry.task_role_name
+  policy = data.aws_iam_policy_document.email_registry_send_mailgun.json
+}
+
+# ── paylink-storage (DynamoDB + 2 Lambdas + API Gateway + CloudFront) ──────
+# Serverless KV replacing the file-backed Express service. DynamoDB TTL drops claimed
+# paylinks; hash-as-bearer-token is by design. GET/PUT split into two Lambdas to scope
+# IAM (GET handler holds only dynamodb:GetItem; PUT holds only dynamodb:PutItem).
+
+module "paylink_table" {
+  source = "../../modules/dynamodb-kv-table"
+
+  name          = "${local.name_prefix}-paylinks"
+  partition_key = "hash"
+  ttl_attribute = "ttl"
+  # Staging defaults; flip both true for prod.
+  point_in_time_recovery = false
+  deletion_protection    = false
+}
+
+module "paylink_get" {
+  source = "../../modules/lambda-function"
+
+  name = "${local.name_prefix}-paylink-get"
+
+  zip_path        = var.paylink_get_lambda_zip_path
+  zip_source_hash = filebase64sha256(var.paylink_get_lambda_zip_path)
+  handler         = "index.handler"
+  runtime         = "nodejs20.x"
+  memory_mb       = 256
+  timeout_seconds = 5
+
+  env = {
+    AWS_REGION    = var.aws_region
+    PAYLINK_TABLE = module.paylink_table.name
+  }
+
+  # Cap concurrency so a request flood can't pin the account-wide Lambda
+  # quota or fan out into a DDB-write storm. 20 leaves headroom over expected
+  # claim traffic (mailgun_consumer = 5 is the lower-volume precedent); raise
+  # once we have real traffic numbers.
+  reserved_concurrency = 20
+}
+
+module "paylink_store" {
+  source = "../../modules/lambda-function"
+
+  name = "${local.name_prefix}-paylink-store"
+
+  zip_path        = var.paylink_store_lambda_zip_path
+  zip_source_hash = filebase64sha256(var.paylink_store_lambda_zip_path)
+  handler         = "index.handler"
+  runtime         = "nodejs20.x"
+  memory_mb       = 256
+  timeout_seconds = 5
+
+  env = {
+    AWS_REGION       = var.aws_region
+    PAYLINK_TABLE    = module.paylink_table.name
+    PAYLINK_TTL_DAYS = "30"
+  }
+
+  # Same rationale as paylink_get — cap blast radius on PutItem floods.
+  reserved_concurrency = 20
+}
+
+# Per-handler IAM scoping. GET reads only; PUT writes only.
+data "aws_iam_policy_document" "paylink_get" {
+  statement {
+    actions   = ["dynamodb:GetItem"]
+    resources = [module.paylink_table.arn]
+  }
+}
+
+data "aws_iam_policy_document" "paylink_store" {
+  statement {
+    actions   = ["dynamodb:PutItem"]
+    resources = [module.paylink_table.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "paylink_get" {
+  name   = "ddb-get"
+  role   = module.paylink_get.role_name
+  policy = data.aws_iam_policy_document.paylink_get.json
+}
+
+resource "aws_iam_role_policy" "paylink_store" {
+  name   = "ddb-put"
+  role   = module.paylink_store.role_name
+  policy = data.aws_iam_policy_document.paylink_store.json
+}
+
+# ── API Gateway HTTP API (kept inline — only consumer for now) ──────────────
+
+resource "aws_apigatewayv2_api" "paylink" {
+  name          = "${local.name_prefix}-paylink"
+  protocol_type = "HTTP"
+
+  cors_configuration {
+    allow_origins = ["*"]
+    allow_methods = ["GET", "POST", "OPTIONS"]
+    allow_headers = ["content-type"]
+    max_age       = 86400
+  }
+}
+
+resource "aws_cloudwatch_log_group" "paylink_api" {
+  name              = "/aws/apigw/${local.name_prefix}-paylink"
+  retention_in_days = 30
+}
+
+resource "aws_apigatewayv2_stage" "paylink" {
+  api_id      = aws_apigatewayv2_api.paylink.id
+  name        = "$default"
+  auto_deploy = true
+
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.paylink_api.arn
+    format = jsonencode({
+      requestId      = "$context.requestId"
+      ip             = "$context.identity.sourceIp"
+      requestTime    = "$context.requestTime"
+      routeKey       = "$context.routeKey"
+      status         = "$context.status"
+      protocol       = "$context.protocol"
+      responseLength = "$context.responseLength"
+    })
+  }
+
+  default_route_settings {
+    throttling_burst_limit = 200
+    throttling_rate_limit  = 100
+  }
+}
+
+resource "aws_apigatewayv2_integration" "paylink_get" {
+  api_id                 = aws_apigatewayv2_api.paylink.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = module.paylink_get.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_integration" "paylink_store" {
+  api_id                 = aws_apigatewayv2_api.paylink.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = module.paylink_store.invoke_arn
+  payload_format_version = "2.0"
+}
+
+resource "aws_apigatewayv2_route" "paylink_get" {
+  api_id    = aws_apigatewayv2_api.paylink.id
+  route_key = "GET /paylink/{hash}"
+  target    = "integrations/${aws_apigatewayv2_integration.paylink_get.id}"
+}
+
+resource "aws_apigatewayv2_route" "paylink_store" {
+  api_id    = aws_apigatewayv2_api.paylink.id
+  route_key = "POST /paylink/store"
+  target    = "integrations/${aws_apigatewayv2_integration.paylink_store.id}"
+}
+
+resource "aws_lambda_permission" "paylink_get" {
+  statement_id  = "AllowAPIGatewayInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = module.paylink_get.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.paylink.execution_arn}/*/*"
+}
+
+resource "aws_lambda_permission" "paylink_store" {
+  statement_id  = "AllowAPIGatewayInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = module.paylink_store.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.paylink.execution_arn}/*/*"
+}
+
+# CloudFront in front. WAF reused from module.waf_cloudfront. The API
+# Gateway endpoint hostname strips the stage prefix because we use $default.
+module "paylink_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name = "${local.name_prefix}-paylink"
+  # API Gateway invoke URL host portion. Strip https:// + path.
+  origin_domain_name = replace(aws_apigatewayv2_api.paylink.api_endpoint, "https://", "")
+
+  aliases             = ["paylink.${var.service_domain_suffix}"]
+  acm_certificate_arn = var.cloudfront_certificate_arn_us_east_1
+
+  web_acl_arn = module.waf_cloudfront.web_acl_arn
+
+  # GET responses are deterministic per hash (encrypted blob doesn't change).
+  # 60s default catches the typical "click to claim" round-trip; 5min max
+  # caps how stale a cached view can be after a TTL eviction.
+  cache_ttl = {
+    min     = 0
+    default = 60
+    max     = 300
+  }
+
+  # Forward POST so /paylink/store reaches the origin uncached.
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST"]
+  cached_methods  = ["GET", "HEAD"]
+}
+
+# ─── Public DNS records ──────────────────────────────────────────────────────
+# Hosted zone is provisioned out-of-band (NS delegation from the parent
+# account); Terraform discovers its zone ID via data source. One ALIAS per
+# public hostname: ALB-direct for fees/email-registry, CloudFront for
+# ens-gateway/paylink, address-registry CloudFront for each entry in
+# var.address_registry_aliases.
+
+data "aws_route53_zone" "service" {
+  name = var.service_domain_zone
+}
+
+resource "aws_route53_record" "fees" {
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "fees.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.core.alb_dns_name
+    zone_id                = module.core.alb_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "email_registry" {
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "email-registry.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.core.alb_dns_name
+    zone_id                = module.core.alb_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "ens_gateway" {
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "ens-gateway.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.ens_gateway_cloudfront.distribution_domain
+    zone_id                = module.ens_gateway_cloudfront.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "paylink" {
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "paylink.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.paylink_cloudfront.distribution_domain
+    zone_id                = module.paylink_cloudfront.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+# One record per configured alias on the address-registry CloudFront. Z2FDTNDATAQYW2
+# is CloudFront's fixed alias hosted-zone ID; the address-registry module doesn't
+# export hosted_zone_id today (cloudfront-origin does), so it's inlined here.
+resource "aws_route53_record" "address_registry" {
+  for_each = toset(var.address_registry_aliases)
+
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = each.value
+  type    = "A"
+
+  alias {
+    name                   = module.address_registry.distribution_domain
+    zone_id                = "Z2FDTNDATAQYW2"
+    evaluate_target_health = false
+  }
+}
+
+# ─── OIDC role for CI ────────────────────────────────────────────────────────
+
+data "aws_iam_policy_document" "staging_deploy" {
+  statement {
+    actions = [
+      "ssm:GetParameter",
+      "ssm:GetParameters",
+      "ssm:GetParametersByPath",
+      "ssm:DescribeParameters",
+    ]
+    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/staging/*"]
+  }
+
+  statement {
+    actions   = ["kms:Decrypt"]
+    resources = ["*"]
+    condition {
+      test     = "StringEquals"
+      variable = "kms:ViaService"
+      values   = ["ssm.${var.aws_region}.amazonaws.com"]
+    }
+  }
+
+  # address-registry write + invalidate
+  statement {
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
+    resources = [module.address_registry.bucket_arn, "${module.address_registry.bucket_arn}/*"]
+  }
+
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/${module.address_registry.distribution_id}"]
+  }
+
+  # ECR push for service images
+  statement {
+    actions = [
+      "ecr:GetAuthorizationToken",
+      "ecr:BatchCheckLayerAvailability",
+      "ecr:CompleteLayerUpload",
+      "ecr:InitiateLayerUpload",
+      "ecr:PutImage",
+      "ecr:UploadLayerPart",
+      "ecr:DescribeRepositories",
+      "ecr:DescribeImages",
+    ]
+    resources = ["*"]
+  }
+
+  # ECS deploy: roll service to a new task definition
+  statement {
+    actions = [
+      "ecs:UpdateService",
+      "ecs:DescribeServices",
+      "ecs:DescribeTaskDefinition",
+      "ecs:RegisterTaskDefinition",
+      "ecs:ListTasks",
+      "ecs:DescribeTasks",
+    ]
+    resources = ["*"]
+  }
+
+  # iam:PassRole for the task execution + per-service task roles when registering task defs
+  statement {
+    actions   = ["iam:PassRole"]
+    resources = ["arn:aws:iam::*:role/${local.name_prefix}-*"]
+  }
+
+  # CloudFront invalidation for ens-gateway after a deploy that changes
+  # cacheable paths (rare, but useful to have wired).
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/${module.ens_gateway_cloudfront.distribution_id}"]
+  }
+}
+
+module "oidc" {
+  source = "../../modules/github-oidc-role"
+
+  env                        = local.env
+  repo                       = var.github_repo
+  # Trust scoped to the `staging` GitHub environment. Branch eligibility is
+  # controlled by the environment's deployment branch policy in repo
+  # Settings, Environments, staging (not in IaC).
+  allowed_refs               = ["environment:staging"]
+  create_oidc_provider       = var.oidc_provider_arn == null
+  existing_oidc_provider_arn = var.oidc_provider_arn
+  inline_policy_json         = data.aws_iam_policy_document.staging_deploy.json
+}
+
+# ─── Outputs ─────────────────────────────────────────────────────────────────
+
+output "oidc_role_arn" {
+  description = "Paste into GitHub Actions secret AWS_DEPLOY_ROLE_STAGING."
+  value       = module.oidc.role_arn
+}
+
+output "address_registry_distribution_domain" {
+  description = "Public CDN domain for addresses/<version>.json."
+  value       = module.address_registry.distribution_domain
+}
+
+output "secret_path_prefixes" {
+  description = "Map of service to SSM path prefix containing all of that service's parameters."
+  value       = { for k, m in module.secrets : k => m.path_prefix }
+}
+
+output "alb_dns_name" {
+  description = "ALB DNS name. Public service records are wired in Route53 via aws_route53_record.fees / .email_registry; this output is kept for ad-hoc diagnostics."
+  value       = module.core.alb_dns_name
+}
+
+output "rds_master_secret_arn" {
+  description = "Used by the per-service DB bootstrap step."
+  value       = module.core.rds_master_secret_arn
+}
+
+output "ecr_url" {
+  description = "Shared per-tier ECR repo. Push images with the convention <service>-<sha>."
+  value       = module.ecr.url
+}
+
+output "bastion_instance_id" {
+  description = "Connect via `aws ssm start-session --target <id>` to run rds-bootstrap.sh or ad-hoc psql."
+  value       = module.bastion.instance_id
+}
+
+output "rds_endpoint" {
+  description = "Used by rds-bootstrap.sh."
+  value       = module.core.rds_endpoint
+}
+
+output "ens_gateway_cloudfront_domain" {
+  description = "Public CDN domain for ens-gateway. The `ens-gateway.<service_domain_suffix>` Route53 ALIAS (aws_route53_record.ens_gateway) points here automatically."
+  value       = module.ens_gateway_cloudfront.distribution_domain
+}
+
+output "ens_gateway_signing_key_arn" {
+  description = "KMS key ARN for the ens-gateway CCIP-Read signer. Service reads via GATEWAY_SIGNER_KMS_KEY_ARN env var."
+  value       = module.ens_gateway_signing_key.key_arn
+}
+
+output "ens_gateway_poller_log_group" {
+  description = "CloudWatch log group for the SweepPoller worker."
+  value       = module.ens_gateway_poller.log_group_name
+}
+
+output "bridge_relayer_internal_url" {
+  description = "Internal URL the gateway/poller use to reach the relayer. Cloud Map private DNS, in-VPC only."
+  value       = "http://${module.bridge_relayer.discovery_service_name}.${module.cloudmap.namespace}:3457"
+}
+
+output "bridge_relayer_l1_eoa_key_arn" {
+  description = "KMS key for the bridge-relayer L1 EOA. Service reads via L1_EOA_KMS_KEY_ARN env var."
+  value       = module.bridge_relayer_l1_eoa.key_arn
+}
+
+output "email_registry_jwk_cron_log_group" {
+  description = "CloudWatch log group for the JWK cron worker."
+  value       = module.email_registry_jwk_cron.log_group_name
+}
+
+output "mailgun_queue_url" {
+  description = "Producer (email-registry HTTP) writes to this SQS URL."
+  value       = module.mailgun_queue.url
+}
+
+output "mailgun_queue_dlq_arn" {
+  description = "Dead-letter queue. Alarm on ApproximateNumberOfMessagesVisible > 0."
+  value       = module.mailgun_queue.dlq_arn
+}
+
+output "mailgun_consumer_log_group" {
+  description = "Tail to debug Mailgun delivery."
+  value       = module.mailgun_consumer.log_group_name
+}
+
+output "waf_alb_acl_arn" {
+  value = module.waf_alb.web_acl_arn
+}
+
+output "waf_cloudfront_acl_arn" {
+  value = module.waf_cloudfront.web_acl_arn
+}
+
+output "paylink_table_name" {
+  value = module.paylink_table.name
+}
+
+output "paylink_api_endpoint" {
+  description = "Direct API Gateway endpoint (CloudFront-fronted in production traffic)."
+  value       = aws_apigatewayv2_api.paylink.api_endpoint
+}
+
+output "paylink_cloudfront_domain" {
+  description = "Public CDN domain for paylink. The `paylink.<service_domain_suffix>` Route53 ALIAS (aws_route53_record.paylink) points here automatically."
+  value       = module.paylink_cloudfront.distribution_domain
+}
