@@ -1,26 +1,11 @@
-# Deploy contracts (dev — gated, public)
-#
-# Mirror of deploy-contracts-staging.yml but targets the dev tier's dedicated
-# address-registry bucket + distribution. Writes addresses/<version>.json +
-# addresses/latest.json to S3, then invalidates `/addresses/latest.json` at
-# the edge so the new pointer is read on the next wallet/service fetch.
-#
-# Network defaults to `testnet` — the dev tier deploys against Aztec testnet.
-# The tier axis (dev/staging/prod) is orthogonal to the L2 network.
-#
-# Required GH secret (scoped to the `dev` environment):
-#   AWS_DEPLOY_ROLE_DEV — OIDC role from iac/envs/dev (s3:PutObject on the
-#                         registry bucket + cloudfront:CreateInvalidation on
-#                         the registry distribution + the SSM perms used by
-#                         deploy-backend-dev).
-#
-# Required GH variables (scoped to the `dev` environment):
-#   OBSIDION_REGISTRY_BUCKET             — S3 bucket name (output
-#                                          `address_registry_bucket_name`)
-#   OBSIDION_REGISTRY_DISTRIBUTION_ID    — CloudFront distribution ID (output
-#                                          `address_registry_distribution_id`).
+# Deploy Aztec + L1 bridge contracts to the dev tier and publish the
+# address registry to S3+CloudFront. See iac/docs/dev-deploy-runbook.md.
 
 name: Deploy contracts (dev)
+
+# Must match the @aztec/* version in pnpm-lock.yaml + cloud-init.yml.
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260421
 
 on:
   workflow_dispatch:
@@ -66,12 +51,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with: { version: 9.14.4 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22, cache: pnpm }
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # @obsidion/contracts top-level imports gitignored Noir JSON artifacts;
+      # without them tsc -b fails with TS2307.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      # l1-bridge/src/deploy.ts reads Solidity ABIs from out/*/*.json at
+      # runtime (deploy_l1=true). Cached by .sol + foundry.toml hash.
+      - name: Cache forge build (l1-bridge)
+        id: cache-forge
+        uses: actions/cache@v4
+        with:
+          path: packages/l1-bridge/out
+          key:
+            l1-bridge-forge-${{ hashFiles('packages/l1-bridge/src/**/*.sol',
+            'packages/l1-bridge/foundry.toml') }}
+
+      - name: Forge build (l1-bridge)
+        if: steps.cache-forge.outputs.cache-hit != 'true'
+        working-directory: packages/l1-bridge
+        run: forge build
+
+      # Workspace dist/ is required by tsx — `pnpm install` doesn't build it.
+      # The sdk script chains: proving-progress → core → contracts → l1-bridge → sdk.
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -82,17 +125,10 @@ jobs:
       - name: Fetch deploy parameters
         run: |
           set -euo pipefail
-          # Per-key fetches across three namespaces:
-          #   /common/  — shared across services
-          #   /deploy/  — deploy-specific keys
-          #   /compose/ — runtime-shared values reused at deploy time
-          #               (EMAIL_REGISTRY_URL — same hostname is wired into
-          #                the deployed email-registry contract and read by
-          #                the running service; no point duplicating)
-          #   /fees/    — OBSIDION_FPC_OPERATOR_KEY is the same key the
-          #               running fees service uses to sign approvals.
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
           fetch() {
-            local path="$1"; local key="$2"
+            local path="$1"; local key="$2"; local alias="${3:-}"
             v=$(aws ssm get-parameter \
               --name "${path}${key}" \
               --with-decryption \
@@ -102,29 +138,18 @@ jobs:
             fi
             echo "::add-mask::$v"
             echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
           }
           fetch /obsidion/dev/common/ ADMIN_SECRET_KEY
-          fetch /obsidion/dev/common/ L1_RPC_URL
+          fetch /obsidion/dev/common/ L1_RPC_URL ALCHEMY_SEPOLIA_RPC_URL
           fetch /obsidion/dev/deploy/ L1_PRIVATE_KEY
           fetch /obsidion/dev/deploy/ DEPLOYER_PRIVATE_KEY
           fetch /obsidion/dev/deploy/ GOOGLE_CLIENT_ID
           fetch /obsidion/dev/compose/ EMAIL_REGISTRY_URL
           fetch /obsidion/dev/fees/ OBSIDION_FPC_OPERATOR_KEY
 
-      # ─── Sync deploy checkpoint from S3 ──────────────────────────────────────
-      #
-      # `deploy.ts` uses `packages/backend/address-registry/deployed-contracts.json`
-      # as its idempotency checkpoint — every `deployIfNeeded` call reads it
-      # to decide whether to skip already-deployed contracts. The committed
-      # copy can be stale (it carries whatever the previous deploy wrote when
-      # someone last committed it). For workflow runs we want the
-      # *production* state to be the source of truth, not whatever happens
-      # to be on the checked-out branch.
-      #
-      # Fetch the current `addresses/latest.json` pointer from S3, then pull
-      # the per-version object it references, and write it on top of the
-      # local file. On a fresh tier (S3 empty) we initialize with `{}` so
-      # deploy.ts treats every contract as not-yet-deployed.
+      # S3-hosted registry is the idempotency source of truth; the committed
+      # deployed-contracts.json may be stale.
       - name: Sync deploy checkpoint from S3
         env:
           S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
@@ -132,11 +157,6 @@ jobs:
           set -euo pipefail
           dst=packages/backend/address-registry/deployed-contracts.json
 
-          # Check existence with head-object — distinguishes "no such key"
-          # (NoSuchKey / 404) from real AWS errors. We treat NoSuchKey as
-          # "fresh tier" but bail on anything else so a broken S3 doesn't
-          # silently masquerade as an empty checkpoint and trigger a full
-          # accidental redeploy.
           err=$(aws s3api head-object \
                   --bucket "$S3_BUCKET" \
                   --key "addresses/latest.json" 2>&1 >/dev/null || true)
@@ -165,7 +185,8 @@ jobs:
           USE_HARDCODED_ARTIFACT: "true"
         run: |
           set -euo pipefail
-          args=(--network testnet --version "${{ inputs.version }}")
+          # --tokens USDC is required: deploy.ts skips USDC + bridge otherwise.
+          args=(--network testnet --version "${{ inputs.version }}" --tokens USDC)
           if [ -n "${{ inputs.includes }}" ]; then
             args+=(--includes "${{ inputs.includes }}")
           fi
@@ -182,16 +203,6 @@ jobs:
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}
-        # Bucket is tier-scoped (e.g. obsidion-address-registry-dev), so
-        # objects live at the bucket root under `addresses/`. The CloudFront
-        # distribution's `default_root_object = "addresses/latest.json"` reads
-        # from this exact path — no `dev/` prefix.
-        #
-        # The ENS resolver address is intentionally NOT carried in
-        # `l1Addresses.<network>.resolver` — the gateway reads it directly
-        # from `RESOLVER_ADDRESS` (SSM `/obsidion/dev/ens-gateway/`), so the
-        # per-release registry only carries values produced by the Aztec
-        # deploy itself.
         run: |
           set -euo pipefail
           version="${{ inputs.version }}"
@@ -210,9 +221,6 @@ jobs:
 
       - name: Invalidate /addresses/latest.json
         if: ${{ inputs.dry_run != true }}
-        # `latest.json` is the only path with a short TTL (60s); per-version
-        # objects are immutable. Invalidate the pointer so the wallet picks up
-        # the new version on the next fetch instead of waiting for the TTL.
         run: |
           set -euo pipefail
           aws cloudfront create-invalidation \

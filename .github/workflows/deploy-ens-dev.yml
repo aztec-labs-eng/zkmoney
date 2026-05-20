@@ -1,45 +1,16 @@
-# Deploy L1 ENS OffchainResolver (dev) — one-shot
-#
-# Companion to deploy-contracts-dev.yml. Kept as a separate workflow because
-# the ENS deploy is qualitatively different from the Aztec contract deploy:
-#
-#   - One-shot per tier. Once zkmon-dev.eth is registered and
-#     kz.zkmon-dev.eth is bound to the OffchainResolver, subsequent contract
-#     deploys must leave ENS state alone.
-#   - Costs real Sepolia ETH for ENS rent (~0.005 ETH for 1 year).
-#   - Waits minCommitmentAge (~60s) for the ENS commit-reveal flow.
-#
-# All configuration is hardcoded for the dev tier — zero workflow inputs,
-# zero per-trigger decisions. If you ever need to deploy a different label
-# or rebind the subdomain, that's a code change to this file, not an
-# operator parameter. Intentional: the resolver address is wired into
-# downstream SSM and the L1 ENS registrar in lockstep; making it a CLI
-# variable invites accidental mismatches.
-#
-# Order: run `deploy-contracts-dev` FIRST. The ENS deploy script calls
-# `ContractService.getL1Addresses()` which reads from the public address
-# registry — the L1 portal address must be present there before this runs.
-#
-# Required GH secret (scoped to the `dev` environment):
-#   AWS_DEPLOY_ROLE_DEV — same OIDC role as deploy-contracts-dev.
-#
-# SSM secrets consumed (all already populated for the dev tier):
-#   /obsidion/dev/common/L1_RPC_URL
-#   /obsidion/dev/deploy/DEPLOYER_PRIVATE_KEY        — Sepolia EOA, pays rent
-#   /obsidion/dev/ens-gateway/GATEWAY_SIGNER_PRIVATE_KEY — CCIP-Read signer
-#   /obsidion/dev/compose/ADDRESS_REGISTRY_URL       — feeds getL1Addresses
+# One-shot L1 ENS OffchainResolver deploy. Run AFTER deploy-contracts-dev.
+# Config is hardcoded — retargeting is a code change to this file.
 
 name: Deploy L1 ENS (dev)
 
 on:
   workflow_dispatch:
 
-# Hardcoded dev tier configuration. Edit these values directly to retarget;
-# do not promote them to workflow inputs without a compelling reason.
 env:
   ENS_LABEL: zkmon-dev
   ENS_SUBDOMAIN: kz
   GATEWAY_URL: https://ens.dev.zk.money/ccip/{sender}/{data}
+  AZTEC_VERSION: 4.3.0-nightly.20260421
 
 permissions:
   id-token: write
@@ -54,18 +25,70 @@ jobs:
     name: Deploy L1 ENS resolver
     runs-on: ubuntu-latest
     environment: dev
-    # Phase 4 of deploy-sepolia.ts waits minCommitmentAge (~60s on Sepolia)
-    # plus a few txs. Real-world wall clock is 3–5 min; 30 is generous head room.
-    timeout-minutes: 30
+    timeout-minutes: 30  # commit-reveal wait + a few txs
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
-        with: { version: 9.14.4 }
       - uses: actions/setup-node@v4
-        with: { node-version: 20, cache: pnpm }
+        with: { node-version: 22, cache: pnpm }
 
       - name: Install
         run: pnpm install --frozen-lockfile
+
+      # deploy-sepolia.ts imports @obsidion/contracts, which needs Noir artifacts.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      # Needed for the workspace tsc chain through l1-bridge.
+      - name: Cache forge build (l1-bridge)
+        id: cache-forge
+        uses: actions/cache@v4
+        with:
+          path: packages/l1-bridge/out
+          key:
+            l1-bridge-forge-${{ hashFiles('packages/l1-bridge/src/**/*.sol',
+            'packages/l1-bridge/foundry.toml') }}
+
+      - name: Forge build (l1-bridge)
+        if: steps.cache-forge.outputs.cache-hit != 'true'
+        working-directory: packages/l1-bridge
+        run: forge build
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
 
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
@@ -76,8 +99,10 @@ jobs:
       - name: Fetch deploy parameters
         run: |
           set -euo pipefail
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
           fetch() {
-            local path="$1"; local key="$2"
+            local path="$1"; local key="$2"; local alias="${3:-}"
             v=$(aws ssm get-parameter \
               --name "${path}${key}" \
               --with-decryption \
@@ -87,8 +112,9 @@ jobs:
             fi
             echo "::add-mask::$v"
             echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
           }
-          fetch /obsidion/dev/common/      L1_RPC_URL
+          fetch /obsidion/dev/common/      L1_RPC_URL SEPOLIA_RPC_URL
           fetch /obsidion/dev/deploy/      DEPLOYER_PRIVATE_KEY
           fetch /obsidion/dev/ens-gateway/ GATEWAY_SIGNER_PRIVATE_KEY
           fetch /obsidion/dev/compose/     ADDRESS_REGISTRY_URL
@@ -97,11 +123,6 @@ jobs:
         working-directory: packages/backend/ens-gateway
         env:
           NETWORK: testnet
-          # The script reads SEPOLIA_RPC_URL — we only carry one L1 RPC value
-          # tier-wide. For dev (testnet → Sepolia) they're the same endpoint.
-          SEPOLIA_RPC_URL: ${{ env.L1_RPC_URL }}
-          # ENS_LABEL / ENS_SUBDOMAIN / GATEWAY_URL inherited from the
-          # workflow-level `env:` block at the top of this file.
         run: pnpm exec tsx scripts/deploy-sepolia.ts
 
       - name: Upload deployment artifact
@@ -111,23 +132,8 @@ jobs:
           path: packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
           if-no-files-found: error
 
-      # ─── Publish resolver address to SSM ─────────────────────────────────────
-      #
-      # The gateway signs CCIP-Read responses with the on-chain resolver
-      # address as part of the signature domain (SigningService.ts:46). It
-      # reads that address from `process.env.RESOLVER_ADDRESS`, populated at
-      # container start by loadSecretsIntoEnv() from
-      # `/obsidion/dev/ens-gateway/RESOLVER_ADDRESS`.
-      #
-      # This is a SSM-only flow on purpose — the resolver is a tier-stable
-      # value, not a per-release artifact, so it doesn't belong in the
-      # version-keyed address registry. Carrying it through the registry
-      # would force every Aztec contracts deploy to know about ENS state.
-      #
-      # The Terraform-managed parameter shell starts with the placeholder
-      # value "REPLACE"; the gateway's `loadConfig()` treats anything that
-      # isn't a 0x-prefixed 42-char hex string as "unset" and falls back to
-      # the registry value (which in this design stays empty).
+      # Gateway reads RESOLVER_ADDRESS from SSM at container start.
+      # Tier-stable, so not carried in the per-release address registry.
       - name: Publish resolver address to SSM
         working-directory: packages/backend/ens-gateway/scripts
         run: |
@@ -137,10 +143,6 @@ jobs:
             echo "::error::Resolver address missing from sepolia-ens-deployment.json"
             exit 1
           fi
-          # `aws ssm put-parameter --overwrite` is idempotent; the parameter
-          # shell already exists (created by `terraform apply -target=module.secrets`),
-          # so this just replaces the value. lifecycle.ignore_changes on the
-          # TF resource keeps subsequent terraform applies from clobbering.
           aws ssm put-parameter \
             --region eu-west-2 \
             --name /obsidion/dev/ens-gateway/RESOLVER_ADDRESS \
