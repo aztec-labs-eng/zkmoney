@@ -15,6 +15,7 @@ struct NewPaymentContentView: View {
     var onDepositTap: (() -> Void)?
 
     @State private var searchText: String = ""
+    @State private var showingScanner: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     private var contacts: [ContactOption] { viewModel.contacts }
@@ -155,7 +156,10 @@ struct NewPaymentContentView: View {
                 shadowRadius: 5.5
             ))
 
-            Button(action: {}) {
+            Button(action: {
+                isSearchFocused = false
+                showingScanner = true
+            }) {
                 ScanIconShape()
                     .fill(AppTheme.secondaryText)
                     .frame(width: 24, height: 24)
@@ -166,6 +170,17 @@ struct NewPaymentContentView: View {
                 shadowColor: .black.opacity(0.1),
                 shadowRadius: 5.5
             ))
+            .accessibilityLabel("Scan QR code")
+            .accessibilityIdentifier("new-payment-scan")
+            .fullScreenCover(isPresented: $showingScanner) {
+                QRScannerView(
+                    onClose: { showingScanner = false },
+                    onScanResult: { payload in
+                        searchText = payload
+                        showingScanner = false
+                    }
+                )
+            }
         }
     }
 

@@ -98,7 +98,9 @@ struct NotificationsView: View {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
             trailing: {
-                TopNavIconButton(systemName: "slider.horizontal.3", accessibilityLabel: "Settings", action: onSettings)
+                // Settings button intentionally hidden — no notifications settings screen is wired up yet.
+                // TopNavIconButton(systemName: "slider.horizontal.3", accessibilityLabel: "Settings", action: onSettings)
+                EmptyView()
             }
         )
         .background(alignment: .top) {

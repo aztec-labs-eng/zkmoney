@@ -32,6 +32,7 @@
       "NativeErrorScreenModule",
       "NativeNotificationsModule",
       "NativeQRModule",
+      "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
       "AppAttestModule"

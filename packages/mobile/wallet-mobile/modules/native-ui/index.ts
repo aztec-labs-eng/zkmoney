@@ -766,6 +766,13 @@ export interface NativeQRViewProps extends ViewProps {
   onScanResult?: (event: { nativeEvent: { payload: string } }) => void
 }
 
+// ─── NativeQRScannerView ────────────────────────────────────────────────────
+
+export interface NativeQRScannerViewProps extends ViewProps {
+  onClose?: () => void
+  onScanResult?: (event: { nativeEvent: { payload: string } }) => void
+}
+
 // ─── NativeStoryView ────────────────────────────────────────────────────────
 
 export interface NativeStoryViewProps extends ViewProps {
@@ -1127,6 +1134,9 @@ function resolveViews() {
       qr: requireNativeViewManager<NativeQRViewProps>(
         "NativeQR",
       ) as React.ComponentType<NativeQRViewProps>,
+      qrScanner: requireNativeViewManager<NativeQRScannerViewProps>(
+        "NativeQRScanner",
+      ) as React.ComponentType<NativeQRScannerViewProps>,
       story: requireNativeViewManager<NativeStoryViewProps>(
         "NativeStory",
       ) as React.ComponentType<NativeStoryViewProps>,
@@ -1165,6 +1175,7 @@ function resolveViews() {
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
+    qrScanner: Fallback as React.ComponentType<NativeQRScannerViewProps>,
     story: Fallback as React.ComponentType<NativeStoryViewProps>,
     txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
   }
@@ -1201,5 +1212,6 @@ export const NativeManualTransferView = views.manualTransfer
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
+export const NativeQRScannerView = views.qrScanner
 export const NativeStoryView = views.story
 export const NativeTxDetailView = views.txDetail
