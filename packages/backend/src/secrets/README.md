@@ -27,9 +27,9 @@ values when both define the same key.
 | `/obsidion/<env>/common/`               | every loader-aware service | `L1_RPC_URL`, `ADMIN_SECRET_KEY`                                  |
 | `/obsidion/<env>/deploy/`               | `scripts/deploy.ts` (CI)  | `L1_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY` *(reads ADMIN + L1_RPC from common)* |
 | `/obsidion/<env>/bridge-relayer/`       | `bridge-relayer/app.ts`   | `RELAYER_PRIVATE_KEY`, `AZTEC_NODE_URL`, `DATABASE_URL` (rds-bootstrap) |
-| `/obsidion/<env>/fees/`                 | `fees/app.ts`             | `OBSIDION_FPC_OPERATOR_KEY`, `APP_ATTEST_SIGNING_KEY`              |
+| `/obsidion/<env>/fees/`                 | `fees/app.ts`             | *(empty after FPC refactor 0eb2285e2 — sponsor-zk is on-chain)*    |
 | `/obsidion/<env>/email-registry-jwk/`   | `email-registry-jwk-cron` | *(none; reads ADMIN_SECRET_KEY from common)*                       |
-| `/obsidion/<env>/ens-gateway/`          | `ens-gateway/app.ts`      | `GATEWAY_SIGNER_PRIVATE_KEY`, `DATABASE_URL` (rds-bootstrap)       |
+| `/obsidion/<env>/ens-gateway/`          | `ens-gateway/app.ts`      | `GATEWAY_SIGNER_PRIVATE_KEY`, `RESOLVER_ADDRESS`, `ROLLUP_ID`, `APP_ATTEST_ENABLED`, `DATABASE_URL` (rds-bootstrap) |
 | `/obsidion/<env>/email-registry/`       | `email-registry/app.ts`   | `DATABASE_URL` (rds-bootstrap)                                     |
 | `/obsidion/<env>/mailgun-deliver/`      | `mailgun-deliver` Lambda  | `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, `MAILGUN_FROM`                |
 | `/obsidion/<env>/compose/`              | dev-tier deploy workflow  | DB passwords + `OBSIDION_SECRETS_SOURCE`/`OBSIDION_TIER`/`AWS_REGION` |

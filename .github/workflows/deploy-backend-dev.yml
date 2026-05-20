@@ -28,7 +28,7 @@ concurrency:
 # Hoisted to workflow env so both prepare-contracts and the cache-key
 # hash see the same value.
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260421
+  AZTEC_VERSION: 4.3.0-nightly.20260513
 
 jobs:
   # Builds contracts on the GH runner only when the .nr inputs change,
@@ -151,6 +151,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Build contracts
         if: steps.cache.outputs.hit == 'false'
@@ -225,8 +226,11 @@ jobs:
             sudo -u ubuntu git remote set-url origin "$PUBLIC_URL"
             sudo -u ubuntu git fetch "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
             sudo -u ubuntu git checkout "$DEPLOY_REF"
+            # reset --hard rather than pull --ff-only: the dev host has no local
+            # commits to protect, and force-pushes to feature branches are normal
+            # (a rebase against alpha rewrites SHAs and breaks fast-forward).
             if sudo -u ubuntu git symbolic-ref -q HEAD >/dev/null; then
-              sudo -u ubuntu git pull "$AUTH_URL" "$DEPLOY_REF" --ff-only
+              sudo -u ubuntu git reset --hard "origin/$DEPLOY_REF"
             fi
 
             # Reset prior state, claim log + pid + status files as ubuntu.

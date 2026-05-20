@@ -157,8 +157,8 @@ resource "aws_security_group" "this" {
   description = "dev host: SSM-only management; service ports reachable only from CloudFront origin-facing range"
   vpc_id      = data.aws_vpc.default.id
 
-  # Compose services bind in the 5010-5050 range (email-registry 5010,
-  # paylink-storage 5020, ens-gateway 5030, fees 5040, sender-discovery 5050).
+  # Compose services bind in the 5010-5040 range (email-registry 5010,
+  # paylink-storage 5020, ens-gateway 5030, fees 5040).
   # bridge-relayer binds 3457 but is intentionally not in the ingress range —
   # it has no public CloudFront route and is only reached intra-host. Inbound
   # is scoped to the CloudFront origin-facing prefix list — no port 22 rule
@@ -166,7 +166,7 @@ resource "aws_security_group" "this" {
   ingress {
     description     = "CloudFront to backend services"
     from_port       = 5010
-    to_port         = 5050
+    to_port         = 5040
     protocol        = "tcp"
     prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origin.id]
   }

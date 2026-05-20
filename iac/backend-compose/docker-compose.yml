@@ -44,10 +44,9 @@ services:
       POSTGRES_HOST: postgres
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
-      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,sender_discovery,bridge_relayer
+      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,bridge_relayer
       EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
       ENS_GATEWAY_DB_PASSWORD: ${ENS_GATEWAY_DB_PASSWORD:?required}
-      SENDER_DISCOVERY_DB_PASSWORD: ${SENDER_DISCOVERY_DB_PASSWORD:?required}
       BRIDGE_RELAYER_DB_PASSWORD: ${BRIDGE_RELAYER_DB_PASSWORD:?required}
     volumes:
       - ./postgres-init.sh:/init/postgres-init.sh:ro
@@ -161,9 +160,9 @@ services:
       timeout: 5s
       retries: 3
 
-  # OBSIDION_FPC_OPERATOR_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL are loaded
-  # from /obsidion/<tier>/fees/ via loadSecretsIntoEnv() at startup
-  # when OBSIDION_TIER is set.
+  # fees is a health-check stub after alpha's FPC refactor (commit 0eb2285e2)
+  # consolidated ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
+  # Kept in compose so the deploy host still publishes a /fees route.
   fees:
     <<: *common
     build:
@@ -181,29 +180,6 @@ services:
     ports: ["5040:5040"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5040/health || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-
-  sender-discovery:
-    <<: *common
-    build:
-      context: ../..
-      dockerfile: iac/backend-compose/Dockerfile.service
-      args:
-        SERVICE_DIR: packages/backend/sender-discovery
-    environment:
-      NETWORK: ${NETWORK:-testnet}
-      PORT: 5050
-      DATABASE_URL: postgresql://sender_discovery:${SENDER_DISCOVERY_DB_PASSWORD:?required}@postgres:5432/sender_discovery
-      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-    ports: ["5050:5050"]
-    depends_on:
-      postgres: { condition: service_healthy }
-      postgres-multidb-init: { condition: service_completed_successfully }
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5050/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

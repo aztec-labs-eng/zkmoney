@@ -3,7 +3,7 @@
  * pool returned by createPool() (reads DATABASE_URL). Idempotent — re-running
  * after a successful apply is a no-op because each migration's
  * `relation already exists` / `column already exists` error is treated as a
- * skip. Mirror of packages/backend/sender-discovery/src/db/migrate.ts.
+ * skip.
  *
  * Invoked by `pnpm db:migrate` and by the deploy workflow's
  * `docker compose run --rm ens-gateway pnpm db:migrate` step before bringing

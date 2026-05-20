@@ -10,7 +10,7 @@ services:
   # because there's no separate bridge instance on the dev VM.
   postgres-multidb-init:
     environment:
-      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,sender_discovery
+      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway
 
   postgres-bridge:
     image: postgres:16-alpine

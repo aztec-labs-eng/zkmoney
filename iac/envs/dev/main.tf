@@ -20,7 +20,6 @@ locals {
       POSTGRES_PASSWORD            = "Postgres superuser password (compose-time only)"
       EMAIL_REGISTRY_DB_PASSWORD   = "Per-service Postgres role password"
       ENS_GATEWAY_DB_PASSWORD      = "Per-service Postgres role password"
-      SENDER_DISCOVERY_DB_PASSWORD = "Per-service Postgres role password"
       BRIDGE_RELAYER_DB_PASSWORD   = "Per-service Postgres role password"
       OBSIDION_SECRETS_SOURCE      = "Set to `aws` so loader-aware services fetch from Parameter Store"
       OBSIDION_TIER                = "Set to `dev`"
@@ -49,8 +48,6 @@ locals {
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same
       # value used at runtime — no point duplicating).
-      # OBSIDION_FPC_OPERATOR_KEY is read from /fees/ by the deploy workflow
-      # (same key the running fees service uses to sign approvals).
     }
     bridge-relayer = {
       RELAYER_PRIVATE_KEY = "Bridge relayer L1 EOA private key"
@@ -61,9 +58,11 @@ locals {
       RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge, not by the relayer service"
     }
     fees = {
-      OBSIDION_FPC_OPERATOR_KEY = "ObsidionFPC operator signer key"
-      APP_ATTEST_SIGNING_KEY    = "Apple App Attest approval signer key (hex)"
-      # L1_RPC_URL comes from /common/.
+      # Empty for now. Alpha's FPC refactor (commit 0eb2285e2) folded App Attest
+      # + Quote + ObsidionFPC into the sponsor-zk on-chain flow, so the fees
+      # service no longer needs OBSIDION_FPC_OPERATOR_KEY or APP_ATTEST_SIGNING_KEY.
+      # Kept as a service bundle so the secrets loader still has a path to walk
+      # when a runtime value gets added back.
     }
     email-registry-jwk = {
       # ADMIN_SECRET_KEY comes from /common/. Service-specific values would
@@ -73,18 +72,23 @@ locals {
       GATEWAY_SIGNER_PRIVATE_KEY = "ENS CCIP-Read response signer"
       # Written by deploy-ens-dev after resolver deploy; "REPLACE" sentinel = no resolver yet.
       RESOLVER_ADDRESS = "L1 OffchainResolver contract address (0x-prefixed, 42 chars)"
+      # L2 rollup id the tag resolver uses to scope tag lookups (e.g. testnet rollup id).
+      # Empty string disables tag scoping; production should set explicitly.
+      ROLLUP_ID = "L2 rollup id used by the tag resolver"
+      # Feature flag string `true` / `false`. Gates the App Attest middleware on
+      # registerTag / updateTag / attestKey routes — production sets `true`.
+      APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
     }
   }
 
-  # Subdomain → { origin_id, port } for six public services; relayer is shared-secret-gated.
+  # Subdomain → { origin_id, port } for five public services; relayer is shared-secret-gated.
   # The address-registry is served by its own S3+CloudFront distribution below.
   cf_routes = {
-    email              = { origin_id = "email-registry", port = 5010 }
-    paylink            = { origin_id = "paylink-storage", port = 5020 }
-    ens                = { origin_id = "ens-gateway", port = 5030 }
-    fees               = { origin_id = "fees", port = 5040 }
-    "sender-discovery" = { origin_id = "sender-discovery", port = 5050 }
-    relayer            = { origin_id = "bridge-relayer", port = 3457 }
+    email   = { origin_id = "email-registry", port = 5010 }
+    paylink = { origin_id = "paylink-storage", port = 5020 }
+    ens     = { origin_id = "ens-gateway", port = 5030 }
+    fees    = { origin_id = "fees", port = 5040 }
+    relayer = { origin_id = "bridge-relayer", port = 3457 }
   }
 }
 

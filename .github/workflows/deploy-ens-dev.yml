@@ -10,7 +10,7 @@ env:
   ENS_LABEL: zkmon-dev
   ENS_SUBDOMAIN: kz
   GATEWAY_URL: https://ens.dev.zk.money/ccip/{sender}/{data}
-  AZTEC_VERSION: 4.3.0-nightly.20260421
+  AZTEC_VERSION: 4.3.0-nightly.20260513
 
 permissions:
   id-token: write
@@ -57,6 +57,7 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
 
       - name: Cache contract artifacts
         id: cache-contracts

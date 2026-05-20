@@ -25,8 +25,8 @@ locals {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
     }
     fees = {
-      OBSIDION_FPC_OPERATOR_KEY = "ObsidionFPC operator signer key"
-      APP_ATTEST_SIGNING_KEY    = "Apple App Attest approval signer key (hex)"
+      # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated
+      # ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
       # ADDRESS_REGISTRY_URL is set as a plain task env var, not here.
     }
     email-registry = {
@@ -48,6 +48,12 @@ locals {
     }
     ens-gateway = {
       GATEWAY_SIGNER_PRIVATE_KEY = "ENS CCIP-Read response signer (reused by ens-gateway-poller worker)"
+      # L2 rollup id the tag resolver uses to scope tag lookups (e.g. testnet rollup id).
+      # Empty string disables tag scoping; production should set explicitly.
+      ROLLUP_ID = "L2 rollup id used by the tag resolver"
+      # Feature flag string `true` / `false`. Gates the App Attest middleware on
+      # registerTag / updateTag / attestKey routes — production sets `true`.
+      APP_ATTEST_ENABLED = "Enable App Attest middleware on tag-mutating routes (true|false)"
       # L1_RPC_URL comes from /common/.
       # DATABASE_URL patched in by rds-bootstrap.sh.
       # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.
@@ -134,10 +140,6 @@ resource "aws_vpc_security_group_ingress_rule" "rds_ingress_from_bastion" {
 }
 
 # ─── Services ────────────────────────────────────────────────────────────────
-
-# TODO(sender-discovery): decide keep vs. drop. Service exists at
-# packages/backend/sender-discovery/ + in compose, but is intentionally absent from staging IaC
-# pending that decision. Keep path: add secret bundle, ecs-service module, rds-bootstrap entry.
 
 module "fees" {
   source = "../../modules/ecs-service"

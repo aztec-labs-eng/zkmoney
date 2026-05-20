@@ -22,7 +22,7 @@ trap on_exit EXIT
 
 REPO_PATH="${REPO_PATH:-/home/ubuntu/obsidion-wallet}"
 SERVICES="${SERVICES:-}"
-AZTEC_VERSION=4.3.0-nightly.20260421
+AZTEC_VERSION=4.3.0-nightly.20260513
 NODE_REQUIRED_MAJOR=24
 
 cd "$REPO_PATH"
@@ -117,7 +117,7 @@ compose() {
 }
 
 # bridge-relayer migrates from its own app.ts.
-MIGRATE_SERVICES="ens-gateway email-registry sender-discovery"
+MIGRATE_SERVICES="ens-gateway email-registry"
 
 migrate_for() {
   for svc in "$@"; do

@@ -24,9 +24,8 @@ certs regardless of the primary region).
   `ssm:SendCommand` on the dev instance, `ssm:GetParameter*` on `/obsidion/dev/*`, plus
   `s3:PutObject` + `cloudfront:CreateInvalidation` on the address-registry bucket and
   distribution.
-- One CloudFront distribution fronting five public services (`email`, `paylink`, `ens`, `fees`,
-  `sender-discovery`), an ACM cert in us-east-1 covering `*.<dev_zone>`, and Route 53 alias
-  records for each.
+- One CloudFront distribution fronting four public services (`email`, `paylink`, `ens`, `fees`),
+  an ACM cert in us-east-1 covering `*.<dev_zone>`, and Route 53 alias records for each.
 - A second, **dedicated** CloudFront distribution + S3 bucket for the contract address registry.
   Reuses the same wildcard cert. Aliased at `addresses.<dev_zone>`. Written to by the
   `deploy-contracts-dev.yml` workflow.
@@ -112,5 +111,4 @@ curl https://email.$ZONE/health                     # email-registry HTTP
 curl https://paylink.$ZONE/                         # paylink-storage
 curl https://ens.$ZONE/health                       # ens-gateway
 curl https://fees.$ZONE/health                      # fees
-curl https://sender-discovery.$ZONE/health          # sender-discovery
 ```

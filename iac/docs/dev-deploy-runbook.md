@@ -29,27 +29,17 @@ keeps Terraform from clobbering values once you paste them in.
 
 ### Aztec field-element keys
 
-`ADMIN_SECRET_KEY` parses via `Fr.fromString` (BN254 Fr); `OBSIDION_FPC_OPERATOR_KEY` via
-`GrumpkinScalar.fromBuffer` (Grumpkin scalar). Both throw on values ≥ the modulus rather than
-reducing — a naive `openssl rand -hex 32` fails ~80% of the time. Force a leading `0x00` byte:
+`ADMIN_SECRET_KEY` parses via `Fr.fromString` (BN254 Fr) and throws on values ≥ the modulus
+rather than reducing — a naive `openssl rand -hex 32` fails ~80% of the time. Force a leading
+`0x00` byte:
 
-| Env var                     | Mint command                                           |
-| --------------------------- | ------------------------------------------------------ |
-| `ADMIN_SECRET_KEY`          | `printf '0x00%s\n' "$(openssl rand -hex 31)"`          |
-| `OBSIDION_FPC_OPERATOR_KEY` | `printf '0x00%s\n' "$(openssl rand -hex 31)"`          |
+| Env var            | Mint command                                  |
+| ------------------ | --------------------------------------------- |
+| `ADMIN_SECRET_KEY` | `printf '0x00%s\n' "$(openssl rand -hex 31)"` |
 
 `DEPLOYER_PRIVATE_KEY` is used by `deploy-ens-dev` as a secp256k1 EOA key,
 not parsed as an Aztec field element. Mint with `cast wallet new --json`
 and fund it (≥0.01 Sepolia ETH for ENS rent + resolver deploy).
-
-### Grumpkin scalar (32-byte hex, no 0x prefix)
-
-| Env var                  | Mint command                                                                 |
-| ------------------------ | ---------------------------------------------------------------------------- |
-| `APP_ATTEST_SIGNING_KEY` | `openssl rand -hex 32` (fees app parses via `Buffer.from(..., "hex")`)       |
-
-The derived Grumpkin pubkey is baked into the deployed ObsidionFPC contract and the mobile
-binary's expected signer. Rotation after first deploy requires a contract redeploy.
 
 ### L1 secp256k1 EOA keys
 
@@ -68,9 +58,8 @@ openssl rand -base64 24 | tr -d '/+=' | head -c 24
 ```
 
 Used for `POSTGRES_PASSWORD`, `EMAIL_REGISTRY_DB_PASSWORD`,
-`ENS_GATEWAY_DB_PASSWORD`, `SENDER_DISCOVERY_DB_PASSWORD`,
-`BRIDGE_RELAYER_DB_PASSWORD`. Strip `/+=` so the value survives
-docker-compose env interpolation without escaping.
+`ENS_GATEWAY_DB_PASSWORD`, `BRIDGE_RELAYER_DB_PASSWORD`. Strip `/+=` so
+the value survives docker-compose env interpolation without escaping.
 
 ### External-account values
 
@@ -121,7 +110,6 @@ put /obsidion/dev/compose/ AWS_REGION                   'eu-west-2'
 put /obsidion/dev/compose/ POSTGRES_PASSWORD            '...'
 put /obsidion/dev/compose/ EMAIL_REGISTRY_DB_PASSWORD   '...'
 put /obsidion/dev/compose/ ENS_GATEWAY_DB_PASSWORD      '...'
-put /obsidion/dev/compose/ SENDER_DISCOVERY_DB_PASSWORD '...'
 put /obsidion/dev/compose/ BRIDGE_RELAYER_DB_PASSWORD   '...'
 put /obsidion/dev/compose/ MAILGUN_API_KEY              '...'
 put /obsidion/dev/compose/ MAILGUN_DOMAIN               'mg.dev.zk.money'
@@ -139,12 +127,13 @@ put /obsidion/dev/deploy/ GOOGLE_CLIENT_ID     '...apps.googleusercontent.com'
 put /obsidion/dev/bridge-relayer/ RELAYER_PRIVATE_KEY '0x...'
 put /obsidion/dev/bridge-relayer/ AZTEC_NODE_URL      'https://...'
 
-# /fees/
-put /obsidion/dev/fees/ OBSIDION_FPC_OPERATOR_KEY '0x00...'
-put /obsidion/dev/fees/ APP_ATTEST_SIGNING_KEY    'deadbeef...'  # hex, no 0x prefix
+# /fees/ — empty after alpha's FPC refactor (commit 0eb2285e2) collapsed
+# ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
 
 # /ens-gateway/
 put /obsidion/dev/ens-gateway/ GATEWAY_SIGNER_PRIVATE_KEY '0x...'
+put /obsidion/dev/ens-gateway/ ROLLUP_ID                  '<rollup-id-string>'
+put /obsidion/dev/ens-gateway/ APP_ATTEST_ENABLED         'true'
 ```
 
 Verify nothing is still `REPLACE`:
@@ -227,7 +216,6 @@ What gets deployed (when `deploy_l1=true` and registry is empty):
   email + direct.
 - `GOOGLE_CLIENT_ID` written into EmailRegistry via
   `batchAddAudsAndJWKs`.
-- `OBSIDION_FPC_OPERATOR_KEY`'s derived address baked into ObsidionFPC.
 
 **Pin watching:** the `AZTEC_VERSION` env in the workflow YAML must
 match the `@aztec/*` deps in `pnpm-lock.yaml`. The same pin is
@@ -316,14 +304,14 @@ On first run the workflow:
 3. Materializes `.env.dev` from `/obsidion/dev/compose/`.
 4. `pnpm install --frozen-lockfile`, compiles Noir contracts via
    `scripts/build_contracts.sh`, builds `@obsidion/sdk` via tsc.
-5. Runs `db:migrate` for ens-gateway / email-registry / sender-discovery.
+5. Runs `db:migrate` for ens-gateway / email-registry.
 6. `compose up -d --remove-orphans`.
 
 Final smoke:
 
 ```sh
 ZONE=dev.zk.money
-for sub in email paylink ens fees sender-discovery; do
+for sub in email paylink ens fees; do
   printf '%-22s' "$sub.$ZONE: "
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$sub.$ZONE/health" \
     || echo "(no /health on this service — check manually)"

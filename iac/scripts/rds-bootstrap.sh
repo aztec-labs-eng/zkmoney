@@ -42,7 +42,6 @@ set -euo pipefail
 : "${RDS_PORT:=5432}"
 
 # dashed slug = Secrets Manager path / runtime service name; underscored = Postgres role/db.
-# sender-discovery omitted pending decision on whether it survives.
 SERVICES=(
   "ens-gateway:ens_gateway"
   "email-registry:email_registry"
