@@ -39,6 +39,12 @@ import {
   type TeeSigner,
 } from "@oxide/tee/types.js"
 
+// Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
+// can consume it without depending on `@oxide/tee` directly. Per the
+// project memory, `sdk-mobile` only forwards the SDK barrel — no subpath
+// imports — so this re-export is the supported integration point.
+export type { TeeSigner }
+
 /**
  * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
  * RPCs when callers don't override. The oxide vendor default is 60s, which

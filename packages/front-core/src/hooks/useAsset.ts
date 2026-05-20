@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
@@ -10,7 +11,14 @@ import {
   type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
-import { TokenService, Token, ContractService, ContractName } from "@obsidion/sdk"
+import {
+  TokenService,
+  Token,
+  ContractService,
+  ContractName,
+  loadTeeSigner,
+  type TeeSigner,
+} from "@obsidion/sdk"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
@@ -29,6 +37,22 @@ export type UseAssetOptions = {
   initialTokensToLoad?: string[]
   /** Bridge-relayer URL for fetching the relayer's L2 sender address */
   relayerUrl?: string
+  /**
+   * Enclave HTTP endpoint that hosts the TEE signer
+   * (e.g. `http://52.200.172.198:8080/rpc` on testnet). When all three of
+   * `teeEnclaveUrl`, `l1RpcUrl`, and `l1Chain` are provided, `useAsset`
+   * fires a background connect against the configured L1 `TEEPortal` and
+   * fans the resulting `TeeSigner` into the live `TokenService` (and via
+   * `AssetContext` into `PaylinkService` — see `usePaylink`). Omit for
+   * sandbox / dev where TEE signing is not yet required.
+   */
+  teeEnclaveUrl?: string
+  /** L1 JSON-RPC URL for the chain the TEE binding lives on. Required
+   *  together with `teeEnclaveUrl` and `l1Chain`. */
+  l1RpcUrl?: string
+  /** Viem `Chain` definition for the L1. Required together with
+   *  `teeEnclaveUrl` and `l1RpcUrl`. */
+  l1Chain?: Chain
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
@@ -36,6 +60,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
@@ -96,6 +121,72 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
+
+  // Background-connect the TEE signer once a `TokenService` is in place.
+  //
+  // Connect is OFF the asset-bootstrap critical path: `TokenService.create`
+  // is called above with `teeSigner=undefined` regardless of the options;
+  // the signer fans in via `setTeeSigner` (TokenService) and through
+  // `AssetContext` to `PaylinkService` (see `usePaylink`'s effect) once
+  // the connect resolves. While the signer is loading, any signing op
+  // throws via `getTeeSigner()` with the existing "TEE signer not wired"
+  // error, which the mobile send-flow surfaces as a payment failure.
+  //
+  // Stale-clear: the effect resets state to `undefined` BEFORE firing
+  // the new connect, and the cleanup function calls
+  // `tokenService.setTeeSigner(undefined)` so a prior signer cannot
+  // linger across a network / account / portal change.
+  const teeEnclaveUrl = options?.teeEnclaveUrl
+  const l1RpcUrl = options?.l1RpcUrl
+  const l1Chain = options?.l1Chain
+  useEffect(() => {
+    setTeeSignerState(undefined)
+    if (!teeEnclaveUrl || !l1RpcUrl || !l1Chain || !tokenService) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { portal } = await ContractService.getInstance().getL1Addresses()
+        const portalAddress = portal as Hex
+        // `@aztec/ethereum`'s `ViemClient` requires `FallbackTransport<HttpTransport[]>`
+        // — wrap the single http transport in `fallback([])` so the type
+        // matches what `loadTeeSigner` (and `TEEPortalContract` underneath)
+        // expects. The `as any` papers over a readonly-vs-mutable tuple
+        // mismatch between the viem copy in front-core and the
+        // aztec-vendored viem copy the SDK uses — runtime types are
+        // compatible; this is purely a TS visibility issue across
+        // node_modules instances.
+        const viemClient = createPublicClient({
+          chain: l1Chain,
+          transport: fallback([http(l1RpcUrl)]),
+        }) as any
+        const signer = await loadTeeSigner(teeEnclaveUrl, portalAddress, viemClient)
+        if (cancelled) return
+        // Single positive log with non-secret metadata for smoke debugging
+        // (the enclave's eth address is on-chain via the portal binding,
+        // so it is not secret; portalAddress and chainId are public).
+        console.log("[useAsset] TEE signer connected", {
+          ethAddress: signer.ethAddress.toString(),
+          portalAddress,
+          chainId: l1Chain.id,
+        })
+        setTeeSignerState(signer)
+        tokenService.setTeeSigner(signer)
+      } catch (err) {
+        if (cancelled) return
+        console.warn("[useAsset] TEE signer connect failed:", err)
+        // teeSigner stays undefined (already cleared at effect start).
+        // Subsequent signing-op calls will throw via getTeeSigner(); the
+        // send-flow error surface catches that.
+      }
+    })()
+    return () => {
+      cancelled = true
+      // Clear the previous service's signer so a stale signer cannot
+      // linger if the service instance is reused after a config switch.
+      // `setTeeSigner(undefined)` is the supported clear path on ServiceBase.
+      tokenService?.setTeeSigner(undefined)
+    }
+  }, [teeEnclaveUrl, l1RpcUrl, l1Chain, tokenService])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -617,6 +708,16 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
+    /**
+     * Connected TEE signer or `undefined` while loading / on connect
+     * failure. Consumers that need to drive TEE-signed flows from a
+     * separately-constructed service (e.g. `PaylinkService` in
+     * `usePaylink`) should subscribe to this via `useAssetContext()` and
+     * call `service.setTeeSigner(teeSigner)` reactively — passing
+     * `undefined` clears any stale signer when the underlying config
+     * changes (network / account / portal switch).
+     */
+    teeSigner,
 
     // assets
     assets,

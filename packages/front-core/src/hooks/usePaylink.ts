@@ -61,7 +61,7 @@ export interface PaylinkRefundResult {
 export const usePaylink = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, assets } = useAssetContext()
+  const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -92,6 +92,21 @@ export const usePaylink = () => {
 
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.emailRegistryAddress])
+
+  // Fan the TEE signer from `AssetContext` into the local `PaylinkService`.
+  // `useAsset` owns the single connect call (background, off the asset-
+  // bootstrap critical path) and exposes the result through `AssetContext`;
+  // this effect mirrors `tokenService.setTeeSigner` for paylink.
+  //
+  // We call `setTeeSigner(teeSigner)` whenever either changes — including
+  // when `teeSigner` transitions BACK to `undefined` after a config switch
+  // (account / network / portal change in `useAsset`'s cleanup). The
+  // `ServiceBase.setTeeSigner(undefined)` clear path is what guards
+  // against a stale signer lingering on PaylinkService.
+  useEffect(() => {
+    if (!paylinkService) return
+    paylinkService.setTeeSigner(teeSigner)
+  }, [paylinkService, teeSigner])
 
   const matchesEmailPayment = (
     payToEmailSecret: string,
