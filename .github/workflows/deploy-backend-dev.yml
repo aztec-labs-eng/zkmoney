@@ -338,32 +338,6 @@ jobs:
           echo "::error::Poll timed out after 90 min"
           exit 1
 
-      - name: Smoke-check via SSM
-        env:
-          SCRIPT: |
-            set -e
-            curl -fsS --max-time 5 http://localhost:5030/health
-        run: |
-          set -euo pipefail
-          params=$(jq -n --arg s "$SCRIPT" '{commands: [$s], executionTimeout: ["7200"]}')
-          cmd_id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name "AWS-RunShellScript" \
-            --parameters "$params" \
-            --query "Command.CommandId" --output text)
-          for i in $(seq 1 30); do
-            status=$(aws ssm get-command-invocation \
-              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
-              --query "Status" --output text 2>/dev/null || echo "Pending")
-            case "$status" in
-              Success) echo "ens-gateway /health OK"; exit 0 ;;
-              Cancelled|TimedOut|Failed) echo "::error::ens-gateway /health failed"; exit 1 ;;
-              *) sleep 5 ;;
-            esac
-          done
-          echo "::error::Smoke check timed out"
-          exit 1
-
       - name: Summary
         if: always()
         run: |

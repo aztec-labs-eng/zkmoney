@@ -131,11 +131,11 @@ if [ -n "$SERVICES" ]; then
   targets=$(echo "$SERVICES" | tr "," " ")
   compose build $targets
   migrate_for $targets
-  compose up -d --no-deps $targets
+  compose up -d --no-deps --wait --wait-timeout 300 $targets
 else
   compose build
   migrate_for $MIGRATE_SERVICES
-  compose up -d --remove-orphans
+  compose up -d --remove-orphans --wait --wait-timeout 300
 fi
 
 docker system prune -f --filter "until=24h" >/dev/null
