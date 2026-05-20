@@ -301,4 +301,105 @@ describe("useAsset background-connect", () => {
     // Cleanup should call setTeeSigner(undefined) to clear stale signer
     expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
   })
+
+  it("does not write state for a stale connect that resolves after unmount (cancelled-flag guard)", async () => {
+    // Defer the connect promise so we can resolve it AFTER unmount.
+    let resolveSigner: (s: any) => void = () => {}
+    const deferred = new Promise((resolve) => {
+      resolveSigner = resolve
+    })
+    loadTeeSignerMock.mockReturnValueOnce(deferred)
+
+    const { result, unmount } = renderHook({
+      teeEnclaveUrl: "http://enclave/rpc",
+      l1RpcUrl: "http://l1.rpc",
+      l1Chain: sepolia,
+    })
+
+    // Wait until the connect is actually in flight.
+    await waitFor(() => expect(loadTeeSignerMock).toHaveBeenCalled())
+
+    // Unmount before the connect resolves. Cleanup sets cancelled=true
+    // and calls tokenService.setTeeSigner(undefined).
+    unmount()
+    expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
+    setTeeSignerMock.mockClear()
+
+    // Resolve the connect AFTER unmount. The cancelled-flag guard at the
+    // top of the .then-branch must skip both setTeeSignerState and the
+    // tokenService.setTeeSigner(signer) write.
+    resolveSigner(FAKE_SIGNER)
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+
+    // The stale signer must NOT have been written to the (now-unmounted)
+    // service. The only setTeeSigner call observed should be the
+    // cleanup's undefined-clear which we already asserted above.
+    expect(setTeeSignerMock).not.toHaveBeenCalled()
+  })
+
+  it("clears state on a config switch and only the new signer lands (stale-clear race)", async () => {
+    // First mount with config A → signer A lands.
+    loadTeeSignerMock.mockResolvedValueOnce(FAKE_SIGNER)
+    const { result, rerender, unmount } = renderHook({
+      teeEnclaveUrl: "http://enclave-A/rpc",
+      l1RpcUrl: "http://l1-A.rpc",
+      l1Chain: sepolia,
+    })
+    await waitFor(() => expect(result.current.teeSigner).toBe(FAKE_SIGNER))
+
+    // Switch config: new enclave URL → effect re-runs. Stale-clear:
+    // setTeeSignerState(undefined) at effect start; cleanup runs the
+    // OLD effect's setTeeSigner(undefined).
+    const SIGNER_B = { ...FAKE_SIGNER, ethAddress: { toString: () => "0xenclave-B" } } as any
+    loadTeeSignerMock.mockResolvedValueOnce(SIGNER_B)
+    setTeeSignerMock.mockClear()
+    rerender(
+      React.createElement(() => {
+        result.current = useAsset({
+          teeEnclaveUrl: "http://enclave-B/rpc",
+          l1RpcUrl: "http://l1-B.rpc",
+          l1Chain: sepolia,
+        })
+        return null
+      }),
+    )
+
+    // The new connect resolves → SIGNER_B should land.
+    await waitFor(() => expect(result.current.teeSigner).toBe(SIGNER_B))
+    // Both the cleanup clear AND the new signer write should have fired.
+    expect(setTeeSignerMock).toHaveBeenCalledWith(undefined)
+    expect(setTeeSignerMock).toHaveBeenCalledWith(SIGNER_B)
+    // Critically: SIGNER (the original A) was never re-applied.
+    expect(setTeeSignerMock).not.toHaveBeenCalledWith(FAKE_SIGNER)
+    unmount()
+  })
+
+  it("skips the connect when getL1Addresses returns an empty portal (defensive guard)", async () => {
+    getL1AddressesMock.mockResolvedValueOnce({
+      token: "0xtoken",
+      portal: "", // intentional malformed slot
+      factory: "0xfactory",
+      resolver: "0xresolver",
+    })
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+
+    const { result, unmount } = renderHook({
+      teeEnclaveUrl: "http://enclave/rpc",
+      l1RpcUrl: "http://l1.rpc",
+      l1Chain: sepolia,
+    })
+
+    await waitFor(() => expect(result.current.tokenService).toBeTruthy())
+    await waitFor(() =>
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("portal address missing or malformed"),
+        expect.objectContaining({ portal: "" }),
+      ),
+    )
+    expect(loadTeeSignerMock).not.toHaveBeenCalled()
+    expect(result.current.teeSigner).toBeUndefined()
+    unmount()
+  })
 })

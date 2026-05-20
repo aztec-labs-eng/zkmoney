@@ -73,10 +73,15 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
  * Production-ish testnet value (oxide team): `http://52.200.172.198:8080/rpc`.
  * Treat as bundle-inlined `EXPO_PUBLIC_*` content per the existing pattern;
  * the URL is the oxide-published proxy address and is not secret.
+ *
+ * **Not piped through `toDeviceUrl`.** `toDeviceUrl` exists to rewrite
+ * `localhost` to the dev machine's LAN IP for services running ON the dev
+ * machine (`EMAIL_REGISTRY_URL`, `RELAYER_URL`, etc.). The TEE enclave is
+ * a remote EC2 proxy, so the rewrite is semantically incorrect — and would
+ * silently misroute a localhost dev value to the LAN IP if a developer
+ * pointed this at a locally-running enclave on a physical device.
  */
-export const TEE_ENCLAVE_HTTP_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? "",
-)
+export const TEE_ENCLAVE_HTTP_URL = process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? ""
 
 // XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.

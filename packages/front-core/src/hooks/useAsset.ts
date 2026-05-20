@@ -51,7 +51,11 @@ export type UseAssetOptions = {
    *  together with `teeEnclaveUrl` and `l1Chain`. */
   l1RpcUrl?: string
   /** Viem `Chain` definition for the L1. Required together with
-   *  `teeEnclaveUrl` and `l1RpcUrl`. */
+   *  `teeEnclaveUrl` and `l1RpcUrl`. **Must be a stable reference**
+   *  (module-level constant or memoised) — the connect effect depends
+   *  on `l1Chain.id` for refire decisions, but `createPublicClient`
+   *  needs the full object, so a per-render new reference would still
+   *  flow through. */
   l1Chain?: Chain
 }
 
@@ -139,6 +143,12 @@ export const useAsset = (options?: UseAssetOptions) => {
   const teeEnclaveUrl = options?.teeEnclaveUrl
   const l1RpcUrl = options?.l1RpcUrl
   const l1Chain = options?.l1Chain
+  // Depend on `l1Chain.id` (a primitive) rather than the full `l1Chain`
+  // object reference. Callers who pass an inline object literal would
+  // otherwise spam-refire the effect; depending on the id keeps semantics
+  // correct (we only read `l1Chain.id` inside the connect log) while
+  // tolerating reference instability.
+  const l1ChainId = l1Chain?.id
   useEffect(() => {
     setTeeSignerState(undefined)
     if (!teeEnclaveUrl || !l1RpcUrl || !l1Chain || !tokenService) return
@@ -146,19 +156,39 @@ export const useAsset = (options?: UseAssetOptions) => {
     ;(async () => {
       try {
         const { portal } = await ContractService.getInstance().getL1Addresses()
+        // Defend against the registry returning an empty / malformed
+        // address. `ContractService.getL1Addresses()` throws on a missing
+        // network slot, but if the slot exists with portal: "" the cast
+        // would otherwise pass straight into TEEPortalContract and fail
+        // far from here with an opaque viem message.
+        if (!/^0x[0-9a-fA-F]{40}$/.test(portal)) {
+          console.warn(
+            "[useAsset] TEE signer connect skipped: portal address missing or malformed",
+            { portal },
+          )
+          return
+        }
         const portalAddress = portal as Hex
-        // `@aztec/ethereum`'s `ViemClient` requires `FallbackTransport<HttpTransport[]>`
-        // — wrap the single http transport in `fallback([])` so the type
-        // matches what `loadTeeSigner` (and `TEEPortalContract` underneath)
-        // expects. The `as any` papers over a readonly-vs-mutable tuple
-        // mismatch between the viem copy in front-core and the
-        // aztec-vendored viem copy the SDK uses — runtime types are
+        // `@aztec/ethereum`'s `ViemClient` requires
+        // `FallbackTransport<HttpTransport[]>` — wrap the single http
+        // transport in `fallback([...])` so the type matches what
+        // `loadTeeSigner` (and `TEEPortalContract` underneath) expects.
+        // We pass an http `timeout` to bound the L1 read calls
+        // (`portal.getTeeBinding`, `portal.isPcr0Approved`) that
+        // `RemoteTeeSigner.connect()` makes outside its own AbortController
+        // scope. Without this, those reads can hang on a slow L1 RPC even
+        // though the attestation fetch is timed out at 10s.
+        //
+        // The `as unknown as ViemClient` cast papers over a readonly-vs-
+        // mutable tuple mismatch between the viem copy in front-core and
+        // the aztec-vendored viem copy the SDK uses — runtime types are
         // compatible; this is purely a TS visibility issue across
-        // node_modules instances.
+        // node_modules instances. Using `unknown` over `any` keeps the
+        // declared parameter shape on `loadTeeSigner` checkable.
         const viemClient = createPublicClient({
           chain: l1Chain,
-          transport: fallback([http(l1RpcUrl)]),
-        }) as any
+          transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
+        }) as unknown as Parameters<typeof loadTeeSigner>[2]
         const signer = await loadTeeSigner(teeEnclaveUrl, portalAddress, viemClient)
         if (cancelled) return
         // Single positive log with non-secret metadata for smoke debugging
@@ -167,7 +197,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         console.log("[useAsset] TEE signer connected", {
           ethAddress: signer.ethAddress.toString(),
           portalAddress,
-          chainId: l1Chain.id,
+          chainId: l1ChainId,
         })
         setTeeSignerState(signer)
         tokenService.setTeeSigner(signer)
@@ -186,7 +216,10 @@ export const useAsset = (options?: UseAssetOptions) => {
       // `setTeeSigner(undefined)` is the supported clear path on ServiceBase.
       tokenService?.setTeeSigner(undefined)
     }
-  }, [teeEnclaveUrl, l1RpcUrl, l1Chain, tokenService])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- l1Chain is
+    // intentionally excluded; depending on the primitive `l1ChainId`
+    // avoids spurious refires from non-module-constant chain objects.
+  }, [teeEnclaveUrl, l1RpcUrl, l1ChainId, tokenService])
 
   // Keep track of all tokens
   useEffect(() => {

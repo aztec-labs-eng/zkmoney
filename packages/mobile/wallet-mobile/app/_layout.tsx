@@ -31,6 +31,7 @@ import {
   EncryptedStorageAdapter,
   PendingTxStore,
   TestAlphaAuthService,
+  type UseAssetOptions,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -324,11 +325,14 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         // of the three unset keeps the sandbox path (teeSigner=undefined).
         teeEnclaveUrl: TEE_ENCLAVE_HTTP_URL || undefined,
         l1RpcUrl: L1_RPC_URL || undefined,
-        // Cast: mobile pulls `viem@2.47.12` while front-core targets
-        // `@aztec/viem@2.38.2`. `sepolia` is identical at runtime; the TS
-        // mismatch is the two `Chain` types coming from different copies
-        // in node_modules.
-        l1Chain: TARGET_CHAIN as any,
+        // Narrowed cast: mobile pulls `viem@2.47.12` while front-core
+        // targets `@aztec/viem@2.38.2`. `sepolia` is identical at runtime;
+        // the TS mismatch is the two `Chain` types coming from different
+        // copies in node_modules. Cast through `unknown` rather than
+        // `any` so a hypothetical future contract change in
+        // `UseAssetOptions.l1Chain` (e.g. shape requirement) still
+        // surfaces here at compile time.
+        l1Chain: TARGET_CHAIN as unknown as UseAssetOptions["l1Chain"],
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />

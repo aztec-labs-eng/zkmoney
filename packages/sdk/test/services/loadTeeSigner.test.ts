@@ -18,7 +18,7 @@ vi.mock("@oxide/l1-contracts/tee_portal.js", () => ({
 
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
-import { _loadTeeSignerFromPortal, loadTeeSigner } from "../../src/services/teeOperation.js"
+import { loadTeeSigner } from "../../src/services/teeOperation.js"
 import { ServiceBase } from "../../src/services/ServiceBase.js"
 import type { TeeSigner } from "@oxide/tee/types.js"
 
@@ -48,115 +48,76 @@ describe("loadTeeSigner (SDK helper)", () => {
     vi.restoreAllMocks()
   })
 
-  describe("_loadTeeSignerFromPortal (internal)", () => {
-    it("delegates to RemoteTeeSigner.connect with default 10s timeout", async () => {
+  describe("loadTeeSigner", () => {
+    it("constructs TEEPortalContract from the viem client + portal address, then delegates to connect with default 10s timeout", async () => {
       const fakePortal = { __tag: "portal" } as any
+      vi.mocked(TEEPortalContract).mockImplementationOnce(() => fakePortal)
       const fakeSigner = makeFakeSigner()
       vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(fakeSigner as any)
 
-      const result = await _loadTeeSignerFromPortal("http://enclave/rpc", fakePortal)
+      const result = await loadTeeSigner(
+        "http://enclave/rpc",
+        FAKE_PORTAL_ADDRESS,
+        FAKE_VIEM_CLIENT,
+      )
 
       expect(result).toBe(fakeSigner)
+      expect(TEEPortalContract).toHaveBeenCalledTimes(1)
+      expect(TEEPortalContract).toHaveBeenCalledWith(FAKE_VIEM_CLIENT, FAKE_PORTAL_ADDRESS)
       expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith(
-        "http://enclave/rpc",
-        fakePortal,
-        { timeoutMs: 10_000 },
-      )
+      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith("http://enclave/rpc", fakePortal, {
+        timeoutMs: 10_000,
+      })
     })
 
     it("honours an explicit timeoutMs override", async () => {
-      const fakePortal = { __tag: "portal" } as any
+      vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
       vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeSigner() as any)
 
-      await _loadTeeSignerFromPortal("http://enclave/rpc", fakePortal, { timeoutMs: 50 })
+      await loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
+        timeoutMs: 50,
+      })
 
       expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
       expect(RemoteTeeSigner.connect).toHaveBeenCalledWith(
         "http://enclave/rpc",
-        fakePortal,
+        expect.any(Object),
         { timeoutMs: 50 },
       )
     })
 
     it("propagates errors from RemoteTeeSigner.connect (does not swallow)", async () => {
-      const fakePortal = { __tag: "portal" } as any
+      vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
       const bindingMissing = new Error("TEE 0xabcd not registered in portal")
       vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(bindingMissing)
 
-      await expect(_loadTeeSignerFromPortal("http://enclave/rpc", fakePortal)).rejects.toThrow(
-        "TEE 0xabcd not registered in portal",
-      )
-    })
-
-    it("propagates timeout / abort errors", async () => {
-      const fakePortal = { __tag: "portal" } as any
-      vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(
-        new Error("Enclave RPC timed out after 50ms"),
-      )
-
       await expect(
-        _loadTeeSignerFromPortal("http://enclave/rpc", fakePortal, { timeoutMs: 50 }),
-      ).rejects.toThrow("Enclave RPC timed out after 50ms")
-    })
-  })
-
-  describe("loadTeeSigner (public wrapper)", () => {
-    it("constructs TEEPortalContract from the viem client + portal address", async () => {
-      const fakePortal = { __tag: "portal" } as any
-      vi.mocked(TEEPortalContract).mockImplementationOnce(() => fakePortal)
-      vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeSigner() as any)
-
-      await loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT)
-
-      expect(TEEPortalContract).toHaveBeenCalledTimes(1)
-      expect(TEEPortalContract).toHaveBeenCalledWith(
-        FAKE_VIEM_CLIENT,
-        FAKE_PORTAL_ADDRESS,
-      )
-      // and the constructed portal flows into connect()
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith(
-        "http://enclave/rpc",
-        fakePortal,
-        { timeoutMs: 10_000 },
-      )
+        loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT),
+      ).rejects.toThrow("TEE 0xabcd not registered in portal")
     })
 
-    it("returns the signer from RemoteTeeSigner.connect on success", async () => {
-      const fakeSigner = makeFakeSigner()
-      vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
-      vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(fakeSigner as any)
-
-      const result = await loadTeeSigner("http://e/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT)
-      expect(result).toBe(fakeSigner)
-    })
-
-    it("threads the timeoutMs override through to connect", async () => {
-      vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
-      vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeSigner() as any)
-
-      await loadTeeSigner("http://e/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
-        timeoutMs: 2500,
-      })
-
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledTimes(1)
-      expect(RemoteTeeSigner.connect).toHaveBeenCalledWith(
-        "http://e/rpc",
-        expect.any(Object),
-        { timeoutMs: 2500 },
-      )
-    })
-
-    it("propagates connect errors (PCR0 / binding / attestation mismatch / network)", async () => {
+    it("propagates PCR0 / attestation mismatch errors", async () => {
       vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
       vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(
         new Error("TEE 0xdead PCR0 not approved in portal"),
       )
 
       await expect(
-        loadTeeSigner("http://e/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT),
+        loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT),
       ).rejects.toThrow("PCR0 not approved")
+    })
+
+    it("propagates timeout / abort errors", async () => {
+      vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
+      vi.mocked(RemoteTeeSigner.connect).mockRejectedValueOnce(
+        new Error("Enclave RPC timed out after 50ms"),
+      )
+
+      await expect(
+        loadTeeSigner("http://enclave/rpc", FAKE_PORTAL_ADDRESS, FAKE_VIEM_CLIENT, {
+          timeoutMs: 50,
+        }),
+      ).rejects.toThrow("Enclave RPC timed out after 50ms")
     })
   })
 })

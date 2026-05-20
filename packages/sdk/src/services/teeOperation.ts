@@ -60,26 +60,6 @@ export interface LoadTeeSignerOptions {
 }
 
 /**
- * Internal helper that takes a pre-built {@link TEEPortalContract} and
- * connects a {@link RemoteTeeSigner} against the supplied enclave URL.
- *
- * Used by the public {@link loadTeeSigner} and exposed only for tests that
- * want to inject a fully-mocked portal without going through the
- * `TEEPortalContract` constructor.
- *
- * Not re-exported from the package barrel.
- */
-export async function _loadTeeSignerFromPortal(
-  url: string,
-  portal: TEEPortalContract,
-  opts?: LoadTeeSignerOptions,
-): Promise<TeeSigner> {
-  return await RemoteTeeSigner.connect(url, portal, {
-    timeoutMs: opts?.timeoutMs ?? DEFAULT_TEE_SIGNER_TIMEOUT_MS,
-  })
-}
-
-/**
  * Connect a {@link RemoteTeeSigner} that signs against the enclave at `url`,
  * cross-checking the enclave's boot attestation against the on-chain TEE
  * binding registered in the L1 `TEEPortal` at `portalAddress`.
@@ -112,7 +92,9 @@ export async function loadTeeSigner(
   opts?: LoadTeeSignerOptions,
 ): Promise<TeeSigner> {
   const portal = new TEEPortalContract(viemClient, portalAddress)
-  return await _loadTeeSignerFromPortal(url, portal, opts)
+  return await RemoteTeeSigner.connect(url, portal, {
+    timeoutMs: opts?.timeoutMs ?? DEFAULT_TEE_SIGNER_TIMEOUT_MS,
+  })
 }
 
 /**
