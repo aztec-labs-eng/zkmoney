@@ -1,5 +1,6 @@
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
+import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
 import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
@@ -58,15 +59,17 @@ export class ObsidionWalletTest extends ObsidionWallet {
     return DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   }
 
-  // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
-  // `getInitialTestAccountsData()` ships Schnorr-funded fixtures, so the
-  // default type tag here is `"schnorr"` -- otherwise the wallet would
-  // treat them as alpha and try to install the alpha simulated stub
-  // override at simulation time, which dispatches the alpha entrypoint
-  // selector against a schnorr contract class and breaks.
-  async setAccounts(accounts: Account[], type: AlphaAccountType = "schnorr") {
+  // Helper to add accounts to the wallet, e.g. test accounts from
+  // `getInitialTestAccountsData()` (Schnorr fixtures) or alpha accounts
+  // already registered via `createObsidionAccount`. When `type` is
+  // omitted, ObsidionAccount instances are tagged `"alpha"` and the rest
+  // default to `"schnorr"` (the upstream sandbox fixture's account type);
+  // pass an explicit type for ECDSA test accounts or to override.
+  async setAccounts(accounts: Account[], type?: AlphaAccountType) {
     for (const account of accounts) {
-      this.addAccount(account.getAddress(), account, type)
+      const effectiveType: AlphaAccountType =
+        type ?? (account instanceof ObsidionAccount ? "alpha" : "schnorr")
+      this.addAccount(account.getAddress(), account, effectiveType)
     }
   }
 
