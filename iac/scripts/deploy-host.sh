@@ -111,8 +111,13 @@ sudo -u ubuntu git -C "$REPO_PATH" submodule update --init --recursive -- \
 ( cd "$REPO_PATH/packages/l1-bridge" && forge build )
 
 compose() {
+  # Base compose + dev-tier CloudWatch overlay (each container's stdout/stderr
+  # ships to /obsidion/dev/<service> via docker's awslogs driver). Layered
+  # rather than swapping the base file so local-dev `docker compose up` keeps
+  # the json-file driver (no AWS creds needed).
   COMPOSE_PARALLEL_LIMIT=2 docker compose \
     -f "$REPO_PATH/iac/backend-compose/docker-compose.yml" \
+    -f "$REPO_PATH/iac/backend-compose/docker-compose.cloudwatch.yml" \
     --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"
 }
 

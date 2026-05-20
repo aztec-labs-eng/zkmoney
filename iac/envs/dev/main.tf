@@ -101,6 +101,40 @@ module "secrets" {
   keys    = each.value
 }
 
+# ─── CloudWatch log groups for compose services ──────────────────────────────
+# Each container's stdout/stderr ships here via the docker `awslogs` logging
+# driver (configured in iac/backend-compose/docker-compose.cloudwatch.yml,
+# applied on the dev host only). Team members read via the AWS console without
+# needing SSM session access to the box.
+#
+# Group naming: /obsidion/<env>/<service>. Same convention staging ECS tasks
+# follow, so muscle memory carries over.
+#
+# Retention: 30 days is the dev-tier default. Bump for services with
+# investigation-worthy state; lower for noisy ones.
+locals {
+  compose_log_services = [
+    "postgres",
+    "email-registry",
+    "email-registry-jwk-cron",
+    "ens-gateway",
+    "paylink-storage",
+    "fees",
+    "bridge-relayer",
+  ]
+}
+
+resource "aws_cloudwatch_log_group" "compose" {
+  for_each          = toset(local.compose_log_services)
+  name              = "/obsidion/${local.env}/${each.key}"
+  retention_in_days = 30
+
+  tags = {
+    env     = local.env
+    service = each.key
+  }
+}
+
 # The compose-on-VM host. Provisioned in-tree so a fresh `terraform apply`
 # brings up the full dev tier without an externally-provisioned EC2.
 module "dev_host" {

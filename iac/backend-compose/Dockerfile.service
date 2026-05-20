@@ -54,6 +54,16 @@ COPY --from=deps --chown=app:app /repo/packages ./packages
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY --chown=app:app packages packages
 
+# Pre-create data/ inside the service's dir and make sure both are app-owned.
+# Without this, services that write to ${pwd}/data/<network> (e.g. paylinkStorage)
+# hit EACCES on first request: the parent dir's mode bits don't grant write to
+# the unprivileged `app` user, so fs.mkdirSync(...) fails. Compose stack mounts
+# a named volume at this path for paylink-storage (dev tier only) so paylinks
+# survive `dc up --force-recreate`; staging moves off filesystem to DynamoDB.
+RUN chown app:app /repo/${SERVICE_DIR} \
+ && mkdir -p /repo/${SERVICE_DIR}/data \
+ && chown app:app /repo/${SERVICE_DIR}/data
+
 USER app
 
 # Re-run install in offline mode to fix up workspace symlinks against real sources.

@@ -385,3 +385,43 @@ pk=$(aws ssm get-parameter --region eu-west-2 --with-decryption \
 printf '%-22s %s\n' "RELAYER_PRIVATE_KEY:" \
   "$(cast wallet address --private-key "$pk")"
 ```
+
+## Viewing logs without SSH'ing into the box
+
+Every compose container ships its stdout/stderr to CloudWatch Logs under
+`/obsidion/dev/<service>`. Team members read via the AWS console or the CLI
+with the read-only `CloudWatch Logs` IAM permission — no SSM session
+needed.
+
+Console:
+- CloudWatch → Logs → Log groups → `/obsidion/dev/<service>`
+- For cross-service search use **Logs Insights**:
+  ```
+  fields @timestamp, @log, @message
+  | filter @message like /ERROR/
+  | sort @timestamp desc
+  | limit 100
+  ```
+
+CLI (live tail, equivalent to `docker compose logs -f` from the box):
+
+```sh
+aws logs tail /obsidion/dev/bridge-relayer --follow --region eu-west-2
+
+# Last 1h of errors across every service in one stream
+for svc in postgres email-registry email-registry-jwk-cron ens-gateway \
+           paylink-storage fees bridge-relayer; do
+  aws logs tail "/obsidion/dev/$svc" --since 1h --region eu-west-2 \
+    --format short 2>/dev/null | grep -iE "error|fatal" \
+    | sed "s/^/[$svc] /"
+done
+```
+
+The `awslogs` driver replaces `docker compose logs` on the dev host — the
+docker CLI can't read CloudWatch streams. Use `aws logs tail` instead.
+Local-dev developers running `docker compose up` (without the
+`docker-compose.cloudwatch.yml` overlay) keep the default `json-file`
+driver and `docker compose logs` works as normal.
+
+Retention is 30 days per group, set in `iac/envs/dev/main.tf`
+(`aws_cloudwatch_log_group.compose`). Tune per service if any are noisy.

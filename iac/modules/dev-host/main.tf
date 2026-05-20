@@ -144,6 +144,28 @@ resource "aws_iam_role_policy" "contracts_artifacts_read" {
   policy = data.aws_iam_policy_document.contracts_artifacts_read.json
 }
 
+# CloudWatch Logs: docker's `awslogs` driver on each container ships stdout/stderr
+# to /obsidion/dev/<service>. Scoped to that prefix so the host can't write to
+# unrelated log groups. CreateLogStream is broader than Put since groups are
+# pre-declared in iac/envs/dev/main.tf; CreateLogGroup is omitted on purpose
+# so a typo'd group name fails loudly instead of orphaning a stream.
+data "aws_iam_policy_document" "cloudwatch_logs_write" {
+  statement {
+    actions = [
+      "logs:CreateLogStream",
+      "logs:PutLogEvents",
+      "logs:DescribeLogStreams",
+    ]
+    resources = ["arn:aws:logs:${var.aws_region}:*:log-group:/obsidion/dev/*"]
+  }
+}
+
+resource "aws_iam_role_policy" "cloudwatch_logs_write" {
+  name   = "${var.name_prefix}-host-cloudwatch-logs-write"
+  role   = aws_iam_role.this.id
+  policy = data.aws_iam_policy_document.cloudwatch_logs_write.json
+}
+
 resource "aws_iam_instance_profile" "this" {
   name = "${var.name_prefix}-host"
   role = aws_iam_role.this.name
