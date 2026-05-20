@@ -179,7 +179,12 @@ services:
       ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
     ports: ["5040:5040"]
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5040/health || exit 1"]
+      # Fees registers its single route at /fees/api/health (legacy prefix from
+      # when the service hosted App Attest + Quote + ObsidionFPC routers, all
+      # under /fees/api/...). Alpha's FPC refactor (0eb2285e2) stripped the
+      # other routers but left /health under the same prefix. The container
+      # serves the path correctly; the in-container probe just has to match.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5040/fees/api/health || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
