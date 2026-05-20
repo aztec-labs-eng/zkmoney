@@ -146,11 +146,6 @@ export class TokenService extends ServiceContractBase {
 
     const address = this.requireTokenAddress()
     const tokenContract = await this.requireTokenContract()
-    // BatchCall.simulate merges all three calls into one ExecutionPayload and
-    // dispatches via wallet.simulateTx. Three leading public-static reads
-    // get auto-fast-pathed through `simulateViaNode` -- one RPC round-trip,
-    // no entrypoint construction, no private kernel work. Result `[i].result`
-    // is ABI-decoded per call.
     const batch = new BatchCall(this.wallet, [
       tokenContract.methods.name(),
       tokenContract.methods.symbol(),
@@ -160,10 +155,6 @@ export class TokenService extends ServiceContractBase {
       from: this.account.getAddress(),
     })
 
-    // `readFieldCompressedString` expects the raw FieldCompressedString
-    // payload: a single struct field where the upstream tuple-unwrap of a
-    // one-field return type yields an `Fr` directly. Both `name()` and
-    // `symbol()` follow this shape.
     if (!nameRes?.result) throw new Error("Failed to get token name")
     const decodedName = readFieldCompressedString(nameRes.result)
     if (!symbolRes?.result) throw new Error("Failed to get token symbol")
