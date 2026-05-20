@@ -1,0 +1,74 @@
+#cloud-config
+# Ubuntu 24.04 host: Docker, AWS CLI v2, Node/pnpm/yarn, aztec, build-essential.
+# bb (Barretenberg) needs glibc 2.38+ — 22.04 ships 2.35, so noble is required.
+# The repo clone is left to deploy-backend-dev's SSM script (token doesn't
+# belong in user-data, which is plaintext-readable via IMDS).
+#
+# Persistent data volume (EBS at /dev/sdf → /dev/nvme1n1 on Nitro) is mounted
+# at /mnt/data with /mnt/data/docker as docker's data-root so pgdata + image
+# cache survive instance replacement.
+
+bootcmd:
+  - |
+    set -eu
+    for _ in $(seq 1 30); do
+      [ -b /dev/nvme1n1 ] && break
+      sleep 2
+    done
+    if [ ! -b /dev/nvme1n1 ]; then
+      echo "obsidion-dev: data volume /dev/nvme1n1 did not attach within 60s" >&2
+      exit 1
+    fi
+    if ! blkid /dev/nvme1n1 >/dev/null 2>&1; then
+      mkfs.ext4 -L obsidion-data /dev/nvme1n1
+    fi
+    mkdir -p /mnt/data /etc/docker
+    if ! grep -q "LABEL=obsidion-data" /etc/fstab; then
+      echo "LABEL=obsidion-data /mnt/data ext4 defaults,nofail 0 2" >> /etc/fstab
+    fi
+    mount -a
+    mkdir -p /mnt/data/docker
+
+write_files:
+  - path: /etc/docker/daemon.json
+    permissions: "0644"
+    content: |
+      {
+        "data-root": "/mnt/data/docker"
+      }
+
+package_update: true
+package_upgrade: false
+
+apt:
+  sources:
+    docker:
+      source: "deb [arch=amd64 signed-by=$KEY_FILE] https://download.docker.com/linux/ubuntu noble stable"
+      keyid: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+
+packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  - git
+  - jq
+  - unzip
+  - build-essential  # aztec installer's bcrypto needs node-gyp
+
+# AZTEC_VERSION must match the pin in deploy-*.yml + ci-sandbox.yml +
+# the @aztec/* deps in pnpm-lock.yaml. Node 24 (not 22) is required by
+# aztec-up's install_node check; yarn is required by a git-hosted
+# Solidity dep's prepare script.
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ubuntu
+  - curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscliv2.zip
+  - unzip -q /tmp/awscliv2.zip -d /tmp
+  - /tmp/aws/install
+  - rm -rf /tmp/awscliv2.zip /tmp/aws
+  - curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
+  - npm install -g pnpm@9.14.4 yarn
+  - sudo -u ubuntu bash -i -c 'VERSION=4.3.0-nightly.20260421 bash -i <(curl -sL https://install.aztec.network/4.3.0-nightly.20260421)'
