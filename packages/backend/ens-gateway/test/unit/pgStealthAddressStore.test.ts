@@ -17,8 +17,7 @@ const SALT = `0x${"ab".repeat(32)}` as `0x${string}`
 const RECIPIENT_HASH = `0x${"cd".repeat(32)}` as `0x${string}`
 const REFUND_ADDR = `0x${"ef".repeat(20)}` as `0x${string}`
 const EPH_KEY = `0x${"04".repeat(33)}` as `0x${string}`
-const SHARED_SECRET = `0x${"shared-secret-hex-value"}` as `0x${string}`
-const STEALTH_TAG = `0x${"aa".repeat(32)}` as `0x${string}`
+const BLINDING_SALT = `0x${"aa".repeat(32)}` as `0x${string}`
 const RECIPIENT = `0x${"11".repeat(20)}` as `0x${string}`
 
 function makeRecord(overrides: Partial<StealthAddressRecord> = {}): StealthAddressRecord {
@@ -28,8 +27,7 @@ function makeRecord(overrides: Partial<StealthAddressRecord> = {}): StealthAddre
     recipientHash: RECIPIENT_HASH,
     recoveryAddress: REFUND_ADDR,
     ephemeralPublicKey: EPH_KEY,
-    sharedSecret: SHARED_SECRET,
-    stealthTag: STEALTH_TAG,
+    blindingSalt: BLINDING_SALT,
     nonce: "0",
     recipient: RECIPIENT,
     username: "alice",
@@ -72,8 +70,7 @@ describe("PgStealthAddressStore", () => {
       expect(fetched!.recipientHash).toBe(RECIPIENT_HASH)
       expect(fetched!.recoveryAddress).toBe(REFUND_ADDR)
       expect(fetched!.ephemeralPublicKey).toBe(EPH_KEY)
-      expect(fetched!.sharedSecret).toBe(SHARED_SECRET)
-      expect(fetched!.stealthTag).toBe(STEALTH_TAG)
+      expect(fetched!.blindingSalt).toBe(BLINDING_SALT)
       expect(fetched!.nonce).toBe("0")
       expect(fetched!.recipient).toBe(RECIPIENT)
       expect(fetched!.username).toBe("alice")

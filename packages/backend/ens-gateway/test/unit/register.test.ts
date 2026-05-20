@@ -6,8 +6,8 @@ import { sha256 } from "@noble/hashes/sha2"
 
 import {
   validateUsername,
-  validateSpendingPublicKey,
-  validateViewingKeyNodeXpriv,
+  validateResolverPublicKey,
+  validateResolverKeyNodeXpriv,
   computeRegistrationMessageHash,
   verifyRegistrationSignature,
   signRegistration,
@@ -28,31 +28,31 @@ const TEST_XPRIV = HDKey.fromMasterSeed(TEST_SEED).derive("m/5564'/0'").privateE
 
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
-describe("validateSpendingPublicKey", () => {
+describe("validateResolverPublicKey", () => {
   it("accepts a valid compressed public key with 0x prefix", () => {
-    expect(validateSpendingPublicKey(TEST_PUBLIC_KEY)).toEqual({ valid: true })
+    expect(validateResolverPublicKey(TEST_PUBLIC_KEY)).toEqual({ valid: true })
   })
 
   it("accepts a valid compressed public key without 0x prefix", () => {
-    expect(validateSpendingPublicKey(TEST_PUBLIC_KEY.slice(2))).toEqual({ valid: true })
+    expect(validateResolverPublicKey(TEST_PUBLIC_KEY.slice(2))).toEqual({ valid: true })
   })
 
   it("rejects wrong length", () => {
-    const result = validateSpendingPublicKey("0x02abcd")
+    const result = validateResolverPublicKey("0x02abcd")
     expect(result).toEqual({ valid: false, error: expect.stringContaining("33 bytes") })
   })
 
   it("rejects uncompressed public key prefix (04)", () => {
     // Valid length but wrong prefix
     const fake = "04" + "aa".repeat(32)
-    const result = validateSpendingPublicKey(fake)
+    const result = validateResolverPublicKey(fake)
     expect(result).toEqual({ valid: false, error: expect.stringContaining("02 or 03") })
   })
 
   it("rejects invalid curve point", () => {
     // Correct prefix and length but not on curve
     const fake = "02" + "ff".repeat(32)
-    const result = validateSpendingPublicKey(fake)
+    const result = validateResolverPublicKey(fake)
     expect(result).toEqual({
       valid: false,
       error: expect.stringContaining("valid secp256k1 point"),
@@ -60,18 +60,18 @@ describe("validateSpendingPublicKey", () => {
   })
 })
 
-describe("validateViewingKeyNodeXpriv", () => {
+describe("validateResolverKeyNodeXpriv", () => {
   it("accepts a valid xpriv", () => {
-    expect(validateViewingKeyNodeXpriv(TEST_XPRIV)).toEqual({ valid: true })
+    expect(validateResolverKeyNodeXpriv(TEST_XPRIV)).toEqual({ valid: true })
   })
 
   it("rejects garbage string", () => {
-    const result = validateViewingKeyNodeXpriv("not-a-valid-xpriv")
+    const result = validateResolverKeyNodeXpriv("not-a-valid-xpriv")
     expect(result).toEqual({ valid: false, error: expect.stringContaining("extended private key") })
   })
 
   it("rejects empty string", () => {
-    const result = validateViewingKeyNodeXpriv("")
+    const result = validateResolverKeyNodeXpriv("")
     expect(result).toEqual({ valid: false, error: expect.stringContaining("extended private key") })
   })
 })
@@ -137,7 +137,7 @@ describe("verifyRegistrationSignature", () => {
     )
     const hash = computeRegistrationMessageHash(username, TEST_PUBLIC_KEY, l2Address, TEST_XPRIV)
     const result = verifyRegistrationSignature(sig, hash, TEST_PUBLIC_KEY)
-    expect(result).toEqual({ valid: false, error: "Signature does not match spending public key" })
+    expect(result).toEqual({ valid: false, error: "Signature does not match resolver public key" })
   })
 
   it("rejects a signature over a different message", () => {
@@ -151,7 +151,7 @@ describe("verifyRegistrationSignature", () => {
     // Hash with different username
     const wrongHash = computeRegistrationMessageHash("bob", TEST_PUBLIC_KEY, l2Address, TEST_XPRIV)
     const result = verifyRegistrationSignature(sig, wrongHash, TEST_PUBLIC_KEY)
-    expect(result).toEqual({ valid: false, error: "Signature does not match spending public key" })
+    expect(result).toEqual({ valid: false, error: "Signature does not match resolver public key" })
   })
 
   it("rejects wrong-length signature", () => {
