@@ -1,0 +1,65 @@
+# Generic backend-service Dockerfile. Build with repo root as context:
+#   docker build -f iac/backend-compose/Dockerfile.service \
+#     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
+# Multi-stage: `deps` resolves the pnpm workspace; `runtime` runs `tsx <ENTRY>` (no transpile).
+#
+# Base: node:22-trixie-slim. Trixie ships GLIBCXX_3.4.32 (required by bb.js's
+# nodejs_module.node); Node 22 ships Set.prototype.intersection (required by @aztec/pxe).
+# Alpine is out — musl can't load the glibc-linked .node binary.
+# ── Stage 1: deps ────────────────────────────────────────────────────────────────────────────
+FROM node:22-trixie-slim AS deps
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+# Copy workspace manifest + every package.json (preserves directory structure for pnpm).
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY packages packages
+# Discard everything except package.jsons to maximize cache reuse — actual source comes in stage 2.
+RUN find packages -type f ! -name 'package.json' ! -name 'pnpm-lock.yaml' -delete \
+ && find packages -type d -empty -delete || true
+
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+# ── Stage 2: runtime ─────────────────────────────────────────────────────────────────────────
+FROM node:22-trixie-slim AS runtime
+
+ARG SERVICE_DIR
+ARG ENTRY=app.ts
+ENV SERVICE_DIR=${SERVICE_DIR}
+ENV ENTRY=${ENTRY}
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+# wget for compose healthchecks; not in node:*-slim by default.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends wget \
+ && rm -rf /var/lib/apt/lists/*
+
+# Create app user + chown /repo before COPY to avoid pathological recursive chown over ~200k files.
+# --create-home is required so corepack can cache under $HOME.
+RUN groupadd --system app \
+ && useradd --system --gid app --home-dir /home/app --create-home --shell /usr/sbin/nologin app \
+ && chown app:app /repo
+
+COPY --from=deps --chown=app:app /repo/node_modules ./node_modules
+COPY --from=deps --chown=app:app /repo/packages ./packages
+COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY --chown=app:app packages packages
+
+USER app
+
+# Re-run install in offline mode to fix up workspace symlinks against real sources.
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts
+
+WORKDIR /repo/${SERVICE_DIR}
+
+
+CMD ["sh", "-c", "node --import tsx ${ENTRY}"]
