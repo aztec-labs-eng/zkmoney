@@ -2341,12 +2341,19 @@ export class ObsidionWallet extends BaseWallet {
    * everything else (the contracts the entrypoint invokes downstream --
    * tokens, FPCs, paylink, etc.) runs against its real class.
    *
-   * Addresses with no recorded type default to `'alpha'` (the
-   * production-default). Addresses not yet known to PXE (no
-   * `getContractInstance` record) are skipped silently -- in the first-tx
-   * setup flow the wallet kicks off a simulation before the production
-   * class has been registered for the user's instance, and the simulation
-   * should still proceed for that case.
+   * Only addresses we've explicitly tagged via `addAccount` get an
+   * override. The `scopes` array passed in here also includes
+   * non-account addresses (e.g. paylink contracts pulled in via
+   * `additionalScopes` for authwit flows); installing an account-stub
+   * override on a contract whose class lacks the alpha entrypoint
+   * selectors would surface as "Function with selector ... not found in
+   * stub artifact" mid-simulation. Skipping unknown addresses keeps the
+   * override scoped to the accounts that actually need it.
+   *
+   * Addresses not yet known to PXE (no `getContractInstance` record) are
+   * also skipped silently -- in the first-tx setup flow the wallet kicks
+   * off a simulation before the production class has been registered for
+   * the user's instance, and the simulation should still proceed.
    */
   protected async buildAccountOverrides(addresses: AztecAddress[]): Promise<SimulationOverrides> {
     if (addresses.length === 0) {
@@ -2357,9 +2364,10 @@ export class ObsidionWallet extends BaseWallet {
     const contracts: ContractOverrides = {}
 
     for (const address of addresses) {
+      const type = this.accountTypes.get(address.toString())
+      if (!type) continue
       const instance = await this.pxe.getContractInstance(address)
       if (!instance) continue
-      const type = this.accountTypes.get(address.toString()) ?? "alpha"
       const stubClassId = this.stubClassIds.get(type)
       const stubArtifact = this.stubArtifacts.get(type)
       if (!stubClassId || !stubArtifact) continue
