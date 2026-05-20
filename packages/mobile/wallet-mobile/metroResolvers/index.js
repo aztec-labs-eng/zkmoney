@@ -163,6 +163,20 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: resolved }
     }
 
+    // `@oxide/tee-attestation/*` is deploy-only — uses Node stdlib
+    // (node:crypto, node:child_process, node:fs) that React Native does
+    // not provide. It gets dragged into the mobile bundle only because
+    // `@obsidion/l1-bridge`'s barrel re-exports `deploy.js` and SDK's
+    // `xmtpCrypto.ts` imports an unrelated util from that barrel. Mock
+    // it to a stub so module-level imports succeed at bundle time and
+    // any accidental runtime call throws loudly. See
+    // mocks/oxide-tee-attestation-mock.js for the rationale.
+    if (moduleName.startsWith("@oxide/tee-attestation")) {
+      const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
+      if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
     // Handle @oxide/* packages — vendored under vendor/oxide/yarn-project/<pkg>/.
     // These are pure-TS vendor libs (no mobile-specific runtime, no aztec-version
     // forks needed at the package level — the existing pnpm.overrides on
