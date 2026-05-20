@@ -68,7 +68,17 @@ export class ObsidionAccountAlphaSimulatedContract extends ContractBase {
   }
   
 
-  
+  public static get storage(): ContractStorageLayout<'enabled_keys' | 'intents_hashes'> {
+      return {
+        enabled_keys: {
+      slot: new Fr(1n),
+    },
+intents_hashes: {
+      slot: new Fr(2n),
+    }
+      } as ContractStorageLayout<'enabled_keys' | 'intents_hashes'>;
+    }
+    
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {

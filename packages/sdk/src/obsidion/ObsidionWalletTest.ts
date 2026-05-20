@@ -13,7 +13,12 @@ import {
   TxReceipt,
 } from "@aztec/stdlib/tx"
 // import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
-import { FeePaymentOptions, ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
+import {
+  type AlphaAccountType,
+  FeePaymentOptions,
+  ObsidionWallet,
+  type ObsidionWalletOptions,
+} from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
@@ -54,9 +59,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
   }
 
   // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
-  async setAccounts(accounts: Account[]) {
+  // `getInitialTestAccountsData()` ships Schnorr-funded fixtures, so the
+  // default type tag here is `"schnorr"` -- otherwise the wallet would
+  // treat them as alpha and try to install the alpha simulated stub
+  // override at simulation time, which dispatches the alpha entrypoint
+  // selector against a schnorr contract class and breaks.
+  async setAccounts(accounts: Account[], type: AlphaAccountType = "schnorr") {
     for (const account of accounts) {
-      this.addAccount(account.getAddress(), account)
+      this.addAccount(account.getAddress(), account, type)
     }
   }
 
@@ -92,7 +102,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
   async createSchnorrAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<AccountManager> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "schnorr")
   }
 
   /**
@@ -106,7 +116,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
    */
   async createECDSAKAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaKAccountContract(signingKey)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256k1")
   }
 
   /**
@@ -120,7 +130,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
    */
   async createECDSARAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaRAccountContract(signingKey)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256r1")
   }
 
   /**
@@ -130,12 +140,13 @@ export class ObsidionWalletTest extends ObsidionWallet {
     secret: Fr,
     salt: Salt,
     contract: AccountContract,
+    type: AlphaAccountType,
   ): Promise<AccountManager> {
     const accountManager = await AccountManager.create(this, secret, contract, salt)
     const instance = await accountManager.getInstance()
     const artifact = await accountManager.getAccountContract().getContractArtifact()
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
-    this.addAccount(accountManager.address, await accountManager.getAccount())
+    this.addAccount(accountManager.address, await accountManager.getAccount(), type)
     return accountManager
   }
 
