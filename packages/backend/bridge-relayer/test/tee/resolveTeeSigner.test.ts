@@ -148,7 +148,7 @@ describe("resolveTeeSigner", () => {
     ).rejects.toThrow(/TEE_ENCLAVE_HTTP_URL/)
   })
 
-  it("throws when TEE_BACKEND=remote AND L2_BRIDGE_ADDRESS is unresolved (placeholder)", async () => {
+  it("throws when TEE_BACKEND=remote AND the L2 bridge address is unresolved (placeholder)", async () => {
     await expect(
       resolveTeeSigner(
         baseArgs({
@@ -156,7 +156,7 @@ describe("resolveTeeSigner", () => {
           env: { TEE_BACKEND: "remote", TEE_ENCLAVE_HTTP_URL: "http://e/rpc" },
         }),
       ),
-    ).rejects.toThrow(/L2_BRIDGE_ADDRESS/)
+    ).rejects.toThrow(/L2 bridge address to be resolved/)
   })
 
   it("throws when TEE_BACKEND=remote AND TEE_GRUMPKIN_SK is set (mixed signals)", async () => {

@@ -121,9 +121,13 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
     }
     if (l2BridgeIsPlaceholder) {
       throw new Error(
-        `TEE_BACKEND=remote requires L2_BRIDGE_ADDRESS to be set to the deployed bridge address. ` +
-          `The remote signer's bridgeContext is baked at enclave boot and cannot be rebound, so ` +
-          `the L2 bridge address must be known up front (not the AztecAddress.ZERO placeholder).`,
+        `TEE_BACKEND=remote requires the L2 bridge address to be resolved before signer construction. ` +
+          `The bridge-relayer's app.ts populates this from the address-registry's ` +
+          `assertedToken.<network> slot via ContractService.getContractAddress("assertedToken"); ` +
+          `make sure (a) the address-registry service is reachable (ADDRESS_REGISTRY_URL), and ` +
+          `(b) deployed-contracts.json has assertedToken.<network> populated. ` +
+          `The remote signer's bridgeContext is baked at enclave boot and cannot be rebound, ` +
+          `so the L2 bridge must be known before connect.`,
       )
     }
     if (env.TEE_GRUMPKIN_SK || env.TEE_SECP_SK) {
