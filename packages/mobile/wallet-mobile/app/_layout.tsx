@@ -72,7 +72,9 @@ import {
   NODE_URL,
   L1_RPC_URL,
   RELAYER_URL,
+  TEE_ENCLAVE_HTTP_URL,
 } from "../src/config"
+import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
@@ -316,6 +318,17 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       assetOptions={{
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
+        // U2/U2b: when all three are set, useAsset background-connects
+        // a TeeSigner via @obsidion/sdk's loadTeeSigner and fans it into
+        // TokenService + PaylinkService (via AssetContext). Leaving any
+        // of the three unset keeps the sandbox path (teeSigner=undefined).
+        teeEnclaveUrl: TEE_ENCLAVE_HTTP_URL || undefined,
+        l1RpcUrl: L1_RPC_URL || undefined,
+        // Cast: mobile pulls `viem@2.47.12` while front-core targets
+        // `@aztec/viem@2.38.2`. `sepolia` is identical at runtime; the TS
+        // mismatch is the two `Chain` types coming from different copies
+        // in node_modules.
+        l1Chain: TARGET_CHAIN as any,
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />

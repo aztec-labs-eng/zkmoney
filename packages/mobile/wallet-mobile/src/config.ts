@@ -63,6 +63,20 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+/**
+ * Enclave HTTP proxy endpoint that hosts the TEE signer. When set together
+ * with `L1_RPC_URL`, the asset-context background-connects to this URL and
+ * fans the resulting `TeeSigner` into TokenService + PaylinkService (see
+ * `useAsset` / `usePaylink` in `@obsidion/front-core`). Leave unset on
+ * sandbox where signing is mocked / not required.
+ *
+ * Production-ish testnet value (oxide team): `http://52.200.172.198:8080/rpc`.
+ * Treat as bundle-inlined `EXPO_PUBLIC_*` content per the existing pattern;
+ * the URL is the oxide-published proxy address and is not secret.
+ */
+export const TEE_ENCLAVE_HTTP_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? "",
+)
 
 // XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.
