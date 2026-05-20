@@ -163,6 +163,47 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: resolved }
     }
 
+    // Handle @oxide/* packages — vendored under vendor/oxide/yarn-project/<pkg>/.
+    // These are pure-TS vendor libs (no mobile-specific runtime, no aztec-version
+    // forks needed at the package level — the existing pnpm.overrides on
+    // @aztec/* take care of transitive aztec deps inside the oxide compiled
+    // output). They don't need wrapper packages like sdk-mobile/front-core-mobile.
+    //
+    // The reason this custom resolver entry is needed at all: mobile's nested
+    // pnpm workspace doesn't install @oxide/* in its own node_modules tree, and
+    // Metro's resolver doesn't walk up to the root workspace's
+    // packages/sdk/node_modules where the @oxide/* symlinks live. The package
+    // exports field `{ "./*": "./dest/*" }` would work if Metro could find the
+    // package — this maps it directly to the built dest/ files. The mapping is
+    // declarative: any future @oxide/<pkg>/<subpath> import lands automatically.
+    if (moduleName.startsWith("@oxide/")) {
+      const fs = require("fs")
+      const parts = moduleName.split("/")
+      // @oxide/foo[/sub/path.js] -> packageName="foo", subpath="sub/path.js"
+      const packageName = parts[1]
+      const subpath = parts.slice(2).join("/")
+      const vendorRoot = path.resolve(__dirname, "../../../../vendor/oxide/yarn-project")
+      const packageDir = path.join(vendorRoot, packageName)
+      if (fs.existsSync(packageDir)) {
+        // No subpath → main entry from package.json (oxide pkgs don't ship a
+        // top-level barrel today, so this is unlikely, but be defensive).
+        const target = subpath
+          ? path.join(packageDir, "dest", subpath)
+          : path.join(packageDir, "dest", "index.js")
+        const candidates = [target, target.replace(/\.js$/, ".js"), `${target}.js`]
+        for (const candidate of candidates) {
+          if (fs.existsSync(candidate)) {
+            if (DEBUG) console.log(`[resolver:oxide] ${moduleName} -> ${candidate}`)
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+        if (DEBUG)
+          console.log(
+            `[resolver:oxide] ${moduleName} → tried ${target} (and .js variants); not found`,
+          )
+      }
+    }
+
     // Handle Node.js built-in subpath imports that extraNodeModules doesn't catch
     // Metro treats these as Node.js standard library, not as resolvable packages
     // Note: Base modules (fs, net, crypto) are handled by metro.config.js extraNodeModules
