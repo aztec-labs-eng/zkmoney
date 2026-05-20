@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// Full-screen list of saved contacts. Reachable from "Go to contacts" on the
-/// New Payment screen. Has its own search field and an always-visible
-/// "+ New Contact" CTA at the top of the list.
+/// New Payment screen. Shows a search field, a QR scan button, and the full
+/// contact list under an "All contacts" header — matches Figma 5603:2222.
 struct ContactsView: View {
     @ObservedObject var viewModel: ContactsViewModel
 
@@ -11,6 +11,7 @@ struct ContactsView: View {
     var onAddContactTap: (() -> Void)?
 
     @State private var searchText: String = ""
+    @State private var showingScanner: Bool = false
     @FocusState private var isSearchFocused: Bool
 
     private var filteredContacts: [ContactOption] {
@@ -26,120 +27,132 @@ struct ContactsView: View {
     }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                ScreenNavBar(title: "Contacts", onLeading: {
-                    isSearchFocused = false
-                    animateOut()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        onBack?()
-                    }
-                })
-                .padding(.horizontal, 16)
-
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        searchBar
-                        addContactCard
-                        listSection
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-                    .padding(.bottom, 48)
-                }
-            }
-        }
+        // Tab-root pattern matching `NewPaymentContentView` /
+        // `ContactDetailContentView` — gate on `viewModel.visible` with no
+        // `ModalContainerView` wrapper so the screen uses the same
+        // `AuroraBackground` as the rest of the app instead of the modal's
+        // dark + radial-purple stack.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
     }
 
-    // MARK: - Search bar
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    searchBar
+                    contactsSection
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+                .padding(.bottom, 48)
+            }
+            .scrollDismissesKeyboardCompat(.immediately)
+
+            ScreenNavBar(title: "Contacts", onLeading: {
+                isSearchFocused = false
+                onBack?()
+            })
+            .padding(.horizontal, 16)
+            .background(alignment: .top) {
+                AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Tap outside any interactive element dismisses the keyboard.
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
+    }
+
+    // MARK: - Search bar (with QR scan button)
 
     private var searchBar: some View {
         HStack(spacing: 8) {
-            SearchIconShape()
-                .fill(AppTheme.secondaryText)
-                .frame(width: 18, height: 18)
+            HStack(spacing: 8) {
+                SearchIconShape()
+                    .fill(AppTheme.secondaryText)
+                    .frame(width: 18, height: 18)
 
-            TextField("Search tag or name", text: $searchText)
-                .font(.appBodyMedium)
-                .foregroundColor(.white)
-                .focused($isSearchFocused)
-                .submitLabel(.search)
-                .autocorrectionDisabled()
-                .textInputAutocapitalization(.never)
-
-            if !searchText.isEmpty {
-                Button(action: { searchText = "" }) {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.appBody)
-                        .foregroundColor(.white.opacity(0.5))
+                ZStack(alignment: .leading) {
+                    if searchText.isEmpty {
+                        Text("Search @tag, name or wallet")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    TextField("", text: $searchText)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .foregroundColor(.white)
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+
+                if !searchText.isEmpty {
+                    Button(action: { searchText = "" }) {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.appBody)
+                            .foregroundColor(.white.opacity(0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 24)
+            .frame(height: 40)
+            .modifier(LiquidGlassCapsuleModifier(
+                fallbackColor: Color.white.opacity(0.03),
+                shadowColor: .black.opacity(0.1),
+                shadowRadius: 5.5
+            ))
+
+            Button(action: {
+                isSearchFocused = false
+                showingScanner = true
+            }) {
+                ScanIconShape()
+                    .fill(AppTheme.secondaryText)
+                    .frame(width: 24, height: 24)
+            }
+            .frame(width: 40, height: 40)
+            .modifier(LiquidGlassCircleModifier(
+                fallbackColor: Color.white.opacity(0.03),
+                shadowColor: .black.opacity(0.1),
+                shadowRadius: 5.5
+            ))
+            .accessibilityLabel("Scan QR code")
+            .accessibilityIdentifier("contacts-scan")
+            .fullScreenCover(isPresented: $showingScanner) {
+                QRScannerView(
+                    onClose: { showingScanner = false },
+                    onScanResult: { payload in
+                        searchText = payload
+                        showingScanner = false
+                    }
+                )
             }
         }
-        .padding(.horizontal, 24)
-        .frame(height: 40)
-        .modifier(LiquidGlassCapsuleModifier(
-            fallbackColor: Color.white.opacity(0.03),
-            shadowColor: .black.opacity(0.1),
-            shadowRadius: 5.5
-        ))
     }
 
-    // MARK: - "+ New Contact" CTA (always visible)
-
-    private var addContactCard: some View {
-        Button(action: {
-            isSearchFocused = false
-            onAddContactTap?()
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    PlusIconShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 15)
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "New Contact",
-                        font: .system(size: 16, weight: .medium)
-                    )
-                    Text("@tag, email")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
-            }
-            .padding(.vertical, 4)
-            .padding(12)
-            .cardContainer()
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityLabel("Add new contact")
-    }
-
-    // MARK: - List / empty / no-match
+    // MARK: - Contacts section (header + list / empty / no-match)
 
     @ViewBuilder
-    private var listSection: some View {
-        if viewModel.contacts.isEmpty {
-            emptyState
-        } else if filteredContacts.isEmpty {
-            noMatchState
-        } else {
-            contactsList
+    private var contactsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("All contacts")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                .foregroundColor(AppTheme.secondaryText)
+
+            if viewModel.contacts.isEmpty {
+                emptyState
+            } else if filteredContacts.isEmpty {
+                noMatchState
+            } else {
+                contactsList
+            }
         }
     }
 

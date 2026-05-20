@@ -25,6 +25,7 @@ import {
   NativeManualTransferView,
   NativeNotificationsView,
   NativeQRView,
+  NativeQRScannerView,
   NativeStoryView,
   NativeTxDetailView,
   type NativeContactPayload,
@@ -64,7 +65,7 @@ registerBridgeNotificationTargets()
 // lands in one render batch without the intermediate frame that separate
 // useState calls would produce.
 
-type TopOverlay = "notifications" | "qr" | "story" | "txDetail" | null
+type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {
   active: TopOverlay
@@ -110,6 +111,7 @@ function HomeWithAccount() {
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
+    setTabBarHidden,
     setWithdrawFlowStartForLinkedWalletHandler,
     setWithdrawFlowStartHandler,
   } = useBottomSheet()
@@ -371,6 +373,23 @@ function HomeWithAccount() {
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
   const [showInviteCard, setShowInviteCard] = useState(true)
 
+  // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
+  // overlay or sheet is presented over the Home dashboard. Notifications
+  // is intentionally excluded: the user can still navigate elsewhere while
+  // reading their notifications. WithdrawFlow already manages its own
+  // tab-bar visibility via `useWithdrawIntegration`.
+  useEffect(() => {
+    const shouldHide =
+      connectWalletVisible ||
+      depositFlow.depositFlowVisible ||
+      topOverlay.active === "qr" ||
+      topOverlay.active === "qrScanner" ||
+      topOverlay.active === "story" ||
+      topOverlay.active === "txDetail"
+    setTabBarHidden(shouldHide)
+    return () => setTabBarHidden(false)
+  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
+
   const {
     notificationsJson,
     hasUnreadNotifications,
@@ -386,8 +405,7 @@ function HomeWithAccount() {
   })
 
   const handleScanTap = useCallback(() => {
-    console.log("[Home] onScanTap fired -> opening QR overlay")
-    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
+    dispatchTopOverlay({ type: "SHOW", overlay: "qrScanner" })
   }, [])
 
   const handleAvatarTap = useCallback(() => {
@@ -608,7 +626,7 @@ function HomeWithAccount() {
         onDepositTap={handleAddFundsTap}
         onSendTap={handleSendFundsTap}
         onReceiveTap={handleReceiveTap}
-        onMoreTap={() => handleStubbedTap("more")}
+        onMoreTap={handleSeeAllTap}
         onInviteTap={() => handleStubbedTap("invite")}
         onInviteDismiss={() => setShowInviteCard(false)}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
@@ -712,6 +730,17 @@ function HomeWithAccount() {
           onScan={() => console.log("[Home] qr-scan button tapped")}
           onScanResult={(e) => {
             console.log("[Home] qr-scan result:", e.nativeEvent.payload)
+            handleTopOverlayClose()
+          }}
+        />
+      )}
+
+      {topOverlay.active === "qrScanner" && (
+        <NativeQRScannerView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          onClose={handleTopOverlayClose}
+          onScanResult={(e) => {
+            console.log("[Home] qr-scanner result:", e.nativeEvent.payload)
             handleTopOverlayClose()
           }}
         />

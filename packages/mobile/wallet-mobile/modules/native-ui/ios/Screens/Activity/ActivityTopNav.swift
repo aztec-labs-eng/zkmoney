@@ -12,7 +12,9 @@ struct ActivityTopNav: View {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
             trailing: {
-                TopNavIconButton(systemName: "slider.horizontal.3", accessibilityLabel: "Filter", action: onFilter)
+                // Filter button intentionally hidden — no filter UI is wired up yet.
+                // TopNavIconButton(systemName: "slider.horizontal.3", accessibilityLabel: "Filter", action: onFilter)
+                EmptyView()
             }
         )
     }

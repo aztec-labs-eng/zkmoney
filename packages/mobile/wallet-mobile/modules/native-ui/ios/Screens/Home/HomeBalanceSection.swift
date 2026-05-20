@@ -14,13 +14,25 @@ struct HomeBalanceSection: View {
                     .foregroundColor(AppTheme.secondaryText)
 
                 Image(systemName: isHidden ? "eye.slash.fill" : "eye.fill")
-                    .font(.appBody)
+                    .font(.system(size: 18))
                     .foregroundColor(AppTheme.secondaryText)
+                    .frame(width: 24, height: 18, alignment: .center)
             }
 
-            Text(isHidden ? "****" : amount)
-                .font(.appHero)
-                .foregroundColor(.white)
+            // Both texts are always laid out so the slot keeps the same size when
+            // toggling hidden ↔ visible — only opacity changes.
+            ZStack(alignment: .leading) {
+                Text(amount)
+                    .font(.appHero)
+                    .foregroundColor(.white)
+                    .opacity(isHidden ? 0 : 1)
+                    .accessibilityHidden(isHidden)
+                Text("****")
+                    .font(.appHero)
+                    .foregroundColor(.white)
+                    .opacity(isHidden ? 1 : 0)
+                    .accessibilityHidden(!isHidden)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())

@@ -27,20 +27,11 @@ struct SendFundsLinkContentView: View {
             VStack(spacing: 0) {
                 ZStack {
                     switch viewModel.step {
-                    case "intro":
-                        PaymentLinkSheet(onSendPayment: {
-                            viewModel.step = "amount"
-                        })
-                        .transition(.asymmetric(
-                            insertion: .opacity,
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
-                    case "confirm":
-                        confirmView()
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .bottom).combined(with: .opacity),
-                                removal: .move(edge: .bottom).combined(with: .opacity)
-                            ))
+                    // The intro step is no longer hosted here — it lives in
+                    // `NativePaymentLinkIntroSheetView`, presented from
+                    // `payments.tsx` as a bottom-sheet overlay on the NewPayment
+                    // page. The first step shown inside this full-screen modal
+                    // is `amount`.
                     case "sending":
                         sendingView
                             .transition(.opacity)
@@ -64,6 +55,13 @@ struct SendFundsLinkContentView: View {
                                 insertion: .move(edge: .trailing).combined(with: .opacity),
                                 removal: .move(edge: .leading).combined(with: .opacity)
                             ))
+                    // step == "confirm" intentionally falls through to the
+                    // default `amountView` so the amount entry stays mounted
+                    // *underneath* the confirm sheet (presented as a real
+                    // `.sheet()` below). Previously this case rendered
+                    // `confirmView()` here, which removed the amount view
+                    // and left the user looking at a blank surface behind
+                    // the fake-bottom-sheet content.
                     default:
                         amountView(animateOut: animateOut)
                             .transition(.asymmetric(
@@ -74,7 +72,27 @@ struct SendFundsLinkContentView: View {
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
             }
+            .sheet(isPresented: confirmBinding) {
+                confirmView()
+                    .modifier(PaymentLinkConfirmSheetPresentationModifier())
+            }
         }
+    }
+
+    /// Drives the system `.sheet()` for the confirm step. The setter only
+    /// reacts to a `false` write coming from a swipe-down dismissal — taps
+    /// on the X-close button route through `onClose` inside the sheet body
+    /// and already reset the draft + step there.
+    private var confirmBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.step == "confirm" },
+            set: { newValue in
+                if !newValue && viewModel.step == "confirm" {
+                    viewModel.pendingDraft = nil
+                    viewModel.step = "amount"
+                }
+            }
+        )
     }
 
     // MARK: - Confirm Step
@@ -696,6 +714,30 @@ private struct ScrollDismissesKeyboardModifier: ViewModifier {
     }
 }
 
+// MARK: - Confirm sheet presentation
+
+/// Drives the system `.sheet()` chrome for `PaymentLinkConfirmSheet`:
+/// fixed-height detent, hidden system drag indicator (the sheet renders
+/// its own `SheetDragHandle`), dark-theme background. Mirrors
+/// `ConfirmSheetPresentationModifier` in `ContactAmountFlowContentView`.
+private struct PaymentLinkConfirmSheetPresentationModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents([.height(560)])
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.background)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents([.height(560)])
+                .presentationDragIndicator(.hidden)
+        } else {
+            content
+        }
+    }
+}
+
 // MARK: - Gradient Text Modifier
 
 private struct GradientTextModifier: ViewModifier {
@@ -733,6 +775,37 @@ private struct GradientTextModifier: ViewModifier {
             onShareLink: { print("share") },
             onCancelPaylink: { print("cancel") },
             onDone: { print("done") }
+        )
+    }
+}
+
+#Preview("Confirm Step") {
+    let vm = SendFundsLinkViewModel()
+    vm.visible = true
+    vm.step = "confirm"
+    vm.amount = "25"
+    vm.senderName = "Honk"
+    vm.senderHandle = "@honktheg00se"
+    vm.balance = 1234.56
+    vm.pendingDraft = PaymentLinkDraft(
+        amount: 25,
+        senderName: "Honk",
+        senderHandle: "@honktheg00se",
+        isProtected: false,
+        bindingType: .email,
+        bindingValue: "",
+        expiration: .sevenDays
+    )
+    return ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        SendFundsLinkContentView(
+            viewModel: vm,
+            onBack: { print("back") },
+            onSendTap: { _, _, _, _, _ in },
+            onCopyLink: {},
+            onShareLink: {},
+            onCancelPaylink: {},
+            onDone: {}
         )
     }
 }

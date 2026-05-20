@@ -84,6 +84,10 @@ struct OnchainWithdrawContentView: View {
                     .padding(.bottom, 24)
                 }
             }
+            // Tap-outside-to-dismiss (see equivalent comment in
+            // `ContactAmountFlowContentView`).
+            .contentShape(Rectangle())
+            .onTapGesture { focusedField = nil }
         }
         .onChange(of: viewModel.visible) { visible in
             if visible {
@@ -415,6 +419,11 @@ struct OnchainWithdrawContentView: View {
     }
 
     private func dismiss(animateOut: @escaping () -> Void) {
+        // Drop focus before the modal animates out so the decimal-pad
+        // keyboard collapses in sync with the dismissal animation. Otherwise
+        // the keyboard can outlive the modal — the focusedField change only
+        // fires when the field is still on screen.
+        focusedField = nil
         animateOut()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
             onBack?()

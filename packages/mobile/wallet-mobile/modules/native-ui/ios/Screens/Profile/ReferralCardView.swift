@@ -10,37 +10,37 @@ struct ReferralCardView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Earn up to \(amountLabel)")
-                        .font(.appTitleSmall)
+                        .font(.scaledSen(20, weight: .medium, relativeTo: .title3))
+                        .tracking(-0.9)
+                        .lineSpacing(2)
                         .foregroundColor(.white)
                     Text("Earn \(perInviteLabel) for each friend you invite.")
-                        .font(.system(size: 15, weight: .regular))
+                        .font(.scaledSen(15, weight: .regular, relativeTo: .body))
+                        .tracking(-0.1)
+                        .lineSpacing(7)
                         .foregroundColor(.white)
                 }
-                Spacer()
-                Image(systemName: "arrow.up.right.square")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(.white)
+                Spacer(minLength: 12)
+                ShareBoxLineIconShape()
+                    .fill(Color.white)
+                    .frame(width: 16, height: 16)
             }
             .padding(.horizontal, 18)
             .padding(.vertical, 26)
             .background(
-                // Figma gradient `linear-gradient(85deg, #A000FF → #0099FF)` with
-                // deepened edges — darker purple on the left and darker blue on
-                // the right so the card reads as richer and less washed-out in
-                // the middle. The bright Figma hues still anchor the ~15–85%
-                // band so the overall tone matches the design.
+                // Figma: `linear-gradient(85.22deg, #A000FF → #0099FF)`.
+                // The ~5° tilt from horizontal is imperceptible at card scale,
+                // so we use plain leading→trailing.
                 LinearGradient(
-                    stops: [
-                        .init(color: Color(hex: "#5A00B5"), location: 0),
-                        .init(color: AppTheme.purpleAccent, location: 0.18),
-                        .init(color: AppTheme.cyanAccent, location: 0.82),
-                        .init(color: Color(hex: "#004E99"), location: 1.0),
-                    ],
+                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
                     startPoint: .leading,
                     endPoint: .trailing
                 )
             )
             .clipShape(RoundedRectangle(cornerRadius: 12))
+            // Figma drop shadow `0 0 20 -10 rgba(0,0,0,0.3)`. SwiftUI has no
+            // spread parameter; halving the blur (20→10) gets us close.
+            .shadow(color: .black.opacity(0.3), radius: 10, x: 0, y: 0)
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel("Referral rewards. Earn up to \(amountLabel). \(perInviteLabel) per invite.")

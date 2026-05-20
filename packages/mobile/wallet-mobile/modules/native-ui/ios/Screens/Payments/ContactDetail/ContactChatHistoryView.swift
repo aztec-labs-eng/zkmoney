@@ -9,6 +9,16 @@ struct ContactChatHistoryView: View {
     let contact: PaymentContact
     var currentUserName: String = "You"
     var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
+    /// Top padding applied to the scrolled content so messages start below
+    /// an overlaying top bar at rest, while still letting the ScrollView's
+    /// own frame extend up under that bar so older messages can scroll
+    /// gradually under the bar's fading backdrop.
+    var topInset: CGFloat = 24
+    /// Same idea as `topInset`, but for the bottom — pushes the latest
+    /// message above an overlaying bottom action bar, while the ScrollView's
+    /// frame itself extends down behind the bar so newer/older content can
+    /// scroll under the bar's fading backdrop.
+    var bottomInset: CGFloat = 24
     var onMessageTap: ((ContactChatMessage) -> Void)? = nil
 
     var body: some View {
@@ -24,7 +34,8 @@ struct ContactChatHistoryView: View {
         GeometryReader { geo in
             ScrollView(.vertical, showsIndicators: false) {
                 listContent
-                    .padding(.vertical, 24)
+                    .padding(.top, topInset)
+                    .padding(.bottom, bottomInset)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottom)
             }
             .defaultScrollAnchor(.bottom)
@@ -36,7 +47,8 @@ struct ContactChatHistoryView: View {
             ScrollViewReader { proxy in
                 ScrollView(.vertical, showsIndicators: false) {
                     listContent
-                        .padding(.vertical, 24)
+                        .padding(.top, topInset)
+                        .padding(.bottom, 24)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .bottom)
                 }
                 .onAppear { scrollToBottom(proxy) }

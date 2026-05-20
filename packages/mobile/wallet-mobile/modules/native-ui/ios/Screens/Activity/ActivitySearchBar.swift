@@ -14,11 +14,11 @@ struct ActivitySearchBar: View {
             ZStack(alignment: .leading) {
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(.appBodyMedium)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 TextField("", text: $text)
-                    .font(.appBodyMedium)
+                    .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                     .foregroundColor(.white)
                     .tint(AppTheme.purpleAccent)
                     .focused($isFocused)
@@ -44,7 +44,7 @@ struct ActivitySearchBar: View {
         .modifier(LiquidGlassCapsuleModifier(
             fallbackColor: Color.white.opacity(0.03),
             shadowColor: .black.opacity(0.1),
-            shadowRadius: 5.5
+            shadowRadius: 11
         ))
     }
 }
