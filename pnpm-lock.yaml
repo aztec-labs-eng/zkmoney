@@ -607,10 +607,10 @@ importers:
     dependencies:
       '@aztec/aztec.js':
         specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
       '@aztec/stdlib':
         specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
     devDependencies:
       '@types/node':
         specifier: ^18.19.83
@@ -651,6 +651,9 @@ importers:
       '@obsidion/core':
         specifier: workspace:*
         version: link:../core
+      '@obsidion/l1-bridge':
+        specifier: workspace:*
+        version: link:../l1-bridge
       '@obsidion/proving-progress':
         specifier: workspace:*
         version: link:../proving-progress
@@ -9647,6 +9650,30 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/aztec.js@4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)':
+    dependencies:
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/entrypoints': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      axios: 1.14.0
+      tslib: 2.8.1
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@types/pg'
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec/bb-prover@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
       '@aztec/bb.js': 4.3.0-nightly.20260513
@@ -9778,6 +9805,25 @@ snapshots:
       '@aztec/foundation': 4.3.0-nightly.20260513
       '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
       '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      tslib: 2.8.1
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@types/pg'
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec/entrypoints@4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)':
+    dependencies:
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
       tslib: 2.8.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -9967,6 +10013,25 @@ snapshots:
       '@aztec/constants': 4.3.0-nightly.20260513
       '@aztec/foundation': 4.3.0-nightly.20260513
       '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      lodash.chunk: 4.2.0
+      lodash.omit: 4.18.0
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - '@types/pg'
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
+  '@aztec/protocol-contracts@4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)':
+    dependencies:
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/stdlib': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
       lodash.chunk: 4.2.0
       lodash.omit: 4.18.0
       tslib: 2.8.1
@@ -10233,6 +10298,40 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/stdlib@4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)':
+    dependencies:
+      '@aws-sdk/client-s3': 3.1023.0
+      '@aztec/bb.js': 4.3.0-nightly.20260513
+      '@aztec/blob-lib': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/noir-noirc_abi': 4.3.0-nightly.20260513
+      '@aztec/validator-ha-signer': 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@google-cloud/storage': 7.19.0
+      axios: 1.14.0
+      json-stringify-deterministic: 1.0.12
+      lodash.chunk: 4.2.0
+      lodash.isequal: 4.5.0
+      lodash.omit: 4.18.0
+      lodash.times: 4.3.2
+      msgpackr: 1.11.9
+      pako: 2.1.0
+      tslib: 2.8.1
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)'
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@types/pg'
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec/telemetry-client@4.3.0-nightly.20260513(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
       '@aztec/foundation': 4.3.0-nightly.20260513
@@ -10314,6 +10413,23 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/validator-ha-signer@4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)':
+    dependencies:
+      '@aztec/ethereum': 4.3.0-nightly.20260513(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@aztec/foundation': 4.3.0-nightly.20260513
+      node-pg-migrate: 8.0.4(@types/pg@8.20.0)(pg@8.20.0)
+      pg: 8.20.0
+      tslib: 2.8.1
+      zod: 3.25.76
+    transitivePeerDependencies:
+      - '@types/pg'
+      - bufferutil
+      - debug
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+
   '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.25.76)':
     dependencies:
       '@noble/curves': 1.9.1
@@ -10321,7 +10437,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
-      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isows: 1.0.7(ws@8.18.3)
       ox: 0.9.6(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -10338,7 +10454,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.1.0(typescript@5.7.3)(zod@4.3.6)
-      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isows: 1.0.7(ws@8.18.3)
       ox: 0.9.6(typescript@5.7.3)(zod@4.3.6)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -16022,7 +16138,7 @@ snapshots:
 
   isomorphic-timers-promises@1.0.1: {}
 
-  isows@1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)):
+  isows@1.0.7(ws@8.18.3):
     dependencies:
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
 
@@ -18941,7 +19057,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
-      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isows: 1.0.7(ws@8.18.3)
       ox: 0.14.7(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
@@ -18958,7 +19074,7 @@ snapshots:
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
       abitype: 1.2.3(typescript@5.7.3)(zod@4.3.6)
-      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10))
+      isows: 1.0.7(ws@8.18.3)
       ox: 0.14.7(typescript@5.7.3)(zod@4.3.6)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@5.0.10)
     optionalDependencies:
