@@ -8,7 +8,7 @@
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { JobQueue } from "./JobQueue.js"
-import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
+import type { SweepJobParams, ResweepJobParams, WithdrawJobParams } from "./JobQueue.js"
 import type { BridgeService } from "./BridgeService.js"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
 import { AlreadyConsumedError } from "./L1Withdrawer.js"
@@ -66,6 +66,56 @@ export function createSweepWorker(
         // Constructor sweep always uses sweepNonce 0. The resweep flow
         // will supply a different value from a dedicated job type.
         sweepNonce: 0n,
+      },
+      feePaymentMethod,
+      async (phase, partialResult) => {
+        const current = queue.getJob(jobId)
+        if (current) {
+          current.phase = phase
+          current.updatedAt = Date.now()
+          if (partialResult) {
+            current.result = { ...(current.result as object), ...partialResult }
+          }
+          await store.updateJob(jobId, { phase, result: current.result })
+        }
+      },
+    )
+
+    return {
+      sweepTxHash: result.sweep.txHash,
+      claimTxHash: result.claimReceipt ? (result.claimReceipt.txHash.toString() as Hex) : null,
+      claimAlreadyNullified: result.claimAlreadyNullified ?? false,
+      amount: result.amount.toString(),
+      depositAddress: result.sweep.depositAddress,
+    }
+  }
+}
+
+/**
+ * Creates the async worker function for a re-sweep job. The deposit
+ * contract already exists; the worker calls `StealthDeposit.sweep()` and
+ * runs the L2 claim against the per-sweep nonce returned by the portal event.
+ */
+export function createResweepWorker(
+  jobId: string,
+  params: ResweepJobParams,
+  bridgeService: BridgeService,
+  store: IRelayerStore,
+  queue: JobQueue,
+  feePaymentMethod?: any,
+): () => Promise<SweepJobResult> {
+  return async () => {
+    const recipientAddress = AztecAddress.fromString(params.recipient)
+    assert(recipientAddress.isValid, "Invalid recipient address")
+
+    await bridgeService.registerBridgeContracts()
+
+    const result = await bridgeService.processResweep(
+      params.depositAddress,
+      recipientAddress,
+      {
+        recipient: recipientAddress,
+        blindingSalt: params.blindingSalt,
       },
       feePaymentMethod,
       async (phase, partialResult) => {

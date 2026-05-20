@@ -37,6 +37,22 @@ export interface SweepJobParams {
 }
 
 /**
+ * Typed parameters for a re-sweep job. The StealthDeposit is already
+ * deployed; we just call `sweep()` to push the new balance through the
+ * portal and then claim the resulting L1→L2 message on L2.
+ */
+export interface ResweepJobParams {
+  /** Deployed StealthDeposit contract address */
+  depositAddress: Address
+  /** Recipient hash baked into the deposit contract */
+  recipientHash: Hex
+  /** L2 recipient address (Aztec) as a string */
+  recipient: string
+  /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
+  blindingSalt: Hex
+}
+
+/**
  * Typed parameters for an L2→L1 withdrawal finalization job.
  */
 export interface WithdrawJobParams {
@@ -50,11 +66,11 @@ export interface WithdrawJobParams {
   l2TxHash: Hex
 }
 
-export type JobParams = SweepJobParams | WithdrawJobParams
+export type JobParams = SweepJobParams | ResweepJobParams | WithdrawJobParams
 
 export interface Job {
   id: string
-  type: "sweep" | "withdraw"
+  type: "sweep" | "resweep" | "withdraw"
   status: JobStatus
   phase?: JobPhase
   params: JobParams

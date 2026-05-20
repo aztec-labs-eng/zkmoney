@@ -6,10 +6,10 @@
 
 import { createLogger } from "@aztec/foundation/log"
 import type { JobQueue } from "./JobQueue.js"
-import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
+import type { SweepJobParams, ResweepJobParams, WithdrawJobParams } from "./JobQueue.js"
 import type { BridgeService } from "./BridgeService.js"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
-import { createSweepWorker, createWithdrawWorker } from "./jobWorkers.js"
+import { createSweepWorker, createResweepWorker, createWithdrawWorker } from "./jobWorkers.js"
 
 export async function recoverIncompleteJobs(
   store: IRelayerStore,
@@ -34,7 +34,7 @@ export async function recoverIncompleteJobs(
       logger.info(`Reset running job ${job.id} (${job.type}) to pending`)
     }
 
-    const queue = job.type === "sweep" ? sweepQueue : withdrawQueue
+    const queue = job.type === "withdraw" ? withdrawQueue : sweepQueue
     // Do NOT call store.addJob — the job already exists in Postgres.
     // Only load into the in-memory map for the queue to pick up.
     queue.addJob(job)
@@ -44,6 +44,12 @@ export async function recoverIncompleteJobs(
       queue.enqueue(
         job.id,
         createSweepWorker(job.id, p, bridgeService, store, queue, feePaymentMethod),
+      )
+    } else if (job.type === "resweep") {
+      const p = job.params as ResweepJobParams
+      queue.enqueue(
+        job.id,
+        createResweepWorker(job.id, p, bridgeService, store, queue, feePaymentMethod),
       )
     } else {
       const p = job.params as WithdrawJobParams

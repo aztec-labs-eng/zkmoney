@@ -8,7 +8,12 @@
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
+import {
+  SweepManager,
+  NothingToSweepError,
+  type SweepManagerConfig,
+  BALANCE_OF_ABI,
+} from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
@@ -377,6 +382,102 @@ export class BridgeService extends ServiceContractBase {
       this.serviceLogger.info(
         `Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`,
       )
+    }
+
+    return {
+      sweep,
+      claimReceipt,
+      claimAlreadyNullified,
+      recipient,
+      amount: sweep.amount,
+    }
+  }
+
+  /**
+   * Re-sweep an already-deployed StealthDeposit contract. Skips the
+   * factory.deploy branch entirely — calls `StealthDeposit.sweep()` directly,
+   * then claims the resulting L1→L2 message on L2 with the per-sweep nonce
+   * returned by the portal event.
+   *
+   * If `sweep()` reverts with `NothingToSweep` (zero balance race —
+   * someone else triggered the sweep first, or the listener fired on a
+   * Transfer that was already consumed by a chained tx), the job resolves
+   * as a no-op with `claimReceipt: undefined` and `amount: 0n`. The gateway
+   * sees this as `done` and the record settles into `swept`.
+   */
+  async processResweep(
+    depositAddress: Address,
+    recipient: AztecAddress,
+    claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash" | "sweepNonce">,
+    feePaymentMethod?: FeePaymentMethod,
+    onPhase?: (phase: JobPhase, partialResult?: { sweepTxHash?: Hex }) => void | Promise<void>,
+  ): Promise<BridgeResult> {
+    this.serviceLogger.info(
+      `Processing re-sweep for deposit ${depositAddress} → ${recipient.toString()}`,
+    )
+
+    await onPhase?.("sweeping")
+    const sweepManager = this.getSweepManager()
+    let sweep: Awaited<ReturnType<typeof sweepManager.submitResweep>>
+    try {
+      sweep = await sweepManager.submitResweep(depositAddress)
+      this.serviceLogger.info(
+        `Re-sweep complete: ${sweep.txHash} (nonce=${sweep.sweepNonce}, amount=${sweep.amount}, leaf=${sweep.messageLeafIndex})`,
+      )
+    } catch (err) {
+      if (err instanceof NothingToSweepError) {
+        // Benign race: front-run by another sweep, or chained tx already
+        // pulled the balance. Surface as a no-op success so the gateway
+        // doesn't loop on retry.
+        this.serviceLogger.info(
+          `Re-sweep no-op for ${depositAddress}: nothing to sweep (race / front-run, expected)`,
+        )
+        return {
+          sweep: {
+            depositAddress,
+            amount: 0n,
+            recipientHash: "0x" as Hex,
+            sweepNonce: 0n,
+            messageLeafIndex: 0n,
+            messageKey: "0x" as Hex,
+            txHash: "0x" as Hex,
+          },
+          claimReceipt: undefined,
+          claimAlreadyNullified: false,
+          recipient,
+          amount: 0n,
+        }
+      }
+      throw err
+    }
+
+    await onPhase?.("claiming", { sweepTxHash: sweep.txHash })
+    const fullClaimParams: ClaimParams = {
+      ...claimParams,
+      amount: sweep.amount,
+      messageLeafIndex: sweep.messageLeafIndex,
+      recipientHash: sweep.recipientHash,
+      sweepNonce: sweep.sweepNonce,
+    }
+
+    let claimReceipt: TxReceipt | undefined
+    let claimAlreadyNullified = false
+    try {
+      claimReceipt = await withTimeout(
+        this.claimOnL2(fullClaimParams, feePaymentMethod),
+        CLAIM_TIMEOUT_MS,
+        "claimOnL2 (resweep)",
+      )
+    } catch (claimErr) {
+      const classified = classifyClaimError(claimErr)
+      if (classified instanceof MessageAlreadyNullifiedError) {
+        this.serviceLogger.warn(
+          `L1→L2 message for resweep ${sweep.txHash} already nullified — treating as complete`,
+        )
+        claimAlreadyNullified = true
+      } else {
+        throw claimErr
+      }
     }
 
     return {

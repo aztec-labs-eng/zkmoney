@@ -20,7 +20,12 @@ export {
 } from "./hash.js"
 
 // Sweep Manager (CREATE2 stealth flow)
-export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "./SweepManager.js"
+export {
+  SweepManager,
+  NothingToSweepError,
+  type SweepManagerConfig,
+  type StealthSweepResult,
+} from "./SweepManager.js"
 
 // Stealth key derivation and ECDH
 export {

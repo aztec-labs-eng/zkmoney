@@ -68,6 +68,27 @@ export const sweepRequestSchema = z.object({
 })
 
 /**
+ * POST /resweep request body.
+ *
+ * Triggered by the gateway's TransferListener when it detects a Transfer
+ * to an already-deployed StealthDeposit contract. The relayer calls
+ * `StealthDeposit.sweep()` and runs the L2 claim against the per-sweep
+ * nonce the portal event returns.
+ */
+export const resweepRequestSchema = z.object({
+  /** Deployed StealthDeposit contract address (the recipient of the Transfer) */
+  depositAddress: ethAddressSchema,
+  /** Recipient hash baked into the deposit contract */
+  recipientHash: bytes32HexSchema,
+  /** L2 Aztec recipient address as a string */
+  recipient: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
+  /** ECDH shared secret (a.k.a. `salt` in the spec) — needed for L2 claim */
+  blindingSalt: hexStringSchema,
+})
+
+/**
  * POST /withdraw request body.
  *
  * Validates the four parameters consumed by the withdraw handler.
@@ -89,4 +110,5 @@ export const withdrawRequestSchema = z.object({
 // ── Inferred types ────────────────────────────────────────────────────────────
 
 export type SweepRequest = z.infer<typeof sweepRequestSchema>
+export type ResweepRequest = z.infer<typeof resweepRequestSchema>
 export type WithdrawRequest = z.infer<typeof withdrawRequestSchema>

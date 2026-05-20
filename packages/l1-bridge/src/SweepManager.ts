@@ -24,9 +24,26 @@ import {
 import { Address, privateKeyToAccount } from "viem/accounts"
 
 import { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
-import { StealthDepositFactoryAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
+import {
+  StealthDepositAbi,
+  StealthDepositFactoryAbi,
+  ObsidionTokenPortalAbi,
+} from "./contracts/index.js"
 import { BALANCE_OF_ABI, DEPOSIT_TO_AZTEC_EVENT } from "./constants.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+
+/**
+ * Thrown when `sweep()` reverts because the StealthDeposit contract has no
+ * balance to sweep. This is a benign race (the listener saw a Transfer that
+ * was already processed by an earlier sweep, or someone else front-ran us);
+ * callers should surface as a no-op completion, not a job failure.
+ */
+export class NothingToSweepError extends Error {
+  constructor(depositAddress: Address) {
+    super(`StealthDeposit at ${depositAddress} has nothing to sweep`)
+    this.name = "NothingToSweepError"
+  }
+}
 
 /** Timeout for the writeContract RPC call itself (60s). */
 const WRITE_CONTRACT_TIMEOUT_MS = 60_000
@@ -235,6 +252,82 @@ export class SweepManager {
         ? (factoryLogs[0].args.depositAddress as Address)
         : ("0x0000000000000000000000000000000000000000" as Address)
 
+    return {
+      depositAddress,
+      amount: event.args.amount,
+      recipientHash: event.args.recipientHash,
+      sweepNonce: BigInt(event.args.nonce),
+      messageLeafIndex: event.args.index,
+      messageKey: event.args.key,
+      txHash,
+    }
+  }
+
+  /**
+   * Call `StealthDeposit.sweep()` on an already-deployed deposit contract.
+   * The contract bumps its `nonce` and emits `DepositToAztec` on the portal;
+   * we parse the receipt to recover (amount, sweepNonce, messageLeafIndex,
+   * messageKey) for the L2 claim.
+   *
+   * Throws `NothingToSweepError` when the contract reverts due to a zero
+   * balance — the caller should treat that as a benign no-op (someone else
+   * already triggered the sweep, or the listener fired on a Transfer that
+   * was part of a chained sequence).
+   */
+  async submitResweep(depositAddress: Address): Promise<StealthSweepResult> {
+    if (!this.relayerClient || !this.relayerAccount || !this.relayerChain) {
+      throw new Error("Relayer not configured")
+    }
+
+    let txHash: Hex
+    try {
+      txHash = await withTimeout(
+        this.relayerClient.writeContract({
+          address: depositAddress,
+          abi: StealthDepositAbi,
+          functionName: "sweep",
+          args: [],
+          account: this.relayerAccount,
+          chain: this.relayerChain,
+        }),
+        WRITE_CONTRACT_TIMEOUT_MS,
+        "StealthDeposit.sweep writeContract",
+      )
+    } catch (err) {
+      // viem surfaces custom-error reverts on simulation; check for our
+      // NothingToSweep selector / name.
+      const msg = err instanceof Error ? err.message : String(err)
+      if (msg.includes("NothingToSweep")) {
+        throw new NothingToSweepError(depositAddress)
+      }
+      throw err
+    }
+
+    const receipt = await this.publicClient.waitForTransactionReceipt({
+      hash: txHash,
+      timeout: WAIT_FOR_RECEIPT_TIMEOUT_MS,
+    })
+
+    if (receipt.status !== "success") {
+      throw new Error(`Resweep tx ${txHash} reverted`)
+    }
+
+    const portalLogs = parseEventLogs({
+      abi: ObsidionTokenPortalAbi,
+      logs: receipt.logs,
+      eventName: "DepositToAztec",
+    })
+
+    if (portalLogs.length === 0) {
+      // sweep() reverts on zero balance, so a successful tx with no event
+      // would mean a malformed contract. Surface as an explicit error rather
+      // than a NothingToSweep race.
+      throw new Error(
+        `Resweep tx ${txHash} succeeded but no DepositToAztec event was emitted by ${depositAddress}`,
+      )
+    }
+
+    const event = portalLogs[0]
     return {
       depositAddress,
       amount: event.args.amount,

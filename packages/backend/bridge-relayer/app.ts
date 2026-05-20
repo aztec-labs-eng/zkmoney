@@ -39,6 +39,7 @@ import { PgRelayerStore } from "./src/db/PgRelayerStore.js"
 import type { IRelayerStore } from "./src/db/IRelayerStore.js"
 import { createHealthRouter } from "./src/routes/health.js"
 import { createSweepRouter } from "./src/routes/sweep.js"
+import { createResweepRouter } from "./src/routes/resweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import {
@@ -121,6 +122,7 @@ export function createApp(
 
   app.use(createHealthRouter({ bridgeService }))
   app.use("/sweep", createSweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod }))
+  app.use("/resweep", createResweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod }))
   app.use("/withdraw", createWithdrawRouter({ store, bridgeService, withdrawQueue }))
 
   return app
