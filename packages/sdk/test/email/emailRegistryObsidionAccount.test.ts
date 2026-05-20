@@ -4,7 +4,7 @@ import {
   restoreFetch,
   setupTest,
   GOOGLE_CLIENT_ID,
-  BACKEND_URL,
+  EMAIL_REGISTRY_URL,
   createJwtPayload,
   createThirdJwtPayload,
   setupJwtMocking,
@@ -106,7 +106,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     // Initialize EmailRegistryService for client operations (requires running email-registry server)
     emailRegistryService = new EmailRegistryService(
       wallet,
-      BACKEND_URL,
+      EMAIL_REGISTRY_URL,
       networkID.toString(),
       emailRegistryContract.address,
     )

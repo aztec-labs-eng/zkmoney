@@ -1,9 +1,9 @@
 export class EmailRegistryStoreClient {
-  private backendUrl: string
+  private emailRegistryUrl: string
   private networkId: string
 
-  constructor(backendUrl: string, networkId: string) {
-    this.backendUrl = backendUrl + "/api"
+  constructor(emailRegistryUrl: string, networkId: string) {
+    this.emailRegistryUrl = emailRegistryUrl + "/api"
     this.networkId = networkId
   }
 
@@ -17,7 +17,7 @@ export class EmailRegistryStoreClient {
       const subHashHex =
         typeof subHash === "bigint" ? "0x" + subHash.toString(16).padStart(64, "0") : subHash
 
-      const response = await fetch(`${this.backendUrl}/email-registry/store-mapping`, {
+      const response = await fetch(`${this.emailRegistryUrl}/email-registry/store-mapping`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -51,7 +51,7 @@ export class EmailRegistryStoreClient {
       console.log("Looking up subHash for emailHash:", emailHashHex)
 
       const response = await fetch(
-        `${this.backendUrl}/email-registry/get-sub-hash/${emailHashHex}/${this.networkId}`,
+        `${this.emailRegistryUrl}/email-registry/get-sub-hash/${emailHashHex}/${this.networkId}`,
         {
           method: "GET",
           headers: {
@@ -85,7 +85,7 @@ export class EmailRegistryStoreClient {
       console.log("Checking if emailHash exists:", emailHashHex)
 
       const response = await fetch(
-        `${this.backendUrl}/email-registry/check-email-hash/${emailHashHex}/${this.networkId}`,
+        `${this.emailRegistryUrl}/email-registry/check-email-hash/${emailHashHex}/${this.networkId}`,
         {
           method: "GET",
           headers: {

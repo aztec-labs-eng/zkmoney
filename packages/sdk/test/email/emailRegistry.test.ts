@@ -5,7 +5,7 @@ import {
   restoreFetch,
   setupTest,
   GOOGLE_CLIENT_ID,
-  BACKEND_URL,
+  EMAIL_REGISTRY_URL,
   createJwtPayload,
   createSecondJwtPayload,
   createThirdJwtPayload,
@@ -190,7 +190,7 @@ describe("EmailRegistryContract", () => {
     // Initialize EmailRegistryService for client operations (requires running email-registry server)
     emailRegistryService = new EmailRegistryService(
       wallet,
-      BACKEND_URL,
+      EMAIL_REGISTRY_URL,
       networkID.toString(),
       emailRegistryContract.address,
     )

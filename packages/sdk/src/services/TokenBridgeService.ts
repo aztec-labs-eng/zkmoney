@@ -22,6 +22,7 @@ export class TokenBridgeService extends ServiceContractBase {
     account: Account,
     tokenService: TokenService,
     relayerUrl?: string,
+    relayerHeaders?: Record<string, string>,
   ): Promise<TokenBridgeService> {
     const service = new TokenBridgeService(wallet, account, tokenService)
 
@@ -29,7 +30,9 @@ export class TokenBridgeService extends ServiceContractBase {
     // can discover incoming claim_private notes from the bridge-relayer.
     if (relayerUrl) {
       try {
-        const res = await fetch(`${relayerUrl}/relayer-address`)
+        const res = await fetch(`${relayerUrl}/relayer-address`, {
+          headers: relayerHeaders,
+        })
         if (res.ok) {
           const { address } = await res.json()
           if (address) {
