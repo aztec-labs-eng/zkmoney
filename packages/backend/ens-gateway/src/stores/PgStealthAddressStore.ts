@@ -46,6 +46,7 @@ export class PgStealthAddressStore implements IStealthAddressStore {
         ? (row.funding_from_address as Address)
         : undefined,
       fundingAmount: row.funding_amount ?? undefined,
+      resweepRequested: row.resweep_requested ?? false,
     }
   }
 
@@ -132,12 +133,35 @@ export class PgStealthAddressStore implements IStealthAddressStore {
     )
   }
 
+  async markResweepRequested(depositAddress: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE stealth_addresses
+       SET resweep_requested = TRUE
+       WHERE deposit_address = LOWER($1)`,
+      [depositAddress],
+    )
+  }
+
+  async clearResweepRequested(depositAddress: string): Promise<void> {
+    await this.pool.query(
+      `UPDATE stealth_addresses
+       SET resweep_requested = FALSE
+       WHERE deposit_address = LOWER($1)`,
+      [depositAddress],
+    )
+  }
+
   async resetForRetry(depositAddress: string): Promise<"retried" | "exhausted" | "not-found"> {
     const result = await this.pool.query(
       `UPDATE stealth_addresses
        SET retries = retries + 1,
-           status = CASE WHEN retries + 1 >= $2 THEN 'failed' ELSE 'pending' END,
+           status = CASE
+             WHEN retries + 1 >= $2 THEN 'failed'
+             WHEN status = 'resweep_pending' THEN 'resweep_pending'
+             ELSE 'pending'
+           END,
            sweep_job_id = CASE WHEN retries + 1 >= $2 THEN sweep_job_id ELSE NULL END,
+           resweep_requested = CASE WHEN retries + 1 >= $2 THEN FALSE ELSE resweep_requested END,
            status_updated_at = now()
        WHERE deposit_address = LOWER($1)
        RETURNING status`,
@@ -167,7 +191,7 @@ export class PgStealthAddressStore implements IStealthAddressStore {
 
   async getSweepingAddresses(): Promise<StealthAddressRecord[]> {
     const result = await this.pool.query(
-      `SELECT * FROM stealth_addresses WHERE status = 'sweeping'`,
+      `SELECT * FROM stealth_addresses WHERE status IN ('sweeping', 'resweep_pending')`,
     )
     return result.rows.map((row) => this.mapRow(row))
   }

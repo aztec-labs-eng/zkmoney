@@ -20,6 +20,8 @@
  * `handleTransfer` is idempotent:
  *   - `setFundingDetails` is first-write-wins (SQL gate on `funding_tx_hash IS NULL`).
  *   - `updateStatus('sweeping')` is a no-op when the record is already sweeping.
+ *   - Repeat transfers while a job is active set `resweep_requested` so the
+ *     reconciler runs one follow-up resweep after the active job completes.
  *   - For already-deployed deposit contracts, the listener routes to the
  *     relayer's `POST /resweep` (Unit 6) instead of `POST /sweep`.
  */
@@ -241,15 +243,29 @@ export class TransferListener {
       return
     }
 
-    // Only act on pending or already-deployed records. Records already in
-    // `sweeping` / `swept` / `failed` are owned by the reconciler.
-    if (record.status === "swept" || record.status === "failed") {
+    if (record.status === "failed") {
       await this.cursorStore.advance(this.chainKey, blockNumber)
       return
     }
 
     try {
       await this.captureFunding(record, log, from as Address, value)
+
+      if (record.status === "sweeping" || (record.status === "resweep_pending" && record.sweepJobId)) {
+        await this.stealthStore.markResweepRequested(record.depositAddress)
+        console.log(
+          `[TransferListener] Queued follow-up resweep for ${record.depositAddress} while job ${record.sweepJobId ?? "(pending)"} is active`,
+        )
+        await this.cursorStore.advance(this.chainKey, blockNumber)
+        return
+      }
+
+      if (record.status === "swept" || record.status === "resweep_pending") {
+        await this.triggerResweep(record)
+        await this.cursorStore.advance(this.chainKey, blockNumber)
+        return
+      }
+
       const deployed = await this.isDeployed(record.depositAddress)
       if (deployed) {
         await this.triggerResweep(record)
@@ -324,7 +340,7 @@ export class TransferListener {
   }
 
   private async triggerResweep(record: StealthAddressRecord): Promise<void> {
-    await this.stealthStore.updateStatus(record.depositAddress, "sweeping")
+    await this.stealthStore.updateStatus(record.depositAddress, "resweep_pending")
 
     const response = await fetch(`${this.config.relayerUrl}/resweep`, {
       method: "POST",
@@ -339,12 +355,12 @@ export class TransferListener {
 
     if (!response.ok) {
       const err = await response.text()
-      await this.stealthStore.updateStatus(record.depositAddress, "pending")
+      await this.stealthStore.updateStatus(record.depositAddress, "resweep_pending")
       throw new Error(`/resweep returned ${response.status}: ${err}`)
     }
 
     const result = (await response.json()) as { jobId: string }
-    await this.stealthStore.updateStatus(record.depositAddress, "sweeping", result.jobId)
+    await this.stealthStore.updateStatus(record.depositAddress, "resweep_pending", result.jobId)
     console.log(
       `[TransferListener] Resweep dispatched for ${record.depositAddress}, jobId: ${result.jobId}`,
     )

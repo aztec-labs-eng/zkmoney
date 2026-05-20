@@ -483,8 +483,135 @@ describe("TransferListener (anvil)", () => {
       expect(wrongRoute).toBeUndefined()
 
       const record = await stealthStore.getAddress(deployedAddress)
-      expect(record!.status).toBe("sweeping")
+      // Resweep path now lives in its own status so the reconciler can
+      // distinguish initial sweeps from re-sweeps on recovery.
+      expect(record!.status).toBe("resweep_pending")
       expect(record!.sweepJobId).toBeTruthy()
+    } finally {
+      listener.stop()
+    }
+  })
+
+  // ── Repeat-transfer flow (Unit 8) ────────────────────────────────────────
+
+  it("dispatches POST /resweep when a Transfer hits an already-swept address", async () => {
+    if (!infraAvailable) return
+
+    // Seed a record already marked `swept` — this is the "user sent more
+    // USDC after the first deposit settled" scenario. The contract is
+    // already deployed (so /resweep is the right route), but we only need
+    // bytecode at the address; use a throwaway MockERC20 deploy as a stand-in.
+    const deployedHash = await walletClient.deployContract({
+      account: ANVIL_ACCOUNT,
+      chain: foundry,
+      abi: MockERC20.abi,
+      bytecode: MockERC20.bytecode,
+    })
+    const deployedReceipt = await publicClient.waitForTransactionReceipt({ hash: deployedHash })
+    const deployedAddress = deployedReceipt.contractAddress!
+
+    await stealthStore.addAddress(makeRecord(deployedAddress))
+    await stealthStore.updateStatus(deployedAddress, "swept")
+
+    const listener = buildListener()
+    try {
+      await listener.start()
+      await sendToken(deployedAddress, 13n * 10n ** 6n)
+
+      await waitFor(() => relayer.calls.some((c) => c.endpoint === "/resweep"), {
+        label: "/resweep on already-swept address",
+        timeoutMs: 20_000,
+      })
+
+      const resweepCall = relayer.calls.find(
+        (c) => c.endpoint === "/resweep" && c.body.depositAddress === deployedAddress,
+      )
+      expect(resweepCall).toBeTruthy()
+
+      // /sweep must NOT have been called for this address.
+      const sweepCall = relayer.calls.find(
+        (c) => c.endpoint === "/sweep" && c.body.depositAddress === deployedAddress,
+      )
+      expect(sweepCall).toBeUndefined()
+
+      const refreshed = await stealthStore.getAddress(deployedAddress)
+      expect(refreshed!.status).toBe("resweep_pending")
+      expect(refreshed!.sweepJobId).toBeTruthy()
+    } finally {
+      listener.stop()
+    }
+  })
+
+  it("queues a follow-up resweep (no new dispatch) when a Transfer arrives during an active job", async () => {
+    if (!infraAvailable) return
+
+    // First transfer kicks off /sweep on a fresh pending address.
+    await stealthStore.addAddress(makeRecord(ADDR_RESWEEP))
+    const listener = buildListener()
+    try {
+      await listener.start()
+      await sendToken(ADDR_RESWEEP, 50n * 10n ** 6n)
+
+      await waitFor(() => relayer.calls.some((c) => c.endpoint === "/sweep"), {
+        label: "initial /sweep dispatch",
+        timeoutMs: 20_000,
+      })
+
+      const firstSweep = relayer.calls.find(
+        (c) => c.endpoint === "/sweep" && c.body.depositAddress === ADDR_RESWEEP,
+      )!
+
+      // Wait for the listener to persist the job id so the second Transfer
+      // hits the "sweeping with sweepJobId" branch, not the rare
+      // "sweeping with no jobId" race.
+      await waitFor(
+        async () => {
+          const r = await stealthStore.getAddress(ADDR_RESWEEP)
+          return r?.status === "sweeping" && !!r.sweepJobId
+        },
+        { label: "record marked sweeping with jobId", timeoutMs: 5_000 },
+      )
+
+      const recordBefore = await stealthStore.getAddress(ADDR_RESWEEP)
+      const sweepJobBefore = recordBefore!.sweepJobId
+
+      // Second transfer arrives while the first job is still in flight.
+      // The listener must NOT post /sweep again or /resweep; it must just
+      // flip resweep_requested = true so the reconciler can dispatch one
+      // follow-up after the current job finishes.
+      const dispatchCountBefore = relayer.calls.length
+      const secondBlock = await sendToken(ADDR_RESWEEP, 25n * 10n ** 6n)
+
+      await waitFor(
+        async () => {
+          const r = await stealthStore.getAddress(ADDR_RESWEEP)
+          return r?.resweepRequested === true
+        },
+        { label: "resweep_requested set on follow-up Transfer", timeoutMs: 20_000 },
+      )
+
+      // No additional dispatch should have happened for the second transfer.
+      expect(relayer.calls.length).toBe(dispatchCountBefore)
+
+      const recordAfter = await stealthStore.getAddress(ADDR_RESWEEP)
+      // Status / jobId unchanged — still pointing at the first job.
+      expect(recordAfter!.status).toBe("sweeping")
+      expect(recordAfter!.sweepJobId).toBe(sweepJobBefore)
+      expect(recordAfter!.resweepRequested).toBe(true)
+
+      // Cursor advances past the second block too — at-least-once
+      // semantics, not "wedged on a duplicate event".
+      await waitFor(
+        async () => {
+          const c = await cursorStore.get(CHAIN_KEY)
+          return c !== null && c >= secondBlock
+        },
+        { label: `cursor >= ${secondBlock} after queued follow-up`, timeoutMs: 5_000 },
+      )
+
+      // Sanity-check the initial /sweep body so a refactor that swaps args
+      // doesn't silently break payload shape.
+      expect(firstSweep.body.depositAddress).toBe(ADDR_RESWEEP)
     } finally {
       listener.stop()
     }

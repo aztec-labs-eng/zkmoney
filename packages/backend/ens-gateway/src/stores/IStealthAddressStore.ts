@@ -10,7 +10,12 @@ import type { Address } from "viem/accounts"
 
 // ── Data model ──────────────────────────────────────────────────────────────
 
-export type StealthAddressStatus = "pending" | "sweeping" | "swept" | "failed"
+export type StealthAddressStatus =
+  | "pending"
+  | "sweeping"
+  | "resweep_pending"
+  | "swept"
+  | "failed"
 
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */
@@ -59,6 +64,12 @@ export interface StealthAddressRecord {
   fundingFromAddress?: Address
   /** Funded amount in raw token units (decimal string, matching the Transfer.value). */
   fundingAmount?: string
+  /**
+   * True when another bridge-token Transfer landed while a sweep/resweep job
+   * was already active. The reconciler runs one follow-up /resweep after the
+   * active job completes.
+   */
+  resweepRequested?: boolean
 }
 
 // ── Store interface ─────────────────────────────────────────────────────────
@@ -98,6 +109,12 @@ export interface IStealthAddressStore {
     sweepJobId?: string,
   ): Promise<void>
 
+  /** Queue one follow-up /resweep after the current sweep/resweep job settles. */
+  markResweepRequested(depositAddress: Address): Promise<void>
+
+  /** Clear the queued follow-up /resweep flag. */
+  clearResweepRequested(depositAddress: Address): Promise<void>
+
   /**
    * Reset a stuck sweeping record back to pending so SweepPoller re-triggers
    * the sweep on its next tick. Clears the orphaned sweepJobId. After
@@ -118,7 +135,7 @@ export interface IStealthAddressStore {
   /** All records with status = "pending" (awaiting funding detection). */
   getPendingAddresses(): Promise<StealthAddressRecord[]>
 
-  /** All records with status = "sweeping" (used by the reconcile loop). */
+  /** All records in an active or pending sweep/resweep state, used by the reconcile loop. */
   getSweepingAddresses(): Promise<StealthAddressRecord[]>
 
   // ── Stats ────────────────────────────────────────────────────────────────

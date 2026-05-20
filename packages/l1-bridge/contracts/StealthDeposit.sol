@@ -106,10 +106,8 @@ contract StealthDeposit is EIP712 {
     uint256 balance = IERC20(_token).balanceOf(address(this));
 
     if (balance > 0) {
-      IERC20(_token).forceApprove(_portal, balance);
       // nonce defaults to 0 for the constructor sweep.
-      IObsidionTokenPortal(_portal).depositToAztec(_recipientHash, balance, 0);
-      emit Swept(0, balance);
+      _bridgeBalance(balance, 0);
     }
   }
 
@@ -127,9 +125,13 @@ contract StealthDeposit is EIP712 {
 
     nonce++;
 
-    IERC20(bridgeToken).forceApprove(portal, balance);
-    IObsidionTokenPortal(portal).depositToAztec(recipientHash, balance, nonce);
-    emit Swept(nonce, balance);
+    _bridgeBalance(balance, nonce);
+  }
+
+  function _bridgeBalance(uint256 amount, uint64 sweepNonce) private {
+    IERC20(bridgeToken).forceApprove(portal, amount);
+    IObsidionTokenPortal(portal).depositToAztec(recipientHash, amount, sweepNonce);
+    emit Swept(sweepNonce, amount);
   }
 
   // ── Direct recovery (escape hatch)

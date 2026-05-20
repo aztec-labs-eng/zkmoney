@@ -198,6 +198,7 @@ vi.mock("@/utils/stealthAuth", () => ({
 }))
 
 vi.mock("@obsidion/l1-bridge/stealth", () => ({
+  RECOVER_ETH_ASSET: "0x0000000000000000000000000000000000000000",
   deriveResolverKeys: vi.fn(() => ({
     resolverPrivateKey: "0xspending-private-key",
     resolverPublicKey: "0xspending-public-key",

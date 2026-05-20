@@ -6,7 +6,9 @@
  * recovery behaviour:
  *
  *   - Asks the relayer about every record in `sweeping`.
- *   - If the relayer reports `done` → mark `swept`.
+ *   - If the relayer reports `done` → mark `swept`, unless another funding
+ *     Transfer arrived while the job was active; in that case dispatch one
+ *     follow-up `/resweep`.
  *   - If the relayer reports `failed` or 404 (job lost) → reset to pending
  *     and re-dispatch immediately.
  *   - If the record has been `sweeping` longer than `sweepStaleAfterMs` and
@@ -70,7 +72,19 @@ export class SweepReconciler {
       if (sweeping.length === 0) return
 
       for (const record of sweeping) {
-        if (!record.sweepJobId) continue
+        if (!record.sweepJobId) {
+          if (record.status === "resweep_pending") {
+            try {
+              await this.triggerResweep(record)
+            } catch (err) {
+              console.error(
+                `[SweepReconciler] Failed to dispatch pending resweep for ${record.depositAddress}:`,
+                err,
+              )
+            }
+          }
+          continue
+        }
 
         const ageMs = Date.now() - (record.statusUpdatedAt ?? record.createdAt)
         let lost = false
@@ -88,10 +102,7 @@ export class SweepReconciler {
             jobStatus = body?.status
 
             if (jobStatus === "done") {
-              await this.store.updateStatus(record.depositAddress, "swept")
-              console.log(
-                `[SweepReconciler] ${record.depositAddress} marked swept (job ${record.sweepJobId} done)`,
-              )
+              await this.completeDoneJob(record)
               continue
             }
 
@@ -101,7 +112,7 @@ export class SweepReconciler {
                   record.depositAddress
                 } failed on relayer: ${body?.error ?? "(no message)"} — resetting for retry`,
               )
-              await this.resetAndRedispatch(record.depositAddress)
+              await this.resetAndRedispatch(record)
               continue
             }
 
@@ -118,7 +129,7 @@ export class SweepReconciler {
 
         const reason = lost ? `relayer 404 (job ${record.sweepJobId})` : `stale after ${ageMs}ms`
         console.warn(`[SweepReconciler] Resetting ${record.depositAddress} — ${reason}`)
-        await this.resetAndRedispatch(record.depositAddress)
+        await this.resetAndRedispatch(record)
       }
     } catch (err) {
       console.error("[SweepReconciler] Tick error:", err)
@@ -127,15 +138,34 @@ export class SweepReconciler {
     }
   }
 
-  private async resetAndRedispatch(depositAddress: Address): Promise<void> {
-    const result = await this.store.resetForRetry(depositAddress)
+  private async completeDoneJob(record: StealthAddressRecord): Promise<void> {
+    if (record.resweepRequested) {
+      console.log(
+        `[SweepReconciler] ${record.depositAddress} job ${record.sweepJobId} done; dispatching queued resweep`,
+      )
+      await this.store.clearResweepRequested(record.depositAddress)
+      const refreshed = await this.store.getAddress(record.depositAddress)
+      if (!refreshed) return
+      await this.triggerResweep(refreshed)
+      return
+    }
+
+    await this.store.updateStatus(record.depositAddress, "swept")
+    console.log(
+      `[SweepReconciler] ${record.depositAddress} marked swept (job ${record.sweepJobId} done)`,
+    )
+  }
+
+  private async resetAndRedispatch(record: StealthAddressRecord): Promise<void> {
+    const result = await this.store.resetForRetry(record.depositAddress)
     if (result !== "retried") return
 
-    const refreshed = await this.store.getAddress(depositAddress)
+    const refreshed = await this.store.getAddress(record.depositAddress)
     if (!refreshed) return
 
     try {
-      const deployed = await this.isDeployed(refreshed.depositAddress)
+      const deployed =
+        refreshed.status === "resweep_pending" || (await this.isDeployed(refreshed.depositAddress))
       if (deployed) {
         await this.triggerResweep(refreshed)
       } else {
@@ -182,7 +212,7 @@ export class SweepReconciler {
   }
 
   private async triggerResweep(record: StealthAddressRecord): Promise<void> {
-    await this.store.updateStatus(record.depositAddress, "sweeping")
+    await this.store.updateStatus(record.depositAddress, "resweep_pending")
 
     const response = await fetch(`${this.config.relayerUrl}/resweep`, {
       method: "POST",
@@ -197,11 +227,11 @@ export class SweepReconciler {
 
     if (!response.ok) {
       const err = await response.text()
-      await this.store.updateStatus(record.depositAddress, "pending")
+      await this.store.updateStatus(record.depositAddress, "resweep_pending")
       throw new Error(`/resweep returned ${response.status}: ${err}`)
     }
 
     const body = (await response.json()) as { jobId: string }
-    await this.store.updateStatus(record.depositAddress, "sweeping", body.jobId)
+    await this.store.updateStatus(record.depositAddress, "resweep_pending", body.jobId)
   }
 }
