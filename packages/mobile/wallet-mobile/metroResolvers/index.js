@@ -163,6 +163,25 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: resolved }
     }
 
+    // `@crate-crypto/node-eth-kzg` ships per-arch `.node` native binaries
+    // (`node-eth-kzg.darwin-arm64.node`, `…android-arm64.node`, etc.) that
+    // Metro can't bundle for iOS. `@aztec/blob-lib`'s `kzg_context.js`
+    // does a top-level import from it, so just *loading* the module
+    // crashes the bundle. KZG / blob-DA code paths are L1/backend-only;
+    // mobile pulls `@aztec/blob-lib` only for the `Poseidon2Sponge` /
+    // `SpongeBlob` types referenced by `@oxide/tee/types.js`. Mock with
+    // hard-fail-at-call-time semantics. See
+    // mocks/crate-crypto-node-eth-kzg-mock.js.
+    if (
+      moduleName === "@crate-crypto/node-eth-kzg" ||
+      moduleName.startsWith("@crate-crypto/node-eth-kzg/") ||
+      moduleName.startsWith("@crate-crypto/node-eth-kzg-")
+    ) {
+      const mockPath = path.resolve(__dirname, "../mocks/crate-crypto-node-eth-kzg-mock.js")
+      if (DEBUG) console.log(`[resolver:crate-crypto-kzg-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
     // `@oxide/tee-attestation/*` is deploy-only — uses Node stdlib
     // (node:crypto, node:child_process, node:fs) that React Native does
     // not provide. It gets dragged into the mobile bundle only because
