@@ -58,7 +58,10 @@ done
 sudo chown ubuntu:ubuntu "$envfile"
 chmod 600 "$envfile"
 
-# Workspace dist/ must exist before compose build (Dockerfile uses --ignore-scripts).
+# Toolchain bootstrap — idempotent. node/pnpm/yarn aren't strictly required
+# by this script anymore (Dockerfile.service does pnpm install + sdk build
+# inside the image as of the 3-stage rewrite), but keep them around so the
+# aztec installer + any ad-hoc operator commands on the box still work.
 if ! command -v make >/dev/null 2>&1; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y build-essential
@@ -75,10 +78,11 @@ if [ ! -x /home/ubuntu/.aztec/current/node_modules/.bin/aztec ]; then
 fi
 
 export PATH="/home/ubuntu/.aztec/bin:/home/ubuntu/.aztec/current/bin:/home/ubuntu/.aztec/current/node_modules/.bin:$PATH"
-pnpm install --frozen-lockfile
 
 # S3-cached contract artifacts (keyed by .nr sha256 from prepare-contracts) skip ~10 min nargo
-# compile. Falls back to local build when CONTRACTS_SHA is unset.
+# compile. Falls back to local build when CONTRACTS_SHA is unset. The resulting tree at
+# packages/contracts/src/artifacts/ rides into Dockerfile.service stage 2 via the COPY of
+# packages/ (it's the one piece of pre-build state Docker can't generate itself — needs nargo).
 if [ -n "${CONTRACTS_SHA:-}" ] && [ -n "${CONTRACTS_ARTIFACTS_BUCKET:-}" ]; then
   echo "Fetching contracts tarball $CONTRACTS_SHA from S3..."
   aws s3 cp \
@@ -93,7 +97,17 @@ else
   bash scripts/build_contracts.sh
 fi
 
-pnpm --filter @obsidion/sdk build
+# `pnpm install` + `pnpm --filter @obsidion/sdk build` used to run here on
+# the host to populate packages/*/dist/, which then got COPY'd into Docker
+# stage 2. That mutated packages/ between deploys, which busted Docker's
+# layer cache for every service on every run — turning "nothing changed"
+# deploys into 25-30 min image rebuilds.
+#
+# As of the Dockerfile 3-stage rewrite (deps / build / runtime), the SDK
+# chain compiles inside the `build` stage. The cache key for that stage
+# only changes when source under packages/{core,contracts,sdk,front-core,
+# l1-bridge,proving-progress} actually changes. A "nothing changed" deploy
+# now hits the cache and skips re-building entirely.
 
 # ens-gateway reads StealthDeposit bytecode at runtime via loadStealthDepositBytecode();
 # `out/` is gitignored and foundry isn't in the base image, so build on host before compose.
@@ -115,7 +129,14 @@ compose() {
   # ships to /obsidion/dev/<service> via docker's awslogs driver). Layered
   # rather than swapping the base file so local-dev `docker compose up` keeps
   # the json-file driver (no AWS creds needed).
-  COMPOSE_PARALLEL_LIMIT=2 docker compose \
+  #
+  # BuildKit explicitly enabled because Dockerfile.service uses --mount=type=cache
+  # and --mount=type=bind in RUN statements. Default in Docker 23+ + compose v2,
+  # but pinning here avoids surprises if the host's docker rolls back.
+  DOCKER_BUILDKIT=1 \
+  COMPOSE_DOCKER_CLI_BUILD=1 \
+  COMPOSE_PARALLEL_LIMIT=4 \
+    docker compose \
     -f "$REPO_PATH/iac/backend-compose/docker-compose.yml" \
     -f "$REPO_PATH/iac/backend-compose/docker-compose.cloudwatch.yml" \
     --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"

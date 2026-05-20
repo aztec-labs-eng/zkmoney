@@ -1,13 +1,37 @@
+# syntax=docker/dockerfile:1.7
 # Generic backend-service Dockerfile. Build with repo root as context:
 #   docker build -f iac/backend-compose/Dockerfile.service \
 #     --build-arg SERVICE_DIR=packages/backend/<svc> --build-arg ENTRY=app.ts -t obsidion/<svc> .
-# Multi-stage: `deps` resolves the pnpm workspace; `runtime` runs `tsx <ENTRY>` (no transpile).
+#
+# Three stages, each cached on a different cache key:
+#   1. `deps`     — pnpm install. Invalidates ONLY when a package.json or
+#                   the lockfile changes. Source edits don't touch this stage.
+#   2. `build`    — TypeScript compile of the @obsidion/sdk chain. Invalidates
+#                   when any source under packages/{core,contracts,sdk,
+#                   front-core,l1-bridge,proving-progress} changes.
+#   3. `runtime`  — minimal final image. tsx executes the service entry
+#                   point directly; no transpile step at container boot.
 #
 # Base: node:22-trixie-slim. Trixie ships GLIBCXX_3.4.32 (required by bb.js's
-# nodejs_module.node); Node 22 ships Set.prototype.intersection (required by @aztec/pxe).
-# Alpine is out — musl can't load the glibc-linked .node binary.
-# ── Stage 1: deps ────────────────────────────────────────────────────────────────────────────
-FROM node:22-trixie-slim AS deps
+# nodejs_module.node); Node 22 ships Set.prototype.intersection (required by
+# @aztec/pxe). Alpine is out — musl can't load the glibc-linked .node binary.
+#
+# Requires BuildKit (default in Docker 20.10+, compose v2). Uses:
+#   - RUN --mount=type=bind for manifest-only context extraction
+#   - RUN --mount=type=cache for pnpm's content-addressed store
+
+ARG NODE_IMAGE=node:22-trixie-slim
+
+# ── Stage 1: deps ────────────────────────────────────────────────────────────
+# Bind-mount the build context read-only, then extract only the manifests
+# (pnpm-lock.yaml, pnpm-workspace.yaml, every package.json) into a clean
+# working tree. This is the trick that makes the cache key for pnpm install
+# depend only on manifest contents — NOT on every source file change.
+#
+# Pairs with iac/backend-compose/.dockerignore which keeps node_modules,
+# dist/, packages/mobile, and other noise out of the context tarball that
+# arrives at the daemon.
+FROM ${NODE_IMAGE} AS deps
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -15,17 +39,58 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
 
 WORKDIR /repo
 
-# Copy workspace manifest + every package.json (preserves directory structure for pnpm).
+# Extract just the manifests via tar (preserves directory structure).
+RUN --mount=type=bind,source=.,target=/src,readonly \
+    cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
+ && cd /src \
+ && find packages -name 'package.json' \
+      -not -path '*/node_modules/*' \
+      -not -path '*/dist/*' \
+      -print0 \
+    | tar --null -czf - -T - \
+    | tar -xzf - -C /repo/
+
+# pnpm store cache survives across builds — content-addressed, safe to share.
+# Setting --reporter=silent cuts ~100 lines/sec of progress output from the log.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
+    pnpm install --frozen-lockfile --ignore-scripts --reporter=silent
+
+# ── Stage 2: build ───────────────────────────────────────────────────────────
+# Compile the SDK chain (@obsidion/core → contracts → l1-bridge → sdk →
+# front-core → proving-progress). Each service's runtime stage just COPYs
+# the resulting dist/ trees — they don't re-compile.
+#
+# Inputs: node_modules from `deps` + the actual source tree from the context.
+# Invalidates when any .ts under packages/{core,contracts,sdk,front-core,
+# l1-bridge,proving-progress} changes, OR when a package.json changes
+# (transitively through `deps`).
+FROM ${NODE_IMAGE} AS build
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+# Resolved deps from stage 1 (workspace symlinks + .pnpm store layout).
+COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/packages ./packages
+
+# Now the real source tree on top. node_modules layer above stays cached
+# regardless of source edits — only this COPY's hash changes.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages packages
-# Discard everything except package.jsons to maximize cache reuse — actual source comes in stage 2.
-RUN find packages -type f ! -name 'package.json' ! -name 'pnpm-lock.yaml' -delete \
- && find packages -type d -empty -delete || true
 
-RUN pnpm install --frozen-lockfile --ignore-scripts
+# Build the SDK chain. pnpm walks workspace topology to compile in the right
+# order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
+# the same cache hit can short-circuit unchanged packages.
+RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
+    pnpm --filter @obsidion/sdk build
 
-# ── Stage 2: runtime ─────────────────────────────────────────────────────────────────────────
-FROM node:22-trixie-slim AS runtime
+# ── Stage 3: runtime ─────────────────────────────────────────────────────────
+# Minimal final image. Same node base + tsx (already in node_modules); no
+# additional toolchain.
+FROM ${NODE_IMAGE} AS runtime
 
 ARG SERVICE_DIR
 ARG ENTRY=app.ts
@@ -43,16 +108,21 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends wget \
  && rm -rf /var/lib/apt/lists/*
 
-# Create app user + chown /repo before COPY to avoid pathological recursive chown over ~200k files.
-# --create-home is required so corepack can cache under $HOME.
+# Create app user + chown /repo before COPY to avoid pathological recursive
+# chown over ~200k files. --create-home is required so corepack can cache
+# under $HOME.
 RUN groupadd --system app \
  && useradd --system --gid app --home-dir /home/app --create-home --shell /usr/sbin/nologin app \
  && chown app:app /repo
 
-COPY --from=deps --chown=app:app /repo/node_modules ./node_modules
-COPY --from=deps --chown=app:app /repo/packages ./packages
+# Bring in node_modules + source+dist from build stage. node_modules COPY
+# layer is cached as long as `deps` didn't rebuild; packages COPY only
+# invalidates when source changed.
+COPY --from=build --chown=app:app /repo/node_modules ./node_modules
+COPY --from=build --chown=app:app /repo/packages ./packages
+
+# Workspace root manifests for the offline relink below.
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
-COPY --chown=app:app packages packages
 
 # Pre-create data/ inside the service's dir and make sure both are app-owned.
 # Without this, services that write to ${pwd}/data/<network> (e.g. paylinkStorage)
@@ -66,10 +136,11 @@ RUN chown app:app /repo/${SERVICE_DIR} \
 
 USER app
 
-# Re-run install in offline mode to fix up workspace symlinks against real sources.
-RUN pnpm install --frozen-lockfile --offline --ignore-scripts
+# Offline relink fixes up workspace symlinks against the local sources. No
+# network, no resolution — just structural housekeeping. No cache mount
+# needed; offline mode doesn't touch the global store.
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts --reporter=silent
 
 WORKDIR /repo/${SERVICE_DIR}
-
 
 CMD ["sh", "-c", "node --import tsx ${ENTRY}"]
