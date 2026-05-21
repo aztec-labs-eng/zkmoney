@@ -840,17 +840,33 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     incomingRequest: "transferReceived",
   }
   const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
+  // Mirror activity.tsx's `buildTxDetailDTO` so the home detail sheet's
+  // status pill reads the same source of truth. Reading `tx.pending` in
+  // isolation collapses every non-pending state to "completed" and
+  // misreports failed/cancelled/replaced rows as "Successful" — see the
+  // home-vs-activity divergence on paylinks.
+  const isTerminal =
+    tx.highLevelStatus === "successful" ||
+    tx.highLevelStatus === "failed" ||
+    tx.highLevelStatus === "cancelled" ||
+    tx.highLevelStatus === "replaced"
+  const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
     kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
-    transactionId: tx.pending ? "Pending" : tx.id.slice(0, 12),
-    state: tx.pending
+    transactionId: showAsPending ? "Pending" : tx.id.slice(0, 12),
+    state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
+      : isTerminal && tx.highLevelStatus === "cancelled"
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
       : { kind: "completed" },
     steps: [],
+    highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
   }
 }
