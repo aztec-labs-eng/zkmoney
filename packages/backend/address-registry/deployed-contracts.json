@@ -34,25 +34,25 @@
     },
     "assertedToken": {
       "address": {
-        "testnet": "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
+        "testnet": "0x27e66af01b88766dca99624beb18c8dca9643735f4015cbb6249002986ed903a",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x0a9cb5b0720e58f15c567c373e1997a2d0efec3e3e706e6ea734359d748b8350"
+      "artifactHash": ""
     },
     "USDC": {
       "address": {
-        "testnet": "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
+        "testnet": "0x27e66af01b88766dca99624beb18c8dca9643735f4015cbb6249002986ed903a",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x0a9cb5b0720e58f15c567c373e1997a2d0efec3e3e706e6ea734359d748b8350"
+      "artifactHash": ""
     }
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0xb64c551e93ef91fe04682e5254a0aa424162b531",
-      "portal": "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3",
+      "token": "0x74239c504019b556717836bea752ee7f9005ca67",
+      "portal": "0x766c36d0d2cb47533c4664f8d11315155e7f3718",
       "factory": "0x2b7a7af897aa80f06bdca962e4b47767c53f1e47"
     }
   }
