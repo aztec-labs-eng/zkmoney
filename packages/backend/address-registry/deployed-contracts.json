@@ -2,7 +2,7 @@
   "0.0.1": {
     "adminAccount": {
       "address": {
-        "testnet": "0x1d89857f7b201ff24699f0f559aad2c1a9cf7915f21acc362bf274e2befbc213",
+        "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
         "mainnet": "",
         "sandbox": ""
       },
@@ -18,7 +18,7 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x2d18e3bb2722fa8558b758a239eeb159b53f7174ec29285436a3f256371e1621",
+        "testnet": "0x249b25ccdf360dd13f63ce25f4de79f9cd26c82938724c916d44d0475583db39",
         "mainnet": "",
         "sandbox": ""
       },
