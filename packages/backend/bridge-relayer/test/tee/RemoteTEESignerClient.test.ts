@@ -47,8 +47,8 @@ type FakeInnerSigner = {
   encryptionPublicKey: any
   signTokenOperation: ReturnType<typeof vi.fn>
   signExitFinalization: ReturnType<typeof vi.fn>
-  signFrozenExitFinalization: ReturnType<typeof vi.fn>
-  signForcedExitFinalization: ReturnType<typeof vi.fn>
+  signFrozenNotesEscapeDoorFinalization: ReturnType<typeof vi.fn>
+  signFrozenMessageEscapeDoorFinalization: ReturnType<typeof vi.fn>
 }
 
 function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInnerSigner {
@@ -58,8 +58,8 @@ function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInne
     encryptionPublicKey: {},
     signTokenOperation: vi.fn(async () => "tokenOpSig"),
     signExitFinalization: vi.fn(async () => "exitFinSig"),
-    signFrozenExitFinalization: vi.fn(async () => "frozenExitFinSig"),
-    signForcedExitFinalization: vi.fn(async () => "forcedExitFinSig"),
+    signFrozenNotesEscapeDoorFinalization: vi.fn(async () => "frozenNotesEscapeDoorSig"),
+    signFrozenMessageEscapeDoorFinalization: vi.fn(async () => "frozenMessageEscapeDoorSig"),
     ...overrides,
   }
 }
@@ -187,16 +187,16 @@ describe("RemoteTEESignerClient", () => {
       // signExitFinalization
       await expect(client.signExitFinalization({} as any)).resolves.toBe("exitFinSig")
       expect(fakeInner.signExitFinalization).toHaveBeenCalledTimes(1)
-      // signFrozenExitFinalization
-      await expect(client.signFrozenExitFinalization({} as any)).resolves.toBe(
-        "frozenExitFinSig",
+      // signFrozenNotesEscapeDoorFinalization
+      await expect(client.signFrozenNotesEscapeDoorFinalization({} as any)).resolves.toBe(
+        "frozenNotesEscapeDoorSig",
       )
-      expect(fakeInner.signFrozenExitFinalization).toHaveBeenCalledTimes(1)
-      // signForcedExitFinalization
-      await expect(client.signForcedExitFinalization({} as any)).resolves.toBe(
-        "forcedExitFinSig",
+      expect(fakeInner.signFrozenNotesEscapeDoorFinalization).toHaveBeenCalledTimes(1)
+      // signFrozenMessageEscapeDoorFinalization
+      await expect(client.signFrozenMessageEscapeDoorFinalization({} as any)).resolves.toBe(
+        "frozenMessageEscapeDoorSig",
       )
-      expect(fakeInner.signForcedExitFinalization).toHaveBeenCalledTimes(1)
+      expect(fakeInner.signFrozenMessageEscapeDoorFinalization).toHaveBeenCalledTimes(1)
     })
   })
 

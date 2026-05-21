@@ -147,8 +147,8 @@ export class RemoteTEESignerClient implements ITEESigner {
     this.inner.signTokenOperation(...args)
   signExitFinalization: RemoteTeeSigner["signExitFinalization"] = (...args) =>
     this.inner.signExitFinalization(...args)
-  signFrozenExitFinalization: RemoteTeeSigner["signFrozenExitFinalization"] = (...args) =>
-    this.inner.signFrozenExitFinalization(...args)
-  signForcedExitFinalization: RemoteTeeSigner["signForcedExitFinalization"] = (...args) =>
-    this.inner.signForcedExitFinalization(...args)
+  signFrozenNotesEscapeDoorFinalization: RemoteTeeSigner["signFrozenNotesEscapeDoorFinalization"] =
+    (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
+  signFrozenMessageEscapeDoorFinalization: RemoteTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
+    (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
 }

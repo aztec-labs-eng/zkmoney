@@ -92,8 +92,8 @@ export class LocalTEESignerClient implements ITEESigner {
     this.inner.signTokenOperation(...args)
   signExitFinalization: LocalTeeSigner["signExitFinalization"] = (...args) =>
     this.inner.signExitFinalization(...args)
-  signFrozenExitFinalization: LocalTeeSigner["signFrozenExitFinalization"] = (...args) =>
-    this.inner.signFrozenExitFinalization(...args)
-  signForcedExitFinalization: LocalTeeSigner["signForcedExitFinalization"] = (...args) =>
-    this.inner.signForcedExitFinalization(...args)
+  signFrozenNotesEscapeDoorFinalization: LocalTeeSigner["signFrozenNotesEscapeDoorFinalization"] =
+    (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
+  signFrozenMessageEscapeDoorFinalization: LocalTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
+    (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
 }

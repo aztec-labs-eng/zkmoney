@@ -154,8 +154,8 @@ const FAKE_SIGNER = {
   encryptionPublicKey: {},
   signTokenOperation: vi.fn(),
   signExitFinalization: vi.fn(),
-  signFrozenExitFinalization: vi.fn(),
-  signForcedExitFinalization: vi.fn(),
+  signFrozenNotesEscapeDoorFinalization: vi.fn(),
+  signFrozenMessageEscapeDoorFinalization: vi.fn(),
 } as any
 
 describe("useAsset background-connect", () => {

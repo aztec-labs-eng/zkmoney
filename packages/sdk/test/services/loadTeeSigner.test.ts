@@ -32,8 +32,8 @@ function makeFakeSigner(overrides: Partial<TeeSigner> = {}): TeeSigner {
     encryptionPublicKey: {} as any,
     signTokenOperation: vi.fn(),
     signExitFinalization: vi.fn(),
-    signFrozenExitFinalization: vi.fn(),
-    signForcedExitFinalization: vi.fn(),
+    signFrozenNotesEscapeDoorFinalization: vi.fn(),
+    signFrozenMessageEscapeDoorFinalization: vi.fn(),
     ...overrides,
   } as TeeSigner
 }
