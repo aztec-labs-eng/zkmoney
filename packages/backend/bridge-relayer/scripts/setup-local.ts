@@ -133,18 +133,18 @@ async function main() {
   console.log("=".repeat(60))
 
   // Build an ephemeral TEE signer for this local-network run. Tests bake the
-  // signer's Grumpkin pubkey into a Nitro fixture before deploying the
-  // portal; production loads keys from env (TEE_GRUMPKIN_SK / TEE_SECP_SK).
+  // signer's secp256k1 pubkey into a Nitro fixture before deploying the
+  // portal; production loads the key from env (TEE_SECP_SK).
   const draftBridgeContext = {
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: L1_CHAIN_ID,
     l2Bridge: AztecAddress.ZERO,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   }
-  const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
+  const teeSigner = LocalTEESignerClient.ephemeral(draftBridgeContext)
   console.log(`  TEE eth address: ${teeSigner.ethAddress.toString()}`)
   console.log(
-    `  TEE Grumpkin pubkey: (x=${teeSigner.publicKey.x
+    `  TEE secp256k1 pubkey: (x=${teeSigner.publicKey.x
       .toString()
       .slice(0, 10)}..., y=${teeSigner.publicKey.y.toString().slice(0, 10)}...)`,
   )

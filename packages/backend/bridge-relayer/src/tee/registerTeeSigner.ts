@@ -10,14 +10,17 @@
  *      the (tbs, signature) pair `registerTee` expects.
  *   2. `portal.setApprovedTeePcr0(hashPcr0(pcr0), true)`
  *      — owner-only; allowlists the fixture's PCR0 so the validator accepts.
- *   3. `portal.registerTee(tbs, signature, pubX, pubY, ethAddress, x25519)`
+ *   3. `portal.registerTee(tbs, signature, pubX, pubY, x25519)`
  *      — permissionless; validates attestation, emits `TEEAdded`, enqueues
- *      an L1→L2 `register_signer` message in the inbox.
+ *      an L1→L2 `register_signer` message in the inbox. The portal derives
+ *      the eth address from the secp256k1 pubkey on-chain — callers no
+ *      longer pass it explicitly.
  *   4. Wait for the L1→L2 message to be consumable (sandbox: advance blocks
  *      by submitting empty txs; testnet: poll readiness).
- *   5. `bridge.consume_signer_registration(eth, pubX, pubY, leafIndex)` from
+ *   5. `bridge.consume_signer_registration(xHi, xLo, yHi, yLo, leafIndex)` from
  *      the relayer L2 account — writes `approved_signers[poseidon2(x,y)] = true`
- *      at storage slot 4.
+ *      at storage slot 4. The secp256k1 coordinates are split into (hi, lo)
+ *      128-bit-bounded field halves via `splitSecpCoord`.
  *
  * Transplanted from
  * `vendor/oxide/yarn-project/end-to-end-oxide/src/test_utils/bridge_factory.ts:200-300`.
@@ -39,6 +42,7 @@ import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 
 import type { TEEPortalContract } from "@oxide/l1-contracts"
 import { NitroValidatorAbi } from "@oxide/l1-contracts"
+import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
 import type { TestAttestationFixture } from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
 import { hashPcr0 } from "@oxide/tee-attestation/pcr0.js"
 
@@ -113,7 +117,8 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true })
 
   // Step 3: register on L1. Decoded TEEAdded event carries the inbox key+leaf
-  // we need to consume on L2.
+  // we need to consume on L2. The portal derives the eth address on-chain
+  // from the secp256k1 pubkey — `registerTee` takes 5 args, not 6.
   logger.info(
     `Registering TEE: eth=${signer.ethAddress.toString()}, pubKeyX=${signer.publicKey.x.toString()}`,
   )
@@ -122,7 +127,6 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     signature,
     signer.publicKey.x,
     signer.publicKey.y,
-    signer.ethAddress,
     signer.encryptionPublicKey,
     { waitForReceipt: true },
   )
@@ -167,11 +171,18 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
       : { gasSettings },
   }
 
+  // Split secp256k1 coords into (hi, lo) 128-bit-bounded field halves.
+  // L2 verifier expects the 4-field representation; `splitSecpCoord` is the
+  // canonical helper.
+  const { hi: pubKeyXHi, lo: pubKeyXLo } = splitSecpCoord(signer.publicKey.x)
+  const { hi: pubKeyYHi, lo: pubKeyYLo } = splitSecpCoord(signer.publicKey.y)
+
   const { receipt } = await bridge.methods
     .consume_signer_registration(
-      signer.ethAddress,
-      signer.publicKey.x,
-      signer.publicKey.y,
+      pubKeyXHi,
+      pubKeyXLo,
+      pubKeyYHi,
+      pubKeyYLo,
       new Fr(leafIndex),
     )
     .send(sendOptions)

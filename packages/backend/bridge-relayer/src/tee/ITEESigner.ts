@@ -2,30 +2,25 @@
  * TEE signer abstraction used by L2Claimer (note attestation), TokenBridgeService
  * (withdraw + transfer attestation), and L1Withdrawer (exit finalization ECDSA).
  *
- * Wraps oxide's `TeeSigner` interface from `@oxide/tee/types.js` plus the side
- * data we need: the eth address that gets registered on L1, the X25519
- * encryption public key published in `user_data`, and the active `BridgeContext`
- * (the L1 portal + L2 bridge identities the signer is bound to).
+ * Wraps oxide's `TeeSigner` interface from `@oxide/oxide-lib/types.js` plus the
+ * side data we need: the X25519 encryption public key published in `user_data`,
+ * and the active `BridgeContext` (the L1 portal + L2 bridge identities the
+ * signer is bound to). The underlying `TeeSigner` exposes `publicKey:
+ * SecpPublicKey` and `ethAddress: EthAddress` directly — the wallet inherits
+ * those rather than re-declaring them.
  *
  * Two implementations:
- *   - `LocalTEESignerClient` — in-process Grumpkin keypair + secp256k1 ECDSA,
- *     used for sandbox + testnet. Keys come from env vars.
- *   - `RemoteTEESignerClient` — HTTP enclave client. Stubbed pending a real
- *     attestation endpoint.
+ *   - `LocalTEESignerClient` — in-process secp256k1 keypair, used for sandbox
+ *     + testnet. Key comes from `TEE_SECP_SK` env var.
+ *   - `RemoteTEESignerClient` — HTTP enclave client. Connects to an
+ *     enclave-attested signer at `TEE_ENCLAVE_HTTP_URL`.
  */
 
-import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { Buffer32 } from "@aztec/foundation/buffer"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
 
-import type { BridgeContext, TeeSigner } from "@oxide/tee/types.js"
+import type { BridgeContext, TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export interface ITEESigner extends TeeSigner {
-  /** Grumpkin public key registered on L2 via `consume_signer_registration`. */
-  readonly publicKey: Point
-  /** Eth-address counterpart used as the on-L1 `tee` argument in `registerTee` and
-   *  recovered from `_teeSignature` during `TEEPortal.withdraw`. */
-  readonly ethAddress: EthAddress
   /** Curve25519 public key published in `user_data` and recorded in `TEEAdded`.
    *  `LocalTEESignerClient` returns `Buffer32.ZERO` (no encryption keypair in
    *  process); the remote enclave returns the real value. */

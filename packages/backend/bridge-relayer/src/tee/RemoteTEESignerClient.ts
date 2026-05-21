@@ -33,14 +33,13 @@
  */
 
 import { Buffer32 } from "@aztec/foundation/buffer"
-import type { Point } from "@aztec/foundation/curves/grumpkin"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
-import type { BridgeContext } from "@oxide/tee/types.js"
+import type { BridgeContext, SecpPublicKey } from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -102,7 +101,7 @@ export class RemoteTEESignerClient implements ITEESigner {
 
   // ─── ITEESigner / TeeSigner getters ──────────────────────────────────
 
-  get publicKey(): Point {
+  get publicKey(): SecpPublicKey {
     return this.inner.publicKey
   }
 

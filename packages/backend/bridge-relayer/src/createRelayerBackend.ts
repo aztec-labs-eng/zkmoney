@@ -24,7 +24,7 @@ import {
   RemoteTEESignerClient,
   type ITEESigner,
 } from "./tee/index.js"
-import type { BridgeContext } from "@oxide/tee/types.js"
+import type { BridgeContext } from "@oxide/oxide-lib/types.js"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   ContractService,
@@ -74,14 +74,18 @@ export interface ResolveTeeSignerArgs {
  *
  * Switch shape:
  *   - `TEE_BACKEND=local` (default) → existing
- *     `LocalTEESignerClient.fromEnv(bridgeContext)`. Requires
- *     `TEE_GRUMPKIN_SK` + `TEE_SECP_SK` env vars; throws if missing.
+ *     `LocalTEESignerClient.fromEnv(bridgeContext)`. Requires `TEE_SECP_SK`
+ *     env var (32-byte hex); throws if missing. Warns (but doesn't throw)
+ *     if the obsolete `TEE_GRUMPKIN_SK` is still set in env — that variable
+ *     became dead code when oxide commit 38f4ee0 dropped Grumpkin Schnorr
+ *     signing from the enclave.
  *   - `TEE_BACKEND=remote` → `RemoteTEESignerClient.connect(...)`.
  *     Requires `TEE_ENCLAVE_HTTP_URL` AND a resolved `L2_BRIDGE_ADDRESS`
  *     (not the placeholder) — remote `withBridgeContext` is
  *     non-rebindable, so the context must be final before construction.
- *     Rejects `TEE_GRUMPKIN_SK` / `TEE_SECP_SK` being set alongside
- *     (mixed signals).
+ *     Rejects `TEE_SECP_SK` being set alongside (mixed signals).
+ *     Warns on `TEE_GRUMPKIN_SK` being set (now-obsolete; remote enclave
+ *     supplies its own identity regardless).
  *   - Unknown `TEE_BACKEND` values throw at startup.
  *
  * `configTeeSigner` short-circuits both paths (test override).
@@ -130,11 +134,18 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
           `so the L2 bridge must be known before connect.`,
       )
     }
-    if (env.TEE_GRUMPKIN_SK || env.TEE_SECP_SK) {
+    if (env.TEE_GRUMPKIN_SK) {
+      logger.warn(
+        "TEE_GRUMPKIN_SK is set but no longer used — the enclave dropped " +
+          "Grumpkin Schnorr signing (oxide commit 38f4ee0). Remove this env " +
+          "var from your .env / secrets.",
+      )
+    }
+    if (env.TEE_SECP_SK) {
       throw new Error(
-        `TEE_BACKEND=remote conflicts with TEE_GRUMPKIN_SK / TEE_SECP_SK. ` +
+        `TEE_BACKEND=remote conflicts with TEE_SECP_SK. ` +
           `Mixed signals: the remote enclave provides the signing identity. ` +
-          `Unset the local-key env vars or switch to TEE_BACKEND=local.`,
+          `Unset TEE_SECP_SK or switch to TEE_BACKEND=local.`,
       )
     }
 
@@ -163,7 +174,7 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
 
   // local
   logger.info(
-    `Using local TEE signer from env keys (TEE_GRUMPKIN_SK + TEE_SECP_SK); ` +
+    `Using local TEE signer from env key (TEE_SECP_SK); ` +
       `bridgeContext.rollupVersion=${bridgeContext.rollupVersion}`,
   )
   return await LocalTEESignerClient.fromEnv(bridgeContext, env)

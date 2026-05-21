@@ -25,7 +25,7 @@ vi.mock("../../src/tee/RemoteTEESignerClient.js", () => ({
 import { LocalTEESignerClient } from "../../src/tee/LocalTEESignerClient.js"
 import { RemoteTEESignerClient } from "../../src/tee/RemoteTEESignerClient.js"
 import { resolveTeeSigner } from "../../src/createRelayerBackend.js"
-import type { BridgeContext } from "@oxide/tee/types.js"
+import type { BridgeContext } from "@oxide/oxide-lib/types.js"
 import { sepolia } from "viem/chains"
 
 const FAKE_PORTAL = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3" as const
@@ -94,7 +94,7 @@ describe("resolveTeeSigner", () => {
     const result = await resolveTeeSigner(
       baseArgs({
         bridgeContext: ctx,
-        env: { TEE_GRUMPKIN_SK: "0x01", TEE_SECP_SK: "0x02" },
+        env: { TEE_SECP_SK: "0x02" },
       }),
     )
 
@@ -108,7 +108,7 @@ describe("resolveTeeSigner", () => {
     vi.mocked(LocalTEESignerClient.fromEnv).mockResolvedValueOnce(signer)
 
     const result = await resolveTeeSigner(
-      baseArgs({ env: { TEE_BACKEND: "local", TEE_GRUMPKIN_SK: "0x01", TEE_SECP_SK: "0x02" } }),
+      baseArgs({ env: { TEE_BACKEND: "local", TEE_SECP_SK: "0x02" } }),
     )
 
     expect(result).toBe(signer)
@@ -159,18 +159,25 @@ describe("resolveTeeSigner", () => {
     ).rejects.toThrow(/L2 bridge address to be resolved/)
   })
 
-  it("throws when TEE_BACKEND=remote AND TEE_GRUMPKIN_SK is set (mixed signals)", async () => {
-    await expect(
-      resolveTeeSigner(
-        baseArgs({
-          env: {
-            TEE_BACKEND: "remote",
-            TEE_ENCLAVE_HTTP_URL: "http://e/rpc",
-            TEE_GRUMPKIN_SK: "0x01",
-          },
-        }),
-      ),
-    ).rejects.toThrow(/Mixed signals/)
+  it("warns (does not throw) when TEE_BACKEND=remote AND the obsolete TEE_GRUMPKIN_SK is still set", async () => {
+    const signer = { __tag: "remote-signer", ethAddress: { toString: () => "0xenclave" } } as any
+    vi.mocked(RemoteTEESignerClient.connect).mockResolvedValueOnce(signer)
+    vi.mocked(fakeLogger.warn).mockReset()
+
+    const result = await resolveTeeSigner(
+      baseArgs({
+        env: {
+          TEE_BACKEND: "remote",
+          TEE_ENCLAVE_HTTP_URL: "http://e/rpc",
+          TEE_GRUMPKIN_SK: "0x01",
+        },
+      }),
+    )
+
+    expect(result).toBe(signer)
+    expect(fakeLogger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/TEE_GRUMPKIN_SK.*no longer used/),
+    )
   })
 
   it("throws when TEE_BACKEND=remote AND TEE_SECP_SK is set (mixed signals)", async () => {
@@ -193,13 +200,13 @@ describe("resolveTeeSigner", () => {
     ).rejects.toThrow(/must be "local" or "remote"/)
   })
 
-  it("falls through to local error when TEE_BACKEND=local and grumpkin/secp are unset (sandbox regression guard)", async () => {
+  it("falls through to local error when TEE_BACKEND=local and TEE_SECP_SK is unset (sandbox regression guard)", async () => {
     vi.mocked(LocalTEESignerClient.fromEnv).mockRejectedValueOnce(
-      new Error("TEE_GRUMPKIN_SK missing — set 32-byte hex or use LocalTEESignerClient.ephemeral for tests"),
+      new Error("TEE_SECP_SK missing — set 32-byte hex or use LocalTEESignerClient.ephemeral for tests"),
     )
 
     await expect(
       resolveTeeSigner(baseArgs({ env: { TEE_BACKEND: "local" } })),
-    ).rejects.toThrow(/TEE_GRUMPKIN_SK missing/)
+    ).rejects.toThrow(/TEE_SECP_SK missing/)
   })
 })

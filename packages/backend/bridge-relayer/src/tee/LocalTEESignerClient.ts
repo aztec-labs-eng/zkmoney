@@ -1,27 +1,25 @@
 /**
- * In-process TEE signer. Holds a Grumpkin scalar (for L2 note + exit attestation)
- * and a secp256k1 scalar (for L1 `_teeSignature` ECDSA over the final digest).
+ * In-process TEE signer. Holds a single secp256k1 private key that drives both
+ * L2 attestation (via `consume_signer_registration` with the secp256k1 pubkey)
+ * and L1 `_teeSignature` ECDSA over the final digest. The enclave dropped
+ * Grumpkin Schnorr signing in oxide commit 38f4ee0 — only secp256k1 remains.
  *
  * Keys come from env vars:
- *   TEE_GRUMPKIN_SK — 32-byte hex, used to derive the Grumpkin pubkey registered
- *                    on L2 via `consume_signer_registration`.
- *   TEE_SECP_SK    — 32-byte hex, drives the secp256k1 signer whose eth address
- *                    is the on-L1 `tee` arg in `registerTee`.
+ *   TEE_SECP_SK — 32-byte hex, drives the secp256k1 signer whose eth address
+ *                 derives from the pubkey on-chain in `TEEPortal.registerTee`.
  *
- * Or call {@link LocalTEESignerClient.ephemeral} for tests — generates fresh keys
- * (oxide's `LocalTeeSigner.random`). No on-disk persistence; restart re-registers.
+ * Or call {@link LocalTEESignerClient.ephemeral} for tests — generates a fresh
+ * key (oxide's `LocalTeeSigner.random`). No on-disk persistence; restart
+ * re-registers.
  *
- * This is the only signer impl wired in for sandbox + testnet today.
- * `RemoteTEESignerClient` is a stub pending real HTTP enclave plumbing.
+ * This is the only signer impl wired in for sandbox today. Testnet uses
+ * `RemoteTEESignerClient` against an enclave-attested signer.
  */
 
 import { Buffer32 } from "@aztec/foundation/buffer"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { Secp256k1Signer } from "@aztec/foundation/crypto/secp256k1-signer"
 
-import { LocalTeeSigner } from "@oxide/tee/signer.js"
-import { deriveGrumpkinPublicKey } from "@oxide/tee/grumpkin_schnorr.js"
-import type { BridgeContext } from "@oxide/tee/types.js"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import type { BridgeContext } from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -34,37 +32,43 @@ function parseHex32(hex: string, label: string): Buffer32 {
 }
 
 export class LocalTEESignerClient implements ITEESigner {
-  /** Delegate: oxide's signer owns the Grumpkin Schnorr + ECDSA crypto. */
+  /** Delegate: oxide's signer owns the secp256k1 crypto. */
   private readonly inner: LocalTeeSigner
 
   private constructor(inner: LocalTeeSigner) {
     this.inner = inner
   }
 
-  /** Construct from env vars. Throws if either key is missing or malformed. */
+  /** Construct from env vars. Throws if `TEE_SECP_SK` is missing or malformed.
+   *  Logs a deprecation warning if the obsolete `TEE_GRUMPKIN_SK` is still set
+   *  in the environment (it became dead code when the enclave dropped Grumpkin
+   *  Schnorr; stale `.env` files + CI secrets are operationally confusing if
+   *  silently ignored). */
   static async fromEnv(
     bridgeContext: BridgeContext,
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<LocalTEESignerClient> {
-    const grumpkinHex = env.TEE_GRUMPKIN_SK
+    if (env.TEE_GRUMPKIN_SK) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        "[LocalTEESignerClient] TEE_GRUMPKIN_SK is set but no longer used — " +
+          "the enclave dropped Grumpkin Schnorr signing (oxide commit 38f4ee0). " +
+          "Remove this env var from your .env / secrets.",
+      )
+    }
     const secpHex = env.TEE_SECP_SK
-    if (!grumpkinHex) {
-      throw new Error("TEE_GRUMPKIN_SK missing — set 32-byte hex or use LocalTEESignerClient.ephemeral for tests")
-    }
     if (!secpHex) {
-      throw new Error("TEE_SECP_SK missing — set 32-byte hex or use LocalTEESignerClient.ephemeral for tests")
+      throw new Error(
+        "TEE_SECP_SK missing — set 32-byte hex or use LocalTEESignerClient.ephemeral for tests",
+      )
     }
-    const grumpkinSk = GrumpkinScalar.fromString(grumpkinHex.startsWith("0x") ? grumpkinHex : `0x${grumpkinHex}`)
-    const grumpkinPk = await deriveGrumpkinPublicKey(grumpkinSk)
     const secpSk = parseHex32(secpHex, "TEE_SECP_SK")
-    const ecdsa = new Secp256k1Signer(secpSk)
-    const inner = new LocalTeeSigner(grumpkinSk, grumpkinPk, ecdsa, bridgeContext)
-    return new LocalTEESignerClient(inner)
+    return new LocalTEESignerClient(new LocalTeeSigner(secpSk, bridgeContext))
   }
 
-  /** Fresh in-memory keys. Sandbox tests only. */
-  static async ephemeral(bridgeContext: BridgeContext): Promise<LocalTEESignerClient> {
-    return new LocalTEESignerClient(await LocalTeeSigner.random(bridgeContext))
+  /** Fresh in-memory key. Sandbox tests only. */
+  static ephemeral(bridgeContext: BridgeContext): LocalTEESignerClient {
+    return new LocalTEESignerClient(LocalTeeSigner.random(bridgeContext))
   }
 
   get publicKey() {

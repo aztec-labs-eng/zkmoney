@@ -24,7 +24,7 @@ vi.mock("@oxide/l1-contracts/tee_portal.js", () => ({
 
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
-import type { BridgeContext } from "@oxide/tee/types.js"
+import type { BridgeContext } from "@oxide/oxide-lib/types.js"
 
 import { RemoteTEESignerClient } from "../../src/tee/RemoteTEESignerClient.js"
 
