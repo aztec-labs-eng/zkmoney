@@ -118,44 +118,6 @@ function HomeWithAccount() {
   } = useBottomSheet()
   const router = useRouter()
 
-  // Seed the contacts at root-tab mount. The Payments tab also reads
-  // ContactStorage and benefits from this seed; keeping it on Home means
-  // it runs on cold start regardless of which tab is opened first since Home
-  // is the default route.
-  useEffect(() => {
-    const seedContacts = async () => {
-      const contactStorage = ContactStorage.get()
-      await contactStorage.initialize()
-
-      const testContacts = [
-        {
-          name: "Maria Teixeira",
-          tag: "maria",
-          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-        },
-        {
-          name: "Theo",
-          tag: "theo",
-          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-        },
-        {
-          name: "Simply Jack",
-          tag: "simply-jack",
-          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
-        },
-      ]
-      for (const contact of testContacts) {
-        const existing = await contactStorage.findByTag(contact.tag)
-        if (!existing) {
-          try {
-            await contactStorage.addEntry(contact)
-          } catch {}
-        }
-      }
-    }
-    seedContacts().catch(console.warn)
-  }, [])
-
   useEffect(() => {
     if (IS_TEST_ACCOUNT && rollupAddress) {
       seedTestTags(rollupAddress).catch((err) =>
