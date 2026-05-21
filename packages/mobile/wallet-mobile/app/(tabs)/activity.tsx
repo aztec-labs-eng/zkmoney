@@ -36,6 +36,7 @@ import {
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
+import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { asyncStorageAdapter } from "../../src/platform"
 import { bridgePhaseSubline, buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 import {
@@ -412,6 +413,19 @@ export function transformTransactions(
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
         ? tx.kind
         : "send"
+    // paylink-create rows carry the share-sheet payload so taps from
+    // history can re-open the same SwiftUI sheet that appeared at
+    // creation. Pure pass-through from `tx.paylink` (the claim URL
+    // persisted by `TransactionStorage`); other transaction kinds leave
+    // this undefined.
+    const paylinkDetail = isPaylinkCreate
+      ? buildPaylinkHistoryDetail(
+          tx as PaylinkTransaction,
+          amountFormatted,
+          counterparty,
+          undefined,
+        )
+      : null
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -421,6 +435,7 @@ export function transformTransactions(
       pending,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
+      paylink: paylinkDetail ?? undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -649,9 +664,13 @@ function buildTxDetailDTO(
     tx.highLevelStatus === "cancelled" ||
     tx.highLevelStatus === "replaced"
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
+  // outgoingLink rows with a populated `paylink` carrier project to
+  // `kind: "paylink"` so the SwiftUI side renders the share sheet.
+  // Legacy rows without the carrier keep the generic transferSent layout.
+  const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
   return {
     id: tx.id,
-    kind: kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -683,6 +702,7 @@ function buildTxDetailDTO(
     // / `cancelled-local`) is layered onto this in `TxDetailWithRemediation`
     // because that information lives in the remediation hook.
     highLevelStatus: tx.highLevelStatus,
+    paylink: tx.paylink,
   }
 }
 
@@ -751,6 +771,14 @@ function TxDetailWithRemediation(props: {
    * wrapper's own state.
    */
   onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
+  /**
+   * Forwarded paylink share callbacks. Only fire for paylink-kind rows
+   * (where the SwiftUI sheet renders the share section). Other transfer
+   * rows render the generic detail layout, where the share section is
+   * unmounted and these callbacks never fire.
+   */
+  onCopyLink?: () => void
+  onShareLink?: () => void
 }) {
   const {
     baseDetail,
@@ -760,6 +788,8 @@ function TxDetailWithRemediation(props: {
     liveDetailedStatus,
     liveTxHash,
     onOpenExplorer,
+    onCopyLink,
+    onShareLink,
   } = props
   const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
@@ -938,6 +968,8 @@ function TxDetailWithRemediation(props: {
       onClose={onClose}
       onRequestRowCancel={onRequestRowCancel}
       onOpenExplorer={onOpenExplorer}
+      onCopyLink={onCopyLink}
+      onShareLink={onShareLink}
     />
   )
 }
@@ -1273,6 +1305,18 @@ export default function ActivityTab() {
     })
   }, [])
 
+  const handlePaylinkCopy = useCallback(async () => {
+    const url = liveSelectedTx?.paylink?.claimURL
+    if (!url) return
+    await Clipboard.setStringAsync(url)
+  }, [liveSelectedTx])
+
+  const handlePaylinkShare = useCallback(async () => {
+    const url = liveSelectedTx?.paylink?.claimURL
+    if (!url) return
+    await Share.share({ message: url })
+  }, [liveSelectedTx])
+
   useFocusEffect(
     useCallback(() => {
       return () => {
@@ -1477,6 +1521,8 @@ export default function ActivityTab() {
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
           // read the live detailedStatus + real txHash from the most
           // recent merge so the cancel router sees the up-to-date stage
           // AND uses the real txHash patched by `patchTxHashForQueue` (not
@@ -1504,6 +1550,8 @@ export default function ActivityTab() {
           detail={selectedTxJson}
           onClose={handleTxDetailClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
         />
       )}
     </View>

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -530,6 +531,18 @@ function HomeWithAccount() {
     })
   }, [])
 
+  const handlePaylinkCopy = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Clipboard.setStringAsync(url)
+  }, [topOverlay.selectedTx])
+
+  const handlePaylinkShare = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Share.share({ message: url })
+  }, [topOverlay.selectedTx])
+
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
   }, [])
@@ -806,6 +819,8 @@ function HomeWithAccount() {
           detail={selectedTxJson}
           onClose={handleTopOverlayClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
         />
       )}
     </View>
@@ -817,13 +832,17 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     deposit: "deposit",
     withdraw: "withdrawal",
     sent: "transferSent",
+    // outgoingLink rows with a populated `paylink` carrier render the
+    // share sheet (kind === "paylink"); rows missing the carrier (legacy
+    // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }
+  const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
   return {
     id: tx.id,
-    kind: kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -832,6 +851,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : { kind: "completed" },
     steps: [],
+    paylink: tx.paylink,
   }
 }
 

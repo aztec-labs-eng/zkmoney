@@ -90,6 +90,14 @@ export interface NativeHomeTransactionDTO {
    * `pendingTxStore.get` lookup wouldn't match.
    */
   txHash?: string
+  /**
+   * Populated for `kind === "outgoingLink"` rows. Carries the data the
+   * SwiftUI share sheet needs (claim URL + flavor-derived claim method +
+   * claim/refund status). Absent for legacy rows persisted before the
+   * paylink-from-history feature shipped — those fall back to the
+   * generic transfer detail layout.
+   */
+  paylink?: NativeSendFundsLinkSuccessDetail
 }
 
 export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
@@ -832,7 +840,7 @@ export interface NativeTxDetailInfoRowDTO {
 
 export interface NativeTxDetailDTO {
   id: string
-  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
+  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived" | "paylink"
   counterparty: string
   amountFormatted: string
   createdOn: string
@@ -887,6 +895,12 @@ export interface NativeTxDetailDTO {
   infoRows?: NativeTxDetailInfoRowDTO[]
   bottomAction?: "delete" | "none" | "viewOnEtherscan"
   explorerUrl?: string
+  /**
+   * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
+   * in paylink mode (same primitive `PaymentLinkSuccessStep` wraps
+   * post-creation). Required when `kind === "paylink"`.
+   */
+  paylink?: NativeSendFundsLinkSuccessDetail
 }
 
 /**
@@ -959,6 +973,16 @@ export interface NativeTxDetailViewProps extends ViewProps {
    */
   onRequestRowCancel?: () => void
   onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
+  /**
+   * Fires when the user taps Copy on the paylink share section. Only
+   * meaningful when `detail.kind === "paylink"`.
+   */
+  onCopyLink?: () => void
+  /**
+   * Fires when the user taps Share on the paylink share section. Only
+   * meaningful when `detail.kind === "paylink"`.
+   */
+  onShareLink?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
