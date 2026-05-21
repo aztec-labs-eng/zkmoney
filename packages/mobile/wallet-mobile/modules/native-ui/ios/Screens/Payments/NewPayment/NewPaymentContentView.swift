@@ -197,25 +197,45 @@ struct NewPaymentContentView: View {
         }
     }
 
+    @ViewBuilder
     private var recentContactsState: some View {
+        if contacts.isEmpty {
+            emptyContactsState
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent contacts")
+                    .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                    .foregroundColor(AppTheme.secondaryText)
+
+                contactsCard(contacts)
+
+                Button(action: {
+                    isSearchFocused = false
+                    onGoToContactsTap?()
+                }) {
+                    Text("Go to contacts")
+                        .font(.appCaption)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(ScaleButtonStyle())
+            }
+        }
+    }
+
+    private var emptyContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recent contacts")
+            Text("Contacts")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
-            contactsCard(contacts)
-
-            Button(action: {
-                isSearchFocused = false
-                onGoToContactsTap?()
-            }) {
-                Text("Go to contacts")
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-            }
-            .buttonStyle(ScaleButtonStyle())
+            Text("You have no contacts yet")
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 16)
+                .cardContainer()
         }
     }
 
@@ -323,6 +343,17 @@ struct NewPaymentContentView: View {
                 },
                 title: "Onchain transfer",
                 description: "Deposit or withdraw USDC to any wallet"
+            )
+
+            paymentMethodCard(
+                id: "claim-paylink",
+                customIcon: {
+                    DepositTrayIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
+                title: "Claim payment link",
+                description: "Redeem a link someone sent you"
             )
         }
     }

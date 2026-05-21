@@ -1,8 +1,8 @@
 {
-  "0.1.0": {
+  "0.0.1": {
     "adminAccount": {
       "address": {
-        "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
+        "testnet": "0x1d89857f7b201ff24699f0f559aad2c1a9cf7915f21acc362bf274e2befbc213",
         "mainnet": "",
         "sandbox": ""
       },
@@ -10,7 +10,7 @@
     },
     "sponsorFPC": {
       "address": {
-        "testnet": "0x0076525ad675835a0b4a4e405a7baa3ddc034247b1cde9c6222a9c47b1e5ac6b",
+        "testnet": "0x2317f129dfa2f82ffe9d3ec993143937eeba109e31540a16e6d5aba5e577d33e",
         "mainnet": "",
         "sandbox": ""
       },
@@ -18,7 +18,7 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x13945eb2c4903c7fc631caa298aaabc425df9161e518b3f35db4b815562e0a49",
+        "testnet": "0x2d18e3bb2722fa8558b758a239eeb159b53f7174ec29285436a3f256371e1621",
         "mainnet": "",
         "sandbox": ""
       },
@@ -26,7 +26,7 @@
     },
     "emailRegistry": {
       "address": {
-        "testnet": "0x0647a30e900e46490da5a6b09336edb7dd9ab129d9bd7964875798cc17843241",
+        "testnet": "0x27efac7f0151f8acc2464dfea00a051d70dc50a143cf97ae8246e7cb3050a5c6",
         "mainnet": "",
         "sandbox": ""
       },
@@ -34,7 +34,7 @@
     },
     "obsidionTokenBridge": {
       "address": {
-        "testnet": "0x0ed0efdca194173ce1063d2b62061a0a45cb764d58dd643287554918565304ac",
+        "testnet": "0x0936010ecd293e6fb3c34194dd2e7e1fc27a90374d63d77070bfdd3483af41ee",
         "mainnet": "",
         "sandbox": ""
       },
@@ -42,7 +42,7 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x04c9a20c26d60dd709663056c5b1c423ff76a43ed52d2bd46aab59ad7a111b73",
+        "testnet": "0x117fe672cf1ed362a375d9c09bcd4b74b4e278023f331bf1abd66237be51fea7",
         "mainnet": "",
         "sandbox": ""
       },
@@ -51,9 +51,9 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x3a9f72d0b3ece5b6a160b3b9eac6a55cd0286552",
-      "portal": "0x81e707dfda736722245ca2989c042a64eaba6fcc",
-      "factory": "0x2b7a7af897aa80f06bdca962e4b47767c53f1e47"
+      "token": "0x926bfe4c0a6f31cb3ec0c51198096ef1ec733a7e",
+      "portal": "0x7662b4814face5b59e1066ea63a131200acf129b",
+      "factory": "0x302d2104b9a68b249934431fc50edf2887c691dc"
     }
   }
 }

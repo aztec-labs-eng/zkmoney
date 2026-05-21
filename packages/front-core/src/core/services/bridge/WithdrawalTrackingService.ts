@@ -77,6 +77,13 @@ interface WithdrawSubmitResponse {
 export interface WithdrawalTrackingServiceOptions {
   store?: WithdrawalStorage
   relayerUrl: string
+  /**
+   * Extra headers to send on every relayer request. Used by deployments
+   * that gate the relayer at the edge (e.g. dev tier's CloudFront
+   * `X-Obsidion-Client` shared-secret check). Empty/undefined is fine
+   * for unauthenticated relayers (local sandbox).
+   */
+  relayerHeaders?: Record<string, string>
 }
 
 export class WithdrawalTrackingService {
@@ -84,6 +91,7 @@ export class WithdrawalTrackingService {
 
   private store: WithdrawalStorage
   private relayerUrl: string
+  private relayerHeaders: Record<string, string>
   /** Map from lowercased l2TxHash → timer handle for the NEXT scheduled tick. */
   private polls = new Map<string, ReturnType<typeof setTimeout>>()
   /** Records currently inside an awaited tick; stop() must not clear these. */
@@ -95,9 +103,14 @@ export class WithdrawalTrackingService {
   /** Pending stall-patch in-flight, keyed by lowercased l2TxHash. */
   private pendingStallPatches = new Set<string>()
 
-  private constructor(store: WithdrawalStorage, relayerUrl: string) {
+  private constructor(
+    store: WithdrawalStorage,
+    relayerUrl: string,
+    relayerHeaders: Record<string, string>,
+  ) {
     this.store = store
     this.relayerUrl = relayerUrl
+    this.relayerHeaders = relayerHeaders
   }
 
   /**
@@ -151,6 +164,7 @@ export class WithdrawalTrackingService {
       WithdrawalTrackingService.instance = new WithdrawalTrackingService(
         options.store!,
         options.relayerUrl,
+        options.relayerHeaders ?? {},
       )
     } else if (options) {
       const inst = WithdrawalTrackingService.instance
@@ -160,6 +174,12 @@ export class WithdrawalTrackingService {
       }
       if (options.relayerUrl !== undefined && options.relayerUrl !== inst.relayerUrl) {
         mismatched.push("relayerUrl")
+      }
+      if (
+        options.relayerHeaders !== undefined &&
+        JSON.stringify(options.relayerHeaders) !== JSON.stringify(inst.relayerHeaders)
+      ) {
+        mismatched.push("relayerHeaders")
       }
       if (mismatched.length > 0) {
         throw new Error(
@@ -418,6 +438,7 @@ export class WithdrawalTrackingService {
       const res = await fetchWithTimeout(
         `${this.relayerUrl}/withdraw/${record.jobId}`,
         POLL_FETCH_TIMEOUT_MS,
+        { headers: this.relayerHeaders },
       )
       if (res.status === 404) {
         const count = (this.consecutive404.get(key) ?? 0) + 1
@@ -551,11 +572,15 @@ export class WithdrawalTrackingService {
       if (this.stopping.has(key)) return null
 
       try {
-        const res = await fetchWithTimeout(`${this.relayerUrl}/withdraw`, POST_FETCH_TIMEOUT_MS, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
+        const res = await fetchWithTimeout(
+          `${this.relayerUrl}/withdraw`,
+          POST_FETCH_TIMEOUT_MS,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...this.relayerHeaders },
+            body: JSON.stringify(body),
+          },
+        )
 
         if (res.ok) {
           const parsed = (await res.json()) as WithdrawSubmitResponse

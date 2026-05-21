@@ -19,12 +19,12 @@ export class EmailRegistryService extends ServiceContractBase {
 
   constructor(
     wallet: ObsidionWallet,
-    backendUrl: string,
+    emailRegistryUrl: string,
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
     super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress)
-    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
+    this.emailRegistryStoreClient = new EmailRegistryStoreClient(emailRegistryUrl, networkId)
   }
 
   public async getEmailRegistryContract(): Promise<EmailRegistryContract> {

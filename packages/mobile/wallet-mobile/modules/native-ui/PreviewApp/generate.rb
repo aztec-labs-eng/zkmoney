@@ -32,7 +32,9 @@ SOURCE_DIRS = %w[Screens Components Theme Shapes Models].freeze
 # still inside its Native*ExpoView.swift file, the right fix is to split
 # the VM out (see PreviewApp/migrate_viewmodels.rb for the one-shot helper),
 # but you can also add the ContentView path here as a temporary measure.
-EXCLUDED_RELATIVE_PATHS = %w[].freeze
+EXCLUDED_RELATIVE_PATHS = %w[
+  Screens/MessagesInbox/MessagesInboxContentView.swift
+].freeze
 
 # Resources to bundle.
 ASSET_CATALOG = NATIVE_UI_IOS.join("Assets.xcassets")

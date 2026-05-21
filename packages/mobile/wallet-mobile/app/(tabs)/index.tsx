@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -107,7 +108,7 @@ function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd } = useBalance()
-  const { loadAssets } = useAssetContext()
+  const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
@@ -117,44 +118,6 @@ function HomeWithAccount() {
   } = useBottomSheet()
   const router = useRouter()
 
-  // Seed the contacts at root-tab mount. The Payments tab also reads
-  // ContactStorage and benefits from this seed; keeping it on Home means
-  // it runs on cold start regardless of which tab is opened first since Home
-  // is the default route.
-  useEffect(() => {
-    const seedContacts = async () => {
-      const contactStorage = ContactStorage.get()
-      await contactStorage.initialize()
-
-      const testContacts = [
-        {
-          name: "Maria Teixeira",
-          tag: "maria",
-          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-        },
-        {
-          name: "Theo",
-          tag: "theo",
-          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-        },
-        {
-          name: "Simply Jack",
-          tag: "simply-jack",
-          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
-        },
-      ]
-      for (const contact of testContacts) {
-        const existing = await contactStorage.findByTag(contact.tag)
-        if (!existing) {
-          try {
-            await contactStorage.addEntry(contact)
-          } catch {}
-        }
-      }
-    }
-    seedContacts().catch(console.warn)
-  }, [])
-
   useEffect(() => {
     if (IS_TEST_ACCOUNT && rollupAddress) {
       seedTestTags(rollupAddress).catch((err) =>
@@ -162,6 +125,48 @@ function HomeWithAccount() {
       )
     }
   }, [rollupAddress])
+
+  // Cold-start balance fetch. The `useAsset` hook in front-core fires its
+  // own `loadAssets` when `tokenService` is first created, but on a fresh
+  // app load that call can land before `ContractService` has resolved the
+  // USDC address from the registry. The resulting `initialTokens` ends
+  // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
+  // return, and `assets` is set to `[]` — leaving the home-screen balance
+  // stuck at $0.00 until the user pulls to refresh.
+  //
+  // Re-trigger the same fetch path as pull-to-refresh once `tokenService`
+  // is non-null. That's the right gate (not `obsidionAccount`) because:
+  //   1. `loadAssets` closes over `tokenService` and early-returns when
+  //      it's null — firing before then accomplishes nothing.
+  //   2. `TokenService.create` requires `ContractService` to look up the
+  //      token's contract address, so by the time `tokenService` is set
+  //      we know the registry is cached and `getContractAddress("USDC")`
+  //      will resolve immediately.
+  // One-shot ref guard so this doesn't re-fire on every render; the
+  // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
+  const coldStartBalanceFiredRef = useRef(false)
+  useEffect(() => {
+    if (!tokenService || coldStartBalanceFiredRef.current) return
+    coldStartBalanceFiredRef.current = true
+    void (async () => {
+      try {
+        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+        if (!usdcAddr) return
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      } catch (err) {
+        console.warn("[Home] cold-start balance fetch failed:", err)
+      }
+    })()
+  }, [tokenService, loadAssets])
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
@@ -408,6 +413,49 @@ function HomeWithAccount() {
     dispatchTopOverlay({ type: "SHOW", overlay: "qrScanner" })
   }, [])
 
+  // ─── Pull-to-refresh ─────────────────────────────────────────────────────
+  // `isRefreshing` drives the native `UIRefreshControl` spinner via the
+  // `NativeHomeView` prop bridge. We track two signals:
+  //
+  // - `pullInFlight`: set true while our handler is awaiting `loadAssets`.
+  // - `assetsLoading`: the context's global load flag, true while *any*
+  //   `loadAssets` call (ours OR a background listener like
+  //   `onIncomingTransfer`) is fetching balances.
+  //
+  // The spinner is bound to `pullInFlight || assetsLoading` so it stays
+  // visible until every concurrent load settles — important because we
+  // intentionally do NOT pass `bypassLoadingCheck: true`: forcing a
+  // concurrent simulation against the PXE while a background load is
+  // running yields malformed JSON-RPC error responses ("Cannot read
+  // property 'message' of undefined") and clobbers `assets` to `[]` via
+  // `getAssets`'s catch block.
+  const [pullInFlight, setPullInFlight] = useState(false)
+  const isRefreshing = pullInFlight || assetsLoading
+
+  const handleRefresh = useCallback(async () => {
+    if (pullInFlight) return
+    setPullInFlight(true)
+    try {
+      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      if (usdcAddr) {
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      }
+    } catch (err) {
+      console.warn("[Home] pull-to-refresh failed:", err)
+    } finally {
+      setPullInFlight(false)
+    }
+  }, [pullInFlight, loadAssets])
+
   const handleAvatarTap = useCallback(() => {
     if (!topOverlay.hasUnviewedStory) return
     dispatchTopOverlay({ type: "SHOW", overlay: "story" })
@@ -486,6 +534,18 @@ function HomeWithAccount() {
       console.warn("[Home] open explorer failed:", err)
     })
   }, [])
+
+  const handlePaylinkCopy = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Clipboard.setStringAsync(url)
+  }, [topOverlay.selectedTx])
+
+  const handlePaylinkShare = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Share.share({ message: url })
+  }, [topOverlay.selectedTx])
 
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
@@ -633,6 +693,8 @@ function HomeWithAccount() {
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
         onSeeAllTap={handleSeeAllTap}
+        isRefreshing={isRefreshing}
+        onRefresh={handleRefresh}
       />
 
       <NativeConnectWalletView
@@ -761,6 +823,8 @@ function HomeWithAccount() {
           detail={selectedTxJson}
           onClose={handleTopOverlayClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
         />
       )}
     </View>
@@ -772,21 +836,42 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     deposit: "deposit",
     withdraw: "withdrawal",
     sent: "transferSent",
+    // outgoingLink rows with a populated `paylink` carrier render the
+    // share sheet (kind === "paylink"); rows missing the carrier (legacy
+    // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }
+  const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
+  // Mirror activity.tsx's `buildTxDetailDTO` so the home detail sheet's
+  // status pill reads the same source of truth. Reading `tx.pending` in
+  // isolation collapses every non-pending state to "completed" and
+  // misreports failed/cancelled/replaced rows as "Successful" — see the
+  // home-vs-activity divergence on paylinks.
+  const isTerminal =
+    tx.highLevelStatus === "successful" ||
+    tx.highLevelStatus === "failed" ||
+    tx.highLevelStatus === "cancelled" ||
+    tx.highLevelStatus === "replaced"
+  const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
-    kind: kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
-    transactionId: tx.pending ? "Pending" : tx.id.slice(0, 12),
-    state: tx.pending
+    transactionId: showAsPending ? "Pending" : tx.id.slice(0, 12),
+    state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
+      : isTerminal && tx.highLevelStatus === "cancelled"
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
       : { kind: "completed" },
     steps: [],
+    highLevelStatus: tx.highLevelStatus,
+    paylink: tx.paylink,
   }
 }
 

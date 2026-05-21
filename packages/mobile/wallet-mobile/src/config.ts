@@ -70,6 +70,16 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
 
+// Shared-secret header for the dev tier's CloudFront edge gate on
+// relayer.<dev_zone>. The edge 401s any request lacking this header; see
+// iac/envs/dev/main.tf (origin_selector function). Collapses to {} when
+// no secret is set, so local sandbox / unauthenticated relayers don't
+// accidentally send an empty "X-Obsidion-Client" the edge would reject.
+const RELAYER_CLIENT_SECRET = process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET ?? ""
+export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
+  ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
+  : {}
+
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
     ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL

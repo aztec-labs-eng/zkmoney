@@ -56,7 +56,7 @@ import {
   type WithdrawalProvenance,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { RELAYER_URL } from "../config"
+import { RELAYER_URL, RELAYER_HEADERS } from "../config"
 import { useInFlowCancel } from "./useInFlowCancel"
 
 /**
@@ -383,7 +383,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setStep("sending")
 
       const store = WithdrawalStorage.get(asyncStorageAdapter)
-      const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
+      const tracker = WithdrawalTrackingService.get({
+        store,
+        relayerUrl: RELAYER_URL,
+        relayerHeaders: RELAYER_HEADERS,
+      })
       const lifecycle = TxLifecycleService.getInstance()
 
       // 1. Pre-POST persistence — record exists before the sign step so a crash
@@ -751,7 +755,11 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       return
     }
     const store = WithdrawalStorage.get(asyncStorageAdapter)
-    const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
+    const tracker = WithdrawalTrackingService.get({
+      store,
+      relayerUrl: RELAYER_URL,
+      relayerHeaders: RELAYER_HEADERS,
+    })
     const record = store.get(activeKey)
     if (!record?.l2TxHash) {
       // Pre-mine record — can't retry from the tracker's perspective.

@@ -1,8 +1,6 @@
 import {
   Network,
   AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
-  EMAIL_REGISTRY_URL,
-  SERVICE_PORTS,
   TESTNET_NODE_URL,
   EXPECTED_PAYLINK_CLASS_IDS,
   EXPECTED_TOKEN_CLASS_ID as CORE_EXPECTED_TOKEN_CLASS_ID,
@@ -31,13 +29,6 @@ export const AZTEC_NODE_URL =
   process.env.AZTEC_NODE_URL ??
   (NETWORK === Network.TESTNET ? TESTNET_NODE_URL : CORE_AZTEC_NODE_URL)
 
-// Backend URL (self-reference for paylink emails, etc.)
-export const BACKEND_URL =
-  process.env.BACKEND_URL ??
-  (NETWORK === Network.TESTNET
-    ? EMAIL_REGISTRY_URL
-    : `http://localhost:${SERVICE_PORTS.emailRegistry}/email`)
-
 // Contract class IDs (for validation). Sourced from the @obsidion/core/constants
 // auto-gen section so deploy.ts is the sole writer.
 export const EXPECTED_ESCROW_CLASS_ID = requireClassId(
@@ -56,10 +47,18 @@ export const MAX_EMAIL_LENGTH = 254 // RFC 5321 limit
 export const MAX_PAYLINK_LENGTH = 500 // Reasonable URL length limit
 export const MAX_TX_HASH_LENGTH = 66 // 0x + 64 hex characters
 export const AZTEC_ADDRESS_LENGTH = 66 // 0x + 64 hex characters for Aztec addresses
-export const ALLOWED_PAYLINK_DOMAINS = [
+// Paylink domain allowlist; env (comma-separated) overrides these sandbox/local defaults.
+const DEFAULT_ALLOWED_PAYLINK_DOMAINS = [
   "localhost",
   "127.0.0.1",
   "obsidion.xyz",
   "app.obsidion.xyz",
   "staging.obsidion.xyz",
+  "dev.zk.money",
 ]
+
+export const ALLOWED_PAYLINK_DOMAINS = (
+  process.env.ALLOWED_PAYLINK_DOMAINS
+    ? process.env.ALLOWED_PAYLINK_DOMAINS.split(",").map((s) => s.trim()).filter(Boolean)
+    : DEFAULT_ALLOWED_PAYLINK_DOMAINS
+)

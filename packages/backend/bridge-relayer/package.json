@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@aztec/accounts": "v4.3.0-rc.1",
+    "@aws-sdk/client-kms": "^3.658.0",
     "pg": "^8.13.1",
     "@aztec/aztec.js": "v4.3.0-rc.1",
     "@aztec/ethereum": "v4.3.0-rc.1",

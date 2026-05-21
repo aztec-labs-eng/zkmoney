@@ -9,9 +9,6 @@ public final class NativeAddContactSheetExpoView: ExpoView {
     let onSubmit = EventDispatcher()
     let onContactTap = EventDispatcher()
     let onDirectoryTap = EventDispatcher()
-    let onScanTap = EventDispatcher()
-    let onPaymentLinkTap = EventDispatcher()
-    let onOnchainTransferTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -25,12 +22,9 @@ public final class NativeAddContactSheetExpoView: ExpoView {
                 onDirectoryTap: { [weak self] id, name, tag in
                     self?.onDirectoryTap(["id": id, "name": name, "tag": tag])
                 },
-                onScanTap: { [weak self] in self?.onScanTap() },
                 onSubmit: { [weak self] tag, name in
                     self?.onSubmit(["tag": tag, "name": name])
-                },
-                onPaymentLinkTap: { [weak self] in self?.onPaymentLinkTap() },
-                onOnchainTransferTap: { [weak self] in self?.onOnchainTransferTap() }
+                }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

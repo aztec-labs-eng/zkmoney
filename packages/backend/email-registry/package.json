@@ -11,9 +11,7 @@
     "test:watch": "vitest",
     "db:up": "docker-compose up -d",
     "db:down": "docker-compose down",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:studio": "drizzle-kit studio",
+    "db:migrate": "tsx src/db/migrate.ts",
     "script:update-aud": "tsx src/scripts/update_aud.ts",
     "script:remove-aud": "tsx src/scripts/remove_aud.ts",
     "script:update-jwk": "tsx src/scripts/update_jwk.ts",
@@ -36,6 +34,7 @@
   "dependencies": {
     "@aztec/aztec.js": "v4.3.0-rc.1",
     "@aztec/stdlib": "v4.3.0-rc.1",
+    "@aws-sdk/client-sqs": "^3.658.0",
     "@zkpassport/poseidon2": "0.6.2",
     "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",

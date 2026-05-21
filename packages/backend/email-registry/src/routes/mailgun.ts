@@ -1,7 +1,8 @@
-// @ts-nocheck — deprecated, will be removed
+// MAILGUN_QUEUE_URL set → enqueue to SQS (durable, async); unset → synchronous Mailgun call.
 import FormData from "form-data" // form-data v4.0.1
 import Mailgun from "mailgun.js" // mailgun.js v11.1.0
 import express, { type Router, type RequestHandler } from "express"
+import { SQSClient, SendMessageCommand } from "@aws-sdk/client-sqs"
 import { computeAddress, deriveKeys } from "@aztec/stdlib/keys"
 import EscrowStore from "../escrowStore"
 import { AZTEC_NODE_URL, EXPECTED_ESCROW_CLASS_ID } from "../utils/constants"
@@ -17,9 +18,29 @@ import {
 import { logger } from "../utils/logger.js"
 import { type AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { TxHash, TxStatus } from "@aztec/stdlib/tx"
+import { TxHash } from "@aztec/stdlib/tx"
 import dotenv from "dotenv"
 dotenv.config()
+
+// Message shape consumed by src/lambda/mailgun-deliver.ts (DeliveryMessage).
+// Keep the producer here in lockstep with the Lambda's interface.
+interface DeliveryMessage {
+  paylinkId: string
+  to: string
+  subject: string
+  text?: string
+  html?: string
+}
+
+// Lazy singletons. Constructing the SQS client costs nothing on the sync path;
+// the Mailgun client only matters when MAILGUN_API_KEY is present.
+let sqsClient: SQSClient | null = null
+function getSqsClient(): SQSClient {
+  if (!sqsClient) {
+    sqsClient = new SQSClient({ region: process.env.AWS_REGION ?? "eu-west-2" })
+  }
+  return sqsClient
+}
 
 const router: Router = express.Router()
 
@@ -137,7 +158,11 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       return
     }
 
-    if (receipt.status !== TxStatus.SUCCESS && receipt.status !== TxStatus.PENDING) {
+    // Allow pending or successfully-executed txs through; reject dropped or reverted.
+    // Receipt helper methods replace the legacy `TxStatus.SUCCESS` enum compare —
+    // SUCCESS moved to `TxExecutionResult` on a separate field after the Aztec stdlib
+    // bump; the receipt now exposes both via convenience methods.
+    if (receipt.isDropped() || receipt.hasExecutionReverted()) {
       res.status(400).json({ error: "Transaction not successful, not sending email" })
       return
     }
@@ -206,59 +231,49 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
       }
     }
 
-    // Check if this contract address has already been used (with proper error handling)
-    try {
-      if (EscrowStore.hasContractAddress(escrowAddress.toString(), networkId)) {
-        const existingRecord = EscrowStore.getEscrowRecord(escrowAddress.toString(), networkId)
-        res.status(400).json({
-          error: "Contract address already used",
-          details: `This contract address was already used in transaction ${existingRecord?.txHash}`,
-        })
-        return
-      }
-    } catch (error) {
-      console.error("Error checking escrow store:", error)
+    // Dedup: has this escrow contract already been claimed? EscrowStore methods
+    // are async + return neverthrow `Result` after the Drizzle/Postgres migration.
+    const hasContractResult = await EscrowStore.hasContractAddress(
+      escrowAddress.toString(),
+      networkId,
+    )
+    if (hasContractResult.isErr()) {
+      console.error("EscrowStore.hasContractAddress failed:", hasContractResult.error)
       res.status(500).json({ error: "Internal server error" })
+      return
+    }
+    if (hasContractResult.value) {
+      const existingResult = await EscrowStore.getEscrowRecord(
+        escrowAddress.toString(),
+        networkId,
+      )
+      const existingTxHash = existingResult.isOk() ? existingResult.value?.txHash : undefined
+      res.status(400).json({
+        error: "Contract address already used",
+        details: `This contract address was already used in transaction ${existingTxHash ?? "unknown"}`,
+      })
       return
     }
 
     // Add the contract address to our store
-    try {
-      EscrowStore.addEscrowRecord(escrowAddress.toString(), txHash, networkId)
-    } catch (error) {
-      console.error("Error adding to escrow store:", error)
+    const addResult = await EscrowStore.addEscrowRecord(
+      escrowAddress.toString(),
+      txHash,
+      networkId,
+    )
+    if (addResult.isErr()) {
+      console.error("EscrowStore.addEscrowRecord failed:", addResult.error)
       res.status(500).json({ error: "Failed to record transaction" })
       return
     }
 
-    // Initialize Mailgun with error handling
-    if (!process.env.MAILGUN_API_KEY) {
-      console.error("MAILGUN_API_KEY not configured")
-      res.status(500).json({ error: "Email service not configured" })
-      return
-    }
-
-    const mailgun = new Mailgun(FormData)
-    const mg = mailgun.client({
-      username: "api",
-      key: process.env.MAILGUN_API_KEY,
-      // When you have an EU-domain, you must specify the endpoint:
-      // url: "https://api.eu.mailgun.net"
-    })
-
-    // Sanitize email before sending
     const sanitizedEmail = sanitizeEmail(email)
-
-    try {
-      const data = await mg.messages.create("mg.obsidion.xyz", {
-        from: "Obsidion Wallet <postmaster@mg.obsidion.xyz>",
-        to: [sanitizedEmail],
-        subject: "Obsidion Paylink",
-        text: `Hello!
+    const subject = "Obsidion Paylink"
+    const text = `Hello!
               You have a new paylink!
               ${paylink}
-              Someone has sent you an asset to your email address. Please claim this in the obsidion wallet app!`,
-        html: `<!DOCTYPE html>
+              Someone has sent you an asset to your email address. Please claim this in the obsidion wallet app!`
+    const html = `<!DOCTYPE html>
                <html>
                <head>
                  <meta charset="UTF-8">
@@ -282,7 +297,62 @@ const sendPaylinkEmail: RequestHandler = async (req, res, next) => {
                    <a href="${paylink}" style="color: #007bff; word-break: break-all;">${paylink}</a>
                  </p>
                </body>
-               </html>`,
+               </html>`
+
+    // Async path: enqueue to SQS for the mailgun-deliver Lambda/worker.
+    // The queue is FIFO with content_based_deduplication = true, so identical
+    // bodies sent within a 5-min window are dropped server-side — no explicit
+    // MessageDeduplicationId needed. MessageGroupId scopes ordering per paylink.
+    const queueUrl = process.env.MAILGUN_QUEUE_URL
+    if (queueUrl) {
+      const paylinkId = escrowAddress.toString()
+      const message: DeliveryMessage = {
+        paylinkId,
+        to: sanitizedEmail,
+        subject,
+        text,
+        html,
+      }
+      try {
+        await getSqsClient().send(
+          new SendMessageCommand({
+            QueueUrl: queueUrl,
+            MessageBody: JSON.stringify(message),
+            MessageGroupId: paylinkId,
+          }),
+        )
+        logger.log("Paylink email enqueued for delivery:", { paylinkId, to: sanitizedEmail })
+        res.status(202).json({ success: true, message: "Email queued for delivery" })
+      } catch (error) {
+        console.error("Failed to enqueue paylink email:", error)
+        res.status(500).json({ error: "Failed to queue email", details: {} })
+      }
+      return
+    }
+
+    // Sync path: in-handler Mailgun call. Used on dev / local where the
+    // SQS+worker pipeline isn't provisioned.
+    if (!process.env.MAILGUN_API_KEY) {
+      console.error("MAILGUN_API_KEY not configured and MAILGUN_QUEUE_URL not set")
+      res.status(500).json({ error: "Email service not configured" })
+      return
+    }
+
+    const mailgun = new Mailgun(FormData)
+    const mg = mailgun.client({
+      username: "api",
+      key: process.env.MAILGUN_API_KEY,
+      // When you have an EU-domain, you must specify the endpoint:
+      // url: "https://api.eu.mailgun.net"
+    })
+
+    try {
+      const data = await mg.messages.create("mg.obsidion.xyz", {
+        from: "Obsidion Wallet <postmaster@mg.obsidion.xyz>",
+        to: [sanitizedEmail],
+        subject,
+        text,
+        html,
       })
 
       logger.log("Email sent successfully:", data)

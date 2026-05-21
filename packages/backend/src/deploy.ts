@@ -74,9 +74,7 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
-/**
- * Network-specific default configurations
- */
+// Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
   sandbox: {
     nodeUrl: AZTEC_NODE_URL,
@@ -750,10 +748,7 @@ async function patchAndCompilePaylinks(
           `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
       )
     }
-    const pascalName = contractDir
-      .split("_")
-      .map((s) => s[0].toUpperCase() + s.slice(1))
-      .join("")
+    const pascalName = contractName[0].toUpperCase() + contractName.slice(1)
     const artifactJsonPath = resolve(
       repoRoot,
       `packages/contracts/src/artifacts/target/${contractDir}/${contractDir}-${pascalName}.json`,
@@ -1057,6 +1052,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
+
+  if (!l1RpcUrl) {
+    throw new Error(
+      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
+        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+    )
+  }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
@@ -1068,12 +1070,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
-  const backendUrl =
-    options.backendUrl ??
+  const emailRegistryUrl =
+    options.emailRegistryUrl ??
     (network === Network.SANDBOX
-      ? process.env.BACKEND_URL_SANDBOX
-      : process.env.BACKEND_URL_TESTNET) ??
-    process.env.BACKEND_URL ??
+      ? process.env.EMAIL_REGISTRY_URL_SANDBOX
+      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+    process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
@@ -1144,8 +1146,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1ChainId,
       )
     } else {
+      // Anvil mnemonic is sandbox-only.
+      const mnemonic =
+        options.l1Mnemonic ||
+        (network === Network.SANDBOX ? ANVIL_TEST_MNEMONIC : undefined)
+      if (!mnemonic) {
+        throw new Error(
+          `L1 signer not configured for network=${network}. Provide L1_PRIVATE_KEY or ` +
+            `--l1Mnemonic. The Anvil test mnemonic is only valid for sandbox.`,
+        )
+      }
       l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-        options.l1Mnemonic || ANVIL_TEST_MNEMONIC,
+        mnemonic,
         options.l1HdIndex || 0,
         l1RpcUrl,
         l1ChainId,
@@ -1161,14 +1173,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log("\n👤 Step C: Setting up admin account...")
 
   const adminSalt = options.adminSalt ?? Fr.ONE
-  const adminSecretKey =
-    options.adminSecretKey ??
-    (process.env.ADMIN_SECRET_KEY ? Fr.fromString(process.env.ADMIN_SECRET_KEY) : Fr.random())
 
+  // ADMIN_SECRET_KEY must come from env; we won't auto-generate (leaks to logs).
   if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
-    console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
-    console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
+    throw new Error(
+      "ADMIN_SECRET_KEY is required. Generate one out-of-band (e.g. `openssl rand -hex 32`) " +
+        "and provide it via env or the configured secret manager.",
+    )
   }
+
+  const adminSecretKey =
+    options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
 
   const { adminAccount, adminAddress } = await bootstrapAdminAccount(
     wallet,
@@ -1555,8 +1570,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   await deployIfNeeded(
     DEFAULT_CONTRACTS.emailRegistry,
     async () => {
-      if (!googleClientId || !backendUrl) {
-        throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
+      if (!googleClientId || !emailRegistryUrl) {
+        throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
       }
 
       const networkId =
