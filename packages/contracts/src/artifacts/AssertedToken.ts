@@ -173,7 +173,7 @@ admin: {
                         }
                     }
                 ],
-                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                "path": "asserted_token_lib::aztec::protocol_types::address::aztec_address::AztecAddress"
             }
         },
         {
@@ -188,7 +188,7 @@ admin: {
                         }
                     }
                 ],
-                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
+                "path": "asserted_token_lib::aztec::protocol_types::address::aztec_address::AztecAddress"
             }
         },
         {

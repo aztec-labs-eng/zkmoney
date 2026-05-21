@@ -1168,9 +1168,24 @@ importers:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@4.3.6)'
     devDependencies:
+      '@jest/globals':
+        specifier: ^30.0.0
+        version: 30.4.1
+      '@swc/core':
+        specifier: ^1.10.12
+        version: 1.15.24
+      '@swc/jest':
+        specifier: ^0.2.36
+        version: 0.2.39(@swc/core@1.15.24)
+      '@types/jest':
+        specifier: ^30.0.0
+        version: 30.0.0
       '@types/node':
         specifier: ^22.15.17
         version: 22.19.17
+      jest:
+        specifier: ^30.0.0
+        version: 30.4.2(@types/node@22.19.17)(esbuild-register@3.6.0(esbuild@0.27.7))(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@22.19.17)(typescript@5.7.3))
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -1275,6 +1290,9 @@ importers:
       '@aztec/foundation':
         specifier: 4.3.0-nightly.20260513
         version: 4.3.0-nightly.20260513
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@jest/globals':
         specifier: ^30.0.0

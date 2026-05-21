@@ -15,10 +15,11 @@
 //   3. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
-//   5. Stub `vendor/oxide/noir-projects/asserted_token_escape_door/target/
-//      asserted_token_escape_door.json` — needed only because oxide-client's
-//      index re-exports forced_exit.ts which JSON-imports this. The
-//      frozen-archive path isn't exercised here; runtime values are unused.
+//   5. Stub both escape-door artifacts under
+//      `vendor/oxide/noir-projects/{frozen_notes,frozen_message}_escape_door/target/`
+//      — needed only because oxide-client's index re-exports modules that
+//      JSON-import these. The frozen-archive path isn't exercised here;
+//      runtime values are unused.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
 // Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
@@ -42,18 +43,23 @@ const SENTINELS = {
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
   abis: resolve(YARN_PROJECT, "l1-contracts/src/abis/TEEPortal.ts"),
-  escapeDoorArtifact: resolve(
+  frozenNotesArtifact: resolve(
     VENDOR_ROOT,
-    "noir-projects/asserted_token_escape_door/target/asserted_token_escape_door.json",
+    "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
+  ),
+  frozenMessageArtifact: resolve(
+    VENDOR_ROOT,
+    "noir-projects/frozen_message_escape_door/target/frozen_message_escape_door.json",
   ),
 }
 
-// Topological order: leaves first.
+// Topological order: leaves first. tee must build before escape-door-proof
+// (which imports `@oxide/tee/types.js` at f3dab94+).
 const PACKAGES = [
   "tee-attestation",
   "l1-contracts",
-  "escape-door-proof",
   "tee",
+  "escape-door-proof",
   "oxide-client",
 ]
 
@@ -94,10 +100,17 @@ if (!existsSync(SENTINELS.abis)) {
   run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
 }
 
-if (!existsSync(SENTINELS.escapeDoorArtifact)) {
-  console.error("Stubbing asserted_token_escape_door.json (frozen-archive path; unused here)")
-  mkdirSync(dirname(SENTINELS.escapeDoorArtifact), { recursive: true })
-  writeFileSync(SENTINELS.escapeDoorArtifact, "{}\n")
+// Stub the two escape-door artifacts that @oxide/escape-door-proof
+// JSON-imports. Renamed from `asserted_token_escape_door.json` after
+// the vendor bump to f3dab94 split the circuit into frozen_notes and
+// frozen_message variants. Runtime values are unused here — the
+// frozen-archive path isn't exercised by the wallet.
+for (const stub of [SENTINELS.frozenNotesArtifact, SENTINELS.frozenMessageArtifact]) {
+  if (!existsSync(stub)) {
+    console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
+    mkdirSync(dirname(stub), { recursive: true })
+    writeFileSync(stub, "{}\n")
+  }
 }
 
 // --- tsc build per package -------------------------------------------------
@@ -116,6 +129,27 @@ if (!tsc) {
   process.exit(1)
 }
 
+// Write a sibling tsconfig.build.json that extends the vendored tsconfig but
+// excludes *.test.ts. The vendored packages don't ship @types/jest at the
+// pnpm-workspace level (oxide's CI yarn-install does), so test files trip
+// "Cannot find name 'describe'". The override is idempotent and lives inside
+// the submodule tree (untracked); cleaner than editing the vendored tsconfig.
+function writeBuildConfig(pkgDir) {
+  const overridePath = resolve(pkgDir, "tsconfig.build.json")
+  writeFileSync(
+    overridePath,
+    JSON.stringify(
+      {
+        extends: "./tsconfig.json",
+        exclude: ["**/*.test.ts"],
+      },
+      null,
+      2,
+    ) + "\n",
+  )
+  return overridePath
+}
+
 for (const pkg of PACKAGES) {
   const dir = resolve(YARN_PROJECT, pkg)
   const dest = resolve(dir, "dest")
@@ -124,5 +158,6 @@ for (const pkg of PACKAGES) {
     continue
   }
   console.error(`Building @oxide/${pkg} dest/ ...`)
-  execFileSync(tsc, ["-p", resolve(dir, "tsconfig.json")], { stdio: "inherit" })
+  const buildConfig = writeBuildConfig(dir)
+  execFileSync(tsc, ["-p", buildConfig], { stdio: "inherit" })
 }
