@@ -23,9 +23,16 @@ class AddContactSheetViewModel: ObservableObject {
     func setInitialTag(_ value: String) {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         initialTag = trimmed
-        if !visible {
-            searchText = trimmed
-        }
+        // Always mirror to `searchText`. Both `initialTag` and `visible`
+        // arrive in the same render from TS's `open(tag)` call, but Expo
+        // wraps each Prop in `DispatchQueue.main.async`, so the order in
+        // which they reach the main queue is non-deterministic. If
+        // `visible` lands first, its `didSet` reads a still-empty
+        // `initialTag` and clears `searchText`; the subsequent
+        // `setInitialTag` then has to (re-)apply the prefilled value
+        // unconditionally, otherwise the user lands on an empty search
+        // field even though TS passed the typed query.
+        searchText = trimmed
     }
 }
 

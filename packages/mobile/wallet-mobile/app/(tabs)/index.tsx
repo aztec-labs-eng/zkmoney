@@ -108,7 +108,7 @@ function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd } = useBalance()
-  const { loadAssets, assetsLoading } = useAssetContext()
+  const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
@@ -163,6 +163,48 @@ function HomeWithAccount() {
       )
     }
   }, [rollupAddress])
+
+  // Cold-start balance fetch. The `useAsset` hook in front-core fires its
+  // own `loadAssets` when `tokenService` is first created, but on a fresh
+  // app load that call can land before `ContractService` has resolved the
+  // USDC address from the registry. The resulting `initialTokens` ends
+  // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
+  // return, and `assets` is set to `[]` — leaving the home-screen balance
+  // stuck at $0.00 until the user pulls to refresh.
+  //
+  // Re-trigger the same fetch path as pull-to-refresh once `tokenService`
+  // is non-null. That's the right gate (not `obsidionAccount`) because:
+  //   1. `loadAssets` closes over `tokenService` and early-returns when
+  //      it's null — firing before then accomplishes nothing.
+  //   2. `TokenService.create` requires `ContractService` to look up the
+  //      token's contract address, so by the time `tokenService` is set
+  //      we know the registry is cached and `getContractAddress("USDC")`
+  //      will resolve immediately.
+  // One-shot ref guard so this doesn't re-fire on every render; the
+  // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
+  const coldStartBalanceFiredRef = useRef(false)
+  useEffect(() => {
+    if (!tokenService || coldStartBalanceFiredRef.current) return
+    coldStartBalanceFiredRef.current = true
+    void (async () => {
+      try {
+        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+        if (!usdcAddr) return
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      } catch (err) {
+        console.warn("[Home] cold-start balance fetch failed:", err)
+      }
+    })()
+  }, [tokenService, loadAssets])
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
