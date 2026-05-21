@@ -517,7 +517,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - OpenSSL-Universal (3.3.3001)
+  - OpenSSL-Universal (3.6.0000)
   - RCT-Folly (2024.11.18.00):
     - boost
     - DoubleConversion
@@ -3817,7 +3817,7 @@ SPEC CHECKSUMS:
   NitroModules: 1ef0796714251dbdaea49af187e291d8b6a7c5ea
   noirc-abi-rn: b7d1ec71fee681ce4906fc13e3fb653a2a429ef4
   op-sqlite: 7c40c4ca62dff02575ead4a0284dfee0e6838be8
-  OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
+  OpenSSL-Universal: 9110d21982bb7e8b22a962b6db56a8aa805afde7
   RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
   RCTDeprecation: 5eb1d2eeff5fb91151e8a8eef45b6c7658b6c897
   RCTRequired: cebcf9442fc296c9b89ac791dfd463021d9f6f23
