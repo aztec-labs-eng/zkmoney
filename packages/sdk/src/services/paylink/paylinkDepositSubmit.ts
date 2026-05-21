@@ -4,7 +4,7 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import type { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 import type { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../../obsidion/cancel/abort.js"

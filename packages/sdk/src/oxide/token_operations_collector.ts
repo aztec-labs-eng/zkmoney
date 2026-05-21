@@ -28,14 +28,14 @@ import {
   TxHash,
 } from "@aztec/stdlib/tx"
 
-import { extractMetadata } from "@oxide/tee/da_extractors.js"
+import { extractMetadata } from "@oxide/oxide-lib/da_extractors.js"
 import type {
   DepositClaim,
   NoteData,
   OutboxExit,
   SpendValidationData,
   TokenOperation,
-} from "@oxide/tee/types.js"
+} from "@oxide/oxide-lib/types.js"
 
 import { produceAncestorEffectsHints } from "@oxide/oxide-client/produce_ancestor_effects_hints.js"
 import { fetchSignerApprovalWitness } from "@oxide/oxide-client/signer_approval.js"
@@ -229,8 +229,7 @@ export async function buildTokenOperation(
       const signerApprovalWitness = await fetchSignerApprovalWitness(
         node,
         tokenAddress,
-        creationMetadata.pubKeyX,
-        creationMetadata.pubKeyY,
+        creationMetadata.publicKey(),
         anchorBlockHash,
       )
 
@@ -290,8 +289,8 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
     signature: {
       sLo: data[8]!,
       sHi: data[9]!,
-      eLo: data[10]!,
-      eHi: data[11]!,
+      rLo: data[10]!,
+      rHi: data[11]!,
     },
     creationTxHash: TxHash.fromField(data[12]!),
   }

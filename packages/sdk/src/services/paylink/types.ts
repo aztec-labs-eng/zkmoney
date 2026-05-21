@@ -28,7 +28,7 @@ import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { TokenService } from "../TokenService.js"
 import type {
   BaseClaimInput,

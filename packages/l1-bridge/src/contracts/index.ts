@@ -272,6 +272,9 @@ export const TEEPortalAbi = [
     stateMutability: "nonpayable",
   },
   {
+    // Upstream dropped `_tee: address` — the portal derives the eth address
+    // on-chain from `(pubKeyX, pubKeyY)` via keccak (see TEERegistrationLib
+    // at 6f6cf248). 5 args, not 6.
     name: "registerTee",
     type: "function",
     inputs: [
@@ -279,7 +282,6 @@ export const TEEPortalAbi = [
       { name: "_signature", type: "bytes" },
       { name: "_teePubKeyX", type: "bytes32" },
       { name: "_teePubKeyY", type: "bytes32" },
-      { name: "_tee", type: "address" },
       { name: "_x25519PubKey", type: "bytes32" },
     ],
     outputs: [

@@ -31,16 +31,16 @@ import {
   type L2SubmitContext,
   type Operation,
 } from "../oxide/index.js"
-import { getWithdrawContentHash } from "@oxide/tee/oxide/content_hash.js"
+import { getWithdrawContentHash } from "@oxide/oxide-lib/content_hash.js"
 import {
   TEEMetadata,
   type DepositClaim,
   type OutboxExit,
   type TeeSigner,
-} from "@oxide/tee/types.js"
+} from "@oxide/oxide-lib/types.js"
 
 // Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
-// can consume it without depending on `@oxide/tee` directly. Per the
+// can consume it without depending on `@oxide/oxide-lib` directly. Per the
 // project memory, `sdk-mobile` only forwards the SDK barrel — no subpath
 // imports — so this re-export is the supported integration point.
 export type { TeeSigner }
@@ -67,7 +67,7 @@ export interface LoadTeeSignerOptions {
  * Throws when:
  *   - the binding does not exist (TEE never registered)
  *   - the binding's PCR0 is not in the portal's approved set
- *   - the attestation's `(grumpkin pubkey, x25519 pubkey)` do not match
+ *   - the attestation's `(secp256k1 pubkey, x25519 pubkey)` do not match
  *     the binding's keys
  *   - the underlying HTTP `getAttestation` call times out or rejects
  *
@@ -361,7 +361,7 @@ export async function buildTeeOperation(
     createdNotes.map(async (note, j) => {
       const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
       const sig = signatures[j]!
-      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi])
+      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
     }),
   )
   const dummyCapsules = await Promise.all(
@@ -383,7 +383,7 @@ export async function buildTeeOperation(
       const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
       const sig = exitSignatures[k]!
-      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.eLo, sig.eHi])
+      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
     }),
   )
 
@@ -406,11 +406,7 @@ export async function buildTeeOperation(
         buildTeeRequiredNullifiersCapsule(tokenContract.address, requiredNullifiers),
         buildTeeMetadataCapsule(
           tokenContract.address,
-          new TEEMetadata(
-            signer.publicKey.x,
-            signer.publicKey.y,
-            await opAnchorBlockHeader.hash(),
-          ),
+          TEEMetadata.fromPublicKey(signer.publicKey, await opAnchorBlockHeader.hash()),
         ),
         buildTeeExitMessageHashesCapsule(tokenContract.address, exitMessageHashes),
       ],

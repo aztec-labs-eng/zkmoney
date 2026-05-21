@@ -60,7 +60,7 @@ import type {
   SpendMetadata,
   SpendMetadataResolver,
 } from "@oxide/oxide-client/token_operations_collector.js"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 const DOMAIN = "https://claim.zk.money"
 

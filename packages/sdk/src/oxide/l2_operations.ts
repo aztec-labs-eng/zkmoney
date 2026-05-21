@@ -33,7 +33,7 @@ import type { OffchainEffect, TxReceipt } from "@aztec/stdlib/tx"
 import type {
   SignTokenOperationOutput,
   TokenOperation,
-} from "@oxide/tee/types.js"
+} from "@oxide/oxide-lib/types.js"
 
 /**
  * Wallet + node + fee context shared across submissions.

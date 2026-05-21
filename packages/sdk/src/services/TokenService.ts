@@ -22,7 +22,7 @@ import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export type Token = {
   address: string

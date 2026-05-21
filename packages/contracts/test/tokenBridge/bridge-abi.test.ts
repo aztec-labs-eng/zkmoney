@@ -9,8 +9,9 @@
  *   - withdraw(from: AztecAddress, l1_recipient: EthAddress, amount: u128)
  *   - transfer_private_to_private(from: AztecAddress, to: AztecAddress, amount: u128, _nonce: Field)
  *   - balance_of_private(owner: AztecAddress) -> u128
- *   - consume_signer_registration(tee: EthAddress, pub_key_x: Field,
- *                                 pub_key_y: Field, message_leaf_index: Field)
+ *   - consume_signer_registration(pub_key_x_hi: Field, pub_key_x_lo: Field,
+ *                                 pub_key_y_hi: Field, pub_key_y_lo: Field,
+ *                                 message_leaf_index: Field)
  *
  * And forbids the legacy obsidion-only names:
  *   - claim_private
@@ -195,21 +196,25 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[0].type.path).toMatch(/AztecAddress$/)
     })
 
-    it("consume_signer_registration(tee, pub_key_x, pub_key_y, message_leaf_index)", () => {
+    it("consume_signer_registration(pub_key_x_hi, pub_key_x_lo, pub_key_y_hi, pub_key_y_lo, message_leaf_index)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "consume_signer_registration")
       expect(fn, "consume_signer_registration missing").toBeDefined()
       const params = userVisibleParams(fn!)
       expect(params.map((p) => p.name)).toEqual([
-        "tee",
-        "pub_key_x",
-        "pub_key_y",
+        "pub_key_x_hi",
+        "pub_key_x_lo",
+        "pub_key_y_hi",
+        "pub_key_y_lo",
         "message_leaf_index",
       ])
-      expect(params[0].type.path).toMatch(/EthAddress$/)
+      // All 5 args are bare fields (the contract recombines the halves
+      // and recomputes the eth address from the secp pubkey on-chain).
+      expect(params[0].type.kind).toBe("field")
       expect(params[1].type.kind).toBe("field")
       expect(params[2].type.kind).toBe("field")
       expect(params[3].type.kind).toBe("field")
+      expect(params[4].type.kind).toBe("field")
     })
   })
 

@@ -9,12 +9,13 @@
 //     un-exported. Re-implementing it here keeps obsidion compileable
 //     without a vendor edit. Parity vs. oxide is enforced by the JSON
 //     vectors in `oxide-parity.test.ts`.
-//   - `computeRegisterSignerContentHash` — no oxide equivalent; the
-//     `consume_signer_registration` seam this drives is replaced by
-//     oxide's `registerTee`/`addTee` machinery elsewhere.
+//   - `computeRegisterSignerContentHash` — mirrors the L1→L2 message
+//     digest L1's `TEERegistrationLib` emits for `registerTee`. No
+//     internal caller; exported for downstream consumers that want to
+//     verify register-signer message membership.
 //
 // Source of truth for the cross-impl bytes is
-// `vendor/oxide/yarn-project/tee/src/oxide/content_hash.ts`.
+// `vendor/oxide/yarn-project/oxide-lib/src/content_hash.ts`.
 
 import { Fr } from "@aztec/aztec.js/fields"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
@@ -26,8 +27,8 @@ import {
   computeStealthRecipientHash as oxideComputeStealthRecipientHash,
   getClaimContentHash as oxideGetClaimContentHash,
   getWithdrawContentHash as oxideGetWithdrawContentHash,
-} from "@oxide/tee/oxide/content_hash.js"
-import { BRIDGE_CONSTANT_SECRET_HASH } from "@oxide/tee/types.js"
+} from "@oxide/oxide-lib/content_hash.js"
+import { BRIDGE_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/types.js"
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Address, Hex } from "viem"
@@ -160,27 +161,27 @@ function be32(value: bigint): Uint8Array {
   return out
 }
 
-function ethAddressToField32(address: Address): Uint8Array {
-  const out = new Uint8Array(32)
-  const addrBytes = hexToBytes(address.slice(2).padStart(40, "0"))
-  out.set(addrBytes, 12)
-  return out
-}
-
+/**
+ * Mirror of L1 `TEERegistrationLib`'s register-signer message content hash.
+ * Upstream `TEEPortal.registerTee` at 6f6cf248 emits the L1→L2 inbox message
+ * with `sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)",
+ * x, y))` — the eth address is derived on-chain from the pubkey and is NOT
+ * part of the message preimage. Helper unused internally today, but exported
+ * via `@obsidion/l1-bridge/hash` for any downstream consumer that wants to
+ * verify membership without re-implementing the digest.
+ */
 export function computeRegisterSignerContentHash(
-  tee: Address,
   pubKeyX: bigint,
   pubKeyY: bigint,
 ): Hex {
-  const selectorPreimage = new TextEncoder().encode("register_signer(address,bytes32,bytes32)")
+  const selectorPreimage = new TextEncoder().encode("register_signer(bytes32,bytes32)")
   const selectorHash = keccak256(Buffer.from(selectorPreimage))
   const selector = Uint8Array.prototype.slice.call(selectorHash, 0, 4)
 
-  const data = new Uint8Array(100)
+  const data = new Uint8Array(68)
   data.set(selector, 0)
-  data.set(ethAddressToField32(tee), 4)
-  data.set(be32(pubKeyX % Fr.MODULUS), 36)
-  data.set(be32(pubKeyY % Fr.MODULUS), 68)
+  data.set(be32(pubKeyX % Fr.MODULUS), 4)
+  data.set(be32(pubKeyY % Fr.MODULUS), 36)
 
   return sha256ToField([Buffer.from(data)]).toString() as Hex
 }

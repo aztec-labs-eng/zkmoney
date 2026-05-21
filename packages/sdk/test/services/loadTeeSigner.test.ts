@@ -20,7 +20,7 @@ import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
 import { loadTeeSigner } from "../../src/services/teeOperation.js"
 import { ServiceBase } from "../../src/services/ServiceBase.js"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 const FAKE_PORTAL_ADDRESS = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3" as const
 const FAKE_VIEM_CLIENT = { chain: { id: 11155111 } } as any

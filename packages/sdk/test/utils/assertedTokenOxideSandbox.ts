@@ -26,7 +26,7 @@ import {
   mintTestTokens,
 } from "@obsidion/l1-bridge"
 import { L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
-import { LocalTeeSigner } from "@oxide/tee/signer.js"
+import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
 import { submit } from "@oxide/oxide-client/l2_operations.js"
 import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
@@ -96,6 +96,9 @@ export async function tryDeploySandboxTeePortalStack(
     {
       pubKeyX: teeSigner.publicKey.x,
       pubKeyY: teeSigner.publicKey.y,
+      // ethAddress is derived on-chain from the secp pubkey; TEEDraftKeys keeps
+      // the field for the post-registration eth-address lookup helpers, but the
+      // fixture no longer takes it as a separate input.
       ethAddress: teeSigner.ethAddress,
       encryptionPublicKey: teeSigner.encryptionPublicKey,
     },

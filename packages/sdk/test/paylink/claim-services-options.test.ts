@@ -23,7 +23,7 @@ import { PaylinkEmailClaimService } from "../../src/services/paylink/claimServic
 import { PaylinkZKPNameClaimService } from "../../src/services/paylink/claimServices/PaylinkZKPNameClaimService.js"
 import type { ClaimSubmitContext } from "../../src/services/paylink/types.js"
 import type { TokenService } from "../../src/services/TokenService.js"
-import type { TeeSigner } from "@oxide/tee/types.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 
 // Stub `ClaimSubmitContext` for the spy-based dispatch tests. The leaves call

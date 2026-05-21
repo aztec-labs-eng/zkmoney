@@ -23,7 +23,7 @@ import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import type { OriginalFlowKind } from "@obsidion/proving-progress"
-import { type TeeSigner } from "@oxide/tee/types.js"
+import { type TeeSigner } from "@oxide/oxide-lib/types.js"
 import {
   type BuildTeeOperationSendOpts,
   dedupeByAddressString,

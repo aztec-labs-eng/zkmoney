@@ -32,7 +32,6 @@ import {
   generateTestAttestation,
   type TestAttestationFixture,
 } from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
-import type { Fr } from "@aztec/aztec.js/fields"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -295,8 +294,8 @@ export { loadArtifact }
 /** TEE signing keys the operator wants registered. The fixture binds these
  *  via `computeAttestationUserData`. Sourced from `LocalTEESignerClient`. */
 export interface TEEDraftKeys {
-  pubKeyX: Fr
-  pubKeyY: Fr
+  pubKeyX: Buffer32
+  pubKeyY: Buffer32
   ethAddress: EthAddress
   encryptionPublicKey: Buffer32
 }
@@ -384,7 +383,8 @@ export async function deployBridgeContractsWithRealNitro(
   const fixture = generateTestAttestation({
     pubKeyX: teeKeys.pubKeyX,
     pubKeyY: teeKeys.pubKeyY,
-    ethAddress: teeKeys.ethAddress,
+    // ethAddress is derived from (pubKeyX || pubKeyY) on-chain (and inside
+    // the fixture); no longer an explicit input.
     x25519PubKey: teeKeys.encryptionPublicKey,
     timestampMillis: options.l1ChainTimestampMillis,
   })
