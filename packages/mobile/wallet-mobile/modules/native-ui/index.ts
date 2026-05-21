@@ -310,15 +310,9 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
    *  `tag` (`@x.zk.money`). The TS side adds it to ContactStorage
    *  directly using the address from its directory map — no resolveL2. */
   onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  /** User tapped the scan icon in the search row. */
-  onScanTap?: () => void
   /** User tapped the manual-add CTA in the no-results state. Carries the
    *  typed query as `tag`; TS resolves via TagService.resolveL2. */
   onSubmit?: (event: { nativeEvent: { tag: string; name: string } }) => void
-  /** User tapped "Payment link" in the no-results state. */
-  onPaymentLinkTap?: () => void
-  /** User tapped "Onchain transfer" in the no-results state. */
-  onOnchainTransferTap?: () => void
 }
 
 // ─── NativeContactsView ──────────────────────────────────────────────────────

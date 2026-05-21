@@ -29,38 +29,152 @@ class AddContactSheetViewModel: ObservableObject {
     }
 }
 
-/// Bottom sheet for finding/adding a contact. Ported from ScreenTest's
-/// `AddContactSheet.swift` — same four-state machine: empty / saved-only /
-/// search-matches / no-results. Driven entirely by props from TS.
-///
-/// State machine:
-///   • empty search + zero saved   → "You have no contacts yet"
-///   • empty search + saved        → Recent (first 2) + Contacts (rest)
-///   • search has matches          → "{N} Contact(s)" + "Not in your contacts"
-///   • search has no matches       → "No results found" + "Add @&lt;q&gt;" CTA
-///                                    + "Other payment methods"
+// MARK: - Wrapper (scrim + sheet animation, mirrors AddressEntrySheetWrapperView)
+
 struct AddContactSheetView: View {
     @ObservedObject var viewModel: AddContactSheetViewModel
 
     var onDismiss: (() -> Void)?
-    /// User tapped a contact already in their contacts.
     var onContactTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
-    /// User tapped a directory entry (not yet saved). Carries enough payload
-    /// for the TS side to add it to ContactStorage directly without a
-    /// resolveL2 round-trip — directory entries ship with addresses.
     var onDirectoryTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
-    /// User tapped the scan button.
-    var onScanTap: (() -> Void)?
-    /// User tapped the "Add @&lt;query&gt; as a new contact" CTA in the
-    /// no-results state. Carries the typed query as `tag`. TS resolves via
-    /// TagService.
     var onSubmit: ((_ tag: String, _ name: String) -> Void)?
-    /// User tapped "Payment link" in the no-results state.
-    var onPaymentLinkTap: (() -> Void)?
-    /// User tapped "Onchain transfer" in the no-results state.
-    var onOnchainTransferTap: (() -> Void)?
+
+    @State private var scrimOpacity: Double = 0
+    @State private var sheetOffset: CGFloat = UIScreen.main.bounds.height
+    @State private var dragOffset: CGFloat = 0
+    @State private var pendingDismissWork: DispatchWorkItem?
+
+    var body: some View {
+        ZStack {
+            Color.black
+                .opacity(scrimOpacity)
+                .onTapGesture {
+                    if !viewModel.isResolving { animateDismiss() }
+                }
+
+            VStack {
+                Spacer()
+
+                AddContactSheetContentView(
+                    viewModel: viewModel,
+                    onContactTap: { id, name, tag in
+                        onContactTap?(id, name, tag)
+                        animateDismiss()
+                    },
+                    onDirectoryTap: { id, name, tag in
+                        onDirectoryTap?(id, name, tag)
+                        animateDismiss()
+                    },
+                    onSubmit: { tag, name in
+                        // Don't animate-dismiss here: the TS hook drives
+                        // `visible=false` on success, which routes through
+                        // `.onChange(of: viewModel.visible)` below. Dismissing
+                        // optimistically would hide the in-flight resolve and
+                        // any error state surfaced inside the manual-add card.
+                        onSubmit?(tag, name)
+                    }
+                )
+                .offset(y: sheetOffset + max(dragOffset, 0))
+                .gesture(
+                    DragGesture()
+                        .onChanged { value in
+                            if value.translation.height > 0 && !viewModel.isResolving {
+                                dragOffset = value.translation.height
+                            }
+                        }
+                        .onEnded { value in
+                            if viewModel.isResolving {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+                                    dragOffset = 0
+                                }
+                                return
+                            }
+                            if value.translation.height > 100
+                                || value.predictedEndTranslation.height > 200
+                            {
+                                animateDismiss()
+                            } else {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.9)) {
+                                    dragOffset = 0
+                                }
+                            }
+                        }
+                )
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(scrimOpacity > 0)
+        .onChange(of: viewModel.visible) { newValue in
+            if newValue {
+                animateIn()
+            } else if scrimOpacity > 0 {
+                animateDismiss()
+            }
+        }
+    }
+
+    private func animateIn() {
+        pendingDismissWork?.cancel()
+        pendingDismissWork = nil
+
+        withAnimation(.easeOut(duration: 0.3)) {
+            scrimOpacity = 0.85
+        }
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.92)) {
+            sheetOffset = 0
+        }
+    }
+
+    private func animateDismiss() {
+        pendingDismissWork?.cancel()
+
+        // Resign whatever owns the keyboard before the sheet animates away,
+        // otherwise a stuck keyboard sits on top of the screen we're returning
+        // to (mirrors the comment in `AddressEntrySheetWrapperView`).
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+
+        withAnimation(.easeIn(duration: 0.2)) {
+            scrimOpacity = 0
+        }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.95)) {
+            sheetOffset = UIScreen.main.bounds.height
+            dragOffset = 0
+        }
+
+        let work = DispatchWorkItem { [self] in
+            onDismiss?()
+        }
+        pendingDismissWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+}
+
+// MARK: - Content
+//
+// Bottom-sheet for finding/adding a contact. Same four-state machine:
+//   • empty search + zero saved   → "You have no contacts yet"
+//   • empty search + saved        → Recent (first 2) + Contacts (rest)
+//   • search has matches          → "{N} Contact(s)" + "Not in your contacts"
+//   • search has no matches       → "No results found" + "Add @<q>" CTA
+
+private struct AddContactSheetContentView: View {
+    @ObservedObject var viewModel: AddContactSheetViewModel
+
+    var onContactTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
+    var onDirectoryTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
+    var onSubmit: ((_ tag: String, _ name: String) -> Void)?
 
     @FocusState private var isSearchFocused: Bool
+    @State private var showingScanner: Bool = false
+
+    private var safeAreaBottom: CGFloat {
+        guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = windowScene.windows.first else { return 34 }
+        return window.safeAreaInsets.bottom
+    }
 
     private var query: String {
         viewModel.searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -91,40 +205,9 @@ struct AddContactSheetView: View {
     }
 
     var body: some View {
-        if !viewModel.visible { return AnyView(EmptyView()) }
-        return AnyView(body_)
-    }
-
-    private var body_: some View {
-        ZStack(alignment: .bottom) {
-            Color.black.opacity(0.6)
-                .ignoresSafeArea()
-                .onTapGesture {
-                    if !viewModel.isResolving { onDismiss?() }
-                }
-
-            sheet
-                .transition(.move(edge: .bottom))
-        }
-        .onChange(of: viewModel.visible) { newValue in
-            if newValue {
-                UIApplication.shared.sendAction(
-                    #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
-                )
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                    isSearchFocused = true
-                }
-            } else {
-                isSearchFocused = false
-            }
-        }
-    }
-
-    // MARK: - Sheet container
-
-    private var sheet: some View {
         VStack(spacing: 0) {
             dragHandle
+
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 24) {
                     titleBlock
@@ -133,27 +216,40 @@ struct AddContactSheetView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 4)
-                .padding(.bottom, 48)
+                .padding(.bottom, safeAreaBottom + 24)
             }
             .scrollDismissesKeyboardCompat(.immediately)
         }
+        .frame(maxWidth: .infinity)
         .frame(maxHeight: UIScreen.main.bounds.height * 0.92)
-        .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(hex: "#0F0E18"))
-                .ignoresSafeArea(edges: .bottom)
-        )
+        .background(AppTheme.background)
+        .clipShape(TopRoundedRectangle(radius: 24))
+        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
         // Tap on any empty area of the sheet dismisses the search keyboard.
-        // Button taps and the TextField focus tap are consumed by their own
-        // gestures, so this only fires on truly empty regions.
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
+        .onChange(of: viewModel.visible) { newValue in
+            if newValue {
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+                )
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    isSearchFocused = true
+                }
+            } else {
+                isSearchFocused = false
+            }
+        }
     }
 
+    // MARK: - Drag handle
+
     private var dragHandle: some View {
-        SheetDragHandle()
+        Capsule()
+            .fill(Color.white.opacity(0.3))
+            .frame(width: 36, height: 5)
             .padding(.top, 8)
-            .padding(.bottom, 16)
+            .padding(.bottom, 12)
     }
 
     // MARK: - Title
@@ -195,13 +291,24 @@ struct AddContactSheetView: View {
                     .fill(AppTheme.secondaryText)
                     .frame(width: 18, height: 18)
 
-                TextField("@tag or X handle", text: $viewModel.searchText)
-                    .font(.appBodyMedium)
-                    .foregroundColor(.white)
-                    .focused($isSearchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                // Overlay-placeholder pattern (mirrors NewPaymentContentView's
+                // searchBar) so the placeholder text uses
+                // `AppTheme.secondaryText` instead of SwiftUI's default near-
+                // invisible placeholder color.
+                ZStack(alignment: .leading) {
+                    if viewModel.searchText.isEmpty {
+                        Text("@tag or X handle")
+                            .font(.appBodyMedium)
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    TextField("", text: $viewModel.searchText)
+                        .font(.appBodyMedium)
+                        .foregroundColor(.white)
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
 
                 if !viewModel.searchText.isEmpty {
                     Button(action: { viewModel.searchText = "" }) {
@@ -221,10 +328,13 @@ struct AddContactSheetView: View {
                 shadowRadius: 5.5
             ))
 
-            Button(action: { onScanTap?() }) {
+            Button(action: {
+                isSearchFocused = false
+                showingScanner = true
+            }) {
                 ScanIconShape()
                     .fill(AppTheme.secondaryText)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .frame(width: 40, height: 40)
             .modifier(LiquidGlassCircleModifier(
@@ -232,6 +342,16 @@ struct AddContactSheetView: View {
                 shadowColor: .black.opacity(0.1),
                 shadowRadius: 5.5
             ))
+            .accessibilityLabel("Scan QR code")
+            .fullScreenCover(isPresented: $showingScanner) {
+                QRScannerView(
+                    onClose: { showingScanner = false },
+                    onScanResult: { payload in
+                        viewModel.searchText = payload
+                        showingScanner = false
+                    }
+                )
+            }
         }
     }
 
@@ -304,7 +424,6 @@ struct AddContactSheetView: View {
 
     private var noResultsState: some View {
         VStack(spacing: 24) {
-            // Original ScreenTest "No results found" card.
             paymentCard {
                 HStack(spacing: 12) {
                     ZStack {
@@ -327,12 +446,13 @@ struct AddContactSheetView: View {
                 }
             }
 
-            // Manual add path — fills the gap left by the directory not
-            // having an entry for the typed query. Fires `onSubmit` which TS
-            // routes through TagService.resolveL2.
+            // Manual add path — fills the gap left by the directory not having
+            // an entry for the typed query. Fires `onSubmit`; TS routes through
+            // TagService.resolveL2.
             Button(action: {
                 let trimmed = viewModel.searchText.trimmingCharacters(in: .whitespaces)
                 guard !trimmed.isEmpty else { return }
+                isSearchFocused = false
                 onSubmit?(trimmed, "")
             }) {
                 paymentCard {
@@ -381,24 +501,6 @@ struct AddContactSheetView: View {
             }
             .buttonStyle(ScaleButtonStyle())
             .disabled(viewModel.isResolving)
-
-            VStack(alignment: .leading, spacing: 8) {
-                sectionLabel("Other payment methods")
-
-                paymentMethodCard(
-                    systemIcon: "link",
-                    title: "Payment link",
-                    description: "Send or request a payment to anyone",
-                    action: { onPaymentLinkTap?() }
-                )
-
-                paymentMethodCard(
-                    systemIcon: "arrow.up.arrow.down",
-                    title: "Onchain transfer",
-                    description: "Deposit or withdraw USDC to any wallet",
-                    action: { onOnchainTransferTap?() }
-                )
-            }
         }
     }
 
@@ -445,48 +547,6 @@ struct AddContactSheetView: View {
             .cardContainer()
     }
 
-    private func paymentMethodCard(
-        systemIcon: String,
-        title: String,
-        description: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            paymentCard {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Image(systemName: systemIcon)
-                            .font(.appCardTitleMedium)
-                            .foregroundColor(.white)
-                    }
-                    .frame(width: 44, height: 44)
-                    .modifier(LiquidGlassCircleModifier(
-                        fallbackColor: Color.white.opacity(0.2),
-                        shadowColor: .black.opacity(0.1),
-                        shadowRadius: 8.6
-                    ))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: title,
-                            font: .system(size: 16, weight: .medium)
-                        )
-                        Text(description)
-                            .font(.appCaption)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
-                }
-            }
-        }
-        .buttonStyle(ScaleButtonStyle())
-    }
-
     private func pluralize(count: Int, singular: String) -> String {
         "\(count) \(singular)\(count == 1 ? "" : "s")"
     }
@@ -494,44 +554,45 @@ struct AddContactSheetView: View {
 
 // MARK: - Preview
 
+private struct AddContactSheetPreviewHost: View {
+    let savedContacts: [ContactOption]
+    let initialSearch: String
+    @StateObject private var vm = AddContactSheetViewModel()
+
+    var body: some View {
+        ZStack {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            AddContactSheetView(
+                viewModel: vm,
+                onDismiss: { print("dismiss") },
+                onContactTap: { id, _, _ in print("contact_tap_\(id)") },
+                onDirectoryTap: { id, _, _ in print("directory_tap_\(id)") },
+                onSubmit: { tag, _ in print("submit_\(tag)") }
+            )
+        }
+        .onAppear {
+            vm.savedContacts = savedContacts
+            vm.searchText = initialSearch
+            vm.visible = true
+        }
+    }
+}
+
 #Preview("Empty") {
-    let vm = AddContactSheetViewModel()
-    vm.visible = true
-    return AddContactSheetView(
-        viewModel: vm,
-        onDismiss: { print("dismiss") },
-        onContactTap: { _, _, _ in print("contact_tap") },
-        onDirectoryTap: { _, _, _ in print("directory_tap") },
-        onScanTap: { print("scan") },
-        onSubmit: { _, _ in print("submit") },
-        onPaymentLinkTap: { print("payment_link") },
-        onOnchainTransferTap: { print("onchain_transfer") }
-    )
+    AddContactSheetPreviewHost(savedContacts: [], initialSearch: "")
 }
 
 #Preview("Saved Contacts") {
-    let vm = AddContactSheetViewModel()
-    vm.visible = true
-    vm.savedContacts = [
-        ContactOption(id: "1", name: "Alice Anderson", tag: "@alice", address: nil, addressKind: "aztec-l2"),
-        ContactOption(id: "2", name: "Bob Brown", tag: "@bob", address: nil, addressKind: "aztec-l2"),
-        ContactOption(id: "3", name: "Carol Chen", tag: "@carol", address: nil, addressKind: "aztec-l2"),
-    ]
-    return AddContactSheetView(
-        viewModel: vm,
-        onDismiss: { print("dismiss") }
+    AddContactSheetPreviewHost(
+        savedContacts: [
+            ContactOption(id: "1", name: "Alice Anderson", tag: "@alice", address: nil, addressKind: "aztec-l2"),
+            ContactOption(id: "2", name: "Bob Brown", tag: "@bob", address: nil, addressKind: "aztec-l2"),
+            ContactOption(id: "3", name: "Carol Chen", tag: "@carol", address: nil, addressKind: "aztec-l2"),
+        ],
+        initialSearch: ""
     )
 }
 
 #Preview("No Results") {
-    let vm = AddContactSheetViewModel()
-    vm.visible = true
-    vm.searchText = "honktheg00se"
-    return AddContactSheetView(
-        viewModel: vm,
-        onDismiss: { print("dismiss") },
-        onSubmit: { _, _ in print("submit") },
-        onPaymentLinkTap: { print("payment_link") },
-        onOnchainTransferTap: { print("onchain_transfer") }
-    )
+    AddContactSheetPreviewHost(savedContacts: [], initialSearch: "honktheg00se")
 }
