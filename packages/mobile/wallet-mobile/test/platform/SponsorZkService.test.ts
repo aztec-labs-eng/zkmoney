@@ -92,7 +92,7 @@ const fakeField = (hex: string) =>
     toString: () => hex,
     toBigInt: () => BigInt(hex),
     toBuffer: () => Buffer.from(hex.replace(/^0x/, ""), "hex"),
-  }) as any
+  } as any)
 const fakeProof = {
   proof: [],
   publicInputs: [fakeField("0x01"), fakeField("0x02"), fakeField("0x03"), fakeField("0x04")],
@@ -385,13 +385,13 @@ describe("SponsorZkService", () => {
       expect(await storage.getTxIndex(20260417)).toBe(3)
     })
 
-    it("throws once the daily limit (20) is reached", async () => {
+    it("throws once the daily limit (1000) is reached", async () => {
       const svc = new SponsorZkService()
       const aa = getInternalAppAttest(svc)
       aa.isEnrolled = vi.fn().mockResolvedValue(true)
       aa.createFeePaymentMethod.mockResolvedValue({ kind: "fpm" })
 
-      await storage.setTxIndex(20)
+      await storage.setTxIndex(1000)
       await expect(svc.createFeePaymentMethod(params)).rejects.toThrow(
         /Daily transaction limit reached/,
       )
@@ -552,12 +552,7 @@ describe("SponsorZkService", () => {
       const svc = new SponsorZkService()
       const proofResult = {
         proof: [{ toBuffer: () => Buffer.from("01", "hex") } as any],
-        publicInputs: [
-          fakeField("0x02"),
-          fakeField("0x03"),
-          fakeField("0x04"),
-          fakeField("0x05"),
-        ],
+        publicInputs: [fakeField("0x02"), fakeField("0x03"), fakeField("0x04"), fakeField("0x05")],
         vkBytes: new Uint8Array(),
       }
 
@@ -576,7 +571,6 @@ describe("SponsorZkService", () => {
         svc.cacheProof({ proof: [], publicInputs: [fakeField("0x02")], vkBytes: new Uint8Array() }),
       ).rejects.toThrow(/4 public inputs/)
     })
-
   })
 
   // ------------------------------------------------------------------------
