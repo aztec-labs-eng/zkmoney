@@ -78,6 +78,10 @@ struct ActivityListRow: View {
             Image(systemName: "checkmark.circle.fill")
         case "Failed":
             Image(systemName: "xmark.circle.fill")
+        case "Cancelled":
+            Image(systemName: "xmark.circle.fill")
+        case "Replaced":
+            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
         default:
             ProgressView()
                 .scaleEffect(0.7)
@@ -90,6 +94,7 @@ struct ActivityListRow: View {
         switch label {
         case "Complete": return AppTheme.accentGreen
         case "Failed": return AppTheme.accentPink
+        case "Cancelled", "Replaced": return AppTheme.secondaryText
         default: return AppTheme.secondaryText
         }
     }

@@ -426,6 +426,24 @@ export function transformTransactions(
           undefined,
         )
       : null
+    const highLevelStatus = deriveHighLevelStatus({
+      detailedStatus: tx.detailedStatus,
+      legacyStatus: tx.status,
+    })
+    // Surface terminal non-success states on the row's secondary line so
+    // failed / cancelled / replaced transactions don't look identical to
+    // successful ones in the home + activity lists. Successful and pending
+    // rows leave `phaseLabel` undefined — pending UI is handled elsewhere
+    // (cancel chip, etc.), and the timestamp is the natural subline for
+    // the success case.
+    const terminalNonSuccessLabel =
+      highLevelStatus === "failed"
+        ? "Failed"
+        : highLevelStatus === "cancelled"
+        ? "Cancelled"
+        : highLevelStatus === "replaced"
+        ? "Replaced"
+        : undefined
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -433,6 +451,7 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
+      phaseLabel: terminalNonSuccessLabel,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
       paylink: paylinkDetail ?? undefined,
@@ -455,10 +474,7 @@ export function transformTransactions(
       detailedStatus: tx.detailedStatus,
       // pre-derived high-level pill, forwarded onto the detail DTO.
       // Race-terminal state is layered in by the remediation hook.
-      highLevelStatus: deriveHighLevelStatus({
-        detailedStatus: tx.detailedStatus,
-        legacyStatus: tx.status,
-      }),
+      highLevelStatus,
     }
   })
 }
@@ -527,6 +543,12 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
     const isPending = d.phase !== "done" && d.phase !== "failed"
     const amountNumber = Number(d.amount)
     const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+    // Terminal deposits aren't covered by `transformInFlightDeposits`,
+    // so the failed / done label has to come from here to render on the
+    // row's secondary line. Mirrors the withdraw treatment.
+    const phaseLabel = isTerminalBridgePhase(d.phase)
+      ? terminalPhaseLabel(d.phase)
+      : undefined
     return {
       id: d.depositAddress,
       counterparty: "Stealth deposit",
@@ -534,6 +556,7 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
       pending: isPending,
+      phaseLabel,
     }
   })
 }
@@ -615,6 +638,11 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
     const amountNumber = Number(w.amount)
     const amount = Number.isFinite(amountNumber) ? amountNumber : 0
     const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+    // Terminal withdraw rows are not covered by `applyBridgeInFlightState`
+    // (the in-flight transformer only emits rows for non-terminal phases),
+    // so the failed / cancelled / done labels have to land here too — or
+    // a failed withdrawal shows only a timestamp on its secondary line.
+    const phaseLabel = withdrawalTerminalPhaseLabel(w)
     return {
       id: w.l2TxHash ?? w.localId,
       counterparty: recipientLabel,
@@ -622,6 +650,7 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
       amountFormatted: formatFiat(amount, 1, "-"),
       kind: "withdraw",
       pending: isPending,
+      phaseLabel,
       avatar: { type: "brandGradientIcon", name: "arrow.up" },
       // same fields as the in-flight transformer, projected onto
       // every withdraw row in the merged feed. Terminal rows have
