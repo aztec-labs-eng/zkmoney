@@ -190,12 +190,15 @@ importers:
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/oxide-client
-      '@oxide/tee':
+      '@oxide/oxide-lib':
         specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/tee
+        version: link:../../../vendor/oxide/yarn-project/oxide-lib
       '@oxide/tee-attestation':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/tee-attestation
+      '@oxide/tee-enclave':
+        specifier: workspace:*
+        version: link:../../../vendor/oxide/yarn-project/tee-enclave
       '@zkpassport/poseidon2':
         specifier: 0.6.2
         version: 0.6.2
@@ -811,9 +814,9 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/l1-contracts
-      '@oxide/tee':
+      '@oxide/oxide-lib':
         specifier: workspace:*
-        version: link:../../vendor/oxide/yarn-project/tee
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
       '@oxide/tee-attestation':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/tee-attestation
@@ -951,9 +954,9 @@ importers:
       '@oxide/oxide-client':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-client
-      '@oxide/tee':
+      '@oxide/oxide-lib':
         specifier: workspace:*
-        version: link:../../vendor/oxide/yarn-project/tee
+        version: link:../../vendor/oxide/yarn-project/oxide-lib
       '@shield-labs/utils':
         specifier: 0.1.0
         version: 0.1.0(typescript@5.7.3)
@@ -1139,9 +1142,9 @@ importers:
       '@aztec/stdlib':
         specifier: 4.3.0-nightly.20260513
         version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
-      '@oxide/tee':
+      '@oxide/oxide-lib':
         specifier: workspace:^
-        version: link:../tee
+        version: link:../oxide-lib
     devDependencies:
       '@types/node':
         specifier: ^22.15.17
@@ -1219,9 +1222,9 @@ importers:
       '@oxide/l1-contracts':
         specifier: workspace:^
         version: link:../l1-contracts
-      '@oxide/tee':
+      '@oxide/oxide-lib':
         specifier: workspace:^
-        version: link:../tee
+        version: link:../oxide-lib
       '@oxide/tee-attestation':
         specifier: workspace:^
         version: link:../tee-attestation
@@ -1233,7 +1236,7 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
-  vendor/oxide/yarn-project/tee:
+  vendor/oxide/yarn-project/oxide-lib:
     dependencies:
       '@aztec/aztec.js':
         specifier: 4.3.0-nightly.20260513
@@ -1312,6 +1315,46 @@ importers:
       jest:
         specifier: ^30.0.0
         version: 30.4.2(@types/node@22.19.17)(esbuild-register@3.6.0(esbuild@0.27.7))(ts-node@10.9.2(@swc/core@1.15.24)(@types/node@22.19.17)(typescript@5.7.3))
+      typescript:
+        specifier: ^5.3.3
+        version: 5.7.3
+
+  vendor/oxide/yarn-project/tee-enclave:
+    dependencies:
+      '@aztec/aztec.js':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/bb.js':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/blob-lib':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/constants':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/foundation':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513
+      '@aztec/stdlib':
+        specifier: 4.3.0-nightly.20260513
+        version: 4.3.0-nightly.20260513(@types/pg@8.20.0)(typescript@5.7.3)
+      '@oxide/oxide-lib':
+        specifier: workspace:^
+        version: link:../oxide-lib
+      '@oxide/tee-attestation':
+        specifier: workspace:^
+        version: link:../tee-attestation
+      secp256k1:
+        specifier: '=5.0.1'
+        version: 5.0.1
+    devDependencies:
+      '@types/node':
+        specifier: ^22.15.17
+        version: 22.19.17
+      '@types/secp256k1':
+        specifier: ^4.0.7
+        version: 4.0.7
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -3888,6 +3931,9 @@ packages:
 
   '@types/request@2.48.13':
     resolution: {integrity: sha512-FGJ6udDNUCjd19pp0Q3iTiDkwhYup7J8hpMW9c4k53NrccQFFWKRho6hvtPPEhnXWKvukfwAlB6DbDz4yhH5Gg==}
+
+  '@types/secp256k1@4.0.7':
+    resolution: {integrity: sha512-Rcvjl6vARGAKRO6jHeKMatGrvOMGrR/AR11N1x2LqintPCyDZ7NBhrh238Z2VZc7aM7KIwnFpFQ7fnfK4H/9Qw==}
 
   '@types/semver@7.7.1':
     resolution: {integrity: sha512-FmgJfu+MOcQ370SD0ev7EI8TlCAfKYU+B4m5T3yXc1CiRN94g/SZPtsCkk506aUDtlMnFZvasDwHHUcZUEaYuA==}
@@ -7861,6 +7907,9 @@ packages:
   no-case@2.3.2:
     resolution: {integrity: sha512-rmTZ9kz+f3rCvK2TD1Ue/oZlns7OGoIWP4fc3llxxRXlOkHKoWPPWJOfFYpITabSow43QJbRIoHQXtt10VldyQ==}
 
+  node-addon-api@5.1.0:
+    resolution: {integrity: sha512-eh0GgfEkpnoWDq+VY8OyvYhFEzBk6jIYbRKdIlyTiAXIVJ8PyBaKb0rp7oDtoddbdoHWhq8wwr+XZ81F1rpNdA==}
+
   node-addon-api@6.1.0:
     resolution: {integrity: sha512-+eawOlIgy680F0kBzPUNFhMZGtJ1YmqM6l4+Crf4IkImjYrO/mqPwRMh352g23uIaQKFItcQ64I7KMaJxHgAVA==}
 
@@ -8856,6 +8905,10 @@ packages:
 
   scheduler@0.26.0:
     resolution: {integrity: sha512-NlHwttCI/l5gCPR3D1nNXtWABUmBwvZpEQiD4IXSbIDq8BzLIK/7Ir5gTFSGZDUu37K5cMNp0hFtzO38sC7gWA==}
+
+  secp256k1@5.0.1:
+    resolution: {integrity: sha512-lDFs9AAIaWP9UCdtWrotXWWF9t8PWgQDcxqgAnpM9rMqxb3Oaq2J0thzPVSxBwdJgyQtkU/sYtFtbM1RSt/iYA==}
+    engines: {node: '>=18.0.0'}
 
   secure-json-parse@4.1.0:
     resolution: {integrity: sha512-l4KnYfEyqYJxDwlNVyRfO2E4NTHfMKAWdUuA8J0yve2Dz/E/PdBepY03RvyJpssIpRFwJoCD55wA+mEDs6ByWA==}
@@ -13614,6 +13667,10 @@ snapshots:
       '@types/node': 22.19.17
       '@types/tough-cookie': 4.0.5
       form-data: 2.5.5
+
+  '@types/secp256k1@4.0.7':
+    dependencies:
+      '@types/node': 22.19.17
 
   '@types/semver@7.7.1': {}
 
@@ -18851,6 +18908,8 @@ snapshots:
     dependencies:
       lower-case: 1.1.4
 
+  node-addon-api@5.1.0: {}
+
   node-addon-api@6.1.0: {}
 
   node-cron@3.0.3:
@@ -20053,6 +20112,12 @@ snapshots:
       xmlchars: 2.2.0
 
   scheduler@0.26.0: {}
+
+  secp256k1@5.0.1:
+    dependencies:
+      elliptic: 6.6.1
+      node-addon-api: 5.1.0
+      node-gyp-build: 4.8.4
 
   secure-json-parse@4.1.0: {}
 

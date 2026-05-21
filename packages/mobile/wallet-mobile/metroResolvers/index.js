@@ -169,7 +169,7 @@ const createCustomResolver = (defaultResolver) => {
     // does a top-level import from it, so just *loading* the module
     // crashes the bundle. KZG / blob-DA code paths are L1/backend-only;
     // mobile pulls `@aztec/blob-lib` only for the `Poseidon2Sponge` /
-    // `SpongeBlob` types referenced by `@oxide/tee/types.js`. Mock with
+    // `SpongeBlob` types referenced by `@oxide/oxide-lib/types.js`. Mock with
     // hard-fail-at-call-time semantics. See
     // mocks/crate-crypto-node-eth-kzg-mock.js.
     if (

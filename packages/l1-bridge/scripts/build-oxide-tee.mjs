@@ -53,12 +53,14 @@ const SENTINELS = {
   ),
 }
 
-// Topological order: leaves first. tee must build before escape-door-proof
-// (which imports `@oxide/tee/types.js` at f3dab94+).
+// Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
+// else depends on it. tee-enclave hosts LocalTeeSigner (replaces the deleted
+// @oxide/tee/signer.js) and depends on oxide-lib + tee-attestation.
 const PACKAGES = [
   "tee-attestation",
+  "oxide-lib",
+  "tee-enclave",
   "l1-contracts",
-  "tee",
   "escape-door-proof",
   "oxide-client",
 ]

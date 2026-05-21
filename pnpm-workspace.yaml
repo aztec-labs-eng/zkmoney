@@ -16,19 +16,29 @@ packages:
   - packages/web-bench
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
-  # to avoid duplicate @aztec/* installs. Four packages are included:
-  #   - tee-attestation: `generateTestAttestation` for registerTeeSigner.
+  # to avoid duplicate @aztec/* installs. Six packages are included:
+  #   - oxide-lib: protocol library (codec, encryption, framing,
+  #     content_hash, types, da_extractors). Replaces the deleted
+  #     `@oxide/tee` package; every workspace consumer imports from
+  #     a subpath here.
+  #   - tee-attestation: `generateTestAttestation` for registerTeeSigner;
+  #     `user_data` shape used by registerTee + verify flows.
+  #   - tee-enclave: hosts `LocalTeeSigner` (sandbox in-process signer).
+  #     Requires native `secp256k1@5.0.1` build at install time.
   #   - l1-contracts: types/ABIs oxide-client consumes for L1 portal ops.
   #   - escape-door-proof: only forced_exit.ts uses it; we stub the Noir
   #     artifact JSON since the frozen-archive path isn't exercised here.
   #   - oxide-client: canonical claim/transfer/withdraw orchestration
   #     (`submit()`); L2Claimer + TokenBridgeService call into it directly.
+  # `tee-local` and `tee-proxy` exist upstream but are NOT imported by
+  # any workspace consumer, so they're omitted from this list.
   # build-oxide-tee.mjs handles the build order + the escape-door stub.
   # The nitro-validator pre-built `out/` and the parent l1-contracts forge
   # build must run once before `gen_abis.mjs` emits `l1-contracts/src/abis/`;
   # the script orchestrates that too.
-  - vendor/oxide/yarn-project/tee
+  - vendor/oxide/yarn-project/oxide-lib
   - vendor/oxide/yarn-project/tee-attestation
+  - vendor/oxide/yarn-project/tee-enclave
   - vendor/oxide/yarn-project/l1-contracts
   - vendor/oxide/yarn-project/escape-door-proof
   - vendor/oxide/yarn-project/oxide-client

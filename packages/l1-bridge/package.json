@@ -61,7 +61,7 @@
     "@noble/hashes": "^1.4.0",
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
-    "@oxide/tee": "workspace:*",
+    "@oxide/oxide-lib": "workspace:*",
     "@oxide/tee-attestation": "workspace:*",
     "@scure/bip32": "^1.4.0",
     "@scure/bip39": "^1.3.0",
