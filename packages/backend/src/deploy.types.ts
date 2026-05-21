@@ -106,8 +106,8 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /** Google OAuth client ID for email registry */
   googleClientId?: string
-  /** Backend URL for email registry */
-  backendUrl?: string
+  /** Public email-registry URL (self-reference embedded in deployed contracts + paylink emails). */
+  emailRegistryUrl?: string
   /** Timeout for transactions in seconds */
   timeout?: number
 

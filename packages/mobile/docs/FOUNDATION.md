@@ -30,6 +30,7 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use mobile SimpleLogger                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
+| `json-rpc/client/fetch.ts` | Reads `responseJson.error.message` unguarded on non-OK responses | Optional-chain + JSON-stringified fallback for missing `error.message` | Hosted RPC providers / CDNs return non-conformant JSON-RPC error bodies; unguarded read throws `TypeError: Cannot read property 'message' of undefined`, swallowing the real HTTP status. Mobile-only because the local Docker setup never produced these response shapes. |
 
 ---
 
@@ -100,6 +101,14 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
 
 - `snapshot_serializer.ts` - Stubbed out
 
+### json-rpc/client/
+
+- `fetch.ts` - Hardened the non-OK response branch to handle missing `error.message`.
+  Upstream throws `TypeError: Cannot read property 'message' of undefined` when the
+  remote returns a non-conformant body (common with hosted RPC providers / CDN edges);
+  mobile fork uses `responseJson?.error?.message ?? JSON.stringify(responseJson)` so
+  the real HTTP status surfaces to the retry layer instead of a cryptic type error.
+
 ### proving-progress/ (mobile-only)
 
 - `index.ts` - `ProvingProgressEmitter` singleton for proving UI feedback:
@@ -144,6 +153,7 @@ Added upstream deps:
    - `log/gcloud-logger-config.ts`
    - `log/libp2p_logger.ts`
    - `testing/snapshot_serializer.ts`
+   - `json-rpc/client/fetch.ts`
 5. Keep upstream `crypto/random/` as-is (works via bb-rn.js bridge)
 6. Update `package.json`: add any new upstream subpath exports (e.g. `./iterator`),
    skip `./crypto/sync` and `./log/server`

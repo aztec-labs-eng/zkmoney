@@ -25,6 +25,12 @@ struct HomeGetStartedView: View {
     var onBalanceErrorReport: (() -> Void)?
     var onTransactionTap: ((String) -> Void)?
     var onSeeAllTap: (() -> Void)?
+    var onRefresh: (() -> Void)?
+    /// Closure provider for the live `isRefreshing` flag. Passed as a
+    /// closure (not a `Bool`) so `PullToRefreshBridge`'s state sync reads
+    /// the latest value on every update — capturing a `Bool` here would
+    /// freeze the initial value and the spinner would never dismiss.
+    var isRefreshingProvider: (() -> Bool)?
 
     @State private var activeTransactionTab: Int = 0
     @State private var balanceHidden: Bool = false
@@ -34,6 +40,22 @@ struct HomeGetStartedView: View {
             AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
+                // Pull-to-refresh anchor: bubbles its own scroll-space
+                // minY through a preference key. When the user drags
+                // past the threshold the anchor fires `onRefresh`. The
+                // spinner is rendered separately as an overlay below
+                // (positioned to clear `HomeTopBar`) rather than letting
+                // UIRefreshControl place it at the scroll edge where
+                // the top bar would cover it.
+                if onRefresh != nil || isRefreshingProvider != nil {
+                    PullToRefreshAnchor(
+                        threshold: 80,
+                        coordinateSpace: "homeScroll",
+                        isRefreshing: isRefreshingProvider?() ?? false,
+                        onRefresh: onRefresh
+                    )
+                }
+
                 VStack(spacing: 0) {
                     HomeBalanceSection(
                         label: "Available Balance",
@@ -95,6 +117,26 @@ struct HomeGetStartedView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
             }
+            // Named coordinate space lets `PullToRefreshAnchor` measure
+            // its own minY relative to the scroll view's resting top.
+            .coordinateSpace(name: "homeScroll")
+
+            // Refresh spinner overlay — rendered ABOVE the scroll view
+            // but BELOW the top bar in the ZStack so it sits in the
+            // visible gap between the top bar and the balance card.
+            // Driven by `isRefreshingProvider` (pushed via the
+            // `isRefreshing` prop) rather than the local pull gesture
+            // so the spinner persists for the entire refresh duration,
+            // including any in-flight background `loadAssets` calls.
+            if isRefreshingProvider?() == true {
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .scaleEffect(1.1)
+                    .padding(.top, 112)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .transition(.opacity)
+                    .accessibilityLabel("Refreshing balance")
+            }
 
             HomeTopBar(
                 userName: userName,
@@ -108,6 +150,7 @@ struct HomeGetStartedView: View {
         }
         .colorScheme(.dark)
         .disableScrollViewTouchDelay()
+        .animation(.easeInOut(duration: 0.2), value: isRefreshingProvider?() ?? false)
     }
 }
 

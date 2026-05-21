@@ -36,6 +36,8 @@ export type UseAssetOptions = {
   initialTokensToLoad?: string[]
   /** Bridge-relayer URL for fetching the relayer's L2 sender address */
   relayerUrl?: string
+  /** Extra headers sent on every relayer request (e.g. dev tier's edge shared-secret). */
+  relayerHeaders?: Record<string, string>
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
@@ -68,6 +70,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           obsidionAccount,
           newTokenService,
           options?.relayerUrl,
+          options?.relayerHeaders,
         )
         setBridgeService(newBridgeService)
 

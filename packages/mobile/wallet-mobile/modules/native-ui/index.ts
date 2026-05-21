@@ -90,6 +90,14 @@ export interface NativeHomeTransactionDTO {
    * `pendingTxStore.get` lookup wouldn't match.
    */
   txHash?: string
+  /**
+   * Populated for `kind === "outgoingLink"` rows. Carries the data the
+   * SwiftUI share sheet needs (claim URL + flavor-derived claim method +
+   * claim/refund status). Absent for legacy rows persisted before the
+   * paylink-from-history feature shipped — those fall back to the
+   * generic transfer detail layout.
+   */
+  paylink?: NativeSendFundsLinkSuccessDetail
 }
 
 export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
@@ -122,6 +130,14 @@ export interface NativeHomeViewProps extends ViewProps {
   onBalanceErrorReport?: () => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   onSeeAllTap?: () => void
+  /**
+   * Drives the native `UIRefreshControl` spinner. Set to `true` while the
+   * balance reload is in flight and `false` when it finishes so the
+   * spinner dismisses.
+   */
+  isRefreshing?: boolean
+  /** Fires when the user pulls the home scroll view past the threshold. */
+  onRefresh?: () => void
 }
 
 // ─── NativeTabBarView ────────────────────────────────────────────────────────
@@ -294,15 +310,9 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
    *  `tag` (`@x.zk.money`). The TS side adds it to ContactStorage
    *  directly using the address from its directory map — no resolveL2. */
   onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  /** User tapped the scan icon in the search row. */
-  onScanTap?: () => void
   /** User tapped the manual-add CTA in the no-results state. Carries the
    *  typed query as `tag`; TS resolves via TagService.resolveL2. */
   onSubmit?: (event: { nativeEvent: { tag: string; name: string } }) => void
-  /** User tapped "Payment link" in the no-results state. */
-  onPaymentLinkTap?: () => void
-  /** User tapped "Onchain transfer" in the no-results state. */
-  onOnchainTransferTap?: () => void
 }
 
 // ─── NativeContactsView ──────────────────────────────────────────────────────
@@ -824,7 +834,7 @@ export interface NativeTxDetailInfoRowDTO {
 
 export interface NativeTxDetailDTO {
   id: string
-  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
+  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived" | "paylink"
   counterparty: string
   amountFormatted: string
   createdOn: string
@@ -879,6 +889,12 @@ export interface NativeTxDetailDTO {
   infoRows?: NativeTxDetailInfoRowDTO[]
   bottomAction?: "delete" | "none" | "viewOnEtherscan"
   explorerUrl?: string
+  /**
+   * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
+   * in paylink mode (same primitive `PaymentLinkSuccessStep` wraps
+   * post-creation). Required when `kind === "paylink"`.
+   */
+  paylink?: NativeSendFundsLinkSuccessDetail
 }
 
 /**
@@ -951,6 +967,16 @@ export interface NativeTxDetailViewProps extends ViewProps {
    */
   onRequestRowCancel?: () => void
   onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
+  /**
+   * Fires when the user taps Copy on the paylink share section. Only
+   * meaningful when `detail.kind === "paylink"`.
+   */
+  onCopyLink?: () => void
+  /**
+   * Fires when the user taps Share on the paylink share section. Only
+   * meaningful when `detail.kind === "paylink"`.
+   */
+  onShareLink?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────

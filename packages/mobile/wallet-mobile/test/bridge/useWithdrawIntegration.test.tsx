@@ -56,6 +56,7 @@ vi.mock("../../src/utils/explorer", () => ({
 
 vi.mock("../../src/config", () => ({
   RELAYER_URL: "https://relayer.example",
+  RELAYER_HEADERS: {},
 }))
 
 vi.mock("@obsidion/front-core", () => ({

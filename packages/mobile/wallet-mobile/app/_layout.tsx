@@ -72,6 +72,7 @@ import {
   NODE_URL,
   L1_RPC_URL,
   RELAYER_URL,
+  RELAYER_HEADERS,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -234,6 +235,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             const withdrawalTracker = WithdrawalTrackingService.get({
               store: withdrawalStore,
               relayerUrl: RELAYER_URL,
+              relayerHeaders: RELAYER_HEADERS,
             })
             await withdrawalTracker.resumeAll()
           } catch (err) {
@@ -316,6 +318,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       assetOptions={{
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
+        relayerHeaders: RELAYER_HEADERS,
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />

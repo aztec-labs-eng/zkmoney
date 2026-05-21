@@ -12,6 +12,11 @@ final class HomeViewModel: ObservableObject {
     @Published var balanceError: String? = nil
     @Published var transactions: [HomeTransaction] = []
     @Published var pendingTransactions: [HomeTransaction] = []
+    /// Driven by the RN side via the `isRefreshing` prop. The
+    /// `PullToRefreshBridge` on the home scroll view reads this flag on
+    /// every state sync to know whether to keep the `UIRefreshControl`
+    /// spinner visible.
+    @Published var isRefreshing: Bool = false
 }
 
 struct NativeHomeContentView: View {
@@ -29,6 +34,7 @@ struct NativeHomeContentView: View {
     var onBalanceErrorReport: () -> Void
     var onTransactionTap: (String) -> Void
     var onSeeAllTap: () -> Void
+    var onRefresh: () -> Void
 
     var body: some View {
         HomeGetStartedView(
@@ -54,7 +60,14 @@ struct NativeHomeContentView: View {
             onBalanceErrorClose: onBalanceErrorClose,
             onBalanceErrorReport: onBalanceErrorReport,
             onTransactionTap: onTransactionTap,
-            onSeeAllTap: onSeeAllTap
+            onSeeAllTap: onSeeAllTap,
+            onRefresh: onRefresh,
+            // Closure provider so `.refreshable` reads the latest value
+            // (set via the `isRefreshing` Prop) on every poll. Capturing
+            // `viewModel.isRefreshing` directly would freeze the value at
+            // closure-creation time and prevent the spinner from
+            // dismissing when the RN side completes the reload.
+            isRefreshingProvider: { [viewModel] in viewModel.isRefreshing }
         )
     }
 }
@@ -76,6 +89,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onBalanceErrorReport = EventDispatcher()
     let onTransactionTap = EventDispatcher()
     let onSeeAllTap = EventDispatcher()
+    let onRefresh = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -94,7 +108,8 @@ public final class NativeHomeExpoView: ExpoView {
                 onBalanceErrorClose: { [weak self] in self?.onBalanceErrorClose() },
                 onBalanceErrorReport: { [weak self] in self?.onBalanceErrorReport() },
                 onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
-                onSeeAllTap: { [weak self] in self?.onSeeAllTap() }
+                onSeeAllTap: { [weak self] in self?.onSeeAllTap() },
+                onRefresh: { [weak self] in self?.onRefresh() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

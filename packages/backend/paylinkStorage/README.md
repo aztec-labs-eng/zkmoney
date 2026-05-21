@@ -92,6 +92,19 @@ The service includes comprehensive tests for:
 - **Disk Persistence**: JSON file-based persistence in `data/` directory
 - **Rate Limiting**: IP-based rate limiting using express-rate-limit
 
+### ⚠️ Tier divergence: dev (Express + filesystem) vs staging (Lambdas + DynamoDB)
+
+Two parallel impls share the Zod validation layer (`src/validation/schemas.ts`) but fork the data plane:
+
+| Tier      | Runtime                 | Storage                              | Source                                  |
+| --------- | ----------------------- | ------------------------------------ | --------------------------------------- |
+| `dev`     | Express container       | `src/paylinkStore.ts` → JSON on disk | `app.ts`, `src/routes/paylink.ts`       |
+| `staging` | API Gateway + 2 Lambdas | DynamoDB (per-tier table)            | `src/lambda/{get,store}.ts`             |
+
+**Drift risk**: any change to paylink semantics (TTL, hash format, schema, rate-limit) must land
+in **both** `src/routes/paylink.ts` (or `src/paylinkStore.ts`) AND `src/lambda/{get,store}.ts`.
+No shared `IPaylinkStore` interface; tests don't enforce parity.
+
 ## Environment Variables
 
 - `PORT`: Server port (default: 5020)

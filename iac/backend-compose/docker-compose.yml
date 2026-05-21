@@ -1,0 +1,225 @@
+# Backend stack — base compose. Used directly for staging; testnet overlays via docker-compose.testnet.yml.
+# Env vars: see packages/backend/.env.example. Long-lived services read from AWS SSM when
+# OBSIDION_SECRETS_SOURCE=aws + OBSIDION_TIER are set.
+#
+# Usage (run from repo root):
+#   docker compose -f iac/backend-compose/docker-compose.yml \
+#                  [-f iac/backend-compose/docker-compose.testnet.yml] \
+#                  --env-file <env> up -d
+
+x-common: &common
+  restart: unless-stopped
+  networks: [backend]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    environment:
+      # Superuser only. In staging/prod, POSTGRES_PASSWORD comes from AWS Secrets Manager.
+      # Per-service roles + DBs are provisioned by the postgres-multidb-init sidecar below.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Idempotent multi-DB provisioning. Runs on every `compose up` after postgres is healthy,
+  # so adding a service to POSTGRES_MULTIPLE_DATABASES + restarting the stack is enough — no
+  # manual psql. Replaces the /docker-entrypoint-initdb.d/ mount, which only fires on first
+  # init of the data volume.
+  postgres-multidb-init:
+    image: postgres:16-alpine
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,bridge_relayer
+      EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
+      ENS_GATEWAY_DB_PASSWORD: ${ENS_GATEWAY_DB_PASSWORD:?required}
+      BRIDGE_RELAYER_DB_PASSWORD: ${BRIDGE_RELAYER_DB_PASSWORD:?required}
+    volumes:
+      - ./postgres-init.sh:/init/postgres-init.sh:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sh /init/postgres-init.sh"]
+    restart: "no"
+
+  # The in-cluster address-registry service was retired after A.4 — dev now
+  # exercises the dedicated S3+CloudFront distribution at addresses.<dev_zone>,
+  # set on consumer services via ADDRESS_REGISTRY_URL (sourced from
+  # /obsidion/dev/compose/ADDRESS_REGISTRY_URL).
+
+  email-registry:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/email-registry
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5010
+      DATABASE_URL: postgresql://email_registry:${EMAIL_REGISTRY_DB_PASSWORD:?required}@postgres:5432/email_registry
+      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
+      # Mailgun creds for the synchronous send-paylink route — loaded via .env, not the
+      # per-service runtime secrets loader.
+      MAILGUN_API_KEY: ${MAILGUN_API_KEY:-}
+      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-}
+      MAILGUN_FROM: ${MAILGUN_FROM:-}
+      # Empty falls back to DEFAULT_ALLOWED_PAYLINK_DOMAINS (sandbox-friendly).
+      ALLOWED_PAYLINK_DOMAINS: ${ALLOWED_PAYLINK_DOMAINS:-}
+      # Self-reference URL embedded in paylink claim emails — per tier.
+      EMAIL_REGISTRY_URL: ${EMAIL_REGISTRY_URL:-}
+    ports: ["5010:5010"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5010/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # JWK sync cron — separate process so it (and not the HTTP service) holds ADMIN_SECRET_KEY.
+  # Initial sync at boot, hourly thereafter (sandbox exits at boot).
+  email-registry-jwk-cron:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/email-registry
+        ENTRY: jwk-cron.ts
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      DATABASE_URL: postgresql://email_registry:${EMAIL_REGISTRY_DB_PASSWORD:?required}@postgres:5432/email_registry
+      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
+      OBSIDION_TIER: ${OBSIDION_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+
+  paylink-storage:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/paylinkStorage
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5020
+    ports: ["5020:5020"]
+    volumes:
+      - paylink-data:/repo/packages/backend/paylinkStorage/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5020/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL are loaded from
+  # /obsidion/<tier>/ens-gateway/ via loadSecretsIntoEnv() at startup
+  # when OBSIDION_TIER is set.
+  ens-gateway:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/ens-gateway
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5030
+      DATABASE_URL: postgresql://ens_gateway:${ENS_GATEWAY_DB_PASSWORD:?required}@postgres:5432/ens_gateway
+      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
+      OBSIDION_TIER: ${OBSIDION_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
+      AZTEC_NODE_URL: ${AZTEC_NODE_URL:-}
+    ports: ["5030:5030"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5030/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # fees is a health-check stub after alpha's FPC refactor (commit 0eb2285e2)
+  # consolidated ObsidionFPC + App Attest into the sponsor-zk on-chain flow.
+  # Kept in compose so the deploy host still publishes a /fees route.
+  fees:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/fees
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5040
+      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
+      OBSIDION_TIER: ${OBSIDION_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
+    ports: ["5040:5040"]
+    healthcheck:
+      # Fees registers its single route at /fees/api/health (legacy prefix from
+      # when the service hosted App Attest + Quote + ObsidionFPC routers, all
+      # under /fees/api/...). Alpha's FPC refactor (0eb2285e2) stripped the
+      # other routers but left /health under the same prefix. The container
+      # serves the path correctly; the in-container probe just has to match.
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5040/fees/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # RELAYER_PRIVATE_KEY, L1_RPC_URL, AZTEC_NODE_URL, ADMIN_SECRET_KEY are
+  # loaded from /obsidion/<tier>/bridge-relayer/ via loadSecretsIntoEnv()
+  # at startup when OBSIDION_TIER is set.
+  bridge-relayer:
+    <<: *common
+    build:
+      context: ../..
+      dockerfile: iac/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/bridge-relayer
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 3457
+      DATABASE_URL: postgresql://bridge_relayer:${BRIDGE_RELAYER_DB_PASSWORD:?required}@postgres:5432/bridge_relayer
+      OBSIDION_SECRETS_SOURCE: ${OBSIDION_SECRETS_SOURCE:-env}
+      OBSIDION_TIER: ${OBSIDION_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
+    ports: ["3457:3457"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3457/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  pgdata:
+  paylink-data:
+
+networks:
+  backend: {}

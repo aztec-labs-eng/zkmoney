@@ -1,0 +1,41 @@
+# Keep the docker build context small.
+# NOTE: do NOT exclude **/dist — workspace package dist/ dirs are built
+# on the host before `docker compose build` and shipped via COPY so the
+# runtime image can resolve `@obsidion/sdk`, `@obsidion/core`, etc.
+# through their workspace symlinks.
+**/node_modules
+**/.tsbuildinfo
+**/.next
+**/.expo
+**/build
+**/.turbo
+
+# Mobile is its own deploy target — never ship it inside backend images.
+packages/mobile
+
+# Web is archived.
+packages/wallet-web
+packages/example-app
+
+# Tests + fixtures
+**/test
+**/tests
+**/__tests__
+**/coverage
+
+# Local state
+**/.env
+**/.env.local
+**/*.log
+**/pxe-*
+**/data
+
+# Git + editor
+.git
+.github
+.vscode
+.idea
+
+# CRS / large binaries — these only matter for mobile
+**/bn254.local
+**/grumpkin.local

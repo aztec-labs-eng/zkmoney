@@ -78,7 +78,7 @@ const explodingFetch: FetchFunction = async () => {
 // A URL value is required by getInstance() but the fileFetch ignores it.
 const DUMMY_URL = "https://registry.invalid/addresses"
 
-// Contracts that the current v0.1.0 deploy plan actually writes addresses for
+// Contracts that the current v0.0.1 deploy plan actually writes addresses for
 // (intersection of `DEFAULT_CONTRACTS_NAME` and what `deploy.ts` Step D–G
 // produces). DAI/WETH/etc. are in DEFAULT_CONTRACTS but not deployed, so their
 // network address is absent/empty in the registry — the parser correctly skips
@@ -91,7 +91,7 @@ const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.obsidionTokenBridge,
 ]
 
-// Tests assert against testnet because that's where the current v0.1.0 deploy
+// Tests assert against testnet because that's where the current v0.0.1 deploy
 // lives (sandbox is wiped at the start of every CI run, so sandbox addresses
 // aren't checked into the file).
 const TEST_NETWORK = Network.TESTNET
@@ -215,5 +215,129 @@ describe("ContractService", () => {
     const service = buildService({ fetchFunction: errorFetch })
 
     await expect(service.fetchAddressesForRegistry()).rejects.toThrow(/Failed to fetch registry/)
+  })
+
+  // S3+CloudFront layout: ADDRESS_REGISTRY_URL points at /latest.json, which is a
+  // pointer `{ version }` resolved to `<base>/<version>.json` for the actual payload.
+  describe("versioned registry (S3 layout)", () => {
+    const POINTER_URL = "https://registry.invalid/addresses/latest.json"
+
+    function recordingFetch(opts: {
+      pointerVersion?: string
+      pointerStatus?: number
+      pointerBody?: unknown
+    }): { fetch: FetchFunction; calls: string[] } {
+      const calls: string[] = []
+      const fetch: FetchFunction = async (url) => {
+        calls.push(String(url))
+        if (String(url).endsWith("/latest.json")) {
+          const status = opts.pointerStatus ?? 200
+          const body =
+            opts.pointerBody !== undefined
+              ? opts.pointerBody
+              : { version: opts.pointerVersion ?? CONTRACT_SERVICE_VERSION }
+          return new Response(JSON.stringify(body), {
+            status,
+            headers: { "Content-Type": "application/json" },
+          })
+        }
+        return new Response(JSON.stringify(registryJson), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      return { fetch, calls }
+    }
+
+    it("resolves /latest.json then fetches /<version>.json", async () => {
+      const { fetch, calls } = recordingFetch({ pointerVersion: CONTRACT_SERVICE_VERSION })
+      const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, TEST_NETWORK)
+      const service = ContractService.getInstance(
+        storage,
+        undefined,
+        undefined,
+        TEST_NETWORK,
+        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        POINTER_URL,
+      )
+
+      await service.fetchAddressesForRegistry()
+
+      expect(calls).toEqual([
+        POINTER_URL,
+        `https://registry.invalid/addresses/${CONTRACT_SERVICE_VERSION}.json`,
+      ])
+
+      const sponsorFPC = registryJson[CONTRACT_SERVICE_VERSION]?.[DEFAULT_CONTRACTS.sponsorFPC]
+        ?.address?.[TEST_NETWORK]
+      if (typeof sponsorFPC === "string" && sponsorFPC.length > 0) {
+        const actual = await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+        expect(actual?.toString()).toBe(sponsorFPC)
+      }
+    })
+
+    it("throws on a malformed pointer", async () => {
+      const { fetch } = recordingFetch({ pointerBody: { not_version: "oops" } })
+      const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, TEST_NETWORK)
+      const service = ContractService.getInstance(
+        storage,
+        undefined,
+        undefined,
+        TEST_NETWORK,
+        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        POINTER_URL,
+      )
+
+      await expect(service.fetchAddressesForRegistry()).rejects.toThrow(
+        /Malformed registry pointer/,
+      )
+    })
+
+    it("surfaces a non-OK pointer response", async () => {
+      const { fetch } = recordingFetch({ pointerStatus: 503 })
+      const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, TEST_NETWORK)
+      const service = ContractService.getInstance(
+        storage,
+        undefined,
+        undefined,
+        TEST_NETWORK,
+        { useHardcodedArtifact: true, useLocalArtifactForToken: true, fetchFunction: fetch },
+        POINTER_URL,
+      )
+
+      await expect(service.fetchAddressesForRegistry()).rejects.toThrow(
+        /Failed to fetch registry pointer/,
+      )
+    })
+
+    it("does not pre-resolve when the URL is not a pointer", async () => {
+      // A direct pin to /<version>.json (or the legacy Express endpoint) should be
+      // fetched as-is — only one HTTP call, the pointer logic is skipped entirely.
+      const calls: string[] = []
+      const directFetch: FetchFunction = async (url) => {
+        calls.push(String(url))
+        return new Response(JSON.stringify(registryJson), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      }
+      const directUrl = `https://registry.invalid/addresses/${CONTRACT_SERVICE_VERSION}.json`
+      const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, TEST_NETWORK)
+      const service = ContractService.getInstance(
+        storage,
+        undefined,
+        undefined,
+        TEST_NETWORK,
+        {
+          useHardcodedArtifact: true,
+          useLocalArtifactForToken: true,
+          fetchFunction: directFetch,
+        },
+        directUrl,
+      )
+
+      await service.fetchAddressesForRegistry()
+      expect(calls).toEqual([directUrl])
+    })
   })
 })

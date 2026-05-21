@@ -122,6 +122,14 @@ struct ActivityTransactionDetailSheet: View {
             }
         }
         .colorScheme(.dark)
+        // UIScrollView's default `delaysContentTouches = true` swallows
+        // the SwiftUI Button press state for ~150ms while it watches for
+        // a scroll gesture, so `ScaleButtonStyle`'s press animation
+        // never paints on Copy / Share / QR taps inside this sheet.
+        // The helper turns the delay off on every UIScrollView in the
+        // window, mirroring the same fix applied on the home / contact /
+        // payment-amount screens.
+        .disableScrollViewTouchDelay()
     }
 
     // MARK: - Drag to dismiss

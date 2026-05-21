@@ -1,0 +1,26 @@
+aws_region  = "eu-west-2"
+github_repo = "obsidionlabs/obsidion-wallet"
+
+# Dev DNS zone. Created out-of-band in the dev account with NS delegation
+# from the parent zone (zk.money) — see README.md → Phase 0. The zone ID
+# is discovered at plan time via a data source, so no zone-ID input here.
+dev_zone = "dev.zk.money"
+
+# Dedicated S3+CloudFront for the dev address registry (dossier A.4).
+# Globally-unique bucket name; the `addresses.<dev_zone>` alias points at
+# the distribution fronting it. The wildcard `*.<dev_zone>` ACM cert
+# provisioned in main.tf covers the alias — no separate cert input.
+address_registry_bucket_name = "obsidion-address-registry-dev"
+
+# S3 cache for precompiled Noir contract artifacts. Content-addressed by a
+# sha256 of the .nr inputs; deploy-backend-dev's `prepare-contracts` job
+# builds + uploads on miss, the host downloads + extracts on every deploy.
+# Eliminates ~10 min of nargo compile from each backend deploy.
+contracts_artifacts_bucket_name = "obsidion-contracts-artifacts-dev"
+
+# dev_host_instance_type     = "t3.large"   # 2 vCPU / 8 GiB; bump up if compose builds run slow
+# dev_host_root_volume_size  = 50            # OS + repo clone; pgdata/images live on data volume
+# dev_host_data_volume_size  = 50            # persistent EBS; survives instance replacement
+
+# Leave null to have Terraform create the OIDC provider, or paste an existing ARN:
+# oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

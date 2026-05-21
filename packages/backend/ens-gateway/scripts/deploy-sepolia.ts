@@ -375,15 +375,26 @@ async function main() {
       functionName: "commit",
       args: [commitment],
     })
-    await publicClient.waitForTransactionReceipt({ hash: commitHash })
+    const commitReceipt = await publicClient.waitForTransactionReceipt({ hash: commitHash })
     console.log(`  Commitment submitted: ${commitHash}`)
 
-    // Step 2: Wait for min commitment age
-    const waitTime = Number(minCommitmentAge) + 5 // +5s buffer
-    console.log(`\n  Step 2/3: Waiting ${waitTime}s for commitment to mature...`)
-    for (let i = waitTime; i > 0; i -= 10) {
-      console.log(`    ${i}s remaining...`)
-      await sleep(Math.min(10000, i * 1000))
+    // Poll chain time, not wall-clock — register's CommitmentTooNew check
+    // is against block.timestamp and races block-production lag otherwise.
+    const commitBlock = await publicClient.getBlock({ blockHash: commitReceipt.blockHash })
+    const earliestRegisterTs = Number(commitBlock.timestamp) + Number(minCommitmentAge) + 5
+    console.log(
+      `\n  Step 2/3: Waiting for chain time ≥ ${earliestRegisterTs} ` +
+        `(commit block ts: ${commitBlock.timestamp}, minCommitmentAge: ${minCommitmentAge}s)...`,
+    )
+    while (true) {
+      const latestBlock = await publicClient.getBlock({ blockTag: "latest" })
+      const remaining = earliestRegisterTs - Number(latestBlock.timestamp)
+      if (remaining <= 0) {
+        console.log(`    Chain time reached (block ts: ${latestBlock.timestamp}).`)
+        break
+      }
+      console.log(`    ${remaining}s remaining (chain time)...`)
+      await sleep(Math.min(10000, Math.max(remaining, 1) * 1000))
     }
 
     // Step 3: Register
