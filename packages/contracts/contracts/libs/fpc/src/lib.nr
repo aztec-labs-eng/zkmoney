@@ -8,7 +8,7 @@ use date::Date;
 use std::embedded_curve_ops::EmbeddedCurvePoint;
 
 // TODO: this needs to be a mutable that the admin can set.
-global MAX_DAILY_TX: u16 = 20;
+global MAX_DAILY_TX: u16 = 1000;
 global MAX_AUTHORIZATION_TTL_SECONDS: u64 = 3600;
 global SECONDS_IN_DAY: u64 = 86400;
 
