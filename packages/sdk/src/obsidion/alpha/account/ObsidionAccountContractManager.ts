@@ -152,7 +152,7 @@ export class ObsidionAccountContractManager {
    * Build a {@link SpendMetadataResolver} bound to THIS account.
    *
    * The TEE signer's spend validation needs the owner's `ownerAddressPreimage`
-   * (CompleteAddress) plus the `masterNullifierSecretKey` for each nullified
+   * (CompleteAddress) plus the `masterNullifierHidingKey` for each nullified
    * note. Oxide's upstream `buildSpendMetadata` helper hardcodes
    * `SchnorrAccountContract`, so it can't compute the right preimage for an
    * obsidion-account owner — the contract instance (and hence address) would
@@ -177,7 +177,8 @@ export class ObsidionAccountContractManager {
       return {
         creationTxHash: nullified.creationTxHash,
         ownerAddressPreimage: completeAddress,
-        masterNullifierSecretKey: keys.masterNullifierHidingKey,
+        masterNullifierHidingKey: keys.masterNullifierHidingKey,
+        masterTaggingSecretKey: keys.masterTaggingSecretKey,
       }
     }
   }

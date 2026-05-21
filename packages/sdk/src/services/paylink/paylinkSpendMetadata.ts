@@ -71,7 +71,8 @@ async function buildPaylinkSpendMetadata(input: {
   return {
     creationTxHash: input.creationTxHash,
     ownerAddressPreimage,
-    masterNullifierSecretKey: keys.masterNullifierHidingKey,
+    masterNullifierHidingKey: keys.masterNullifierHidingKey,
+    masterTaggingSecretKey: keys.masterTaggingSecretKey,
   }
 }
 

@@ -23,7 +23,8 @@ import {
   deployTestCertManager,
   deployNitroValidator,
   deployMockPredicate,
-  deployEscapeDoorVerifier,
+  deployFrozenNotesEscapeDoorVerifier,
+  deployFrozenMessageEscapeDoorVerifier,
   deployTeePortal,
   type TEEPortalContract,
 } from "@oxide/l1-contracts"
@@ -124,8 +125,8 @@ export interface AztecL1Wiring {
  * Deploy all L1 bridge contracts for testing.
  *
  * Note: the portal is deployed but NOT initialized. Call `initializePortal`
- * after deploying the L2 bridge to bind it. The `forcedExitVerifier` slot
- * is set to `address(0)` — forced exits are out of scope for this path.
+ * after deploying the L2 bridge to bind it. The frozen-escape-door verifier
+ * slots are set to `address(0)` — forced exits are out of scope for this path.
  */
 export async function deployBridgeContracts(
   walletClient: WalletClient,
@@ -159,17 +160,18 @@ export async function deployBridgeContracts(
   // 3. TEEPortal — vendored from oxide. Constructor wiring:
   //   (owner, certManager, nitroValidator, predicate, underlying, AztecWiring,
   //    rate, globalLimit, txLimit)
-  // We pass address(0) for certManager/nitroValidator/forcedExitVerifier
-  // because the deploy skips TEE registration and forced exits. Caps use
-  // uint128 max — effectively permissive while staying inside Caps's
-  // arithmetic headroom (see UINT128_MAX comment above).
+  // We pass address(0) for certManager/nitroValidator/frozenNotesEscapeDoorVerifier/
+  // frozenMessageEscapeDoorVerifier because the deploy skips TEE registration
+  // and forced exits. Caps use uint128 max — effectively permissive while
+  // staying inside Caps's arithmetic headroom (see UINT128_MAX comment above).
   console.log("Deploying TEEPortal...")
   const aztecStruct = {
     inbox: aztec.inbox,
     outbox: aztec.outbox,
     rollup: aztec.rollup,
     registry: aztec.registry,
-    forcedExitVerifier: ZERO_ADDRESS,
+    frozenNotesEscapeDoorVerifier: ZERO_ADDRESS,
+    frozenMessageEscapeDoorVerifier: ZERO_ADDRESS,
     rollupVersion: aztec.rollupVersion,
   }
   const tokenPortal = await deployContract(walletClient, publicClient, "TEEPortal", [
@@ -308,7 +310,8 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
    *  (tbs, signature) before invoking `portal.registerTee`. */
   nitroValidatorAddress: Address
   certManagerAddress: Address
-  escapeDoorVerifierAddress: Address
+  frozenNotesEscapeDoorVerifierAddress: Address
+  frozenMessageEscapeDoorVerifierAddress: Address
   /** Pre-built Nitro fixture bound to the caller-supplied TEE keys. Pass
    *  through to `registerTeeSigner` as `fixture`. */
   fixture: TestAttestationFixture
@@ -402,12 +405,18 @@ export async function deployBridgeContractsWithRealNitro(
   const mockPredicateEth = await deployMockPredicate(extendedClient, true)
   console.log(`  MockPredicate: ${mockPredicateEth.toString()}`)
 
-  // 6. EscapeDoorVerifier (real Honk verifier for the escape-door circuit).
-  //    Wired into TEEPortal's `forcedExitVerifier` slot — `withdrawFrozenNotes`
-  //    won't be called in this PR but the constructor requires a valid slot.
-  console.log("Deploying EscapeDoorVerifier...")
-  const escapeDoorVerifierEth = await deployEscapeDoorVerifier(extendedClient)
-  console.log(`  EscapeDoorVerifier: ${escapeDoorVerifierEth.toString()}`)
+  // 6. FrozenNotesEscapeDoorVerifier + FrozenMessageEscapeDoorVerifier
+  //    (real Honk verifiers for the two escape-door circuits introduced
+  //    in oxide f3dab94 — was a single `EscapeDoorVerifier` slot before).
+  //    Wired into TEEPortal — `withdrawFrozenNotes` / `withdrawFrozenMessage`
+  //    aren't called in this PR but the constructor requires both slots.
+  console.log("Deploying FrozenNotesEscapeDoorVerifier...")
+  const frozenNotesVerifierEth = await deployFrozenNotesEscapeDoorVerifier(extendedClient)
+  console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesVerifierEth.toString()}`)
+
+  console.log("Deploying FrozenMessageEscapeDoorVerifier...")
+  const frozenMessageVerifierEth = await deployFrozenMessageEscapeDoorVerifier(extendedClient)
+  console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageVerifierEth.toString()}`)
 
   // 7. TEEPortal (typed wrapper return).
   console.log("Deploying TEEPortal...")
@@ -422,7 +431,8 @@ export async function deployBridgeContractsWithRealNitro(
       outbox: EthAddress.fromString(aztec.outbox),
       rollup: EthAddress.fromString(aztec.rollup),
       registry: EthAddress.fromString(aztec.registry),
-      forcedExitVerifier: escapeDoorVerifierEth,
+      frozenNotesEscapeDoorVerifier: frozenNotesVerifierEth,
+      frozenMessageEscapeDoorVerifier: frozenMessageVerifierEth,
       rollupVersion: aztec.rollupVersion,
     },
     rate: CAPS_RATE,
@@ -450,7 +460,8 @@ export async function deployBridgeContractsWithRealNitro(
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,
-    escapeDoorVerifierAddress: escapeDoorVerifierEth.toString() as Address,
+    frozenNotesEscapeDoorVerifierAddress: frozenNotesVerifierEth.toString() as Address,
+    frozenMessageEscapeDoorVerifierAddress: frozenMessageVerifierEth.toString() as Address,
     fixture,
   }
 }

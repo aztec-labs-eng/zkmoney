@@ -241,7 +241,7 @@ export async function buildTokenOperation(
           randomness: nullified.randomness,
         },
         ownerAddressPreimage: metadata.ownerAddressPreimage,
-        masterNullifierSecretKey: metadata.masterNullifierSecretKey,
+        masterNullifierHidingKey: metadata.masterNullifierHidingKey,
         creationEffects,
         hints,
         signature: nullified.signature,
