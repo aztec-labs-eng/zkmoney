@@ -72,6 +72,15 @@ struct ClaimPaylinkContentView: View {
                     .allowsHitTesting(false)
             }
         }
+        // Clear focus on any step transition. @FocusState lives on the
+        // parent view, so a focus value set during the input step
+        // persists when the TextField unmounts (claiming / success /
+        // etc.) and re-applies the moment the TextField re-mounts —
+        // e.g., on Done's resetAll-to-input + visibility-toggle race,
+        // the URL keyboard would briefly re-appear without this guard.
+        .onChange(of: viewModel.step) { _ in
+            isUrlFocused = false
+        }
     }
 
     // MARK: - Input Step

@@ -78,6 +78,12 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // this guard, the release effect would clear refs before the hook's
   // catch terminalizes the row.
   const awaitingPreDispatchAbortRef = useRef<boolean>(false)
+  // Flips true when the UI flipped to the success step at Mining-stage
+  // start (see `handleStageStart`). Used to suppress any late SDK
+  // resolution from flipping success → error after the user has already
+  // been told "Claimed!" — the activity feed is the source of truth for
+  // post-mine state, this modal is just an in-flight indicator.
+  const transitionedToSuccessRef = useRef<boolean>(false)
 
   const { obsidionAccount } = useAccountContext()
   const { obsidionWallet } = useAztecContext()
@@ -117,6 +123,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     parsedParamsRef.current = null
     nonceRef.current = null
     cachedZkProofRef.current = null
+    transitionedToSuccessRef.current = false
   }, [])
 
   // Reset state when hidden. Preserve the four cancel-routing refs
@@ -142,8 +149,29 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
         awaitingPreDispatchAbortRef.current = false
+        transitionedToSuccessRef.current = false
       }
+      return
     }
+    // Defensive reopen reset: an SDK promise that resolves AFTER the
+    // user closed the modal will have called `setStep("success")` /
+    // `setStep("error")` while hidden, leaving `step` stale. The
+    // hide-side reset above already cleared things, but late resolutions
+    // can re-dirty state between hide and reopen. Force a clean
+    // `"input"` on every reopen unless we're resuming an actually in-
+    // flight claim (claiming / cleaning-up).
+    if (stepRef.current === "claiming" || stepRef.current === "cleaning-up") return
+    setStep("input")
+    setParsedAmount("")
+    setParsedType("")
+    setErrorMessage("")
+    setProvingStage("")
+    setProvingElapsed(0)
+    setCachedEmail("")
+    parsedParamsRef.current = null
+    nonceRef.current = null
+    cachedZkProofRef.current = null
+    transitionedToSuccessRef.current = false
   }, [visible])
 
   // Check for interrupted zkJWT proving on mount
@@ -187,21 +215,24 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingTimerRef.current = setInterval(() => {
         setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
       }, 1000)
-
-      // Auto-handoff at Mining-stage start. Once the wallet has emitted
-      // `emitStageStart(Mining)` (which fires BEFORE `aztecNode.sendTx`),
-      // the tx is in flight and nothing on this modal matters anymore —
-      // the activity feed tracks the rest of the lifecycle. Mirrors the
-      // send-flow handoff at `usePaymentFlow.ts:556-566` (`setFlowStep
-      // ("handed-off"); onSendComplete()`). Skip the handoff if the user
-      // is in the middle of a cancel — the cancel orchestrator's
+      // Surface the success step the moment the wallet starts mining
+      // (which fires BEFORE `aztecNode.sendTx`). The tx is in flight,
+      // the modal's job is done — the activity feed owns the rest of the
+      // lifecycle. Show "Claimed!" + Done so the user has a clean exit
+      // instead of staring at the proving spinner through the mine.
+      // The user dismisses on their own via Done; we don't auto-close.
+      // Skip if the user is mid-cancel — the cancel orchestrator's
       // `onTooLate` callback owns dismissal in that path.
       if (
         stage === ProvingStage.Mining &&
         claimIdsRef.current?.operationId === operationId &&
         !cancelRequestedRef.current
       ) {
-        onDone()
+        transitionedToSuccessRef.current = true
+        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+        setProvingStage("")
+        setProvingElapsed(0)
+        setStep("success")
       }
     }
 
@@ -343,6 +374,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     claimIdsRef.current = null
     inFlightAttemptRef.current = null
     cancelRequestedRef.current = false
+    transitionedToSuccessRef.current = false
     setStep("input")
   }, [])
 
@@ -516,6 +548,9 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           claimIdsRef.current = null
           inFlightAttemptRef.current = null
           cancelRequestedRef.current = false
+          // `transitionedToSuccessRef` may already be true (UI flipped
+          // to success at Mining start) — `setStep("success")` is a
+          // no-op then.
           setStep("success")
         } else if (result.error === "AbortError") {
           // handleBack already wrote CANCELLED (or `onPreDispatchAbort-
@@ -526,6 +561,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           claimIdsRef.current = null
           inFlightAttemptRef.current = null
           cancelRequestedRef.current = false
+          // Suppress success → error flips when the UI already flipped
+          // to success at Mining stage start. The activity feed is the
+          // source of truth for post-mine outcomes; flashing the user
+          // from "Claimed!" to a generic error here would just confuse.
+          if (transitionedToSuccessRef.current) return
           setErrorMessage(result.error ?? "Claim failed")
           setStep("error")
         }
@@ -538,6 +578,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
+        if (transitionedToSuccessRef.current) return
         setErrorMessage(error instanceof Error ? error.message : "Unknown error")
         setStep("error")
       }
@@ -641,6 +682,9 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           claimIdsRef.current = null
           inFlightAttemptRef.current = null
           cancelRequestedRef.current = false
+          // See executeClaim's mirror: suppress success → error flips
+          // when the UI already flipped to success at Mining start.
+          if (transitionedToSuccessRef.current) return
           setErrorMessage(result.error ?? "Claim failed")
           setStep("error")
         }
@@ -653,6 +697,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
+        if (transitionedToSuccessRef.current) return
         setErrorMessage(error instanceof Error ? error.message : "Unknown error")
         setStep("error")
       }
@@ -676,6 +721,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     claimIdsRef.current = null
     cancelRequestedRef.current = false
     awaitingPreDispatchAbortRef.current = false
+    transitionedToSuccessRef.current = false
     setStep("claiming")
 
     const claimIds = await mintAndStoreClaimIds(attemptId)
@@ -706,6 +752,9 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         claimIdsRef.current = null
         inFlightAttemptRef.current = null
         cancelRequestedRef.current = false
+        // See executeClaim's mirror: suppress success → error flips
+        // when the UI already flipped to success at Mining start.
+        if (transitionedToSuccessRef.current) return
         setErrorMessage(result.error ?? "Claim failed")
         setStep("error")
       }
@@ -718,6 +767,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       claimIdsRef.current = null
       inFlightAttemptRef.current = null
       cancelRequestedRef.current = false
+      if (transitionedToSuccessRef.current) return
       setErrorMessage(error instanceof Error ? error.message : "Unknown error")
       setStep("error")
     }
@@ -733,6 +783,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     claimIdsRef.current = null
     cancelRequestedRef.current = false
     awaitingPreDispatchAbortRef.current = false
+    transitionedToSuccessRef.current = false
     setStep("claiming")
 
     const cachedProvider = cachedZkProofRef.current.provider
@@ -756,6 +807,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     claimIdsRef.current = null
     cancelRequestedRef.current = false
     awaitingPreDispatchAbortRef.current = false
+    transitionedToSuccessRef.current = false
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {
@@ -831,6 +883,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     claimIdsRef.current = null
     cancelRequestedRef.current = false
     awaitingPreDispatchAbortRef.current = false
+    transitionedToSuccessRef.current = false
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {

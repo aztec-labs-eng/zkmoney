@@ -59,7 +59,21 @@ struct PaymentLinkAmountView: View {
         // `ContactAmountFlowContentView`).
         .contentShape(Rectangle())
         .onTapGesture { isAmountFocused = false }
-        .onAppear { isAmountFocused = true }
+        // Defer the auto-focus by one frame so a race-mount — where this
+        // view appears for one frame during a parent transition (e.g.
+        // sibling-flow Done dispatching `visible: false` + `step:
+        // "amount"` on the Expo bridge in non-deterministic order) —
+        // doesn't pop the decimal-pad keyboard. `.task` is bound to the
+        // view's lifetime, so the sleep is cancelled if the view
+        // unmounts before it resolves and the focus assignment never
+        // runs. Mirrors the focus-on-visible-change gating used by
+        // `ContactAmountFlowContentView`.
+        .task {
+            try? await Task.sleep(nanoseconds: 100_000_000)
+            if !Task.isCancelled {
+                isAmountFocused = true
+            }
+        }
     }
 
     // MARK: - Top Bar

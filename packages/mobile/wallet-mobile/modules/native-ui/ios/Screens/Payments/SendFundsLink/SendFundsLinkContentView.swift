@@ -23,7 +23,19 @@ struct SendFundsLinkContentView: View {
     private let purpleCyanGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
+        // Pattern matching `NewPaymentContentView` / `ContactsView` /
+        // `ClaimPaylinkContentView` — gate on `viewModel.visible` with
+        // no `ModalContainerView` wrapper so the screen uses the same
+        // `AuroraBackground` as the rest of the app instead of the
+        // modal's dark + radial-purple stack.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
+    }
+
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
             VStack(spacing: 0) {
                 ZStack {
                     switch viewModel.step {
@@ -50,7 +62,7 @@ struct SendFundsLinkContentView: View {
                     case "share":
                         // Legacy share screen — unreachable on the happy path
                         // (replaced by `success`). Kept for follow-up cleanup.
-                        shareView(animateOut: animateOut)
+                        shareView
                             .transition(.asymmetric(
                                 insertion: .move(edge: .trailing).combined(with: .opacity),
                                 removal: .move(edge: .leading).combined(with: .opacity)
@@ -63,7 +75,7 @@ struct SendFundsLinkContentView: View {
                     // and left the user looking at a blank surface behind
                     // the fake-bottom-sheet content.
                     default:
-                        amountView(animateOut: animateOut)
+                        amountView
                             .transition(.asymmetric(
                                 insertion: .move(edge: .leading).combined(with: .opacity),
                                 removal: .move(edge: .trailing).combined(with: .opacity)
@@ -155,13 +167,13 @@ struct SendFundsLinkContentView: View {
 
     // MARK: - Amount Step
 
-    private func amountView(animateOut: @escaping () -> Void) -> some View {
+    private var amountView: some View {
         ZStack(alignment: .bottom) {
             PaymentLinkAmountView(
                 senderName: viewModel.senderName,
                 senderHandle: viewModel.senderHandle,
                 balance: viewModel.balance,
-                onBack: dismissBack(animateOut: animateOut),
+                onBack: { onBack?() },
                 onHelp: {},
                 onLinkCreated: { draft in
                     viewModel.pendingDraft = draft
@@ -197,23 +209,6 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                onBack?()
-            }
-        }
-    }
-
-    private func dismissDone(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                onDone?()
-            }
-        }
-    }
 
     // (Amount-step subviews — amountCard, expirationSection, protectionSection,
     // pillButton, sendButton — were removed when the redesigned amount UI moved
@@ -368,13 +363,13 @@ struct SendFundsLinkContentView: View {
 
     // MARK: - Share Step
 
-    private func shareView(animateOut: @escaping () -> Void) -> some View {
+    private var shareView: some View {
         ZStack {
             VStack(spacing: 0) {
                 ScreenNavBar(
                     title: "Send Funds Via Link",
                     leadingIcon: .close,
-                    onLeading: dismissDone(animateOut: animateOut)
+                    onLeading: { onDone?() }
                 ) {
                     infoTrailingButton
                 }
