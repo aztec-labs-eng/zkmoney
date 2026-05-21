@@ -250,9 +250,23 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+      // Intentionally NOT clearing `provingTimerRef.current` here — see
+      // mirror comment in `ClaimPaylinkNative.tsx`. Clearing on every
+      // listener-re-subscribe (which fires whenever `onDone` identity
+      // changes, i.e. every parent render) killed the elapsed counter
+      // between stage transitions. Final cleanup lives in the unmount-
+      // only effect below.
     }
   }, [onDone])
+
+  // Unmount-only interval cleanup. Decoupled from the listener-
+  // subscription effect above so a re-subscription on parent re-render
+  // doesn't kill the running proving timer.
+  useEffect(() => {
+    return () => {
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+    }
+  }, [])
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the
