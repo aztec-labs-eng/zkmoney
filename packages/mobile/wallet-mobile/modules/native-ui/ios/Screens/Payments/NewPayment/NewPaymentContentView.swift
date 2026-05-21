@@ -324,6 +324,17 @@ struct NewPaymentContentView: View {
                 title: "Onchain transfer",
                 description: "Deposit or withdraw USDC to any wallet"
             )
+
+            paymentMethodCard(
+                id: "claim-paylink",
+                customIcon: {
+                    DepositTrayIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
+                title: "Claim payment link",
+                description: "Redeem a link someone sent you"
+            )
         }
     }
 

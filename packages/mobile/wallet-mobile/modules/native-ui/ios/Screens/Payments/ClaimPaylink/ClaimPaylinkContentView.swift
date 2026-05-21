@@ -18,50 +18,58 @@ struct ClaimPaylinkContentView: View {
     @FocusState private var isUrlFocused: Bool
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            // U5 cancel-refactor: suppress the persistent back arrow's
-            // tap while `"cleaning-up"` is showing so a confused second
-            // tap can't double-fire (the hook latches anyway, but
-            // hiding the affordance keeps user intent crisp). All
-            // other steps wire the existing animateOut → onBack flow.
-            let leadingAction: (() -> Void)? = viewModel.step == "cleaning-up" ? nil : {
-                // Drop focus before the modal animates out so the URL field's
-                // keyboard collapses in sync with the dismissal — otherwise
-                // it can outlive the modal during the 350ms animation.
-                isUrlFocused = false
-                animateOut()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    onBack?()
-                }
-            }
-            ZStack(alignment: .top) {
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 20) {
-                        switch viewModel.step {
-                        case "claiming":
-                            claimingStep
-                        case "cleaning-up":
-                            cleaningUpStep
-                        case "success":
-                            successStep
-                        case "error":
-                            errorStep
-                        default:
-                            inputStep
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 100)
-                    .padding(.bottom, 48)
-                }
+        // Pattern matching `NewPaymentContentView` / `ContactsView` —
+        // gate on `viewModel.visible` with no `ModalContainerView`
+        // wrapper so the screen uses the same `AuroraBackground` as the
+        // rest of the app instead of the modal's dark + radial-purple
+        // stack.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
+    }
 
-                ScreenNavBar(title: "Claim Payment Link", onLeading: leadingAction)
-                    .padding(.horizontal, 16)
-                    .background(alignment: .top) {
-                        ModalTopBarBackdrop(maskFadeStart: 0.5)
-                            .ignoresSafeArea(edges: .top)
-                            .allowsHitTesting(false)
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 20) {
+                    switch viewModel.step {
+                    case "claiming":
+                        claimingStep
+                    case "cleaning-up":
+                        cleaningUpStep
+                    case "success":
+                        successStep
+                    case "error":
+                        errorStep
+                    default:
+                        inputStep
                     }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+                .padding(.bottom, 48)
+            }
+            .scrollDismissesKeyboardCompat(.immediately)
+
+            // U5 cancel-refactor: suppress the back arrow during the
+            // `"cleaning-up"` step so a confused second tap can't
+            // double-fire (the hook latches anyway, but hiding the
+            // affordance keeps user intent crisp).
+            ScreenNavBar(
+                title: "Claim Payment Link",
+                onLeading: viewModel.step == "cleaning-up"
+                    ? nil
+                    : {
+                        isUrlFocused = false
+                        onBack?()
+                      }
+            )
+            .padding(.horizontal, 16)
+            .background(alignment: .top) {
+                AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
             }
         }
     }
@@ -81,31 +89,42 @@ struct ClaimPaylinkContentView: View {
                         .font(.appBody)
                         .foregroundColor(AppTheme.secondaryText)
 
-                    TextField("Paste payment link here", text: $urlText)
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                        .focused($isUrlFocused)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                        .onChange(of: urlText) { newValue in
-                            var trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
-                            // Fix iOS auto-prepending https:// to pasted URLs
-                            while trimmed.hasPrefix("https://https://") {
-                                trimmed = String(trimmed.dropFirst("https://".count))
-                            }
-                            // Auto-add https:// if user pastes without it
-                            if trimmed.hasPrefix("claim.zk.money") || trimmed.hasPrefix("claim.") {
-                                trimmed = "https://" + trimmed
-                            }
-                            // Update text field if we normalized
-                            if trimmed != newValue {
-                                urlText = trimmed
-                                return // onChange will fire again with corrected value
-                            }
-                            if trimmed.hasPrefix("https://") && trimmed.count > 30 {
-                                onUrlPasted?(trimmed)
-                            }
+                    // Overlay-style placeholder (same trick as the search bar
+                    // on `NewPaymentContentView`) so the placeholder renders
+                    // legibly in our dark color scheme — the system
+                    // `TextField` placeholder is otherwise nearly invisible.
+                    ZStack(alignment: .leading) {
+                        if urlText.isEmpty {
+                            Text("Paste payment link here")
+                                .font(.appBodyMedium)
+                                .foregroundColor(AppTheme.secondaryText)
                         }
+                        TextField("", text: $urlText)
+                            .font(.appBodyMedium)
+                            .foregroundColor(.white)
+                            .focused($isUrlFocused)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .onChange(of: urlText) { newValue in
+                                var trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                                // Fix iOS auto-prepending https:// to pasted URLs
+                                while trimmed.hasPrefix("https://https://") {
+                                    trimmed = String(trimmed.dropFirst("https://".count))
+                                }
+                                // Auto-add https:// if user pastes without it
+                                if trimmed.hasPrefix("claim.zk.money") || trimmed.hasPrefix("claim.") {
+                                    trimmed = "https://" + trimmed
+                                }
+                                // Update text field if we normalized
+                                if trimmed != newValue {
+                                    urlText = trimmed
+                                    return // onChange will fire again with corrected value
+                                }
+                                if trimmed.hasPrefix("https://") && trimmed.count > 30 {
+                                    onUrlPasted?(trimmed)
+                                }
+                            }
+                    }
 
                     if !urlText.isEmpty {
                         Button(action: { urlText = "" }) {
