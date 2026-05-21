@@ -264,9 +264,26 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+      // Intentionally NOT clearing `provingTimerRef.current` here. This
+      // effect re-runs whenever `onDone` identity changes — which the
+      // parent (`payments.tsx`) does on every render because it passes
+      // an inline arrow. Clearing the interval here meant the elapsed
+      // counter was killed on every parent re-render and only restored
+      // on the NEXT stage transition (so the counter visibly stuck at
+      // 0s while stages still advanced). The handler clears + replaces
+      // the interval on each `stage-start`; final cleanup lives in the
+      // separate unmount-only effect below.
     }
   }, [onDone])
+
+  // Unmount-only interval cleanup. Decoupled from the listener-
+  // subscription effect above so a re-subscription on parent re-render
+  // doesn't kill the running proving timer.
+  useEffect(() => {
+    return () => {
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+    }
+  }, [])
 
   // shared cancel state machine + double-tap latch.
   // The hook owns synchronous-before-async ordering, the writeback-failure
