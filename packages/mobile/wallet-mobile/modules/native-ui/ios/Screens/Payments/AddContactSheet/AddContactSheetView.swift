@@ -304,7 +304,7 @@ private struct AddContactSheetContentView: View {
                 // invisible placeholder color.
                 ZStack(alignment: .leading) {
                     if viewModel.searchText.isEmpty {
-                        Text("@tag or X handle")
+                        Text("@tag or email")
                             .font(.appBodyMedium)
                             .foregroundColor(AppTheme.secondaryText)
                     }
