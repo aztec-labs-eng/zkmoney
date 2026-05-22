@@ -53,7 +53,7 @@
     "testnet": {
       "token": "0x08943d1ac7df6eccac261cf7e74357138ccabac0",
       "portal": "0xc173a8184e9b8b720040a04bb3ab0ba6f925d49c",
-      "factory": "0x988d1d07fdb7ae51f7a8445ef1078b23d631a494"
+      "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     }
   }
 }

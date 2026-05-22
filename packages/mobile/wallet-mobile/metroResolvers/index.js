@@ -78,6 +78,42 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
+    // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
+    // dynamic import of ../../../artifacts/<Name>.json. With Metro's
+    // unstable_enablePackageExports + pnpm symlinks, the relative
+    // resolution can mis-anchor and Metro fails to find the .json on
+    // disk. Intercept the known stub-artifact basenames and resolve them
+    // to the .pnpm store directly.
+    const stubArtifactMatch = moduleName.match(
+      /(?:^|\/)(SimulatedSchnorrAccount|SimulatedEcdsaAccount|StubSchnorrAccount|StubEcdsaAccount)(?:\.json)?$/,
+    )
+    if (stubArtifactMatch) {
+      const fs = require("fs")
+      const artifactName = stubArtifactMatch[1]
+      // Resolve against root .pnpm store. Find via glob — pnpm peer-suffix
+      // makes the exact dir name unpredictable.
+      const pnpmRoot = path.resolve(__dirname, "../../../../node_modules/.pnpm")
+      try {
+        const entries = fs.readdirSync(pnpmRoot)
+        const aztecAccountsDir = entries.find((e) =>
+          e.startsWith("@aztec+accounts@") && !e.includes("nightly") && !e.includes("rc."),
+        )
+        if (aztecAccountsDir) {
+          const candidate = path.join(
+            pnpmRoot,
+            aztecAccountsDir,
+            "node_modules/@aztec/accounts/artifacts",
+            `${artifactName}.json`,
+          )
+          if (fs.existsSync(candidate)) {
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+      } catch {
+        // Fall through to default resolver
+      }
+    }
+
     // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
     // TypeScript source. These packages declare "react-native": "src/index.ts"
     // which Metro picks up, but Babel's ESM→CJS transform creates a getter-only
