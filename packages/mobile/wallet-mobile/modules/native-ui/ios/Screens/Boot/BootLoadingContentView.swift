@@ -22,10 +22,25 @@ struct BootLoadingContentView: View {
         endPoint: .bottomTrailing
     )
 
-    private let dismissDuration: TimeInterval = 0.6
+    // Dismiss animation timeline (3 coordinated tracks):
+    //  • Content fades fast at the start so the wordmark + progress clear
+    //    early and the expanding gradient becomes the visual focus.
+    //  • Background scale runs the full dismiss duration — the radial pool
+    //    swells from 1.0 → 4.5× anchored at the bottom, sweeping the
+    //    bright wash up past the top of the screen before any fade begins.
+    //  • Background opacity holds at 1.0 until the scale-up is mostly
+    //    complete, then fades out — so the user sees a fully-expanded
+    //    purple wash dissolve to reveal the home screen.
+    private let contentFadeDuration: TimeInterval = 0.35
+    private let scaleDuration: TimeInterval = 1.2
+    private let bgFadeDuration: TimeInterval = 0.5
+    private let bgFadeDelay: TimeInterval = 0.95
+    private var dismissDuration: TimeInterval { bgFadeDelay + bgFadeDuration } // 1.45s
+    private let backgroundScaleTarget: CGFloat = 4.5
 
     @State private var backgroundScale: CGFloat = 1.0
-    @State private var viewOpacity: Double = 1.0
+    @State private var backgroundOpacity: Double = 1.0
+    @State private var contentOpacity: Double = 1.0
     @State private var dismissTriggered: Bool = false
 
     private var hasError: Bool { !viewModel.errorMessage.isEmpty }
@@ -35,6 +50,7 @@ struct BootLoadingContentView: View {
         ZStack {
             RadialPurpleBackground(anchor: .bottom)
                 .scaleEffect(backgroundScale, anchor: .bottom)
+                .opacity(backgroundOpacity)
 
             VStack(spacing: 10) {
                 Text("zk.money")
@@ -53,15 +69,16 @@ struct BootLoadingContentView: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 24)
+            .opacity(contentOpacity)
 
             if !hasError && hasStage {
                 progressBlock
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 80)
+                    .opacity(contentOpacity)
                     .transition(.opacity)
             }
         }
-        .opacity(viewOpacity)
         .colorScheme(.dark)
         .animation(.easeInOut(duration: 0.25), value: viewModel.loadingStage)
         .accessibilityElement(children: hasError ? .contain : .ignore)
@@ -69,10 +86,25 @@ struct BootLoadingContentView: View {
         .onChange(of: viewModel.isDismissing) { newValue in
             guard newValue, !dismissTriggered else { return }
             dismissTriggered = true
-            withAnimation(.easeOut(duration: dismissDuration)) {
-                backgroundScale = 1.6
-                viewOpacity = 0
+
+            // Content clears first so the foreground doesn't visually
+            // shrink along with the gradient.
+            withAnimation(.easeInOut(duration: contentFadeDuration)) {
+                contentOpacity = 0
             }
+
+            // Background scales for the whole dismiss duration — by the
+            // time bgFadeDelay elapses, the gradient already fills the
+            // screen, so the fade-out reveals a fully-expanded wash
+            // rather than a shrinking spot.
+            withAnimation(.easeOut(duration: scaleDuration)) {
+                backgroundScale = backgroundScaleTarget
+            }
+
+            withAnimation(.easeIn(duration: bgFadeDuration).delay(bgFadeDelay)) {
+                backgroundOpacity = 0
+            }
+
             DispatchQueue.main.asyncAfter(deadline: .now() + dismissDuration) {
                 onDismissComplete?()
             }
@@ -200,35 +232,65 @@ private struct IndeterminateProgressBar: View {
 // MARK: - Dismiss animation harness
 
 /// Live-preview harness that auto-loops the dismiss animation: shows the boot
-/// screen, flips `isDismissing` true after 1.2s, replays on completion.
+/// screen, flips `isDismissing` true after 1.5s, replays on completion.
 /// Use Xcode's Live Preview (▶︎) — a static snapshot only captures one frame.
-/// The mock "home screen" below the boot view exists so the fade-out has
-/// something visible to reveal.
+/// The `HomeGetStartedView` below mirrors the production "Empty" preview, so
+/// the fade-out reveals the same surface the user will see in the live app.
 private struct DismissPreviewHost: View {
     @State private var playCount: Int = 0
 
+    /// Wait this long with the home screen fully visible before looping
+    /// the dismiss animation — gives reviewers a moment to confirm the
+    /// reveal lands on the real home surface, not just a flash.
+    private let homeDwellSeconds: Double = 1.8
+
     var body: some View {
-        ZStack {
-            mockHomeScreen
+        ZStack(alignment: .bottom) {
+            homeBackdrop
 
-            DismissPreviewIteration(onComplete: { playCount += 1 })
-                .id(playCount)
+            DismissPreviewIteration(onComplete: {
+                DispatchQueue.main.asyncAfter(deadline: .now() + homeDwellSeconds) {
+                    playCount += 1
+                }
+            })
+            .id(playCount)
         }
     }
 
-    private var mockHomeScreen: some View {
-        ZStack {
-            AppTheme.surfaceDark.ignoresSafeArea()
-            VStack(spacing: 8) {
-                Text("Home")
-                    .font(.scaledSen(40, weight: .semibold, relativeTo: .largeTitle))
-                    .foregroundColor(.white)
-                Text("(revealed once the boot screen fades)")
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
-            }
+    private var homeBackdrop: some View {
+        ZStack(alignment: .bottom) {
+            HomeGetStartedView(
+                userName: "Honk",
+                userHandle: "@honktheg00se",
+                balanceAmount: "$0.00",
+                transactions: [],
+                pendingTransactions: [],
+                userHasFunded: false,
+                hasUnviewedStory: true,
+                hasUnreadNotifications: false,
+                balanceError: nil,
+                showInviteCard: true
+            )
+
+            TabBarShell(viewModel: previewDismissTabBarViewModel())
+                .frame(height: 100)
         }
     }
+}
+
+/// Local copy of `HomeGetStartedView.swift`'s `previewTabBarViewModel` —
+/// the original is `private` to that file so we can't reuse it directly.
+/// Keep these in sync if tab structure changes.
+private func previewDismissTabBarViewModel() -> TabBarViewModel {
+    let vm = TabBarViewModel()
+    vm.activeTab = "index"
+    vm.tabs = [
+        TabConfig(name: "index", label: "Home", icon: "house.fill"),
+        TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+        TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+        TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+    ]
+    return vm
 }
 
 /// One play of the dismiss animation. Recreating this view (via `.id` on the
@@ -250,7 +312,7 @@ private struct DismissPreviewIteration: View {
             onDismissComplete: onComplete
         )
         .task {
-            try? await Task.sleep(nanoseconds: 1_200_000_000)
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
             vm.isDismissing = true
         }
     }
