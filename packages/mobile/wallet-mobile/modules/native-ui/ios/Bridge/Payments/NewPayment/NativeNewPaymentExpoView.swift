@@ -8,6 +8,7 @@ public final class NativeNewPaymentExpoView: ExpoView {
     let onBack = EventDispatcher()
     let onContactTap = EventDispatcher()
     let onAddContactTap = EventDispatcher()
+    let onResolveTagRequest = EventDispatcher()
     let onGoToContactsTap = EventDispatcher()
     let onPaymentMethodTap = EventDispatcher()
     let onDepositTap = EventDispatcher()
@@ -29,6 +30,9 @@ public final class NativeNewPaymentExpoView: ExpoView {
                 },
                 onAddContactTap: { [weak self] tag in
                     self?.onAddContactTap(["tag": tag])
+                },
+                onResolveTagRequest: { [weak self] tag in
+                    self?.onResolveTagRequest(["tag": tag])
                 },
                 onGoToContactsTap: { [weak self] in self?.onGoToContactsTap() },
                 onPaymentMethodTap: { [weak self] id in self?.onPaymentMethodTap(["id": id]) },

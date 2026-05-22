@@ -9,6 +9,7 @@ public class NativeNewPaymentModule: Module {
                 "onBack",
                 "onContactTap",
                 "onAddContactTap",
+                "onResolveTagRequest",
                 "onGoToContactsTap",
                 "onPaymentMethodTap",
                 "onDepositTap"
@@ -23,6 +24,33 @@ public class NativeNewPaymentModule: Module {
             Prop("showBack") { (view, showBack: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.showBack = showBack ?? true
+                }
+            }
+
+            Prop("resolvedTag") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.resolvedTag = (trimmed?.isEmpty == false) ? trimmed : nil
+                }
+            }
+
+            Prop("resolveStatus") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.resolveStatus = (trimmed?.isEmpty == false) ? trimmed : nil
+                }
+            }
+
+            Prop("isSavingContact") { (view, value: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.isSavingContact = value ?? false
+                }
+            }
+
+            Prop("saveErrorMessage") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    view.viewModel.saveErrorMessage = (trimmed?.isEmpty == false) ? trimmed : nil
                 }
             }
 

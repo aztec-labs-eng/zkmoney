@@ -11,7 +11,7 @@
     "splash": {
       "image": "./assets/wallet-logo.png",
       "resizeMode": "contain",
-      "backgroundColor": "#ffffff"
+      "backgroundColor": "#181818"
     },
     "ios": {
       "supportsTablet": true,

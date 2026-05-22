@@ -47,7 +47,9 @@ struct ContactsView: View {
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
-                .padding(.bottom, 48)
+                // Matches `NewPaymentContentView` — clears the floating
+                // `TabBarShell` overlay so the last row is fully visible.
+                .padding(.bottom, 140)
             }
             .scrollDismissesKeyboardCompat(.immediately)
 
@@ -78,7 +80,7 @@ struct ContactsView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text("Search @tag, name or wallet")
+                        Text("Search @tag or name")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }

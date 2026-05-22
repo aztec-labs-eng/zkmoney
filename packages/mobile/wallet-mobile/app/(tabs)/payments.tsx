@@ -11,7 +11,7 @@ import {
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {
   NativeNewPaymentView,
@@ -40,6 +40,7 @@ import {
 import { useOverlayVisibility, useTabBarFocusReset } from "../../src/hooks/useOverlayVisibility"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
+import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
@@ -87,6 +88,18 @@ export default function PaymentsTab() {
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
   const addContactSheet = useAddContactSheet({
+    rollupAddress,
+    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
+  // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
+  // we run it on tap and jump straight into the new contact's chat on
+  // success. `addContactSheet` is still used by the full ContactsView page.
+  const inlineAddContact = useInlineAddContact({
     rollupAddress,
     tagService,
     addContact,
@@ -176,6 +189,89 @@ export default function PaymentsTab() {
       unsubscribe()
     }
   }, [])
+
+  // ─── QR-scan handoff ─────────────────────────────────────────────────────
+  // The home tab parses a tag out of a scanned QR code and routes to
+  // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
+  // the tag, add the contact (if new), open the chat, then clear the
+  // param so re-navigating to /payments doesn't re-trigger the flow.
+  const searchParams = useLocalSearchParams<{ openTag?: string }>()
+  const openTagParam = searchParams.openTag
+  // Guard against handling the same param twice (StrictMode double-invoke,
+  // re-renders before the param clears, etc.).
+  const handledOpenTagRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!openTagParam) {
+      handledOpenTagRef.current = null
+      return
+    }
+    if (handledOpenTagRef.current === openTagParam) return
+    handledOpenTagRef.current = openTagParam
+
+    const bareTag = normalizeTag(openTagParam) ?? openTagParam
+    if (!bareTag) {
+      router.setParams({ openTag: undefined })
+      return
+    }
+
+    void (async () => {
+      try {
+        // Existing contact: skip the on-chain resolve + add, jump straight
+        // into their chat.
+        const existing = contactsDirectory.lookup(bareTag)
+        if (existing && existing.addressKind !== "ethereum-l1") {
+          setSelectedContact({
+            id: existing.id,
+            name: existing.name,
+            tag: existing.tag,
+            address: existing.address,
+            addressKind: "aztec-l2",
+          })
+          setContactDetailVisible(true)
+          return
+        }
+
+        // Resolve on-chain. If the tag has been retired (no current
+        // owner) we silently drop the scan — the user just sees the
+        // scanner close with no chat opened.
+        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
+        if ("retired" in result) {
+          console.warn("[payments] qr-scan: tag not found", bareTag)
+          return
+        }
+        const address = result.l2Address
+
+        // Add to ContactStorage so the user sees them in the contact list
+        // afterwards. If the storage write fails we still open the chat
+        // — payment send/request will still work because we pass the
+        // resolved address through `selectedContact`.
+        const response = await addContact(bareTag, address, undefined, undefined, bareTag)
+        if (response.success) {
+          await contactsDirectory.refresh()
+        } else {
+          console.warn("[payments] qr-scan: addContact failed", response.errors)
+        }
+
+        setSelectedContact({
+          id: bareTag,
+          name: bareTag,
+          tag: bareTag,
+          address,
+          addressKind: "aztec-l2",
+        })
+        setContactDetailVisible(true)
+      } catch (err) {
+        console.warn("[payments] qr-scan handoff failed", err)
+      } finally {
+        router.setParams({ openTag: undefined })
+      }
+    })()
+    // We intentionally narrow to `openTagParam` — the other deps are
+    // stable for this hook's lifetime and including them would cause
+    // double-runs on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTagParam])
 
   const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
     return buildNativeContactPayload(selectedContact, avatarColorsForTag)
@@ -272,6 +368,35 @@ export default function PaymentsTab() {
       setContactDetailVisible(true)
     },
     [contactsDirectory, setContactDetailVisible],
+  )
+
+  // NewPayment's debounced resolve: the user is typing a query with no local
+  // match, the native side fires this so we can do the on-chain lookup and
+  // reflect the outcome via the `resolvedTag` / `resolveStatus` props.
+  const handleResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void inlineAddContact.resolveTag(event.nativeEvent.tag)
+    },
+    [inlineAddContact],
+  )
+
+  // NewPayment's inline add: only fired after `resolveStatus === "found"`,
+  // so the address is already cached on the hook and we go straight to
+  // ContactStorage + open the new contact's chat.
+  const handleInlineAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await inlineAddContact.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [inlineAddContact, setContactDetailVisible],
   )
 
   const handleStartFlow = useCallback(
@@ -407,7 +532,12 @@ export default function PaymentsTab() {
         showBack={false}
         contacts={contactsJson}
         onContactTap={handleContactTap}
-        onAddContactTap={(event) => addContactSheet.open(event.nativeEvent.tag)}
+        onAddContactTap={handleInlineAddContactTap}
+        onResolveTagRequest={handleResolveTagRequest}
+        resolvedTag={inlineAddContact.lastResolved?.tag ?? ""}
+        resolveStatus={inlineAddContact.lastResolved?.status}
+        isSavingContact={inlineAddContact.isSaving}
+        saveErrorMessage={inlineAddContact.saveError}
         onGoToContactsTap={() => setContactsViewVisible(true)}
         onPaymentMethodTap={(event) => {
           const id = event.nativeEvent.id

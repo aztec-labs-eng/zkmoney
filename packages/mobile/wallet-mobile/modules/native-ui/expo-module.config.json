@@ -13,6 +13,7 @@
       "NativeContactAmountFlowModule",
       "NativeAccountCreationModule",
       "NativeActivityModule",
+      "NativeBootLoadingModule",
       "NativeOnboardingModule",
       "NativeOnboardingV2VerifyModule",
       "NativeOnboardingV2WelcomeModule",

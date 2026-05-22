@@ -7,7 +7,6 @@ public class NativeTxDetailModule: Module {
         View(NativeTxDetailExpoView.self) {
             Events(
                 "onClose",
-                "onDelete",
                 "onRequestRowCancel",
                 "onOpenExplorer",
                 "onCopyLink",

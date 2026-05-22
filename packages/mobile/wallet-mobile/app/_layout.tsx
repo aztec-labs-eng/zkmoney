@@ -1,10 +1,6 @@
 import React, { useEffect, useRef, useState } from "react"
 import {
-  View,
-  Text,
   StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
   Alert,
   AppState,
   type AppStateStatus,
@@ -16,9 +12,12 @@ import { SafeAreaProvider } from "react-native-safe-area-context"
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
 
+import { NativeBootLoadingView } from "../modules/native-ui"
+
 import {
   ObsidionCoreProvider,
   ObsidionAppProvider,
+  useAccountContext,
   useAztecContext,
   useStorageContext,
   DepositStorage,
@@ -99,6 +98,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [pxeReady, setPxeReady] = useState(false)
   const [pxeError, setPxeError] = useState<string | null>(null)
+  const [pxeStage, setPxeStage] = useState<string>("Initializing wallet…")
   const pxeInitRef = useRef(false)
 
   useEffect(() => {
@@ -115,9 +115,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         setPxeError(null)
         try {
           console.log("[_layout.tsx] Initializing PXE...")
+          setPxeStage("Initializing wallet…")
           const simulator = new ACVMRNSimulator()
           const prover = new BBRNPrivateKernelProver(simulator)
           const storeLogger = createLogger("pxe:store:sqlite")
+          setPxeStage("Loading encrypted storage…")
           const store = await createStore(
             "pxe_data",
             { dataDirectory: currentNetwork.name },
@@ -174,8 +176,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // unlocked MSK via the same recovery helpers used by
           // `recover_account`.
           const masterKeyProvider = new MobileMasterKeyProvider(authService)
+          setPxeStage("Setting up secure environment…")
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
+          setPxeStage("Restoring activity…")
 
           // Activity/bridge bootstrap: initialize singletons + start notification
           // observation before any resume path can emit terminal writes. Each
@@ -286,27 +290,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   }
 
   if (!storageAdapter || !pxeReady) {
-    if (pxeError) {
-      return (
-        <View style={styles.loadingContainer}>
-          <Text style={styles.errorText}>Failed to initialize wallet</Text>
-          <Text style={styles.errorDetail}>{pxeError}</Text>
-          <TouchableOpacity style={styles.resetButton} onPress={handleResetFromInit}>
-            <Text style={styles.resetButtonText}>Reset App</Text>
-          </TouchableOpacity>
-        </View>
-      )
-    }
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#5b5fc7" />
-        <Text style={styles.loadingText}>
-          {!storageAdapter ? "Loading..." : "Initializing wallet..."}
-        </Text>
-        <TouchableOpacity style={styles.resetButton} onPress={handleResetFromInit}>
-          <Text style={styles.resetButtonText}>Reset App</Text>
-        </TouchableOpacity>
-      </View>
+      <NativeBootLoadingView
+        style={styles.bootLoading}
+        errorMessage={pxeError ?? ""}
+        loadingStage={pxeError ? "" : pxeStage}
+        onResetTap={handleResetFromInit}
+      />
     )
   }
 
@@ -330,11 +320,76 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             <WalletConnectProvider>
               {children}
               <AppKitModal />
+              <BootOverlay />
             </WalletConnectProvider>
           </AppKitProvider>
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
+  )
+}
+
+/**
+ * Covers the post-PXE-init window where the tab shell has mounted but the
+ * wallet account context is still resolving — including the Face ID prompt
+ * that fires during MSK-gated account hydration. Without this overlay, the
+ * user briefly sees an empty tab bar over a blank screen before Face ID
+ * appears. The overlay keeps the boot loading visuals continuous until
+ * `accountExists === true && obsidionAccount` is satisfied.
+ *
+ * When `accountExists === false` (no account on this install) we let the
+ * overlay disappear so the redirect to `/onboarding` (driven by HomeTab's
+ * effect) can render unobstructed.
+ */
+function BootOverlay() {
+  const { accountExists, obsidionAccount, unlockError, retryUnlock } = useAccountContext()
+  const showOverlay = accountExists === undefined || (accountExists === true && !obsidionAccount)
+
+  // We hold the native view mounted across the dismiss animation: when
+  // `showOverlay` flips false we don't unmount immediately, we tell the
+  // native side to play its scale+fade animation and only unmount once
+  // `onDismissComplete` fires. `keepMounted` decouples our render lifecycle
+  // from `showOverlay` so the animation can run to completion.
+  const [keepMounted, setKeepMounted] = useState(showOverlay)
+  const [isDismissing, setIsDismissing] = useState(false)
+
+  useEffect(() => {
+    if (showOverlay) {
+      setKeepMounted(true)
+      setIsDismissing(false)
+    } else if (keepMounted && !isDismissing) {
+      setIsDismissing(true)
+    }
+  }, [showOverlay, keepMounted, isDismissing])
+
+  if (!keepMounted) return null
+
+  // While `accountExists` is still `undefined`, the wallet is checking for
+  // a local account; once it's `true` we're waiting on Face ID / MSK-gated
+  // account hydration. Distinct labels so the user sees the boot progressing
+  // rather than stuck on a single message across the two phases.
+  const stage =
+    accountExists === undefined ? "Loading account…" : "Unlocking account…"
+
+  return (
+    <NativeBootLoadingView
+      style={StyleSheet.absoluteFill}
+      loadingStage={stage}
+      isDismissing={isDismissing}
+      unlockErrorMessage={unlockError ?? ""}
+      onRetryUnlock={() => {
+        // `retryUnlock` calls `getAccountContract` → `getSecretKey`, which
+        // surfaces a fresh Face ID prompt. Fire-and-forget — success
+        // installs `obsidionAccount` and flips `showOverlay` false,
+        // triggering the dismiss animation; failure leaves `unlockError`
+        // set so the user can tap again.
+        void retryUnlock()
+      }}
+      onDismissComplete={() => {
+        setKeepMounted(false)
+        setIsDismissing(false)
+      }}
+    />
   )
 }
 
@@ -544,39 +599,7 @@ export default function RootLayout() {
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
+  bootLoading: {
     flex: 1,
-    backgroundColor: "#111534",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 16,
-  },
-  loadingText: {
-    color: "#9ca3af",
-    fontSize: 16,
-  },
-  errorText: {
-    color: "#ff4444",
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  errorDetail: {
-    color: "#9ca3af",
-    fontSize: 14,
-    textAlign: "center",
-    paddingHorizontal: 32,
-  },
-  resetButton: {
-    marginTop: 24,
-    paddingVertical: 12,
-    paddingHorizontal: 32,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: "#ff4444",
-  },
-  resetButtonText: {
-    color: "#ff4444",
-    fontSize: 14,
-    fontWeight: "600",
   },
 })

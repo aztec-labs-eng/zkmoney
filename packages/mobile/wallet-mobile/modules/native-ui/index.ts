@@ -276,10 +276,25 @@ export interface NativeNewPaymentViewProps extends ViewProps {
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
-  /** Carries the current search-bar text so the AddContactSheet can pre-fill
-   *  `initialTag`. Empty string when the user tapped "+ New Contact" without
-   *  typing. */
+  /** Tap on the "Add @<tag> as a new contact" CTA in the no-local-match
+   *  panel. The parent uses the already-resolved address (see
+   *  `resolveStatus`) to write through ContactStorage — no re-RPC. */
   onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fires (debounced ~350ms) when the user is typing a query that doesn't
+   *  match any local contact. The parent should resolve the tag on-chain
+   *  and reflect the outcome via `resolvedTag` + `resolveStatus`. */
+  onResolveTagRequest?: (event: { nativeEvent: { tag: string } }) => void
+  /** The tag the parent currently has resolution state for. The native side
+   *  only trusts `resolveStatus` when this matches its current query. */
+  resolvedTag?: string
+  /** Result of `tagService.resolveL2` for `resolvedTag`. Anything outside
+   *  this set is treated as "still resolving". */
+  resolveStatus?: "resolving" | "found" | "not_found"
+  /** True while the save step is in flight (after the user taps Add). */
+  isSavingContact?: boolean
+  /** Save-phase error caption (duplicate race, storage failure). Empty
+   *  string clears it. */
+  saveErrorMessage?: string
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void
@@ -478,6 +493,36 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * failure UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
    */
   onRetryCancel?: () => void
+}
+
+// ─── NativeBootLoadingView ──────────────────────────────────────────────────
+
+export interface NativeBootLoadingViewProps extends ViewProps {
+  /** Empty for the idle/loading state. Non-empty renders the error block + Reset CTA. */
+  errorMessage?: string
+  /**
+   * Human-readable current boot stage shown near the bottom alongside the
+   * indeterminate progress bar (e.g. "Initializing wallet…", "Loading
+   * account…"). Empty hides the bar+label. Ignored while `errorMessage` is
+   * non-empty.
+   */
+  loadingStage?: string
+  /**
+   * Flip true to play the dismiss animation (background scales up, whole
+   * view fades to zero opacity). `onDismissComplete` fires once the
+   * animation finishes — the JS host should keep the view mounted until
+   * then. Flipping back to false mid-animation is unsupported.
+   */
+  isDismissing?: boolean
+  /**
+   * Non-empty when the most recent Face ID / unlock attempt failed.
+   * Renders a "Try again" block in place of the progress bar — tapping
+   * fires `onRetryUnlock`. Ignored when `errorMessage` is non-empty.
+   */
+  unlockErrorMessage?: string
+  onResetTap?: () => void
+  onDismissComplete?: () => void
+  onRetryUnlock?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
@@ -887,7 +932,7 @@ export interface NativeTxDetailDTO {
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
   infoRows?: NativeTxDetailInfoRowDTO[]
-  bottomAction?: "delete" | "none" | "viewOnEtherscan"
+  bottomAction?: "none" | "viewOnEtherscan"
   explorerUrl?: string
   /**
    * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
@@ -960,7 +1005,6 @@ export interface NativeTxDetailViewProps extends ViewProps {
   /** JSON-encoded `NativeTxDetailDTO`, or empty string when no detail is selected. */
   detail: string
   onClose?: () => void
-  onDelete?: () => void
   /**
    * user confirmed Cancel in the disclosure sheet.
    * Forwarded to `useActivityRowRemediation.requestCancel`.
@@ -1112,6 +1156,9 @@ function resolveViews() {
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
+      bootLoading: requireNativeViewManager<NativeBootLoadingViewProps>(
+        "NativeBootLoading",
+      ) as React.ComponentType<NativeBootLoadingViewProps>,
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
@@ -1185,6 +1232,7 @@ function resolveViews() {
     contactDetail: Fallback as React.ComponentType<NativeContactDetailViewProps>,
     contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
+    bootLoading: Fallback as React.ComponentType<NativeBootLoadingViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
     onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
@@ -1222,6 +1270,7 @@ export const NativeContactsView = views.contacts
 export const NativeContactDetailView = views.contactDetail
 export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
+export const NativeBootLoadingView = views.bootLoading
 export const NativeOnboardingView = views.onboarding
 export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
 export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
