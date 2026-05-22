@@ -972,8 +972,23 @@ export class ObsidionWallet extends BaseWallet {
           }
         }),
       )
+      // Dedupe by `requestHash` before appending. `sendTx` reuses the same
+      // `ExecutionPayload` across the parked-prove fast path and any retry,
+      // so re-running pre-simulation against an already-augmented payload
+      // would double-add the same authwit. The duplicate would shift
+      // `intentHashes` (different array → different `compute_intents_hash`
+      // result) and de-sync the entrypoint ABI param from the capsule the
+      // entrypoint installs, even with the capsule-displacement fix in
+      // `ObsidionAccountEntrypoint.withEntrypointIntentCapsule`.
       for (const aw of capturedWitnesses) {
-        if (aw) executionPayload.authWitnesses.push(aw)
+        if (
+          aw &&
+          !executionPayload.authWitnesses.some((existing) =>
+            existing.requestHash.equals(aw.requestHash),
+          )
+        ) {
+          executionPayload.authWitnesses.push(aw)
+        }
       }
 
       const estimated = getGasLimits(simResult, 0)
