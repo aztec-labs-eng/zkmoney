@@ -60,9 +60,9 @@ enum ActivityTxState {
 }
 
 /// What the bottom of the detail sheet renders. `none` keeps the sheet bare
-/// (used for confirmed receives where there's nothing to do).
+/// (used for confirmed receives and any other completed-state surface where
+/// there's nothing for the user to act on).
 enum ActivityTxBottomAction {
-    case delete            // "Delete transaction"
     case cancelRequest     // "Cancel request"
     case cancelReclaim     // "Cancel & reclaim funds" (paylink awaiting claim)
     case acceptDecline     // dual Decline / Accept buttons

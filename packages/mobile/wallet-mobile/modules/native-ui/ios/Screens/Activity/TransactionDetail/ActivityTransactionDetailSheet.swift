@@ -3,7 +3,6 @@ import SwiftUI
 struct ActivityTransactionDetailSheet: View {
     let detail: ActivityTxDetail
     var onClose: () -> Void = {}
-    var onDelete: () -> Void = {}
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
     var onCancelReclaim: () -> Void = {}
@@ -496,9 +495,14 @@ struct ActivityTransactionDetailSheet: View {
     private var resolvedBottomAction: ActivityTxBottomAction {
         if let action = detail.bottomAction { return action }
         switch (detail.kind, detail.state) {
+        // Only paylinks awaiting claim get a destructive CTA — the sender can
+        // cancel and reclaim the funds before the recipient claims. Every
+        // other terminal state (completed / cancelled / replaced / generic
+        // awaitingClaim) leaves the bottom bare; transactions aren't deletable
+        // on the client, only the activity row.
         case (.paylink, .awaitingClaim): return .cancelReclaim
         case (_, .completed), (_, .awaitingClaim), (_, .cancelled), (_, .replaced):
-            return .delete
+            return .none
         case (_, .pending): return .none
         }
     }
@@ -620,8 +624,6 @@ struct ActivityTransactionDetailSheet: View {
     @ViewBuilder
     private var bottomActionView: some View {
         switch resolvedBottomAction {
-        case .delete:
-            DestructiveActionButton(title: "Delete transaction", identifier: "tx-detail-delete", action: onDelete)
         case .cancelReclaim:
             DestructiveActionButton(title: "Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
         case .cancelRequest:
@@ -723,8 +725,7 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
                 ActivityTxStep(label: "Completed", status: .done, trailing: "18:30:42"),
             ]
         ),
-        onClose: { print("close") },
-        onDelete: { print("delete") }
+        onClose: { print("close") }
     )
 }
 

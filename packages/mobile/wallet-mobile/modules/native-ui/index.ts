@@ -932,7 +932,7 @@ export interface NativeTxDetailDTO {
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
   infoRows?: NativeTxDetailInfoRowDTO[]
-  bottomAction?: "delete" | "none" | "viewOnEtherscan"
+  bottomAction?: "none" | "viewOnEtherscan"
   explorerUrl?: string
   /**
    * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
@@ -1005,7 +1005,6 @@ export interface NativeTxDetailViewProps extends ViewProps {
   /** JSON-encoded `NativeTxDetailDTO`, or empty string when no detail is selected. */
   detail: string
   onClose?: () => void
-  onDelete?: () => void
   /**
    * user confirmed Cancel in the disclosure sheet.
    * Forwarded to `useActivityRowRemediation.requestCancel`.

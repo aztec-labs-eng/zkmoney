@@ -131,7 +131,6 @@ final class TxDetailViewModel: ObservableObject {
 struct NativeTxDetailContentView: View {
     @ObservedObject var viewModel: TxDetailViewModel
     var onClose: () -> Void
-    var onDelete: () -> Void
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void
     var onCopyLink: () -> Void = {}
@@ -142,7 +141,6 @@ struct NativeTxDetailContentView: View {
             ActivityTransactionDetailSheet(
                 detail: detail,
                 onClose: onClose,
-                onDelete: onDelete,
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
                 onRequestRowCancel: onRequestRowCancel,
@@ -159,7 +157,6 @@ public final class NativeTxDetailExpoView: ExpoView {
     let viewModel = TxDetailViewModel()
 
     let onClose = EventDispatcher()
-    let onDelete = EventDispatcher()
     let onRequestRowCancel = EventDispatcher()
     let onOpenExplorer = EventDispatcher()
     let onCopyLink = EventDispatcher()
@@ -171,7 +168,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             let contentView = NativeTxDetailContentView(
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
-                onDelete: { [weak self] in self?.onDelete() },
                 onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
@@ -275,8 +271,7 @@ public final class NativeTxDetailExpoView: ExpoView {
 
         let bottomAction: ActivityTxBottomAction? = {
             switch dto.bottomAction {
-            case "delete": return .delete
-            case "none": return .none
+            case "none": return ActivityTxBottomAction.none
             case "viewOnEtherscan": return .viewOnEtherscan
             default: return nil
             }
