@@ -137,16 +137,19 @@ export class BridgeService extends ServiceContractBase {
   ): Promise<AssertedTokenContract> {
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
-    // AssertedToken constructor signature:
-    //   (portal_address, name, symbol, decimals, minter, admin)
+    // AssertedToken constructor signature (oxide 4.3.0 stable):
+    //   (portal_address, name, symbol, decimals)
+    // `minter` + `admin` constructor args were dropped in oxide commit
+    // ade5dbd (Update to 4.3.0 stable). `params.minterAddress` /
+    // `params.adminAddress` remain on `DeployL2BridgeParams` for now to
+    // avoid touching every caller in this diff; they are intentionally
+    // unused here. Follow-up cleanup tracked separately.
     const deployed = await this.deployContract(
       [
         EthAddress.fromString(params.portalAddress),
         params.name,
         params.symbol,
         params.decimals,
-        params.minterAddress,
-        params.adminAddress,
       ],
       sendOptions,
     )

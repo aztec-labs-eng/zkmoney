@@ -387,8 +387,6 @@ export async function setupAssertedTokenSandbox(
     tokenName,
     tokenSymbolOnChain,
     tokenDecimals,
-    relayerAccount.getAddress(),
-    relayerAccount.getAddress(),
     { deployerAccount: relayerAccount },
   )
 

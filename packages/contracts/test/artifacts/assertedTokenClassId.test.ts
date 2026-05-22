@@ -2,12 +2,24 @@
  * AssertedToken class-id drift sentinel.
  *
  * Currently pinned to
- *   `0x2e022d6ab16157210cbaf708d40504f08769367035a2b7b57074068c15e1c11a`
- * matching the on-chain `currentContractClassId` reported by the testnet
- * `assertedToken` instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` (oxide tag
- * `dev-2026.05.21-26236772664`, commit `6f6cf248`). Run with
- * `VERIFY_ONCHAIN_CLASS_ID=1` before kicking off testnet smoke after any
- * oxide redeploy.
+ *   `0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14`
+ * matching the LOCAL-build class id produced from `vendor/oxide` at commit
+ * `ade5dbd` ("Update to 4.3.0 stable"). The previous pin
+ * (`0x2e022d6a...`) tracked the on-chain instance at
+ * `TESTNET_ASSERTED_TOKEN_ADDRESS` from the older vendor pin `6f6cf248`
+ * (Aztec rc.1 era). Oxide's 4.3.0-stable rewrite changed the AssertedToken
+ * source meaningfully — `minter`/`admin` constructor args dropped,
+ * `mint_to_private` method removed, stealth hash domain changed — so the
+ * class id moves with it.
+ *
+ * Until the oxide team redeploys testnet AssertedToken with the new
+ * source, the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` will
+ * STILL report `0x2e022d6a...` and the `VERIFY_ONCHAIN_CLASS_ID=1` path
+ * will fail by design — that mismatch represents a real-world deploy gap
+ * (our local artifact tracks the new source, but the on-chain instance
+ * hasn't moved). Once oxide redeploys, refresh both `EXPECTED_CLASS_ID`
+ * AND `TESTNET_ASSERTED_TOKEN_ADDRESS` together so the sentinel returns to
+ * its normal on-chain-anchored mode.
  *
  * Next-bump procedure (see git log for the full history of
  * divergence-and-realignment events):
@@ -16,9 +28,9 @@
  * 3. Run with `VERIFY_ONCHAIN_CLASS_ID=1` to confirm the local-build
  *    class id matches the on-chain instance.
  * 4. Update `EXPECTED_CLASS_ID` + `TESTNET_ASSERTED_TOKEN_ADDRESS` if
- *    the new deploy changed either. If local and on-chain diverge,
- *    investigate (toolchain drift or genuine source-level change) —
- *    do NOT pin to a local-only value, that defeats the sentinel.
+ *    the new deploy changed either. If local and on-chain diverge with
+ *    no pending redeploy, investigate (toolchain drift or genuine
+ *    source-level change).
  */
 
 import { describe, expect, it } from "vitest"
@@ -28,7 +40,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x2e022d6ab16157210cbaf708d40504f08769367035a2b7b57074068c15e1c11a"
+  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
 
 const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =

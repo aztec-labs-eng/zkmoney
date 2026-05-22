@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "acvmrn"
-version = "4.3.0-rc.1"
+version = "4.3.0"
 dependencies = [
  "acir",
  "acir_field",

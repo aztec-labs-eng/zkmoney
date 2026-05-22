@@ -101,14 +101,16 @@ export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress)
 export function computeStealthRecipientHash(
   sharedSecret: bigint,
   recipient: AztecAddress,
-  portal: Address,
-  l1ChainId: bigint,
+  // NOTE: portal + l1ChainId are accepted for caller compatibility but no longer
+  // bound into the hash domain — oxide's v4.3.0 dropped L1-context binding
+  // (commit ade5dbd "Update to 4.3.0 stable"). Hash output values differ from
+  // rc.1 for the same inputs. The L1 portal contract is expected to match.
+  _portal: Address,
+  _l1ChainId: bigint,
 ): Hex {
   return oxideComputeStealthRecipientHash(
     frFromBigInt(sharedSecret),
     aztecAddressFrom(recipient as AztecAddress | `0x${string}`),
-    ethAddressFromHex(portal),
-    l1ChainId,
   ).toString() as Hex
 }
 

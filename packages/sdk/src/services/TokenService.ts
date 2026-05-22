@@ -482,57 +482,27 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
+  /**
+   * Direct L2 mint REMOVED in oxide 4.3.0 stable (commit ade5dbd "Update to
+   * 4.3.0 stable"). The `mint_to_private` method was dropped from the
+   * AssertedToken contract; tokens now enter L2 exclusively via the L1 deposit
+   * → L2 claim flow (see `l1DepositAndClaimPrivateBalance` in
+   * `test/utils/assertedTokenOxideSandbox.ts`).
+   *
+   * Calling `mintToken` is now a no-op stub that throws. Callers should be
+   * refactored to the L1 deposit path or scripted via the bridge factory.
+   */
   public async mintToken(
-    recipient: AztecAddress,
-    amount: string,
-    options?: MethodOptions<{
+    _recipient: AztecAddress,
+    _amount: string,
+    _options?: MethodOptions<{
       userAccount?: Account
       useRawAmount?: boolean
     }>,
-  ) {
-    this.assertPositiveAmount(amount, "Mint")
-    this.emitInit()
-
-    const userAccount = options?.userAccount ?? this.account
-    const useRawAmount = options?.useRawAmount ?? false
-
-    const bridgeContract = await this.requireBridgeContract()
-
-    const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
-
-    const humanReadableAmount = await this.formatAmount(rawAmount)
-
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-
-    const initFn = async () => {
-      const interaction = bridgeContract.methods.mint_to_private(recipient, rawAmount)
-      return { interaction, amount: rawAmount, humanReadableAmount, recipient }
-    }
-
-    const buildResult = ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient,
-    }: {
-      txHash: string
-      receipt: unknown
-      amount: bigint
-      humanReadableAmount: string
-      recipient: AztecAddress
-    }) => ({
-      txHash,
-      receipt,
-      amount,
-      humanReadableAmount,
-      recipient: recipient.toString(),
-    })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
+  ): Promise<never> {
+    throw new Error(
+      "TokenService.mintToken is no longer supported under oxide 4.3.0. Direct L2 mint surface (mint_to_private) was removed; use the L1 deposit → claim flow instead (see assertedTokenOxideSandbox.l1DepositAndClaimPrivateBalance for the canonical pattern).",
+    )
   }
 
   /**
@@ -687,8 +657,6 @@ export class TokenService extends ServiceContractBase {
     name: string,
     symbol: string,
     decimals: number,
-    minter: AztecAddress,
-    admin: AztecAddress,
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
@@ -707,8 +675,6 @@ export class TokenService extends ServiceContractBase {
         name,
         symbol,
         decimals,
-        minter,
-        admin,
       )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
@@ -720,8 +686,6 @@ export class TokenService extends ServiceContractBase {
       name,
       symbol,
       decimals,
-      minter,
-      admin,
       { salt: Fr.random(), universalDeploy: true },
     ).send(sendOptions)
 
@@ -757,8 +721,6 @@ export class TokenService extends ServiceContractBase {
     name: string,
     symbol: string,
     decimals: number,
-    minter: AztecAddress,
-    admin: AztecAddress,
     options?: MethodOptions<{
       deployerAccount?: Account
     }>,
@@ -779,14 +741,12 @@ export class TokenService extends ServiceContractBase {
         name,
         symbol,
         decimals,
-        minter,
-        admin,
       )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
     const bridge = await this.deployContract(
-      [portal, name, symbol, decimals, minter, admin],
+      [portal, name, symbol, decimals],
       sendOptions,
       {
         salt: Fr.random(),

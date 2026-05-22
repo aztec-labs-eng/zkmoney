@@ -7,7 +7,7 @@
     "generate": "npx tsx generate-fixtures.ts"
   },
   "dependencies": {
-    "@aztec/bb.js": "v4.3.0-rc.1",
+    "@aztec/bb.js": "v4.3.0",
     "tsx": "^4.7.0"
   }
 }

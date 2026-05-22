@@ -1,6 +1,6 @@
 [package]
 name = "bbrn"
-version = "4.3.0-rc.1"
+version = "4.3.0"
 authors = ["Porco"]
 license = "Apache-2.0"
 edition = "2021"
@@ -9,7 +9,7 @@ edition = "2021"
 crate-type = ["staticlib"]
 
 [dependencies]
-barretenberg-rs = { version = "=4.3.0-rc.1", default-features = false, features = ["ffi"] }
+barretenberg-rs = { version = "=4.3.0", default-features = false, features = ["ffi"] }
 libdeflate-sys = "1.24.0"  # Provides libdeflate symbols required by libbb-external.a
 
 # For native witness processing optimization

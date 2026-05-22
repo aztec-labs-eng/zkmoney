@@ -1818,8 +1818,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           "Bridge",
           "BRIDGE",
           0,
-          adminAccount.getAddress(),
-          adminAccount.getAddress(),
           { sendOptions: tokenSendOptions },
         )
         bridgeAddress = bridge.address
@@ -1861,8 +1859,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           "USDC",
           "USDC",
           6,
-          bridgeAddress ?? adminAccount.getAddress(),
-          adminAccount.getAddress(),
           { sendOptions: tokenSendOptions },
         )
         saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)

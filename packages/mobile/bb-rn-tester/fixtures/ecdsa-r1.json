@@ -1,7 +1,7 @@
 {
   "category": "ecdsa-r1",
-  "version": "v4.3.0-rc.1",
-  "generatedAt": "2026-05-22T11:14:18.042Z",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.513Z",
   "tests": [
     {
       "name": "ecdsaR1ComputePublicKey_key1",

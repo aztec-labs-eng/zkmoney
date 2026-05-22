@@ -123,25 +123,24 @@ describe("AssertedToken artifact — oxide surface", () => {
   })
 
   describe("oxide-aligned functions exist with the right parameter shape", () => {
-    it("constructor(portal_address, name, symbol, decimals, minter, admin)", () => {
+    it("constructor(portal_address, name, symbol, decimals)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "constructor")
       expect(fn, "constructor missing").toBeDefined()
       const params = userVisibleParams(fn!)
+      // oxide 4.3.0 stable (commit ade5dbd "Update to 4.3.0 stable") dropped
+      // the legacy `minter` and `admin` constructor args; role management
+      // moved to separate post-deploy admin operations.
       expect(params.map((p) => p.name)).toEqual([
         "portal_address",
         "name",
         "symbol",
         "decimals",
-        "minter",
-        "admin",
       ])
       expect(params[0].type.kind).toBe("struct")
       expect(params[0].type.path).toMatch(/EthAddress$/)
       expect(params[3].type.kind).toBe("integer")
       expect(params[3].type.width).toBe(8)
-      expect(params[4].type.path).toMatch(/AztecAddress$/)
-      expect(params[5].type.path).toMatch(/AztecAddress$/)
     })
 
     it("claim(recipient, amount, shared_secret, message_leaf_index)", () => {
