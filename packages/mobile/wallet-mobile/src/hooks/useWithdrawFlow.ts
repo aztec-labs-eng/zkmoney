@@ -44,6 +44,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import {
+  useAccountContext,
   useAssetContext,
   TxLifecycleService,
   useAztecContext,
@@ -199,6 +200,7 @@ function isPreSignError(err: unknown): boolean {
 export function useWithdrawFlow(): UseWithdrawFlowResult {
   const { tokenService } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [step, setStep] = useState<WithdrawStep>("idle")
@@ -503,6 +505,14 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // for the entire L2 mine window (~minutes on testnet).
       let submittedTxHash: string
       try {
+        if (!obsidionAccount) {
+          throw new Error(
+            "ObsidionAccount not available — required for exit-to-L1 spend-metadata resolution.",
+          )
+        }
+        // `exitToL1Private` nullifies the burned note for the L1 exit message;
+        // TokenService.exitToL1Private hard-requires a spend-metadata resolver.
+        const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const ethRecipient = EthAddress.fromString(draft.recipient)
         const handle = await tokenService.exitToL1Private(ethRecipient, amount, {
           // thread op-id and kind so wallet.sendTx (via interaction.send)
@@ -518,6 +528,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           operationId,
           kind: "withdraw",
           isCancelled: () => inFlightAttemptRef.current !== attemptId,
+          resolveSpendMetadata,
         })
         // `cancel()` uses `wallet.requestLocalCancel`
         // (abort, not park). Cancel during sim/witgen/proving raises

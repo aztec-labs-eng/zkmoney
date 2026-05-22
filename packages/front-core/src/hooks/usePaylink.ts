@@ -253,12 +253,16 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        // Paylink deposit nullifies sender notes via the inner
+        // `transfer_private_to_private`; required by `prepareDepositSubmit`.
+        const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
           DEFAULT_CONTRACTS.paylinkDirect,
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            resolveSpendMetadata,
           },
         )
 
@@ -469,6 +473,11 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        // Claim only RECEIVES notes; no sender-side nullification happens
+        // here, so `paylinkService.claimPaylink` does not require (or accept)
+        // a `resolveSpendMetadata` resolver. Required-resolver flows
+        // (sendToken, exitToL1Private, createPaylinkContract via
+        // prepareDepositSubmit) are wired in their own call sites.
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           paylinkParams,
@@ -644,6 +653,11 @@ export const usePaylink = () => {
         }
 
         const paylinkType = paylinkParams.paylinkType as ContractName
+        // `refundPaylink` currently does not take a `resolveSpendMetadata`
+        // option — the SDK's refund path nullifies the paylink-owned note
+        // server-side without calling the spend-metadata helper. If the
+        // SDK ever extends this surface, plumb the resolver here the same
+        // way `createPaylinkContract` does above.
         const result = await paylinkService.refundPaylink(
           paylinkType,
           paylinkParams.secret,
