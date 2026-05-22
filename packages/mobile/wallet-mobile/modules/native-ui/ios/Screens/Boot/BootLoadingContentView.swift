@@ -23,24 +23,35 @@ struct BootLoadingContentView: View {
     )
 
     // Dismiss animation timeline (3 coordinated tracks):
-    //  • Content fades fast at the start so the wordmark + progress clear
-    //    early and the expanding gradient becomes the visual focus.
-    //  • Background scale runs the full dismiss duration — the radial pool
-    //    swells from 1.0 → 4.5× anchored at the bottom, sweeping the
-    //    bright wash up past the top of the screen before any fade begins.
+    //  • Foreground content moves and fades FASTER than the background,
+    //    so the title + tagline get out of the way before the gradient
+    //    peaks — title rides upward, progress label rides downward, both
+    //    fading as they exit through their respective edges (0.8s).
+    //  • Background scale runs longer (1.2s) — the radial pool swells
+    //    from 1.0 → 4.5× anchored at the bottom, sweeping the bright
+    //    wash up past the top of the screen.
     //  • Background opacity holds at 1.0 until the scale-up is mostly
-    //    complete, then fades out — so the user sees a fully-expanded
-    //    purple wash dissolve to reveal the home screen.
-    private let contentFadeDuration: TimeInterval = 0.35
+    //    complete, then fades out (0.95s – 1.45s) to reveal the home.
+    private let contentMotionDuration: TimeInterval = 0.8
     private let scaleDuration: TimeInterval = 1.2
     private let bgFadeDuration: TimeInterval = 0.5
     private let bgFadeDelay: TimeInterval = 0.95
     private var dismissDuration: TimeInterval { bgFadeDelay + bgFadeDuration } // 1.45s
     private let backgroundScaleTarget: CGFloat = 4.5
 
+    /// Distance to lift the title + tagline above the top edge over
+    /// `contentMotionDuration`. Negative = upward.
+    private let topContentOffsetTarget: CGFloat = -700
+
+    /// Distance to push the progress block below the bottom edge over
+    /// `contentMotionDuration`. Positive = downward.
+    private let bottomContentOffsetTarget: CGFloat = 400
+
     @State private var backgroundScale: CGFloat = 1.0
     @State private var backgroundOpacity: Double = 1.0
     @State private var contentOpacity: Double = 1.0
+    @State private var topContentOffset: CGFloat = 0
+    @State private var bottomContentOffset: CGFloat = 0
     @State private var dismissTriggered: Bool = false
 
     private var hasError: Bool { !viewModel.errorMessage.isEmpty }
@@ -69,12 +80,14 @@ struct BootLoadingContentView: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .padding(.horizontal, 24)
+            .offset(y: topContentOffset)
             .opacity(contentOpacity)
 
             if !hasError && hasStage {
                 progressBlock
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 80)
+                    .offset(y: bottomContentOffset)
                     .opacity(contentOpacity)
                     .transition(.opacity)
             }
@@ -87,20 +100,25 @@ struct BootLoadingContentView: View {
             guard newValue, !dismissTriggered else { return }
             dismissTriggered = true
 
-            // Content clears first so the foreground doesn't visually
-            // shrink along with the gradient.
-            withAnimation(.easeInOut(duration: contentFadeDuration)) {
+            // Foreground exits FAST and fades while moving — title +
+            // tagline lift upward through the top, progress label drops
+            // through the bottom. By the time the background peaks the
+            // screen is clear of foreground content.
+            withAnimation(.easeOut(duration: contentMotionDuration)) {
+                topContentOffset = topContentOffsetTarget
+                bottomContentOffset = bottomContentOffsetTarget
                 contentOpacity = 0
             }
 
-            // Background scales for the whole dismiss duration — by the
-            // time bgFadeDelay elapses, the gradient already fills the
-            // screen, so the fade-out reveals a fully-expanded wash
-            // rather than a shrinking spot.
+            // Background scales the full scale duration so the gradient
+            // peaks AFTER the foreground has cleared.
             withAnimation(.easeOut(duration: scaleDuration)) {
                 backgroundScale = backgroundScaleTarget
             }
 
+            // Background opacity holds at 1.0 until the scale-up is
+            // mostly complete, then fades out so the fully-bloomed
+            // wash dissolves cleanly to reveal the home screen.
             withAnimation(.easeIn(duration: bgFadeDuration).delay(bgFadeDelay)) {
                 backgroundOpacity = 0
             }
