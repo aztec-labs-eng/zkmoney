@@ -261,6 +261,16 @@ private struct IndeterminateProgressBar: View {
 
 // MARK: - Preview
 
+// The "Idle" preview below is the source for the iOS
+// `LaunchScreen.storyboard` asset
+// (`Images.xcassets/SplashScreenLegacy.imageset/`). To regenerate it:
+//   1. Render this preview at the highest canvas size.
+//   2. Crop ~130px off the top to remove the simulator chrome
+//      (Dynamic Island pill).
+//   3. Replace all three scale-slot PNGs in `SplashScreenLegacy.imageset`.
+// Whenever the wordmark, tagline, or background gradient changes, the
+// re-export keeps the native launch screen visually continuous with the
+// SwiftUI boot screen.
 #Preview("Idle") {
     BootLoadingContentView(viewModel: BootLoadingViewModel())
 }
