@@ -634,11 +634,13 @@ export class PaylinkService extends ServiceBase {
     assert(indexTxEffect, "No tx effect data found")
     this.txEffect = indexTxEffect.data
 
-    // anchor_block_timestamp is the timestamp of the block the tx landed in —
+    // anchor_block_timestamp is the timestamp of the block the tx landed in --
     // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
-    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
-    assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
-    const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
+    // v5 dropped `node.getBlockHeader`; use `getBlockData` which is the lightweight
+    // block-metadata fetch returning the header.
+    const blockData = await this.wallet.node.getBlockData(indexTxEffect.l2BlockNumber)
+    assert(blockData, `No block header at ${indexTxEffect.l2BlockNumber}`)
+    const anchorBlockTimestamp = blockData.header.globalVariables.timestamp
 
     // Paylink notes are always delivered to the escrow contract itself; the
     // escrow is both the "recipient" for offchain-message scoping AND the

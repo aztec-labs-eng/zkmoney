@@ -9,7 +9,7 @@ use aztec::macros::aztec;
 // We need to make a proper aztec verifier, checking the certificate root etc.
 
 #[aztec]
-contract IdentityRegistry {
+pub contract IdentityRegistry {
     use crate::types::{HONK_IDENTIFIER, ProofInputs};
     use aztec::{
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},

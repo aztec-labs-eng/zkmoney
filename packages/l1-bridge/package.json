@@ -62,8 +62,8 @@
     "viem": "^2.21.0"
   },
   "devDependencies": {
-    "@aztec/aztec.js": "v4.3.0-rc.1",
-    "@aztec/foundation": "v4.3.0-rc.1",
+    "@aztec/aztec.js": "v5.0.0-nightly.20260521",
+    "@aztec/foundation": "v5.0.0-nightly.20260521",
     "@types/node": "^22.19.6",
     "dotenv": "^16.6.1",
     "prettier": "^3.0.0",

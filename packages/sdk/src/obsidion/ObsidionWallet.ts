@@ -669,16 +669,11 @@ export class ObsidionWallet extends BaseWallet {
       calls: remainingCalls,
     }
 
-    // Match the upstream pattern: prefer PXE's synced header; fall back to
-    // a fresh node header if PXE hasn't synced yet. The fallback matters
-    // on cold-start where PXE was just constructed.
+    // Match the upstream pattern: prefer PXE's synced header. v5 removed
+    // `node.getBlockHeader()` -- on cold-start callers must wait for the
+    // PXE to synchronise.
     const chainInfo = await this.getChainInfo()
-    let blockHeader
-    try {
-      blockHeader = await this.pxe.getSyncedBlockHeader()
-    } catch {
-      blockHeader = await this.node.getBlockHeader()
-    }
+    const blockHeader = await this.pxe.getSyncedBlockHeader()
     if (!blockHeader) {
       throw new Error("Could not resolve a block header for simulation")
     }
@@ -2387,16 +2382,20 @@ export class ObsidionWallet extends BaseWallet {
       const stubClassId = this.stubClassIds.get(type)
       const stubArtifact = this.stubArtifacts.get(type)
       if (!stubClassId || !stubArtifact) continue
+      // v5 `ContractOverrides` shape is `{ instance }` -- the artifact must
+      // be pre-registered with PXE via `registerContractClass` (done by
+      // `initStubClasses`). `stubArtifact` is still required to be present in
+      // the map for the dispatch type-tag (validates the type is supported).
+      void stubArtifact
       contracts[address.toString()] = {
         instance: {
           ...instance,
           currentContractClassId: stubClassId,
         },
-        artifact: stubArtifact,
       }
     }
 
-    return new SimulationOverrides(contracts)
+    return new SimulationOverrides({ contracts })
   }
 
   /**

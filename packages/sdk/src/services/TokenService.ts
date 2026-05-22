@@ -152,10 +152,16 @@ export class TokenService extends ServiceContractBase {
       tokenContract.methods.decimals(),
     ])
 
-    const batchResult: [{ result: Fr }, { result: Fr }, { result: bigint }] = await batch.simulate({
+    // v5 `BatchCall.simulate` returns `{ result: [resN, resS, resD], ... }`,
+    // where each `res*` is `{ result: <decoded>, offchainEffects: [], ... }`.
+    const batchResult = await batch.simulate({
       from: this.account.getAddress(),
     })
-    const [nameRes, symbolRes, decimalsRes] = batchResult
+    const [nameRes, symbolRes, decimalsRes] = (batchResult.result ?? []) as [
+      { result: { value: bigint } } | undefined,
+      { result: { value: bigint } } | undefined,
+      { result: bigint } | undefined,
+    ]
 
     if (!nameRes?.result) throw new Error("Failed to get token name")
     const decodedName = readFieldCompressedString(nameRes.result)

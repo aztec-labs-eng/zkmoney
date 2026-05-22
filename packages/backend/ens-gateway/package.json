@@ -32,8 +32,8 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aztec/foundation": "v4.3.0-rc.1",
-    "@aztec/stdlib": "v4.3.0-rc.1",
+    "@aztec/foundation": "v5.0.0-nightly.20260521",
+    "@aztec/stdlib": "v5.0.0-nightly.20260521",
     "@aws-sdk/client-kms": "^3.658.0",
     "@ensdomains/ens-contracts": "^1.7.0",
     "@noble/curves": "^1.9.0",

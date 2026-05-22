@@ -17,7 +17,7 @@ pub contract PaylinkEmail {
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
     global VKEY_HASH_SEP: u32 = 115;
 

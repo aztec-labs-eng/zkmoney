@@ -32,7 +32,7 @@ pub contract ObsidionFPC {
     global GRUMPKIN_CURVE_B: Field = 17;
 
     global VKEY_SIZE: u32 = 115;
-    global PROOF_SIZE: u32 = 500;
+    global PROOF_SIZE: u32 = 458;
     global HONK_IDENTIFIER: u32 = 6;
     global VKEY_HASH_SEP: u32 = 115;
     global CONFIG_UPDATE_DELAY: u64 = 3600;
