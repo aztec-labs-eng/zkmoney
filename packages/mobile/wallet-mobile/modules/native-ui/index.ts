@@ -495,6 +495,29 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   onRetryCancel?: () => void
 }
 
+// ─── NativeBootLoadingView ──────────────────────────────────────────────────
+
+export interface NativeBootLoadingViewProps extends ViewProps {
+  /** Empty for the idle/loading state. Non-empty renders the error block + Reset CTA. */
+  errorMessage?: string
+  /**
+   * Human-readable current boot stage shown near the bottom alongside the
+   * indeterminate progress bar (e.g. "Initializing wallet…", "Loading
+   * account…"). Empty hides the bar+label. Ignored while `errorMessage` is
+   * non-empty.
+   */
+  loadingStage?: string
+  /**
+   * Flip true to play the dismiss animation (background scales up, whole
+   * view fades to zero opacity). `onDismissComplete` fires once the
+   * animation finishes — the JS host should keep the view mounted until
+   * then. Flipping back to false mid-animation is unsupported.
+   */
+  isDismissing?: boolean
+  onResetTap?: () => void
+  onDismissComplete?: () => void
+}
+
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
 
 export interface NativeOnboardingViewProps extends ViewProps {
@@ -1127,6 +1150,9 @@ function resolveViews() {
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
+      bootLoading: requireNativeViewManager<NativeBootLoadingViewProps>(
+        "NativeBootLoading",
+      ) as React.ComponentType<NativeBootLoadingViewProps>,
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
@@ -1200,6 +1226,7 @@ function resolveViews() {
     contactDetail: Fallback as React.ComponentType<NativeContactDetailViewProps>,
     contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
+    bootLoading: Fallback as React.ComponentType<NativeBootLoadingViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
     onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
@@ -1237,6 +1264,7 @@ export const NativeContactsView = views.contacts
 export const NativeContactDetailView = views.contactDetail
 export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
+export const NativeBootLoadingView = views.bootLoading
 export const NativeOnboardingView = views.onboarding
 export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
 export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
