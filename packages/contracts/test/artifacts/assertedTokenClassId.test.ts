@@ -3,23 +3,12 @@
  *
  * Currently pinned to
  *   `0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14`
- * matching the LOCAL-build class id produced from `vendor/oxide` at commit
- * `ade5dbd` ("Update to 4.3.0 stable"). The previous pin
- * (`0x2e022d6a...`) tracked the on-chain instance at
- * `TESTNET_ASSERTED_TOKEN_ADDRESS` from the older vendor pin `6f6cf248`
- * (Aztec rc.1 era). Oxide's 4.3.0-stable rewrite changed the AssertedToken
- * source meaningfully — `minter`/`admin` constructor args dropped,
- * `mint_to_private` method removed, stealth hash domain changed — so the
- * class id moves with it.
- *
- * Until the oxide team redeploys testnet AssertedToken with the new
- * source, the on-chain instance at `TESTNET_ASSERTED_TOKEN_ADDRESS` will
- * STILL report `0x2e022d6a...` and the `VERIFY_ONCHAIN_CLASS_ID=1` path
- * will fail by design — that mismatch represents a real-world deploy gap
- * (our local artifact tracks the new source, but the on-chain instance
- * hasn't moved). Once oxide redeploys, refresh both `EXPECTED_CLASS_ID`
- * AND `TESTNET_ASSERTED_TOKEN_ADDRESS` together so the sentinel returns to
- * its normal on-chain-anchored mode.
+ * matching both the LOCAL-build class id (`vendor/oxide` at commit
+ * `ade5dbd` "Update to 4.3.0 stable") AND the on-chain instance at
+ * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x20c45df3...` from oxide's
+ * `dev-2026.05.22-26292240882` redeploy. Run with
+ * `VERIFY_ONCHAIN_CLASS_ID=1` before kicking off testnet smoke after any
+ * oxide redeploy.
  *
  * Next-bump procedure (see git log for the full history of
  * divergence-and-realignment events):
@@ -44,7 +33,7 @@ const EXPECTED_CLASS_ID =
 
 const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x27e66af01b88766dca99624beb18c8dca9643735f4015cbb6249002986ed903a"
+  "0x20c45df36f52f3446acf98ad2321483441a544ba93d5ad9ed838b148c6e95523"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 
