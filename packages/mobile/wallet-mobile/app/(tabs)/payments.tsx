@@ -11,7 +11,7 @@ import {
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {
   NativeNewPaymentView,
@@ -189,6 +189,89 @@ export default function PaymentsTab() {
       unsubscribe()
     }
   }, [])
+
+  // ─── QR-scan handoff ─────────────────────────────────────────────────────
+  // The home tab parses a tag out of a scanned QR code and routes to
+  // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
+  // the tag, add the contact (if new), open the chat, then clear the
+  // param so re-navigating to /payments doesn't re-trigger the flow.
+  const searchParams = useLocalSearchParams<{ openTag?: string }>()
+  const openTagParam = searchParams.openTag
+  // Guard against handling the same param twice (StrictMode double-invoke,
+  // re-renders before the param clears, etc.).
+  const handledOpenTagRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!openTagParam) {
+      handledOpenTagRef.current = null
+      return
+    }
+    if (handledOpenTagRef.current === openTagParam) return
+    handledOpenTagRef.current = openTagParam
+
+    const bareTag = normalizeTag(openTagParam) ?? openTagParam
+    if (!bareTag) {
+      router.setParams({ openTag: undefined })
+      return
+    }
+
+    void (async () => {
+      try {
+        // Existing contact: skip the on-chain resolve + add, jump straight
+        // into their chat.
+        const existing = contactsDirectory.lookup(bareTag)
+        if (existing && existing.addressKind !== "ethereum-l1") {
+          setSelectedContact({
+            id: existing.id,
+            name: existing.name,
+            tag: existing.tag,
+            address: existing.address,
+            addressKind: "aztec-l2",
+          })
+          setContactDetailVisible(true)
+          return
+        }
+
+        // Resolve on-chain. If the tag has been retired (no current
+        // owner) we silently drop the scan — the user just sees the
+        // scanner close with no chat opened.
+        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
+        if ("retired" in result) {
+          console.warn("[payments] qr-scan: tag not found", bareTag)
+          return
+        }
+        const address = result.l2Address
+
+        // Add to ContactStorage so the user sees them in the contact list
+        // afterwards. If the storage write fails we still open the chat
+        // — payment send/request will still work because we pass the
+        // resolved address through `selectedContact`.
+        const response = await addContact(bareTag, address, undefined, undefined, bareTag)
+        if (response.success) {
+          await contactsDirectory.refresh()
+        } else {
+          console.warn("[payments] qr-scan: addContact failed", response.errors)
+        }
+
+        setSelectedContact({
+          id: bareTag,
+          name: bareTag,
+          tag: bareTag,
+          address,
+          addressKind: "aztec-l2",
+        })
+        setContactDetailVisible(true)
+      } catch (err) {
+        console.warn("[payments] qr-scan handoff failed", err)
+      } finally {
+        router.setParams({ openTag: undefined })
+      }
+    })()
+    // We intentionally narrow to `openTagParam` — the other deps are
+    // stable for this hook's lifetime and including them would cause
+    // double-runs on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTagParam])
 
   const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
     return buildNativeContactPayload(selectedContact, avatarColorsForTag)

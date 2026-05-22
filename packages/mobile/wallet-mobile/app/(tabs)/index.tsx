@@ -35,6 +35,11 @@ import {
   type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import {
+  buildUserQRPayload,
+  parseUserTagFromQRPayload,
+  qrPayloadDisplayLabel,
+} from "../../src/utils/qrPayload"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -654,10 +659,11 @@ function HomeWithAccount() {
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
-  const qrPayload = useMemo(() => {
-    const bareHandle = userTag || "me"
-    return `zkmoney/pay/me/${bareHandle}`
-  }, [userTag])
+  // QR payload is a full https URL so the QR can be scanned by any
+  // generic camera app and (eventually, once we wire up deep-links) open
+  // the wallet directly. See `src/utils/qrPayload.ts` for parsing.
+  const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
+  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
 
   const handleQrShare = useCallback(async () => {
     try {
@@ -666,6 +672,36 @@ function HomeWithAccount() {
       console.warn("[Home] qr-share failed", error)
     }
   }, [qrPayload])
+
+  /**
+   * Handle a payload from either the QR display's scan button or the
+   * standalone scanner. Closes the overlay, parses the bare tag out of
+   * the URL, and hands off to the payments tab via an `openTag` query
+   * param — the payments tab handles add-contact + open-chat from there.
+   *
+   * Guards: ignore foreign / unparseable QR codes; ignore self-scans
+   * (scanning your own QR shouldn't add yourself as a contact). Deep-link
+   * handling (opening these URLs from outside the app) is intentionally
+   * not implemented yet.
+   */
+  const handleScannedQrPayload = useCallback(
+    (payload: string) => {
+      console.log("[Home] qr-scan result:", payload)
+      handleTopOverlayClose()
+
+      const scannedTag = parseUserTagFromQRPayload(payload)
+      if (!scannedTag) {
+        console.warn("[Home] qr-scan: payload is not a recognised zk.money URL", payload)
+        return
+      }
+      if (userTag && scannedTag === userTag.toLowerCase()) {
+        console.log("[Home] qr-scan: ignoring self-scan")
+        return
+      }
+      router.push({ pathname: "/(tabs)/payments", params: { openTag: scannedTag } })
+    },
+    [handleTopOverlayClose, router, userTag],
+  )
 
   return (
     <View style={styles.container}>
@@ -785,15 +821,12 @@ function HomeWithAccount() {
           userName={userName}
           userHandle={userHandle}
           payload={qrPayload}
-          displayLabel={qrPayload}
+          displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
           onHelp={() => handleStubbedTap("qr-help")}
           onShare={handleQrShare}
           onScan={() => console.log("[Home] qr-scan button tapped")}
-          onScanResult={(e) => {
-            console.log("[Home] qr-scan result:", e.nativeEvent.payload)
-            handleTopOverlayClose()
-          }}
+          onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}
 
@@ -801,10 +834,7 @@ function HomeWithAccount() {
         <NativeQRScannerView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           onClose={handleTopOverlayClose}
-          onScanResult={(e) => {
-            console.log("[Home] qr-scanner result:", e.nativeEvent.payload)
-            handleTopOverlayClose()
-          }}
+          onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}
 
