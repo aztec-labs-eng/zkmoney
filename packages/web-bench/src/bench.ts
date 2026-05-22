@@ -5,6 +5,7 @@ import {
   ContractService,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  Network,
   NodeContractServiceStorage,
   ObsidionAccount,
   ObsidionWallet,
@@ -44,12 +45,12 @@ export async function initBench(): Promise<BenchContext> {
   // Reset ContractService singleton in case of a hot reload — then seed it
   // for sandbox with the local registry URL.
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,
     wallet.pxe,
-    "sandbox",
+    Network.SANDBOX,
     // Use bundled/hardcoded artifacts — sandbox has no public artifact registry.
     { useHardcodedArtifact: true, useLocalArtifactForToken: true },
     REGISTRY_URL,
