@@ -261,18 +261,63 @@ private struct IndeterminateProgressBar: View {
 
 // MARK: - Preview
 
-// The "Idle" preview below is the source for the iOS
-// `LaunchScreen.storyboard` asset
-// (`Images.xcassets/SplashScreenLegacy.imageset/`). To regenerate it:
-//   1. Render this preview at the highest canvas size.
+// LaunchScreen.storyboard exports
+// ───────────────────────────────
+// The iOS launch screen composes the same visual from two pre-rendered
+// pieces over a solid `#181818` background (matches `AppTheme.surfaceDark`):
+//
+//   • `SplashGlow.imageset` — bottom-anchored radial purple glow only.
+//     Source: the "Launch Glow Export" preview below.
+//   • `SplashWordmark.imageset` — wordmark + tagline centered against the
+//     same dark fill (so the rectangular image edge blends invisibly into
+//     the storyboard's `#181818` background).
+//     Source: the "Launch Wordmark Export" preview below.
+//
+// Each layer occupies most of its preview canvas, so per-pixel text /
+// gradient density is much higher than a single full-screen render
+// (Option A) — keeps the wordmark crisp when the storyboard scales the
+// image up to fit the device.
+//
+// Re-export workflow (when the wordmark, tagline, or gradient changes):
+//   1. Render each "Launch * Export" preview at the highest canvas size.
 //   2. Crop ~130px off the top to remove the simulator chrome
 //      (Dynamic Island pill).
-//   3. Replace all three scale-slot PNGs in `SplashScreenLegacy.imageset`.
-// Whenever the wordmark, tagline, or background gradient changes, the
-// re-export keeps the native launch screen visually continuous with the
-// SwiftUI boot screen.
+//   3. Replace the PNGs in the matching `.imageset/`.
 #Preview("Idle") {
     BootLoadingContentView(viewModel: BootLoadingViewModel())
+}
+
+/// Bottom-anchored radial glow only — no wordmark, no progress bar.
+/// Source for `Images.xcassets/SplashGlow.imageset/`.
+#Preview("Launch Glow Export") {
+    RadialPurpleBackground(anchor: .bottom)
+}
+
+/// Wordmark + tagline centred against a solid dark fill (matches the
+/// storyboard's root background colour so the image edge is invisible).
+/// Source for `Images.xcassets/SplashWordmark.imageset/`.
+#Preview("Launch Wordmark Export") {
+    ZStack {
+        AppTheme.surfaceDark.ignoresSafeArea()
+        VStack(spacing: 10) {
+            Text("zk.money")
+                .font(.scaledSen(65, weight: .regular, relativeTo: .largeTitle))
+                .tracking(-1.8)
+                .foregroundStyle(
+                    LinearGradient(
+                        colors: [Color.white, Color(hex: "#DEDEDE")],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            Text("Private money made simple")
+                .font(.scaledSen(20, weight: .regular, relativeTo: .title3))
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+        }
+        .padding(.horizontal, 24)
+    }
+    .colorScheme(.dark)
 }
 
 #Preview("Loading – Initializing") {

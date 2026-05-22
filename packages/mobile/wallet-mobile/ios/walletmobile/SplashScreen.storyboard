@@ -18,15 +18,22 @@
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" insetsLayoutMarginsFromSafeArea="NO" image="SplashScreenBackground" translatesAutoresizingMaskIntoConstraints="NO" id="EXPO-SplashScreenBackground" userLabel="SplashScreenBackground">
                                 <rect key="frame" x="0.0" y="0.0" width="414" height="736"/>
                             </imageView>
-                            <imageView id="EXPO-SplashScreen" userLabel="SplashScreenLegacy" image="SplashScreenLegacy" contentMode="scaleAspectFill" clipsSubviews="true" userInteractionEnabled="false" translatesAutoresizingMaskIntoConstraints="false">
-                                <rect key="frame" x="0" y="0" width="414" height="736"/>
+                            <imageView id="EXPO-SplashGlow" userLabel="SplashGlow" image="SplashGlow" contentMode="scaleAspectFill" clipsSubviews="true" userInteractionEnabled="false" translatesAutoresizingMaskIntoConstraints="false">
+                                <rect key="frame" x="0" y="0" width="414" height="822"/>
+                            </imageView>
+                            <imageView id="EXPO-SplashWordmark" userLabel="SplashWordmark" image="SplashWordmark" contentMode="scaleAspectFit" clipsSubviews="false" userInteractionEnabled="false" translatesAutoresizingMaskIntoConstraints="false">
+                                <rect key="frame" x="62" y="318" width="290" height="118"/>
                             </imageView>
                         </subviews>
                         <constraints>
-                            <constraint firstItem="EXPO-SplashScreen" firstAttribute="top" secondItem="EXPO-ContainerView" secondAttribute="top" id="83fcb9b545b870ba44c24f0feeb116490c499c52"/>
-                            <constraint firstItem="EXPO-SplashScreen" firstAttribute="leading" secondItem="EXPO-ContainerView" secondAttribute="leading" id="61d16215e44b98e39d0a2c74fdbfaaa22601b12c"/>
-                            <constraint firstItem="EXPO-SplashScreen" firstAttribute="trailing" secondItem="EXPO-ContainerView" secondAttribute="trailing" id="f934da460e9ab5acae3ad9987d5b676a108796c1"/>
-                            <constraint firstItem="EXPO-SplashScreen" firstAttribute="bottom" secondItem="EXPO-ContainerView" secondAttribute="bottom" id="d6a0be88096b36fb132659aa90203d39139deda9"/>
+                            <constraint firstItem="EXPO-SplashGlow" firstAttribute="leading" secondItem="EXPO-ContainerView" secondAttribute="leading" id="glow-leading-01"/>
+                            <constraint firstItem="EXPO-SplashGlow" firstAttribute="trailing" secondItem="EXPO-ContainerView" secondAttribute="trailing" id="glow-trailing-02"/>
+                            <constraint firstItem="EXPO-SplashGlow" firstAttribute="bottom" secondItem="EXPO-ContainerView" secondAttribute="bottom" id="glow-bottom-03"/>
+                            <constraint firstItem="EXPO-SplashGlow" firstAttribute="height" secondItem="EXPO-SplashGlow" secondAttribute="width" multiplier="1370:689" id="glow-aspect-04"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="centerX" secondItem="EXPO-ContainerView" secondAttribute="centerX" id="word-centerX-05"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="centerY" secondItem="EXPO-ContainerView" secondAttribute="centerY" id="word-centerY-06"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="width" secondItem="EXPO-ContainerView" secondAttribute="width" multiplier="0.92" id="word-width-07"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="height" secondItem="EXPO-SplashWordmark" secondAttribute="width" multiplier="280:689" id="word-aspect-08"/>
                         </constraints>
                         <viewLayoutGuide key="safeArea" id="Rmq-lb-GrQ"/>
                         <color key="backgroundColor" name="SplashScreenBackground"/>
@@ -38,7 +45,8 @@
         </scene>
     </scenes>
     <resources>
-        <image name="SplashScreenLegacy" width="414" height="736"/>
+        <image name="SplashGlow" width="689" height="1370"/>
+        <image name="SplashWordmark" width="689" height="280"/>
         <namedColor name="SplashScreenBackground">
             <color alpha="1.000" blue="0.09411764705882353" green="0.09411764705882353" red="0.09411764705882353" customColorSpace="sRGB" colorSpace="custom"/>
         </namedColor>
