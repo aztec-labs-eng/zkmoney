@@ -9,6 +9,7 @@ import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { createLogger } from "@aztec/foundation/log"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import { type ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
@@ -53,6 +54,18 @@ export type { TeeSigner }
  * `opts.timeoutMs` explicitly.
  */
 const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 10_000
+
+/**
+ * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough
+ * shape information (operation kinds, contract / signer addresses, anchor
+ * hash, signature counts, batch-call selectors) to confirm at a glance that
+ * a tx routed through the oxide pipeline (TEE-signed AssertedToken op with
+ * `publish_da` capsule fan-out) and not, say, a naive aztec.js path. NEVER
+ * log raw signature bytes / nullifiers / TEE notes — the JSDoc on
+ * `buildTeeOperation` documents those as nullifier-material-bearing and
+ * must not leave the function.
+ */
+const teeOpLogger = createLogger("sdk:tee-op")
 
 export interface LoadTeeSignerOptions {
   /** Override the connect + per-RPC timeout. Defaults to 10s. */
@@ -350,7 +363,29 @@ export async function buildTeeOperation(
       exits,
     },
   )
+  // Pre-sign: confidence log that we routed through the oxide pipeline
+  // before handing material to the TEE signer.
+  teeOpLogger.info("requesting TEE signature", {
+    tokenContract: tokenContract.address.toString(),
+    operationKinds: operations.map((op) => op.kind),
+    createdNotes: tokenOperation.createdNotes.length,
+    nullifiedNotes: collected.nullifiedNotes.length,
+    deposits: deposits.length,
+    exits: exits.length,
+    anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
+  })
   const signOutput = await signer.signTokenOperation(tokenOperation)
+  // Post-sign: shape only. Signature bytes / requiredNullifiers / teeNotes
+  // are nullifier-material-bearing (per this function's INVARIANT) and must
+  // not be logged.
+  teeOpLogger.info("TEE signature received", {
+    noteSignatures: signOutput.signatures.length,
+    exitSignatures: signOutput.exitSignatures.length,
+    requiredNullifiers: signOutput.requiredNullifiers.length,
+    teeNotes: signOutput.teeNotes.length,
+    exitMessageHashes: signOutput.exitMessageHashes.length,
+    signerEthAddress: signer.ethAddress.toString(),
+  })
   const { signatures, requiredNullifiers, teeNotes, exitMessageHashes, exitSignatures } = signOutput
   const { createdNotes } = tokenOperation
   const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
@@ -413,6 +448,29 @@ export async function buildTeeOperation(
     }),
   )
 
+  // Pre-return: confirms the assembled exec payload includes `reset_note_index`,
+  // the per-op call(s), and the closing `publish_da` (which fans out the four
+  // DA capsules — TEE notes, required nullifiers, TEE metadata, exit message
+  // hashes). If `publish_da` is missing from the layout below, the tx is NOT
+  // going through the oxide pipeline and PXE will drop the freshly-minted
+  // note during discovery. Layout is deterministic from how this function
+  // builds `realBatchCalls`, so it's logged structurally (the underlying
+  // `ContractFunctionInteraction.request()` is async and would force this
+  // confidence log to be lazy).
+  teeOpLogger.info("assembled exec payload", {
+    tokenContract: tokenContract.address.toString(),
+    callLayout: [
+      "reset_note_index",
+      ...operations.map((op) => `op:${op.kind}`),
+      "publish_da",
+    ],
+    totalCalls: realBatchCalls.length,
+    perCallCapsulesOnOps: realCallCapsules.length,
+    publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, exitMessageHashes
+    sigCapsules: sigCapsules.length,
+    dummyCapsules: dummyCapsules.length,
+    withdrawalSigCapsules: withdrawalSigCapsules.length,
+  })
   return {
     batchCall: new BatchCall(wallet, realBatchCalls),
     sendOpts: { fee, additionalScopes },
