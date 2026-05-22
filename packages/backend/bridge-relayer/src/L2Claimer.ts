@@ -5,14 +5,13 @@
  * executes the claim on L2 to mint tokens to the recipient.
  */
 
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
-import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
-import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
+import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -34,10 +33,6 @@ export interface L2ClaimerConfig {
   bridgeArtifact: ContractArtifact
   /** L2 token contract address */
   tokenAddress: AztecAddress
-  /** L1 portal address */
-  portalAddress: Address
-  /** L1 chain ID */
-  l1ChainId: bigint
   /** Timeout for waiting operations (in seconds) */
   timeoutSeconds?: number
   /** Network type */
@@ -62,7 +57,17 @@ export interface ClaimParams {
   nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
-  /** Recipient hash from L1 sweep (used to compute message hash) */
+  /**
+   * Message hash as emitted by the L1 portal (`DepositToAztec.key`). This is
+   * the same value the Aztec Inbox indexes the message by — used to poll
+   * `isL1ToL2MessageReady` without recomputing the hash off-chain.
+   */
+  messageHash: Hex
+  /**
+   * Recipient hash from L1 sweep. No longer used for any cryptographic
+   * computation — `messageHash` is read from L1 directly. Kept on the params
+   * object as advisory metadata (logging, audits, future drift checks).
+   */
   recipientHash: Hex
 }
 
@@ -98,32 +103,18 @@ export class L2Claimer {
     return this.bridgeContract
   }
 
-  private async computeMessageHash(params: ClaimParams): Promise<Fr> {
-    const nodeInfo = await this.wallet.node.getNodeInfo()
-    const contentHash = computeClaimContentHash(params.recipientHash, params.amount)
-    const sender = new L1Actor(
-      EthAddress.fromString(this.config.portalAddress),
-      Number(this.config.l1ChainId),
-    )
-    const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion)
-
-    const message = new L1ToL2Message(
-      sender,
-      recipient,
-      new Fr(BigInt(contentHash)),
-      new Fr(BigInt(CONSTANT_SECRET_HASH)),
-      new Fr(params.messageLeafIndex),
-    )
-    return message.hash()
-  }
-
   /**
    * Wait for L1→L2 message to be consumable.
+   *
+   * The hash comes directly from the L1 portal's `DepositToAztec.key` event
+   * field (captured by SweepManager and threaded through ClaimParams) — the
+   * Aztec Inbox indexes messages by this exact value, so reading from L1 is
+   * both authoritative and cheaper than recomputing the hash off-chain.
    *
    * In sandbox mode, interleaves block advancement with readiness checks.
    */
   async waitForMessageConsumable(params: ClaimParams): Promise<void> {
-    const messageHash = await this.computeMessageHash(params)
+    const messageHash = Fr.fromString(params.messageHash)
     this.logger.info(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
     if (this.config.network === Network.SANDBOX) {

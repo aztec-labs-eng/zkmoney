@@ -12,12 +12,10 @@ import { GasFees } from "@aztec/stdlib/gas"
 
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "../src/L2Claimer.js"
 import { Network } from "@obsidion/sdk"
-import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 // ── Test Fixtures ──────────────────────────────────────────────────────────
 
 const MOCK_ADDRESS = AztecAddress.fromBigInt(0x1234n)
-const MOCK_PORTAL = "0x0000000000000000000000000000000000001234" as `0x${string}`
 const MOCK_RECIPIENT_HASH = ("0x00" + "ab".repeat(31)) as `0x${string}`
 
 function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {
@@ -28,6 +26,7 @@ function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {
     stealthTag: "0x67890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
     nonce: 0n,
     messageLeafIndex: 100n,
+    messageHash: ("0x00" + "cd".repeat(31)) as `0x${string}`,
     recipientHash: MOCK_RECIPIENT_HASH,
     ...overrides,
   }
@@ -76,8 +75,6 @@ const MOCK_CONFIG: L2ClaimerConfig = {
   bridgeAddress: MOCK_ADDRESS,
   bridgeArtifact: {} as any,
   tokenAddress: MOCK_ADDRESS,
-  portalAddress: MOCK_PORTAL,
-  l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
   timeoutSeconds: 10,
   network: Network.TESTNET,
 }

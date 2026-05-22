@@ -10,6 +10,7 @@
     "dev": "tsx --watch app.ts",
     "start": "rm -rf pxe-* && tsx app.ts",
     "setup-local": "tsx scripts/setup-local.ts",
+    "check-message": "tsx scripts/checkL1ToL2Message.ts",
     "test": "vitest run",
     "test:watch": "vitest",
     "db:up": "docker run -d --name bridge-relayer-test-db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=bridge_relayer_test -p 5434:5432 --tmpfs /var/lib/postgresql/data postgres:16-alpine && sleep 2 && pnpm db:migrate",

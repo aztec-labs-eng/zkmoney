@@ -171,8 +171,6 @@ export class BridgeService extends ServiceContractBase {
       bridgeAddress,
       bridgeArtifact,
       tokenAddress: this.tokenAddress,
-      portalAddress: this.serviceConfig.l1Config.portalAddress,
-      l1ChainId: this.serviceConfig.l1ChainId,
       timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
       network: this.serviceConfig.network,
       feePaymentMethod: this.serviceConfig.feePaymentMethod,
@@ -294,7 +292,7 @@ export class BridgeService extends ServiceContractBase {
     recipientHash: Hex,
     refundAddress: Address,
     recipient: AztecAddress,
-    claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
+    claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "messageHash" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
     onPhase?: (phase: JobPhase, partialResult?: { sweepTxHash?: Hex }) => void | Promise<void>,
   ): Promise<BridgeResult> {
@@ -342,6 +340,7 @@ export class BridgeService extends ServiceContractBase {
       ...claimParams,
       amount: sweep.amount,
       messageLeafIndex: sweep.messageLeafIndex,
+      messageHash: sweep.messageKey,
       recipientHash: sweep.recipientHash,
     }
 
