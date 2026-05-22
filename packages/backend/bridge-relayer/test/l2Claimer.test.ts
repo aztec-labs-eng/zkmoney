@@ -1,11 +1,12 @@
 /**
  * Unit tests for L2Claimer retry + error-classification logic.
  *
- * The claim path runs through `submit()` from
- * `@oxide/oxide-client/l2_operations.js`, which owns gas internally — no
- * per-attempt fee escalation. Asserts: nullifier-conflict + timeout retry,
- * no-retry on unrelated errors, max-attempts cap, and the invocation shape
- * of submit().
+ * The claim path runs through `buildTeeOperation` from `@obsidion/sdk`,
+ * which returns an unsent `BatchCall` + `sendOpts`. The relayer dispatches
+ * via `batchCall.send(...)` with `gasSettings` layered into the fee.
+ * Asserts: nullifier-conflict + timeout retry, no-retry on unrelated
+ * errors, max-attempts cap, the build-call invocation shape, and that
+ * `gasSettings` is refreshed and forwarded per attempt.
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest"
@@ -15,10 +16,24 @@ import { GasFees } from "@aztec/stdlib/gas"
 
 // ── Module mocks (hoisted) ─────────────────────────────────────────────────
 
-const mockSubmit = vi.fn()
-vi.mock("@oxide/oxide-client/l2_operations.js", () => ({
-  submit: (...args: unknown[]) => mockSubmit(...args),
+// `buildTeeOperation` is mocked to return a fake `batchCall.send()` that we
+// configure per test. This preserves the retry/error-classification surface
+// (every error mode this test exercises surfaces at submit/dispatch time,
+// not build time) while letting us inspect both the buildTeeOperation
+// invocation shape AND the fee/gasSettings the relayer passes to .send().
+const mockSend = vi.fn()
+const mockBuildTeeOperation = vi.fn(async (_ctx: unknown, _from: unknown, _args: unknown) => ({
+  batchCall: { send: (opts: unknown) => mockSend(opts) },
+  sendOpts: { fee: { paymentMethod: (_ctx as { paymentMethod?: unknown }).paymentMethod } },
 }))
+
+vi.mock("@obsidion/sdk", async () => {
+  const actual: Record<string, unknown> = await vi.importActual("@obsidion/sdk")
+  return {
+    ...actual,
+    buildTeeOperation: (...args: unknown[]) => mockBuildTeeOperation(...(args as [any, any, any])),
+  }
+})
 
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "../src/L2Claimer.js"
 import { Network } from "@obsidion/sdk"
@@ -73,20 +88,21 @@ const MOCK_CONFIG: L2ClaimerConfig = {
 
 // ── Tests ──────────────────────────────────────────────────────────────────
 
-describe("L2Claimer retry + error classification (submit-backed)", () => {
+describe("L2Claimer retry + error classification (buildTeeOperation-backed)", () => {
   let mockWallet: ReturnType<typeof createMockWallet>
   let mockAdmin: ReturnType<typeof createMockAdminAccount>
 
   beforeEach(() => {
     mockWallet = createMockWallet(new GasFees(0, 0))
     mockAdmin = createMockAdminAccount()
-    mockSubmit.mockReset()
+    mockBuildTeeOperation.mockClear()
+    mockSend.mockReset()
   })
 
   /**
    * Build an L2Claimer with `waitForMessageConsumable` + `getBridgeContract`
-   * stubbed out. `submit()` is mocked at the module level — tests configure
-   * its behavior per case via `mockSubmit.mockImplementation(...)`.
+   * stubbed out. `buildTeeOperation` is mocked at the module level — tests
+   * configure dispatch behavior per case via `mockSend.mockImplementation(...)`.
    */
   function createClaimer(): L2Claimer {
     const mockSigner = { _name: "tee-signer" } as any
@@ -98,112 +114,108 @@ describe("L2Claimer retry + error classification (submit-backed)", () => {
     )
 
     vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
-    // Avoid `AssertedTokenContract.at` lookups — the mocked submit() never
-    // reads `bridge.address`, only forwards the value through.
-    ;(claimer as any).bridgeContract = { address: MOCK_ADDRESS, _name: "mock-bridge" }
+    // Avoid `AssertedTokenContract.at` lookups — the mocked buildTeeOperation
+    // never inspects bridge methods, only forwards the contract handle through.
+    ;(claimer as any).bridgeContract = {
+      address: MOCK_ADDRESS,
+      _name: "mock-bridge",
+      methods: { claim: vi.fn(() => ({ with: vi.fn(() => ({})) })) },
+    }
 
     return claimer
   }
 
-  it("succeeds on first attempt and returns the receipt from submit()", async () => {
-    mockSubmit.mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xabc" } },
-      perToken: [],
-    })
+  it("succeeds on first attempt and returns the receipt from batchCall.send()", async () => {
+    mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xabc" } } })
 
     const claimer = createClaimer()
     const receipt = await claimer.claimPrivate(makeClaimParams())
 
     expect(receipt.txHash.toString()).toBe("0xabc")
-    expect(mockSubmit).toHaveBeenCalledTimes(1)
+    expect(mockBuildTeeOperation).toHaveBeenCalledTimes(1)
+    expect(mockSend).toHaveBeenCalledTimes(1)
   })
 
   it("retries on nullifier conflict and succeeds on the second attempt", async () => {
     let attempt = 0
-    mockSubmit.mockImplementation(async () => {
+    mockSend.mockImplementation(async () => {
       attempt++
       if (attempt === 1) {
         throw new Error("Nullifier conflict with existing tx 0xdead.")
       }
-      return { receipt: { txHash: { toString: () => "0xsuccess" } }, perToken: [] }
+      return { receipt: { txHash: { toString: () => "0xsuccess" } } }
     })
 
     const claimer = createClaimer()
     const receipt = await claimer.claimPrivate(makeClaimParams())
 
     expect(receipt.txHash.toString()).toBe("0xsuccess")
-    expect(mockSubmit).toHaveBeenCalledTimes(2)
+    expect(mockSend).toHaveBeenCalledTimes(2)
   })
 
   it("retries on per-attempt timeout errors (claim attempt N timed out)", async () => {
     let attempt = 0
-    mockSubmit.mockImplementation(async () => {
+    mockSend.mockImplementation(async () => {
       attempt++
       if (attempt <= 2) {
         throw new Error("claim attempt 1 timed out after 300000ms")
       }
-      return { receipt: { txHash: { toString: () => "0xfinal" } }, perToken: [] }
+      return { receipt: { txHash: { toString: () => "0xfinal" } } }
     })
 
     const claimer = createClaimer()
     const receipt = await claimer.claimPrivate(makeClaimParams())
 
     expect(receipt.txHash.toString()).toBe("0xfinal")
-    expect(mockSubmit).toHaveBeenCalledTimes(3)
+    expect(mockSend).toHaveBeenCalledTimes(3)
   })
 
   it("retries up to MAX_CLAIM_ATTEMPTS times on nullifier conflict, then rethrows", async () => {
-    mockSubmit.mockRejectedValue(new Error("Nullifier conflict with existing tx"))
+    mockSend.mockRejectedValue(new Error("Nullifier conflict with existing tx"))
 
     const claimer = createClaimer()
 
     await expect(claimer.claimPrivate(makeClaimParams())).rejects.toThrow("Nullifier conflict")
     // The constant is MAX_CLAIM_ATTEMPTS — current value is 3; assert that
     // the cap is enforced rather than re-deriving the integer.
-    expect(mockSubmit.mock.calls.length).toBeGreaterThanOrEqual(3)
+    expect(mockSend.mock.calls.length).toBeGreaterThanOrEqual(3)
   })
 
   it("does not retry on non-retryable errors (e.g. message not found)", async () => {
-    mockSubmit.mockRejectedValue(new Error("No non-nullified L1 to L2 message"))
+    mockSend.mockRejectedValue(new Error("No non-nullified L1 to L2 message"))
 
     const claimer = createClaimer()
 
     await expect(claimer.claimPrivate(makeClaimParams())).rejects.toThrow(
       "No non-nullified L1 to L2 message",
     )
-    expect(mockSubmit).toHaveBeenCalledTimes(1)
+    expect(mockSend).toHaveBeenCalledTimes(1)
   })
 
-  it("forwards feePaymentMethod into submit()'s L2SubmitContext", async () => {
+  it("forwards feePaymentMethod into buildTeeOperation's L2SubmitContext", async () => {
     const mockFeeMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
-    mockSubmit.mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xwithfee" } },
-      perToken: [],
-    })
+    mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xwithfee" } } })
 
     const claimer = createClaimer()
     await claimer.claimPrivate(makeClaimParams(), mockFeeMethod as any)
 
-    const [ctx] = mockSubmit.mock.calls[0]!
+    const [ctx] = mockBuildTeeOperation.mock.calls[0]!
     expect((ctx as any).paymentMethod).toBe(mockFeeMethod)
     expect((ctx as any).wallet).toBe(mockWallet)
     expect((ctx as any).node).toBe(mockWallet.node)
   })
 
-  it("invokes submit() with kind:'claim' and the right recipient / amount / leaf shape", async () => {
-    mockSubmit.mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xshape" } },
-      perToken: [],
-    })
+  it("invokes buildTeeOperation with kind:'claim' and the right recipient / amount / leaf shape", async () => {
+    mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xshape" } } })
 
     const claimer = createClaimer()
     await claimer.claimPrivate(makeClaimParams())
 
-    expect(mockSubmit).toHaveBeenCalledTimes(1)
-    const [, from, args] = mockSubmit.mock.calls[0]!
+    expect(mockBuildTeeOperation).toHaveBeenCalledTimes(1)
+    const [, from, args] = mockBuildTeeOperation.mock.calls[0]!
     expect((from as AztecAddress).toString()).toBe(MOCK_ADDRESS.toString())
     const tokenOp = args as any
-    expect(tokenOp.contract).toBeDefined()
+    expect(tokenOp.tokenContract).toBeDefined()
     expect(tokenOp.signer).toEqual(expect.objectContaining({ _name: "tee-signer" }))
     expect(tokenOp.operations).toHaveLength(1)
     const op = tokenOp.operations[0]
@@ -215,8 +227,43 @@ describe("L2Claimer retry + error classification (submit-backed)", () => {
     // message hash — both should be Fr instances.
     expect(op.sharedSecret).toBeInstanceOf(Fr)
     expect(op.messageKey).toBeInstanceOf(Fr)
-    // No resolveSpendMetadata for claim — it has no nullifications.
+    // Claim has no nullified notes → no resolver supplied.
     expect(tokenOp.resolveSpendMetadata).toBeUndefined()
+    // buildOperationCall closure is required by buildTeeOperation.
+    expect(typeof tokenOp.buildOperationCall).toBe("function")
+  })
+
+  it("inflates maxFeesPerGas with the claim multiplier and refreshes per attempt", async () => {
+    // Two distinct minFee samples to verify the relayer refetches per attempt
+    // rather than caching the first value. The relayer multiplies by 4× and
+    // packages into a GasSettings on the `.send()` fee.
+    const minFeesAttempt1 = new GasFees(10, 20)
+    const minFeesAttempt2 = new GasFees(40, 80)
+    mockWallet.node.getCurrentMinFees = vi
+      .fn()
+      .mockResolvedValueOnce(minFeesAttempt1)
+      .mockResolvedValueOnce(minFeesAttempt2)
+
+    let attempt = 0
+    mockSend.mockImplementation(async () => {
+      attempt++
+      if (attempt === 1) throw new Error("Nullifier conflict with existing tx")
+      return { receipt: { txHash: { toString: () => "0xrefreshed" } } }
+    })
+
+    const claimer = createClaimer()
+    await claimer.claimPrivate(makeClaimParams())
+
+    expect(mockWallet.node.getCurrentMinFees).toHaveBeenCalledTimes(2)
+    expect(mockSend).toHaveBeenCalledTimes(2)
+    // Attempt 1: 4× of (10, 20) = (40, 80).
+    const fee1 = (mockSend.mock.calls[0]![0] as any).fee
+    expect(fee1.gasSettings.maxFeesPerGas.feePerDaGas).toBe(40n)
+    expect(fee1.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(80n)
+    // Attempt 2: 4× of (40, 80) = (160, 320) — proves a fresh read happened.
+    const fee2 = (mockSend.mock.calls[1]![0] as any).fee
+    expect(fee2.gasSettings.maxFeesPerGas.feePerDaGas).toBe(160n)
+    expect(fee2.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(320n)
   })
 
   it("ClaimParams type does not carry dropped stealthTag / nonce fields", () => {

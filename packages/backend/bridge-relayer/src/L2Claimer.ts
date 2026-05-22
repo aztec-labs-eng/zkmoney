@@ -19,6 +19,7 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
@@ -28,10 +29,9 @@ import { Network, AssertedTokenContract } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee/testing"
-import { sendEmptyTxs } from "@obsidion/sdk"
+import { buildTeeOperation, sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import { submit } from "@oxide/oxide-client/l2_operations.js"
+import type { Capsule } from "@aztec/stdlib/tx"
 import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
 import type { Address, Hex } from "viem"
 import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
@@ -208,33 +208,75 @@ export class L2Claimer {
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
       this.logger.info(`Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS}`)
 
+      // Refresh `maxFeesPerGas` per attempt with extra headroom for prove-time
+      // floor drift. Upstream `BaseWallet.completeFeeOptions` pads
+      // `getCurrentMinFees()` by 1.5×, which is sampled BEFORE the 3-5s
+      // ClientIVC proof and routinely falls behind a rising testnet floor —
+      // the submit then rejects with `Invalid tx: Insufficient fee per gas`
+      // and the retry loop repeats the same race shape. 4× gives enough
+      // ceiling to ride the prove window through a moving floor.
+      const minFees = await this.wallet.node.getCurrentMinFees()
+      const CLAIM_FEE_MULTIPLIER = 4n
+      const gasSettings = GasSettings.fallback({
+        maxFeesPerGas: minFees.mul(CLAIM_FEE_MULTIPLIER),
+      })
+
       try {
         const result = await withTimeout(
-          submit(
-            {
-              wallet: this.wallet,
-              node: this.wallet.node,
-              // SponsoredFeePaymentMethod implements FeePaymentMethod;
-              // submit() only forwards the structural interface to BatchCall.
-              paymentMethod: payment as SponsoredFeePaymentMethod | undefined,
-            },
-            this.adminAccount.getAddress(),
-            {
-              contract: bridge,
-              signer: this.teeSigner,
-              operations: [
-                {
-                  kind: "claim",
-                  recipient: params.recipient,
-                  amount: params.amount,
-                  sharedSecret: sharedSecretFr,
-                  messageLeafIndex: params.messageLeafIndex,
-                  messageKey,
+          (async () => {
+            // Build + simulate + TEE-sign via the SDK's internalized dispatch
+            // helper. This used to call `@oxide/oxide-client/l2_operations.submit`
+            // directly, but `buildTeeOperation` is the canonical entry point
+            // (the same one app-side flows go through) and avoids any local
+            // vendor divergence on `@oxide/oxide-client`.
+            const { batchCall, sendOpts } = await buildTeeOperation(
+              {
+                wallet: this.wallet,
+                node: this.wallet.node,
+                paymentMethod: payment,
+              },
+              this.adminAccount.getAddress(),
+              {
+                tokenContract: bridge,
+                signer: this.teeSigner,
+                operations: [
+                  {
+                    kind: "claim",
+                    recipient: params.recipient,
+                    amount: params.amount,
+                    sharedSecret: sharedSecretFr,
+                    messageLeafIndex: params.messageLeafIndex,
+                    messageKey,
+                  },
+                ],
+                // Mirrors the upstream `submit()` claim branch:
+                //   contract.methods.claim(recipient, amount, sharedSecret, Fr(leafIndex))
+                buildOperationCall: (op, capsules: Capsule[]) => {
+                  if (op.kind !== "claim") {
+                    throw new Error(
+                      `[L2Claimer] unexpected operation kind '${op.kind}' — relayer only batches 'claim'`,
+                    )
+                  }
+                  return bridge.methods
+                    .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+                    .with({ capsules })
                 },
-              ],
-              // Claim has no nullified notes; resolveSpendMetadata is unreachable.
-            },
-          ),
+                // Claim has no nullified notes; resolveSpendMetadata is unreachable.
+              },
+            )
+
+            // Dispatch with our caller-supplied `gasSettings` merged into the
+            // helper's `{ paymentMethod }` fee. `BuildTeeOperationSendOpts.fee`
+            // is intentionally `gasSettings`-free (see the INVARIANT in
+            // `teeOperation.ts`) precisely so callers can layer it in here.
+            const { receipt } = await batchCall.send({
+              from: this.adminAccount.getAddress(),
+              ...sendOpts,
+              fee: { ...sendOpts.fee!, gasSettings },
+            })
+
+            return { receipt }
+          })(),
           PER_ATTEMPT_TIMEOUT_MS,
           `claim attempt ${attempt + 1}`,
         )
