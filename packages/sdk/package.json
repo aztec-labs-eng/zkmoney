@@ -82,6 +82,7 @@
     "@aztec/bb.js": "v4.3.0-nightly.20260513",
     "@obsidion/bridge-relayer": "workspace:*",
     "@obsidion/fees-service": "workspace:*",
+    "@oxide/tee-enclave": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",
     "@types/node": "^18.19.83",

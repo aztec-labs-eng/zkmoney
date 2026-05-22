@@ -26,6 +26,18 @@ vi.mock("../../src/core", async (importOriginal) => {
   }
 })
 
+// useTokenAction reads obsidionAccount from AccountContext to build a
+// resolveSpendMetadata resolver for TEE-signed transfers. Tests render the
+// hook bare, so stub the context with a mock account whose
+// makeSpendMetadataResolver returns a no-op resolver.
+vi.mock("src/contexts/useAccountContext", () => ({
+  useAccountContext: () => ({
+    obsidionAccount: {
+      makeSpendMetadataResolver: vi.fn(async () => vi.fn()),
+    },
+  }),
+}))
+
 const renderUseTokenActionHook = async (service: any) => {
   const result: { current: ReturnType<typeof useTokenAction> | null } = { current: null }
 

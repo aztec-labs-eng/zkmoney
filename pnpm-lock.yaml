@@ -1021,6 +1021,9 @@ importers:
       '@obsidion/fees-service':
         specifier: workspace:*
         version: link:../backend/fees
+      '@oxide/tee-enclave':
+        specifier: workspace:*
+        version: link:../../vendor/oxide/yarn-project/tee-enclave
       '@types/jsonwebtoken':
         specifier: ^9.0.10
         version: 9.0.10
