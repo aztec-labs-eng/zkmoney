@@ -15,6 +15,7 @@ struct BootLoadingContentView: View {
     @ObservedObject var viewModel: BootLoadingViewModel
     var onResetTap: (() -> Void)?
     var onDismissComplete: (() -> Void)?
+    var onRetryUnlock: (() -> Void)?
 
     private let titleGradient = LinearGradient(
         colors: [Color.white, Color(hex: "#DEDEDE")],
@@ -56,6 +57,7 @@ struct BootLoadingContentView: View {
 
     private var hasError: Bool { !viewModel.errorMessage.isEmpty }
     private var hasStage: Bool { !viewModel.loadingStage.isEmpty }
+    private var hasUnlockError: Bool { !viewModel.unlockErrorMessage.isEmpty }
 
     var body: some View {
         ZStack {
@@ -83,7 +85,15 @@ struct BootLoadingContentView: View {
             .offset(y: topContentOffset)
             .opacity(contentOpacity)
 
-            if !hasError && hasStage {
+            if !hasError && hasUnlockError {
+                retryBlock
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 80)
+                    .padding(.horizontal, 32)
+                    .offset(y: bottomContentOffset)
+                    .opacity(contentOpacity)
+                    .transition(.opacity)
+            } else if !hasError && hasStage {
                 progressBlock
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .padding(.bottom, 80)
@@ -126,6 +136,36 @@ struct BootLoadingContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + dismissDuration) {
                 onDismissComplete?()
             }
+        }
+    }
+
+    /// Shown when Face ID / unlock failed: a brief message + "Try again"
+    /// button anchored at the bottom (in place of `progressBlock`). Tapping
+    /// fires `onRetryUnlock` so JS can re-invoke the auth service and
+    /// surface a fresh biometric prompt — the user never has to restart
+    /// the app to recover from a cancelled or failed prompt.
+    private var retryBlock: some View {
+        VStack(spacing: 16) {
+            Text(viewModel.unlockErrorMessage)
+                .font(.appBody)
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 300)
+
+            Button(action: { onRetryUnlock?() }) {
+                Text("Try again")
+                    .font(.appCardTitle)
+                    .foregroundColor(.white)
+                    .padding(.vertical, 14)
+                    .padding(.horizontal, 36)
+                    .background(
+                        Capsule().fill(.white.opacity(0.16))
+                    )
+                    .overlay(
+                        Capsule().strokeBorder(.white.opacity(0.32), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(ScaleButtonStyle())
         }
     }
 
@@ -241,6 +281,12 @@ private struct IndeterminateProgressBar: View {
     let vm = BootLoadingViewModel()
     vm.errorMessage = "TestModeResidueDetected: Reset App before running production-mode on this install"
     return BootLoadingContentView(viewModel: vm, onResetTap: { print("reset") })
+}
+
+#Preview("Unlock failed") {
+    let vm = BootLoadingViewModel()
+    vm.unlockErrorMessage = "Authentication failed. Tap retry to unlock your account."
+    return BootLoadingContentView(viewModel: vm, onRetryUnlock: { print("retry") })
 }
 
 #Preview("Dismiss Animation (live)") {

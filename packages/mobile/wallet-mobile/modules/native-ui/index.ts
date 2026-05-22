@@ -514,8 +514,15 @@ export interface NativeBootLoadingViewProps extends ViewProps {
    * then. Flipping back to false mid-animation is unsupported.
    */
   isDismissing?: boolean
+  /**
+   * Non-empty when the most recent Face ID / unlock attempt failed.
+   * Renders a "Try again" block in place of the progress bar — tapping
+   * fires `onRetryUnlock`. Ignored when `errorMessage` is non-empty.
+   */
+  unlockErrorMessage?: string
   onResetTap?: () => void
   onDismissComplete?: () => void
+  onRetryUnlock?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────

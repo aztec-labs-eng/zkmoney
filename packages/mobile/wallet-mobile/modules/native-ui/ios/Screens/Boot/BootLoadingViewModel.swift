@@ -10,4 +10,9 @@ class BootLoadingViewModel: ObservableObject {
     /// `onDismissComplete` so JS can unmount the view. One-shot trigger —
     /// flipping back to false mid-animation is unsupported.
     @Published var isDismissing: Bool = false
+    /// Non-empty when the most recent Face ID / unlock attempt failed.
+    /// Renders a "Try again" block in place of the progress bar — tapping
+    /// the button fires `onRetryUnlock` so JS can re-invoke `getSecretKey`
+    /// and surface a fresh biometric prompt without restarting the app.
+    @Published var unlockErrorMessage: String = ""
 }

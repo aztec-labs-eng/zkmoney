@@ -7,6 +7,7 @@ public final class NativeBootLoadingExpoView: ExpoView {
 
     let onResetTap = EventDispatcher()
     let onDismissComplete = EventDispatcher()
+    let onRetryUnlock = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -14,7 +15,8 @@ public final class NativeBootLoadingExpoView: ExpoView {
             let contentView = BootLoadingContentView(
                 viewModel: viewModel,
                 onResetTap: { [weak self] in self?.onResetTap() },
-                onDismissComplete: { [weak self] in self?.onDismissComplete() }
+                onDismissComplete: { [weak self] in self?.onDismissComplete() },
+                onRetryUnlock: { [weak self] in self?.onRetryUnlock() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

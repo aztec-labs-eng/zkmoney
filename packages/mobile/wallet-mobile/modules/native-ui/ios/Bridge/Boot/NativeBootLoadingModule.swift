@@ -5,7 +5,7 @@ public class NativeBootLoadingModule: Module {
         Name("NativeBootLoading")
 
         View(NativeBootLoadingExpoView.self) {
-            Events("onResetTap", "onDismissComplete")
+            Events("onResetTap", "onDismissComplete", "onRetryUnlock")
 
             Prop("errorMessage") { (view, value: String?) in
                 DispatchQueue.main.async {
@@ -22,6 +22,12 @@ public class NativeBootLoadingModule: Module {
             Prop("isDismissing") { (view, value: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.isDismissing = value ?? false
+                }
+            }
+
+            Prop("unlockErrorMessage") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.unlockErrorMessage = value ?? ""
                 }
             }
         }

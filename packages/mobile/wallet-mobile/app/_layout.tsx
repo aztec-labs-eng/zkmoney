@@ -342,7 +342,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
  * effect) can render unobstructed.
  */
 function BootOverlay() {
-  const { accountExists, obsidionAccount } = useAccountContext()
+  const { accountExists, obsidionAccount, unlockError, retryUnlock } = useAccountContext()
   const showOverlay = accountExists === undefined || (accountExists === true && !obsidionAccount)
 
   // We hold the native view mounted across the dismiss animation: when
@@ -376,6 +376,15 @@ function BootOverlay() {
       style={StyleSheet.absoluteFill}
       loadingStage={stage}
       isDismissing={isDismissing}
+      unlockErrorMessage={unlockError ?? ""}
+      onRetryUnlock={() => {
+        // `retryUnlock` calls `getAccountContract` → `getSecretKey`, which
+        // surfaces a fresh Face ID prompt. Fire-and-forget — success
+        // installs `obsidionAccount` and flips `showOverlay` false,
+        // triggering the dismiss animation; failure leaves `unlockError`
+        // set so the user can tap again.
+        void retryUnlock()
+      }}
       onDismissComplete={() => {
         setKeepMounted(false)
         setIsDismissing(false)
