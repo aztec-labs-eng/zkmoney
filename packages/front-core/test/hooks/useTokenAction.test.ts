@@ -283,7 +283,7 @@ describe("useTokenAction", () => {
       expect(mockTokenService.sendToken).toHaveBeenCalledWith(
         AztecAddress.fromString(VALID_ADDRESS),
         amount,
-        {},
+        { resolveSpendMetadata: expect.any(Function) },
       )
       expect(result.current.sendTxHash).toBe(mockTxHash)
       expect(result.current.isLoading).toBe(false)
