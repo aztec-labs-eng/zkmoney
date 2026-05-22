@@ -43,7 +43,17 @@ FONTS_DIR     = NATIVE_UI_IOS.join("Fonts")
 # --- nuke any prior project so this script is idempotent --------------------
 FileUtils.rm_rf(PROJECT_PATH) if PROJECT_PATH.exist?
 
-project = Xcodeproj::Project.new(PROJECT_PATH.to_s)
+# Bump the project format to one the Xcode 26 preview helper recognises.
+# The xcodeproj gem's default is objectVersion=46 / compatibilityVersion="Xcode 3.2"
+# (LastUpgradeCheck=1600), which Xcode still builds from the CLI but the new
+# JIT preview executor refuses with "Active scheme does not build this file"
+# (`buildableEntries = empty` even though target containment finds the file).
+# Lifting to "Xcode 14.0" / objectVersion 56 is enough for the preview helper's
+# build-graph resolver to populate buildableEntries.
+project = Xcodeproj::Project.new(PROJECT_PATH.to_s, false, 56)
+project.root_object.compatibility_version = "Xcode 14.0"
+project.root_object.attributes ||= {}
+project.root_object.attributes["LastUpgradeCheck"] = "2600"
 
 # --- target ----------------------------------------------------------------
 target = project.new_target(:application, "PreviewApp", :ios, "15.1")

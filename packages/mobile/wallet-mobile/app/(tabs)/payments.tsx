@@ -40,6 +40,7 @@ import {
 import { useOverlayVisibility, useTabBarFocusReset } from "../../src/hooks/useOverlayVisibility"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
+import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
@@ -87,6 +88,18 @@ export default function PaymentsTab() {
   const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
 
   const addContactSheet = useAddContactSheet({
+    rollupAddress,
+    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
+  // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
+  // we run it on tap and jump straight into the new contact's chat on
+  // success. `addContactSheet` is still used by the full ContactsView page.
+  const inlineAddContact = useInlineAddContact({
     rollupAddress,
     tagService,
     addContact,
@@ -274,6 +287,35 @@ export default function PaymentsTab() {
     [contactsDirectory, setContactDetailVisible],
   )
 
+  // NewPayment's debounced resolve: the user is typing a query with no local
+  // match, the native side fires this so we can do the on-chain lookup and
+  // reflect the outcome via the `resolvedTag` / `resolveStatus` props.
+  const handleResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void inlineAddContact.resolveTag(event.nativeEvent.tag)
+    },
+    [inlineAddContact],
+  )
+
+  // NewPayment's inline add: only fired after `resolveStatus === "found"`,
+  // so the address is already cached on the hook and we go straight to
+  // ContactStorage + open the new contact's chat.
+  const handleInlineAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await inlineAddContact.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [inlineAddContact, setContactDetailVisible],
+  )
+
   const handleStartFlow = useCallback(
     (mode: "send" | "request") => {
       if (!selectedContact) return
@@ -407,7 +449,12 @@ export default function PaymentsTab() {
         showBack={false}
         contacts={contactsJson}
         onContactTap={handleContactTap}
-        onAddContactTap={(event) => addContactSheet.open(event.nativeEvent.tag)}
+        onAddContactTap={handleInlineAddContactTap}
+        onResolveTagRequest={handleResolveTagRequest}
+        resolvedTag={inlineAddContact.lastResolved?.tag ?? ""}
+        resolveStatus={inlineAddContact.lastResolved?.status}
+        isSavingContact={inlineAddContact.isSaving}
+        saveErrorMessage={inlineAddContact.saveError}
         onGoToContactsTap={() => setContactsViewVisible(true)}
         onPaymentMethodTap={(event) => {
           const id = event.nativeEvent.id
