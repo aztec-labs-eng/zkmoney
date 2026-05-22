@@ -151,6 +151,7 @@ services:
       ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
       AZTEC_NODE_URL: ${AZTEC_NODE_URL:-}
       RELAYER_URL: ${RELAYER_URL:-https://relayer.dev.zk.money}
+      RELAYER_CLIENT_SECRET: ${RELAYER_CLIENT_SECRET:-}
     ports: ["5030:5030"]
     depends_on:
       postgres: { condition: service_healthy }

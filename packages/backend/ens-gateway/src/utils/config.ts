@@ -31,6 +31,14 @@ export interface GatewayConfig {
   tokenAddress: `0x${string}`
   /** Bridge relayer URL for /sweep-stealth */
   relayerUrl: string
+  /**
+   * Extra headers sent on every relayer request. Carries the dev tier's
+   * CloudFront edge gate secret (`X-Obsidion-Client`); undefined for local
+   * sandbox and any tier whose relayer is not behind a shared-secret gate.
+   * Mirrors the mobile client's `RELAYER_HEADERS` shape in
+   * `packages/mobile/wallet-mobile/src/config.ts`.
+   */
+  relayerHeaders?: Record<string, string>
   /** Server port */
   port: number
   /** Seconds before signed response expires */
@@ -178,6 +186,9 @@ export async function loadConfig(): Promise<GatewayConfig> {
     portalAddress: l1.portal as `0x${string}`,
     tokenAddress: l1.token as `0x${string}`,
     relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    relayerHeaders: process.env.RELAYER_CLIENT_SECRET
+      ? { "X-Obsidion-Client": process.env.RELAYER_CLIENT_SECRET }
+      : undefined,
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),

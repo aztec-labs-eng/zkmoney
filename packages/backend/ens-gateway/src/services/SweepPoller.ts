@@ -142,7 +142,9 @@ export class SweepPoller {
         let jobStatus: string | undefined
 
         try {
-          const r = await fetch(`${this.config.relayerUrl}/sweep/${record.sweepJobId}`)
+          const r = await fetch(`${this.config.relayerUrl}/sweep/${record.sweepJobId}`, {
+            headers: this.config.relayerHeaders ?? {},
+          })
           if (r.status === 404) {
             // Relayer process restarted and forgot the job. Definitive
             // signal that we need to re-dispatch.
@@ -342,7 +344,7 @@ export class SweepPoller {
 
       const response = await fetch(`${this.config.relayerUrl}/sweep`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(this.config.relayerHeaders ?? {}) },
         body: JSON.stringify({
           depositAddress: record.depositAddress,
           salt: record.salt,
