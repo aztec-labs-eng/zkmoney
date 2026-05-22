@@ -182,15 +182,108 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: mockPath }
     }
 
-    // `@oxide/tee-attestation/*` is deploy-only — uses Node stdlib
-    // (node:crypto, node:child_process, node:fs) that React Native does
-    // not provide. It gets dragged into the mobile bundle only because
-    // `@obsidion/l1-bridge`'s barrel re-exports `deploy.js` and SDK's
-    // `xmtpCrypto.ts` imports an unrelated util from that barrel. Mock
-    // it to a stub so module-level imports succeed at bundle time and
-    // any accidental runtime call throws loudly. See
-    // mocks/oxide-tee-attestation-mock.js for the rationale.
-    if (moduleName.startsWith("@oxide/tee-attestation")) {
+    // `@hpke/common` re-exports `hmac` and `sha256` (inlined noble-hashes,
+    // pure JS) that `mocks/hpke-core-mobile.js` consumes to rebuild the HKDF
+    // path without WebCrypto. The shim sits at `wallet-mobile/mocks/` and
+    // `wallet-mobile/node_modules/@hpke/` only symlinks `dhkem-x25519`, so a
+    // plain `require("@hpke/common")` from the shim can't reach the package
+    // via the usual node_modules walk. Route the bare specifier directly to
+    // the ESM entry. Same UMD-vs-ESM concern as `@hpke/dhkem-x25519` below —
+    // the script entry's top-level `require` is inside a UMD factory function
+    // and Metro's static graph builder can't see through it.
+    if (moduleName === "@hpke/common") {
+      const fs = require("fs")
+      // Mobile workspace .pnpm store first (packages/mobile/node_modules/.pnpm),
+      // root workspace store as a fallback (node_modules/.pnpm at repo root).
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../../node_modules/.pnpm/@hpke+common@1.10.1/node_modules/@hpke/common/esm/mod.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../../../node_modules/.pnpm/@hpke+common@1.10.1/node_modules/@hpke/common/esm/mod.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:hpke-common] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
+    // `@hpke/dhkem-x25519` ships both an ESM (`esm/mod.js`) and a CJS UMD
+    // (`script/mod.js`) entry. With `unstable_enablePackageExports=true` and
+    // `conditionNames=["react-native","browser","require"]`, Metro picks the
+    // CJS UMD entry, whose top-level `require("./src/dhkemX25519.js")` is
+    // wrapped inside a UMD factory function. Metro's static module-graph
+    // builder can't see through the wrapper, so the inner file is never
+    // bundled and the wrapper throws "Requiring unknown module" at runtime.
+    // The ESM entry uses top-level `export from "./src/…"` which Metro picks
+    // up statically. Route the bare specifier directly to the ESM entry so
+    // both `mod.js` and its `src/*` siblings end up in the bundle.
+    if (moduleName === "@hpke/dhkem-x25519") {
+      const fs = require("fs")
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../node_modules/@hpke/dhkem-x25519/esm/mod.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../node_modules/@hpke/dhkem-x25519/esm/mod.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:hpke-dhkem-x25519] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
+    // `@hpke/core`'s `DhkemX25519HkdfSha256` requires WebCrypto X25519, which
+    // Hermes lacks and react-native-quick-crypto does not implement. Redirect
+    // module-name `@hpke/core` to a thin shim that re-exports the real package
+    // with `DhkemX25519HkdfSha256` swapped for the pure-JS variant from
+    // `@hpke/dhkem-x25519`. The shim itself does `require("@hpke/core")` — we
+    // detect that reentry via `context.originModulePath` and fall through to
+    // the default resolver so the real package loads instead of looping. See
+    // mocks/hpke-core-mobile.js for the rationale.
+    if (moduleName === "@hpke/core") {
+      const shimPath = path.resolve(__dirname, "../mocks/hpke-core-mobile.js")
+      if (context.originModulePath !== shimPath) {
+        if (DEBUG) console.log(`[resolver:hpke-core-mobile] ${moduleName} -> ${shimPath}`)
+        return { type: "sourceFile", filePath: shimPath }
+      }
+    }
+
+    // `@oxide/tee-attestation` is a mixed package: some subpaths are pure
+    // Zod / foundation code that the mobile runtime legitimately needs
+    // (e.g. `attestation_data.js`, which `oxide-lib/codec.js` references
+    // as the result schema for the `getAttestation` RPC — without it
+    // `RPC_METHODS.getAttestation.result` is `undefined` and
+    // `RemoteTeeSigner.connect` throws "Cannot read property 'parseAsync'
+    // of undefined" before reaching the enclave). Other subpaths use Node
+    // stdlib (`node:crypto`, `node:child_process`, `node:fs`) and would
+    // crash the bundle:
+    //   - `fixtures/*` — used by `@obsidion/l1-bridge`'s `deploy.ts` to
+    //     generate test Nitro attestations from a local AWS Nitro CLI
+    //     install. Deploy code path only.
+    //   - `nitro_attestation/verify_nitro_attestation.js` — uses
+    //     `node:crypto`'s X509Certificate / verify. Re-exported by the
+    //     package barrel (`verify_tee_attestation.js` → `verifyTeeAttestation`),
+    //     but no mobile-reachable code calls it; the wallet trusts the
+    //     on-chain TEE binding instead of re-verifying COSE_Sign1
+    //     attestations client-side.
+    // Mock only the Node-using subpaths; let everything else fall through
+    // to the general `@oxide/*` resolver below so it maps to vendored
+    // `dest/`. See mocks/oxide-tee-attestation-mock.js for the rationale.
+    if (
+      moduleName.startsWith("@oxide/tee-attestation/fixtures") ||
+      moduleName.startsWith("@oxide/tee-attestation/nitro_attestation/verify_nitro_attestation")
+    ) {
       const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
       if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)
       return { type: "sourceFile", filePath: mockPath }

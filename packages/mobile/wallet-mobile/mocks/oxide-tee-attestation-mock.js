@@ -1,21 +1,30 @@
-// Mock for @oxide/tee-attestation/* on mobile.
+// Mock for the Node-using subpaths of @oxide/tee-attestation on mobile.
 //
-// `@oxide/tee-attestation/fixtures/gen_test_attestation.js` uses Node-only
-// APIs (`node:crypto`, `node:child_process`, `node:fs`, `node:os`,
-// `node:path`) to generate test Nitro attestation fixtures from a local
-// AWS Nitro CLI install. It is consumed by `@obsidion/l1-bridge`'s
-// `deploy.ts` for `deployBridgeContractsWithRealNitro` / sandbox-deploy
-// flows — backend / script code paths only.
+// The metro resolver routes only these subpaths here:
+//   - `fixtures/gen_test_attestation.js` — uses `node:crypto`,
+//     `node:child_process`, `node:fs`, `node:os`, `node:path` to generate
+//     test Nitro attestation fixtures from a local AWS Nitro CLI install.
+//     Consumed by `@obsidion/l1-bridge`'s `deploy.ts` for
+//     `deployBridgeContractsWithRealNitro` / sandbox-deploy flows — backend
+//     / script code paths only.
+//   - `nitro_attestation/verify_nitro_attestation.js` — uses `node:crypto`
+//     (X509Certificate, verify) to validate COSE_Sign1 attestation chains.
+//     Re-exported by the package barrel via `verify_tee_attestation.js` →
+//     `verifyTeeAttestation`. No mobile-reachable code calls it: the wallet
+//     trusts the on-chain TEE binding registered in the L1 `TEEPortal`
+//     instead of re-verifying COSE_Sign1 client-side.
 //
-// On mobile, the symbol gets pulled in transitively because
-// `@obsidion/l1-bridge`'s barrel re-exports `deploy.js`, and the SDK's
-// `xmtpCrypto.ts` imports `bigIntToBytes32` from the l1-bridge barrel.
-// The deploy code path is never invoked at runtime on a mobile device —
-// the wallet doesn't deploy bridge contracts from the phone.
+// Pure subpaths (`attestation_data.js`, `user_data.js`, `cabundle.js`,
+// `pcr0.js`, `attestation_tbs.js`, `nitro_attestation/parsers.js`) are NOT
+// routed here — they resolve to vendored `dest/` via the general `@oxide/*`
+// resolver because `oxide-lib/codec.js` legitimately needs
+// `AttestationDataSchema` at runtime to decode the enclave's `getAttestation`
+// response in `RemoteTeeSigner.connect`.
 //
-// This mock throws if anyone *calls* the fixture generators on mobile, so
-// a future regression that wires deploy into the mobile runtime fails
-// loudly rather than silently. Bare imports succeed so the bundle builds.
+// This mock throws if anyone *calls* the gated symbols on mobile, so a
+// future regression that wires deploy or COSE_Sign1 verification into the
+// mobile runtime fails loudly rather than silently. Bare imports succeed
+// so the bundle builds.
 
 function notAvailable(name) {
   throw new Error(
