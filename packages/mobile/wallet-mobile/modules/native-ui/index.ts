@@ -131,11 +131,20 @@ export interface NativeHomeViewProps extends ViewProps {
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   onSeeAllTap?: () => void
   /**
-   * Drives the native `UIRefreshControl` spinner. Set to `true` while the
-   * balance reload is in flight and `false` when it finishes so the
-   * spinner dismisses.
+   * Drives the balance-text shimmer + pull-to-refresh "already loading"
+   * guard. Set to `true` while *any* balance reload is in flight
+   * (cold-start, pull-to-refresh, background) and `false` once every
+   * concurrent load settles.
    */
   isRefreshing?: boolean
+  /**
+   * True only during the cold-start window — before the first balance
+   * fetch has settled. Tells the native side to swap the amount text
+   * for a blurred fixed-size placeholder so we don't flash a misleading
+   * "$0.00" while we don't yet know the real number. Set back to
+   * `false` once the first fetch resolves (success OR failure).
+   */
+  isInitialLoad?: boolean
   /** Fires when the user pulls the home scroll view past the threshold. */
   onRefresh?: () => void
 }

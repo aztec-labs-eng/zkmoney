@@ -150,6 +150,12 @@ function HomeWithAccount() {
   // One-shot ref guard so this doesn't re-fire on every render; the
   // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
   const coldStartBalanceFiredRef = useRef(false)
+  // Stays false from mount until the cold-start fetch settles
+  // (success OR failure). ORed into `isRefreshing` below so the
+  // balance text shimmers from the very first frame instead of
+  // briefly rendering normally while we wait for `tokenService` and
+  // the first `loadAssets` call to fire.
+  const [coldStartBalanceSettled, setColdStartBalanceSettled] = useState(false)
   useEffect(() => {
     if (!tokenService || coldStartBalanceFiredRef.current) return
     coldStartBalanceFiredRef.current = true
@@ -169,6 +175,8 @@ function HomeWithAccount() {
         })
       } catch (err) {
         console.warn("[Home] cold-start balance fetch failed:", err)
+      } finally {
+        setColdStartBalanceSettled(true)
       }
     })()
   }, [tokenService, loadAssets])
@@ -419,23 +427,28 @@ function HomeWithAccount() {
   }, [])
 
   // ─── Pull-to-refresh ─────────────────────────────────────────────────────
-  // `isRefreshing` drives the native `UIRefreshControl` spinner via the
-  // `NativeHomeView` prop bridge. We track two signals:
+  // `isRefreshing` drives the balance-text shimmer (and the pull-to-
+  // refresh anchor's "already loading" guard) via the `NativeHomeView`
+  // prop bridge. We track three signals:
   //
-  // - `pullInFlight`: set true while our handler is awaiting `loadAssets`.
+  // - `coldStartBalanceSettled`: false from mount until the cold-start
+  //   fetch completes. Keeps the shimmer on from the very first frame
+  //   so the user never sees an un-shimmered "$0.00" placeholder.
+  // - `pullInFlight`: true while our handler is awaiting `loadAssets`.
   // - `assetsLoading`: the context's global load flag, true while *any*
   //   `loadAssets` call (ours OR a background listener like
   //   `onIncomingTransfer`) is fetching balances.
   //
-  // The spinner is bound to `pullInFlight || assetsLoading` so it stays
-  // visible until every concurrent load settles — important because we
-  // intentionally do NOT pass `bypassLoadingCheck: true`: forcing a
-  // concurrent simulation against the PXE while a background load is
-  // running yields malformed JSON-RPC error responses ("Cannot read
-  // property 'message' of undefined") and clobbers `assets` to `[]` via
-  // `getAssets`'s catch block.
+  // Bound to `!coldStartBalanceSettled || pullInFlight || assetsLoading`
+  // so the shimmer stays on until every concurrent load settles —
+  // important because we intentionally do NOT pass
+  // `bypassLoadingCheck: true`: forcing a concurrent simulation against
+  // the PXE while a background load is running yields malformed
+  // JSON-RPC error responses ("Cannot read property 'message' of
+  // undefined") and clobbers `assets` to `[]` via `getAssets`'s catch
+  // block.
   const [pullInFlight, setPullInFlight] = useState(false)
-  const isRefreshing = pullInFlight || assetsLoading
+  const isRefreshing = !coldStartBalanceSettled || pullInFlight || assetsLoading
 
   const handleRefresh = useCallback(async () => {
     if (pullInFlight) return
@@ -730,6 +743,7 @@ function HomeWithAccount() {
         onTransactionTap={handleHomeTransactionTap}
         onSeeAllTap={handleSeeAllTap}
         isRefreshing={isRefreshing}
+        isInitialLoad={!coldStartBalanceSettled}
         onRefresh={handleRefresh}
       />
 
