@@ -601,5 +601,6 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   bootLoading: {
     flex: 1,
+    backgroundColor: "#070707",
   },
 })

@@ -15,9 +15,6 @@
                         <rect key="frame" x="0.0" y="0.0" width="414" height="736"/>
                         <autoresizingMask key="autoresizingMask" flexibleMaxX="YES" flexibleMaxY="YES"/>
                         <subviews>
-                            <imageView userInteractionEnabled="NO" contentMode="scaleAspectFill" horizontalHuggingPriority="251" verticalHuggingPriority="251" insetsLayoutMarginsFromSafeArea="NO" image="SplashScreenBackground" translatesAutoresizingMaskIntoConstraints="NO" id="EXPO-SplashScreenBackground" userLabel="SplashScreenBackground">
-                                <rect key="frame" x="0.0" y="0.0" width="414" height="736"/>
-                            </imageView>
                             <imageView id="EXPO-SplashGlow" userLabel="SplashGlow" image="SplashGlow" contentMode="scaleAspectFill" clipsSubviews="true" userInteractionEnabled="false" translatesAutoresizingMaskIntoConstraints="false">
                                 <rect key="frame" x="0" y="0" width="414" height="822"/>
                             </imageView>
@@ -31,8 +28,8 @@
                             <constraint firstItem="EXPO-SplashGlow" firstAttribute="bottom" secondItem="EXPO-ContainerView" secondAttribute="bottom" id="glow-bottom-03"/>
                             <constraint firstItem="EXPO-SplashGlow" firstAttribute="height" secondItem="EXPO-SplashGlow" secondAttribute="width" multiplier="1370:689" id="glow-aspect-04"/>
                             <constraint firstItem="EXPO-SplashWordmark" firstAttribute="centerX" secondItem="EXPO-ContainerView" secondAttribute="centerX" id="word-centerX-05"/>
-                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="centerY" secondItem="EXPO-ContainerView" secondAttribute="centerY" id="word-centerY-06"/>
-                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="width" secondItem="EXPO-ContainerView" secondAttribute="width" multiplier="0.92" id="word-width-07"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="centerY" secondItem="EXPO-ContainerView" secondAttribute="centerY" constant="6" id="word-centerY-06"/>
+                            <constraint firstItem="EXPO-SplashWordmark" firstAttribute="width" secondItem="EXPO-ContainerView" secondAttribute="width" multiplier="1.0" id="word-width-07"/>
                             <constraint firstItem="EXPO-SplashWordmark" firstAttribute="height" secondItem="EXPO-SplashWordmark" secondAttribute="width" multiplier="280:689" id="word-aspect-08"/>
                         </constraints>
                         <viewLayoutGuide key="safeArea" id="Rmq-lb-GrQ"/>
@@ -48,7 +45,7 @@
         <image name="SplashGlow" width="689" height="1370"/>
         <image name="SplashWordmark" width="689" height="280"/>
         <namedColor name="SplashScreenBackground">
-            <color alpha="1.000" blue="0.09411764705882353" green="0.09411764705882353" red="0.09411764705882353" customColorSpace="sRGB" colorSpace="custom"/>
+            <color alpha="1.000" blue="0.02745098039215686" green="0.02745098039215686" red="0.02745098039215686" customColorSpace="sRGB" colorSpace="custom"/>
         </namedColor>
     </resources>
 </document>
