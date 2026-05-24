@@ -10,7 +10,8 @@ public class NativeTxDetailModule: Module {
                 "onRequestRowCancel",
                 "onOpenExplorer",
                 "onCopyLink",
-                "onShareLink"
+                "onShareLink",
+                "onShowContact"
             )
 
             Prop("detail") { (view, json: String?) in

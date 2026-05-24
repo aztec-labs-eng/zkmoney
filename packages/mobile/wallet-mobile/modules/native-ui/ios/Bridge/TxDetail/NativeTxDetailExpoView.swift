@@ -82,6 +82,11 @@ struct NativeTxDetailDTO: Decodable {
     /// `ActivityTxPaylinkInfo` and attached to `ActivityTxDetail.paylink`
     /// so `ActivityTransactionDetailSheet` renders the share section.
     var paylink: NativePaylinkInfoDTO? = nil
+    /// Contact identity attached to this row. Populated by the React layer
+    /// when the row's counterparty resolves to a saved contact. Decoded into
+    /// `ActivityTxDetail.contact`; powers the contact-identity hero and the
+    /// inline `ContactProfileSheet`.
+    var contact: ContactPayloadDTO? = nil
 }
 
 /// Wire shape for `RowRemediationState`. Mirrors the
@@ -135,6 +140,7 @@ struct NativeTxDetailContentView: View {
     var onOpenExplorer: (String) -> Void
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
+    var onShowContact: () -> Void = {}
 
     var body: some View {
         if let detail = viewModel.detail {
@@ -144,7 +150,8 @@ struct NativeTxDetailContentView: View {
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
                 onRequestRowCancel: onRequestRowCancel,
-                onOpenExplorer: onOpenExplorer
+                onOpenExplorer: onOpenExplorer,
+                onShowContact: onShowContact
             )
         } else {
             Color.clear
@@ -161,6 +168,7 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onOpenExplorer = EventDispatcher()
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
+    let onShowContact = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -171,7 +179,8 @@ public final class NativeTxDetailExpoView: ExpoView {
                 onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
-                onShareLink: { [weak self] in self?.onShareLink() }
+                onShareLink: { [weak self] in self?.onShareLink() },
+                onShowContact: { [weak self] in self?.onShowContact() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -282,6 +291,16 @@ public final class NativeTxDetailExpoView: ExpoView {
         // legacy copy semantics unchanged.
         let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
 
+        // Decode contact identity (when the row's counterparty resolves to
+        // a saved contact). Derives `heroAvatar` from the contact's
+        // gradient colors so the hero shows the contact's initial instead
+        // of the up/down arrow icon. React owns the variant-specific
+        // caption via `heroSubtitleOverride`.
+        let contact = dto.contact?.resolved
+        let heroAvatar: ActivityTxAvatar? = contact.map { c in
+            ActivityTxAvatar(name: c.name, colors: c.avatarColors)
+        }
+
         return ActivityTxDetail(
             id: dto.id,
             kind: kind,
@@ -293,6 +312,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             steps: steps,
             paylink: paylinkInfo,
             infoRowsOverride: infoRows,
+            heroAvatar: heroAvatar,
+            contact: contact,
             bottomAction: bottomAction,
             explorerUrl: dto.explorerUrl,
             leg: leg,

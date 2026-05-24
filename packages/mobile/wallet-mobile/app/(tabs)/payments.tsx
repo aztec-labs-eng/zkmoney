@@ -26,7 +26,7 @@ import {
   type NativeContactTapPayload,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
-import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../../src/platform/bridge"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -195,11 +195,13 @@ export default function PaymentsTab() {
   // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
   // the tag, add the contact (if new), open the chat, then clear the
   // param so re-navigating to /payments doesn't re-trigger the flow.
-  const searchParams = useLocalSearchParams<{ openTag?: string }>()
+  const searchParams = useLocalSearchParams<{ openTag?: string; openContactId?: string }>()
   const openTagParam = searchParams.openTag
+  const openContactIdParam = searchParams.openContactId
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
+  const handledOpenContactIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!openTagParam) {
@@ -272,6 +274,52 @@ export default function PaymentsTab() {
     // double-runs on every re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTagParam])
+
+  // tx-detail → chat handoff. The activity and home tabs fire `onShowContact`
+  // when the user taps the contact-identity hero in `ActivityTransactionDetailSheet`;
+  // they close the tx-detail sheet and navigate here with
+  // `?openContactId=<contact.id>`. We resolve any kind of contact (L1
+  // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
+  // and open its chat. Distinct from the QR-handoff `openTag` flow above:
+  // that flow accepts an arbitrary tag string and falls through to an
+  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // matches. Here the contact is known to exist (we built the contact
+  // payload from it during tx-detail enrichment) so the fallback is just
+  // a no-op + param clear.
+  useEffect(() => {
+    if (!openContactIdParam) {
+      handledOpenContactIdRef.current = null
+      return
+    }
+    if (handledOpenContactIdRef.current === openContactIdParam) return
+
+    const existing = contactsDirectory.lookup(openContactIdParam)
+    if (!existing) {
+      // Cold-start race: when the user lands here via a cross-tab
+      // navigation (activity → payments?openContactId=…) before
+      // `ContactStorage.initialize()` has finished populating the
+      // directory, the lookup will miss. Don't mark the id as handled
+      // and don't clear the route param — the effect re-runs when
+      // `contactsDirectory.contacts` updates and the retry succeeds.
+      return
+    }
+
+    handledOpenContactIdRef.current = openContactIdParam
+    setSelectedContact({
+      id: existing.id,
+      name: existing.name,
+      tag: existing.tag,
+      address: existing.address,
+      addressKind: existing.addressKind,
+      provenance: existing.provenance,
+    })
+    setContactDetailVisible(true)
+    router.setParams({ openContactId: undefined })
+    // Re-run when the directory's `contacts` array populates so the
+    // cold-start retry above lands. `contacts` is a stable reference
+    // until the underlying state updates — no spurious re-runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openContactIdParam, contactsDirectory.contacts])
 
   const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
     return buildNativeContactPayload(selectedContact, avatarColorsForTag)
@@ -495,22 +543,63 @@ export default function PaymentsTab() {
     setTabBarHidden,
   ])
 
+  // Fired by ContactProfileSheet's "Delete contact" → confirm flow. The
+  // SwiftUI side has already shown the two-stage confirmation, so by the
+  // time this lands the user has committed; we just need to remove the
+  // entry and close the chat. L1 contacts need the `provider` slug to
+  // disambiguate same-address rows from different wallets — we recover
+  // it via the contacts directory (the `id` field also encodes it, but
+  // the directory row is the source of truth).
+  const handleDeleteContact = useCallback(async () => {
+    if (!selectedContact) return
+    const addressKind = selectedContact.addressKind ?? "aztec-l2"
+    const row = contactsDirectory.lookup(selectedContact.id)
+    const address = selectedContact.address ?? row?.address
+    if (!address) {
+      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      return
+    }
+    try {
+      await ContactStorage.get().removeEntry({
+        address,
+        addressKind,
+        provider: addressKind === "ethereum-l1" ? row?.provider : undefined,
+      })
+      await contactsDirectory.refresh()
+    } catch (err) {
+      console.warn("[payments] delete contact failed", err)
+    } finally {
+      setContactDetailVisible(false)
+      setSelectedContact(null)
+    }
+  }, [selectedContact, contactsDirectory, setContactDetailVisible])
+
   const handleBridgeTxTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const idLower = id.toLowerCase()
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
       if (deposit) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
       }
     },
-    [deposits, withdrawals],
+    [deposits, withdrawals, contactsDirectory],
   )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. In the payments tab the user is already in this contact's
+  // chat (tx-detail is reached from a bridge bubble inside the chat), so
+  // navigating again would be a no-op. We just close the tx-detail sheet.
+  const handleTxDetailShowContact = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
 
   const handleTxDetailClose = useCallback(() => {
     setSelectedTx(null)
@@ -614,6 +703,7 @@ export default function PaymentsTab() {
         onAcceptRequest={handleAcceptRequest}
         onDeclineRequest={paymentRequests.decline}
         onBridgeTxTap={handleBridgeTxTap}
+        onDeleteContact={handleDeleteContact}
       />
 
       <NativeContactAmountFlowView
@@ -646,6 +736,7 @@ export default function PaymentsTab() {
         detail={selectedTx ? JSON.stringify(selectedTx) : ""}
         onClose={handleTxDetailClose}
         onOpenExplorer={handleOpenExplorer}
+        onShowContact={handleTxDetailShowContact}
       />
     </View>
   )

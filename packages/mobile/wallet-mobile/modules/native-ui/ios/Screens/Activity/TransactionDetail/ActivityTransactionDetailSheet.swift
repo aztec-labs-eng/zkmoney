@@ -13,6 +13,12 @@ struct ActivityTransactionDetailSheet: View {
     /// React-side `useActivityRowRemediation.requestCancel`.
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void = { _ in }
+    /// User tapped the contact-identity hero. React closes the tx-detail
+    /// sheet and navigates to the contact's chat in the payments tab
+    /// (`?openContactId=<id>`). Only fires when `detail.contact != nil`
+    /// — rows without a resolved counterparty keep the legacy icon hero,
+    /// which is not tappable.
+    var onShowContact: () -> Void = {}
 
     /// transfer-kind rows (send / receive / paylink-
     /// create / incoming request) drop the per-stage proving feed + pending-
@@ -172,14 +178,26 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     // MARK: - Hero
+    //
+    // Two flavors:
+    //  - Contact-identity hero (when `detail.contact != nil`): avatar +
+    //    "<caption>" + amount + pill. The avatar + caption block is wrapped
+    //    in a Button so tapping it opens `ContactProfileSheet` (delete-able
+    //    from there). Replaces the up/down-arrow icon at the user's request.
+    //  - Legacy icon hero (deposits, withdrawals, paylinks pre-claim, and
+    //    transfers whose counterparty doesn't resolve to a saved contact):
+    //    keeps the SF-symbol icon block.
 
     private var hero: some View {
         VStack(spacing: 12) {
-            heroIcon
-
-            Text(heroStatusLabel)
-                .font(.appBodyMedium)
-                .foregroundColor(AppTheme.secondaryText)
+            if detail.contact != nil {
+                contactHeroBlock
+            } else {
+                heroIcon
+                Text(heroStatusLabel)
+                    .font(.appBodyMedium)
+                    .foregroundColor(AppTheme.secondaryText)
+            }
 
             Text(detail.amount)
                 .font(.appHero)
@@ -188,6 +206,39 @@ struct ActivityTransactionDetailSheet: View {
                 .lineLimit(1)
 
             heroPill
+        }
+    }
+
+    /// Contact-bearing rows: avatar + name + handle stack (mirrors the
+    /// chat-bubble detail sheet's hero). The caption-style heroStatusLabel
+    /// ("Sent" / "Received") is dropped here — the amount sign and pill
+    /// already convey direction/status, and surfacing name + handle as
+    /// dedicated lines is what the design calls for.
+    @ViewBuilder
+    private var contactHeroBlock: some View {
+        if let contact = detail.contact {
+            Button(action: onShowContact) {
+                VStack(spacing: 8) {
+                    GradientInitialAvatar(
+                        name: contact.name,
+                        colors: contact.avatarColors,
+                        size: 80
+                    )
+                    VStack(spacing: 2) {
+                        Text(contact.name)
+                            .font(.appCardTitle)
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(contact.displayHandle)
+                            .font(.appCaption)
+                            .foregroundColor(AppTheme.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(contact.name)'s chat")
         }
     }
 
@@ -775,5 +826,62 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
         onCopyLink: { print("copy") },
         onShareLink: { print("share") },
         onCancelReclaim: { print("cancel_reclaim") }
+    )
+}
+
+#Preview("Contact hero - incoming request") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-req-1",
+            kind: .incomingRequest,
+            counterparty: "@cyphergirl",
+            amount: "-$34.13",
+            createdOn: "13 Feb 2026, 16:42",
+            transactionId: "Pending",
+            state: .pending(progress: 0.3, timeRemaining: "expires in 3 days"),
+            steps: [],
+            pendingStatus: "Pending, expires in 3 days",
+            heroSubtitleOverride: "Cypher Girls is requesting",
+            contact: PaymentContact(
+                id: "cyphergirl",
+                name: "Cypher Girls",
+                tag: "@cyphergirl",
+                address: nil,
+                addressKind: "aztec-l2",
+                provenance: nil,
+                avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+            )
+        ),
+        onClose: { print("close") },
+        onAccept: { print("accept") },
+        onDecline: { print("decline") },
+        onShowContact: { print("show_contact") }
+    )
+}
+
+#Preview("Contact hero - sent") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-sent-1",
+            kind: .transferSent,
+            counterparty: "@alice",
+            amount: "-$25.00",
+            createdOn: "03 Feb 2026, 11:15",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [],
+            heroSubtitleOverride: "Sent to Alice Anderson",
+            contact: PaymentContact(
+                id: "alice",
+                name: "Alice Anderson",
+                tag: "@alice",
+                address: nil,
+                addressKind: "aztec-l2",
+                provenance: nil,
+                avatarColors: [AppTheme.accentPink, AppTheme.accentGold]
+            )
+        ),
+        onClose: { print("close") },
+        onShowContact: { print("show_contact") }
     )
 }

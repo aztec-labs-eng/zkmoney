@@ -57,7 +57,11 @@ import {
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
-import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import {
+  buildBridgeTxDetailDTO,
+  enrichTxDetailWithContact,
+  resolveContactByCounterparty,
+} from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
 
 registerBridgeNotificationTargets()
@@ -338,19 +342,37 @@ function HomeWithAccount() {
       }))
   }, [l1WalletContacts, visibleDeposits])
 
-  const { lookupByAddress } = useContactsDirectory()
+  const contactsDirectoryForTx = useContactsDirectory()
+  const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
   const resolveTag = useCallback(
     (addr: string) => lookupByAddress(addr)?.tag,
     [lookupByAddress],
   )
+  // Row-avatar resolver — see `ContactAvatarResolver`. Emits the saved
+  // contact's name + stable colour gradient seed so the list-row avatar
+  // matches the tx-details hero. Tolerates both address- and tag-shaped
+  // counterparties — receive rows carry `tx.from` as a tag, not an L2
+  // address, so an address-only lookup misses them.
+  const resolveContactAvatar = useCallback(
+    (value: string) => {
+      const row = resolveContactByCounterparty(value, contactsDirectoryForTx)
+      if (!row) return undefined
+      return { name: row.name, colorHex: avatarColorsForTag(row.id) }
+    },
+    [contactsDirectoryForTx],
+  )
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
-      ...transformTransactions(transactions, resolveTag),
-      ...transformDeposits(visibleDeposits),
-      ...transformWithdrawals(withdrawals),
+      ...transformTransactions(transactions, resolveTag, {
+        pendingTxHashes: new Set(),
+        now: Date.now(),
+        resolveContactAvatar,
+      }),
+      ...transformDeposits(visibleDeposits, resolveContactAvatar),
+      ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag],
+    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar],
   )
 
   const homeTransactionsJson = useMemo(
@@ -494,25 +516,31 @@ function HomeWithAccount() {
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (deposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
         })
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
         return
       }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
-      dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: buildTxDetailDTO(tx) })
+      const dto = buildTxDetailDTO(tx)
+      dispatchTopOverlay({
+        type: "TX_DETAIL_SELECT",
+        tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
+      })
     },
-    [mergedTransactions, visibleDeposits, withdrawals],
+    [mergedTransactions, visibleDeposits, withdrawals, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -522,22 +550,37 @@ function HomeWithAccount() {
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (deposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
         })
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
       }
     },
-    [visibleDeposits, withdrawals],
+    [visibleDeposits, withdrawals, contactsDirectoryForTx],
   )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. Closes the overlay and navigates to the payments tab with
+  // `?openContactId=<id>`; the payments handler resolves the contact via
+  // `contactsDirectory.lookup` and opens its chat. Works for both L2
+  // contacts (transfer rows) and L1 wallet contacts (deposit/withdrawal
+  // rows) — `lookup(idOrTag)` matches on either side.
+  const handleTxDetailShowContact = useCallback(() => {
+    const contactId = topOverlay.selectedTx?.contact?.id
+    dispatchTopOverlay({ type: "HIDE" })
+    if (!contactId) return
+    router.navigate({ pathname: "/(tabs)/payments", params: { openContactId: contactId } })
+  }, [topOverlay.selectedTx, router])
 
   const handleSeeAllTap = useCallback(() => {
     router.navigate("/activity")
@@ -590,17 +633,34 @@ function HomeWithAccount() {
   const liveSelectedTx = useMemo(() => {
     const sel = topOverlay.selectedTx
     if (!sel) return null
+    // The re-derive rebuilds the DTO from the underlying record so the
+    // sheet's phase/state stays live as the bridge advances. Each rebuild
+    // must re-apply the contact enrichment too — otherwise the
+    // `contact` + `heroSubtitleOverride` fields set in the original
+    // `handleHomeTransactionTap` / `handleBridgeBubbleTap` get
+    // wiped on the first re-render and the SwiftUI hero falls back to the
+    // arrow icon.
     if (sel.kind === "deposit") {
       const d = visibleDeposits.find(
         (record) => record.depositAddress.toLowerCase() === sel.id.toLowerCase(),
       )
-      return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : sel
+      if (!d) return sel
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
+        d.walletAddress,
+        contactsDirectoryForTx,
+      )
     }
     if (sel.kind === "withdrawal") {
       const w = withdrawals.find(
         (record) => (record.l2TxHash ?? record.localId) === sel.id,
       )
-      return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : sel
+      if (!w) return sel
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
+        w.recipient,
+        contactsDirectoryForTx,
+      )
     }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
@@ -609,8 +669,14 @@ function HomeWithAccount() {
       return false
     })
     if (!live) return sel
-    return buildTxDetailDTO(live)
-  }, [topOverlay.selectedTx, mergedTransactions, visibleDeposits, withdrawals])
+    return enrichTxDetailWithContact(buildTxDetailDTO(live), undefined, contactsDirectoryForTx)
+  }, [
+    topOverlay.selectedTx,
+    mergedTransactions,
+    visibleDeposits,
+    withdrawals,
+    contactsDirectoryForTx,
+  ])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -786,6 +852,22 @@ function HomeWithAccount() {
           })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
+        onDeleteContact={async () => {
+          const { walletAddressFull, walletProvider } = depositFlow.walletThreadIdentity
+          if (!walletAddressFull) return
+          try {
+            await ContactStorage.get().removeEntry({
+              address: walletAddressFull,
+              addressKind: "ethereum-l1",
+              provider: walletProvider,
+            })
+            await refreshContacts()
+          } catch (err) {
+            console.warn("[home] delete linked-wallet contact failed", err)
+          } finally {
+            depositFlow.handleDepositBack()
+          }
+        }}
       />
 
       <NativeManualTransferView
@@ -869,6 +951,7 @@ function HomeWithAccount() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onShowContact={handleTxDetailShowContact}
         />
       )}
     </View>
