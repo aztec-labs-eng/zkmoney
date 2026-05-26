@@ -3,29 +3,12 @@ import {
   AztecSendTransferCodec,
   AztecSendTransferContentTypeId,
   CodecDecodeError,
-  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
   type AztecSendTransferContent,
 } from "../../src/xmtp/index.js"
 
 const CODEC = new AztecSendTransferCodec()
 
-/** Returns a length-OFFCHAIN_EVENT_CIPHERTEXT_LEN hex array for fixtures. */
-function paddedCiphertextHex(): string[] {
-  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) =>
-    `0x${(i + 1).toString(16).padStart(2, "0")}`,
-  )
-}
-
-function validOffchainEvent(): NonNullable<AztecSendTransferContent["offchainEvent"]> {
-  return {
-    ciphertext: paddedCiphertextHex(),
-    recipient: "0x00000000000000000000000000000000000000000000000000000000feedface",
-    contractAddress: "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    txHash: "0x00" + "ab".repeat(31),
-    anchorBlockTimestamp: "1715000000",
-    blockNumber: 12345,
-  }
-}
+const SAMPLE_TX_HASH = "0x00" + "ab".repeat(31)
 
 function validContent(overrides: Partial<AztecSendTransferContent> = {}): AztecSendTransferContent {
   return {
@@ -36,22 +19,23 @@ function validContent(overrides: Partial<AztecSendTransferContent> = {}): AztecS
     decimals: 6,
     memo: "thanks",
     networkId: "aztec-sandbox",
+    txHash: SAMPLE_TX_HASH,
     ...overrides,
   }
 }
 
 describe("AztecSendTransferContentTypeId", () => {
-  it("has the canonical obsidion.xyz identifier", () => {
+  it("identifies as obsidion.xyz/aztec-send-transfer version 2.0", () => {
     expect(AztecSendTransferContentTypeId.authorityId).toBe("obsidion.xyz")
     expect(AztecSendTransferContentTypeId.typeId).toBe("aztec-send-transfer")
-    expect(AztecSendTransferContentTypeId.versionMajor).toBe(1)
-    expect(AztecSendTransferContentTypeId.versionMinor).toBe(1)
+    expect(AztecSendTransferContentTypeId.versionMajor).toBe(2)
+    expect(AztecSendTransferContentTypeId.versionMinor).toBe(0)
   })
 })
 
 describe("AztecSendTransferCodec.encode / decode", () => {
-  it("roundtrips a content payload with offchainEvent populated", () => {
-    const content = validContent({ offchainEvent: validOffchainEvent() })
+  it("roundtrips a 2.0 content payload with all optionals populated", () => {
+    const content = validContent()
     const encoded = CODEC.encode(content)
     expect(encoded.type).toBe(AztecSendTransferContentTypeId)
     expect(encoded.content).toBeInstanceOf(Uint8Array)
@@ -59,7 +43,7 @@ describe("AztecSendTransferCodec.encode / decode", () => {
 
     const decoded = CODEC.decode(encoded)
     expect(decoded).toEqual(content)
-    expect(decoded.offchainEvent).toEqual(validOffchainEvent())
+    expect(decoded.txHash).toBe(SAMPLE_TX_HASH)
   })
 
   it("roundtrips a minimal content payload (no optionals)", () => {
@@ -71,19 +55,9 @@ describe("AztecSendTransferCodec.encode / decode", () => {
     const decoded = CODEC.decode(encoded)
     expect(decoded.tokenSymbol).toBeUndefined()
     expect(decoded.memo).toBeUndefined()
-    expect(decoded.offchainEvent).toBeUndefined()
     expect(decoded.senderTag).toBe(content.senderTag)
     expect(decoded.amount).toBe(content.amount)
-  })
-
-  it("preserves a large stringified bigint timestamp without precision loss", () => {
-    // 10^20 is > Number.MAX_SAFE_INTEGER (~9.007 * 10^15).
-    const big = "100000000000000000000"
-    const content = validContent({
-      offchainEvent: { ...validOffchainEvent(), anchorBlockTimestamp: big },
-    })
-    const decoded = CODEC.decode(CODEC.encode(content))
-    expect(decoded.offchainEvent?.anchorBlockTimestamp).toBe(big)
+    expect(decoded.txHash).toBe(SAMPLE_TX_HASH)
   })
 
   it("strips an unknown field on decode (forward-compat behavior of Zod object schemas)", () => {
@@ -93,6 +67,27 @@ describe("AztecSendTransferCodec.encode / decode", () => {
       unknownField?: string
     }
     expect(decoded.unknownField).toBeUndefined()
+  })
+
+  it("strips the legacy 1.1 offchainEvent field on decode", () => {
+    // Wire backward-incompatibility: legacy 1.1 senders included
+    // `offchainEvent`. Zod's default strip behaviour drops the field on
+    // decode without throwing, so an in-flight 1.1 payload that somehow
+    // reaches the 2.0 codec doesn't crash — it just loses the legacy
+    // field. (In practice XMTP dispatches by content-type id, so 1.1
+    // messages never reach this codec at all.)
+    const polluted = JSON.stringify({
+      ...validContent(),
+      offchainEvent: { ciphertext: ["0x01"], blockNumber: 1 },
+    })
+    const decoded = CODEC.decode({
+      type: AztecSendTransferContentTypeId,
+      parameters: {},
+      content: new TextEncoder().encode(polluted),
+      fallback: "x",
+    }) as AztecSendTransferContent & { offchainEvent?: unknown }
+    expect(decoded.offchainEvent).toBeUndefined()
+    expect(decoded.txHash).toBe(SAMPLE_TX_HASH)
   })
 })
 
@@ -120,6 +115,36 @@ describe("AztecSendTransferCodec.decode error paths", () => {
     ).toThrowError(CodecDecodeError)
   })
 
+  it("throws CodecDecodeError when txHash is missing", () => {
+    const noTxHash = JSON.stringify({
+      senderTag: "alice",
+      token: "0xdeadbeef",
+      amount: "1000",
+      decimals: 6,
+      networkId: "aztec-sandbox",
+    })
+    expect(() =>
+      CODEC.decode({
+        type: AztecSendTransferContentTypeId,
+        parameters: {},
+        content: new TextEncoder().encode(noTxHash),
+        fallback: "x",
+      }),
+    ).toThrowError(CodecDecodeError)
+  })
+
+  it("throws CodecDecodeError when txHash is not a hex string", () => {
+    const bad = JSON.stringify(validContent({ txHash: "not-hex" }))
+    expect(() =>
+      CODEC.decode({
+        type: AztecSendTransferContentTypeId,
+        parameters: {},
+        content: new TextEncoder().encode(bad),
+        fallback: "x",
+      }),
+    ).toThrowError(CodecDecodeError)
+  })
+
   it("throws CodecDecodeError when amount is not a numeric string", () => {
     const bad = JSON.stringify(validContent({ amount: "-10" as string }))
     expect(() =>
@@ -134,102 +159,6 @@ describe("AztecSendTransferCodec.decode error paths", () => {
 
   it("throws CodecDecodeError when memo exceeds the cap", () => {
     const bad = JSON.stringify(validContent({ memo: "x".repeat(501) }))
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(bad),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-  })
-
-  it(`throws CodecDecodeError when offchainEvent.ciphertext length !== ${OFFCHAIN_EVENT_CIPHERTEXT_LEN}`, () => {
-    // Too short
-    const tooShort = JSON.stringify(
-      validContent({
-        offchainEvent: { ...validOffchainEvent(), ciphertext: ["0x01"] },
-      }),
-    )
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(tooShort),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-
-    // Too long (length + 1)
-    const tooLong = JSON.stringify(
-      validContent({
-        offchainEvent: {
-          ...validOffchainEvent(),
-          ciphertext: [...paddedCiphertextHex(), "0xff"],
-        },
-      }),
-    )
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(tooLong),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-
-    // Empty
-    const empty = JSON.stringify(
-      validContent({ offchainEvent: { ...validOffchainEvent(), ciphertext: [] } }),
-    )
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(empty),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-  })
-
-  it("throws CodecDecodeError when offchainEvent.ciphertext contains non-hex", () => {
-    const polluted = paddedCiphertextHex()
-    polluted[3] = "not-hex"
-    const bad = JSON.stringify(
-      validContent({
-        offchainEvent: { ...validOffchainEvent(), ciphertext: polluted },
-      }),
-    )
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(bad),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-  })
-
-  it("throws CodecDecodeError when offchainEvent.anchorBlockTimestamp is non-numeric", () => {
-    const bad = JSON.stringify(
-      validContent({
-        offchainEvent: { ...validOffchainEvent(), anchorBlockTimestamp: "abc" },
-      }),
-    )
-    expect(() =>
-      CODEC.decode({
-        type: AztecSendTransferContentTypeId,
-        parameters: {},
-        content: new TextEncoder().encode(bad),
-        fallback: "x",
-      }),
-    ).toThrowError(CodecDecodeError)
-  })
-
-  it("throws CodecDecodeError when offchainEvent.blockNumber is negative", () => {
-    const bad = JSON.stringify(
-      validContent({ offchainEvent: { ...validOffchainEvent(), blockNumber: -1 } }),
-    )
     expect(() =>
       CODEC.decode({
         type: AztecSendTransferContentTypeId,
@@ -294,5 +223,10 @@ describe("AztecSendTransferCodec.encode validation", () => {
 
   it("rejects an amount with a leading minus sign", () => {
     expect(() => CODEC.encode(validContent({ amount: "-1" as string }))).toThrowError()
+  })
+
+  it("rejects an empty or malformed txHash at encode time", () => {
+    expect(() => CODEC.encode(validContent({ txHash: "" }))).toThrowError()
+    expect(() => CODEC.encode(validContent({ txHash: "not-hex" }))).toThrowError()
   })
 })

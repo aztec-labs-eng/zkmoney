@@ -1,19 +1,12 @@
 import { describe, it, expect } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
 import {
   buildAztecSendTransfer,
   AztecSendTransferCodec,
-  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
+  AztecSendTransferContentTypeId,
   type BuildAztecSendTransferArgs,
 } from "../../src/xmtp/index.js"
-import type { TokenTransferEventMessage } from "../../src/services/TokenService.js"
 
-/** Build a fixture ciphertext padded to the schema-required length. */
-function paddedCiphertext(): Fr[] {
-  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) => new Fr(BigInt(i + 1)))
-}
+const SAMPLE_TX_HASH = "0x00" + "ab".repeat(31)
 
 function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSendTransferArgs {
   return {
@@ -25,33 +18,23 @@ function args(overrides: Partial<BuildAztecSendTransferArgs> = {}): BuildAztecSe
     },
     amountAtomic: "1000000",
     networkId: "aztec-sandbox",
+    txHash: SAMPLE_TX_HASH,
     ...overrides,
   }
 }
 
-function sampleEvent(): TokenTransferEventMessage {
-  return {
-    ciphertext: paddedCiphertext(),
-    recipient: AztecAddress.fromString(
-      "0x00000000000000000000000000000000000000000000000000000000feedface",
-    ),
-    contractAddress: AztecAddress.fromString(
-      "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    ),
-    txHash: TxHash.fromString("0x00" + "ab".repeat(31)),
-    anchorBlockTimestamp: 1715000000n,
-    blockNumber: 12345,
-  }
-}
+describe("AztecSendTransferContentTypeId", () => {
+  it("identifies as version 2.0", () => {
+    expect(AztecSendTransferContentTypeId.versionMajor).toBe(2)
+    expect(AztecSendTransferContentTypeId.versionMinor).toBe(0)
+    expect(AztecSendTransferContentTypeId.authorityId).toBe("obsidion.xyz")
+    expect(AztecSendTransferContentTypeId.typeId).toBe("aztec-send-transfer")
+  })
+})
 
 describe("buildAztecSendTransfer — happy path", () => {
   it("builds a content payload with every optional field populated", () => {
-    const content = buildAztecSendTransfer(
-      args({
-        memo: "thanks for the coffee",
-        offchainEvent: sampleEvent(),
-      }),
-    )
+    const content = buildAztecSendTransfer(args({ memo: "thanks for the coffee" }))
     expect(content.senderTag).toBe("alice")
     expect(content.token).toBe(
       "0x00000000000000000000000000000000000000000000000000000000deadbeef",
@@ -61,14 +44,9 @@ describe("buildAztecSendTransfer — happy path", () => {
     expect(content.decimals).toBe(6)
     expect(content.memo).toBe("thanks for the coffee")
     expect(content.networkId).toBe("aztec-sandbox")
-    expect(content.offchainEvent).toBeDefined()
-    expect(content.offchainEvent?.txHash).toBe("0x00" + "ab".repeat(31))
-    expect(content.offchainEvent?.blockNumber).toBe(12345)
-    expect(content.offchainEvent?.anchorBlockTimestamp).toBe("1715000000")
-    expect(content.offchainEvent?.ciphertext).toEqual(
-      paddedCiphertext().map((fr) => fr.toString()),
-    )
-    expect(content.offchainEvent?.ciphertext).toHaveLength(OFFCHAIN_EVENT_CIPHERTEXT_LEN)
+    expect(content.txHash).toBe(SAMPLE_TX_HASH)
+    // offchainEvent was removed from the 2.0 schema.
+    expect("offchainEvent" in content).toBe(false)
   })
 
   it("accepts a bigint amount and serializes to a decimal string", () => {
@@ -89,11 +67,6 @@ describe("buildAztecSendTransfer — optional field omission", () => {
     expect("memo" in buildAztecSendTransfer(args())).toBe(false)
     expect("memo" in buildAztecSendTransfer(args({ memo: "" }))).toBe(false)
   })
-
-  it("omits offchainEvent when not provided", () => {
-    const content = buildAztecSendTransfer(args())
-    expect("offchainEvent" in content).toBe(false)
-  })
 })
 
 describe("buildAztecSendTransfer — hex normalization", () => {
@@ -102,6 +75,11 @@ describe("buildAztecSendTransfer — hex normalization", () => {
       args({ token: { address: "DEADBEEF", decimals: 18 } }),
     )
     expect(content.token).toBe("0xdeadbeef")
+  })
+
+  it("normalizes the txHash (adds 0x, lowercases)", () => {
+    const content = buildAztecSendTransfer(args({ txHash: "AB".repeat(32) }))
+    expect(content.txHash).toBe("0x" + "ab".repeat(32))
   })
 })
 
@@ -123,23 +101,32 @@ describe("buildAztecSendTransfer — validation", () => {
   it("throws when senderTag is empty", () => {
     expect(() => buildAztecSendTransfer(args({ senderTag: "" }))).toThrow()
   })
+
+  it("throws when txHash is empty or malformed", () => {
+    expect(() => buildAztecSendTransfer(args({ txHash: "" }))).toThrow()
+    expect(() => buildAztecSendTransfer(args({ txHash: "not-hex" }))).toThrow()
+  })
 })
 
 describe("buildAztecSendTransfer — codec roundtrip", () => {
-  it("builds content (no offchainEvent) that the codec can encode + decode without loss", () => {
+  it("builds 2.0 content that the codec can encode + decode without loss", () => {
     const content = buildAztecSendTransfer(args({ memo: "first send" }))
     const codec = new AztecSendTransferCodec()
     const roundtripped = codec.decode(codec.encode(content))
     expect(roundtripped).toEqual(content)
+    expect(roundtripped.txHash).toBe(SAMPLE_TX_HASH)
   })
 
-  it("builds content with offchainEvent that the codec can encode + decode without loss", () => {
-    const content = buildAztecSendTransfer(
-      args({ memo: "with event", offchainEvent: sampleEvent() }),
-    )
+  it("rejects a payload that smuggles an extra offchainEvent field", () => {
+    // The 2.0 schema does not allow `offchainEvent`. Build a valid base,
+    // then mutate with a strayed field; the codec's decode-time parse
+    // should drop it (Zod default is strip), but we assert the round-trip
+    // does not preserve it.
+    const valid = buildAztecSendTransfer(args())
+    const polluted = { ...valid, offchainEvent: { ciphertext: ["0x00"] } } as unknown as
+      typeof valid
     const codec = new AztecSendTransferCodec()
-    const roundtripped = codec.decode(codec.encode(content))
-    expect(roundtripped).toEqual(content)
-    expect(roundtripped.offchainEvent?.blockNumber).toBe(12345)
+    const roundtripped = codec.decode(codec.encode(polluted))
+    expect("offchainEvent" in roundtripped).toBe(false)
   })
 })

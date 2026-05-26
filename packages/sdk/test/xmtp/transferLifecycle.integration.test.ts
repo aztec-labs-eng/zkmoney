@@ -125,11 +125,10 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       const txHash = TxHash.fromString(result.txHash)
       const blockNumber = Number(result.receipt.blockNumber)
 
-      // ── 2. Alice builds the AztecSendTransferContent (broadcaster path).
-      //      No `offchainEvent` — under MessageDelivery.ONCHAIN_UNCONSTRAINED
-      //      the recipient's PXE sync surfaces the event directly. The
-      //      codec field is kept optional for backward compat and is left
-      //      unset by SDK-internal callers.
+      // ── 2. Alice builds the 2.0 AztecSendTransferContent.
+      //      `txHash` is the required top-level identifier that lets the
+      //      recipient look up the receipt and run the verifier against
+      //      the on-chain TransferEvent.
       const content: AztecSendTransferContent = buildAztecSendTransfer({
         senderTag: "alice-it",
         token: {
@@ -140,6 +139,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         amountAtomic: transferAmount,
         networkId: "aztec-sandbox",
         memo: "integration-test",
+        txHash: txHash.toString(),
       })
 
       // ── 3. Alice ships the content to Bob's XMTP inbox. ─────────────────
@@ -161,11 +161,14 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       expect(received.content.senderTag).toBe("alice-it")
       expect(received.content.memo).toBe("integration-test")
       expect(received.content.amount).toBe(transferAmount.toString())
-      expect(received.content.offchainEvent).toBeUndefined()
+      expect(received.content.txHash).toBe(txHash.toString())
+      expect("offchainEvent" in received.content).toBe(false)
 
       // ── 5. Bob runs the verifier against real PXE — happy path.
       //      The on-chain log alone drives discovery; no envelope hydration
-      //      is required.
+      //      is required. The verifier returns the decoded on-chain
+      //      `event`, which the receiver propagates downstream — claims
+      //      values must NOT be echoed.
       const verified = await bobTokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
@@ -174,7 +177,12 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         txHash,
         recipientAccount: bob,
       })
-      expect(verified).toBe(true)
+      expect(verified.ok).toBe(true)
+      if (!verified.ok) throw new Error("unreachable")
+      expect(verified.event.from.toString()).toBe(alice.getAddress().toString())
+      expect(verified.event.to.toString()).toBe(bob.getAddress().toString())
+      expect(verified.event.amount).toBe(transferAmount)
+      expect(verified.event.blockNumber).toBe(blockNumber)
     },
     TIMEOUT,
   )
@@ -204,6 +212,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         amountAtomic: transferAmount,
         networkId: "aztec-sandbox",
         memo: "mismatch-claim",
+        txHash: txHash.toString(),
       })
 
       const aliceConvo = await xmtp.alice.client.conversations.newDmWithIdentifier(
@@ -219,9 +228,8 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
 
       // Bob calls the verifier with a deliberately wrong amount. The
       // verifier reads the on-chain TransferEvent (real PXE) and returns
-      // false because the claim doesn't match the on-chain value — the
-      // same "rejected" path the receiver maps to a verifier-rejected
-      // outcome.
+      // `{ok:false, reason:"mismatch"}` — the receiver maps this to a
+      // verifier-rejected-final outcome.
       const verified = await bobTokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
@@ -230,7 +238,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         txHash,
         recipientAccount: bob,
       })
-      expect(verified).toBe(false)
+      expect(verified).toEqual({ ok: false, reason: "mismatch" })
     },
     TIMEOUT,
   )
