@@ -16,8 +16,15 @@ struct ContactDetailContentView: View {
     var onAcceptRequest: (String) -> Void = { _ in }
     var onDeclineRequest: (String) -> Void = { _ in }
     var onBridgeTxTap: (String) -> Void = { _ in }
+    var onDeleteContact: () -> Void = {}
 
     @State private var selectedMessage: ContactChatMessage? = nil
+    @State private var profileSheetVisible: Bool = false
+    /// Latched when the user taps the contact-identity hero inside the
+    /// bubble detail sheet. SwiftUI doesn't chain sheets reliably, so we
+    /// dismiss the detail sheet (clear `selectedMessage`) and re-open the
+    /// profile sheet from the `.sheet(onDismiss:)` callback.
+    @State private var pendingShowProfile: Bool = false
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -83,9 +90,33 @@ struct ContactDetailContentView: View {
         // register immediately.
         .disableScrollViewTouchDelay()
         .opacity(viewModel.visible ? 1 : 0)
-        .sheet(item: $selectedMessage) { message in
+        .sheet(
+            item: $selectedMessage,
+            onDismiss: {
+                if pendingShowProfile {
+                    pendingShowProfile = false
+                    // Tiny delay so the system has a frame to clean up the
+                    // first sheet's host before mounting the next; without
+                    // it, iOS occasionally cancels the second presentation.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                        profileSheetVisible = true
+                    }
+                }
+            }
+        ) { message in
             detailSheet(for: message)
                 .modifier(SheetPresentationModifier())
+        }
+        .sheet(isPresented: $profileSheetVisible) {
+            ContactProfileSheet(
+                contact: viewModel.contact,
+                onClose: { profileSheetVisible = false },
+                onDelete: {
+                    profileSheetVisible = false
+                    onDeleteContact()
+                }
+            )
+            .modifier(SheetPresentationModifier())
         }
     }
 
@@ -98,11 +129,15 @@ struct ContactDetailContentView: View {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
             trailing: {
-                GradientInitialAvatar(
-                    name: viewModel.contact.name,
-                    colors: viewModel.contact.avatarColors,
-                    size: 40
-                )
+                Button(action: { profileSheetVisible = true }) {
+                    GradientInitialAvatar(
+                        name: viewModel.contact.name,
+                        colors: viewModel.contact.avatarColors,
+                        size: 40
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Contact profile")
             }
         )
         .background(alignment: .top) {
@@ -131,6 +166,14 @@ struct ContactDetailContentView: View {
     @ViewBuilder
     private func detailSheet(for message: ContactChatMessage) -> some View {
         let dateString = "\(message.dateLabel), \(message.timeLabel)"
+        // Tap on the in-sheet contact-identity hero: latch the intent,
+        // dismiss the detail sheet, then `.sheet(onDismiss:)` opens the
+        // profile sheet. Inlined here so each variant's closure captures
+        // the same behavior without re-defining it.
+        let showProfile: () -> Void = {
+            pendingShowProfile = true
+            selectedMessage = nil
+        }
         switch message.role {
         case .incomingReceive:
             ContactChatDetailSheet(
@@ -141,7 +184,8 @@ struct ContactDetailContentView: View {
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                onClose: { selectedMessage = nil }
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile
             )
         case .outgoingSend:
             ContactChatDetailSheet(
@@ -152,7 +196,8 @@ struct ContactDetailContentView: View {
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                onClose: { selectedMessage = nil }
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile
             )
         case .outgoingRequest:
             ContactChatDetailSheet(
@@ -167,7 +212,8 @@ struct ContactDetailContentView: View {
                 onCancelRequest: {
                     onCancelRequest(message.id)
                     selectedMessage = nil
-                }
+                },
+                onShowProfile: showProfile
             )
         case .incomingRequest:
             ContactChatDetailSheet(
@@ -186,7 +232,8 @@ struct ContactDetailContentView: View {
                 onDecline: {
                     onDeclineRequest(message.id)
                     selectedMessage = nil
-                }
+                },
+                onShowProfile: showProfile
             )
         case .withdrawal:
             // Onchain withdrawal — reuse the outgoing transfer detail sheet.
@@ -198,7 +245,8 @@ struct ContactDetailContentView: View {
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                onClose: { selectedMessage = nil }
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile
             )
         case .deposit:
             // Onchain deposit — reuse the incoming transfer detail sheet.
@@ -210,7 +258,8 @@ struct ContactDetailContentView: View {
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                onClose: { selectedMessage = nil }
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile
             )
         }
     }

@@ -53,10 +53,10 @@ struct OnboardingContentView: View {
 
     private var splashView: some View {
         ZStack {
-            SplashBeamsBackground()
+            AppTheme.launchBackgroundGradient.ignoresSafeArea()
 
             VStack(spacing: 10) {
-                Text("zkMoney")
+                Text("zk.money")
                     .font(.system(size: 72, weight: .regular))
                     .tracking(-1.8)
                     .foregroundStyle(titleGradient)

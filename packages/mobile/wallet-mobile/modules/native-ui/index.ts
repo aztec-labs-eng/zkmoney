@@ -18,12 +18,21 @@ export type HomeTransactionKind =
   | "incomingRequest"
   | "outgoingLink"
 
-export type HomeTransactionAvatarType = "brandGradient" | "brandGradientIcon" | "image"
+export type HomeTransactionAvatarType =
+  | "brandGradient"
+  | "brandGradientIcon"
+  | "image"
+  | "contact"
 
 export interface NativeHomeTransactionAvatar {
   type: HomeTransactionAvatarType
-  /** SF Symbol name when type is `brandGradientIcon`; asset name when type is `image`. */
+  /** SF Symbol name when type is `brandGradientIcon`; asset name when type
+   *  is `image`; contact display name (used to derive the initial) when
+   *  type is `contact`. */
   name?: string
+  /** Gradient colours for `type === "contact"`. Top-leading → bottom-trailing.
+   *  Ignored for other avatar types. */
+  colorHex?: [string, string]
 }
 
 export interface NativeHomeTransactionDTO {
@@ -131,11 +140,20 @@ export interface NativeHomeViewProps extends ViewProps {
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   onSeeAllTap?: () => void
   /**
-   * Drives the native `UIRefreshControl` spinner. Set to `true` while the
-   * balance reload is in flight and `false` when it finishes so the
-   * spinner dismisses.
+   * Drives the balance-text shimmer + pull-to-refresh "already loading"
+   * guard. Set to `true` while *any* balance reload is in flight
+   * (cold-start, pull-to-refresh, background) and `false` once every
+   * concurrent load settles.
    */
   isRefreshing?: boolean
+  /**
+   * True only during the cold-start window — before the first balance
+   * fetch has settled. Tells the native side to swap the amount text
+   * for a blurred fixed-size placeholder so we don't flash a misleading
+   * "$0.00" while we don't yet know the real number. Set back to
+   * `false` once the first fetch resolves (success OR failure).
+   */
+  isInitialLoad?: boolean
   /** Fires when the user pulls the home scroll view past the threshold. */
   onRefresh?: () => void
 }
@@ -276,10 +294,25 @@ export interface NativeNewPaymentViewProps extends ViewProps {
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
-  /** Carries the current search-bar text so the AddContactSheet can pre-fill
-   *  `initialTag`. Empty string when the user tapped "+ New Contact" without
-   *  typing. */
+  /** Tap on the "Add @<tag> as a new contact" CTA in the no-local-match
+   *  panel. The parent uses the already-resolved address (see
+   *  `resolveStatus`) to write through ContactStorage — no re-RPC. */
   onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fires (debounced ~350ms) when the user is typing a query that doesn't
+   *  match any local contact. The parent should resolve the tag on-chain
+   *  and reflect the outcome via `resolvedTag` + `resolveStatus`. */
+  onResolveTagRequest?: (event: { nativeEvent: { tag: string } }) => void
+  /** The tag the parent currently has resolution state for. The native side
+   *  only trusts `resolveStatus` when this matches its current query. */
+  resolvedTag?: string
+  /** Result of `tagService.resolveL2` for `resolvedTag`. Anything outside
+   *  this set is treated as "still resolving". */
+  resolveStatus?: "resolving" | "found" | "not_found"
+  /** True while the save step is in flight (after the user taps Add). */
+  isSavingContact?: boolean
+  /** Save-phase error caption (duplicate race, storage failure). Empty
+   *  string clears it. */
+  saveErrorMessage?: string
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void
@@ -400,6 +433,11 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  thread. Carries the underlying record id (depositAddress for deposits, l2TxHash
    *  or localId for withdrawals). React resolves it and presents `NativeTxDetailView`. */
   onBridgeTxTap?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user confirms "Delete contact" in the profile sheet
+   *  (the one opened by tapping the trailing avatar on the chat top bar).
+   *  React removes the entry from `ContactStorage`, refreshes the contacts
+   *  directory, and closes the chat back to the contacts list. */
+  onDeleteContact?: () => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────
@@ -478,6 +516,36 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
    * failure UI. Re-runs `cancelPreSubmitByQueueId` for the captured queueId.
    */
   onRetryCancel?: () => void
+}
+
+// ─── NativeBootLoadingView ──────────────────────────────────────────────────
+
+export interface NativeBootLoadingViewProps extends ViewProps {
+  /** Empty for the idle/loading state. Non-empty renders the error block + Reset CTA. */
+  errorMessage?: string
+  /**
+   * Human-readable current boot stage shown near the bottom alongside the
+   * indeterminate progress bar (e.g. "Initializing wallet…", "Loading
+   * account…"). Empty hides the bar+label. Ignored while `errorMessage` is
+   * non-empty.
+   */
+  loadingStage?: string
+  /**
+   * Flip true to play the dismiss animation (background scales up, whole
+   * view fades to zero opacity). `onDismissComplete` fires once the
+   * animation finishes — the JS host should keep the view mounted until
+   * then. Flipping back to false mid-animation is unsupported.
+   */
+  isDismissing?: boolean
+  /**
+   * Non-empty when the most recent Face ID / unlock attempt failed.
+   * Renders a "Try again" block in place of the progress bar — tapping
+   * fires `onRetryUnlock`. Ignored when `errorMessage` is non-empty.
+   */
+  unlockErrorMessage?: string
+  onResetTap?: () => void
+  onDismissComplete?: () => void
+  onRetryUnlock?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
@@ -887,7 +955,7 @@ export interface NativeTxDetailDTO {
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
   infoRows?: NativeTxDetailInfoRowDTO[]
-  bottomAction?: "delete" | "none" | "viewOnEtherscan"
+  bottomAction?: "none" | "viewOnEtherscan"
   explorerUrl?: string
   /**
    * Drives the SwiftUI side to render `ActivityTransactionDetailSheet`
@@ -895,6 +963,48 @@ export interface NativeTxDetailDTO {
    * post-creation). Required when `kind === "paylink"`.
    */
   paylink?: NativeSendFundsLinkSuccessDetail
+  /**
+   * Counterparty contact identity attached to this row. Populated when
+   * the row's counterparty resolves to a saved contact in
+   * `ContactStorage`. When set, the SwiftUI detail sheet swaps the
+   * up/down-arrow hero icon for a tappable contact-identity card
+   * (avatar + caption); tapping fires `onShowContact` below — the React
+   * handler closes the sheet and navigates to the contact's chat in the
+   * payments tab. Omit for non-contact rows (deposits/withdrawals
+   * without a matching saved wallet, paylink share, contact-less
+   * transfers) and the legacy icon hero renders unchanged.
+   */
+  contact?: NativeTxContactPayload
+  /**
+   * Optional caption rendered below the hero avatar (overrides the
+   * default per-kind label like "Sent" / "Received"). Used to render
+   * the Figma's variant-aware phrasing ("Cypher Girls is requesting").
+   * Only meaningful when `contact` is also set — the legacy icon hero
+   * keeps its own label mapping.
+   */
+  heroSubtitleOverride?: string
+}
+
+/**
+ * Contact identity payload attached to a `NativeTxDetailDTO`. Mirrors
+ * `NativeContactPayload` in spirit but is kept independent so callers can
+ * populate it from a row's counterparty lookup without coupling to the
+ * contact-detail flow. Mapped Swift-side to `PaymentContact` via the
+ * shared `ContactPayloadDTO` decoder.
+ */
+export interface NativeTxContactPayload {
+  id: string
+  name: string
+  /** Display handle for the contact, e.g. `@alice.zk.money` (L2) or a
+   *  truncated 0x address (L1). */
+  tag: string
+  /** L2 obsidion address or full L1 address — used by the React-side
+   *  delete handler to call `ContactStorage.removeEntry`. */
+  address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
+  provenance?: NativeOnchainWithdrawProvenance
+  /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
+  avatarColorHex: [string, string]
 }
 
 /**
@@ -960,7 +1070,6 @@ export interface NativeTxDetailViewProps extends ViewProps {
   /** JSON-encoded `NativeTxDetailDTO`, or empty string when no detail is selected. */
   detail: string
   onClose?: () => void
-  onDelete?: () => void
   /**
    * user confirmed Cancel in the disclosure sheet.
    * Forwarded to `useActivityRowRemediation.requestCancel`.
@@ -977,6 +1086,13 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * meaningful when `detail.kind === "paylink"`.
    */
   onShareLink?: () => void
+  /**
+   * Fires when the user taps the contact-identity hero. Only fires when
+   * `detail.contact` is set. React closes the tx-detail sheet and
+   * navigates to the contact's chat in the payments tab via the
+   * `?openContactId=<id>` URL handoff.
+   */
+  onShowContact?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -1112,6 +1228,9 @@ function resolveViews() {
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
+      bootLoading: requireNativeViewManager<NativeBootLoadingViewProps>(
+        "NativeBootLoading",
+      ) as React.ComponentType<NativeBootLoadingViewProps>,
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
@@ -1185,6 +1304,7 @@ function resolveViews() {
     contactDetail: Fallback as React.ComponentType<NativeContactDetailViewProps>,
     contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
+    bootLoading: Fallback as React.ComponentType<NativeBootLoadingViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
     onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
@@ -1222,6 +1342,7 @@ export const NativeContactsView = views.contacts
 export const NativeContactDetailView = views.contactDetail
 export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
+export const NativeBootLoadingView = views.bootLoading
 export const NativeOnboardingView = views.onboarding
 export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
 export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome

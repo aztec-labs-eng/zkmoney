@@ -82,6 +82,11 @@ struct NativeTxDetailDTO: Decodable {
     /// `ActivityTxPaylinkInfo` and attached to `ActivityTxDetail.paylink`
     /// so `ActivityTransactionDetailSheet` renders the share section.
     var paylink: NativePaylinkInfoDTO? = nil
+    /// Contact identity attached to this row. Populated by the React layer
+    /// when the row's counterparty resolves to a saved contact. Decoded into
+    /// `ActivityTxDetail.contact`; powers the contact-identity hero and the
+    /// inline `ContactProfileSheet`.
+    var contact: ContactPayloadDTO? = nil
 }
 
 /// Wire shape for `RowRemediationState`. Mirrors the
@@ -131,22 +136,22 @@ final class TxDetailViewModel: ObservableObject {
 struct NativeTxDetailContentView: View {
     @ObservedObject var viewModel: TxDetailViewModel
     var onClose: () -> Void
-    var onDelete: () -> Void
     var onRequestRowCancel: () -> Void = {}
     var onOpenExplorer: (String) -> Void
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
+    var onShowContact: () -> Void = {}
 
     var body: some View {
         if let detail = viewModel.detail {
             ActivityTransactionDetailSheet(
                 detail: detail,
                 onClose: onClose,
-                onDelete: onDelete,
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
                 onRequestRowCancel: onRequestRowCancel,
-                onOpenExplorer: onOpenExplorer
+                onOpenExplorer: onOpenExplorer,
+                onShowContact: onShowContact
             )
         } else {
             Color.clear
@@ -159,11 +164,11 @@ public final class NativeTxDetailExpoView: ExpoView {
     let viewModel = TxDetailViewModel()
 
     let onClose = EventDispatcher()
-    let onDelete = EventDispatcher()
     let onRequestRowCancel = EventDispatcher()
     let onOpenExplorer = EventDispatcher()
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
+    let onShowContact = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -171,11 +176,11 @@ public final class NativeTxDetailExpoView: ExpoView {
             let contentView = NativeTxDetailContentView(
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
-                onDelete: { [weak self] in self?.onDelete() },
                 onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
-                onShareLink: { [weak self] in self?.onShareLink() }
+                onShareLink: { [weak self] in self?.onShareLink() },
+                onShowContact: { [weak self] in self?.onShowContact() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -275,8 +280,7 @@ public final class NativeTxDetailExpoView: ExpoView {
 
         let bottomAction: ActivityTxBottomAction? = {
             switch dto.bottomAction {
-            case "delete": return .delete
-            case "none": return .none
+            case "none": return ActivityTxBottomAction.none
             case "viewOnEtherscan": return .viewOnEtherscan
             default: return nil
             }
@@ -286,6 +290,16 @@ public final class NativeTxDetailExpoView: ExpoView {
         // `.send` for legacy rows that omit the field — preserves the
         // legacy copy semantics unchanged.
         let flowKind: ActivityTxFlowKind = dto.flowKind.flatMap(ActivityTxFlowKind.init(rawValue:)) ?? .send
+
+        // Decode contact identity (when the row's counterparty resolves to
+        // a saved contact). Derives `heroAvatar` from the contact's
+        // gradient colors so the hero shows the contact's initial instead
+        // of the up/down arrow icon. React owns the variant-specific
+        // caption via `heroSubtitleOverride`.
+        let contact = dto.contact?.resolved
+        let heroAvatar: ActivityTxAvatar? = contact.map { c in
+            ActivityTxAvatar(name: c.name, colors: c.avatarColors)
+        }
 
         return ActivityTxDetail(
             id: dto.id,
@@ -298,6 +312,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             steps: steps,
             paylink: paylinkInfo,
             infoRowsOverride: infoRows,
+            heroAvatar: heroAvatar,
+            contact: contact,
             bottomAction: bottomAction,
             explorerUrl: dto.explorerUrl,
             leg: leg,

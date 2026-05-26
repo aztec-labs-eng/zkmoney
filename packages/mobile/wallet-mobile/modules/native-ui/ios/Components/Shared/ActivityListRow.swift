@@ -118,6 +118,13 @@ struct ActivityListRow: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .clipShape(Circle())
+
+        case .contact(let name, let colors):
+            // Match the avatar used in the tx-details + contact-profile
+            // heroes so a row and its sheet share one visual identity.
+            // Row outer frame is 44pt — pass that through so the initial
+            // and ring math (in GradientInitialAvatar) scale correctly.
+            GradientInitialAvatar(name: name, colors: colors, size: 44)
         }
     }
 

@@ -14,6 +14,7 @@ public final class NativeContactDetailExpoView: ExpoView {
     let onAcceptRequest = EventDispatcher()
     let onDeclineRequest = EventDispatcher()
     let onBridgeTxTap = EventDispatcher()
+    let onDeleteContact = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -28,7 +29,8 @@ public final class NativeContactDetailExpoView: ExpoView {
                 onCancelRequest: { [weak self] id in self?.onCancelRequest(["id": id]) },
                 onAcceptRequest: { [weak self] id in self?.onAcceptRequest(["id": id]) },
                 onDeclineRequest: { [weak self] id in self?.onDeclineRequest(["id": id]) },
-                onBridgeTxTap: { [weak self] id in self?.onBridgeTxTap(["id": id]) }
+                onBridgeTxTap: { [weak self] id in self?.onBridgeTxTap(["id": id]) },
+                onDeleteContact: { [weak self] in self?.onDeleteContact() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

@@ -11,6 +11,16 @@ struct HomeGetStartedView: View {
     var hasUnreadNotifications: Bool = false
     var balanceError: String? = nil
     var showInviteCard: Bool = true
+    /// Live "balance fetch in flight" flag. Drives the shimmer overlay
+    /// on `HomeBalanceSection`'s amount text. Distinct from
+    /// `isRefreshingProvider` (a closure read by `PullToRefreshAnchor`)
+    /// because the shimmer is in the SwiftUI body and re-renders on
+    /// every value change.
+    var isLoading: Bool = false
+    /// True before the cold-start balance fetch settles. Tells
+    /// `HomeBalanceSection` to render a blurred fixed-size placeholder
+    /// instead of the (still-misleading "$0.00") amount.
+    var isInitialLoad: Bool = false
 
     var onScanTap: (() -> Void)?
     var onNotificationTap: (() -> Void)?
@@ -61,6 +71,8 @@ struct HomeGetStartedView: View {
                         label: "Available Balance",
                         amount: balanceAmount,
                         isHidden: balanceHidden,
+                        isLoading: isLoading,
+                        isInitialLoad: isInitialLoad,
                         onToggleVisibility: { balanceHidden.toggle() }
                     )
                     .padding(.top, 12)
@@ -121,23 +133,6 @@ struct HomeGetStartedView: View {
             // its own minY relative to the scroll view's resting top.
             .coordinateSpace(name: "homeScroll")
 
-            // Refresh spinner overlay — rendered ABOVE the scroll view
-            // but BELOW the top bar in the ZStack so it sits in the
-            // visible gap between the top bar and the balance card.
-            // Driven by `isRefreshingProvider` (pushed via the
-            // `isRefreshing` prop) rather than the local pull gesture
-            // so the spinner persists for the entire refresh duration,
-            // including any in-flight background `loadAssets` calls.
-            if isRefreshingProvider?() == true {
-                ProgressView()
-                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                    .scaleEffect(1.1)
-                    .padding(.top, 112)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .transition(.opacity)
-                    .accessibilityLabel("Refreshing balance")
-            }
-
             HomeTopBar(
                 userName: userName,
                 userHandle: userHandle,
@@ -150,7 +145,6 @@ struct HomeGetStartedView: View {
         }
         .colorScheme(.dark)
         .disableScrollViewTouchDelay()
-        .animation(.easeInOut(duration: 0.2), value: isRefreshingProvider?() ?? false)
     }
 }
 
@@ -240,6 +234,41 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
             onSendTap: { print("send") },
             onReceiveTap: { print("receive") },
             onMoreTap: { print("more") },
+            onTransactionTap: { id in print("transaction_tap \(id)") },
+            onSeeAllTap: { print("see_all") }
+        )
+
+        TabBarShell(viewModel: previewTabBarViewModel(activeTab: "index"))
+            .frame(height: 100)
+    }
+}
+
+#Preview("Cold start") {
+    ZStack(alignment: .bottom) {
+        HomeGetStartedView(
+            userName: "Honk",
+            userHandle: "@honktheg00se",
+            balanceAmount: "$0.00",
+            transactions: [],
+            pendingTransactions: [],
+            userHasFunded: false,
+            hasUnviewedStory: true,
+            hasUnreadNotifications: false,
+            balanceError: nil,
+            showInviteCard: true,
+            isLoading: true,
+            isInitialLoad: true,
+            onScanTap: { print("scan") },
+            onNotificationTap: { print("notification") },
+            onAvatarTap: { print("avatar") },
+            onDepositTap: { print("deposit") },
+            onSendTap: { print("send") },
+            onReceiveTap: { print("receive") },
+            onMoreTap: { print("more") },
+            onInviteTap: { print("invite") },
+            onInviteDismiss: { print("invite_dismiss") },
+            onBalanceErrorClose: { print("balance_error_close") },
+            onBalanceErrorReport: { print("balance_error_report") },
             onTransactionTap: { id in print("transaction_tap \(id)") },
             onSeeAllTap: { print("see_all") }
         )

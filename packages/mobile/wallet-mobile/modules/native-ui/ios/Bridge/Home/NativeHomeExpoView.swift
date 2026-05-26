@@ -17,6 +17,11 @@ final class HomeViewModel: ObservableObject {
     /// every state sync to know whether to keep the `UIRefreshControl`
     /// spinner visible.
     @Published var isRefreshing: Bool = false
+    /// Driven by the RN side via the `isInitialLoad` prop. True only
+    /// until the cold-start balance fetch settles; tells
+    /// `HomeBalanceSection` to render a blurred placeholder instead of
+    /// the (still-unknown) actual amount.
+    @Published var isInitialLoad: Bool = false
 }
 
 struct NativeHomeContentView: View {
@@ -48,6 +53,8 @@ struct NativeHomeContentView: View {
             hasUnreadNotifications: viewModel.hasUnreadNotifications,
             balanceError: viewModel.balanceError,
             showInviteCard: viewModel.showInviteCard,
+            isLoading: viewModel.isRefreshing,
+            isInitialLoad: viewModel.isInitialLoad,
             onScanTap: onScanTap,
             onNotificationTap: onNotificationTap,
             onAvatarTap: onAvatarTap,
