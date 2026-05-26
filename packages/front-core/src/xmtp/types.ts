@@ -11,7 +11,7 @@
  * their own.
  */
 
-import type { AztecSendTransferContent, TokenTransferEventMessage } from "@obsidion/sdk"
+import type { AztecSendTransferContent } from "@obsidion/sdk"
 
 /**
  * Minimal interface the broadcaster needs from an XMTP transport.
@@ -73,12 +73,12 @@ export interface BroadcastInput {
   memo?: string
 
   /**
-   * Optional encrypted offchain transfer event produced by
-   * `TokenService.sendToken(...).transferEventMessage`. When present, the
-   * recipient can hydrate it and feed it to
-   * `consumeTransferEventAndVerifyClaims`.
+   * Hash of the on-chain tx that emitted the `TransferEvent`. Required
+   * on the 2.0 wire shape — the recipient uses this to look up the
+   * receipt and run `TokenService.verifyTransferClaims` against the
+   * on-chain event.
    */
-  transferEventMessage?: TokenTransferEventMessage
+  txHash: string
 }
 
 /** Why the broadcaster declined to call the adapter at all. */

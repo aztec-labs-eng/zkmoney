@@ -7,8 +7,6 @@
  * structurally typed payload defined in `packages/front-core/src/xmtp/types.ts`.
  */
 
-import type { EncodedOffchainEvent } from "@obsidion/sdk"
-
 import type { BroadcastInput } from "../../../xmtp/types"
 
 /**
@@ -72,12 +70,10 @@ export interface OutgoingBroadcastRecord {
 /**
  * JSON-safe projection of `BroadcastInput` used as the on-disk shape.
  *
- * The queue's public API takes/returns runtime `BroadcastInput` values; this
- * type is the internal storage form. `transferEventMessage` is the
- * sdk-defined codec projection (hex strings for Fr / AztecAddress / TxHash,
- * decimal string for bigint), and `amountAtomic` is normalized to a string
- * so the persisted record never contains a `bigint` that `JSON.stringify`
- * would choke on.
+ * The queue's public API takes/returns runtime `BroadcastInput` values;
+ * this type is the internal storage form. `amountAtomic` is normalized to
+ * a string so the persisted record never contains a `bigint` that
+ * `JSON.stringify` would choke on. All other fields are JSON-native.
  */
 export interface PersistedBroadcastInput {
   recipientXmtpAddress: BroadcastInput["recipientXmtpAddress"]
@@ -86,7 +82,7 @@ export interface PersistedBroadcastInput {
   amountAtomic: string
   networkId: BroadcastInput["networkId"]
   memo?: BroadcastInput["memo"]
-  transferEventMessage?: EncodedOffchainEvent
+  txHash: BroadcastInput["txHash"]
 }
 
 /**

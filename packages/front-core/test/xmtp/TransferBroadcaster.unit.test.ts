@@ -1,12 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxHash } from "@aztec/stdlib/tx"
-import {
-  OFFCHAIN_EVENT_CIPHERTEXT_LEN,
-  type AztecSendTransferContent,
-  type TokenTransferEventMessage,
-} from "@obsidion/sdk"
+import { type AztecSendTransferContent } from "@obsidion/sdk"
 
 import { TransferBroadcaster } from "../../src/xmtp/TransferBroadcaster"
 import type {
@@ -17,24 +10,7 @@ import type {
 const PEER = "0xAbCDef0000000000000000000000000000001234"
 const PEER_LOWER = PEER.toLowerCase()
 
-function paddedCiphertext(): Fr[] {
-  return Array.from({ length: OFFCHAIN_EVENT_CIPHERTEXT_LEN }, (_, i) => new Fr(BigInt(i + 1)))
-}
-
-function sampleEvent(): TokenTransferEventMessage {
-  return {
-    ciphertext: paddedCiphertext(),
-    recipient: AztecAddress.fromString(
-      "0x00000000000000000000000000000000000000000000000000000000feedface",
-    ),
-    contractAddress: AztecAddress.fromString(
-      "0x00000000000000000000000000000000000000000000000000000000deadbeef",
-    ),
-    txHash: TxHash.fromString("0x00" + "ab".repeat(31)),
-    anchorBlockTimestamp: 1715000000n,
-    blockNumber: 12345,
-  }
-}
+const SAMPLE_TX_HASH = "0x00" + "ab".repeat(31)
 
 function validInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
   return {
@@ -47,7 +23,7 @@ function validInput(overrides: Partial<BroadcastInput> = {}): BroadcastInput {
     },
     amountAtomic: "1000000",
     networkId: "aztec-sandbox",
-    transferEventMessage: sampleEvent(),
+    txHash: SAMPLE_TX_HASH,
     ...overrides,
   }
 }
@@ -93,7 +69,7 @@ class FakeXmtpSender implements IXmtpSender {
 }
 
 describe("TransferBroadcaster.broadcast — happy path", () => {
-  it("sends a content payload including the encoded offchainEvent and returns the messageId", async () => {
+  it("sends a 2.0 content payload with top-level txHash and returns the messageId", async () => {
     const fake = new FakeXmtpSender()
     const broadcaster = new TransferBroadcaster(fake)
 
@@ -110,22 +86,9 @@ describe("TransferBroadcaster.broadcast — happy path", () => {
     expect(peerAddress).toBe(PEER)
     expect(content.senderTag).toBe("alice")
     expect(content.amount).toBe("1000000")
-    expect(content.offchainEvent).toBeDefined()
-    expect(content.offchainEvent?.txHash).toBe(sampleEvent().txHash.toString())
-    expect(content.offchainEvent?.ciphertext).toHaveLength(OFFCHAIN_EVENT_CIPHERTEXT_LEN)
-  })
-
-  it("omits offchainEvent on the wire when transferEventMessage is not provided", async () => {
-    const fake = new FakeXmtpSender()
-    const broadcaster = new TransferBroadcaster(fake)
-
-    const result = await broadcaster.broadcast(
-      validInput({ transferEventMessage: undefined }),
-    )
-
-    expect(result.status).toBe("sent")
-    expect(fake.sendTransferCalls).toHaveLength(1)
-    expect(fake.sendTransferCalls[0].content.offchainEvent).toBeUndefined()
+    expect(content.txHash).toBe(SAMPLE_TX_HASH)
+    // offchainEvent was removed from the 2.0 schema; broadcaster never emits it.
+    expect("offchainEvent" in content).toBe(false)
   })
 })
 

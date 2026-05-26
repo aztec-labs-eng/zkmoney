@@ -106,7 +106,7 @@ export class PendingReceiveHintStore {
    * (idempotent on `txHash`). For a duplicate:
    *   - status is NEVER reset (a promoted/discarded record stays so).
    *   - retryCount is NEVER reset.
-   *   - mutable metadata (`xmtpMessageId`, `memo`, `claims`, `hintPayload`,
+   *   - mutable metadata (`xmtpMessageId`, `memo`, `claims`, `tokenAddress`,
    *     `senderTag`) is updated to the latest values; the original
    *     `receivedAt` / `expiresAt` are preserved.
    *
@@ -121,11 +121,11 @@ export class PendingReceiveHintStore {
     if (existing) {
       const merged: PendingReceiveHintRecord = {
         ...existing,
-        hintPayload: input.hintPayload,
         claims: input.claims,
         senderTag: input.senderTag,
         xmtpMessageId: input.xmtpMessageId ?? existing.xmtpMessageId,
         memo: input.memo ?? existing.memo,
+        tokenAddress: input.tokenAddress,
         tokenSymbol: input.tokenSymbol ?? existing.tokenSymbol,
         tokenDecimals: input.tokenDecimals ?? existing.tokenDecimals,
       }
@@ -169,11 +169,11 @@ export class PendingReceiveHintStore {
       txHash: normalizeTxHash(input.txHash),
       accountAddress: input.accountAddress,
       networkId: input.networkId,
-      hintPayload: input.hintPayload,
       claims: input.claims,
       senderTag: input.senderTag,
       xmtpMessageId: input.xmtpMessageId,
       memo: input.memo,
+      tokenAddress: input.tokenAddress,
       tokenSymbol: input.tokenSymbol,
       tokenDecimals: input.tokenDecimals,
       receivedAt: input.receivedAt,
