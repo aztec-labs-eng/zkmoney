@@ -30,7 +30,7 @@ import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { ENS_GATEWAY_URL } from "../config"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 
 const REFRESH_INTERVAL_MS = 5_000
 

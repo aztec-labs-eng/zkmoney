@@ -12,8 +12,6 @@ import {
   AztecSendTransferContentSchema,
   type AztecSendTransferContent,
 } from "./types.js"
-import { fromTransferEventMessage } from "./offchainEventMapping.js"
-import type { TokenTransferEventMessage } from "../services/TokenService.js"
 
 export interface BuildAztecSendTransferArgs {
   /** Normalized Aztec tag of the sender (e.g. `"alice"`). */
@@ -43,14 +41,12 @@ export interface BuildAztecSendTransferArgs {
   networkId: string
 
   /**
-   * @deprecated Token `TransferEvent` is now delivered via
-   * `MessageDelivery.ONCHAIN_UNCONSTRAINED`; recipients discover it through
-   * normal PXE event sync, not via an out-of-band ciphertext. This field is
-   * kept on the codec for backward-compatible wire format; no internal
-   * caller populates it. Will be retired in a follow-up unit. See
-   * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
+   * Hash of the on-chain tx that emitted the `TransferEvent`. The
+   * recipient uses this to look up the receipt and verify the on-chain
+   * event matches the wire-supplied claims (sender / recipient / amount).
+   * Required on the 2.0 wire shape.
    */
-  offchainEvent?: TokenTransferEventMessage
+  txHash: string
 }
 
 /**
@@ -72,15 +68,13 @@ export function buildAztecSendTransfer(
     amount: amountStr,
     decimals: args.token.decimals,
     networkId: args.networkId,
+    txHash: normalizeHex(args.txHash),
   }
 
   // Only include optional fields when they are meaningful — an absent memo
   // should be absent, not an empty string.
   if (args.token.symbol) draft.tokenSymbol = args.token.symbol
   if (args.memo) draft.memo = args.memo
-  if (args.offchainEvent) {
-    draft.offchainEvent = fromTransferEventMessage(args.offchainEvent)
-  }
 
   return AztecSendTransferContentSchema.parse(draft)
 }

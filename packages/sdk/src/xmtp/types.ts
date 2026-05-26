@@ -1,17 +1,8 @@
 import { z } from "zod"
 
 /**
- * Fixed length of the encrypted offchain transfer-event ciphertext, in `Fr`
- * field elements. Matches the upstream Aztec `OffchainMessage.payload` pad
- * length. Retained for backward-compatible validation of the deprecated
- * `offchainEvent` codec field; will be retired alongside that field. See
- * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
- */
-export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
-
-/**
  * Aztec send-transfer content carried by the custom XMTP content type
- * `obsidion.xyz/aztec-send-transfer:1.1`.
+ * `obsidion.xyz/aztec-send-transfer:2.0`.
  *
  * Emitted by the sender after a tag-to-tag transfer has been confirmed on
  * their PXE. The recipient discovers the corresponding `TransferEvent` via
@@ -19,8 +10,9 @@ export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
  * `MessageDelivery.ONCHAIN_UNCONSTRAINED`) and verifies it against the
  * payload's metadata using `TokenService.verifyTransferClaims`.
  *
- * The `offchainEvent` field is retained on the schema for backward-
- * compatible wire format only — no SDK-internal caller populates it.
+ * The 2.0 wire shape carries `txHash` as a required top-level field so
+ * the receiver can deterministically locate the on-chain `TransferEvent`
+ * for verification. The legacy 1.1 `offchainEvent` field is removed.
  *
  * Paylink claims are delivered through a separate channel and do not flow
  * through this codec.
@@ -57,43 +49,16 @@ export const AztecSendTransferContentSchema = z.object({
   networkId: z.string().min(1),
 
   /**
-   * @deprecated Token `TransferEvent` is now delivered via
-   * `MessageDelivery.ONCHAIN_UNCONSTRAINED`; the recipient's PXE picks it
-   * up through normal block sync, not via this out-of-band ciphertext.
-   * The field is retained for backward-compatible wire format only; no
-   * SDK-internal caller populates it. Will be retired in a follow-up
-   * unit. See
-   * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
-   *
-   * Schema reference (still enforced for in-flight messages):
-   *   - `ciphertext`: array of exactly 15 hex `Fr` values
-   *     (`OffchainMessage.payload` pad-to-15 invariant)
-   *   - `recipient` / `contractAddress`: `AztecAddress.toString()`
-   *   - `txHash`: `TxHash.toString()`
-   *   - `anchorBlockTimestamp`: stringified bigint
-   *   - `blockNumber`: sender's current head at broadcast time
+   * Hash of the on-chain tx that emitted the `TransferEvent`. The recipient
+   * looks up the receipt via this hash to derive the block number, then
+   * runs `TokenService.verifyTransferClaims` (which scopes
+   * `getPrivateEvents` by `txHash`) to assert the on-chain event matches
+   * the wire-supplied claims. `TxHash.toString()` form.
    */
-  offchainEvent: z
-    .object({
-      ciphertext: z
-        .array(z.string().regex(/^0x[0-9a-fA-F]+$/))
-        .length(OFFCHAIN_EVENT_CIPHERTEXT_LEN),
-      recipient: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      contractAddress: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      txHash: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      anchorBlockTimestamp: z.string().regex(/^[0-9]+$/),
-      blockNumber: z.number().int().nonnegative(),
-    })
-    .optional(),
+  txHash: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]+$/)
+    .min(4),
 })
 
 export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSchema>

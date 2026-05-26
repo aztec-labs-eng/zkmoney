@@ -13,7 +13,7 @@
  *      from a stranger whose tag the user has not encountered.
  *
  * Why this is safe even if ContactStorage is stale:
- * `TokenService.consumeTransferEventAndVerifyClaims` cryptographically
+ * `TokenService.verifyTransferClaims` cryptographically
  * confirms that `claims.sender` (the L2 address we return here) matches
  * the on-chain `TransferEvent.from`. If our local cache is stale and we
  * return the wrong L2 address, the verifier will return `false` and the

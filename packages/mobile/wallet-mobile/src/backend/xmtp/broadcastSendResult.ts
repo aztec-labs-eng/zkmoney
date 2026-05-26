@@ -4,20 +4,22 @@ import type {
   OutgoingBroadcastQueue,
   TransferBroadcaster,
 } from "@obsidion/front-core"
-import type { TokenTransferEventMessage } from "@obsidion/sdk"
 
 /**
  * Resolved payload from `tokenService.sendToken(...).txPromise`. The public
  * `TokenTransactionResult` type narrows this to `BaseTransactionResult`,
- * but the runtime value from `TokenService.sendToken` carries
- * `transferEventMessage` and `amount` too. We re-widen at the call-site
- * boundary so the broadcast helper can read them without depending on a
- * cross-package type change.
+ * but the runtime value from `TokenService.sendToken` carries `amount`
+ * too. We re-widen at the call-site boundary so the broadcast helper can
+ * read it without depending on a cross-package type change.
+ *
+ * Under codec 2.0 there is no offchain envelope on the wire — the
+ * recipient discovers the on-chain `TransferEvent` via PXE sync. The
+ * broadcaster ships the `txHash` instead, sourced directly from
+ * `sendToken().txHash`.
  */
 export type SendTokenResolvedPayload = {
   txHash: string
   amount: bigint
-  transferEventMessage?: TokenTransferEventMessage
 }
 
 export interface BroadcastSendResultArgs {
@@ -83,7 +85,7 @@ export function broadcastSendResult(args: BroadcastSendResultArgs): void {
     amountAtomic: sendResolved.amount.toString(),
     networkId,
     memo,
-    transferEventMessage: sendResolved.transferEventMessage,
+    txHash,
   }
 
   logger.log("[XmtpBroadcast] starting", {
@@ -93,7 +95,6 @@ export function broadcastSendResult(args: BroadcastSendResultArgs): void {
     amountAtomic: input.amountAtomic,
     tokenSymbol: token.symbol,
     networkId,
-    hasOffchainEvent: input.transferEventMessage !== undefined,
     queued: !!queue && !!accountAddress,
   })
 
