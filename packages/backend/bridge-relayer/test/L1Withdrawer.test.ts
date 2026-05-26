@@ -61,7 +61,7 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-vi.mock("../src/findWitnessMatchingL1Root.js", () => ({
+vi.mock("../src/utils/findWitnessMatchingL1Root.js", () => ({
   findWitnessMatchingL1Root: (...args: unknown[]) => mockFindWitnessMatchingL1Root(...args),
 }))
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import { recoverIncompleteJobs } from "../src/recoverIncompleteJobs.js"
+import { recoverIncompleteJobs } from "../src/utils/recoverIncompleteJobs.js"
 import { RelayerState } from "../src/RelayerState.js"
 import type { Job, SweepJobParams, WithdrawJobParams } from "../src/JobQueue.js"
 import type { IRelayerStore } from "../src/db/IRelayerStore.js"

@@ -10,7 +10,7 @@ import {
   NullifierConflictError,
   classifyClaimError,
   AZTEC_ERROR_STRINGS,
-} from "../src/errors.js"
+} from "../src/utils/errors.js"
 
 // ─── MessageAlreadyNullifiedError ────────────────────────────────────────────
 
