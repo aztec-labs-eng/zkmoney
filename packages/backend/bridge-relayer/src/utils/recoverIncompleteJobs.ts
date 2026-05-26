@@ -5,11 +5,11 @@
  */
 
 import { createLogger } from "@aztec/foundation/log"
-import type { JobQueue } from "./JobQueue.js"
-import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
-import type { BridgeService } from "./BridgeService.js"
-import type { IRelayerStore } from "./db/IRelayerStore.js"
-import { createSweepWorker, createWithdrawWorker } from "./jobWorkers.js"
+import type { JobQueue } from "../JobQueue.js"
+import type { SweepJobParams, WithdrawJobParams } from "../JobQueue.js"
+import type { BridgeService } from "../BridgeService.js"
+import type { IRelayerStore } from "../db/IRelayerStore.js"
+import { createSweepWorker, createWithdrawWorker } from "../jobWorkers.js"
 
 export async function recoverIncompleteJobs(
   store: IRelayerStore,

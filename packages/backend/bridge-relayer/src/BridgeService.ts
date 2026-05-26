@@ -22,7 +22,7 @@ import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CLAIM_TIMEOUT_MS } from "./constants.js"
 import { withTimeout } from "./utils.js"
-import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
+import { classifyClaimError, MessageAlreadyNullifiedError } from "./utils/errors.js"
 import type { JobPhase } from "./JobQueue.js"
 
 /**

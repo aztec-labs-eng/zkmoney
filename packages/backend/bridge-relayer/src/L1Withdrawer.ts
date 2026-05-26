@@ -9,13 +9,9 @@
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import {
-  computeL2ToL1MembershipWitnessFromMessagesInEpoch,
-  getL2ToL1MessageLeafId,
-  type L2ToL1MembershipWitness,
-} from "@aztec/stdlib/messaging"
+import { getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
 import { TxHash } from "@aztec/stdlib/tx"
+import { findWitnessMatchingL1Root } from "./utils/findWitnessMatchingL1Root.js"
 import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -30,6 +26,7 @@ import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/typ
 import type { EpochNumber } from "@aztec/foundation/schemas"
 import type { SiblingPath } from "@aztec/foundation/trees"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { zeroHash } from "viem"
 
 /**
  * Configuration for L1Withdrawer
@@ -90,8 +87,6 @@ export class AlreadyConsumedError extends Error {
     this.name = "AlreadyConsumedError"
   }
 }
-
-const ZERO_BYTES32: Hex = `0x${"0".repeat(64)}`
 
 /**
  * L1 Withdrawer - Consumes L2→L1 outbox messages to release ERC20 on L1
@@ -413,7 +408,7 @@ export class L1Withdrawer {
     const l1Root = (await this.contracts.outbox.read.getRootData([
       BigInt(receipt.epochNumber),
     ])) as Hex
-    if (l1Root === ZERO_BYTES32) {
+    if (l1Root === zeroHash) {
       throw new Error(
         `Epoch ${receipt.epochNumber} root not yet submitted to L1 outbox; will retry job`,
       )
@@ -440,70 +435,4 @@ export class L1Withdrawer {
       extendedClient,
     )
   }
-}
-
-type FindWitnessResult =
-  | { kind: "match"; witness: L2ToL1MembershipWitness; truncatedTo: number }
-  | { kind: "no-match"; checkpointCount: number }
-  | { kind: "missing-data"; checkpointCount?: number }
-
-/**
- * Find a membership witness whose locally-computed epoch root equals the
- * root currently committed on L1.
- *
- * The Aztec node may have seen more checkpoints for the epoch than the
- * rollup has rolled up. Iterating truncations of `messagesInEpoch` from
- * the node's full view down to the prefix that just includes this
- * message's checkpoint covers every partial-proof shape L1 might be
- * holding.
- */
-async function findWitnessMatchingL1Root(
-  node: AztecNode,
-  leaf: Fr,
-  txHash: TxHash,
-  l1Root: Hex,
-): Promise<FindWitnessResult> {
-  const { epochNumber, blockNumber } = await node.getTxReceipt(txHash)
-  if (epochNumber === undefined || blockNumber === undefined) {
-    return { kind: "missing-data" }
-  }
-
-  const [messagesInEpoch, block, txEffect, checkpointsData] = await Promise.all([
-    node.getL2ToL1Messages(epochNumber),
-    node.getBlock(blockNumber),
-    node.getTxEffect(txHash),
-    node.getCheckpointsDataForEpoch(epochNumber),
-  ])
-  if (messagesInEpoch.length === 0 || !block || !txEffect) {
-    return { kind: "missing-data", checkpointCount: messagesInEpoch.length }
-  }
-
-  const checkpointIndex = checkpointsData.findIndex(
-    (c) => c.checkpointNumber === block.checkpointNumber,
-  )
-  if (checkpointIndex === -1) {
-    return { kind: "missing-data", checkpointCount: messagesInEpoch.length }
-  }
-
-  const l1RootBuf = Buffer.from(l1Root.slice(2), "hex")
-
-  for (let n = messagesInEpoch.length; n > checkpointIndex; n--) {
-    const truncated = messagesInEpoch.slice(0, n)
-    const { root, leafIndex, siblingPath } = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
-      truncated,
-      leaf,
-      checkpointIndex,
-      block.indexWithinCheckpoint,
-      txEffect.txIndexInBlock,
-    )
-    if (root.toBuffer().equals(l1RootBuf)) {
-      return {
-        kind: "match",
-        witness: { root, leafIndex, siblingPath, epochNumber },
-        truncatedTo: n,
-      }
-    }
-  }
-
-  return { kind: "no-match", checkpointCount: messagesInEpoch.length }
 }

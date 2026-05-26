@@ -2,11 +2,14 @@
  * Unit tests for L1Withdrawer (src/L1Withdrawer.ts).
  *
  * External edges are mocked at the module boundary:
- *   - @aztec/ethereum/client   → createExtendedL1Client
- *   - @aztec/stdlib/messaging  → computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId
- *   - @aztec/aztec.js/ethereum → L1TokenPortalManager
- *   - viem                     → getContract (pass-through for the rest)
- *   - @obsidion/sdk            → sendEmptyTxs (Network preserved)
+ *   - @aztec/ethereum/client     → createExtendedL1Client
+ *   - @aztec/stdlib/messaging    → getL2ToL1MessageLeafId
+ *   - @aztec/aztec.js/ethereum   → L1TokenPortalManager
+ *   - viem                       → getContract (pass-through for the rest)
+ *   - @obsidion/sdk              → sendEmptyTxs (Network preserved)
+ *   - ./findWitnessMatchingL1Root → findWitnessMatchingL1Root (the truncation
+ *     search has its own unit tests; mocking the module boundary keeps these
+ *     tests focused on `withdrawToL1` orchestration)
  *
  * waitForProvenBlock polls every 5s in production mode, so those tests use
  * fake timers + vi.advanceTimersByTimeAsync. Rejection assertions are
@@ -17,23 +20,22 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import type { Address, Chain, Hex } from "viem"
 import { foundry } from "viem/chains"
+import { zeroHash } from "viem"
 
 // ── Module mocks (hoisted) ────────────────────────────────────────────────────
 
 const mockCreateExtendedL1Client = vi.fn()
-const mockComputeL2ToL1MembershipWitness = vi.fn()
 const mockGetL2ToL1MessageLeafId = vi.fn()
 const mockGetL2ToL1MessageLeaf = vi.fn()
 const mockGetContract = vi.fn()
 const mockSendEmptyTxs = vi.fn()
+const mockFindWitnessMatchingL1Root = vi.fn()
 
 vi.mock("@aztec/ethereum/client", () => ({
   createExtendedL1Client: (...args: unknown[]) => mockCreateExtendedL1Client(...args),
 }))
 
 vi.mock("@aztec/stdlib/messaging", () => ({
-  computeL2ToL1MembershipWitness: (...args: unknown[]) =>
-    mockComputeL2ToL1MembershipWitness(...args),
   getL2ToL1MessageLeafId: (...args: unknown[]) => mockGetL2ToL1MessageLeafId(...args),
 }))
 
@@ -59,6 +61,10 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
+vi.mock("../src/findWitnessMatchingL1Root.js", () => ({
+  findWitnessMatchingL1Root: (...args: unknown[]) => mockFindWitnessMatchingL1Root(...args),
+}))
+
 import { L1Withdrawer, AlreadyConsumedError } from "../src/L1Withdrawer.js"
 import type { L1WithdrawerConfig, WithdrawParams } from "../src/L1Withdrawer.js"
 import { Network } from "@obsidion/sdk"
@@ -77,6 +83,9 @@ const RELAYER_PK = ("0x" + "11".repeat(32)) as Hex
 // leading 0x01 byte keeps the value below the cap.
 const L2_TX_HASH = ("0x01" + "ab".repeat(31)) as Hex
 const WITNESS_ROOT = ("0x" + "44".repeat(32)) as Hex
+const L1_ROOT = ("0x" + "55".repeat(32)) as Hex
+const EPOCH_NUMBER = 42
+const BLOCK_NUMBER = 100
 
 function makeConfig(overrides: Partial<L1WithdrawerConfig> = {}): L1WithdrawerConfig {
   return {
@@ -93,9 +102,17 @@ function makeConfig(overrides: Partial<L1WithdrawerConfig> = {}): L1WithdrawerCo
   }
 }
 
-function makeAztecNode(overrides: Partial<{ getProvenBlockNumber: () => unknown }> = {}): any {
+function makeAztecNode(
+  overrides: Partial<{
+    getProvenBlockNumber: () => unknown
+    getTxReceipt: () => unknown
+  }> = {},
+): any {
   return {
-    getProvenBlockNumber: vi.fn().mockResolvedValue(100),
+    getProvenBlockNumber: vi.fn().mockResolvedValue(BLOCK_NUMBER),
+    getTxReceipt: vi
+      .fn()
+      .mockResolvedValue({ epochNumber: EPOCH_NUMBER, blockNumber: BLOCK_NUMBER }),
     ...overrides,
   }
 }
@@ -126,7 +143,7 @@ function makeWitness(
 ) {
   return {
     leafIndex: 7n,
-    epochNumber: 42,
+    epochNumber: EPOCH_NUMBER,
     root: { toString: () => WITNESS_ROOT },
     siblingPath: {
       pathSize: 16,
@@ -140,6 +157,7 @@ function makeOutboxContract(
   hasMessageBeenConsumedAtEpoch: ReturnType<typeof vi.fn> | ((args: unknown[]) => unknown) = vi
     .fn()
     .mockResolvedValue(false),
+  getRootData: ReturnType<typeof vi.fn> = vi.fn().mockResolvedValue(L1_ROOT),
 ) {
   return {
     read: {
@@ -148,6 +166,7 @@ function makeOutboxContract(
         !("mock" in hasMessageBeenConsumedAtEpoch)
           ? vi.fn(hasMessageBeenConsumedAtEpoch as (args: unknown) => unknown)
           : hasMessageBeenConsumedAtEpoch,
+      getRootData,
     },
   }
 }
@@ -175,6 +194,10 @@ function makeParams(overrides: Partial<WithdrawParams> = {}): WithdrawParams {
 /**
  * Wire the downstream-of-waitForProvenBlock mocks so the call chain reaches
  * portal.withdraw and succeeds. Individual tests can override parts.
+ *
+ * Default behavior: tx receipt yields a valid epoch+block, outbox returns a
+ * non-zero L1 root, witness search returns a `match`, and the consumed-bitmap
+ * check transitions false→true across the simulate+write.
  */
 function wireSuccessfulWithdrawDownstream(
   outbox: ReturnType<typeof makeOutboxContract> = makeOutboxContract(
@@ -185,20 +208,24 @@ function wireSuccessfulWithdrawDownstream(
   client: ReturnType<typeof makeExtendedClient> = makeExtendedClient(),
 ) {
   mockCreateExtendedL1Client.mockReturnValue(client)
-  mockComputeL2ToL1MembershipWitness.mockResolvedValue(makeWitness())
   mockGetL2ToL1MessageLeafId.mockReturnValue(0x1234n)
   mockGetL2ToL1MessageLeaf.mockResolvedValue({ toString: () => "0xleaf" })
   mockGetContract.mockReturnValueOnce(outbox).mockReturnValueOnce(portal)
+  mockFindWitnessMatchingL1Root.mockResolvedValue({
+    kind: "match",
+    witness: makeWitness(),
+    truncatedTo: 3,
+  })
   return { outbox, portal, client }
 }
 
 function resetAllModuleMocks() {
   mockCreateExtendedL1Client.mockReset()
-  mockComputeL2ToL1MembershipWitness.mockReset()
   mockGetL2ToL1MessageLeafId.mockReset()
   mockGetL2ToL1MessageLeaf.mockReset()
   mockGetContract.mockReset()
   mockSendEmptyTxs.mockReset()
+  mockFindWitnessMatchingL1Root.mockReset()
 }
 
 // ── waitForProvenBlock: production mode ─────────────────────────────────────
@@ -332,20 +359,79 @@ describe("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
 
 // ── Witness lookup ─────────────────────────────────────────────────────────
 
-// ── withdrawFunds: outbox check → portal.withdraw → post-tx check ────────────
+// ── withdrawToL1: getTxReceipt → outbox.getRootData → findWitness → simulate ─
 //
-// NOTE: tests in this block predate the L1-root-matched witness reconciliation
-// (see `findWitnessMatchingL1Root` in src/L1Withdrawer.ts). They wire mocks
-// for `computeL2ToL1MembershipWitness` (no longer called) but not for
-// `outbox.read.getRootData`, `aztecNode.getTxReceipt`, `getL2ToL1Messages`,
-// `getBlock`, `getTxEffect`, or `getCheckpointsDataForEpoch`. They will fail
-// at runtime until rewired. Follow-up: rewrite this describe block against
-// the new code path.
+// `findWitnessMatchingL1Root` is mocked at the module boundary; its truncation
+// search has its own unit tests. These tests cover `withdrawToL1` orchestration
+// (epoch lookup, L1-root branch, helper-result branch) and `withdrawFunds`
+// behavior (already-consumed recovery, simulate → write → post-tx check).
 
-describe("L1Withdrawer withdrawFunds path", () => {
+describe("L1Withdrawer withdrawToL1 (L1-root reconciliation + withdrawFunds)", () => {
   beforeEach(() => {
     resetAllModuleMocks()
   })
+
+  // ── new-path branches: epoch unsettled / zero L1 root / no witness match ──
+
+  it("throws when the tx receipt has no epoch yet (block not settled)", async () => {
+    const aztecNode = makeAztecNode({
+      getTxReceipt: vi.fn().mockResolvedValue({ epochNumber: undefined, blockNumber: undefined }),
+    })
+    wireSuccessfulWithdrawDownstream()
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
+
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/has no epoch yet/)
+    expect(mockGetContract).not.toHaveBeenCalled()
+    expect(mockFindWitnessMatchingL1Root).not.toHaveBeenCalled()
+  })
+
+  it("throws when the L1 outbox has no committed root for the epoch yet (zeroHash)", async () => {
+    const aztecNode = makeAztecNode()
+    const outbox = makeOutboxContract(
+      vi.fn().mockResolvedValue(false),
+      vi.fn().mockResolvedValue(zeroHash),
+    )
+    const portal = makePortalContract()
+    wireSuccessfulWithdrawDownstream(outbox, portal)
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
+
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/not yet submitted/)
+    expect(outbox.read.getRootData).toHaveBeenCalledWith([BigInt(EPOCH_NUMBER)])
+    expect(mockFindWitnessMatchingL1Root).not.toHaveBeenCalled()
+    expect(portal.simulate.withdraw).not.toHaveBeenCalled()
+  })
+
+  it("throws when no truncation matches the L1 root (node ahead of rollup proof)", async () => {
+    const aztecNode = makeAztecNode()
+    const outbox = makeOutboxContract()
+    const portal = makePortalContract()
+    wireSuccessfulWithdrawDownstream(outbox, portal)
+    mockFindWitnessMatchingL1Root.mockResolvedValue({ kind: "no-match", checkpointCount: 5 })
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
+
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(
+      /No truncation of epoch 42 produces L1 root/,
+    )
+    expect(portal.simulate.withdraw).not.toHaveBeenCalled()
+  })
+
+  it("throws when the witness helper reports missing tx/block/epoch data on the node", async () => {
+    const aztecNode = makeAztecNode()
+    const outbox = makeOutboxContract()
+    const portal = makePortalContract()
+    wireSuccessfulWithdrawDownstream(outbox, portal)
+    mockFindWitnessMatchingL1Root.mockResolvedValue({ kind: "missing-data" })
+
+    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
+
+    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/No truncation of epoch 42/)
+    expect(portal.simulate.withdraw).not.toHaveBeenCalled()
+  })
+
+  // ── existing-path coverage: rewired to the new flow ──────────────────────
 
   it("returns the prior l1 tx hash when the message is already consumed and a MessageConsumed log is found", async () => {
     const aztecNode = makeAztecNode()
@@ -412,6 +498,11 @@ describe("L1Withdrawer withdrawFunds path", () => {
     const result = await withdrawer.withdrawToL1(makeParams())
 
     expect(result).toBe("0xl1txmined")
+    expect(aztecNode.getTxReceipt).toHaveBeenCalledTimes(1)
+    expect(outbox.read.getRootData).toHaveBeenCalledWith([BigInt(EPOCH_NUMBER)])
+    expect(mockFindWitnessMatchingL1Root).toHaveBeenCalledTimes(1)
+    // Helper invoked with (node, leaf, txHash, l1Root) — last arg is the L1 root.
+    expect(mockFindWitnessMatchingL1Root.mock.calls[0][3]).toBe(L1_ROOT)
     expect(portal.simulate.withdraw).toHaveBeenCalledTimes(1)
     expect(client.writeContract).toHaveBeenCalledWith({ mock: true })
     expect(client.waitForTransactionReceipt).toHaveBeenCalledWith(

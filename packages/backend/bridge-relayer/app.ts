@@ -43,7 +43,7 @@ import type { IRelayerStore } from "./src/db/IRelayerStore.js"
 import { createHealthRouter } from "./src/routes/health.js"
 import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
-import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
+import { recoverIncompleteJobs } from "./src/utils/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import {
   ContractService,
@@ -81,6 +81,13 @@ interface RelayerConfig {
 function loadConfig(): RelayerConfig {
   const network = (process.env.NETWORK ?? Network.SANDBOX) as Network
   const isSandbox = network === Network.SANDBOX
+  const defaultL1ChainId =
+    network === Network.TESTNET
+      ? CORE_L1_CHAIN_ID.SEPOLIA
+      : network === Network.MAINNET
+      ? CORE_L1_CHAIN_ID.MAINNET
+      : CORE_L1_CHAIN_ID.LOCAL
+
   return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.bridgeRelayer,
     network,
@@ -94,9 +101,7 @@ function loadConfig(): RelayerConfig {
       (isSandbox ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
       CORE_L1_RPC_URL.LOCAL,
     aztecNodeUrl: process.env.AZTEC_NODE_URL ?? CORE_AZTEC_NODE_URL,
-    l1ChainId: process.env.L1_CHAIN_ID
-      ? BigInt(process.env.L1_CHAIN_ID)
-      : BigInt(CORE_L1_CHAIN_ID.LOCAL),
+    l1ChainId: process.env.L1_CHAIN_ID ? BigInt(process.env.L1_CHAIN_ID) : BigInt(defaultL1ChainId),
     adminSecretKey: process.env.ADMIN_SECRET_KEY as string,
     relayerSecretKey: process.env.RELAYER_SECRET_KEY,
     logScanChunkBlocks: process.env.LOG_SCAN_CHUNK_BLOCKS
