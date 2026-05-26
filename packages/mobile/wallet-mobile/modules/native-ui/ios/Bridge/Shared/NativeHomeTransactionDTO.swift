@@ -1,8 +1,13 @@
 import Foundation
+import SwiftUI
 
 struct NativeAvatarDTO: Decodable {
     let type: String
     var name: String? = nil
+    /// Two hex colours for `type == "contact"`. Decoded into the gradient
+    /// `[Color]` array on `HomeTransactionAvatar.contact`. Ignored for
+    /// other avatar types.
+    var colorHex: [String]? = nil
 }
 
 struct NativeHomeTransactionDTO: Decodable {
@@ -57,6 +62,14 @@ enum NativeHomeTransactionMapper {
             return .brandGradientIcon(systemName: dto.name ?? "arrow.up")
         case "image":
             return .image(assetName: dto.name ?? "")
+        case "contact":
+            // Need both `name` (for the initial) and `colorHex` (gradient).
+            // Falls back to brandGradient if either is missing so a malformed
+            // payload doesn't render a broken avatar.
+            guard let name = dto.name, let hex = dto.colorHex, !hex.isEmpty else {
+                return .brandGradient
+            }
+            return .contact(name: name, colors: hex.map { Color(hex: $0) })
         default:
             return .brandGradient
         }
