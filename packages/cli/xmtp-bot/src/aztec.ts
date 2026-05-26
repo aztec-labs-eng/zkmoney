@@ -32,14 +32,12 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type NetworkType,
-  type TokenTransferEventMessage,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
-import type { OffchainMessage } from "@aztec/aztec.js/contracts"
 
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
@@ -56,31 +54,29 @@ export interface AztecWallet {
   drip(amount: string): Promise<{ txHash: string }>
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
-   * (e.g. "10" for 10 USDC). Returns the L2 tx hash, the parsed atomic
-   * amount, and the encrypted offchain transfer event (when the SDK emitted
-   * one for this tx) so the XMTP metadata can carry the payload the recipient
-   * needs to drive `offchain_receive` + verify on-chain inclusion.
+   * (e.g. "10" for 10 USDC). Returns the L2 tx hash and the parsed atomic
+   * amount. Under codec 2.0 the recipient discovers the on-chain
+   * `TransferEvent` via PXE sync — no offchain envelope is shipped on the
+   * XMTP wire.
    */
   transferToTag(args: { recipientL2Address: string; amount: string }): Promise<{
     txHash: string
     amountAtomic: bigint
-    transferEventMessage: TokenTransferEventMessage | undefined
   }>
   /** Private balance in atomic units. */
   getBalance(): Promise<bigint>
   /**
-   * Drive `TokenService.consumeTransferEventAndVerifyClaims` against a
-   * hydrated `TokenTransferEventMessage` and bubble metadata. Returns
-   * the boolean the SDK returns (true iff the on-chain `TransferEvent`
-   * could be decrypted and matches the claimed sender/recipient/amount).
-   *
-   * Used by the `listen` command to exercise the full receive path —
-   * the bot doesn't otherwise need this in production.
+   * Drive `TokenService.verifyTransferClaims` against the recipient's PXE
+   * and return whether the on-chain `TransferEvent` matches the claimed
+   * sender / recipient / amount. Used by the `listen` command to
+   * exercise the full receive path — the bot doesn't otherwise need this
+   * in production.
    */
-  verifyOffchainEvent(args: {
+  verifyTransferByClaims(args: {
     senderL2Address: string
     amountAtomic: string | bigint
-    message: TokenTransferEventMessage
+    txHash: string
+    blockNumber: number
   }): Promise<boolean>
 }
 
@@ -219,27 +215,14 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
         },
       })
 
-      // Early-broadcast mode: we now send the message as soon as the tx is submitted.
+      // Early-broadcast mode: we send the message as soon as the tx is submitted.
       const txHashString = await result.txHash
-      const sentTxEffects = (await result.sentTx) as {
-        offchainMessages?: unknown[]
-        amount?: bigint
-      }
-      const offchainMessages = sentTxEffects?.offchainMessages ?? []
+      const sentTxEffects = (await result.sentTx) as { amount?: bigint }
       const amountAtomic = sentTxEffects?.amount ?? 0n
-      const currentHead = await backend.node.getBlockNumber()
-      const transferEventMessage = tokenService.buildPreMineTransferEventMessage({
-        offchainMessages: offchainMessages as OffchainMessage[],
-        recipient: recipientAddress,
-        txHash: TxHash.fromString(txHashString),
-        blockNumber: Number(currentHead),
-      })
 
       log.info("transfer submitted (early broadcast)", {
         txHash: txHashString,
         amountAtomic: amountAtomic.toString(),
-        blockNumberHint: Number(currentHead),
-        hasOffchainEvent: transferEventMessage !== undefined,
       })
 
       // Fire-and-forget
@@ -257,25 +240,25 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
       return {
         txHash: txHashString,
         amountAtomic,
-        transferEventMessage,
       }
     },
     async getBalance() {
       return tokenService.getBalance()
     },
-    async verifyOffchainEvent(args) {
-      return tokenService.consumeTransferEventAndVerifyClaims(args.message, {
+    async verifyTransferByClaims(args) {
+      const result = await tokenService.verifyTransferClaims({
         sender: AztecAddress.fromString(args.senderL2Address),
         recipient: account.getAddress(),
         amount: args.amountAtomic,
-        blockNumber: args.message.blockNumber,
-        txHash: args.message.txHash,
+        blockNumber: args.blockNumber,
+        txHash: TxHash.fromString(args.txHash),
         recipientAccount: account,
         // Bubble amount is already atomic (`m.content.amount` is a stringified
         // atomic bigint per the codec schema), so skip TokenService's
         // human-readable parse.
         useRawAmount: true,
       })
+      return result.ok
     },
   }
 }
