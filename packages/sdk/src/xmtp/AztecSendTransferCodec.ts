@@ -1,11 +1,14 @@
 /**
  * Custom XMTP content type carrying Aztec send-transfer metadata.
  *
- * Receiving clients should hydrate the optional `offchainEvent` via
- * `toTransferEventMessage` and verify the claim against their local PXE
- * state (typically by calling `TokenService.consumeTransferEventAndVerifyClaims`)
- * before rendering this as a payment bubble. Unverified payloads are hidden
- * by the rendering policy.
+ * Receiving clients verify the claim against their local PXE state by
+ * calling `TokenService.verifyTransferClaims` — the corresponding
+ * `TransferEvent` is delivered via `MessageDelivery.ONCHAIN_UNCONSTRAINED`
+ * and surfaced through normal block sync, so no offchain envelope is
+ * required. Unverified payloads are hidden by the rendering policy.
+ *
+ * The `offchainEvent` schema field is retained for backward-compatible
+ * wire format only; no SDK-internal caller populates it.
  *
  * Payload encoding: UTF-8 JSON (easy to log, small dep footprint). Bumped to
  * binary msgpack later if payload size becomes a concern.

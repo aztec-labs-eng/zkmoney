@@ -3,9 +3,9 @@ import { z } from "zod"
 /**
  * Fixed length of the encrypted offchain transfer-event ciphertext, in `Fr`
  * field elements. Matches the upstream Aztec `OffchainMessage.payload` pad
- * length — `TokenTransferEventMessage` always carries exactly this many
- * entries, and the recipient's `consumeTransferEventAndVerifyClaims` call
- * expects the same shape on the way back in.
+ * length. Retained for backward-compatible validation of the deprecated
+ * `offchainEvent` codec field; will be retired alongside that field. See
+ * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
  */
 export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
 
@@ -14,11 +14,13 @@ export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
  * `obsidion.xyz/aztec-send-transfer:1.1`.
  *
  * Emitted by the sender after a tag-to-tag transfer has been confirmed on
- * their PXE. When the optional `offchainEvent` is present, the recipient can
- * hydrate it via `toTransferEventMessage` and feed it to
- * `TokenService.consumeTransferEventAndVerifyClaims` to drive the on-chain
- * `offchain_receive` call and surface the transfer in their activity feed
- * without polling.
+ * their PXE. The recipient discovers the corresponding `TransferEvent` via
+ * normal PXE block sync (the contract emits it with
+ * `MessageDelivery.ONCHAIN_UNCONSTRAINED`) and verifies it against the
+ * payload's metadata using `TokenService.verifyTransferClaims`.
+ *
+ * The `offchainEvent` field is retained on the schema for backward-
+ * compatible wire format only — no SDK-internal caller populates it.
  *
  * Paylink claims are delivered through a separate channel and do not flow
  * through this codec.
@@ -55,21 +57,21 @@ export const AztecSendTransferContentSchema = z.object({
   networkId: z.string().min(1),
 
   /**
-   * Optional encrypted offchain transfer event. JSON-safe encoding of
-   * `TokenTransferEventMessage` from `@obsidion/sdk`:
-   *   - `ciphertext`: array of exactly 15 `Fr` values (each rendered via
-   *     `Fr.toString()`) — matches the upstream
-   *     `OffchainMessage.payload` pad-to-15 invariant. Any other length
-   *     would not round-trip through `consumeTransferEventAndVerifyClaims`.
+   * @deprecated Token `TransferEvent` is now delivered via
+   * `MessageDelivery.ONCHAIN_UNCONSTRAINED`; the recipient's PXE picks it
+   * up through normal block sync, not via this out-of-band ciphertext.
+   * The field is retained for backward-compatible wire format only; no
+   * SDK-internal caller populates it. Will be retired in a follow-up
+   * unit. See
+   * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
+   *
+   * Schema reference (still enforced for in-flight messages):
+   *   - `ciphertext`: array of exactly 15 hex `Fr` values
+   *     (`OffchainMessage.payload` pad-to-15 invariant)
    *   - `recipient` / `contractAddress`: `AztecAddress.toString()`
    *   - `txHash`: `TxHash.toString()`
-   *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
-   *     precision loss)
-   *   - `blockNumber`: sender's current head — a search-start hint, since
-   *      the actual inclusion block isn't known yet. Recipient polls from there.
-   *
-   * When present, the recipient hydrates this via `toTransferEventMessage`
-   * and calls `TokenService.consumeTransferEventAndVerifyClaims`
+   *   - `anchorBlockTimestamp`: stringified bigint
+   *   - `blockNumber`: sender's current head at broadcast time
    */
   offchainEvent: z
     .object({

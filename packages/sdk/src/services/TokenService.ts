@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Contract, type OffchainMessage } from "@aztec/aztec.js/contracts"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
@@ -232,26 +232,18 @@ export class TokenService extends ServiceContractBase {
       amount,
       humanReadableAmount,
       recipient,
-      offchainMessages,
     }: {
       txHash: string
       receipt: TxReceipt
       amount: bigint
       humanReadableAmount: string
       recipient: AztecAddress
-      offchainMessages: OffchainMessage[]
     }) => ({
       txHash,
       receipt,
       amount,
       humanReadableAmount,
       recipient: recipient.toString(),
-      transferEventMessage: this.buildTransferEventMessage({
-        offchainMessages,
-        recipient,
-        txHash: TxHash.fromString(txHash),
-        receipt,
-      }),
     })
 
     return this.sendAndWait(initFn, buildResult, {
@@ -260,51 +252,24 @@ export class TokenService extends ServiceContractBase {
     })
   }
 
-  public async consumeTransferEventAndVerifyClaims(
-    message: TokenTransferEventMessage,
-    claims: TokenTransferEventClaims,
-  ): Promise<boolean> {
+  public async verifyTransferClaims(claims: TokenTransferEventClaims): Promise<boolean> {
     try {
-      const tokenContract = await this.requireTokenContract()
       const expectedAmount = claims.useRawAmount
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
-      const expectedTxHash = claims.txHash ?? message.txHash
       const eventBlock = BlockNumber(Number(claims.blockNumber))
       const toBlock = BlockNumber(eventBlock + 1)
-
-      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
-      if (!message.recipient.equals(claims.recipient)) return false
-      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
-
-      await tokenContract.methods
-        .offchain_receive([
-          {
-            ciphertext: message.ciphertext,
-            recipient: message.recipient,
-            // eslint-disable-next-line camelcase
-            tx_hash: message.txHash.hash,
-            // eslint-disable-next-line camelcase
-            anchor_block_timestamp: message.anchorBlockTimestamp,
-          },
-        ])
-        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
 
       const events = await this.wallet.getPrivateEvents<TransferEvent>(
         ObsidionTokenContract.events.TransferEvent,
         {
           contractAddress: this.requireTokenAddress(),
-          txHash: expectedTxHash,
+          txHash: claims.txHash,
           fromBlock: eventBlock,
-          toBlock: toBlock,
+          // toBlock: toBlock,
           scopes: [claims.recipient],
         },
       )
-      console.log("[xmtp-testnet] events", {
-        eventBlock,
-        toBlock,
-        events,
-      })
       return events.some(({ event }) => {
         return (
           this.addressesEqual(event.from, claims.sender) &&
@@ -447,81 +412,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  private buildTransferEventMessage({
-    offchainMessages,
-    recipient,
-    txHash,
-    receipt,
-  }: {
-    offchainMessages: OffchainMessage[]
-    recipient: AztecAddress
-    txHash: TxHash
-    receipt: TxReceipt
-  }): TokenTransferEventMessage | undefined {
-    const blockNumber = receipt.blockNumber
-    if (blockNumber === undefined) {
-      return undefined
-    }
-
-    return this.buildPreMineTransferEventMessage({
-      offchainMessages,
-      recipient,
-      txHash,
-      blockNumber: Number(blockNumber),
-    })
-  }
-
-  /**
-   * Pre-mine variant of `buildTransferEventMessage`. Used by the XMTP
-   * early-broadcast call site (`usePaymentFlow`) at txHash-time — i.e.
-   * immediately after `aztecNode.sendTx` returns, BEFORE the receipt
-   * exists. The caller supplies the current node head as the
-   * `blockNumber` hint; the receiver overrides it with the receipt-derived
-   * block before verifying (codec is unchanged).
-   *
-   * Unlike the private post-mine helper, this does NOT short-circuit on a
-   * missing `blockNumber` — the caller always provides one. It still
-   * returns `undefined` when no matching offchain message exists for the
-   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
-   * recipient mismatch).
-   *
-   * Inputs the caller already has at txHash-time:
-   *   - `offchainMessages`: from `result.sentTx`
-   *   - `recipient`: the send target
-   *   - `txHash`: the resolved `result.txHash`
-   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
-   */
-  public buildPreMineTransferEventMessage({
-    offchainMessages,
-    recipient,
-    txHash,
-    blockNumber,
-  }: {
-    offchainMessages: OffchainMessage[]
-    recipient: AztecAddress
-    txHash: TxHash
-    blockNumber: number
-  }): TokenTransferEventMessage | undefined {
-    const message = offchainMessages.find(
-      (candidate) =>
-        candidate.contractAddress.equals(this.requireTokenAddress()) &&
-        candidate.recipient.equals(recipient),
-    )
-
-    if (!message) {
-      return undefined
-    }
-
-    return {
-      ciphertext: message.payload,
-      recipient: message.recipient,
-      contractAddress: message.contractAddress,
-      txHash,
-      anchorBlockTimestamp: message.anchorBlockTimestamp,
-      blockNumber,
-    }
-  }
-
   // TODO: These should be generic helpers, could just be asserts
   private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
     const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
@@ -535,10 +425,6 @@ export class TokenService extends ServiceContractBase {
     }
 
     return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
-  }
-
-  private txHashesEqual(left: TxHash, right: TxHash): boolean {
-    return left.equals(right)
   }
 
   // ============================================================

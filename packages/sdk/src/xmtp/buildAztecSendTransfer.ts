@@ -43,11 +43,12 @@ export interface BuildAztecSendTransferArgs {
   networkId: string
 
   /**
-   * Optional encrypted offchain transfer event produced by
-   * `TokenService.sendToken(...).transferEventMessage`. When present, the
-   * recipient can hydrate it via `toTransferEventMessage` and feed it to
-   * `consumeTransferEventAndVerifyClaims` to drive `offchain_receive` and
-   * surface the transfer without polling.
+   * @deprecated Token `TransferEvent` is now delivered via
+   * `MessageDelivery.ONCHAIN_UNCONSTRAINED`; recipients discover it through
+   * normal PXE event sync, not via an out-of-band ciphertext. This field is
+   * kept on the codec for backward-compatible wire format; no internal
+   * caller populates it. Will be retired in a follow-up unit. See
+   * `docs/plans/2026-05-26-001-refactor-sdk-token-event-onchain-unconstrained-plan.md`.
    */
   offchainEvent?: TokenTransferEventMessage
 }

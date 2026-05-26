@@ -87,11 +87,10 @@ pub contract ObsidionToken {
         );
         self.internal._increase_private_balance(to, amount);
 
-        // For the XMTP messaging, we are going to emit an offchain event here.
-        // Need some feedback on this, as this might have to change in the future.
+        // Emit an onchain event to the recipient for discovery.
         self.emit(TransferEvent { from: from, to: to, amount: amount }).deliver_to(
             to,
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
     }
 

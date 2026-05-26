@@ -5,21 +5,21 @@
  * cross-package confidence. It exercises the **real** components, end to
  * end:
  *
- *   sandbox PXE  →  TokenService.sendToken  →  build AztecSendTransferContent
- *                ↘
- *                 broadcaster's offchainEvent payload
+ *   sandbox PXE  →  TokenService.sendToken  →  TransferEvent emitted via
+ *                                              MessageDelivery.ONCHAIN_UNCONSTRAINED
+ *                ↘                              (PXE sync surfaces it to
+ *                 build AztecSendTransferContent recipient's scope)
  *                ↘
  *                 @xmtp/node-sdk `dev` env  →  real XMTP delivery
  *                                          ↘
  *                                           recipient client decodes via
  *                                           AztecSendTransferCodec
  *                                          ↘
- *                                           toTransferEventMessage hydrates
- *                                           into Aztec runtime types
- *                                          ↘
  *                                           recipient's TokenService.
- *                                           consumeTransferEventAndVerifyClaims
- *                                           against real PXE
+ *                                           verifyTransferClaims against
+ *                                           real PXE (no offchain envelope
+ *                                           — the on-chain log alone
+ *                                           drives discovery)
  *
  * No mocks for the verifier; no mocks for the wire format. The XMTP
  * `dev` env is shared across developers, so the test uses fresh random
@@ -47,15 +47,15 @@
 import { beforeAll, afterAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 
+import { TxHash } from "@aztec/stdlib/tx"
+
 import { deployTestToken, setupTest, TIMEOUT } from "../utils/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   AztecSendTransferContentTypeId,
   buildAztecSendTransfer,
-  toTransferEventMessage,
   TokenService,
   type AztecSendTransferContent,
-  type TokenTransferEventMessage,
 } from "../../src/index.js"
 
 import {
@@ -119,10 +119,17 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         { userAccount: alice },
       )
       const result = await transfer.txPromise
-      expect(result.transferEventMessage).toBeDefined()
-      const sentEvent = result.transferEventMessage!
+      if (result.receipt.blockNumber === undefined) {
+        throw new Error("expected mined transfer to have a block number")
+      }
+      const txHash = TxHash.fromString(result.txHash)
+      const blockNumber = Number(result.receipt.blockNumber)
 
-      // ── 2. Alice builds the AztecSendTransferContent (broadcaster path). ─
+      // ── 2. Alice builds the AztecSendTransferContent (broadcaster path).
+      //      No `offchainEvent` — under MessageDelivery.ONCHAIN_UNCONSTRAINED
+      //      the recipient's PXE sync surfaces the event directly. The
+      //      codec field is kept optional for backward compat and is left
+      //      unset by SDK-internal callers.
       const content: AztecSendTransferContent = buildAztecSendTransfer({
         senderTag: "alice-it",
         token: {
@@ -133,7 +140,6 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         amountAtomic: transferAmount,
         networkId: "aztec-sandbox",
         memo: "integration-test",
-        offchainEvent: sentEvent,
       })
 
       // ── 3. Alice ships the content to Bob's XMTP inbox. ─────────────────
@@ -155,24 +161,17 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       expect(received.content.senderTag).toBe("alice-it")
       expect(received.content.memo).toBe("integration-test")
       expect(received.content.amount).toBe(transferAmount.toString())
-      expect(received.content.offchainEvent).toBeDefined()
+      expect(received.content.offchainEvent).toBeUndefined()
 
-      // ── 5. Bob hydrates the offchain event back into runtime types. ─────
-      const hydrated: TokenTransferEventMessage = toTransferEventMessage(
-        received.content.offchainEvent!,
-      )
-      expect(hydrated.recipient).toStrictEqual(bob.getAddress())
-      expect(hydrated.contractAddress).toStrictEqual(aliceTokenService.tokenAddress)
-      // Equal byte-for-byte to what Alice produced before encoding.
-      expect(hydrated.txHash.toString()).toBe(sentEvent.txHash.toString())
-      expect(hydrated.blockNumber).toBe(sentEvent.blockNumber)
-
-      // ── 6. Bob runs the verifier against real PXE — happy path. ─────────
-      const verified = await bobTokenService.consumeTransferEventAndVerifyClaims(hydrated, {
+      // ── 5. Bob runs the verifier against real PXE — happy path.
+      //      The on-chain log alone drives discovery; no envelope hydration
+      //      is required.
+      const verified = await bobTokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
         amount: transferAmount.toString(),
-        blockNumber: hydrated.blockNumber,
+        blockNumber,
+        txHash,
         recipientAccount: bob,
       })
       expect(verified).toBe(true)
@@ -181,7 +180,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   )
 
   it(
-    "rejects a tampered offchain event over the wire",
+    "rejects a mismatched claim after a real XMTP round-trip",
     async () => {
       const transfer = await aliceTokenService.sendToken(
         bob.getAddress(),
@@ -189,7 +188,11 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         { userAccount: alice },
       )
       const result = await transfer.txPromise
-      const sentEvent = result.transferEventMessage!
+      if (result.receipt.blockNumber === undefined) {
+        throw new Error("expected mined transfer to have a block number")
+      }
+      const txHash = TxHash.fromString(result.txHash)
+      const blockNumber = Number(result.receipt.blockNumber)
 
       const content = buildAztecSendTransfer({
         senderTag: "alice-it",
@@ -200,51 +203,33 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
         },
         amountAtomic: transferAmount,
         networkId: "aztec-sandbox",
-        offchainEvent: sentEvent,
+        memo: "mismatch-claim",
       })
-
-      // Tamper the first ciphertext field. The codec still parses
-      // (schema-valid hex), but the encrypted event will no longer
-      // decrypt to a real on-chain TransferEvent.
-      const original = content.offchainEvent!.ciphertext[0]
-      const lastChar = original[original.length - 1]
-      const flipped = lastChar === "0" ? "1" : "0"
-      const tampered: AztecSendTransferContent = {
-        ...content,
-        offchainEvent: {
-          ...content.offchainEvent!,
-          ciphertext: [
-            original.slice(0, original.length - 1) + flipped,
-            ...content.offchainEvent!.ciphertext.slice(1),
-          ],
-        },
-      }
 
       const aliceConvo = await xmtp.alice.client.conversations.newDmWithIdentifier(
         identifierFor(xmtp.bob.ethAddress),
       )
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (aliceConvo as any).send(tampered, AztecSendTransferContentTypeId)
+      await (aliceConvo as any).send(content, AztecSendTransferContentTypeId)
 
-      // Bob receives the tampered message — match on the tampered
-      // ciphertext's first field so this test doesn't pick up the
-      // happy-path test's untampered message.
-      const received = await xmtp.bob.reader.waitFor(
-        (c) => c.offchainEvent?.ciphertext[0] === tampered.offchainEvent!.ciphertext[0],
-      )
-      const hydrated = toTransferEventMessage(received.content.offchainEvent!)
+      // Match on the mismatch-claim memo so this test doesn't pick up the
+      // happy-path test's message.
+      const received = await xmtp.bob.reader.waitFor((c) => c.memo === "mismatch-claim")
+      expect(received.content.amount).toBe(transferAmount.toString())
 
-      const verified = await bobTokenService.consumeTransferEventAndVerifyClaims(hydrated, {
+      // Bob calls the verifier with a deliberately wrong amount. The
+      // verifier reads the on-chain TransferEvent (real PXE) and returns
+      // false because the claim doesn't match the on-chain value — the
+      // same "rejected" path the receiver maps to a verifier-rejected
+      // outcome.
+      const verified = await bobTokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
-        amount: transferAmount.toString(),
-        blockNumber: hydrated.blockNumber,
+        amount: (transferAmount + 1n).toString(),
+        blockNumber,
+        txHash,
         recipientAccount: bob,
       })
-      // Tampering doesn't produce a verifier throw — it returns `false`,
-      // which is exactly the "rejected" path the receiver maps to a
-      // transient deferred (and the wiring eventually flushes to
-      // verifier-rejected-final).
       expect(verified).toBe(false)
     },
     TIMEOUT,
