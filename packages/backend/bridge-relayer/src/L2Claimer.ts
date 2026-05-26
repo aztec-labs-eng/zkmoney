@@ -21,7 +21,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import { withTimeout } from "./utils.js"
 import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
 import type { Address, Hex } from "viem"
-import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
+import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./utils/errors.js"
 
 /**
  * Configuration for L2Claimer
