@@ -82,6 +82,8 @@ function makeMasterKeyProviderFromSecret(secretKey: Fr): MasterKeyProvider {
   }
 }
 
+const TESTNET_FEE_MULTIPLIER = 2n
+
 export async function setupTestnet(): Promise<TestnetSetupResult> {
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
   const addressRegistryURL =
@@ -114,10 +116,7 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // resolve the Obsidion sponsorFPC deployment (rather than the upstream
   // Aztec SponsoredFPC, which is a different contract).
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(
-    CONTRACT_SERVICE_VERSION,
-    Network.TESTNET,
-  )
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.TESTNET)
   // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
   // (a TEST-only artifact) which is not registered on the testnet address
   // registry. Use the bundled local artifact instead.
@@ -137,9 +136,7 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // register the contract instance + artifact in PXE so fee-method calls
   // decode against the right contract class.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-  const sponsorFpcAddress = await contractService.getContractAddress(
-    DEFAULT_CONTRACTS.sponsorFPC,
-  )
+  const sponsorFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (!sponsorFpcAddress) {
     throw new Error(
       `[setupTestnet] sponsorFPC not found in address registry at ${addressRegistryURL}`,
@@ -153,7 +150,7 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   // gasSettings: scale current min fees just like ObsidionWallet does
   // internally (see getGasSettings — protected, so we mirror the math).
   const minFees = await wallet.node.getCurrentMinFees()
-  const maxFeesPerGas = minFees.mul(2n) // FEE_MULTIPLIER
+  const maxFeesPerGas = minFees.mul(TESTNET_FEE_MULTIPLIER)
   const gasSettings = GasSettings.fallback({ maxFeesPerGas })
   const sponsoredFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
     sponsorFpcAddress,
@@ -176,7 +173,8 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   ;(wallet as any).completeFeeOptions = async function (config: any): Promise<any> {
     const { gasSettings: configGas, feePayer } = config
     const maxFeesPerGas =
-      configGas?.maxFeesPerGas ?? (await this.aztecNode.getCurrentMinFees()).mul(2n)
+      configGas?.maxFeesPerGas ??
+      (await this.aztecNode.getCurrentMinFees()).mul(TESTNET_FEE_MULTIPLIER)
     const fullGasSettings =
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       // Mirror BaseWallet's GasSettings.fallback / GasSettings.forEstimation.

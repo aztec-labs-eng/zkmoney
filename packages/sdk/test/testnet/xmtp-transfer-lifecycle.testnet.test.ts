@@ -274,16 +274,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
     await senderSetup?.teardown()
   })
 
-  // TODO(unit-2): re-enable once front-core's TransferReceiver stops
-  // short-circuiting on `!content.offchainEvent`. Under MessageDelivery.
-  // ONCHAIN_UNCONSTRAINED (this branch) the SDK no longer ships an
-  // offchainEvent on the wire, so the current TransferReceiver drops the
-  // message before it ever reaches the verifier — making the receiver-side
-  // assertions in this test unreachable. The companion plan
-  // (docs/plans/2026-05-26-001-...) covers the SDK-side change; unit 2
-  // updates the front-core receiver to drive verification from the
-  // metadata + on-chain log alone.
-  it.skip(
+  it(
     "stores a pre-mine XMTP hint, then promotes it after the real testnet receipt is consumable",
     async () => {
       const storage = new MemoryStorage()
@@ -346,8 +337,9 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
 
       // Under MessageDelivery.ONCHAIN_UNCONSTRAINED there is no offchain
       // envelope to ship — the recipient's PXE discovers the TransferEvent
-      // via normal block sync. The XMTP payload now carries only the
-      // metadata (sender tag, amount, token, memo, networkId).
+      // via normal block sync. The XMTP 2.0 payload carries the metadata
+      // (sender tag, amount, token, memo, networkId) plus `txHash` so the
+      // recipient can look up the receipt and run the verifier.
       const hintBlock = await senderSetup.wallet.node.getBlockNumber()
 
       const content = sdk.buildAztecSendTransfer({
@@ -360,6 +352,7 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
         amountAtomic: TRANSFER_AMOUNT,
         networkId: NETWORK_ID,
         memo: MEMO,
+        txHash: txHash,
       })
 
       const aliceDm = await xmtp.alice.client.conversations.newDmWithIdentifier(
@@ -400,7 +393,11 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
       )
       expect(pendingHint?.status).toBe("pending")
       expect(pendingHint?.xmtpMessageId).toBe(messageId)
-      expect(pendingHint?.hintPayload.blockNumber).toBe(hintBlock)
+      expect(pendingHint?.tokenAddress).toBe(tokenAddress)
+      // `hintBlock` is captured at send-time for diagnostic logging; the
+      // pending record itself no longer carries it in 2.0 (the receipt is
+      // the authoritative blockNumber source).
+      void hintBlock
 
       const poller = new frontCore.PendingReceiveHintPoller({
         store: hintStore,
@@ -775,7 +772,6 @@ class TestnetTokenServiceVerifier {
   ) {}
 
   async verify(
-    envelope: any,
     claims: any,
   ): Promise<
     | {
@@ -784,11 +780,6 @@ class TestnetTokenServiceVerifier {
       }
     | { ok: false; reason: "rejected" | "threw"; cause?: unknown }
   > {
-    // Under MessageDelivery.ONCHAIN_UNCONSTRAINED the verifier no longer
-    // consumes the offchain envelope — the claims alone (with the on-chain
-    // event surfaced via PXE sync) are sufficient. `envelope` is kept in
-    // the ITokenTransferVerifier signature for now and threaded into
-    // diagnostic logs only.
     let sdkClaims: any
     try {
       sdkClaims = {
@@ -800,54 +791,44 @@ class TestnetTokenServiceVerifier {
         useRawAmount: true,
       }
     } catch (cause) {
-      console.warn("[xmtp-testnet] verifier parse failed", {
-        envelope: summarizeEnvelope(envelope),
-        claims,
-        cause,
-      })
+      console.warn("[xmtp-testnet] verifier parse failed", { claims, cause })
       return { ok: false, reason: "threw", cause }
     }
 
     try {
       await this.wallet.pxe.registerSender(sdkClaims.sender)
-      const ok = await this.tokenService.verifyTransferClaims(sdkClaims)
-      if (!ok) {
-        console.warn("[xmtp-testnet] verifier rejected claims", {
-          envelope: summarizeEnvelope(envelope),
+      const sdkResult = await this.tokenService.verifyTransferClaims(sdkClaims)
+      if (!sdkResult.ok) {
+        // `not-yet-available` and `threw` are transient; `mismatch` is a
+        // permanent rejection. The local adapter collapses these into the
+        // ITokenTransferVerifier two-outcome discriminator: `rejected`
+        // for mismatch, `threw` for transient infrastructure outcomes.
+        console.warn("[xmtp-testnet] verifier non-ok", {
           claims,
+          reason: sdkResult.reason,
         })
-        return { ok: false, reason: "rejected" }
+        if (sdkResult.reason === "mismatch") {
+          return { ok: false, reason: "rejected" }
+        }
+        return { ok: false, reason: "threw", cause: sdkResult.cause }
       }
 
+      // Use the decoded on-chain event values from the SDK verifier — do
+      // NOT echo the claims.
       return {
         ok: true,
         event: {
-          from: claims.sender,
-          to: claims.recipient,
-          amount: claims.amount,
+          from: sdkResult.event.from.toString(),
+          to: sdkResult.event.to.toString(),
+          amount: sdkResult.event.amount.toString(),
           txHash: claims.txHash,
-          blockNumber: claims.blockNumber,
+          blockNumber: sdkResult.event.blockNumber,
         },
       }
     } catch (cause) {
-      console.warn("[xmtp-testnet] verifier threw", {
-        envelope: summarizeEnvelope(envelope),
-        claims,
-        cause,
-      })
+      console.warn("[xmtp-testnet] verifier threw", { claims, cause })
       return { ok: false, reason: "threw", cause }
     }
-  }
-}
-
-function summarizeEnvelope(envelope: any): Record<string, unknown> {
-  return {
-    recipient: envelope?.recipient,
-    contractAddress: envelope?.contractAddress,
-    txHash: envelope?.txHash,
-    blockNumber: envelope?.blockNumber,
-    anchorBlockTimestamp: envelope?.anchorBlockTimestamp,
-    ciphertextCount: envelope?.ciphertext?.length,
   }
 }
 

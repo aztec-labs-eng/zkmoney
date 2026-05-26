@@ -19,15 +19,6 @@ export type Token = {
   logo?: string
 }
 
-export type TokenTransferEventMessage = {
-  ciphertext: Fr[]
-  recipient: AztecAddress
-  contractAddress: AztecAddress
-  txHash: TxHash
-  anchorBlockTimestamp: bigint
-  blockNumber: number
-}
-
 export type TokenTransferEventClaims = {
   sender: AztecAddress
   recipient: AztecAddress
@@ -37,6 +28,22 @@ export type TokenTransferEventClaims = {
   recipientAccount?: Account
   useRawAmount?: boolean
 }
+
+/**
+ * Discriminated result of `TokenService.verifyTransferClaims`.
+ *
+ */
+export type VerifyTransferClaimsResult =
+  | {
+      ok: true
+      event: {
+        from: AztecAddress
+        to: AztecAddress
+        amount: bigint
+        blockNumber: number
+      }
+    }
+  | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
 
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
@@ -252,33 +259,58 @@ export class TokenService extends ServiceContractBase {
     })
   }
 
-  public async verifyTransferClaims(claims: TokenTransferEventClaims): Promise<boolean> {
+  public async verifyTransferClaims(
+    claims: TokenTransferEventClaims,
+  ): Promise<VerifyTransferClaimsResult> {
+    const eventBlock = BlockNumber(Number(claims.blockNumber))
+
+    let expectedAmount: bigint
     try {
-      const expectedAmount = claims.useRawAmount
+      expectedAmount = claims.useRawAmount
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
-      const eventBlock = BlockNumber(Number(claims.blockNumber))
-      const toBlock = BlockNumber(eventBlock + 1)
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
+    }
 
-      const events = await this.wallet.getPrivateEvents<TransferEvent>(
+    let events
+    try {
+      events = await this.wallet.getPrivateEvents<TransferEvent>(
         ObsidionTokenContract.events.TransferEvent,
         {
           contractAddress: this.requireTokenAddress(),
           txHash: claims.txHash,
           fromBlock: eventBlock,
-          // toBlock: toBlock,
           scopes: [claims.recipient],
         },
       )
-      return events.some(({ event }) => {
-        return (
-          this.addressesEqual(event.from, claims.sender) &&
-          this.addressesEqual(event.to, claims.recipient) &&
-          BigInt(event.amount) === expectedAmount
-        )
-      })
-    } catch {
-      return false
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
+    }
+
+    if (events.length === 0) {
+      return { ok: false, reason: "not-yet-available" }
+    }
+
+    const match = events.find(
+      ({ event }) =>
+        this.addressesEqual(event.from, claims.sender) &&
+        this.addressesEqual(event.to, claims.recipient) &&
+        BigInt(event.amount) === expectedAmount,
+    )
+
+    if (!match) {
+      return { ok: false, reason: "mismatch" }
+    }
+
+    return {
+      ok: true,
+      event: {
+        from: AztecAddress.fromString(match.event.from.toString()),
+        to: AztecAddress.fromString(match.event.to.toString()),
+        amount: BigInt(match.event.amount),
+        blockNumber: match.metadata.l2BlockNumber,
+      },
     }
   }
 
