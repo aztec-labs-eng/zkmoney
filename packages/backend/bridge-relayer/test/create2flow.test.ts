@@ -24,16 +24,13 @@ import {
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, CompleteAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys } from "@aztec/aztec.js/keys"
-import { computeAddress } from "@aztec/stdlib/keys"
-import { bigIntToBytes } from "../../../l1-bridge/src/utils.js"
 
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 
@@ -58,6 +55,8 @@ import {
   TokenContract,
   Network,
   deriveXmtpSigner,
+  TokenBridgeService,
+  TokenService,
 } from "@obsidion/sdk"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -89,8 +88,20 @@ const GATEWAY_SIGNER_PRIVATE_KEY =
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const AZTEC_NODE_URL = CORE_AZTEC_NODE_URL
 const L1_CHAIN_ID = BigInt(CORE_L1_CHAIN_ID.LOCAL)
+const SWEEP_CONCURRENCY = 10
+const WITHDRAW_CONCURRENCY = 10
 
 const DEPOSIT_AMOUNT = 100n * 10n ** 6n
+
+const ERC20_BALANCE_OF_ABI = [
+  {
+    name: "balanceOf",
+    type: "function",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+  },
+] as const
 
 // -- Helpers -----------------------------------------------------------------
 
@@ -166,6 +177,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   const aliceSecret = Fr.random()
   let aliceStealthKeys: ReturnType<typeof deriveStealthKeys>
   let aliceViewingKeyNodeXpriv: string
+  let aliceAccount: BaseAccount
   let aliceL2Address: AztecAddress
 
   // HTTP servers
@@ -366,18 +378,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const viewingKeyNode = extractViewingKeyNode(aliceStealthKeys.viewingPrivateKey)
     aliceViewingKeyNodeXpriv = viewingKeyNode.privateExtendedKey
 
-    // Derive Alice's L2 Aztec address
-    const aliceKeys = await deriveKeys(aliceSecret)
-    const partialAddress = Fr.random() // Partial address for the "account contract"
-    aliceL2Address = await computeAddress(aliceKeys.publicKeys, partialAddress)
-
-    // Register Alice as a recipient on the PXE so balance_of_private works
-    const aliceCompleteAddress = await CompleteAddress.create(
-      aliceL2Address,
-      aliceKeys.publicKeys,
-      partialAddress,
+    const aliceDeployment = await obsidionWallet.createAdminAccount(
+      aliceSecret,
+      undefined,
+      undefined,
+      sponsoredFeePaymentMethod,
     )
-    await obsidionWallet.pxe.registerAccount(aliceSecret, aliceCompleteAddress.partialAddress)
+    aliceAccount = aliceDeployment.account as BaseAccount
+    aliceL2Address = aliceAccount.getAddress()
 
     console.log(`   Alice spending pub: ${aliceStealthKeys.spendingPublicKey}`)
     console.log(`   Alice L2 address: ${aliceL2Address.toString()}`)
@@ -430,6 +438,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       sweepReconcileInterval: 999_999_999, // disabled in tests
       resolverAddress,
       APP_ATTEST_ENABLED: false,
+      SWEEP_POLLER_ENABLED: true,
       IS_TEST_MODE: true,
       TAG_RESOLVER_ONLY: false,
     }
@@ -452,8 +461,8 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("=".repeat(60))
 
     relayerStore = new RelayerState()
-    const sweepQueue = new JobQueue(1, relayerStore)
-    const withdrawQueue = new JobQueue(50, relayerStore)
+    const sweepQueue = new JobQueue(SWEEP_CONCURRENCY, relayerStore)
+    const withdrawQueue = new JobQueue(WITHDRAW_CONCURRENCY, relayerStore)
     const relayerApp = createApp(
       bridgeService,
       relayerStore,
@@ -505,7 +514,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("\n" + "=".repeat(60))
     console.log("INITIALIZATION COMPLETE")
     console.log("=".repeat(60) + "\n")
-  }, 300_000)
+  }, 420_000)
 
   // -- Test 1: CCIP-Read resolve → deposit address ----------------------------
 
@@ -683,4 +692,94 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect(l1Balance).toBe(0n)
     console.log(`   L1 deposit address balance: 0 (verified)`)
   }, 300_000)
+
+  it("should exit Alice's private L2 balance and withdraw it back to L1", async () => {
+    if (!infraAvailable) return
+
+    console.log("\n Withdraw back into L1")
+
+    const withdrawAmount = DEPOSIT_AMOUNT
+    const l1Recipient = getAddress(privateKeyToAccount(GATEWAY_SIGNER_PRIVATE_KEY).address)
+
+    const tokenService = await TokenService.create(
+      obsidionWallet,
+      aliceAccount,
+      "USDC",
+      l2TokenAddress,
+    )
+    const tokenBridgeService = await TokenBridgeService.create(
+      obsidionWallet,
+      aliceAccount,
+      tokenService,
+    )
+
+    const l2BalanceBefore = await tokenService.getBalance(aliceAccount)
+    expect(l2BalanceBefore).toBeGreaterThanOrEqual(withdrawAmount)
+
+    const l1BalanceBefore = (await publicClient.readContract({
+      address: l1TokenAddress,
+      abi: ERC20_BALANCE_OF_ABI,
+      functionName: "balanceOf",
+      args: [l1Recipient],
+    })) as bigint
+
+    const exitResult = await tokenBridgeService.exitToL1Private(
+      EthAddress.fromString(l1Recipient),
+      withdrawAmount.toString(),
+      {
+        userAccount: aliceAccount,
+        useRawAmount: true,
+        sendOptions: {
+          from: aliceAccount.getAddress(),
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        },
+      },
+    )
+    const exitReceipt = await exitResult.txPromise
+
+    expect(exitReceipt.blockNumber).toBeGreaterThan(0)
+    expect(exitReceipt.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
+    console.log(`   L2 exit tx: ${exitReceipt.txHash} at block ${exitReceipt.blockNumber}`)
+
+    const postRes = await fetch(`${relayerBaseUrl}/withdraw`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        blockNumber: exitReceipt.blockNumber,
+        amount: withdrawAmount.toString(),
+        recipient: l1Recipient,
+        l2TxHash: exitReceipt.txHash,
+      }),
+    })
+
+    if (postRes.status !== 200) {
+      const errBody = await postRes.text()
+      console.log(`   Withdraw POST error (${postRes.status}): ${errBody}`)
+    }
+    expect(postRes.status).toBe(200)
+    const postData = (await postRes.json()) as { jobId: string; status: string }
+    expect(postData.status).toBe("pending")
+    expect(typeof postData.jobId).toBe("string")
+
+    console.log(`   Withdraw job ID: ${postData.jobId} -- polling...`)
+    const result = await pollJob(relayerBaseUrl, `withdraw/${postData.jobId}`, 600_000)
+    console.log(`   Withdraw result:`, result)
+
+    const withdrawResult = result.result as { amount: string; recipient: Address; txHash?: string }
+    expect(withdrawResult.amount).toBe(withdrawAmount.toString())
+    expect(getAddress(withdrawResult.recipient)).toBe(l1Recipient)
+    expect(withdrawResult.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
+
+    const l2BalanceAfter = await tokenService.getBalance(aliceAccount)
+    expect(l2BalanceBefore - l2BalanceAfter).toBe(withdrawAmount)
+
+    const l1BalanceAfter = (await publicClient.readContract({
+      address: l1TokenAddress,
+      abi: ERC20_BALANCE_OF_ABI,
+      functionName: "balanceOf",
+      args: [l1Recipient],
+    })) as bigint
+    expect(l1BalanceAfter - l1BalanceBefore).toBe(withdrawAmount)
+    console.log(`   L1 recipient balance increased by ${withdrawAmount}`)
+  }, 900_000)
 })

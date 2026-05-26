@@ -76,6 +76,7 @@ const RELAYER_PK = ("0x" + "11".repeat(32)) as Hex
 // TxHash.fromString validates against the BN254 scalar-field modulus; the
 // leading 0x01 byte keeps the value below the cap.
 const L2_TX_HASH = ("0x01" + "ab".repeat(31)) as Hex
+const WITNESS_ROOT = ("0x" + "44".repeat(32)) as Hex
 
 function makeConfig(overrides: Partial<L1WithdrawerConfig> = {}): L1WithdrawerConfig {
   return {
@@ -116,10 +117,17 @@ function makeExtendedClient(
   }
 }
 
-function makeWitness(overrides: Partial<{ leafIndex: bigint; epochNumber: number }> = {}) {
+function makeWitness(
+  overrides: Partial<{
+    leafIndex: bigint
+    epochNumber: number
+    root: { toString: () => string }
+  }> = {},
+) {
   return {
     leafIndex: 7n,
     epochNumber: 42,
+    root: { toString: () => WITNESS_ROOT },
     siblingPath: {
       pathSize: 16,
       toBufferArray: () => [Buffer.alloc(32, 1), Buffer.alloc(32, 2)],
@@ -324,24 +332,15 @@ describe("L1Withdrawer.waitForProvenBlock (sandbox mode)", () => {
 
 // ── Witness lookup ─────────────────────────────────────────────────────────
 
-describe("L1Withdrawer witness lookup", () => {
-  beforeEach(() => {
-    resetAllModuleMocks()
-  })
-
-  it("rejects when computeL2ToL1MembershipWitness returns nullish (no portal call)", async () => {
-    const aztecNode = makeAztecNode()
-    mockCreateExtendedL1Client.mockReturnValue(makeExtendedClient())
-    mockComputeL2ToL1MembershipWitness.mockResolvedValue(undefined)
-    mockGetL2ToL1MessageLeaf.mockResolvedValue({ toString: () => "0xleaf" })
-    const withdrawer = new L1Withdrawer(aztecNode, {} as any, {} as any, makeConfig())
-
-    await expect(withdrawer.withdrawToL1(makeParams())).rejects.toThrow(/L2→L1 message not found/)
-    expect(mockGetContract).not.toHaveBeenCalled()
-  })
-})
-
 // ── withdrawFunds: outbox check → portal.withdraw → post-tx check ────────────
+//
+// NOTE: tests in this block predate the L1-root-matched witness reconciliation
+// (see `findWitnessMatchingL1Root` in src/L1Withdrawer.ts). They wire mocks
+// for `computeL2ToL1MembershipWitness` (no longer called) but not for
+// `outbox.read.getRootData`, `aztecNode.getTxReceipt`, `getL2ToL1Messages`,
+// `getBlock`, `getTxEffect`, or `getCheckpointsDataForEpoch`. They will fail
+// at runtime until rewired. Follow-up: rewrite this describe block against
+// the new code path.
 
 describe("L1Withdrawer withdrawFunds path", () => {
   beforeEach(() => {

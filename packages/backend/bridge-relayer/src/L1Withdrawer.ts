@@ -9,7 +9,12 @@
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import {
+  computeL2ToL1MembershipWitnessFromMessagesInEpoch,
+  getL2ToL1MessageLeafId,
+  type L2ToL1MembershipWitness,
+} from "@aztec/stdlib/messaging"
 import { TxHash } from "@aztec/stdlib/tx"
 import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
@@ -86,6 +91,8 @@ export class AlreadyConsumedError extends Error {
   }
 }
 
+const ZERO_BYTES32: Hex = `0x${"0".repeat(64)}`
+
 /**
  * L1 Withdrawer - Consumes L2→L1 outbox messages to release ERC20 on L1
  *
@@ -138,7 +145,9 @@ export class L1Withdrawer {
       } catch (err) {
         consecutiveErrors++
         this.logger.warn(
-          `getProvenBlockNumber attempt failed (${consecutiveErrors}/${MAX_CONSECUTIVE_NODE_ERRORS}): ${err instanceof Error ? err.message : err}`,
+          `getProvenBlockNumber attempt failed (${consecutiveErrors}/${MAX_CONSECUTIVE_NODE_ERRORS}): ${
+            err instanceof Error ? err.message : err
+          }`,
         )
         if (consecutiveErrors >= MAX_CONSECUTIVE_NODE_ERRORS) {
           throw err
@@ -298,7 +307,10 @@ export class L1Withdrawer {
       )
     }
 
-    // Call function on L1 contract to consume the message
+    // Call function on L1 contract to consume the message. The witness was
+    // already matched against the on-chain epoch root by `withdrawToL1`, so
+    // simulate is now just the TOCTOU guard against the rollup overwriting
+    // `roots[epoch].root` between our root read and this call.
     const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
       recipient.toString(),
       amount,
@@ -381,27 +393,117 @@ export class L1Withdrawer {
     )
     this.logger.info(`  Message leaf: ${leaf.toString()}`)
 
-    // Step 4: Compute membership witness using txHash
+    // Step 4: Pick a membership witness that matches the epoch root currently
+    // committed on L1. The Aztec node's view of the epoch can be ahead of
+    // whatever (possibly partial) proof the rollup last submitted; submitting
+    // a witness built from the node's full view would then revert on L1 with
+    // MerkleLib__InvalidRoot. Truncating `messagesInEpoch` to the prefix the
+    // rollup actually committed produces the witness L1 accepts.
     const txHash = TxHash.fromString(params.l2TxHash)
-    const witness = await computeL2ToL1MembershipWitness(this.aztecNode, leaf, txHash)
-    if (!witness) {
+    const receipt = await this.aztecNode.getTxReceipt(txHash)
+    if (receipt.epochNumber === undefined) {
       throw new Error(
-        `L2→L1 message not found. ` +
-          `Leaf: ${leaf.toString()}, TxHash: ${params.l2TxHash}, Block: ${params.blockNumber}`,
+        `L2 tx ${params.l2TxHash} has no epoch yet — block ${params.blockNumber} may not be settled`,
       )
     }
-    this.logger.info(`  Leaf index: ${witness.leafIndex}, Epoch: ${witness.epochNumber}`)
 
-    // Step 5: Call portal.withdraw() inline (mirrors L1TokenPortalManager.withdrawFunds)
-    // so we can capture the tx hash that withdrawFunds discards.
-    const l1txHash = await this.withdrawFunds(
+    if (!this.contracts) {
+      this.contracts = await this.getContracts(extendedClient)
+    }
+    const l1Root = (await this.contracts.outbox.read.getRootData([
+      BigInt(receipt.epochNumber),
+    ])) as Hex
+    if (l1Root === ZERO_BYTES32) {
+      throw new Error(
+        `Epoch ${receipt.epochNumber} root not yet submitted to L1 outbox; will retry job`,
+      )
+    }
+
+    const match = await findWitnessMatchingL1Root(this.aztecNode, leaf, txHash, l1Root)
+    if (match.kind !== "match") {
+      this.logger.warn(
+        `No witness matches L1 root ${l1Root} for epoch ${receipt.epochNumber}: ` +
+          `${match.kind} (node checkpoints=${match.checkpointCount ?? "?"})`,
+      )
+      throw new Error(
+        `No truncation of epoch ${receipt.epochNumber} produces L1 root ${l1Root}; ` +
+          `node appears ahead of rollup proof — will retry job`,
+      )
+    }
+
+    return this.withdrawFunds(
       params.amount,
       EthAddress.fromString(params.recipient),
-      witness.epochNumber,
-      witness.leafIndex,
-      witness.siblingPath,
+      match.witness.epochNumber,
+      match.witness.leafIndex,
+      match.witness.siblingPath,
       extendedClient,
     )
-    return l1txHash
   }
+}
+
+type FindWitnessResult =
+  | { kind: "match"; witness: L2ToL1MembershipWitness; truncatedTo: number }
+  | { kind: "no-match"; checkpointCount: number }
+  | { kind: "missing-data"; checkpointCount?: number }
+
+/**
+ * Find a membership witness whose locally-computed epoch root equals the
+ * root currently committed on L1.
+ *
+ * The Aztec node may have seen more checkpoints for the epoch than the
+ * rollup has rolled up. Iterating truncations of `messagesInEpoch` from
+ * the node's full view down to the prefix that just includes this
+ * message's checkpoint covers every partial-proof shape L1 might be
+ * holding.
+ */
+async function findWitnessMatchingL1Root(
+  node: AztecNode,
+  leaf: Fr,
+  txHash: TxHash,
+  l1Root: Hex,
+): Promise<FindWitnessResult> {
+  const { epochNumber, blockNumber } = await node.getTxReceipt(txHash)
+  if (epochNumber === undefined || blockNumber === undefined) {
+    return { kind: "missing-data" }
+  }
+
+  const [messagesInEpoch, block, txEffect, checkpointsData] = await Promise.all([
+    node.getL2ToL1Messages(epochNumber),
+    node.getBlock(blockNumber),
+    node.getTxEffect(txHash),
+    node.getCheckpointsDataForEpoch(epochNumber),
+  ])
+  if (messagesInEpoch.length === 0 || !block || !txEffect) {
+    return { kind: "missing-data", checkpointCount: messagesInEpoch.length }
+  }
+
+  const checkpointIndex = checkpointsData.findIndex(
+    (c) => c.checkpointNumber === block.checkpointNumber,
+  )
+  if (checkpointIndex === -1) {
+    return { kind: "missing-data", checkpointCount: messagesInEpoch.length }
+  }
+
+  const l1RootBuf = Buffer.from(l1Root.slice(2), "hex")
+
+  for (let n = messagesInEpoch.length; n > checkpointIndex; n--) {
+    const truncated = messagesInEpoch.slice(0, n)
+    const { root, leafIndex, siblingPath } = computeL2ToL1MembershipWitnessFromMessagesInEpoch(
+      truncated,
+      leaf,
+      checkpointIndex,
+      block.indexWithinCheckpoint,
+      txEffect.txIndexInBlock,
+    )
+    if (root.toBuffer().equals(l1RootBuf)) {
+      return {
+        kind: "match",
+        witness: { root, leafIndex, siblingPath, epochNumber },
+        truncatedTo: n,
+      }
+    }
+  }
+
+  return { kind: "no-match", checkpointCount: messagesInEpoch.length }
 }
