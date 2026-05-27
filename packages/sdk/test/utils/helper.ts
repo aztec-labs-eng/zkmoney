@@ -15,7 +15,6 @@ import {
   NodeContractServiceStorage,
   TokenContract,
   CONTRACT_SERVICE_VERSION,
-  EcdsaK256ModuleContract,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,

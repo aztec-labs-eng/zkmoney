@@ -483,29 +483,6 @@ export class TokenService extends ServiceContractBase {
   }
 
   /**
-   * Direct L2 mint REMOVED in oxide 4.3.0 stable (commit ade5dbd "Update to
-   * 4.3.0 stable"). The `mint_to_private` method was dropped from the
-   * AssertedToken contract; tokens now enter L2 exclusively via the L1 deposit
-   * → L2 claim flow (see `l1DepositAndClaimPrivateBalance` in
-   * `test/utils/assertedTokenOxideSandbox.ts`).
-   *
-   * Calling `mintToken` is now a no-op stub that throws. Callers should be
-   * refactored to the L1 deposit path or scripted via the bridge factory.
-   */
-  public async mintToken(
-    _recipient: AztecAddress,
-    _amount: string,
-    _options?: MethodOptions<{
-      userAccount?: Account
-      useRawAmount?: boolean
-    }>,
-  ): Promise<never> {
-    throw new Error(
-      "TokenService.mintToken is no longer supported under oxide 4.3.0. Direct L2 mint surface (mint_to_private) was removed; use the L1 deposit → claim flow instead (see assertedTokenOxideSandbox.l1DepositAndClaimPrivateBalance for the canonical pattern).",
-    )
-  }
-
-  /**
    * Exit tokens from L2 private balance to L1. Burns tokens on L2 and emits an
    * L2->L1 message for withdrawal on L1.
    *
