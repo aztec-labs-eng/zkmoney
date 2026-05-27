@@ -15,7 +15,6 @@ import { PasswordFPCPaymentMethod } from "@obsidion/sdk"
 
 import dotenv from "dotenv"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FunctionSelector } from "@aztec/stdlib/abi"
 dotenv.config()
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice

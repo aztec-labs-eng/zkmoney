@@ -36,13 +36,13 @@ export class PasswordFPCContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, password: string, instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, password: string, max_fee: (bigint | number), instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<PasswordFPCContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => PasswordFPCContract.at(instance.address, artifact, wallet),
-        args: [password],
+        args: [password, max_fee],
       },
       instantiation,
     );
@@ -68,29 +68,29 @@ export class PasswordFPCContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'admin' | 'password'> {
+  public static get storage(): ContractStorageLayout<'admin' | 'password' | 'max_fee'> {
       return {
         admin: {
       slot: new Fr(1n),
     },
 password: {
       slot: new Fr(3n),
+    },
+max_fee: {
+      slot: new Fr(5n),
     }
-      } as ContractStorageLayout<'admin' | 'password'>;
+      } as ContractStorageLayout<'admin' | 'password' | 'max_fee'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor(password: string) */
-    constructor: ((password: string) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(password: string, max_fee: integer) */
+    constructor: ((password: string, max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** fee_entrypoint_private(max_fee: integer, nonce: field, password: string) */
     fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, password: string) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** fee_entrypoint_public(max_fee: integer, nonce: field, password: string) */
-    fee_entrypoint_public: ((max_fee: (bigint | number), nonce: FieldLike, password: string) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_accepted_asset() */
     get_accepted_asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

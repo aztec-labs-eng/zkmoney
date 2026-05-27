@@ -38,20 +38,32 @@ const PASSWORD_FPC_FEE_ENTRYPOINT: FunctionAbi = {
   errorTypes: {},
 }
 
+// Hold the password off the instance entirely, keyed by the payment-method object. This keeps it
+// out of `JSON.stringify`, `util.inspect`, and structured-clone output, so it can't leak into logs
+// or serialized errors — without the `#private` field syntax, which this package's tsconfig
+// target would downlevel and require `tslib` for.
+const passwordStore = new WeakMap<object, string>()
+
 export class PasswordFPCPaymentMethod implements FeePaymentMethod {
   constructor(
-    private password: string,
+    password: string,
     private paymentContract: AztecAddress,
     private gasSettings: GasSettings,
-  ) {}
+  ) {
+    passwordStore.set(this, password)
+  }
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
     const feeLimit = this.gasSettings.getFeeLimit()
     const txNonce = Fr.random()
+    const password = passwordStore.get(this)
+    if (password === undefined) {
+      throw new Error("PasswordFPCPaymentMethod: password unavailable")
+    }
     const args = encodeArguments(PASSWORD_FPC_FEE_ENTRYPOINT, [
       feeLimit.toBigInt(),
       txNonce,
-      this.password,
+      password,
     ])
 
     return new ExecutionPayload(
@@ -87,5 +99,14 @@ export class PasswordFPCPaymentMethod implements FeePaymentMethod {
 
   getGasSettings(): GasSettings | undefined {
     return this.gasSettings
+  }
+
+  // Guard against the password leaking through stringification / logging.
+  toString(): string {
+    return `[PasswordFPCPaymentMethod -> ${this.paymentContract.toString()}]`
+  }
+
+  toJSON(): string {
+    return this.toString()
   }
 }

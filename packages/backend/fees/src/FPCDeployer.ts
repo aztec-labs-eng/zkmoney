@@ -250,11 +250,20 @@ export class FPCDeployer {
     deployerAddress: AztecAddress,
     password: string,
     deployOptions?: SendInteractionOptions,
+    maxFeeCap: bigint = PLACEHOLDER_MAX_FEE,
   ): Promise<RegisteredFPC> {
     assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
 
-    const deployment = await PasswordFPCContract.deploy(this.wallet, artifact, password).send(deployOptions || { from: deployerAddress })
+    // `maxFeeCap` is a generous per-tx ceiling (parity with ObsidionFPC's PLACEHOLDER_MAX_FEE):
+    // it must clear the inflated gas limits of the wallet's fee-estimation pass, so it is a
+    // sanity ceiling rather than a tight drain bound. Drain protection rests on password secrecy.
+    const deployment = await PasswordFPCContract.deploy(
+      this.wallet,
+      artifact,
+      password,
+      maxFeeCap,
+    ).send(deployOptions || { from: deployerAddress })
     const fpcAddress = deployment.contract.address
 
     console.log(`PasswordFPC deployed at: ${fpcAddress.toString()}`)

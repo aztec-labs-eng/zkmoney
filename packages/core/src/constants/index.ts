@@ -89,6 +89,8 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
       return DEFAULT_CONTRACTS.sponsorFPC
     case FPCPaymentType.OBSIDION_FPC:
       return DEFAULT_CONTRACTS.obsidionFPC
+    case FPCPaymentType.PASSWORD_FPC:
+      return DEFAULT_CONTRACTS.passwordFPC
     default:
       throw new Error(`Unknown FPC payment type: ${paymentType}`)
   }

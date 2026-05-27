@@ -406,6 +406,83 @@ export class FPCManager {
   }
 
   /**
+   * Deploy the PasswordFPC contract and fund it with fee juice.
+   *
+   * The password gates *who* may pay fees; the contract also enforces a generous per-tx
+   * `max_fee` ceiling (see FPCDeployer.deployPasswordFPC). The password is immutable once
+   * deployed, so deploy with the intended secret — a wrong value means redeploy.
+   *
+   * @param password - The fee-payment password (str<31>, high-entropy secret)
+   * @param options - Deployment and funding options (incl. optional `maxFeeCap`)
+   * @returns Deployed FPC contract details
+   */
+  async deployAndFundPasswordFPC(
+    password: string,
+    options: {
+      network: Network
+      existingSponsoredPaymentMethod?: FeePaymentMethod
+      feeJuiceAmount?: bigint
+      minBalanceThreshold?: bigint
+      bridgeTimeoutSeconds?: number
+      maxFeeCap?: bigint
+    },
+  ): Promise<RegisteredFPC> {
+    const {
+      network,
+      existingSponsoredPaymentMethod,
+      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      minBalanceThreshold = MIN_BALANCE_THRESHOLD,
+      bridgeTimeoutSeconds = 120,
+      maxFeeCap,
+    } = options
+
+    const isSandbox = network === Network.SANDBOX
+    const adminAddress = this.adminAccount.getAddress()
+
+    logger.info("Deploying PasswordFPC with funding...")
+
+    const deployOptions: SendInteractionOptions = { from: adminAddress }
+    if (existingSponsoredPaymentMethod) {
+      deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
+    }
+
+    const fpc = await this.fpcService.deployPasswordFPC(
+      adminAddress,
+      password,
+      deployOptions,
+      maxFeeCap,
+    )
+    logger.info(`PasswordFPC deployed at: ${fpc.address.toString()}`)
+
+    const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    if (currentBalance >= minBalanceThreshold) {
+      logger.info(`PasswordFPC already has sufficient balance (${currentBalance})`)
+    } else {
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to PasswordFPC...`)
+      const bridgeResult = await this.bridgingService.bridge(
+        feeJuiceAmount,
+        fpc.address,
+        isSandbox,
+        bridgeTimeoutSeconds,
+        this.adminAccount,
+      )
+
+      await this.bridgingService.claim(
+        bridgeResult,
+        fpc.address,
+        adminAddress,
+        false,
+        existingSponsoredPaymentMethod,
+      )
+    }
+
+    const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    logger.info(`PasswordFPC balance: ${fpcBalance}`)
+
+    return fpc
+  }
+
+  /**
    * Get the deployed Sponsored FPC address
    */
   getSponsoredFPCAddress(): AztecAddress {
