@@ -53,6 +53,9 @@ export interface RelayerBackendConfig {
   relayerSecretKey?: string
   /** Override SponsoredFPC address (use custom FPC instead of Aztec Labs default) */
   sponsoredFpcAddress?: string
+  /** PasswordFPC secret (FPC_PASSWORD). Required on testnet+ — the relayer pays L2 claim fees
+   *  via the PasswordFPC there and fails closed without it. Unused on sandbox. */
+  password?: string
   /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
@@ -150,6 +153,43 @@ export async function createRelayerBackend(
     logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
+  // testnet+ pays L2 claim fees via the PasswordFPC (fail closed — never the drainable
+  // SponsorFPC). Discover its address from the registry, register it on the relayer PXE so
+  // claim simulation can resolve fee_entrypoint_private, and hand the {address, password}
+  // source to BridgeService → L2Claimer (which builds the payment method per attempt).
+  // Sandbox keeps the sponsored default above.
+  let passwordFpc: { address: AztecAddress; password: string } | undefined
+  if (networkType !== Network.SANDBOX) {
+    if (!config.password) {
+      throw new Error(
+        "FPC_PASSWORD is required on testnet+ — refusing to start the relayer without it",
+      )
+    }
+    const passwordFpcAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    if (!passwordFpcAddress) {
+      throw new Error(
+        "PasswordFPC not found in the registry — run deploy Step D3 to provision it before starting the relayer",
+      )
+    }
+    const passwordFpcArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const passwordFpcInstance = await aztecNode.getContract(passwordFpcAddress)
+    if (!passwordFpcInstance) {
+      throw new Error(
+        `PasswordFPC ${passwordFpcAddress.toString()} in registry not found on-chain`,
+      )
+    }
+    await backend.pxe.registerContract({
+      instance: passwordFpcInstance,
+      artifact: passwordFpcArtifact,
+    })
+    passwordFpc = { address: passwordFpcAddress, password: config.password }
+    logger.info(`Using PasswordFPC: ${passwordFpcAddress.toString().slice(0, 10)}...`)
+  }
+
   const l2BridgePlaceholder = AztecAddress.ZERO
 
   const bridgeServiceConfig: BridgeServiceConfig = {
@@ -169,6 +209,7 @@ export async function createRelayerBackend(
     logScanChunkBlocks: config.logScanChunkBlocks,
     logScanLookbackBlocks: config.logScanLookbackBlocks,
     feePaymentMethod: sponsoredFeePaymentMethod,
+    passwordFpc,
   }
 
   const bridgeService = new BridgeService(

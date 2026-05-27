@@ -4,6 +4,7 @@
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
@@ -55,10 +56,15 @@ async function main() {
   const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
   const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
   const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
-  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import(
-    "@obsidion/sdk"
-  )
+  const {
+    ContractService,
+    NodeContractServiceStorage,
+    CONTRACT_SERVICE_VERSION,
+    DEFAULT_CONTRACTS,
+    PasswordFPCPaymentMethod,
+  } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
+  const { GasSettings } = await import("@aztec/stdlib/gas")
   const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
   const node = createAztecNodeClient(AZTEC_NODE_URL)
@@ -83,13 +89,27 @@ async function main() {
   )
 
   await contractService.fetchAddressesForRegistry()
-  const sponsorFpcAddr = await contractService.getContractAddress("sponsorFPC")
-  if (sponsorFpcAddr) {
-    wallet.setOwnSponsorFPCAddress(sponsorFpcAddr)
-    logger.log(`  SponsorFPC: ${sponsorFpcAddr.toString()}`)
-  } else {
-    logger.error("sponsorFPC address not found — JWK sync will fail")
+
+  // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
+  const fpcPassword = assertFpcPassword()
+  const passwordFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
+  if (!passwordFpcAddress) {
+    logger.error(
+      "PasswordFPC address not found in registry — run deploy Step D3 before starting the JWK cron",
+    )
+    process.exit(1)
   }
+  // Register the PasswordFPC on the PXE so add_jwk/remove_jwk fee simulation resolves it.
+  const passwordFpcArtifact = await contractService.getArtifactForContract(
+    DEFAULT_CONTRACTS.passwordFPC,
+  )
+  const passwordFpcInstance = await wallet.node.getContract(passwordFpcAddress)
+  if (!passwordFpcInstance) {
+    logger.error(`PasswordFPC ${passwordFpcAddress.toString()} in registry not found on-chain`)
+    process.exit(1)
+  }
+  await wallet.pxe.registerContract({ instance: passwordFpcInstance, artifact: passwordFpcArtifact })
+  logger.log(`  PasswordFPC: ${passwordFpcAddress.toString()}`)
 
   const emailRegistryServer = new EmailRegistryServer(
     wallet,
@@ -99,7 +119,21 @@ async function main() {
   )
 
   const jwkSyncService = new JWKSyncService(emailRegistryServer)
-  const sync = () => jwkSyncService.syncJwkKeys()
+  // Build the fee override per run so the PasswordFPC's embedded max_fee tracks current fees.
+  // The override carries `from` explicitly — getSendOptions returns it verbatim (no default merge).
+  const sync = async () => {
+    const gasSettings = GasSettings.fallback({
+      maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+    })
+    const sendOptions = {
+      from: adminAccount.getAddress(),
+      fee: {
+        paymentMethod: new PasswordFPCPaymentMethod(fpcPassword, passwordFpcAddress, gasSettings),
+        gasSettings,
+      },
+    }
+    return jwkSyncService.syncJwkKeys(sendOptions)
+  }
 
   logger.log("Running initial JWK sync...")
   await runOnce(sync)

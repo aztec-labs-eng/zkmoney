@@ -11,7 +11,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { GasFees } from "@aztec/stdlib/gas"
 
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "../src/L2Claimer.js"
-import { Network } from "@obsidion/sdk"
+import { Network, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 
 // ── Test Fixtures ──────────────────────────────────────────────────────────
 
@@ -77,6 +77,8 @@ const MOCK_CONFIG: L2ClaimerConfig = {
   tokenAddress: MOCK_ADDRESS,
   timeoutSeconds: 10,
   network: Network.TESTNET,
+  // testnet+ pays via the PasswordFPC; L2Claimer rebuilds the method per attempt from this source.
+  passwordFpc: { address: MOCK_ADDRESS, password: "test-password" },
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────
@@ -222,18 +224,58 @@ describe("L2Claimer retry + fee bump", () => {
     expect(opts2.fee.gasSettings.maxFeesPerGas.feePerDaGas).toBe(10n)
   })
 
-  it("passes through feePaymentMethod when provided", async () => {
-    const mockFeeMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
+  it("pays via the PasswordFPC on testnet+ (ignoring any passed sponsored method)", async () => {
+    // On testnet+ the claimer is authoritative: it builds a PasswordFPCPaymentMethod from its
+    // config per attempt and must NOT use a passed-in method (which would be the drainable sponsor).
+    const passedMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
 
     const sendSpy = vi.fn().mockResolvedValue({
       receipt: { txHash: { toString: () => "0xwithfee" } },
     })
 
     const claimer = createClaimer(sendSpy)
-    await claimer.claimPrivate(makeClaimParams(), mockFeeMethod as any)
+    await claimer.claimPrivate(makeClaimParams(), passedMethod as any)
 
     const sendOpts = sendSpy.mock.calls[0][0]
-    expect(sendOpts.fee.paymentMethod).toBe(mockFeeMethod)
+    expect(sendOpts.fee.paymentMethod).toBeInstanceOf(PasswordFPCPaymentMethod)
+    expect(sendOpts.fee.paymentMethod).not.toBe(passedMethod)
     expect(sendOpts.fee.gasSettings).toBeDefined()
+  })
+
+  it("fails closed on testnet+ when the PasswordFPC source is missing", async () => {
+    const sendSpy = vi.fn().mockResolvedValue({
+      receipt: { txHash: { toString: () => "0xnever" } },
+    })
+    // Construct a claimer whose config has no passwordFpc on a testnet network.
+    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, {
+      ...MOCK_CONFIG,
+      passwordFpc: undefined,
+    })
+    vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
+    ;(claimer as any).bridgeContract = createMockBridge(sendSpy)
+
+    await expect(claimer.claimPrivate(makeClaimParams())).rejects.toThrow(
+      /PasswordFPC not configured/,
+    )
+    expect(sendSpy).not.toHaveBeenCalled()
+  })
+
+  it("uses the passed sponsored method on sandbox (default-sponsor path unchanged)", async () => {
+    const sponsoredMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
+    const sendSpy = vi.fn().mockResolvedValue({
+      receipt: { txHash: { toString: () => "0xsandbox" } },
+    })
+    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, {
+      ...MOCK_CONFIG,
+      network: Network.SANDBOX,
+      passwordFpc: undefined,
+    })
+    vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
+    ;(claimer as any).bridgeContract = createMockBridge(sendSpy)
+
+    await claimer.claimPrivate(makeClaimParams(), sponsoredMethod as any)
+
+    const sendOpts = sendSpy.mock.calls[0][0]
+    expect(sendOpts.fee.paymentMethod).toBe(sponsoredMethod)
   })
 })

@@ -12,7 +12,7 @@ import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { Network, ObsidionTokenBridgeContract, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -37,8 +37,14 @@ export interface L2ClaimerConfig {
   timeoutSeconds?: number
   /** Network type */
   network: Network
-  /** Fee payment method */
+  /** Fee payment method (sandbox only — testnet+ pays via the PasswordFPC, see `passwordFpc`) */
   feePaymentMethod?: FeePaymentMethod
+  /**
+   * PasswordFPC source for testnet+ fee payment. The payment method is rebuilt **per claim
+   * attempt** with the attempt's escalated gas (the method embeds gasSettings → derives the
+   * in-circuit max_fee from them). Absent on testnet+ → claims fail closed (no SponsorFPC fallback).
+   */
+  passwordFpc?: { address: AztecAddress; password: string }
 }
 
 /**
@@ -192,9 +198,29 @@ export class L2Claimer {
       )
       const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
 
+      // Fee method, resolved per attempt so the embedded max_fee tracks the escalated gas.
+      // testnet+: pay via the PasswordFPC (fail closed — never silently fall back to the
+      // drainable SponsorFPC); sandbox: keep the existing sponsored/default behavior.
+      let paymentMethod: FeePaymentMethod | undefined
+      if (this.config.network !== Network.SANDBOX) {
+        if (!this.config.passwordFpc) {
+          throw new Error(
+            "L2Claimer: PasswordFPC not configured (FPC_PASSWORD / passwordFPC address missing) — refusing to claim on testnet+",
+          )
+        }
+        // Build with THIS attempt's gasSettings so the in-circuit max_fee == sendOptions fee limit.
+        paymentMethod = new PasswordFPCPaymentMethod(
+          this.config.passwordFpc.password,
+          this.config.passwordFpc.address,
+          gasSettings,
+        )
+      } else {
+        paymentMethod = feePaymentMethod
+      }
+
       const sendOptions = {
         from: this.adminAccount.getAddress(),
-        fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
+        fee: paymentMethod ? { paymentMethod, gasSettings } : { gasSettings },
       }
 
       this.logger.info(
