@@ -70,7 +70,7 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
  * `useAsset` / `usePaylink` in `@obsidion/front-core`). Leave unset on
  * sandbox where signing is mocked / not required.
  *
- * Production-ish testnet value (oxide team): `http://52.200.172.198:8080/rpc`.
+ * Production-ish testnet value (oxide v4.current): `http://54.235.34.228:8080/rpc`.
  * Treat as bundle-inlined `EXPO_PUBLIC_*` content per the existing pattern;
  * the URL is the oxide-published proxy address and is not secret.
  *

@@ -34,7 +34,7 @@
     },
     "assertedToken": {
       "address": {
-        "testnet": "0x20c45df36f52f3446acf98ad2321483441a544ba93d5ad9ed838b148c6e95523",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
@@ -42,7 +42,7 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x20c45df36f52f3446acf98ad2321483441a544ba93d5ad9ed838b148c6e95523",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
@@ -51,8 +51,8 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x08943d1ac7df6eccac261cf7e74357138ccabac0",
-      "portal": "0xc173a8184e9b8b720040a04bb3ab0ba6f925d49c",
+      "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
       "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     }
   }

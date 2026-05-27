@@ -3,12 +3,14 @@
  *
  * Currently pinned to
  *   `0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14`
- * matching both the LOCAL-build class id (`vendor/oxide` at commit
- * `ade5dbd` "Update to 4.3.0 stable") AND the on-chain instance at
- * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x20c45df3...` from oxide's
- * `dev-2026.05.22-26292240882` redeploy. Run with
+ * matching the LOCAL-build class id (`vendor/oxide` at commit
+ * `ade5dbd` "Update to 4.3.0 stable"). Targets the on-chain instance at
+ * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` from oxide's
+ * `v4.current` deployment (gitSha `6f6eb28b`, manifest at
+ * `https://d1162cdsa8f9md.cloudfront.net/dev.json`). Run with
  * `VERIFY_ONCHAIN_CLASS_ID=1` before kicking off testnet smoke after any
- * oxide redeploy.
+ * oxide redeploy — parity here is the signal that the v4 enclave's bridge
+ * context still matches our locally-compiled artifact.
  *
  * Next-bump procedure (see git log for the full history of
  * divergence-and-realignment events):
@@ -33,7 +35,7 @@ const EXPECTED_CLASS_ID =
 
 const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
-  "0x20c45df36f52f3446acf98ad2321483441a544ba93d5ad9ed838b148c6e95523"
+  "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
 
 const verifyOnChain = process.env.VERIFY_ONCHAIN_CLASS_ID === "1"
 

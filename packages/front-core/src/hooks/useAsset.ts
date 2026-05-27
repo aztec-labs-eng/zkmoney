@@ -39,7 +39,7 @@ export type UseAssetOptions = {
   relayerUrl?: string
   /**
    * Enclave HTTP endpoint that hosts the TEE signer
-   * (e.g. `http://52.200.172.198:8080/rpc` on testnet). When all three of
+   * (e.g. `http://54.235.34.228:8080/rpc` on testnet). When all three of
    * `teeEnclaveUrl`, `l1RpcUrl`, and `l1Chain` are provided, `useAsset`
    * fires a background connect against the configured L1 `TEEPortal` and
    * fans the resulting `TeeSigner` into the live `TokenService` (and via

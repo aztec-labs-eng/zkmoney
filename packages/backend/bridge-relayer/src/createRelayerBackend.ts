@@ -120,7 +120,7 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
     if (!url) {
       throw new Error(
         `TEE_BACKEND=remote requires TEE_ENCLAVE_HTTP_URL to be set ` +
-          `(e.g. http://52.71.105.189:8080/rpc for testnet).`,
+          `(e.g. http://54.235.34.228:8080/rpc for testnet).`,
       )
     }
     if (l2BridgeIsPlaceholder) {
