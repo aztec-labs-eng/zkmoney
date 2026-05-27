@@ -29,8 +29,9 @@ through ENS resolution, deposit, sweep, bridging, and L2 claim.
 The goal: Alice registers a human-readable name like `alice.obsidion.eth`. Bob resolves that name
 and gets back a fresh, unique Ethereum address. Bob sends ERC20 tokens to that address. A relayer
 detects the deposit, deploys a contract at that address via CREATE2, which atomically sweeps the
-tokens through an L1 portal into an Aztec L2 inbox message. The relayer then claims that message on
-L2, minting private tokens to Alice's Aztec address.
+tokens through the oxide L1 `TEEPortal` into an Aztec L2 inbox message. The relayer then claims
+that message on L2 — driving the oxide TEE-attested submit pipeline so the asserted-token bridge
+mints private tokens to Alice's Aztec address.
 
 Every resolution produces a new address. No two deposits are linkable on L1. The privacy comes from
 the CREATE2 stealth contracts that can be called by either the relayer or the user to get funds into
@@ -216,9 +217,10 @@ recipientHash = sha256ToField(
 )
 ```
 
-Layout: 84 bytes total. This is what goes on-chain in the `DepositToAztec` event and the L1→L2 inbox
-message. The same layout is used in the Noir contract's `compute_stealth_recipient_hash`, ensuring
-the L2 claim can verify it matches.
+Layout: 84 bytes total. This is what goes on-chain as the `recipientHash` field of the oxide
+`TEEPortal.Deposit` event and inside the L1→L2 inbox message's content hash. The same layout is
+used in the Noir contract's `compute_stealth_recipient_hash`, ensuring the L2 claim can verify it
+matches.
 
 ---
 
@@ -281,7 +283,10 @@ constructor(bytes32 _recipientHash, address _refundAddress, address _token, addr
 
     if (balance > 0) {
         token.forceApprove(_portal, balance);
-        IObsidionTokenPortal(_portal).depositToAztec(_recipientHash, balance);
+        // Oxide TEEPortal `deposit(bytes32,uint256,bytes)`. The third arg is
+        // `predicateAuth` — empty here because the vendored MockPredicate used
+        // in sandbox/test deploys accepts any caller.
+        ITEEPortal(_portal).deposit(_recipientHash, balance, "");
     }
 }
 ```
@@ -290,8 +295,9 @@ When the factory calls `new StealthDeposit{salt: salt}(...)`:
 
 1. The contract is deployed at the pre-computed CREATE2 address
 2. The constructor checks its own ERC20 balance (tokens Bob sent earlier)
-3. It approves the portal and calls `portal.depositToAztec(recipientHash, balance)`
-4. The portal holds the tokens and pushes an L1→L2 message to the Aztec inbox
+3. It approves the portal and calls `portal.deposit(recipientHash, balance, "")`
+4. The portal pulls the tokens, computes the claim content hash, and pushes an L1→L2 message to
+   the Aztec inbox
 
 All of this happens in a **single transaction**: deploy + sweep + bridge.
 
@@ -434,7 +440,7 @@ generate(spendingPublicKey, l2Address, username, viewingKeyNodeXpriv) {
   // 6. Persist all params for the sweep poller
   StealthAddressStore.addAddress({
     depositAddress, salt, recipientHash, refundAddress,
-    ephemeralPublicKey, sharedSecret, stealthTag,
+    ephemeralPublicKey, sharedSecret,
     nonce, recipient: l2Address, username, status: "pending"
   })
 
@@ -504,7 +510,7 @@ private async tick() {
 When a balance is detected:
 
 1. Update status to `"sweeping"`
-2. POST to the bridge relayer's `/sweep-stealth` endpoint with all stored parameters:
+2. POST to the bridge relayer's `/sweep` endpoint with the stored parameters:
    ```json
    {
      "depositAddress": "0x...",
@@ -513,43 +519,29 @@ When a balance is detected:
      "refundAddress": "0x...",
      "recipient": "0x...",
      "ephemeralPubKey": "0x...",
-     "stealthTag": "0x...",
-     "sharedSecret": "0x...",
-     "nonce": "0"
+     "sharedSecret": "0x..."
    }
    ```
 3. Store the returned `jobId` on the record
 4. If the POST fails, revert status to `"pending"` for retry on next tick
 
 **Note:** In the E2E test, the poller interval is set to ~999,999,999ms (effectively disabled). The
-test manually POSTs to `/sweep-stealth` to trigger the sweep synchronously.
+test manually POSTs to `/sweep` to trigger the sweep synchronously.
 
 ---
 
 ## 11. Sweeping and Bridging to L2
 
-### Bridge Relayer `/sweep-stealth` Handler
+### Bridge Relayer `/sweep` Handler
 
-**File:** `packages/backend/bridge-relayer/app.ts`
+**File:** `packages/backend/bridge-relayer/src/routes/sweep.ts`
 
-The relayer receives the sweep request, validates the parameters, creates a `Job` with a random
-UUID, and enqueues it in a `JobQueue` (concurrency 10):
+The relayer receives the sweep request, validates it against `sweepRequestSchema`
+(`{ salt, recipientHash, refundAddress, recipient, sharedSecret }`), creates a
+`Job` with a random UUID, and enqueues it in a `JobQueue` (concurrency 10). The
+job worker drives the two-phase flow described next.
 
-```typescript
-const result = await bridgeService.processStealthDeposit(
-  salt,
-  recipientHash,
-  refundAddress,
-  AztecAddress.fromString(recipient),
-  sharedSecret,
-  stealthTag,
-  BigInt(nonce),
-  undefined, // no paylink params
-  "direct", // paylinkType
-)
-```
-
-### BridgeService.processStealthDeposit()
+### BridgeService — sweep + claim flow
 
 **File:** `packages/backend/bridge-relayer/src/BridgeService.ts`
 
@@ -575,12 +567,12 @@ This single L1 transaction:
 1. **Deploys** `StealthDeposit` at the CREATE2 address via the factory
 2. The **constructor** runs: checks `balanceOf(this)`, finds Bob's tokens
 3. Calls `token.forceApprove(portal, balance)`
-4. Calls `portal.depositToAztec(recipientHash, balance)`
+4. Calls `portal.deposit(recipientHash, balance, "")` (oxide `TEEPortal`; empty `predicateAuth`)
 5. The **portal** transfers the tokens to itself, computes
    `contentHash = sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)`, and
    calls `inbox.sendL2Message(l2Bridge, contentHash, CONSTANT_SECRET_HASH)` to push an L1→L2 message
 
-The portal emits `DepositToAztec(recipientHash, amount, key, index)`. The `SweepManager` parses this
+The portal emits `Deposit(recipientHash, amount, key, index)`. The `SweepManager` parses this
 event to extract:
 
 - `amount` — how many tokens were bridged
@@ -632,31 +624,49 @@ In sandbox mode, the claimer loops:
 
 ### Executing the L2 Claim
 
-For a direct stealth deposit (no paylink), the relayer calls:
+The L2 bridge is the vendored oxide `AssertedToken` Noir contract — it owns the
+private balance state directly, so there is no separate `Token` contract to mint
+into. The relayer drives the claim through `@oxide/oxide-client/l2_operations.js::submit()`,
+which orchestrates the TEE-attested capsule payload required by the
+asserted-token PXE-side validation predicates. The on-chain call shape is:
 
 ```typescript
-bridge.methods.claim_private_stealth_direct(
-  tokenAddress, // L2 token contract
-  EthAddress(portal), // L1 portal that sent the message
-  Fr(chainId), // L1 chain ID
-  aliceL2Address, // recipient's Aztec address
-  amount, // amount to mint
-  Fr(sharedSecret), // ECDH shared secret (mod Fr)
-  Fr(stealthTag), // stealth tag (mod Fr)
-  nonce, // deposit nonce
-  Fr(messageLeafIndex), // position in inbox tree
+bridge.methods.claim(
+  aliceL2Address,        // recipient's Aztec address
+  amount,                // amount to mint
+  Fr(sharedSecret),      // ECDH shared secret (mod Fr)
+  Fr(messageLeafIndex),  // position in inbox tree
 )
 ```
 
-The Noir contract (`ObsidionTokenBridge`) on L2:
+`submit()` first simulates the claim with only a seed capsule to collect
+offchain effects, builds a `TokenOperation` (claim has empty `spentNotes`, one
+`createdNote`, one `DepositClaim` with inbox membership witness), asks the TEE
+signer to sign the created note's siloed hash, then resubmits with all
+capsules attached (`TEE_NOTES`, `TEE_REQUIRED_NULLIFIERS`, `TEE_METADATA`,
+`TEE_EXIT_MESSAGE_HASHES`). Without this orchestration the PXE silently drops
+the freshly-minted note during discovery — `validation.nr`'s seven predicates
+AND-fail.
 
-1. Recomputes `compute_stealth_recipient_hash(portal, stealthTag, nonce, chainId)` and verifies it
-   matches the message's recipient hash
-2. Recomputes `compute_stealth_tag(sharedSecret, recipient)` and verifies it matches the provided
-   stealth tag — this proves the stealth tag was correctly derived from Alice's L2 address
+The `AssertedToken` contract's `claim` then:
+
+1. Reads the L1 portal address and chain id it was constructed with.
+2. Recomputes `compute_stealth_recipient_hash(sharedSecret, recipient, portal, chainId)`
+   internally — the stealth tag is no longer trusted from the caller; it is
+   derived from arguments the contract already has.
 3. Computes the `contentHash` the same way the L1 portal did
-4. Consumes the L1→L2 message from the inbox (marking it as spent)
-5. Calls `Token.mint_to_private(recipient, amount)` — mints private tokens to Alice's L2 address
+   (`sha256("claim(bytes32,uint256)" || recipientHash || amount)`).
+4. Consumes the L1→L2 message from the inbox via
+   `consume_l1_to_l2_message(content_hash, CONSTANT_SECRET, portal, message_leaf_index)`,
+   which reverts if any field of the recomputed message doesn't match.
+5. Inserts an `AssertedNote` of `amount` into the recipient's `balances` map and
+   delivers it.
+
+The portal address and chain ID that feed step 2 are read from contract storage
+/ message context, not from the caller. The caller only supplies the recipient
+and the shared secret — anyone with both can reconstruct the stealth tag, but
+only Alice (who knows her spending key) can have computed the shared secret in
+the first place.
 
 After claiming, Alice's private balance increases:
 
@@ -730,9 +740,10 @@ on-chain contracts are permissionless and the math is deterministic.
 │   POST /register { username, spendingPubKey, l2Address, xpriv } │
 │                                                                 │
 │ Contracts deployed:                                             │
-│   L1: StealthDepositFactory, ObsidionTokenPortal, MockERC20    │
-│       ObsidionStealthResolver (with gateway URL + signer)       │
-│   L2: ObsidionTokenBridge, Token                                │
+│   L1: StealthDepositFactory, oxide TEEPortal, MockPredicate,   │
+│       MockERC20, ObsidionStealthResolver                        │
+│       (resolver carries gateway URL + signer)                   │
+│   L2: AssertedToken (vendored oxide bridge; owns balances)     │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -774,9 +785,9 @@ on-chain contracts are permissionless and the math is deterministic.
 │   for each pending address:                                     │
 │     balance = ERC20.balanceOf(depositAddr)                      │
 │     if balance > 0:                                             │
-│       POST /sweep-stealth { salt, recipientHash, refundAddr,    │
-│                              recipient, stealthTag,              │
-│                              sharedSecret, nonce }              │
+│       POST /sweep { salt, recipientHash, refundAddr,            │
+│                     recipient, sharedSecret }                    │
+│       (no stealthTag/nonce — bridge recomputes the tag)         │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -789,10 +800,11 @@ on-chain contracts are permissionless and the math is deterministic.
 │   → CREATE2 deploys StealthDeposit at depositAddr               │
 │   → Constructor: balanceOf(this) = 100 tokens                   │
 │   → Constructor: token.approve(portal, 100)                     │
-│   → Constructor: portal.depositToAztec(recipientHash, 100)      │
+│   → Constructor: portal.deposit(recipientHash, 100, "")         │
+│                  (oxide TEEPortal; empty predicateAuth)         │
 │   → Portal: transferFrom(deposit, portal, 100)                  │
 │   → Portal: inbox.sendL2Message(l2Bridge, contentHash, secret)  │
-│   → Event: DepositToAztec(recipientHash, 100, key, leafIndex)   │
+│   → Event: Deposit(recipientHash, 100, key, leafIndex)          │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
@@ -803,17 +815,18 @@ on-chain contracts are permissionless and the math is deterministic.
 │   → Polls isL1ToL2MessageReady(messageHash)                     │
 │   → In sandbox: sends empty txs to advance epoch                │
 │                                                                 │
-│ Relayer calls: bridge.claim_private_stealth_direct(             │
-│   token, portal, chainId, aliceL2Address, amount,               │
-│   sharedSecret, stealthTag, nonce, messageLeafIndex             │
-│ )                                                               │
+│ Relayer drives oxide-client submit() (TEE-attested capsules):   │
+│   bridge.claim(                                                 │
+│     aliceL2Address, amount, sharedSecret, messageLeafIndex      │
+│   )                                                             │
 │                                                                 │
-│ Noir contract:                                                  │
-│   → Verifies stealth tag matches: compute_stealth_tag(          │
-│       sharedSecret, recipient) == stealthTag                    │
-│   → Verifies recipient hash matches the inbox message           │
-│   → Consumes the L1→L2 message (marks as spent)                 │
-│   → Mints private tokens to Alice's L2 address                  │
+│ AssertedToken Noir contract:                                    │
+│   → Recomputes recipientHash = compute_stealth_recipient_hash(  │
+│       sharedSecret, recipient, portal, chainId)                 │
+│       — derived from args + storage, not trusted from caller    │
+│   → Recomputes contentHash and consume_l1_to_l2_message,        │
+│     which reverts if any field doesn't match the inbox entry    │
+│   → Inserts AssertedNote(amount) into balances[recipient]       │
 │                                                                 │
 │ Result: Alice has 100 tokens in her private L2 balance           │
 └─────────────────────────────────────────────────────────────────┘
@@ -832,7 +845,8 @@ on-chain contracts are permissionless and the math is deterministic.
 | `packages/l1-bridge/contracts/StealthDeposit.sol`                    | Auto-sweeping deposit contract                                 |
 | `packages/l1-bridge/contracts/StealthDepositFactory.sol`             | CREATE2 factory                                                |
 | `packages/l1-bridge/contracts/ObsidionStealthResolver.sol`           | CCIP-Read ENS resolver                                         |
-| `packages/l1-bridge/contracts/ObsidionTokenPortal.sol`               | L1→L2 bridge portal                                            |
+| `vendor/oxide/l1-contracts/src/oxide/TEEPortal.sol`                  | L1→L2 bridge portal (oxide vendored)                           |
+| `vendor/oxide/noir-projects/asserted_token_contract/src/main.nr`     | L2 bridge / token (vendored; `claim`, `withdraw`, balance)     |
 | `packages/backend/ens-gateway/src/routes/resolve.ts`                 | CCIP-Read gateway handler                                      |
 | `packages/backend/ens-gateway/src/services/StealthAddressService.ts` | Orchestrates stealth address generation                        |
 | `packages/backend/ens-gateway/src/services/SigningService.ts`        | Signs gateway responses                                        |

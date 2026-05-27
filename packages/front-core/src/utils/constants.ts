@@ -1,5 +1,5 @@
-import { EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
-import { daiLogo, ethLogo, unknownLogo, usdcLogo, walletLogo } from "src/assets"
+import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
+import { unknownLogo, usdcLogo, walletLogo } from "src/assets"
 
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
@@ -9,26 +9,6 @@ export const AUTO_CLOSE_TIME = 15000 // 15 seconds
 export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
 
 export const ASSET_CONSTANTS = {
-  WETH: {
-    name: "WETH",
-    symbol: "WETH",
-    color: "blue",
-    logo: ethLogo,
-    price: 4300.0,
-    change: 0.5,
-    changeAmount: 8.98,
-    decimals: DEFAULT_DECIMALS,
-  },
-  DAI: {
-    name: "DAI",
-    symbol: "DAI",
-    color: "yellow",
-    logo: daiLogo,
-    price: 1.0,
-    change: 0,
-    changeAmount: 0,
-    decimals: DEFAULT_DECIMALS,
-  },
   USDC: {
     name: "USDC",
     symbol: "USDC",

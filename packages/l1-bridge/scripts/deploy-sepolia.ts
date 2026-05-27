@@ -2,15 +2,18 @@
 /**
  * Sepolia Deployment Script for L1 Bridge Contracts
  *
- * Deploys MockERC20, BridgePolicy, ObsidionTokenPortal (uninitialized),
- * and StealthDepositFactory to Ethereum Sepolia testnet.
+ * Deploys MockERC20, MockPredicate, TEEPortal (uninitialized), and
+ * StealthDepositFactory to Ethereum Sepolia testnet.
  *
  * The portal is deployed but NOT initialized — call initializePortal()
- * separately once the L2 bridge exists on the Aztec Sepolia testnet.
+ * separately once the L2 AssertedTokenContract exists on Aztec Sepolia.
  *
  * Prerequisites:
  *   1. Build contracts: cd packages/l1-bridge && forge build
- *   2. Create .env with SEPOLIA_RPC_URL and DEPLOYER_PRIVATE_KEY
+ *   2. Create .env with: SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY, and the
+ *      Aztec Sepolia L1 wiring (AZTEC_REGISTRY, AZTEC_ROLLUP, AZTEC_INBOX,
+ *      AZTEC_OUTBOX, AZTEC_ROLLUP_VERSION). Source those from the Aztec
+ *      Sepolia rollup deployment.
  *   3. Fund the deployer with Sepolia ETH
  *
  * Usage: pnpm deploy:sepolia
@@ -115,7 +118,8 @@ async function main() {
   const artifactsDir = join(__dirname, "..", "out")
   const requiredArtifacts = [
     "BridgePolicy.sol/BridgePolicy.json",
-    "ObsidionTokenPortal.sol/ObsidionTokenPortal.json",
+    "TEEPortal.sol/TEEPortal.json",
+    "MockPredicate.sol/MockPredicate.json",
     "StealthDepositFactory.sol/StealthDepositFactory.json",
     "StealthDeposit.t.sol/MockERC20.json",
   ]
@@ -134,18 +138,34 @@ async function main() {
 
   header("Phase 4: Deploy Contracts")
 
-  // Dummy registry — portal will be initialized later with the real Aztec registry
-  const dummyRegistryAddress = "0x0000000000000000000000000000000000000001" as Address
+  const aztecRegistry = process.env.AZTEC_REGISTRY as Address | undefined
+  const aztecRollup = process.env.AZTEC_ROLLUP as Address | undefined
+  const aztecInbox = process.env.AZTEC_INBOX as Address | undefined
+  const aztecOutbox = process.env.AZTEC_OUTBOX as Address | undefined
+  const aztecRollupVersionRaw = process.env.AZTEC_ROLLUP_VERSION
+  if (!aztecRegistry || !aztecRollup || !aztecInbox || !aztecOutbox || !aztecRollupVersionRaw) {
+    console.error(
+      "  ERROR: Missing one or more required env vars: AZTEC_REGISTRY, AZTEC_ROLLUP, AZTEC_INBOX, AZTEC_OUTBOX, AZTEC_ROLLUP_VERSION.",
+    )
+    process.exit(1)
+  }
 
   const deployment = await deployBridgeContracts(
     walletClient as unknown as Parameters<typeof deployBridgeContracts>[0],
     publicClient as unknown as Parameters<typeof deployBridgeContracts>[1],
-    dummyRegistryAddress,
+    {
+      registry: aztecRegistry,
+      rollup: aztecRollup,
+      inbox: aztecInbox,
+      outbox: aztecOutbox,
+      rollupVersion: BigInt(aztecRollupVersionRaw),
+    },
   )
 
   console.log("\n  Contracts deployed:")
   console.log(`    MockERC20:             ${deployment.testToken}`)
-  console.log(`    ObsidionTokenPortal:   ${deployment.tokenPortal} (not initialized)`)
+  console.log(`    MockPredicate:         ${deployment.mockPredicate}`)
+  console.log(`    TEEPortal:             ${deployment.tokenPortal} (not initialized)`)
   console.log(`    StealthDepositFactory: ${deployment.stealthDepositFactory}`)
 
   // ── Phase 5: Mint test tokens (optional) ──────────────────────────────────
@@ -195,11 +215,11 @@ async function main() {
   console.log("")
   console.log("Contracts:")
   console.log(`  MockERC20:             ${deployment.testToken}`)
-  console.log(`  ObsidionTokenPortal:   ${deployment.tokenPortal}`)
+  console.log(`  TEEPortal:             ${deployment.tokenPortal}`)
   console.log(`  StealthDepositFactory: ${deployment.stealthDepositFactory}`)
   console.log("")
   console.log("Next steps:")
-  console.log("  1. Deploy L2 ObsidionTokenBridge on Aztec Sepolia testnet")
+  console.log("  1. Deploy L2 AssertedTokenContract on Aztec Sepolia testnet")
   console.log("  2. Call initializePortal() with the L2 bridge address")
   console.log(
     "  3. Run ENS resolver deploy: cd packages/backend/ens-gateway && pnpm deploy:sepolia",

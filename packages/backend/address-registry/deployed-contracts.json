@@ -32,28 +32,28 @@
       },
       "artifactHash": "0x28a8c3a1f4636c9dbf140f20ed98cc33a87376bb903657e005900abc58ee93ba"
     },
-    "obsidionTokenBridge": {
+    "assertedToken": {
       "address": {
-        "testnet": "0x0936010ecd293e6fb3c34194dd2e7e1fc27a90374d63d77070bfdd3483af41ee",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x0a9cb5b0720e58f15c567c373e1997a2d0efec3e3e706e6ea734359d748b8350"
+      "artifactHash": ""
     },
     "USDC": {
       "address": {
-        "testnet": "0x117fe672cf1ed362a375d9c09bcd4b74b4e278023f331bf1abd66237be51fea7",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x25c48993e2de57b925a66d4eadca2bf8f30d675d5cce7d6b8ac70649a841603d"
+      "artifactHash": ""
     }
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x926bfe4c0a6f31cb3ec0c51198096ef1ec733a7e",
-      "portal": "0x7662b4814face5b59e1066ea63a131200acf129b",
-      "factory": "0x302d2104b9a68b249934431fc50edf2887c691dc"
+      "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
+      "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     }
   }
 }

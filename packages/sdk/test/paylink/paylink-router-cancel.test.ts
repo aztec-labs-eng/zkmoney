@@ -9,13 +9,19 @@
  * - `refundPaylink`: same gate AFTER consumeNote and BEFORE sendAndWait,
  *   plus the leaf-spread test (`kind: "paylink-refund"` lands on the
  *   merged `sendOptions`).
+ *
+ * - `prepareDepositSubmit` (helper used by `createPaylinkContract`):
+ *   gate #1 (pre-buildTeeOperation) fires before any async setup work
+ *   (fee resolution, resolver validation, sim + sign). The two-gate
+ *   contract is documented in the helper's docstring.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
+import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
 // Mock PaylinkStorageClient (same pattern as paylinkService.test.ts).
@@ -60,11 +66,42 @@ function makeService(): {
 } {
   const wallet = makeStubWallet()
   const sender = makeStubSender()
-  const tokenService: any = {}
+  // tokenService stub: claimPaylink and refundPaylink both reach through
+  // `this.tokenService` for the TEE signer + token contract in U6. The
+  // cancel-gate tests stub `sendAndWait` / `getClaimService`, so these
+  // accessors are only exercised on the dispatch-through paths — undefined
+  // returns are tolerated there because nothing downstream uses them in
+  // these spy-based tests.
+  const tokenService: any = {
+    teeSigner: () => undefined,
+    getTokenContract: async () => undefined,
+  }
   const contractService: any = {}
-  const service = new PaylinkService(wallet, sender, tokenService, contractService)
+  // PaylinkService.{claimPaylink,refundPaylink,createPaylinkContract} reach
+  // for `this.getTeeSigner()` to build the `ClaimSubmitContext`. The
+  // cancel-gate tests don't drive a real TEE batch (spied `sendAndWait`
+  // short-circuits before initFn runs), so a present-but-undefined stub is
+  // sufficient — the constructor's 7th arg wires it through ServiceBase.
+  const teeSignerStub: any = {}
+  const service = new PaylinkService(
+    wallet,
+    sender,
+    tokenService,
+    contractService,
+    undefined,
+    undefined,
+    teeSignerStub,
+  )
   const contractInstance = makeStubContractInstance()
-  const reconstructSpy = vi.fn(async () => contractInstance)
+  // U5 changed reconstructPaylinkContractAndConsumeNote to return
+  // `{ contract, instance }` so claimPaylink can derive the spend-metadata
+  // resolver from the instance. Mirror the new shape; instance fields are
+  // not consumed by these tests but the destructure in the production code
+  // requires the property to exist.
+  const reconstructSpy = vi.fn(async () => ({
+    contract: contractInstance,
+    instance: {} as any,
+  }))
   ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
   ;(service as any).prepareClaimInputs = prepareSpy
@@ -153,7 +190,10 @@ describe("PaylinkService.claimPaylink — isCancelled gate", () => {
       { operationId: "op-router-1", kind: "paylink-claim" },
     )
     expect(leafClaimPayment).toHaveBeenCalledTimes(1)
-    const leafOpts = leafClaimPayment.mock.calls[0][3]
+    // 5-arg signature post-U5: (contractInstance, proof, recipient,
+    // submitContext, options?). operationId / kind live on `options` at
+    // index 4.
+    const leafOpts = leafClaimPayment.mock.calls[0][4]
     expect(leafOpts.operationId).toBe("op-router-1")
     expect(leafOpts.kind).toBe("paylink-claim")
   })
@@ -205,7 +245,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     expect(sendCalls).toHaveLength(0)
   })
 
-  it("forwards operationId + kind: 'paylink-refund' onto sendOptions when caller passes them", async () => {
+  it("forwards operationId + kind: 'paylink-refund' onto the sendAndWait opts when caller passes them", async () => {
     const { service } = makeService()
     const sendCalls = spySendAndWait(service)
 
@@ -214,9 +254,14 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       kind: "paylink-refund",
     })
 
+    // U5: `operationId` / `kind` live as siblings of `sendOptions` on the
+    // `sendAndWait` opts (not nested inside `sendOptions`). `sendAndWait`
+    // itself merges them into the wallet-bound `sendOptions` before
+    // `.send()`. The previous shape duplicated them into both locations;
+    // the spy now asserts on the outer-arg position.
     expect(sendCalls).toHaveLength(1)
-    expect(sendCalls[0].sendOptions.operationId).toBe("op-refund-1")
-    expect(sendCalls[0].sendOptions.kind).toBe("paylink-refund")
+    expect(sendCalls[0].operationId).toBe("op-refund-1")
+    expect(sendCalls[0].kind).toBe("paylink-refund")
   })
 
   it("omits operationId / kind when caller does not pass them (back-compat)", async () => {
@@ -226,7 +271,135 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
     await service.refundPaylink(...refundArgs())
 
     expect(sendCalls).toHaveLength(1)
-    expect("operationId" in sendCalls[0].sendOptions).toBe(false)
-    expect("kind" in sendCalls[0].sendOptions).toBe(false)
+    expect(sendCalls[0].operationId).toBeUndefined()
+    expect(sendCalls[0].kind).toBeUndefined()
+  })
+})
+
+describe("assertNotCancelled — behavioral contract", () => {
+  it("no-ops when options is undefined", () => {
+    expect(() => assertNotCancelled(undefined)).not.toThrow()
+  })
+
+  it("no-ops when options.isCancelled is undefined", () => {
+    expect(() => assertNotCancelled({})).not.toThrow()
+  })
+
+  it("no-ops when predicate returns false", () => {
+    expect(() => assertNotCancelled({ isCancelled: () => false })).not.toThrow()
+  })
+
+  it("throws MARKED AbortError when predicate returns true", () => {
+    let caught: unknown
+    try {
+      assertNotCancelled({ isCancelled: () => true })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(true)
+  })
+
+  it("no-ops when predicate returns truthy non-boolean (strict-equality-with-true contract)", () => {
+    // 1, {}, "yes" are all truthy but not `true` — the strict `=== true`
+    // check in assertNotCancelled means these do NOT trigger throw, even
+    // though the inline gates' `if (truthy)` check would have.
+    expect(() => assertNotCancelled({ isCancelled: (() => 1) as unknown as () => boolean })).not.toThrow()
+    expect(() => assertNotCancelled({ isCancelled: (() => ({})) as unknown as () => boolean })).not.toThrow()
+    expect(() => assertNotCancelled({ isCancelled: (() => "yes") as unknown as () => boolean })).not.toThrow()
+  })
+
+  it("propagates predicate exception unmodified (no try/catch wrap)", () => {
+    const inner = new Error("predicate-bomb")
+    let caught: unknown
+    try {
+      assertNotCancelled({
+        isCancelled: () => {
+          throw inner
+        },
+      })
+    } catch (e) {
+      caught = e
+    }
+    expect(caught).toBe(inner)
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
+  })
+})
+
+describe("prepareDepositSubmit — gate #1 (pre-buildTeeOperation)", () => {
+  // Minimal stubs sufficient for gate #1 short-circuit. None of these should
+  // be accessed when the gate fires — that's the whole point of the gate.
+  function depositArgs(options?: { isCancelled?: () => boolean }): any {
+    const tripwire = (label: string) => () => {
+      throw new Error(`tripwire: ${label} accessed past gate #1`)
+    }
+    const wallet: any = {
+      // If gate #1 fails to short-circuit, fee resolution would call this.
+      getDefaultSendOptions: vi.fn(tripwire("wallet.getDefaultSendOptions")),
+    }
+    return {
+      wallet,
+      node: {} as any,
+      sender: AztecAddress.fromBigInt(11n),
+      teeSigner: {} as any,
+      tokenContract: {
+        address: AztecAddress.fromBigInt(22n),
+        methods: { reset_note_index: tripwire("tokenContract.methods.reset_note_index") },
+      } as any,
+      depositInteraction: {} as any,
+      paylinkInstance: { address: AztecAddress.fromBigInt(33n) } as any,
+      authwit: {} as any,
+      options: { ...(options ?? {}), resolveSpendMetadata: async () => ({} as any) },
+      _wallet: wallet,
+    }
+  }
+
+  it("throws MARKED AbortError when isCancelled() returns true; does NOT touch wallet/tokenContract past the gate", async () => {
+    const args = depositArgs({ isCancelled: () => true })
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).name).toBe("AbortError")
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(true)
+    // Tripwires must NOT have been hit — gate #1 fires before any downstream work.
+    expect(args._wallet.getDefaultSendOptions).not.toHaveBeenCalled()
+  })
+
+  it("does NOT throw an AbortError when isCancelled() returns false (back-compat for live deposits)", async () => {
+    const args = depositArgs({ isCancelled: () => false })
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
+    // Gate #1 must NOT have fired — verified by NOT seeing the MARKED AbortError.
+    // The helper will fail downstream when it tries to call `wallet.simulateTx`
+    // / TEE-sign with stub inputs; that's expected (these are unit tests for
+    // the cancel gate, not the full TEE pipeline). The important assertion is
+    // that whatever error surfaces is NOT the MARKED pre-dispatch abort.
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
+  })
+
+  it("does NOT throw an AbortError when options omits isCancelled (back-compat)", async () => {
+    const args = depositArgs(/* no isCancelled */)
+
+    let caught: unknown
+    try {
+      await prepareDepositSubmit(args)
+    } catch (e) {
+      caught = e
+    }
+
+    expect(isPaylinkPreDispatchAbortError(caught)).toBe(false)
   })
 })

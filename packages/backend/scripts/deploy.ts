@@ -5,7 +5,7 @@
  *   pnpm run:deploy -n sandbox --version 0.6.0
  *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
  *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
- *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC,DAI,WETH
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
@@ -14,12 +14,12 @@
  *   --excludes            Comma-separated list of contracts to skip
  *   --force               Force redeploy even if contract exists
  *   --deployTokens        Deploy all local test tokens (bridge + USDC)
- *   --tokens              Comma-separated tokens to deploy (e.g., USDC,DAI)
+ *   --tokens              Comma-separated tokens to deploy (e.g., USDC)
  *   --nodeUrl             Aztec node URL (default: http://localhost:8080)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
- *   --portalAddress       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
+ *   --portalAddress       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
@@ -97,12 +97,12 @@ Options:
   --force                     Force redeploy even if contract exists
   --deployL1                  Deploy L1 bridge contracts (skipped by default)
   --deployTokens              Deploy all local test tokens (bridge + USDC)
-  --tokens <tokens>           Deploy specific tokens (e.g., USDC,DAI)
+  --tokens <tokens>           Deploy specific tokens (e.g., USDC)
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
-  --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
+  --portalAddress <hex>       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
@@ -112,7 +112,7 @@ Options:
 
 Available Contracts:
   sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
-  obsidionAccount, USDC, DAI, WETH, paylinkEmail, paylinkDirect
+  obsidionAccount, USDC, paylinkEmail, paylinkDirect
 
 Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
@@ -131,7 +131,7 @@ Examples:
   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
 
   # Deploy all except tokens
-  pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC,DAI,WETH
+  pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC
 
   # Skip paylink compile + class registration (useful when zkPassport deps drift)
   pnpm run:deploy -n sandbox --version 0.9.0 --excludes emailRegistry,paylinkEmail,paylinkDirect

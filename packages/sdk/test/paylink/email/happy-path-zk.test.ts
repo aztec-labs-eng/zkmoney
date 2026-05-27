@@ -15,7 +15,7 @@
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
@@ -28,13 +28,14 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   registerFixtureRegistryEntries,
@@ -42,7 +43,7 @@ import {
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
@@ -73,20 +74,27 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let emailRegistryService: EmailRegistryService
+  let resolveSpendMetadata: SpendMetadataResolver
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-    } = await setupTest()
-
-    wallet = _wallet
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
+    // Depositor is `accounts[RECEIVER_ACCOUNT_INDEX]` (= 2) per this test's
+    // naming. Fund that account by aligning the sandbox's relayer/holder
+    // indices.
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: RECEIVER_ACCOUNT_INDEX,
+      holderAccountIndex: RECEIVER_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
+    })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    teeSigner = sandbox.teeSigner
+    node = sandbox.node
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
 
     // Bind the fixture to this recipient; regenerates via nargo + bb.js if the
     // on-disk fixture is stale (different caller than _accounts[SENDER_ACCOUNT_INDEX]).
@@ -95,25 +103,11 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       `[zkJWT test] fixture caller=${fixture.public_inputs[0]} proof=${fixture.proof.length} public_inputs=${fixture.public_inputs.length}`,
     )
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
-
-    const bridge = await bridgeService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
@@ -193,12 +187,20 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -215,10 +217,10 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
-    const dripTx = await bridgeService.dripToken("1000", { userAccount: senderAccount })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -241,6 +243,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

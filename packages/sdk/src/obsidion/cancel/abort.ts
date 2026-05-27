@@ -45,3 +45,28 @@ export function makePaylinkPreDispatchAbortError(): Error {
 export function isPaylinkPreDispatchAbortError(err: unknown): boolean {
   return err instanceof Error && (err as { __paylinkPreDispatch?: boolean }).__paylinkPreDispatch === true
 }
+
+/**
+ * Pre-dispatch cancel gate, factored out of the 5 inline copies that previously
+ * lived in `PaylinkService.{claimPaylink, refundPaylink, createPaylinkContract}`
+ * and `TokenService.{sendToken, exitToL1Private}`. If the caller-supplied
+ * `options.isCancelled()` returns `true`, throws the MARKED AbortError; any
+ * other return value (including truthy non-booleans) is a no-op.
+ *
+ * Behavioral contract — must match the existing inline gates exactly:
+ *
+ * - Uses `=== true` strict equality, so a predicate returning `1`, `{}`, etc.
+ *   does NOT trigger the throw. This is tighter than the inline gates'
+ *   `if (options?.isCancelled?.())` truthy check, but every existing caller
+ *   wires a boolean-returning predicate; the strict check gives wired-in
+ *   predictability for future custom predicates.
+ * - If `options` or `options.isCancelled` is undefined → no-op (optional
+ *   chaining yields `undefined`, which fails the `=== true` check).
+ * - If the predicate itself throws → the exception propagates unmodified
+ *   (no try/catch wrap), matching the inline gates' default behavior.
+ */
+export function assertNotCancelled(options?: { isCancelled?: () => boolean }): void {
+  if (options?.isCancelled?.() === true) {
+    throw makePaylinkPreDispatchAbortError()
+  }
+}

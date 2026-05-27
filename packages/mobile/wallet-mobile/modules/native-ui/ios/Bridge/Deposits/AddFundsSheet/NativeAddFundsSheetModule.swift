@@ -5,7 +5,7 @@ public class NativeAddFundsSheetModule: Module {
         Name("NativeAddFundsSheet")
 
         View(NativeAddFundsSheetExpoView.self) {
-            Events("onDismiss", "onConnectWalletTap", "onFaucetTap")
+            Events("onDismiss", "onConnectWalletTap")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {

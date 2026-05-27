@@ -25,7 +25,7 @@ export type DepositPhase =
   | "l1_pending" // L1 tx in mempool / awaiting confirmations
   | "detecting" // L1 confirmed, SweepPoller hasn't picked it up yet
   | "sweeping" // Relayer is deploying StealthDeposit + portal call
-  | "claiming" // L1 done, waiting for L1→L2 message + L2 claim_private
+  | "claiming" // L1 done, waiting for L1→L2 message + L2 bridge `claim`
   | "stalled" // Bridge is temporarily unreachable; reconcile loop will recover. Non-terminal.
   | "expired" // Polling stopped due to TTL (user never funded). Hidden from UI. Revivable via DepositTrackingService.reviveExpired() on app start.
   | "done" // Sweep + claim complete
@@ -48,9 +48,9 @@ export interface DepositRecord {
   phase: DepositPhase
   /** Relayer job ID once SweepPoller has triggered the sweep */
   jobId?: string
-  /** L1 sweep tx hash (factory.deploy → portal.depositToAztec) */
+  /** L1 sweep tx hash (factory.deploy → portal.deposit) */
   sweepTxHash?: Hash
-  /** L2 claim_private tx hash */
+  /** L2 bridge `claim` tx hash */
   claimTxHash?: string
   /** Error message when phase === "failed" */
   error?: string

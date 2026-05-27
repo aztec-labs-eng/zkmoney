@@ -29,8 +29,7 @@ export function createSweepRouter(deps: SweepRouterDeps): Router {
    * claims on L2 using stealth parameters.
    */
   router.post("/", validateRequest(sweepRequestSchema), async (req: Request, res: Response) => {
-    const { salt, recipientHash, refundAddress, recipient, sharedSecret, stealthTag, nonce } =
-      req.body
+    const { salt, recipientHash, refundAddress, recipient, sharedSecret } = req.body
 
     const jobId = randomUUID()
     const sweepParams: SweepJobParams = {
@@ -39,8 +38,6 @@ export function createSweepRouter(deps: SweepRouterDeps): Router {
       refundAddress,
       recipient,
       sharedSecret,
-      stealthTag,
-      nonce,
     }
     const job: Job = {
       id: jobId,

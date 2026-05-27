@@ -11,7 +11,7 @@ export async function registerContracts(
 ): Promise<void> {
   // there are two contracts that need to be registered on the pxe
   // 1. the bridge contract
-  const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
+  const bridgeArtifact = await contractService.getArtifactForContract("assertedToken")
 
   const bridgeAddress = process.env.BRIDGE_ADDRESS
   assert(bridgeAddress, "BRIDGE_ADDRESS is not set")

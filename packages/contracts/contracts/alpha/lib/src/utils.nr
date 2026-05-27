@@ -7,7 +7,6 @@ use aztec::{
     context::PrivateContext,
     oracle::{
         logging::{debug_log, debug_log_format},
-        notes::set_sender_for_tags,
         keys::get_public_keys_and_partial_address,
     },
     protocol::{
@@ -31,10 +30,6 @@ global COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN: u32 = 5;
 pub global INTENT_HASHES_LEN: u32 = 4;
 
 global DOM_SEP__INTENTS_HASH: Field = 1235;
-
-pub fn set_sender(account: AztecAddress) {
-    unsafe { set_sender_for_tags(account) };
-}
 
 pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
 
@@ -101,14 +96,13 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     compute_intents_hash(capsuled_intent_hashes)
 }
 
-/// Handle fee payment and sender tagging for recovery entrypoints.
 pub fn handle_recovery_fee(
     context: &mut PrivateContext,
     address: AztecAddress,
     fee_method: u8,
     fee_call: FunctionCall,
 ) {
-    set_sender(address);
+    let _ = address;
     set_as_fee_payer(context, fee_method);
     AppPayload::execute_call(context, fee_call);
 }

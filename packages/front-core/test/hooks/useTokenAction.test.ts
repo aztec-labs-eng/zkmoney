@@ -26,6 +26,20 @@ vi.mock("../../src/core", async (importOriginal) => {
   }
 })
 
+// Mock the AccountContext so `useTokenAction`'s `useAccountContext()` call
+// resolves to a stub `obsidionAccount` without needing the full
+// `AccountProvider` + `useAuthenticator` chain set up in test.
+// `useTokenAction` only consumes `obsidionAccount.makeSpendMetadataResolver()`
+// on the `sendToken` success path; the resolver is then forwarded to a mocked
+// `tokenService.sendToken`, so the resolver value itself is opaque.
+const mockSpendMetadataResolver = vi.fn()
+const mockObsidionAccount = {
+  makeSpendMetadataResolver: vi.fn().mockResolvedValue(mockSpendMetadataResolver),
+}
+vi.mock("src/contexts", () => ({
+  useAccountContext: () => ({ obsidionAccount: mockObsidionAccount }),
+}))
+
 const renderUseTokenActionHook = async (service: any) => {
   const result: { current: ReturnType<typeof useTokenAction> | null } = { current: null }
 
@@ -268,10 +282,14 @@ describe("useTokenAction", () => {
         returnValue = await result.current.sendToken(mockToken, VALID_ADDRESS, amount)
       })
 
+      // `useTokenAction` now forwards a `resolveSpendMetadata` callback
+      // sourced from `obsidionAccount.makeSpendMetadataResolver()`. The
+      // resolver itself is opaque to the test (mocked above); we only
+      // assert it's present and a function.
       expect(mockTokenService.sendToken).toHaveBeenCalledWith(
         AztecAddress.fromString(VALID_ADDRESS),
         amount,
-        {},
+        expect.objectContaining({ resolveSpendMetadata: expect.any(Function) }),
       )
       expect(result.current.sendTxHash).toBe(mockTxHash)
       expect(result.current.isLoading).toBe(false)

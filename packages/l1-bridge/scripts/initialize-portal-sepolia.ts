@@ -1,16 +1,15 @@
 #!/usr/bin/env tsx
 /**
- * Initialize ObsidionTokenPortal on Sepolia
+ * Initialize TEEPortal on Sepolia
  *
- * Links the L1 portal to the L2 bridge by calling initialize() with:
- *   - Aztec registry address (fetched from the Aztec testnet node)
- *   - ERC20 token address (from Sepolia deployment)
- *   - L2 bridge address (from Aztec testnet deployment)
+ * Binds the L1 portal to its L2 counterpart via `TEEPortal.initialize(bytes32)`.
+ * The Aztec registry / inbox / outbox / rollup wiring was set at deploy time
+ * via the portal's constructor (see `deploy-sepolia.ts`).
  *
  * Prerequisites:
  *   1. L1 contracts deployed: pnpm deploy:sepolia
- *   2. L2 bridge deployed on Aztec testnet
- *   3. .env configured with SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY, AZTEC_NODE_URL
+ *   2. L2 AssertedTokenContract deployed on Aztec testnet
+ *   3. .env configured with SEPOLIA_RPC_URL, DEPLOYER_PRIVATE_KEY, L2_BRIDGE_ADDRESS
  *
  * Usage: pnpm initialize:sepolia
  */
@@ -27,22 +26,21 @@ import { fileURLToPath } from "url"
 
 import { initializePortal } from "../src/deploy.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { L1_CHAIN_ID, TESTNET_NODE_URL } from "@obsidion/core/constants"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
 async function main() {
   console.log("\n" + "=".repeat(60))
-  console.log("  Initialize ObsidionTokenPortal — Sepolia")
+  console.log("  Initialize TEEPortal — Sepolia")
   console.log("=".repeat(60))
 
   // ── Config ────────────────────────────────────────────────────────────────
 
   const rpcUrl = process.env.SEPOLIA_RPC_URL
   const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
-  const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? TESTNET_NODE_URL
-  const l2BridgeAddress = process.env.L2_BRIDGE_ADDRESS as AztecAddress | undefined
+  const l2BridgeRaw = process.env.L2_BRIDGE_ADDRESS
 
   if (!rpcUrl) {
     console.error("  ERROR: SEPOLIA_RPC_URL not set in .env")
@@ -52,11 +50,12 @@ async function main() {
     console.error("  ERROR: DEPLOYER_PRIVATE_KEY not set in .env")
     process.exit(1)
   }
-  if (!l2BridgeAddress) {
+  if (!l2BridgeRaw) {
     console.error("  ERROR: L2_BRIDGE_ADDRESS not set in .env")
-    console.error("  This is the Aztec L2 bridge address (bytes32)")
+    console.error("  This is the Aztec L2 AssertedTokenContract address (bytes32)")
     process.exit(1)
   }
+  const l2BridgeAddress = AztecAddress.fromString(l2BridgeRaw)
 
   // ── Load L1 deployment ────────────────────────────────────────────────────
 
@@ -69,40 +68,9 @@ async function main() {
 
   const deployment = JSON.parse(readFileSync(deploymentPath, "utf-8"))
   const portalAddress = deployment.contracts.tokenPortal as Address
-  const tokenAddress = deployment.contracts.mockERC20 as Address
 
   console.log(`\n  Portal:       ${portalAddress}`)
-  console.log(`  Token:        ${tokenAddress}`)
   console.log(`  L2 Bridge:    ${l2BridgeAddress}`)
-  console.log(`  Aztec Node:   ${aztecNodeUrl}`)
-
-  // ── Fetch Aztec registry address from node ────────────────────────────────
-
-  console.log("\n  Fetching Aztec registry address from node...")
-
-  const nodeInfoRes = await fetch(aztecNodeUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      jsonrpc: "2.0",
-      method: "node_getNodeInfo",
-      params: [],
-      id: 1,
-    }),
-  })
-
-  const nodeInfo = await nodeInfoRes.json()
-  const registryAddress = nodeInfo.result?.l1ContractAddresses?.registryAddress as
-    | Address
-    | undefined
-
-  if (!registryAddress) {
-    console.error("  ERROR: Could not fetch registry address from Aztec node")
-    console.error("  Response:", JSON.stringify(nodeInfo, null, 2))
-    process.exit(1)
-  }
-
-  console.log(`  Registry:     ${registryAddress}`)
 
   // ── Create L1 clients ─────────────────────────────────────────────────────
 
@@ -134,8 +102,6 @@ async function main() {
     walletClient as unknown as Parameters<typeof initializePortal>[0],
     publicClient as unknown as Parameters<typeof initializePortal>[1],
     portalAddress,
-    registryAddress,
-    tokenAddress,
     l2BridgeAddress,
   )
 
@@ -146,8 +112,6 @@ async function main() {
   console.log("=".repeat(60))
   console.log("")
   console.log(`  Portal:       ${portalAddress}`)
-  console.log(`  Registry:     ${registryAddress}`)
-  console.log(`  Token (L1):   ${tokenAddress}`)
   console.log(`  Bridge (L2):  ${l2BridgeAddress}`)
   console.log("")
   console.log("  The L1↔L2 bridge is now fully linked.")

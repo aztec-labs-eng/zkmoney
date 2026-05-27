@@ -235,12 +235,14 @@ export const usePaylinkEmail = () => {
         }
 
         // Create the paylink contract (deploys escrow, proves tx, sends)
+        const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
           DEFAULT_CONTRACTS.paylinkEmail,
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            resolveSpendMetadata,
           },
         )
 
@@ -429,6 +431,9 @@ export const usePaylinkEmail = () => {
             ? { jwt, provider, authorizationCode: authorizationCode!, nonce_preimage }
             : { jwt, provider, nonce_preimage }
 
+        // Claim only RECEIVES notes; no spend-metadata resolver needed
+        // (the SDK's claim path doesn't go through buildTeeOperation
+        // with nullified notes).
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
