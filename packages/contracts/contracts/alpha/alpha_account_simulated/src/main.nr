@@ -211,9 +211,12 @@ pub contract ObsidionAccountAlphaSimulated {
     ///////////////// Entrypoint Helper methods ////////////////////
     ////////////////////////////////////////////////////////////////
 
-    // Mirror of production's `execute_calls`: keep the `with_authwit` branch
-    // so intent-bound entrypoints emit the same `intents_hashes` note as
-    // production does.
+    // Mirror of production's `execute_calls`. Keep the real storage write so
+    // gas / side-effect counts (1 init nullifier + 1 note hash + 1 onchain log
+    // per intent batch) match the production circuit exactly. The mobile-only
+    // "Failed to get a note" is in the READ path, not the WRITE -- the
+    // original mobile trace showed `notifyCreatedNote` succeeding for this
+    // very write -- so the write is safe to keep.
     #[contract_library_method]
     fn execute_calls(
         storage: Storage<&mut PrivateContext>,
@@ -264,12 +267,23 @@ pub contract ObsidionAccountAlphaSimulated {
     ////////////////////// External methods ////////////////////////
     ////////////////////////////////////////////////////////////////
 
+    // PROBE (2026-05-27): drop only the storage read. Production also does
+    // `intents_hashes.at(intents_hash).get_note()` after computing the
+    // intents_hash, which surfaces "Failed to get a note" on mobile sim. The
+    // capsule load + hash recompute have no side effects so we keep them to
+    // exercise the same code path; we just discard the read result.
+    //
+    // Gas-parity caveat: production emits 1 read request via `get_note()`.
+    // Stub now emits 0 read requests. Sim under-estimates by exactly 1 read
+    // request per `verify_private_authwit` invocation. Tolerable for the
+    // probe; if proving fails because of this, we'd add a dummy read request
+    // back here. (Capsule load + assert in `compute_intents_hash_from_inner_hash`
+    // are also retained, matching production's oracle traffic.)
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         assert_is_initialized_private(self.context);
-        let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
-        self.storage.intents_hashes.at(intents_hash).get_note();
+        let _ = compute_intents_hash_from_inner_hash(self.context, inner_hash);
         IS_VALID_SELECTOR
     }
 
