@@ -22,6 +22,7 @@ import { withTimeout } from "./utils.js"
 import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
 import type { Address, Hex } from "viem"
 import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
+import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 
 /**
  * Configuration for L2Claimer
@@ -44,7 +45,7 @@ export interface L2ClaimerConfig {
    * attempt** with the attempt's escalated gas (the method embeds gasSettings → derives the
    * in-circuit max_fee from them). Absent on testnet+ → claims fail closed (no SponsorFPC fallback).
    */
-  passwordFpc?: { address: AztecAddress; password: string }
+  passwordFpc?: PasswordFpcSource
 }
 
 /**
@@ -186,6 +187,17 @@ export class L2Claimer {
       Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
     )
 
+    // Fail closed once, before any attempt: on testnet+ we pay via the PasswordFPC and must never
+    // fall back to the drainable SponsorFPC. Throwing here (not inside the loop) surfaces a
+    // misconfiguration as itself, rather than masked as "Claim failed after N attempts".
+    const passwordFpc =
+      this.config.network === Network.SANDBOX ? undefined : this.config.passwordFpc
+    if (this.config.network !== Network.SANDBOX && !passwordFpc) {
+      throw new Error(
+        "L2Claimer: PasswordFPC not configured (FPC_PASSWORD / passwordFPC address missing) — refusing to claim on testnet+",
+      )
+    }
+
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
       // Fetch fresh fees each attempt — they may have changed
       const minFees = await this.wallet.node.getCurrentMinFees()
@@ -199,24 +211,11 @@ export class L2Claimer {
       const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
 
       // Fee method, resolved per attempt so the embedded max_fee tracks the escalated gas.
-      // testnet+: pay via the PasswordFPC (fail closed — never silently fall back to the
-      // drainable SponsorFPC); sandbox: keep the existing sponsored/default behavior.
-      let paymentMethod: FeePaymentMethod | undefined
-      if (this.config.network !== Network.SANDBOX) {
-        if (!this.config.passwordFpc) {
-          throw new Error(
-            "L2Claimer: PasswordFPC not configured (FPC_PASSWORD / passwordFPC address missing) — refusing to claim on testnet+",
-          )
-        }
-        // Build with THIS attempt's gasSettings so the in-circuit max_fee == sendOptions fee limit.
-        paymentMethod = new PasswordFPCPaymentMethod(
-          this.config.passwordFpc.password,
-          this.config.passwordFpc.address,
-          gasSettings,
-        )
-      } else {
-        paymentMethod = feePaymentMethod
-      }
+      // testnet+: rebuild the PasswordFPC method with THIS attempt's gasSettings (so the in-circuit
+      // max_fee == sendOptions fee limit); sandbox: keep the existing sponsored/default behavior.
+      const paymentMethod: FeePaymentMethod | undefined = passwordFpc
+        ? new PasswordFPCPaymentMethod(passwordFpc.password, passwordFpc.address, gasSettings)
+        : feePaymentMethod
 
       const sendOptions = {
         from: this.adminAccount.getAddress(),

@@ -60,7 +60,6 @@ async function main() {
     ContractService,
     NodeContractServiceStorage,
     CONTRACT_SERVICE_VERSION,
-    DEFAULT_CONTRACTS,
     PasswordFPCPaymentMethod,
   } = await import("@obsidion/sdk")
   const { Fr } = await import("@aztec/aztec.js/fields")
@@ -91,24 +90,15 @@ async function main() {
   await contractService.fetchAddressesForRegistry()
 
   // Fail closed: the JWK cron pays L2 fees via the PasswordFPC — never the drainable SponsorFPC.
+  // resolvePasswordFpc statically imports @obsidion/sdk, so lazy-import it here (after the other
+  // lazy imports) to keep it off the boot path. It validates the secret, discovers + registers the
+  // PasswordFPC, and throws on any failure → caught by main().catch → process.exit(1).
+  const { resolvePasswordFpc } = await import("../src/fpc/resolvePasswordFpc.js")
   const fpcPassword = assertFpcPassword()
-  const passwordFpcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.passwordFPC)
-  if (!passwordFpcAddress) {
-    logger.error(
-      "PasswordFPC address not found in registry — run deploy Step D3 before starting the JWK cron",
-    )
-    process.exit(1)
-  }
-  // Register the PasswordFPC on the PXE so add_jwk/remove_jwk fee simulation resolves it.
-  const passwordFpcArtifact = await contractService.getArtifactForContract(
-    DEFAULT_CONTRACTS.passwordFPC,
+  const { address: passwordFpcAddress } = await resolvePasswordFpc(
+    { contractService, node: wallet.node, pxe: wallet.pxe },
+    fpcPassword,
   )
-  const passwordFpcInstance = await wallet.node.getContract(passwordFpcAddress)
-  if (!passwordFpcInstance) {
-    logger.error(`PasswordFPC ${passwordFpcAddress.toString()} in registry not found on-chain`)
-    process.exit(1)
-  }
-  await wallet.pxe.registerContract({ instance: passwordFpcInstance, artifact: passwordFpcArtifact })
   logger.log(`  PasswordFPC: ${passwordFpcAddress.toString()}`)
 
   const emailRegistryServer = new EmailRegistryServer(

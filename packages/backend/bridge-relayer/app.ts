@@ -238,7 +238,7 @@ async function main() {
       adminSecretKey: config.adminSecretKey,
       relayerSecretKey: config.relayerSecretKey,
       sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
-      password: fpcPassword,
+      fpcPassword,
       logScanChunkBlocks: config.logScanChunkBlocks,
       logScanLookbackBlocks: config.logScanLookbackBlocks,
     },

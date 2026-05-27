@@ -30,6 +30,7 @@ import {
 import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
 import type { Address } from "viem/accounts"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
+import { resolvePasswordFpc, type PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 
 // TODO: Make a version of this without test accounts
 
@@ -55,7 +56,7 @@ export interface RelayerBackendConfig {
   sponsoredFpcAddress?: string
   /** PasswordFPC secret (FPC_PASSWORD). Required on testnet+ — the relayer pays L2 claim fees
    *  via the PasswordFPC there and fails closed without it. Unused on sandbox. */
-  password?: string
+  fpcPassword?: string
   /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
@@ -154,40 +155,17 @@ export async function createRelayerBackend(
   }
 
   // testnet+ pays L2 claim fees via the PasswordFPC (fail closed — never the drainable
-  // SponsorFPC). Discover its address from the registry, register it on the relayer PXE so
-  // claim simulation can resolve fee_entrypoint_private, and hand the {address, password}
-  // source to BridgeService → L2Claimer (which builds the payment method per attempt).
-  // Sandbox keeps the sponsored default above.
-  let passwordFpc: { address: AztecAddress; password: string } | undefined
+  // SponsorFPC). resolvePasswordFpc validates the secret, discovers the address from the registry,
+  // and registers it on the relayer PXE so claim simulation can resolve fee_entrypoint_private; the
+  // {address, password} source is handed to BridgeService → L2Claimer (which builds the payment
+  // method per attempt). It throws on any failure. Sandbox keeps the sponsored default above.
+  let passwordFpc: PasswordFpcSource | undefined
   if (networkType !== Network.SANDBOX) {
-    if (!config.password) {
-      throw new Error(
-        "FPC_PASSWORD is required on testnet+ — refusing to start the relayer without it",
-      )
-    }
-    const passwordFpcAddress = await contractService.getContractAddress(
-      DEFAULT_CONTRACTS.passwordFPC,
+    passwordFpc = await resolvePasswordFpc(
+      { contractService, node: aztecNode, pxe: backend.pxe },
+      config.fpcPassword,
     )
-    if (!passwordFpcAddress) {
-      throw new Error(
-        "PasswordFPC not found in the registry — run deploy Step D3 to provision it before starting the relayer",
-      )
-    }
-    const passwordFpcArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.passwordFPC,
-    )
-    const passwordFpcInstance = await aztecNode.getContract(passwordFpcAddress)
-    if (!passwordFpcInstance) {
-      throw new Error(
-        `PasswordFPC ${passwordFpcAddress.toString()} in registry not found on-chain`,
-      )
-    }
-    await backend.pxe.registerContract({
-      instance: passwordFpcInstance,
-      artifact: passwordFpcArtifact,
-    })
-    passwordFpc = { address: passwordFpcAddress, password: config.password }
-    logger.info(`Using PasswordFPC: ${passwordFpcAddress.toString().slice(0, 10)}...`)
+    logger.info(`Using PasswordFPC: ${passwordFpc.address.toString().slice(0, 10)}...`)
   }
 
   const l2BridgePlaceholder = AztecAddress.ZERO

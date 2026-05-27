@@ -145,6 +145,8 @@ describe("FeeJuiceBridgeHandler", () => {
         18n,
         sendOptions,
       ),
-    ).rejects.toThrow()
+      // Match the in-circuit assert so a password-gate rejection is distinguished from an
+      // unrelated proving/timeout failure (which would otherwise satisfy a bare toThrow()).
+    ).rejects.toThrow(/invalid password/i)
   })
 })

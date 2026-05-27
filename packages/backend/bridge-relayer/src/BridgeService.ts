@@ -10,6 +10,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
+import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -50,7 +51,7 @@ export interface BridgeServiceConfig {
   /** Fee payment method for sponsored claims (sandbox only — testnet+ uses `passwordFpc`) */
   feePaymentMethod?: FeePaymentMethod
   /** PasswordFPC source for testnet+ claim fees (address + secret); forwarded to L2Claimer */
-  passwordFpc?: { address: AztecAddress; password: string }
+  passwordFpc?: PasswordFpcSource
 }
 
 /**
