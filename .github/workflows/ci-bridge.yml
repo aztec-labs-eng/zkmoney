@@ -35,6 +35,12 @@ jobs:
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Use the authenticated GitHub API rate limit (1000 req/h) instead
+          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
+          # release tag" curl returns HTTP 403 once the shared runner IP
+          # has spent its anonymous quota.
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Get pnpm store directory
         shell: bash
