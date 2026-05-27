@@ -74,7 +74,7 @@ export class PasswordFPCContract extends ContractBase {
       slot: new Fr(1n),
     },
 password: {
-      slot: new Fr(2n),
+      slot: new Fr(3n),
     }
       } as ContractStorageLayout<'admin' | 'password'>;
     }

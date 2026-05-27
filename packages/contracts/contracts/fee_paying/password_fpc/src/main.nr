@@ -2,33 +2,27 @@ use aztec::macros::aztec;
 
 #[aztec]
 pub contract PasswordFPC {
-    use address_note::AddressNote;
     use aztec::{
         macros::{
-            functions::{allow_phase_change, external, initializer, view},
+            functions::{allow_phase_change, external, initializer, only_self, view},
             notes::note,
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
-        protocol::{
-            address::AztecAddress,
-            hash::poseidon2_hash,
-            traits::{Deserialize, Packable, Serialize},
-        },
-        state_vars::SinglePrivateImmutable,
+        protocol::{address::AztecAddress, hash::poseidon2_hash, traits::Serialize},
+        state_vars::PublicImmutable,
     };
     use compressed_string::FieldCompressedString;
 
-    #[derive(Eq, Serialize, Packable, Deserialize)]
-    #[note]
-    struct PasswordHashNote {
-        hash: Field,
-    }
+    // #[derive(Eq, Serialize, Packable, Deserialize)]
+    // #[note]
+    // struct PasswordHashNote {
+    //     hash: Field,
+    // }
 
     #[storage]
     struct Storage<Context> {
-        admin: SinglePrivateImmutable<AddressNote, Context>,
-        password: SinglePrivateImmutable<PasswordHashNote, Context>,
+        admin: PublicImmutable<AztecAddress, Context>,
+        password: PublicImmutable<Field, Context>,
     }
 
     ///////////////////////////////////////
@@ -40,13 +34,15 @@ pub contract PasswordFPC {
     #[initializer]
     fn constructor(password: str<31>) {
         let admin = self.msg_sender();
-        self.storage.admin.initialize(AddressNote { address: admin }).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
-        );
         let password_hash = get_password_hash(password);
-        self.storage.password.initialize(PasswordHashNote { hash: password_hash }).deliver(
-            MessageDelivery.ONCHAIN_CONSTRAINED,
-        );
+        self.enqueue(PasswordFPC::at(self.address)._set_storage(admin, password_hash))
+    }
+
+    #[external("public")]
+    #[only_self]
+    fn _set_storage(admin: AztecAddress, password_hash: Field) {
+        self.storage.admin.initialize(admin);
+        self.storage.password.initialize(password_hash)
     }
 
     ///////////////////////////////////////
@@ -57,7 +53,7 @@ pub contract PasswordFPC {
     #[allow_phase_change]
     fn fee_entrypoint_private(max_fee: u128, nonce: Field, password: str<31>) {
         let password_hash = get_password_hash(password);
-        assert(password_hash == self.storage.password.get_note().hash, "invalid password");
+        assert(password_hash == self.storage.password.read(), "invalid password");
         self.context.set_as_fee_payer();
         self.context.end_setup();
     }
@@ -66,7 +62,7 @@ pub contract PasswordFPC {
     #[allow_phase_change]
     fn fee_entrypoint_public(max_fee: u128, nonce: Field, password: str<31>) {
         let password_hash = get_password_hash(password);
-        assert(password_hash == self.storage.password.get_note().hash, "invalid password");
+        assert(password_hash == self.storage.password.read(), "invalid password");
         self.context.set_as_fee_payer();
         self.context.end_setup();
     }
