@@ -3,8 +3,141 @@ import {
   SimulateInteractionOptions,
   DeployMethod,
 } from "@aztec/aztec.js/contracts"
+import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/aztec.js/fields"
+import { createAztecNodeClient, type AztecNode } from "@aztec/aztec.js/node"
+import type { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 import { TxHash } from "@aztec/stdlib/tx"
+import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import {
+  CONTRACT_SERVICE_VERSION,
+  ContractService,
+  Network,
+  NodeContractServiceStorage,
+} from "@obsidion/sdk"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_CHAIN_ID,
+  L1_RPC_URL,
+} from "@obsidion/core/constants"
+import { FPCDeployer } from "../src/FPCDeployer.js"
+import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
+
+export interface FeesTestHarnessOptions {
+  simulatedSimulations?: boolean
+  sponsoredFpcAddress?: string
+}
+
+export interface FeesTestHarness {
+  node: AztecNode
+  wallet: ObsidionWalletTest
+  accounts: BaseAccount[]
+  deployerAccount: BaseAccount
+  recipientAccount: BaseAccount
+  contractService: ContractService
+  fpcDeployer: FPCDeployer
+  sponsoredFeePaymentMethod: FeePaymentMethod
+}
+
+export interface FeesTestHarnessWithBridge extends FeesTestHarness {
+  bridgeHandler: FeeJuiceBridgeHandler
+  feeJuiceContract: FeeJuiceContract
+}
+
+export async function setupFeesTestHarness(
+  options: FeesTestHarnessOptions = {},
+): Promise<FeesTestHarness> {
+  const node = createAztecNodeClient(AZTEC_NODE_URL)
+  const wallet = await ObsidionWalletTest.create(node)
+  if (options.simulatedSimulations ?? true) {
+    wallet.enableSimulatedSimulations()
+  }
+
+  const accountsData = await getInitialTestAccountsData()
+  const accounts = await Promise.all(
+    accountsData.map(async (accountData) => {
+      const manager = await wallet.createSchnorrAccount(
+        accountData.secret,
+        accountData.salt,
+        accountData.signingKey,
+      )
+      const completeAddress = await manager.getCompleteAddress()
+      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
+    }),
+  )
+  const deployerAccount = accounts[0]
+  const recipientAccount = accounts[1]
+  if (!deployerAccount || !recipientAccount) {
+    throw new Error("Expected at least two initial Aztec test accounts")
+  }
+
+  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
+
+  ContractService.resetInstance()
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    {
+      useHardcodedArtifact: isLocalArtifact,
+      useLocalArtifactForToken: isLocalArtifact,
+    },
+  )
+
+  const fpcDeployer = new FPCDeployer(wallet as unknown as ObsidionWalletBackend, contractService)
+
+  const sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+    options.sponsoredFpcAddress ?? process.env.SPONSORED_FPC_ADDRESS,
+  )
+
+  const harness: FeesTestHarness = {
+    node,
+    wallet,
+    accounts,
+    deployerAccount,
+    recipientAccount,
+    contractService,
+    fpcDeployer,
+    sponsoredFeePaymentMethod,
+  }
+
+  return harness
+}
+
+export async function setupFeesTestHarnessWithBridge(
+  options: FeesTestHarnessOptions = {},
+): Promise<FeesTestHarnessWithBridge> {
+  const harness = await setupFeesTestHarness(options)
+  const l1RpcUrl = L1_RPC_URL.LOCAL
+  const l1ChainId = L1_CHAIN_ID.LOCAL
+  const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+    ANVIL_TEST_MNEMONIC,
+    0,
+    l1RpcUrl,
+    l1ChainId,
+  )
+  const bridgeHandler = new FeeJuiceBridgeHandler(
+    harness.wallet as unknown as ObsidionWalletBackend,
+    l1Client,
+    l1RpcUrl,
+    l1ChainId,
+  )
+  const feeJuiceContract = await bridgeHandler.getFeeJuiceContractL2()
+
+  console.log("Bridging service initialized")
+
+  return {
+    ...harness,
+    bridgeHandler,
+    feeJuiceContract,
+  }
+}
 
 /**
  * Returns the current UTC date as a packed YYYYMMDD integer (e.g., 20260318).
@@ -19,9 +152,9 @@ export function getUtcDateInt(): number {
  * This aligns with the contract's `assert_fresh_app_attest_approval`, which reads
  * the anchor block header timestamp (sourced from Anvil/L1).
  */
-export async function getChainDateInt(
-  node: { getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined> },
-): Promise<number> {
+export async function getChainDateInt(node: {
+  getBlock(param: "latest"): Promise<{ timestamp: bigint } | undefined>
+}): Promise<number> {
   const block = await node.getBlock("latest")
   if (!block) throw new Error("No L2 block found — is the sandbox running?")
   const ts = Number(block.timestamp)

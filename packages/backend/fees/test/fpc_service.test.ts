@@ -1,83 +1,34 @@
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  FPCPaymentType,
-  getSponsoredFeePaymentMethod,
-  NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
-  ContractService,
-  Network,
-} from "@obsidion/sdk"
+import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { FPCDeployer } from "../src/FPCDeployer.js"
-import { ObsidionWalletTest } from "@obsidion/sdk/test"
+import type { FPCDeployer } from "../src/FPCDeployer.js"
+import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import { AZTEC_NODE_URL } from "@obsidion/core/constants"
-
-const SANDBOX_URL = AZTEC_NODE_URL
+import { setupFeesTestHarness } from "./utils.js"
 
 describe("FPCDeployer Integration Test", () => {
   let deployerAccount: BaseAccount
-  let contractService: ContractService
   let fpcDeployer: FPCDeployer
   let wallet: ObsidionWalletTest
+  let sponsoredFeePaymentMethod: FeePaymentMethod
 
   beforeAll(async () => {
-    const node = createAztecNodeClient(SANDBOX_URL)
-    wallet = await ObsidionWalletTest.create(node)
-    wallet.enableSimulatedSimulations()
-
-    const accountsData = await getInitialTestAccountsData()
-    const accounts = await Promise.all(
-      accountsData.map(async (accountData) => {
-        const manager = await wallet.createSchnorrAccount(
-          accountData.secret,
-          accountData.salt,
-          accountData.signingKey,
-        )
-        const completeAddress = await manager.getCompleteAddress()
-        return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
-      }),
-    )
-
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
-
-    ContractService.resetInstance()
-    contractService = ContractService.getInstance(
-      storage,
-      wallet.node,
-      wallet.pxe,
-      Network.SANDBOX,
-      {
-        useHardcodedArtifact: isLocalArtifact,
-        useLocalArtifactForToken: isLocalArtifact,
-      },
-    )
-
-    // Create FPCDeployer (non-singleton)
-    fpcDeployer = new FPCDeployer(
-      //@ts-ignore
-      wallet,
-      contractService,
-    )
-
-    // Register SponsoredFPC — use override address if sandbox differs from deterministic
-    await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
-
-    deployerAccount = accounts[0]
+    const harness = await setupFeesTestHarness()
+    wallet = harness.wallet
+    deployerAccount = harness.deployerAccount
+    fpcDeployer = harness.fpcDeployer
+    sponsoredFeePaymentMethod = harness.sponsoredFeePaymentMethod
   })
 
   describe("Sponsored FPC Deployment", () => {
     let sponsoredFPCAddress: AztecAddress
 
     it("should deploy a Sponsored FPC", async () => {
-      const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
       const sendOptions = {
         from: deployerAccount.getAddress(),
-        fee: { paymentMethod: sponsoredOptions },
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
       }
 
       const sponsoredFPC = await fpcDeployer.deploySponsoredFPC(
