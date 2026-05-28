@@ -125,6 +125,18 @@ fi
 # only changes when source under packages/{core,contracts,sdk,front-core,
 # l1-bridge,proving-progress} actually changes. A "nothing changed" deploy
 # now hits the cache and skips re-building entirely.
+#
+# `pnpm install` (WITHOUT the sdk build step) was re-added on 2026-05-28
+# for forge build below. Post-oxide-merge, packages/l1-bridge/foundry.toml
+# remappings resolve `@oz/`, `@aztec/`, etc. through
+# `node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/...`
+# — that path requires `pnpm install` to extract from the npm tarball.
+# Cache impact: zero. `**/node_modules` is in iac/backend-compose/.dockerignore,
+# so the host's node_modules never enters Docker's build context. The host's
+# install is purely transient for the forge build's use.
+# --ignore-scripts skips postinstall hooks that could mutate files outside
+# of node_modules and bust the Docker cache.
+sudo -u ubuntu pnpm -C "$REPO_PATH" install --frozen-lockfile --ignore-scripts
 
 # ens-gateway reads StealthDeposit bytecode at runtime via loadStealthDepositBytecode();
 # `out/` is gitignored and foundry isn't in the base image, so build on host before compose.
