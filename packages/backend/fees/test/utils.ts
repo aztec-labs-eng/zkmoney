@@ -28,7 +28,6 @@ import { FPCDeployer } from "../src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
 
 export interface FeesTestHarnessOptions {
-  simulatedSimulations?: boolean
   sponsoredFpcAddress?: string
 }
 
@@ -53,9 +52,6 @@ export async function setupFeesTestHarness(
 ): Promise<FeesTestHarness> {
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   const wallet = await ObsidionWalletTest.create(node)
-  if (options.simulatedSimulations ?? true) {
-    wallet.enableSimulatedSimulations()
-  }
 
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(

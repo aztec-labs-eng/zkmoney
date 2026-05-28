@@ -103,9 +103,12 @@ describe("L2Claimer retry + error classification (buildTeeOperation-backed)", ()
    * stubbed out. `buildTeeOperation` is mocked at the module level — tests
    * configure dispatch behavior per case via `mockSend.mockImplementation(...)`.
    */
-  function createClaimer(): L2Claimer {
+  function createClaimer(configOverrides: Partial<L2ClaimerConfig> = {}): L2Claimer {
     const mockSigner = { _name: "tee-signer" } as any
-    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, mockSigner, MOCK_CONFIG)
+    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, mockSigner, {
+      ...MOCK_CONFIG,
+      ...configOverrides,
+    })
 
     vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
     // Avoid `AssertedTokenContract.at` lookups — the mocked buildTeeOperation
@@ -186,11 +189,13 @@ describe("L2Claimer retry + error classification (buildTeeOperation-backed)", ()
     expect(mockSend).toHaveBeenCalledTimes(1)
   })
 
-  it("forwards feePaymentMethod into buildTeeOperation's L2SubmitContext", async () => {
+  it("forwards feePaymentMethod into buildTeeOperation's L2SubmitContext (sandbox)", async () => {
+    // On sandbox the claimer forwards the passed method verbatim into the ctx;
+    // testnet+ replaces it with a PasswordFPCPaymentMethod (covered separately).
     const mockFeeMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
     mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xwithfee" } } })
 
-    const claimer = createClaimer()
+    const claimer = createClaimer({ network: Network.SANDBOX, passwordFpc: undefined })
     await claimer.claimPrivate(makeClaimParams(), mockFeeMethod as any)
 
     const [ctx] = mockBuildTeeOperation.mock.calls[0]!
@@ -229,8 +234,8 @@ describe("L2Claimer retry + error classification (buildTeeOperation-backed)", ()
 
   it("inflates maxFeesPerGas with the claim multiplier and refreshes per attempt", async () => {
     // Two distinct minFee samples to verify the relayer refetches per attempt
-    // rather than caching the first value. The relayer multiplies by 4× and
-    // packages into a GasSettings on the `.send()` fee.
+    // rather than caching the first value. The relayer escalates by 2**attempt
+    // (1×, 2×, 4×) and packages into a GasSettings on the `.send()` fee.
     const minFeesAttempt1 = new GasFees(10, 20)
     const minFeesAttempt2 = new GasFees(40, 80)
     mockWallet.node.getCurrentMinFees = vi
@@ -250,68 +255,49 @@ describe("L2Claimer retry + error classification (buildTeeOperation-backed)", ()
 
     expect(mockWallet.node.getCurrentMinFees).toHaveBeenCalledTimes(2)
     expect(mockSend).toHaveBeenCalledTimes(2)
-    // Attempt 1: 4× of (10, 20) = (40, 80).
+    // Attempt 0: 1× of (10, 20) = (10, 20).
     const fee1 = (mockSend.mock.calls[0]![0] as any).fee
-    expect(fee1.gasSettings.maxFeesPerGas.feePerDaGas).toBe(40n)
-    expect(fee1.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(80n)
-    // Attempt 2: 4× of (40, 80) = (160, 320) — proves a fresh read happened.
+    expect(fee1.gasSettings.maxFeesPerGas.feePerDaGas).toBe(10n)
+    expect(fee1.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(20n)
+    // Attempt 1: 2× of the freshly-read (40, 80) = (80, 160) — proves a fresh read happened.
     const fee2 = (mockSend.mock.calls[1]![0] as any).fee
-    expect(fee2.gasSettings.maxFeesPerGas.feePerDaGas).toBe(160n)
-    expect(fee2.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(320n)
+    expect(fee2.gasSettings.maxFeesPerGas.feePerDaGas).toBe(80n)
+    expect(fee2.gasSettings.maxFeesPerGas.feePerL2Gas).toBe(160n)
   })
 
   it("pays via the PasswordFPC on testnet+ (ignoring any passed sponsored method)", async () => {
     // On testnet+ the claimer is authoritative: it builds a PasswordFPCPaymentMethod from its
     // config per attempt and must NOT use a passed-in method (which would be the drainable sponsor).
     const passedMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
+    mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xwithfee" } } })
 
-    const sendSpy = vi.fn().mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xwithfee" } },
-    })
-
-    const claimer = createClaimer(sendSpy)
+    const claimer = createClaimer()
     await claimer.claimPrivate(makeClaimParams(), passedMethod as any)
 
-    const sendOpts = sendSpy.mock.calls[0][0]
+    const sendOpts = mockSend.mock.calls[0]![0] as any
     expect(sendOpts.fee.paymentMethod).toBeInstanceOf(PasswordFPCPaymentMethod)
     expect(sendOpts.fee.paymentMethod).not.toBe(passedMethod)
     expect(sendOpts.fee.gasSettings).toBeDefined()
   })
 
   it("fails closed on testnet+ when the PasswordFPC source is missing", async () => {
-    const sendSpy = vi.fn().mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xnever" } },
-    })
-    // Construct a claimer whose config has no passwordFpc on a testnet network.
-    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, {
-      ...MOCK_CONFIG,
-      passwordFpc: undefined,
-    })
-    vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
-    ;(claimer as any).bridgeContract = createMockBridge(sendSpy)
+    // No passwordFpc on a testnet network → reject before any dispatch.
+    const claimer = createClaimer({ passwordFpc: undefined })
 
     await expect(claimer.claimPrivate(makeClaimParams())).rejects.toThrow(
       /PasswordFPC not configured/,
     )
-    expect(sendSpy).not.toHaveBeenCalled()
+    expect(mockSend).not.toHaveBeenCalled()
   })
 
   it("uses the passed sponsored method on sandbox (default-sponsor path unchanged)", async () => {
     const sponsoredMethod = { getAsset: vi.fn(), getFeePayer: vi.fn() }
-    const sendSpy = vi.fn().mockResolvedValue({
-      receipt: { txHash: { toString: () => "0xsandbox" } },
-    })
-    const claimer = new L2Claimer(mockWallet as any, mockAdmin as any, {
-      ...MOCK_CONFIG,
-      network: Network.SANDBOX,
-      passwordFpc: undefined,
-    })
-    vi.spyOn(claimer, "waitForMessageConsumable").mockResolvedValue()
-    ;(claimer as any).bridgeContract = createMockBridge(sendSpy)
+    mockSend.mockResolvedValue({ receipt: { txHash: { toString: () => "0xsandbox" } } })
 
+    const claimer = createClaimer({ network: Network.SANDBOX, passwordFpc: undefined })
     await claimer.claimPrivate(makeClaimParams(), sponsoredMethod as any)
 
-    const sendOpts = sendSpy.mock.calls[0][0]
+    const sendOpts = mockSend.mock.calls[0]![0] as any
     expect(sendOpts.fee.paymentMethod).toBe(sponsoredMethod)
   })
 })
