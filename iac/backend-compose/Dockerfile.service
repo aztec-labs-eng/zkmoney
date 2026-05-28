@@ -108,6 +108,12 @@ WORKDIR /repo
 # Resolved deps from stage 1 (workspace symlinks + .pnpm store layout).
 COPY --from=deps /repo/node_modules ./node_modules
 COPY --from=deps /repo/packages ./packages
+# Bring vendor/ forward from deps so the per-package node_modules created by
+# `pnpm install` (e.g. vendor/oxide/yarn-project/tee-attestation/node_modules/)
+# are present in the build stage. The subsequent `COPY vendor vendor` from
+# the build context overlays real source files on top — Docker COPY does NOT
+# delete existing files at paths not present in src, so node_modules persists.
+COPY --from=deps /repo/vendor ./vendor
 
 # Now the real source tree on top. node_modules layer above stays cached
 # regardless of source edits — only this COPY's hash changes.
@@ -120,9 +126,10 @@ COPY packages packages
 # vendor/oxide ships @oxide/* workspace packages (TS sources under
 # yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
 # pulls @oxide/* via workspace symlinks and runs build-oxide-tee.mjs which
-# compiles the l1-contracts sources + emits TS ABIs. iac/backend-compose/.dockerignore
-# allows the relevant vendor/ subtree while excluding nested .git, node_modules,
-# out, dest noise.
+# compiles the l1-contracts sources + emits TS ABIs. The .dockerignore
+# allows the relevant vendor/ subtree while excluding nested .git,
+# node_modules, out, dest noise — the per-package node_modules from deps
+# stage above survives this overlay (COPY merges, doesn't delete).
 COPY vendor vendor
 
 # Build the SDK chain. pnpm walks workspace topology to compile in the right
