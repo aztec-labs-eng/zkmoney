@@ -40,12 +40,17 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
 WORKDIR /repo
 
 # Extract just the manifests via tar (preserves directory structure).
+# vendor/oxide/yarn-project/* are listed in pnpm-workspace.yaml; their
+# package.json files MUST land in /repo for pnpm install to walk the workspace.
+# yarn-project packages use `dest/` (not `dist/`) for build output — exclude
+# both so we don't capture stale build artifacts as manifests.
 RUN --mount=type=bind,source=.,target=/src,readonly \
     cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
  && cd /src \
- && find packages -name 'package.json' \
+ && find packages vendor/oxide -name 'package.json' \
       -not -path '*/node_modules/*' \
       -not -path '*/dist/*' \
+      -not -path '*/dest/*' \
       -print0 \
     | tar --null -czf - -T - \
     | tar -xzf - -C /repo/
@@ -68,7 +73,29 @@ FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+# yarn@4.5.2 is the packageManager pinned by vendor/oxide/l1-contracts/package.json;
+# build-oxide-tee.mjs (l1-bridge's prebuild) shells out to `yarn install` there
+# to pull @aztec/l1-artifacts whose source TEEPortal.sol consumes via remappings.
+# Pre-prepared at image-build time so the runtime yarn invocation doesn't
+# need to download yarn from corepack on first use.
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
+
+# Foundry (forge) is needed by build-oxide-tee.mjs to compile
+# vendor/oxide/l1-contracts/ and its nested nitro-validator/. Pull from the
+# rolling `nightly` GitHub release tag — no GH API call needed (vs. foundryup's
+# rate-limited /releases/latest call). curl + git + ca-certificates also needed
+# at runtime by foundry. Pinned to /opt/foundry to avoid PATH games.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends curl ca-certificates git \
+ && rm -rf /var/lib/apt/lists/* \
+ && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/nightly/foundry_nightly_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
+ && mkdir -p /opt/foundry/bin \
+ && tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin \
+ && rm /tmp/foundry.tar.gz \
+ && ln -s /opt/foundry/bin/forge /usr/local/bin/forge \
+ && ln -s /opt/foundry/bin/cast /usr/local/bin/cast \
+ && ln -s /opt/foundry/bin/anvil /usr/local/bin/anvil \
+ && forge --version
 
 WORKDIR /repo
 
@@ -84,6 +111,13 @@ COPY --from=deps /repo/packages ./packages
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY packages packages
+# vendor/oxide ships @oxide/* workspace packages (TS sources under
+# yarn-project/*) AND foundry sources under l1-contracts/. The SDK build chain
+# pulls @oxide/* via workspace symlinks and runs build-oxide-tee.mjs which
+# compiles the l1-contracts sources + emits TS ABIs. iac/backend-compose/.dockerignore
+# allows the relevant vendor/ subtree while excluding nested .git, node_modules,
+# out, dest noise.
+COPY vendor vendor
 
 # Build the SDK chain. pnpm walks workspace topology to compile in the right
 # order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
