@@ -7,9 +7,10 @@
  *     device — registers a fresh installation on the XMTP identity ledger),
  *     `Client.build()` on warm start (offline, loads the cached inbox/DB
  *     without touching the network or requesting a signature).
- *   - Persist the minimum state needed for warm start: `inboxId` + the 32-byte
- *     `dbEncryptionKey`. Stored in AsyncStorage for the prototype — moving to
- *     Keychain later is a drop-in replacement for the storage adapter.
+ *   - Persist the minimum state needed for warm start: `inboxId` (in
+ *     AsyncStorage). The 32-byte `dbEncryptionKey` is NOT persisted — it is
+ *     derived deterministically from the master secret on every launch via
+ *     `deriveKeyFromSecret(secret, "xmtp-store")`.
  *   - Basic primitives the rest of the app needs: resolve reachability,
  *     open a DM, send a typed or text message.
  *
@@ -35,6 +36,7 @@ import {
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import { AztecSendTransferContentTypeId, type AztecSendTransferContent } from "@obsidion/sdk"
+import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
@@ -43,8 +45,16 @@ import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
 // Storage
 // ────────────────────────────────────────────────────────────────────────────
 
-const STORAGE_KEY_INBOX_ID = "xmtp.v1.inboxId"
-const STORAGE_KEY_DB_ENCRYPTION_KEY = "xmtp.v1.dbEncryptionKeyHex"
+// Bumped v1 → v2 alongside the switch to a deterministic, master-secret-derived
+// dbEncryptionKey: a device that cached a v1 inboxId also has a local DB
+// encrypted under the OLD random key, which the new derived key can't open. The
+// v2 key makes such a device ignore the stale inboxId and cold-start cleanly
+// (Client.create rebuilds the DB) instead of failing warm-start (Client.build).
+const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
+
+// Derived-key domain for the XMTP local-store encryption key. Typed against
+// KnownDerivedKeyDomain so renaming/removing the domain is a compile error.
+const XMTP_STORE_KEY_DOMAIN: KnownDerivedKeyDomain = "xmtp-store"
 
 type XmtpEnv = "dev" | "production" | "local"
 
@@ -297,7 +307,7 @@ export class XmtpClientManager {
       const signerBundle = createXmtpSignerFromSecret(secret)
       this.signerBundle = signerBundle
 
-      const dbEncryptionKey = await loadOrCreateDbEncryptionKey()
+      const dbEncryptionKey = await deriveKeyFromSecret(secret, XMTP_STORE_KEY_DOMAIN)
       const cachedInboxId = await AsyncStorage.getItem(STORAGE_KEY_INBOX_ID)
 
       const client = cachedInboxId
@@ -367,50 +377,11 @@ export class XmtpClientManager {
 }
 
 // ────────────────────────────────────────────────────────────────────────────
-// dbEncryptionKey handling
+// dbEncryptionKey
 // ────────────────────────────────────────────────────────────────────────────
-
-/**
- * Load the 32-byte DB encryption key from AsyncStorage, generating + persisting
- * one on first run. XMTP's `Client.create / build` enforces exactly 32 bytes.
- *
- * TODO(prototype → production): move this to the iOS Keychain via a generic
- * `SecureKeys.storeSecret(label, hex)` API once we extend the native bridge.
- * AsyncStorage is acceptable today because iOS Data Protection already
- * encrypts the AsyncStorage file at rest when the device is locked.
- */
-async function loadOrCreateDbEncryptionKey(): Promise<Uint8Array> {
-  const existingHex = await AsyncStorage.getItem(STORAGE_KEY_DB_ENCRYPTION_KEY)
-  if (existingHex) {
-    const bytes = hexToBytes(existingHex)
-    if (bytes.length === 32) return bytes
-    console.warn("[XmtpClientManager] stored dbEncryptionKey is not 32 bytes — regenerating")
-  }
-
-  const fresh = randomBytes32()
-  await AsyncStorage.setItem(STORAGE_KEY_DB_ENCRYPTION_KEY, bytesToHex(fresh))
-  return fresh
-}
-
-function randomBytes32(): Uint8Array {
-  // `react-native-get-random-values` is already a global polyfill in the
-  // app entry (side-effect import), so `crypto.getRandomValues` is available.
-  const bytes = new Uint8Array(32)
-  crypto.getRandomValues(bytes)
-  return bytes
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-}
-
-function hexToBytes(hex: string): Uint8Array {
-  const clean = hex.startsWith("0x") ? hex.slice(2) : hex
-  const out = new Uint8Array(clean.length / 2)
-  for (let i = 0; i < out.length; i++) {
-    out[i] = parseInt(clean.substring(i * 2, i * 2 + 2), 16)
-  }
-  return out
-}
+//
+// The 32-byte XMTP DB encryption key is derived deterministically from the
+// master secret via the shared `deriveKeyFromSecret(secret, "xmtp-store")`
+// (front-core) — see the `initializeClient` call site. It is NOT persisted:
+// re-derived on every launch, matching how every other wallet secret (the XMTP
+// signer identity, the pending-tx-store key) is handled. No AsyncStorage blob.

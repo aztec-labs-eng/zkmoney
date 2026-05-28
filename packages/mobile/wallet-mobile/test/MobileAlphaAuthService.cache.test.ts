@@ -42,14 +42,35 @@ vi.mock("@obsidion/sdk", () => ({
   WebAuthnAlphaAuthProvider: class {},
 }))
 
-vi.mock("@obsidion/front-core", () => ({
-  AccountStorage: { get: () => ({ getWebAuthnDataForCurrentAccount: async () => undefined }) },
-  // After the F2 fix, MobileAlphaAuthService imports DOMAIN_SEPARATORS from
-  // @obsidion/front-core instead of owning the table locally.
-  DOMAIN_SEPARATORS: {
-    "pending-store": 0x70535443,
-  },
-}))
+vi.mock("@obsidion/front-core", () => {
+  // Declared INSIDE the factory: vi.mock is hoisted, so referencing a top-level
+  // const here would hit the TDZ.
+  const DOMAIN_SEPARATORS = { "pending-store": 0x70535443 } as Record<string, number>
+  return {
+    AccountStorage: { get: () => ({ getWebAuthnDataForCurrentAccount: async () => undefined }) },
+    // MobileAlphaAuthService imports DOMAIN_SEPARATORS from @obsidion/front-core
+    // (for its early unknown-domain guard) instead of owning the table locally.
+    DOMAIN_SEPARATORS,
+    // `getDerivedKey` now delegates to the shared `deriveKeyFromSecret`. Mirror
+    // the real helper here, but dynamically import the MOCKED poseidon at call
+    // time so the deterministic-fake derivation and the poseidon call-count /
+    // fence assertions below keep working. (importActual would pull the real
+    // poseidon, which can't serialize the mocked Fr.)
+    deriveKeyFromSecret: async (secret: { toBuffer: () => Buffer }, domain: string) => {
+      const separator = DOMAIN_SEPARATORS[domain]
+      if (separator === undefined) {
+        throw new Error(`Unknown derived-key domain: ${domain}`)
+      }
+      const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")
+      const derivedFr = await poseidon2HashWithSeparator([secret], separator)
+      const key = new Uint8Array(derivedFr.toBuffer())
+      if (key.length !== 32) {
+        throw new Error(`Derived key for domain "${domain}" must be 32 bytes (got ${key.length})`)
+      }
+      return key
+    },
+  }
+})
 
 const loadMasterSecretMock = vi.fn(async (): Promise<string | null> => null)
 const storeMasterSecretMock = vi.fn(async (_hex: string): Promise<void> => undefined)
