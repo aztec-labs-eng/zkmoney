@@ -3,7 +3,7 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {TEEPortal} from "@oxide/TEEPortal.sol";
-import {MockPredicate} from "@oxide/mocks/MockPredicate.sol";
+import {MockPredicate} from "@shared-l1/mocks/MockPredicate.sol";
 
 /**
  * @title TEEPortalCompileGate
