@@ -42,14 +42,35 @@ vi.mock("@obsidion/sdk", () => ({
   WebAuthnAlphaAuthProvider: class {},
 }))
 
-vi.mock("@obsidion/front-core", () => ({
-  AccountStorage: { get: () => ({ getWebAuthnDataForCurrentAccount: async () => undefined }) },
-  // After the F2 fix, MobileAlphaAuthService imports DOMAIN_SEPARATORS from
-  // @obsidion/front-core instead of owning the table locally.
-  DOMAIN_SEPARATORS: {
-    "pending-store": 0x70535443,
-  },
-}))
+vi.mock("@obsidion/front-core", () => {
+  // Declared INSIDE the factory: vi.mock is hoisted, so referencing a top-level
+  // const here would hit the TDZ.
+  const DOMAIN_SEPARATORS = { "pending-store": 0x70535443 } as Record<string, number>
+  return {
+    AccountStorage: { get: () => ({ getWebAuthnDataForCurrentAccount: async () => undefined }) },
+    // MobileAlphaAuthService imports DOMAIN_SEPARATORS from @obsidion/front-core
+    // (for its early unknown-domain guard) instead of owning the table locally.
+    DOMAIN_SEPARATORS,
+    // `getDerivedKey` now delegates to the shared `deriveKeyFromSecret`. Mirror
+    // the real helper here, but dynamically import the MOCKED poseidon at call
+    // time so the deterministic-fake derivation and the poseidon call-count /
+    // fence assertions below keep working. (importActual would pull the real
+    // poseidon, which can't serialize the mocked Fr.)
+    deriveKeyFromSecret: async (secret: { toBuffer: () => Buffer }, domain: string) => {
+      const separator = DOMAIN_SEPARATORS[domain]
+      if (separator === undefined) {
+        throw new Error(`Unknown derived-key domain: ${domain}`)
+      }
+      const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")
+      const derivedFr = await poseidon2HashWithSeparator([secret], separator)
+      const key = new Uint8Array(derivedFr.toBuffer())
+      if (key.length !== 32) {
+        throw new Error(`Derived key for domain "${domain}" must be 32 bytes (got ${key.length})`)
+      }
+      return key
+    },
+  }
+})
 
 const loadMasterSecretMock = vi.fn(async (): Promise<string | null> => null)
 const storeMasterSecretMock = vi.fn(async (_hex: string): Promise<void> => undefined)
@@ -242,12 +263,16 @@ describe("MobileAlphaAuthService — in-flight de-duplication (FaceID prompt col
 
     // Defer the derivation so both callers race the in-flight promise.
     let resolveDerive: (v: { toBuffer: () => Buffer }) => void
-    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
-      () =>
-        new Promise<{ toBuffer: () => Buffer }>((resolve) => {
-          resolveDerive = resolve
-        }) as unknown as ReturnType<typeof poseidon2HashWithSeparator>,
-    )
+    let markDeriveStarted: () => void = () => {}
+    const deriveStarted = new Promise<void>((resolve) => {
+      markDeriveStarted = resolve
+    })
+    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(() => {
+      markDeriveStarted()
+      return new Promise<{ toBuffer: () => Buffer }>((resolve) => {
+        resolveDerive = resolve
+      }) as unknown as ReturnType<typeof poseidon2HashWithSeparator>
+    })
     const svc = new MobileAlphaAuthService()
 
     // Warm the MSK cache first so getDerivedKey doesn't dedup at the MSK
@@ -258,11 +283,9 @@ describe("MobileAlphaAuthService — in-flight de-duplication (FaceID prompt col
     const p2 = svc.getDerivedKey("pending-store")
     const p3 = svc.getDerivedKey("pending-store")
 
-    // The derived-key body is also deferred to a microtask. Flush both the
-    // body's `Promise.resolve().then` AND its first internal `await` so all
-    // three callers register before we resolve. setTimeout(0) drains both
-    // microtask + macrotask queues.
-    await new Promise((r) => setTimeout(r, 0))
+    // Wait for the mocked derivation itself instead of relying on a fixed
+    // event-loop tick; Vite's dynamic import scheduling can vary in CI.
+    await deriveStarted
     expect(vi.mocked(poseidon2HashWithSeparator)).toHaveBeenCalledTimes(1)
 
     const out = new Uint8Array(32)
@@ -357,19 +380,23 @@ describe("MobileAlphaAuthService — clear() during in-flight work", () => {
     loadMasterSecretMock.mockResolvedValue(MSK_HEX_A)
 
     let resolveDerive: (v: { toBuffer: () => Buffer }) => void
-    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
-      () =>
-        new Promise<{ toBuffer: () => Buffer }>((resolve) => {
-          resolveDerive = resolve
-        }) as unknown as ReturnType<typeof poseidon2HashWithSeparator>,
-    )
+    let markDeriveStarted: () => void = () => {}
+    const deriveStarted = new Promise<void>((resolve) => {
+      markDeriveStarted = resolve
+    })
+    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(() => {
+      markDeriveStarted()
+      return new Promise<{ toBuffer: () => Buffer }>((resolve) => {
+        resolveDerive = resolve
+      }) as unknown as ReturnType<typeof poseidon2HashWithSeparator>
+    })
 
     const svc = new MobileAlphaAuthService()
     await svc.getSecretKey()
 
     const inFlight = svc.getDerivedKey("pending-store")
-    // Let the body reach its first await so the derivation is actually pending.
-    await new Promise((r) => setTimeout(r, 0))
+    // Let the body reach the mocked derivation so it is actually pending.
+    await deriveStarted
     svc.clear()
     const out = new Uint8Array(32)
     out[0] = PENDING_STORE_SEPARATOR & 0xff

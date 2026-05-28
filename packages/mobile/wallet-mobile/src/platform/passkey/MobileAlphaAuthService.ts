@@ -1,12 +1,11 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import {
   AlphaAuthService,
   AlphaAuthProvider,
   WebAuthnAlphaAuthProvider,
   WebAuthnSignResult,
 } from "@obsidion/sdk"
-import { AccountStorage, DOMAIN_SEPARATORS } from "@obsidion/front-core"
+import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
 
@@ -155,8 +154,10 @@ export class MobileAlphaAuthService implements AlphaAuthService {
    * Cached for the process lifetime alongside the MSK.
    */
   async getDerivedKey(domain: string): Promise<Uint8Array> {
-    const separator = DOMAIN_SEPARATORS[domain]
-    if (separator === undefined) {
+    // Validate before any vault access so an unknown domain rejects without a
+    // (biometric) Keychain read. The actual derivation is delegated to the
+    // shared `deriveKeyFromSecret` below.
+    if (DOMAIN_SEPARATORS[domain] === undefined) {
       throw new Error(`Unknown derived-key domain: ${domain}`)
     }
 
@@ -182,8 +183,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
         if (!fr) {
           throw new Error("Master secret not available; cannot derive key")
         }
-        const derivedFr = await poseidon2HashWithSeparator([fr], separator)
-        const derived = new Uint8Array(derivedFr.toBuffer())
+        const derived = await deriveKeyFromSecret(fr, domain)
         if (this.inFlightDerivedKeys.get(domain) !== promise) return derived
         this.cachedDerivedKeys.set(domain, derived)
         return derived
