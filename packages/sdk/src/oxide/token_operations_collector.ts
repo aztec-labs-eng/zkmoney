@@ -20,6 +20,7 @@ import { ARCHIVE_HEIGHT } from "@aztec/constants"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { MembershipWitness } from "@aztec/foundation/trees"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/foundation/eth-address"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import {
   type BlockHeader,
@@ -91,12 +92,13 @@ const NULLIFICATION_EFFECT_LEN = 13
 const INSERTION_EFFECT_LEN = 5
 
 // WithdrawalEffect serialization layout (from effects.nr):
-//   [0] typ (u8), [1] recipient (EthAddress), [2] amount (u128)
-const WITHDRAWAL_EFFECT_LEN = 3
+//   [0] typ (u8), [1] recipient (EthAddress as Field), [2] amount (u128), [3] randomness (Field)
+const WITHDRAWAL_EFFECT_LEN = 4
 
 export interface CollectedTokenEffects {
   nullifiedNotes: NullificationEffectData[]
   createdNotes: NoteData[]
+  withdrawals: OutboxExit[]
   /**
    * Notes whose insertion was squashed against a same-tx, same-phase nullification. The kernel
    * makes these transient (never lands them in the note hash tree), but the contract still
@@ -141,6 +143,7 @@ export function collectTokenEffects(
 
   const nullifiedNotes: NullificationEffectData[] = []
   const createdNotes: NoteData[] = []
+  const withdrawals: OutboxExit[] = []
 
   for (const effect of tokenOffchainEffects) {
     if (effect.data.length === 0) {
@@ -162,14 +165,14 @@ export function collectTokenEffects(
         break
       }
       case WITHDRAWAL_EFFECT_TYPE:
-        // TODO: Not necessary to collect withdrawal effects for now.
+        withdrawals.push(parseWithdrawalEffect(effect.data))
         break
       default:
         throw new Error(`Unknown effect type ${typ}`)
     }
   }
 
-  return squashTransientPairs(nullifiedNotes, createdNotes)
+  return squashTransientPairs(nullifiedNotes, createdNotes, withdrawals)
 }
 
 /**
@@ -217,9 +220,14 @@ export async function buildTokenOperation(
       // A block's own hash isn't in its own archive, so when the creation's anchor equals the
       // operation's anchor, no real witness exists. The signer short-circuits on equality and
       // never consults the witness, so we stuff in a zero-filled placeholder in that case.
-      const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(anchorBlockHash)
+      const anchorBlockHashMembershipWitness = creationMetadata.anchorBlockHash.equals(
+        anchorBlockHash,
+      )
         ? MembershipWitness.empty(ARCHIVE_HEIGHT)
-        : await node.getBlockHashMembershipWitness(anchorBlockHash, creationMetadata.anchorBlockHash)
+        : await node.getBlockHashMembershipWitness(
+            anchorBlockHash,
+            creationMetadata.anchorBlockHash,
+          )
       if (!anchorBlockHashMembershipWitness) {
         throw new Error(
           `Creation anchor block ${creationMetadata.anchorBlockHash} is not an ancestor of operation anchor block ${anchorBlockHash}`,
@@ -276,7 +284,9 @@ function isTokenAccountingEffect(data: Fr[]): boolean {
 
 function parseNullificationEffect(data: Fr[]): NullificationEffectData {
   if (data.length !== NULLIFICATION_EFFECT_LEN) {
-    throw new Error(`Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`)
+    throw new Error(
+      `Expected ${NULLIFICATION_EFFECT_LEN} fields for NullificationEffect, got ${data.length}`,
+    )
   }
   return {
     amount: data[1]!,
@@ -298,13 +308,28 @@ function parseNullificationEffect(data: Fr[]): NullificationEffectData {
 
 function parseInsertionEffect(data: Fr[]): InsertionEffectData {
   if (data.length !== INSERTION_EFFECT_LEN) {
-    throw new Error(`Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`)
+    throw new Error(
+      `Expected ${INSERTION_EFFECT_LEN} fields for InsertionEffect, got ${data.length}`,
+    )
   }
   return {
     amount: data[1]!,
     owner: AztecAddress.fromField(data[2]!),
     randomness: data[3]!,
     storageSlot: data[4]!,
+  }
+}
+
+function parseWithdrawalEffect(data: Fr[]): OutboxExit {
+  if (data.length !== WITHDRAWAL_EFFECT_LEN) {
+    throw new Error(
+      `Expected ${WITHDRAWAL_EFFECT_LEN} fields for WithdrawalEffect, got ${data.length}`,
+    )
+  }
+  return {
+    l1Recipient: EthAddress.fromField(data[1]!),
+    amount: data[2]!.toBigInt(),
+    randomness: data[3]!,
   }
 }
 
@@ -319,6 +344,7 @@ function parseInsertionEffect(data: Fr[]): InsertionEffectData {
 function squashTransientPairs(
   nullifiedNotes: NullificationEffectData[],
   createdNotes: NoteData[],
+  withdrawals: OutboxExit[],
 ): CollectedTokenEffects {
   const insertionsByKey = new Map<string, number[]>()
   createdNotes.forEach((note, i) => {
@@ -362,9 +388,22 @@ function squashTransientPairs(
   createdNotes.forEach((note, i) => {
     ;(squashedInsertionIndices.has(i) ? squashedTransientNotes : remainingCreated).push(note)
   })
-  return { nullifiedNotes: remainingNullified, createdNotes: remainingCreated, squashedTransientNotes }
+  return {
+    nullifiedNotes: remainingNullified,
+    createdNotes: remainingCreated,
+    withdrawals,
+    squashedTransientNotes,
+  }
 }
 
-function noteKey({ owner, randomness, amount }: { owner: AztecAddress; randomness: Fr; amount: Fr }): string {
+function noteKey({
+  owner,
+  randomness,
+  amount,
+}: {
+  owner: AztecAddress
+  randomness: Fr
+  amount: Fr
+}): string {
   return `${owner.toString()}:${randomness.toString()}${amount}`
 }

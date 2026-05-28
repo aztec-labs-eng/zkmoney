@@ -8,9 +8,9 @@
  *   1. `nitroValidator.decodeAttestationTbs(fixture.attestationCose)`
  *      — pure read against the on-chain validator; splits COSE_Sign1 into
  *      the (tbs, signature) pair `registerTee` expects.
- *   2. `portal.setApprovedTeePcr0(hashPcr0(pcr0), true)`
+ *   2. `portal.approveTeePcr0(hashPcr0(pcr0))`
  *      — owner-only; allowlists the fixture's PCR0 so the validator accepts.
- *   3. `portal.registerTee(tbs, signature, pubX, pubY, x25519)`
+ *   3. `portal.registerTee(tbs, signature, pubX, pubY, encPubX, encPubY)`
  *      — permissionless; validates attestation, emits `TEEAdded`, enqueues
  *      an L1→L2 `register_signer` message in the inbox. The portal derives
  *      the eth address from the secp256k1 pubkey on-chain — callers no
@@ -114,11 +114,11 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   // matches what `TEERegistrationLib._verifyAttestationTbs` recomputes.
   const pcr0Hash = hashPcr0(pcr0)
   logger.info(`Allowlisting PCR0 ${pcr0Hash.toString()} on portal ${portal.address.toString()}`)
-  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true })
+  await portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true })
 
   // Step 3: register on L1. Decoded TEEAdded event carries the inbox key+leaf
   // we need to consume on L2. The portal derives the eth address on-chain
-  // from the secp256k1 pubkey — `registerTee` takes 5 args, not 6.
+  // from the secp256k1 pubkey.
   logger.info(
     `Registering TEE: eth=${signer.ethAddress.toString()}, pubKeyX=${signer.publicKey.x.toString()}`,
   )
@@ -127,7 +127,8 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     signature,
     signer.publicKey.x,
     signer.publicKey.y,
-    signer.encryptionPublicKey,
+    signer.encryptionPublicKey.x,
+    signer.encryptionPublicKey.y,
     { waitForReceipt: true },
   )
   if (!teeAdded) {
@@ -155,11 +156,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
 
   // Step 5: consume on L2 — flips `approved_signers[poseidon2(x,y)]` to true.
   logger.info("Consuming registration message on L2")
-  const bridge = AssertedTokenContract.at(
-    l2BridgeAddress,
-    params.bridgeArtifact,
-    params.wallet,
-  )
+  const bridge = AssertedTokenContract.at(l2BridgeAddress, params.bridgeArtifact, params.wallet)
 
   // Match L2Claimer's fee shape: use current minimum fees with a small buffer.
   const minFees = await params.wallet.node.getCurrentMinFees()
@@ -178,13 +175,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const { hi: pubKeyYHi, lo: pubKeyYLo } = splitSecpCoord(signer.publicKey.y)
 
   const { receipt } = await bridge.methods
-    .consume_signer_registration(
-      pubKeyXHi,
-      pubKeyXLo,
-      pubKeyYHi,
-      pubKeyYLo,
-      new Fr(leafIndex),
-    )
+    .consume_signer_registration(pubKeyXHi, pubKeyXLo, pubKeyYHi, pubKeyYLo, new Fr(leafIndex))
     .send(sendOptions)
 
   logger.info(`consume_signer_registration landed in tx ${receipt.txHash.toString()}`)
@@ -228,6 +219,8 @@ async function waitForL1ToL2MessageConsumable(args: {
     }
   }
   throw new Error(
-    `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${args.timeoutSeconds}s`,
+    `registerTeeSigner: timed out waiting for L1→L2 register_signer message ${messageHash.toString()} after ${
+      args.timeoutSeconds
+    }s`,
   )
 }

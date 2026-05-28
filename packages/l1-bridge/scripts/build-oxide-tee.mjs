@@ -8,21 +8,22 @@
 // We compile each directly with the locally-hoisted tsc instead.
 //
 // Builds the full subset needed by oxide-client::submit():
-//   1. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
+//   1. Initialize the nested oxide submodules needed by Foundry.
+//   2. `yarn install` inside vendor/oxide/l1-contracts (pulls @aztec/l1-artifacts
 //      whose sources @oxide/l1-contracts and TEEPortal.sol consume via remappings).
-//   2. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
+//   3. `forge build` inside vendor/oxide/l1-contracts/lib/nitro-validator/
 //      (produces CertManager.json + NitroValidator.json that gen_abis.mjs reads).
-//   3. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
-//   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
+//   4. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
+//   5. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
-//   5. Stub both escape-door artifacts under
-//      `vendor/oxide/noir-projects/{frozen_notes,frozen_message}_escape_door/target/`
+//   6. Stub the escape-door artifacts under
+//      `vendor/oxide/noir-projects/{frozen_notes,frozen_message,unprocessed_message}_escape_door/target/`
 //      — needed only because oxide-client's index re-exports modules that
 //      JSON-import these. The frozen-archive path isn't exercised here;
 //      runtime values are unused.
-//   6. tsc-build each yarn-project/ package in topological order.
+//   7. tsc-build each yarn-project/ package in topological order.
 //
-// Steps 1-5 are gated by sentinel files so subsequent runs short-circuit;
+// Steps 1-6 are gated by sentinel files so subsequent runs short-circuit;
 // the script is idempotent and a full from-cold run is ~60-120s.
 
 import { execFileSync } from "node:child_process"
@@ -36,13 +37,13 @@ const VENDOR_ROOT = resolve(REPO_ROOT, "vendor/oxide")
 const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
 const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
+const L1_CONTRACTS_PACKAGE = resolve(YARN_PROJECT, "l1-contracts")
 
 // Sentinel files that mark each upstream-build step as done.
 const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
-  abis: resolve(YARN_PROJECT, "l1-contracts/src/abis/TEEPortal.ts"),
   frozenNotesArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
@@ -51,7 +52,53 @@ const SENTINELS = {
     VENDOR_ROOT,
     "noir-projects/frozen_message_escape_door/target/frozen_message_escape_door.json",
   ),
+  unprocessedMessageArtifact: resolve(
+    VENDOR_ROOT,
+    "noir-projects/unprocessed_message_escape_door/target/unprocessed_message_escape_door.json",
+  ),
 }
+
+const REQUIRED_SUBMODULES = [
+  {
+    path: "l1-contracts/lib/nitro-validator",
+    sentinel: resolve(NITRO, "src/NitroValidator.sol"),
+  },
+  {
+    path: "l1-contracts/lib/oxide-infra",
+    sentinel: resolve(L1_CONTRACTS, "lib/oxide-infra/shared-l1/src/oxide/mocks/OxideTestERC20.sol"),
+  },
+]
+
+const L1_FORGE_SOURCES = [
+  resolve(L1_CONTRACTS, "src"),
+  resolve(L1_CONTRACTS, "script"),
+  resolve(L1_CONTRACTS, "foundry.toml"),
+  resolve(L1_CONTRACTS, "remappings.txt"),
+]
+
+const NITRO_FORGE_SOURCES = [
+  resolve(NITRO, "src"),
+  resolve(NITRO, "foundry.toml"),
+  resolve(NITRO, "remappings.txt"),
+]
+
+const ABI_GENERATOR = resolve(L1_CONTRACTS_PACKAGE, "scripts/gen_abis.mjs")
+const ABI_TARGETS = [
+  ["TEEPortal", "TEEPortal.sol/TEEPortal.json"],
+  ["MockCertManager", "MockCertManager.sol/MockCertManager.json"],
+  ["MockNitroValidator", "MockNitroValidator.sol/MockNitroValidator.json"],
+  ["MockPredicate", "MockPredicate.sol/MockPredicate.json"],
+  ["OxideTestERC20", "OxideTestERC20.sol/OxideTestERC20.json"],
+  ["TestCertManager", "TestCertManager.sol/TestCertManager.json"],
+  ["FrozenNotesEscapeDoorVerifier", "FrozenNotesEscapeDoorVerifier.sol/HonkVerifier.json"],
+  ["FrozenMessageEscapeDoorVerifier", "FrozenMessageEscapeDoorVerifier.sol/HonkVerifier.json"],
+  [
+    "UnprocessedMessageEscapeDoorVerifier",
+    "UnprocessedMessageEscapeDoorVerifier.sol/HonkVerifier.json",
+  ],
+  ["CertManager", "CertManager.sol/CertManager.json"],
+  ["NitroValidator", "NitroValidator.sol/NitroValidator.json"],
+]
 
 // Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
 // else depends on it. tee-enclave hosts LocalTeeSigner (replaces the deleted
@@ -75,6 +122,31 @@ function newestMtime(dir) {
   return newest
 }
 
+function pathMtime(path) {
+  if (!existsSync(path)) {
+    return 0
+  }
+  const stat = statSync(path)
+  return stat.isDirectory() ? newestMtime(path) : stat.mtimeMs
+}
+
+function isMissingOrOlderThan(target, sources) {
+  if (!existsSync(target)) {
+    return true
+  }
+  const targetMtime = statSync(target).mtimeMs
+  return sources.some((source) => pathMtime(source) > targetMtime)
+}
+
+function abisAreMissingOrStale() {
+  return ABI_TARGETS.some(([name, artifactRel]) =>
+    isMissingOrOlderThan(resolve(L1_CONTRACTS_PACKAGE, `src/abis/${name}.ts`), [
+      resolve(L1_CONTRACTS, "out", artifactRel),
+      ABI_GENERATOR,
+    ]),
+  )
+}
+
 function run(cmd, args, cwd) {
   console.error(`> ${cmd} ${args.join(" ")}   (cwd: ${cwd})`)
   execFileSync(cmd, args, { cwd, stdio: "inherit" })
@@ -82,32 +154,43 @@ function run(cmd, args, cwd) {
 
 // --- Upstream-build steps (idempotent) -------------------------------------
 
+for (const submodule of REQUIRED_SUBMODULES) {
+  if (!existsSync(submodule.sentinel)) {
+    console.error(`vendor/oxide: initializing ${submodule.path}`)
+    run("git", ["submodule", "update", "--init", "--recursive", submodule.path], VENDOR_ROOT)
+  }
+}
+
 if (!existsSync(SENTINELS.yarnInstall)) {
   console.error("vendor/oxide/l1-contracts: yarn install (pulls @aztec/l1-artifacts)")
   run("yarn", ["install"], L1_CONTRACTS)
 }
 
-if (!existsSync(SENTINELS.nitroForge)) {
+if (isMissingOrOlderThan(SENTINELS.nitroForge, NITRO_FORGE_SOURCES)) {
   console.error("vendor/oxide/l1-contracts/lib/nitro-validator: forge build")
   run("forge", ["build"], NITRO)
 }
 
-if (!existsSync(SENTINELS.l1Forge)) {
+if (isMissingOrOlderThan(SENTINELS.l1Forge, L1_FORGE_SOURCES)) {
   console.error("vendor/oxide/l1-contracts: forge build")
   run("forge", ["build"], L1_CONTRACTS)
 }
 
-if (!existsSync(SENTINELS.abis)) {
+if (abisAreMissingOrStale()) {
   console.error("vendor/oxide/yarn-project/l1-contracts: gen_abis.mjs")
-  run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
+  run("node", ["scripts/gen_abis.mjs"], L1_CONTRACTS_PACKAGE)
 }
 
-// Stub the two escape-door artifacts that @oxide/escape-door-proof
+// Stub the escape-door artifacts that @oxide/escape-door-proof
 // JSON-imports. Renamed from `asserted_token_escape_door.json` after
-// the vendor bump to f3dab94 split the circuit into frozen_notes and
-// frozen_message variants. Runtime values are unused here — the
-// frozen-archive path isn't exercised by the wallet.
-for (const stub of [SENTINELS.frozenNotesArtifact, SENTINELS.frozenMessageArtifact]) {
+// vendor bumps split the circuit into frozen_notes, frozen_message, and
+// unprocessed_message variants. Runtime values are unused here — the
+// frozen-archive paths aren't exercised by the wallet.
+for (const stub of [
+  SENTINELS.frozenNotesArtifact,
+  SENTINELS.frozenMessageArtifact,
+  SENTINELS.unprocessedMessageArtifact,
+]) {
   if (!existsSync(stub)) {
     console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
     mkdirSync(dirname(stub), { recursive: true })

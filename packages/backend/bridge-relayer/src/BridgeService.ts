@@ -24,6 +24,7 @@ import { withTimeout } from "./utils.js"
 import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
 import type { JobPhase } from "./JobQueue.js"
 import type { ITEESigner } from "./tee/index.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 /**
  * Configuration for BridgeService
@@ -145,12 +146,7 @@ export class BridgeService extends ServiceContractBase {
     // avoid touching every caller in this diff; they are intentionally
     // unused here. Follow-up cleanup tracked separately.
     const deployed = await this.deployContract(
-      [
-        EthAddress.fromString(params.portalAddress),
-        params.name,
-        params.symbol,
-        params.decimals,
-      ],
+      [EthAddress.fromString(params.portalAddress), params.name, params.symbol, params.decimals],
       sendOptions,
     )
 
@@ -286,8 +282,11 @@ export class BridgeService extends ServiceContractBase {
   /** Override the TEE signer. Useful after bridge deployment to swap in a
    *  signer bound to the freshly-known `BridgeContext` (l1Portal + l2Bridge
    *  +rollupVersion). Re-initializes the claimer to pick up the new signer. */
-  async setTeeSigner(signer: ITEESigner): Promise<void> {
-    this.teeSigner = signer
+  async setTeeSigner(signer?: TeeSigner): Promise<void> {
+    if (!signer || !("bridgeContext" in signer)) {
+      throw new Error("BridgeService requires an ITEESigner with a bridgeContext")
+    }
+    this.teeSigner = signer as ITEESigner
     if (this.tokenAddress) {
       await this.initializeL2Claimer()
     }
@@ -324,6 +323,7 @@ export class BridgeService extends ServiceContractBase {
     amount: bigint
     recipient: Address
     l2TxHash: Hex
+    exitIndex?: number
   }): Promise<Hex> {
     if (!this.l1Withdrawer) {
       await this.initializeL1Withdrawer()
@@ -335,6 +335,7 @@ export class BridgeService extends ServiceContractBase {
       recipient: params.recipient,
       l2BridgeAddress: await this.getContractAddress(),
       l2TxHash: params.l2TxHash,
+      exitIndex: params.exitIndex,
     })
   }
 

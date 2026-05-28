@@ -3,7 +3,7 @@
  * (withdraw + transfer attestation), and L1Withdrawer (exit finalization ECDSA).
  *
  * Wraps oxide's `TeeSigner` interface from `@oxide/oxide-lib/types.js` plus the
- * side data we need: the X25519 encryption public key published in `user_data`,
+ * side data we need: the P-256 encryption public key published in `user_data`,
  * and the active `BridgeContext` (the L1 portal + L2 bridge identities the
  * signer is bound to). The underlying `TeeSigner` exposes `publicKey:
  * SecpPublicKey` and `ethAddress: EthAddress` directly — the wallet inherits
@@ -16,15 +16,9 @@
  *     enclave-attested signer at `TEE_ENCLAVE_HTTP_URL`.
  */
 
-import type { Buffer32 } from "@aztec/foundation/buffer"
-
 import type { BridgeContext, TeeSigner } from "@oxide/oxide-lib/types.js"
 
 export interface ITEESigner extends TeeSigner {
-  /** Curve25519 public key published in `user_data` and recorded in `TEEAdded`.
-   *  `LocalTEESignerClient` returns `Buffer32.ZERO` (no encryption keypair in
-   *  process); the remote enclave returns the real value. */
-  readonly encryptionPublicKey: Buffer32
   /** L1 portal + L2 bridge identities the signer is currently bound to. */
   readonly bridgeContext: BridgeContext
 

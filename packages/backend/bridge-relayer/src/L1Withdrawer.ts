@@ -89,6 +89,8 @@ export interface WithdrawParams {
   l2BridgeAddress: AztecAddress
   /** L2 claim transaction hash (needed for membership witness computation) */
   l2TxHash: Hex
+  /** Published withdrawal index inside the L2 tx. Defaults to 0 for legacy single-exit callers. */
+  exitIndex?: number
 }
 
 export interface L1Contracts {
@@ -162,7 +164,9 @@ export class L1Withdrawer {
       } catch (err) {
         consecutiveErrors++
         this.logger.warn(
-          `getProvenBlockNumber attempt failed (${consecutiveErrors}/${MAX_CONSECUTIVE_NODE_ERRORS}): ${err instanceof Error ? err.message : err}`,
+          `getProvenBlockNumber attempt failed (${consecutiveErrors}/${MAX_CONSECUTIVE_NODE_ERRORS}): ${
+            err instanceof Error ? err.message : err
+          }`,
         )
         if (consecutiveErrors >= MAX_CONSECUTIVE_NODE_ERRORS) {
           throw err
@@ -320,6 +324,7 @@ export class L1Withdrawer {
    * and builds the right witness internally instead.
    *
    * @param burnTxHash    Hash of the L2 burn tx that emitted `publish_withdrawal`.
+   * @param exitIndex     Published withdrawal index inside the burn tx.
    * @param l2BridgeAddress L2 AssertedTokenContract address.
    * @param checkpointNumber Checkpoint that the burn block lives in — used
    *                      to look up the archive root via `rollup.archiveAt`.
@@ -330,9 +335,10 @@ export class L1Withdrawer {
     l2BridgeAddress: AztecAddress,
     checkpointNumber: number | bigint,
     extendedClient: ExtendedViemWalletClient,
+    exitIndex = 0,
   ): Promise<Hex> {
     this.logger.info(
-      `Finalizing L2→L1 withdrawal: burn=${burnTxHash.toString()}, checkpoint=${checkpointNumber}`,
+      `Finalizing L2→L1 withdrawal: burn=${burnTxHash.toString()}, checkpoint=${checkpointNumber}, exitIndex=${exitIndex}`,
     )
 
     // Resolve the archive root for the burn's checkpoint. `withdrawPublished`
@@ -362,7 +368,7 @@ export class L1Withdrawer {
     )
 
     // Call oxide's withdrawPublished — runs the full flow:
-    //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, exitSig, anchorBlockHash)
+    //   fetchPublishedWithdrawal(node, txHash, exitIndex) → (l1Recipient, amount, exitSig, anchorBlockHash)
     //   computeWithdrawalWitness (outbox membership witness)
     //   signer.signExitFinalization({ archiveRoot, withdrawalDigest, messageHash }) → finalDigest + ECDSA
     //   portal.withdraw(...) with all 8 args
@@ -373,7 +379,7 @@ export class L1Withdrawer {
         signer: this.teeSigner,
         contract: l2BridgeAddress,
       },
-      { txHash: burnTxHash, archiveRoot },
+      { txHash: burnTxHash, archiveRoot, exitIndex },
       { waitForReceipt: true },
     )
 
@@ -436,6 +442,7 @@ export class L1Withdrawer {
       params.l2BridgeAddress,
       checkpointNumber,
       extendedClient,
+      params.exitIndex ?? 0,
     )
     return l1txHash
   }

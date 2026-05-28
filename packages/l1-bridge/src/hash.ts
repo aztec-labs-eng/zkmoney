@@ -88,7 +88,10 @@ export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress)
   const data = new Uint8Array(64)
   data.set(frFromBigInt(sharedSecret).toBuffer(), 0)
   const recipientBytes = hexToBytes(
-    aztecAddressFrom(recipient as AztecAddress | `0x${string}`).toString().slice(2).padStart(64, "0"),
+    aztecAddressFrom(recipient as AztecAddress | `0x${string}`)
+      .toString()
+      .slice(2)
+      .padStart(64, "0"),
   )
   data.set(recipientBytes, 32)
   return sha256ToField([Buffer.from(data)]).toString() as Hex
@@ -141,8 +144,16 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
   return oxideGetClaimContentHash(Fr.fromHexString(recipientHash), amount).toString() as Hex
 }
 
-export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint): Hex {
-  return oxideGetWithdrawContentHash(ethAddressFromHex(l1Recipient), amount).toString() as Hex
+export function computeWithdrawContentHash(
+  l1Recipient: Address,
+  amount: bigint,
+  randomness: bigint = 0n,
+): Hex {
+  return oxideGetWithdrawContentHash(
+    ethAddressFromHex(l1Recipient),
+    amount,
+    frFromBigInt(randomness),
+  ).toString() as Hex
 }
 
 // ---------------------------------------------------------------------------
@@ -172,10 +183,7 @@ function be32(value: bigint): Uint8Array {
  * via `@obsidion/l1-bridge/hash` for any downstream consumer that wants to
  * verify membership without re-implementing the digest.
  */
-export function computeRegisterSignerContentHash(
-  pubKeyX: bigint,
-  pubKeyY: bigint,
-): Hex {
+export function computeRegisterSignerContentHash(pubKeyX: bigint, pubKeyY: bigint): Hex {
   const selectorPreimage = new TextEncoder().encode("register_signer(bytes32,bytes32)")
   const selectorHash = keccak256(Buffer.from(selectorPreimage))
   const selector = Uint8Array.prototype.slice.call(selectorHash, 0, 4)

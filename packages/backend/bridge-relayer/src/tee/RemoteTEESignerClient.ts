@@ -2,7 +2,7 @@
  * Remote enclave-attested TEE signer for the bridge-relayer.
  *
  * Connects to an oxide enclave proxy over HTTP (HPKE-sealed RPCs to the
- * enclave's static X25519 pubkey) and signs operations the on-chain
+ * enclave's static P-256 pubkey) and signs operations the on-chain
  * `TEEPortal` verifies against the registered binding. The relayer shares
  * the enclave with the mobile-side `loadTeeSigner` in
  * `packages/sdk/src/services/teeOperation.ts` — one enclave, one set of
@@ -32,14 +32,13 @@
  * loud fail, no silent degradation.
  */
 
-import { Buffer32 } from "@aztec/foundation/buffer"
 import type { EthAddress } from "@aztec/foundation/eth-address"
 import type { ViemClient } from "@aztec/ethereum/types"
 import type { Hex } from "viem"
 
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
-import type { BridgeContext, SecpPublicKey } from "@oxide/oxide-lib/types.js"
+import type { BridgeContext, P256PublicKey, SecpPublicKey } from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -109,7 +108,7 @@ export class RemoteTEESignerClient implements ITEESigner {
     return this.inner.ethAddress
   }
 
-  get encryptionPublicKey(): Buffer32 {
+  get encryptionPublicKey(): P256PublicKey {
     return this.inner.encryptionPublicKey
   }
 
@@ -135,8 +134,12 @@ export class RemoteTEESignerClient implements ITEESigner {
       "RemoteTEESignerClient: bridgeContext is baked at enclave boot and cannot be rebound. " +
         `Got l1Portal=${newContext.l1Portal.toString()}, l1ChainId=${newContext.l1ChainId}, ` +
         `l2Bridge=${newContext.l2Bridge.toString()}, rollupVersion=${newContext.rollupVersion}; ` +
-        `expected l1Portal=${this._bridgeContext.l1Portal.toString()}, l1ChainId=${this._bridgeContext.l1ChainId}, ` +
-        `l2Bridge=${this._bridgeContext.l2Bridge.toString()}, rollupVersion=${this._bridgeContext.rollupVersion}.`,
+        `expected l1Portal=${this._bridgeContext.l1Portal.toString()}, l1ChainId=${
+          this._bridgeContext.l1ChainId
+        }, ` +
+        `l2Bridge=${this._bridgeContext.l2Bridge.toString()}, rollupVersion=${
+          this._bridgeContext.rollupVersion
+        }.`,
     )
   }
 
@@ -150,4 +153,6 @@ export class RemoteTEESignerClient implements ITEESigner {
     (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
   signFrozenMessageEscapeDoorFinalization: RemoteTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
     (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
+  signUnprocessedMessageEscapeDoorFinalization: RemoteTeeSigner["signUnprocessedMessageEscapeDoorFinalization"] =
+    (...args) => this.inner.signUnprocessedMessageEscapeDoorFinalization(...args)
 }

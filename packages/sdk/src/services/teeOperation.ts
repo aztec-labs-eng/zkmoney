@@ -224,7 +224,7 @@ export function requireSpendMetadataResolver(
  *   6. Renamed `args.contract` → `args.tokenContract` throughout the function
  *      signature, body destructure, and every internal reference. Clarifies
  *      that this is always the asserted-token contract (which still owns
- *      `reset_note_index` and `publish_da`), even when the per-op call goes
+ *      `reset_randomness_index` and `publish_da`), even when the per-op call goes
  *      through a different contract (paylink) supplied by the
  *      `buildOperationCall` closure.
  *
@@ -288,7 +288,7 @@ export async function buildTeeOperation(
   ])
 
   const seedCapsule = buildSeedCapsule(tokenContract.address)
-  const resetCall = tokenContract.methods.reset_note_index!()
+  const resetCall = tokenContract.methods.reset_randomness_index!()
 
   // 1. Build + run simulation.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall]
@@ -308,9 +308,10 @@ export async function buildTeeOperation(
   const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
   // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
-  // into the exit list.
+  // into the exit list with the contract-derived randomness from the emitted WithdrawalEffect.
   const deposits: DepositClaim[] = []
   const exits: OutboxExit[] = []
+  const withdrawalEffects = [...collected.withdrawals]
   for (const op of operations) {
     if (op.kind === "claim") {
       const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey)
@@ -331,8 +332,27 @@ export async function buildTeeOperation(
         siblingPath: siblingPath.toTuple(),
       })
     } else if (op.kind === "withdraw") {
-      exits.push({ l1Recipient: op.l1Recipient, amount: op.amount })
+      const withdrawal = withdrawalEffects.shift()
+      if (!withdrawal) {
+        throw new Error(`No WithdrawalEffect found for withdraw to ${op.l1Recipient}`)
+      }
+      if (
+        withdrawal.l1Recipient.toString().toLowerCase() !==
+          op.l1Recipient.toString().toLowerCase() ||
+        withdrawal.amount !== op.amount
+      ) {
+        throw new Error(
+          `WithdrawalEffect mismatch: expected (${op.l1Recipient}, ${op.amount}), got ` +
+            `(${withdrawal.l1Recipient}, ${withdrawal.amount})`,
+        )
+      }
+      exits.push(withdrawal)
     }
+  }
+  if (withdrawalEffects.length > 0) {
+    throw new Error(
+      `Found ${withdrawalEffects.length} WithdrawalEffect(s) without matching withdraw operation`,
+    )
   }
 
   // Spend metadata for nullified notes.
@@ -415,7 +435,8 @@ export async function buildTeeOperation(
   )
   const withdrawalSigCapsules = await Promise.all(
     withdrawOps.map(async (op, k) => {
-      const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
+      const exit = exits[k]!
+      const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount, exit.randomness)
       const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
       const sig = exitSignatures[k]!
       return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
@@ -448,7 +469,7 @@ export async function buildTeeOperation(
     }),
   )
 
-  // Pre-return: confirms the assembled exec payload includes `reset_note_index`,
+  // Pre-return: confirms the assembled exec payload includes `reset_randomness_index`,
   // the per-op call(s), and the closing `publish_da` (which fans out the four
   // DA capsules — TEE notes, required nullifiers, TEE metadata, exit message
   // hashes). If `publish_da` is missing from the layout below, the tx is NOT
@@ -459,11 +480,7 @@ export async function buildTeeOperation(
   // confidence log to be lazy).
   teeOpLogger.info("assembled exec payload", {
     tokenContract: tokenContract.address.toString(),
-    callLayout: [
-      "reset_note_index",
-      ...operations.map((op) => `op:${op.kind}`),
-      "publish_da",
-    ],
+    callLayout: ["reset_randomness_index", ...operations.map((op) => `op:${op.kind}`), "publish_da"],
     totalCalls: realBatchCalls.length,
     perCallCapsulesOnOps: realCallCapsules.length,
     publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, exitMessageHashes

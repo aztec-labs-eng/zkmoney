@@ -25,6 +25,7 @@ import {
   deployMockPredicate,
   deployFrozenNotesEscapeDoorVerifier,
   deployFrozenMessageEscapeDoorVerifier,
+  deployUnprocessedMessageEscapeDoorVerifier,
   deployTeePortal,
   type TEEPortalContract,
 } from "@oxide/l1-contracts"
@@ -33,6 +34,7 @@ import {
   type TestAttestationFixture,
 } from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
 import type { Buffer32 } from "@aztec/foundation/buffer"
+import type { P256PublicKey } from "@oxide/oxide-lib/types.js"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -54,7 +56,10 @@ const CAPS_TX_LIMIT = 2_500n * ONE_ETH
  * caller point at a different `.sol` than the contract name (the Forge
  * out/ layout is keyed by source file, not contract).
  */
-function loadArtifact(contractName: string, solFile: string = contractName): {
+function loadArtifact(
+  contractName: string,
+  solFile: string = contractName,
+): {
   abi: any
   bytecode: Hex
 } {
@@ -297,7 +302,7 @@ export interface TEEDraftKeys {
   pubKeyX: Buffer32
   pubKeyY: Buffer32
   ethAddress: EthAddress
-  encryptionPublicKey: Buffer32
+  encryptionPublicKey: P256PublicKey
 }
 
 export interface DeploymentResultWithNitro extends DeploymentResult {
@@ -311,6 +316,7 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
   certManagerAddress: Address
   frozenNotesEscapeDoorVerifierAddress: Address
   frozenMessageEscapeDoorVerifierAddress: Address
+  unprocessedMessageEscapeDoorVerifierAddress: Address
   /** Pre-built Nitro fixture bound to the caller-supplied TEE keys. Pass
    *  through to `registerTeeSigner` as `fixture`. */
   fixture: TestAttestationFixture
@@ -319,8 +325,8 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
 /**
  * Deploy the full TEE-attested L1 bridge stack: TestCertManager (pinned to a
  * generated test root), real NitroValidator, MockPredicate (permissive),
- * EscapeDoorVerifier (HonkVerifier for the asserted_token_escape_door
- * circuit — wired so `withdrawFrozenNotes` doesn't revert on construction),
+ * escape-door verifiers (HonkVerifiers for the frozen notes / frozen message /
+ * unprocessed message circuits — wired so portal construction succeeds),
  * and TEEPortal. Also generates a Nitro attestation fixture pinned to the
  * supplied TEE draft keys.
  *
@@ -385,7 +391,8 @@ export async function deployBridgeContractsWithRealNitro(
     pubKeyY: teeKeys.pubKeyY,
     // ethAddress is derived from (pubKeyX || pubKeyY) on-chain (and inside
     // the fixture); no longer an explicit input.
-    x25519PubKey: teeKeys.encryptionPublicKey,
+    encPubKeyX: teeKeys.encryptionPublicKey.x,
+    encPubKeyY: teeKeys.encryptionPublicKey.y,
     timestampMillis: options.l1ChainTimestampMillis,
   })
 
@@ -405,11 +412,8 @@ export async function deployBridgeContractsWithRealNitro(
   const mockPredicateEth = await deployMockPredicate(extendedClient, true)
   console.log(`  MockPredicate: ${mockPredicateEth.toString()}`)
 
-  // 6. FrozenNotesEscapeDoorVerifier + FrozenMessageEscapeDoorVerifier
-  //    (real Honk verifiers for the two escape-door circuits introduced
-  //    in oxide f3dab94 — was a single `EscapeDoorVerifier` slot before).
-  //    Wired into TEEPortal — `withdrawFrozenNotes` / `withdrawFrozenMessage`
-  //    aren't called in this PR but the constructor requires both slots.
+  // 6. Escape-door verifiers. Wired into TEEPortal — the frozen paths
+  //    aren't called in this flow, but the constructor requires all slots.
   console.log("Deploying FrozenNotesEscapeDoorVerifier...")
   const frozenNotesVerifierEth = await deployFrozenNotesEscapeDoorVerifier(extendedClient)
   console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesVerifierEth.toString()}`)
@@ -417,6 +421,12 @@ export async function deployBridgeContractsWithRealNitro(
   console.log("Deploying FrozenMessageEscapeDoorVerifier...")
   const frozenMessageVerifierEth = await deployFrozenMessageEscapeDoorVerifier(extendedClient)
   console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageVerifierEth.toString()}`)
+
+  console.log("Deploying UnprocessedMessageEscapeDoorVerifier...")
+  const unprocessedMessageVerifierEth = await deployUnprocessedMessageEscapeDoorVerifier(
+    extendedClient,
+  )
+  console.log(`  UnprocessedMessageEscapeDoorVerifier: ${unprocessedMessageVerifierEth.toString()}`)
 
   // 7. TEEPortal (typed wrapper return).
   console.log("Deploying TEEPortal...")
@@ -433,6 +443,7 @@ export async function deployBridgeContractsWithRealNitro(
       registry: EthAddress.fromString(aztec.registry),
       frozenNotesEscapeDoorVerifier: frozenNotesVerifierEth,
       frozenMessageEscapeDoorVerifier: frozenMessageVerifierEth,
+      unprocessedMessageEscapeDoorVerifier: unprocessedMessageVerifierEth,
       rollupVersion: aztec.rollupVersion,
     },
     rate: CAPS_RATE,
@@ -462,6 +473,8 @@ export async function deployBridgeContractsWithRealNitro(
     certManagerAddress: certManagerEth.toString() as Address,
     frozenNotesEscapeDoorVerifierAddress: frozenNotesVerifierEth.toString() as Address,
     frozenMessageEscapeDoorVerifierAddress: frozenMessageVerifierEth.toString() as Address,
+    unprocessedMessageEscapeDoorVerifierAddress:
+      unprocessedMessageVerifierEth.toString() as Address,
     fixture,
   }
 }
