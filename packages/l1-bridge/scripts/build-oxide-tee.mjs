@@ -60,11 +60,6 @@ const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
-  // Test-fixture sentinel — newer `forge build` does not compile fixtures
-  // that aren't transitively reachable from src/ alone (the .t.sol → fixture
-  // chain isn't enough). We compile these explicitly below; gate on the
-  // first one to detect whether the explicit step ran.
-  l1ForgeFixtures: resolve(L1_CONTRACTS, "out/MockCertManager.sol/MockCertManager.json"),
   frozenNotesArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
@@ -117,25 +112,6 @@ if (!existsSync(SENTINELS.nitroForge)) {
 if (!existsSync(SENTINELS.l1Forge)) {
   console.error("vendor/oxide/l1-contracts: forge build")
   run("forge", ["build"], L1_CONTRACTS)
-}
-
-if (!existsSync(SENTINELS.l1ForgeFixtures)) {
-  // Compile the test-only fixtures gen_abis.mjs reads. Default `forge build`
-  // doesn't always emit these — newer foundry releases only walk src/ and
-  // the transitive deps reachable from there; .t.sol → fixture isn't
-  // included. Pass the fixture paths explicitly; no `--force` so prior
-  // src-side artifacts (TEEPortal etc) stay in out/.
-  console.error("vendor/oxide/l1-contracts: forge build (test fixtures)")
-  run(
-    "forge",
-    [
-      "build",
-      "test/oxide/fixtures/MockCertManager.sol",
-      "test/oxide/fixtures/MockNitroValidator.sol",
-      "test/oxide/fixtures/TestCertManager.sol",
-    ],
-    L1_CONTRACTS,
-  )
 }
 
 const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
