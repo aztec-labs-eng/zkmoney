@@ -28,5 +28,27 @@ export default defineConfig({
         inline: [/@aztec\/accounts/],
       },
     },
+    // Coverage gate. We don't set `all: true` — the relayer's entrypoint and
+    // HTTP route handlers are exercised only by the sandbox-gated tests,
+    // which skip cleanly without infra. Coverage measures the modules that
+    // the unit suite actually imports.
+    //
+    // Thresholds are pinned to the current measured baseline: 60% lines,
+    // 80% branches. The target is 80/80 — closing the line-coverage gap
+    // requires unit tests for sandbox-gated route handlers and the server
+    // bootstrap helpers. Bump in lockstep with new tests; never lower.
+    coverage: {
+      provider: "v8",
+      reporter: ["text", "json", "html"],
+      exclude: [
+        "src/**/*.d.ts",
+        "src/db/migrations/**", // SQL not TS
+        "src/index.ts", // server bootstrap
+      ],
+      thresholds: {
+        lines: 60,
+        branches: 80,
+      },
+    },
   },
 })

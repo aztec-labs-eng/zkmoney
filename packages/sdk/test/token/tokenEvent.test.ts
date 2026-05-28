@@ -2,49 +2,45 @@ import { beforeAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { BlockNumber } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
-import { deployTestToken, setupTest, TIMEOUT } from "../utils"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+
+import {
+  AssertedTokenContract,
+  TokenService,
+  type TransferEvent,
+} from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TokenService } from "../../src/index.js"
-import { ObsidionTokenContract, type TransferEvent } from "@obsidion/contracts"
+import { TIMEOUT } from "../utils/index.js"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 
 describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => {
   let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
-  let aliceTokenService: TokenService
-  let bobTokenService: TokenService
+  /**
+   * Same instance that called `deployToken` - keeps `tokenInfo.decimals`
+   * aligned with the chain.
+   */
+  let tokenService: TokenService
+  let resolveSpendMetadata: SpendMetadataResolver
 
-  const initialBalance = 100n
-  const transferAmount = 25n
+  /** Human amount string sent each transfer (`parseAmount` uses deployed token decimals). */
+  const transferHuman = "25"
 
   beforeAll(async () => {
-    const setup = await setupTest(false)
-    wallet = setup.wallet
-    alice = setup.accounts[0]
-    bob = setup.accounts[1]
-
-    const token = await deployTestToken(
-      wallet,
-      alice.getAddress(),
-      alice.getAddress(),
-      alice.getAddress(),
-      initialBalance,
-      undefined,
-      "Test Token",
-      "TT",
-      0n,
-    )
-
-    aliceTokenService = await TokenService.create(wallet, alice, "DAI", token.contract.address)
-    bobTokenService = await TokenService.create(wallet, bob, "DAI", token.contract.address)
+    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    wallet = sandbox.wallet
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    alice = sandbox.accounts[0]!
+    bob = sandbox.accounts[1]!
   }, TIMEOUT)
 
   const sendTransfer = async () => {
-    const transfer = await aliceTokenService.sendToken(
-      bob.getAddress(),
-      transferAmount.toString(),
-      { userAccount: alice },
-    )
+    const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+      userAccount: alice,
+      resolveSpendMetadata,
+    })
     const result = await transfer.txPromise
     if (result.receipt.blockNumber === undefined) {
       throw new Error("expected mined transfer to have a block number")
@@ -52,6 +48,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
     return {
       txHash: TxHash.fromString(result.txHash),
       blockNumber: Number(result.receipt.blockNumber),
+      result,
     }
   }
 
@@ -59,10 +56,10 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
     base: { txHash: TxHash; blockNumber: number },
     overrides: Partial<Parameters<TokenService["verifyTransferClaims"]>[0]> = {},
   ) =>
-    bobTokenService.verifyTransferClaims({
+    tokenService.verifyTransferClaims({
       sender: alice.getAddress(),
       recipient: bob.getAddress(),
-      amount: transferAmount.toString(),
+      amount: transferHuman,
       blockNumber: base.blockNumber,
       txHash: base.txHash,
       recipientAccount: bob,
@@ -72,28 +69,30 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
   it(
     "verifier returns ok:true with decoded on-chain event after PXE sync",
     async () => {
-      const aliceBalanceBefore = await aliceTokenService.getBalance(alice)
-      const bobBalanceBefore = await bobTokenService.getBalance(bob)
+      const transferRaw = await tokenService.parseAmount(transferHuman)
+      const aliceBalanceBefore = await tokenService.getBalance(alice)
+      const bobBalanceBefore = await tokenService.getBalance(bob)
 
-      const { txHash, blockNumber } = await sendTransfer()
+      const { txHash, blockNumber, result: sendResult } = await sendTransfer()
+      expect("transferEventMessage" in sendResult).toBe(false)
 
       const result = await verifyClaims({ txHash, blockNumber })
       expect(result.ok).toBe(true)
       if (!result.ok) throw new Error("unreachable")
-      // Decoded on-chain values — not echoed from claims.
+      // Decoded on-chain values - not echoed from claims.
       expect(result.event.from.toString()).toBe(alice.getAddress().toString())
       expect(result.event.to.toString()).toBe(bob.getAddress().toString())
-      expect(result.event.amount).toBe(transferAmount)
+      expect(result.event.amount).toBe(transferRaw)
       expect(result.event.blockNumber).toBe(blockNumber)
 
       // Also confirm directly via getPrivateEvents that exactly one matching
-      // event landed in Bob's scope — this is the property that verifyTransferClaims
-      // wraps, and asserting it independently guards against the verifier
-      // returning `true` for the wrong reason.
+      // event landed in Bob's scope. This is the property that
+      // verifyTransferClaims wraps, and asserting it independently guards
+      // against the verifier returning `true` for the wrong reason.
       const events = await wallet.getPrivateEvents<TransferEvent>(
-        ObsidionTokenContract.events.TransferEvent,
+        AssertedTokenContract.events.TransferEvent,
         {
-          contractAddress: aliceTokenService.tokenAddress,
+          contractAddress: tokenService.tokenAddress,
           txHash,
           fromBlock: BlockNumber(blockNumber),
           toBlock: BlockNumber(blockNumber + 1),
@@ -101,12 +100,12 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
         },
       )
       expect(events.length).toBeGreaterThanOrEqual(1)
-      expect(events.some(({ event }) => BigInt(event.amount) === transferAmount)).toBe(true)
+      expect(events.some(({ event }) => BigInt(event.amount) === transferRaw)).toBe(true)
 
-      const aliceBalanceAfter = await aliceTokenService.getBalance(alice)
-      const bobBalanceAfter = await bobTokenService.getBalance(bob)
-      expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferAmount)
-      expect(bobBalanceAfter).toBe(bobBalanceBefore + transferAmount)
+      const aliceBalanceAfter = await tokenService.getBalance(alice)
+      const bobBalanceAfter = await tokenService.getBalance(bob)
+      expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferRaw)
+      expect(bobBalanceAfter).toBe(bobBalanceBefore + transferRaw)
     },
     TIMEOUT,
   )
@@ -122,7 +121,7 @@ describe("TokenService transfer events (ONCHAIN_UNCONSTRAINED delivery)", () => 
       const recipientMismatch = await verifyClaims(base, { recipient: alice.getAddress() })
       // Mismatched recipient causes the scoped query to return empty (no event
       // for that recipient scope), which is "not-yet-available" rather than
-      // "mismatch" — the verifier cannot tell the difference between "wrong
+      // "mismatch" - the verifier cannot tell the difference between "wrong
       // recipient" and "we just haven't seen the event yet". Either outcome
       // is a safe non-ok result; the receiver pipeline treats both as
       // non-acceptance.

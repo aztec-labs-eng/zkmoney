@@ -30,6 +30,8 @@ echo "Ensuring DB tables exist..."
   "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
+(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
+  "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
 
 echo ""

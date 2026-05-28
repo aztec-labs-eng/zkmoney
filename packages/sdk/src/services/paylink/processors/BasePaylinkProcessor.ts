@@ -26,7 +26,7 @@ export abstract class BasePaylinkProcessor {
    * @param input - The input data specific to this paylink type (email, name, username)
    * @returns Promise resolving to the commitment hash as Fr
    */
-  abstract computeCommitmentHash(input: CommitmentInput): Promise<FieldLike>
+  abstract computeCommitmentHash(input?: CommitmentInput): Promise<FieldLike>
 
   /**
    * Get the contract name for this paylink type

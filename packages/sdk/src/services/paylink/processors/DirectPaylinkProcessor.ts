@@ -12,7 +12,7 @@ export class DirectPaylinkProcessor extends BasePaylinkProcessor {
    * Direct paylinks have no commitment — always returns 0n.
    * The contract internally uses hash=0 for the note.
    */
-  async computeCommitmentHash(_input: CommitmentInput): Promise<FieldLike> {
+  async computeCommitmentHash(_input?: CommitmentInput): Promise<FieldLike> {
     return 0n
   }
 

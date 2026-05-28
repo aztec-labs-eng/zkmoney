@@ -119,6 +119,11 @@ const { paylinkServiceClaim, paylinkServiceRefund, PaylinkServiceCtor } = vi.hoi
     PaylinkServiceCtor: vi.fn(() => ({
       claimPaylink: claim,
       refundPaylink: refund,
+      // U2b: usePaylink calls paylinkService.setTeeSigner reactively to
+      // fan the AssetContext signer through. Stub a no-op here so the
+      // existing tests still pass without exercising the fan-in path
+      // (covered in usePaylinkTeeSigner.test.tsx).
+      setTeeSigner: vi.fn(),
     })),
   }
 })

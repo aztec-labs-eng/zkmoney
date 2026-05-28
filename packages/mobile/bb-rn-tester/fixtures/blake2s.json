@@ -1,7 +1,7 @@
 {
   "category": "blake2s",
-  "version": "v4.3.0-nightly.20260513",
-  "generatedAt": "2026-05-13T10:49:24.176Z",
+  "version": "v4.3.0",
+  "generatedAt": "2026-05-22T13:00:24.506Z",
   "tests": [
     {
       "name": "blake2s_empty",

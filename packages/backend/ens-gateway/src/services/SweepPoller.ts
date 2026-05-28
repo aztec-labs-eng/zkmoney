@@ -342,6 +342,9 @@ export class SweepPoller {
     try {
       await this.store.updateStatus(record.depositAddress, "sweeping")
 
+      // The /sweep payload carries neither `stealthTag` nor `nonce` — the L2
+      // bridge `claim` recomputes the stealth tag internally from
+      // `(shared_secret, recipient)`.
       const response = await fetch(`${this.config.relayerUrl}/sweep`, {
         method: "POST",
         headers: { "Content-Type": "application/json", ...(this.config.relayerHeaders ?? {}) },
@@ -352,9 +355,7 @@ export class SweepPoller {
           refundAddress: record.refundAddress,
           recipient: record.recipient,
           ephemeralPubKey: record.ephemeralPublicKey,
-          stealthTag: record.stealthTag,
           sharedSecret: record.sharedSecret,
-          nonce: record.nonce,
           // No paylink params — this is a direct ENS deposit
         }),
       })

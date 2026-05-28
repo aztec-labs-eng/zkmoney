@@ -1,11 +1,13 @@
 import { useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TokenService, TokenTransactionResult } from "@obsidion/sdk"
+import { useAccountContext } from "src/contexts"
 import { TokenStorage } from "src/core"
 import type { Token } from "src/types"
 import { validateAddress, validateAmount } from "src/utils"
 
 export const useTokenAction = (tokenService: TokenService | null) => {
+  const { obsidionAccount } = useAccountContext()
   const [sendTxHash, setSendTxHash] = useState<string | undefined>()
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | undefined>()
@@ -96,9 +98,23 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       // `proving-progress` stage events fire under the right scope and the
       // synth-row bridge in `TxLifecycleService` can correlate them.
       // Round-6 (immediate-cancel-dismiss): also forward `isCancelled`.
+      // ObsidionAccount nullifies sender notes inside `transfer_private_to_private`,
+      // so `TokenService.sendToken` requires a `resolveSpendMetadata` resolver
+      // for the TEE-signed spend-metadata path. Build it from the current
+      // account's `makeSpendMetadataResolver()`.
+      if (!obsidionAccount) {
+        const err = new Error(
+          "ObsidionAccount not available — required for spend-metadata resolution.",
+        )
+        setError(err.message)
+        throw err
+      }
+      const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
+
       const txHandle = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
         ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+        resolveSpendMetadata,
       })
 
       setSendTxHash(txHandle.txHash.toString())

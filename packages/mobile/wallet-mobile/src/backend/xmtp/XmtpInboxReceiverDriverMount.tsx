@@ -263,10 +263,11 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           currentAccount,
           asyncStorage,
           hintStore,
-          // TODO(testing-only): drop debug:true once the receive flow is
-          // exercised end-to-end. Verbose per-cycle logs to diagnose why the
-          // bot's payment isn't lighting the bell.
-          debug: true,
+          // Verbose per-cycle logs (cycle start / listConversations /
+          // filterConsented) drown out tx logs during a send and aren't
+          // needed once the receive flow is exercised. Flip back to `true`
+          // when diagnosing why the bot's payment isn't lighting the bell.
+          debug: false,
         })
 
         await driver.start()

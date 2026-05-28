@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react"
+import { createPublicClient, fallback, http, type Chain, type Hex } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
   TokenPriceStorage,
   TokenStorage,
-  NetworkStorage,
   TransactionStorage,
   WithdrawalStorage,
   type WithdrawalRecord,
@@ -13,14 +13,15 @@ import {
 } from "src/core"
 import {
   TokenService,
-  TokenBridgeService,
   Token,
   ContractService,
   ContractName,
+  loadTeeSigner,
+  type TeeSigner,
 } from "@obsidion/sdk"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
-import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
+import { compAddrToAztecAddr, ASSET_CONSTANTS } from "src/utils"
 
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
@@ -38,6 +39,26 @@ export type UseAssetOptions = {
   relayerUrl?: string
   /** Extra headers sent on every relayer request (e.g. dev tier's edge shared-secret). */
   relayerHeaders?: Record<string, string>
+  /**
+   * Enclave HTTP endpoint that hosts the TEE signer
+   * (e.g. `http://54.235.34.228:8080/rpc` on testnet). When all three of
+   * `teeEnclaveUrl`, `l1RpcUrl`, and `l1Chain` are provided, `useAsset`
+   * fires a background connect against the configured L1 `TEEPortal` and
+   * fans the resulting `TeeSigner` into the live `TokenService` (and via
+   * `AssetContext` into `PaylinkService` — see `usePaylink`). Omit for
+   * sandbox / dev where TEE signing is not yet required.
+   */
+  teeEnclaveUrl?: string
+  /** L1 JSON-RPC URL for the chain the TEE binding lives on. Required
+   *  together with `teeEnclaveUrl` and `l1Chain`. */
+  l1RpcUrl?: string
+  /** Viem `Chain` definition for the L1. Required together with
+   *  `teeEnclaveUrl` and `l1RpcUrl`. **Must be a stable reference**
+   *  (module-level constant or memoised) — the connect effect depends
+   *  on `l1Chain.id` for refire decisions, but `createPublicClient`
+   *  needs the full object, so a per-render new reference would still
+   *  flow through. */
+  l1Chain?: Chain
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
@@ -45,7 +66,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
-  const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
+  const [teeSigner, setTeeSignerState] = useState<TeeSigner | undefined>(undefined)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
@@ -61,18 +82,21 @@ export const useAsset = (options?: UseAssetOptions) => {
           await tokenService.setAccount(obsidionAccount)
         }
       } else {
+        // TokenService now owns the merged surface (transfer + exitToL1Private
+        // + deployBridge + getTokenContract); the relayer-sender registration
+        // side effect previously on `TokenBridgeService.create` is preserved
+        // by passing `options?.relayerUrl` as the 6th positional arg.
         // TODO: pass real AttestedLedger once available in front-core
-        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount, "USDC")
-        setTokenService(newTokenService)
-
-        const newBridgeService = await TokenBridgeService.create(
+        const newTokenService = await TokenService.create(
           obsidionWallet,
           obsidionAccount,
-          newTokenService,
+          "USDC",
+          undefined,
+          undefined,
           options?.relayerUrl,
           options?.relayerHeaders,
         )
-        setBridgeService(newBridgeService)
+        setTokenService(newTokenService)
 
         let initialTokens: Token[] | undefined
         if (options?.initialTokensToLoad) {
@@ -104,6 +128,101 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
+
+  // Background-connect the TEE signer once a `TokenService` is in place.
+  //
+  // Connect is OFF the asset-bootstrap critical path: `TokenService.create`
+  // is called above with `teeSigner=undefined` regardless of the options;
+  // the signer fans in via `setTeeSigner` (TokenService) and through
+  // `AssetContext` to `PaylinkService` (see `usePaylink`'s effect) once
+  // the connect resolves. While the signer is loading, any signing op
+  // throws via `getTeeSigner()` with the existing "TEE signer not wired"
+  // error, which the mobile send-flow surfaces as a payment failure.
+  //
+  // Stale-clear: the effect resets state to `undefined` BEFORE firing
+  // the new connect, and the cleanup function calls
+  // `tokenService.setTeeSigner(undefined)` so a prior signer cannot
+  // linger across a network / account / portal change.
+  const teeEnclaveUrl = options?.teeEnclaveUrl
+  const l1RpcUrl = options?.l1RpcUrl
+  const l1Chain = options?.l1Chain
+  // Depend on `l1Chain.id` (a primitive) rather than the full `l1Chain`
+  // object reference. Callers who pass an inline object literal would
+  // otherwise spam-refire the effect; depending on the id keeps semantics
+  // correct (we only read `l1Chain.id` inside the connect log) while
+  // tolerating reference instability.
+  const l1ChainId = l1Chain?.id
+  useEffect(() => {
+    setTeeSignerState(undefined)
+    if (!teeEnclaveUrl || !l1RpcUrl || !l1Chain || !tokenService) return
+    let cancelled = false
+    ;(async () => {
+      try {
+        const { portal } = await ContractService.getInstance().getL1Addresses()
+        // Defend against the registry returning an empty / malformed
+        // address. `ContractService.getL1Addresses()` throws on a missing
+        // network slot, but if the slot exists with portal: "" the cast
+        // would otherwise pass straight into TEEPortalContract and fail
+        // far from here with an opaque viem message.
+        if (!/^0x[0-9a-fA-F]{40}$/.test(portal)) {
+          console.warn(
+            "[useAsset] TEE signer connect skipped: portal address missing or malformed",
+            { portal },
+          )
+          return
+        }
+        const portalAddress = portal as Hex
+        // `@aztec/ethereum`'s `ViemClient` requires
+        // `FallbackTransport<HttpTransport[]>` — wrap the single http
+        // transport in `fallback([...])` so the type matches what
+        // `loadTeeSigner` (and `TEEPortalContract` underneath) expects.
+        // We pass an http `timeout` to bound the L1 read calls
+        // (`portal.getTeeBinding`, `portal.isPcr0Approved`) that
+        // `RemoteTeeSigner.connect()` makes outside its own AbortController
+        // scope. Without this, those reads can hang on a slow L1 RPC even
+        // though the attestation fetch is timed out at 10s.
+        //
+        // The `as unknown as ViemClient` cast papers over a readonly-vs-
+        // mutable tuple mismatch between the viem copy in front-core and
+        // the aztec-vendored viem copy the SDK uses — runtime types are
+        // compatible; this is purely a TS visibility issue across
+        // node_modules instances. Using `unknown` over `any` keeps the
+        // declared parameter shape on `loadTeeSigner` checkable.
+        const viemClient = createPublicClient({
+          chain: l1Chain,
+          transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
+        }) as unknown as Parameters<typeof loadTeeSigner>[2]
+        const signer = await loadTeeSigner(teeEnclaveUrl, portalAddress, viemClient)
+        if (cancelled) return
+        // Single positive log with non-secret metadata for smoke debugging
+        // (the enclave's eth address is on-chain via the portal binding,
+        // so it is not secret; portalAddress and chainId are public).
+        console.log("[useAsset] TEE signer connected", {
+          ethAddress: signer.ethAddress.toString(),
+          portalAddress,
+          chainId: l1ChainId,
+        })
+        setTeeSignerState(signer)
+        tokenService.setTeeSigner(signer)
+      } catch (err) {
+        if (cancelled) return
+        console.warn("[useAsset] TEE signer connect failed:", err)
+        // teeSigner stays undefined (already cleared at effect start).
+        // Subsequent signing-op calls will throw via getTeeSigner(); the
+        // send-flow error surface catches that.
+      }
+    })()
+    return () => {
+      cancelled = true
+      // Clear the previous service's signer so a stale signer cannot
+      // linger if the service instance is reused after a config switch.
+      // `setTeeSigner(undefined)` is the supported clear path on ServiceBase.
+      tokenService?.setTeeSigner(undefined)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- l1Chain is
+    // intentionally excluded; depending on the primitive `l1ChainId`
+    // avoids spurious refires from non-module-constant chain objects.
+  }, [teeEnclaveUrl, l1RpcUrl, l1ChainId, tokenService])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -378,15 +497,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
 
     // Get all tokens, not just current account tokens
-    let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-
-    // if testnet, push faucet assets to tokens (avoiding duplicates)
-    if (await NetworkStorage.get().isProd()) {
-      tokensToLoad = await addFaucetAssetsOnTestnet(
-        tokensToLoad,
-        tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-    }
+    const tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
 
     if (tokensToLoad.length === 0) {
       setAssets([])
@@ -546,13 +657,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       }
     }
 
-    // 3. Try matching by name for common tokens (more reliable for some tokens)
+    // 3. Try matching by name for the USDC asset
     const nameLower = token.name.toLowerCase()
-    if (nameLower.includes("weth")) {
-      return ASSET_CONSTANTS.WETH
-    } else if (nameLower.includes("dai")) {
-      return ASSET_CONSTANTS.DAI
-    } else if (nameLower.includes("usdc")) {
+    if (nameLower.includes("usdc") || nameLower.includes("usd coin")) {
       return ASSET_CONSTANTS.USDC
     }
 
@@ -582,49 +689,6 @@ export const useAsset = (options?: UseAssetOptions) => {
     return isSameAccount
   }
 
-  const addFaucetAssetsOnTestnet = async (
-    allTokens: Token[],
-    isTokensToUpdateBalance: boolean,
-  ): Promise<Token[]> => {
-    // Get existing symbols to avoid duplicates
-    const existingSymbols = new Set(allTokens.map((token) => token.symbol.toLowerCase()))
-
-    // Filter out faucet assets that already exist
-    const newFaucetAssets = faucetAssets.filter(
-      (asset) => !existingSymbols.has(asset.symbol.toLowerCase()),
-    )
-
-    for (const asset of newFaucetAssets) {
-      // What if new non default asset is added?
-      const address = await ContractService.getInstance().getContractAddress(
-        asset.symbol as ContractName,
-      )
-
-      if (!address) {
-        console.log("No address found for the asset")
-        continue
-      }
-
-      const token = {
-        address: address.toString(),
-        name: asset.name,
-        symbol: asset.symbol,
-        decimals: asset.decimals,
-      }
-
-      // looks duplicate ofTokenStorage.addToken in getFaucet
-      // but this is needed for balance loading after importing account
-      // ( supposin prev token local storage is gone )
-      await TokenStorage.get().addToken(token)
-
-      if (!isTokensToUpdateBalance) {
-        allTokens.push(token)
-      }
-    }
-
-    return allTokens
-  }
-
   // Refresh balances when an incoming XMTP-driven transfer is written into
   // the local store. `incomingTransfer` fires from
   // `TransactionStore.addIncomingTokenTransaction` after the lock-protected
@@ -648,9 +712,9 @@ export const useAsset = (options?: UseAssetOptions) => {
       // Pass the token the receive landed in explicitly — matches the
       // cold-start path (`initialTokens`) and avoids the empty-TokenStorage
       // case on sandbox/dev where `loadAssets` falls back to
-      // `TokenStorage.get().getTokens()` (empty because
-      // `addFaucetAssetsOnTestnet` only runs under `isProd()`), produces
-      // `tokensToLoad.length === 0`, and clobbers `assets` to `[]`.
+      // `TokenStorage.get().getTokens()` (empty because the asset list is
+      // wired from `initialTokensToLoad`), produces `tokensToLoad.length === 0`,
+      // and clobbers `assets` to `[]`.
       const symbol = "USDC"
       const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
       const tokenAddress = tokenService.tokenAddress?.toString()
@@ -680,7 +744,16 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
-    bridgeService,
+    /**
+     * Connected TEE signer or `undefined` while loading / on connect
+     * failure. Consumers that need to drive TEE-signed flows from a
+     * separately-constructed service (e.g. `PaylinkService` in
+     * `usePaylink`) should subscribe to this via `useAssetContext()` and
+     * call `service.setTeeSigner(teeSigner)` reactively — passing
+     * `undefined` clears any stale signer when the underlying config
+     * changes (network / account / portal switch).
+     */
+    teeSigner,
 
     // assets
     assets,

@@ -4,7 +4,7 @@ import { buildAztecSendTransfer } from "@obsidion/sdk"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
-import { ensureFunded, getOrCreateWallet } from "../aztec.ts"
+import { getOrCreateWallet } from "../aztec.ts"
 
 export interface SendPaymentOptions {
   tag: string
@@ -45,7 +45,12 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     addressRegistryUrl: opts.config.addressRegistryUrl,
   })
 
-  await ensureFunded({ wallet, amount: opts.amount })
+  // NOTE: the previous `ensureFunded({ wallet, amount })` call has been
+  // removed in U7. `TokenBridgeService.dripToken` is gone; the wallet must
+  // be pre-funded via the L1-deposit flow or an out-of-band step before
+  // calling `transferToTag`. This is a known regression for the xmtp-bot
+  // test/dev path; a follow-up PR will add a relayer-mint-driven seeding
+  // helper.
 
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,
