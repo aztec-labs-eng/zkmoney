@@ -112,6 +112,10 @@ if (!existsSync(SENTINELS.nitroForge)) {
 if (!existsSync(SENTINELS.l1Forge)) {
   console.error("vendor/oxide/l1-contracts: forge build")
   run("forge", ["build"], L1_CONTRACTS)
+  // Debug: enumerate what landed in out/ so we can diff container vs local.
+  // Remove once container-vs-local forge behavior parity is confirmed.
+  console.error("vendor/oxide/l1-contracts: out/ inventory after forge build:")
+  run("ls", ["-la", "out"], L1_CONTRACTS)
 }
 
 const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
