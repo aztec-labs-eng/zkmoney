@@ -177,58 +177,34 @@ export class IdentityRegistryService extends ServiceContractBase {
   public async getIsValidZkID(zk_id: bigint, account: Account): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
     const zkIdField = Fr.fromString(zk_id.toString())
-    try {
-      const call = await identityRegistry.methods.is_valid_zkID(zkIdField).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "bool")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const simResult = await identityRegistry.methods
-        .is_valid_zkID(zkIdField)
-        .simulate({ from: account.getAddress() })
-      return simResult.result !== 0n
-    }
+    const simResult = await identityRegistry.methods
+      .is_valid_zkID(zkIdField)
+      .simulate({ from: account.getAddress() })
+    return simResult.result !== 0n
   }
 
   public async getZkIDFromAddress(address: AztecAddress, account: Account): Promise<bigint> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    try {
-      const call = await identityRegistry.methods.get_zkID_from_address(address).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "bigint")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const response = await identityRegistry.methods
-        .get_zkID_from_address(address)
-        .simulate({ from: account.getAddress() })
-      return BigInt(response.toString())
-    }
+    const response = await identityRegistry.methods
+      .get_zkID_from_address(address)
+      .simulate({ from: account.getAddress() })
+    return BigInt(response.toString())
   }
 
   public async getAddressFromZkID(zk_id: bigint, account: Account): Promise<AztecAddress> {
     const identityRegistry = await this.getIdentityRegistryContract()
     const zkIdField = Fr.fromString(zk_id.toString())
-    try {
-      const call = await identityRegistry.methods.get_address_from_zkID(zkIdField).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "address")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const response = await identityRegistry.methods
-        .get_address_from_zkID(zkIdField)
-        .simulate({ from: account.getAddress() })
-      return AztecAddress.fromBigInt(BigInt(response.toString()))
-    }
+    const response = await identityRegistry.methods
+      .get_address_from_zkID(zkIdField)
+      .simulate({ from: account.getAddress() })
+    return AztecAddress.fromBigInt(BigInt(response.toString()))
   }
 
   public async getIsValidAddress(address: AztecAddress, account: Account): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistryContract()
-    try {
-      const call = await identityRegistry.methods.is_valid_address(address).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "bool")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const simResult = await identityRegistry.methods
-        .is_valid_address(address)
-        .simulate({ from: account.getAddress() })
-      return simResult.result !== 0n
-    }
+    const simResult = await identityRegistry.methods
+      .is_valid_address(address)
+      .simulate({ from: account.getAddress() })
+    return simResult.result !== 0n
   }
 }

@@ -60,13 +60,12 @@ flowchart LR
 
   subgraph L1["Ethereum L1"]
     L1Relayer["L1 Relayer<br/>existing"] -->|sweepToAztec| L1EOA
-    L1EOA --> Portal[ObsidionTokenPortal]
+    L1EOA --> Portal[oxide TEEPortal]
     Portal --> Inbox[Aztec Inbox]
   end
 
   subgraph Aztec["Aztec L2"]
-    Inbox --> Bridge[ObsidionTokenBridge]
-    Bridge --> Token[L2 Token]
+    Inbox --> Bridge["AssertedToken (vendored)"]
   end
 ```
 
@@ -148,9 +147,9 @@ sequenceDiagram
     participant Router as L2→L1 Bridge Router
     participant L1EOA as Deposit EOA (on L1)
     participant L1Relayer as L1 Relayer (existing)
-    participant Portal as ObsidionTokenPortal
+    participant Portal as oxide TEEPortal
     participant Inbox as Aztec Inbox
-    participant Bridge as L2 TokenBridge
+    participant Bridge as L2 AssertedToken (vendored)
 
     User->>L2EOA: Transfer tokens (e.g. 100 USDC)
     L2Relayer->>L2Relayer: Detect Transfer event to deposit EOA
@@ -166,9 +165,9 @@ sequenceDiagram
     Router-->>L1EOA: Deliver bridged tokens to same address on L1
 
     L1Relayer->>L1EOA: sweepToAztec(portal)
-    L1EOA->>Portal: depositToAztec(recipientHash, amount)
+    L1EOA->>Portal: deposit(recipientHash, amount, predicateAuth)
     Portal->>Inbox: sendL2Message(...)
-    L1Relayer->>Bridge: claim_private(...) / claim_public(...)
+    L1Relayer->>Bridge: claim(recipient, amount, sharedSecret, leafIndex)
 ```
 
 ---

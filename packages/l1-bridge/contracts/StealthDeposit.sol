@@ -4,13 +4,13 @@ pragma solidity >=0.8.27;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
-import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 
 
 /**
  * @title StealthDeposit
  * @notice Deployed via CREATE2 at a deterministic address. Constructor auto-sweeps
- *         any ERC20 balance to the ObsidionTokenPortal, bridging it to Aztec L2.
+ *         any ERC20 balance to the oxide TEEPortal, bridging it to Aztec L2.
  *
  *         Flow:
  *         1. Sender computes the CREATE2 address off-chain (no on-chain tx needed).
@@ -35,7 +35,7 @@ contract StealthDeposit {
      * @param _recipientHash The recipient hash for the L2 claim
      * @param _refundAddress Address that can recover stuck tokens
      * @param _token The ERC20 token to sweep
-     * @param _portal The ObsidionTokenPortal to deposit through
+     * @param _portal The oxide TEEPortal to deposit through
      */
     constructor(bytes32 _recipientHash, address _refundAddress, address _token, address _portal) {
         refundAddress = _refundAddress;
@@ -45,7 +45,9 @@ contract StealthDeposit {
 
         if (balance > 0) {
             token.forceApprove(_portal, balance);
-            IObsidionTokenPortal(_portal).depositToAztec(_recipientHash, balance);
+            // `deposit(bytes32,uint256,bytes)`. Pass empty predicateAuth — the
+            // vendored MockPredicate accepts any caller in sandbox/test deploys.
+            ITEEPortal(_portal).deposit(_recipientHash, balance, "");
         }
     }
 

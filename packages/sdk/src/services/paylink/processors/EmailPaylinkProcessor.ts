@@ -22,7 +22,8 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * @param input - Email string or EmailCommitmentInput
    * @returns The email hash as Fr
    */
-  async computeCommitmentHash(input: CommitmentInput): Promise<FieldLike> {
+  async computeCommitmentHash(input?: CommitmentInput): Promise<FieldLike> {
+    assert(input !== undefined, "Email paylink requires a commitment input")
     const email = typeof input === "string" ? input : (input as EmailCommitmentInput)?.email
 
     assert(typeof email === "string", "Email must be a string")

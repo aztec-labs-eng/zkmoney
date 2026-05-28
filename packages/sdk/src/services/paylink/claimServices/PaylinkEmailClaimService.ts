@@ -1,11 +1,19 @@
 import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
-import type { ClaimService, ZkProofClaimInput } from "../types.js"
+import type { ClaimService, ClaimSubmitContext, ZkProofClaimInput } from "../types.js"
+import { preparePaylinkClaimSubmit } from "../paylinkClaimSubmit.js"
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import assert from "assert"
+
+/**
+ * Claim service for email paylinks (zkJWT proof verified on-chain). Builds the
+ * `claim(vkey, proof, caller, ...emailFields)` interaction with the leaf-
+ * specific zkJWT verifier args and routes through the shared
+ * `preparePaylinkClaimSubmit` helper for TEE-aware preparation.
+ */
 export class PaylinkEmailClaimService extends ServiceBase implements ClaimService {
   private sender: Account
 
@@ -18,6 +26,7 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
     contractInstance: ContractBase,
     proof: ZkProofClaimInput,
     recipient: Account,
+    submitContext: ClaimSubmitContext,
     options?: MethodOptions,
   ): Promise<{
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
@@ -31,47 +40,31 @@ export class PaylinkEmailClaimService extends ServiceBase implements ClaimServic
       (hex: string) => Fr.fromHexString(hex),
     )
 
-    const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
+    const interaction = contractInstance.methods.claim!(
+      vkey,
+      proofFields,
+      caller,
+      emailHash,
+      preEmailHash,
+      audHash,
+      iat,
+      jwkId,
+    )
 
-    const initFn = async () => {
-      const interaction = contractInstance.methods.claim!(
-        vkey,
-        proofFields,
-        caller,
-        emailHash,
-        preEmailHash,
-        audHash,
-        iat,
-        jwkId,
-      )
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash, receipt }: Record<string, unknown>) => ({
-      txHash: txHash as string,
-      receipt: receipt as TxReceipt,
+    const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      interaction,
+      batchSender: recipient.getAddress(),
+      submitContext,
+      options,
     })
 
-    // Merge caller-supplied operationId / kind onto sendOptions so they reach
-    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
-    // pattern). The wallet override consumes them for op-id minting,
-    // withProvingScope, persistPendingRecord, and the cancelled-local emit.
-    const sendOptions =
-      options?.operationId !== undefined || options?.kind !== undefined
-        ? {
-            ...sendOptionsBase,
-            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
-            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
-          }
-        : sendOptionsBase
-
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions: {
-        ...sendOptions,
-        from: recipient.getAddress(),
-        additionalScopes: [contractInstance.address],
-      },
+      sendOptions,
       profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
     })
   }
 }

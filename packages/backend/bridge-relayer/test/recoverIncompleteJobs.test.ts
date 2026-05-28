@@ -17,8 +17,6 @@ function makeSweepJob(overrides: Partial<Job> = {}): Job {
     refundAddress: ("0x" + "cc".repeat(20)) as Address,
     recipient: Fr.random().toString(),
     sharedSecret: ("0x" + "ee".repeat(32)) as Hex,
-    stealthTag: ("0x" + "ff".repeat(32)) as Hex,
-    nonce: "42" as string,
   }
   return {
     id: "sweep-job-1",

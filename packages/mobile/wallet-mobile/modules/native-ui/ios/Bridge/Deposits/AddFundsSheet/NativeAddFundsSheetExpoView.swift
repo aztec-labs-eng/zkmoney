@@ -7,7 +7,6 @@ public final class NativeAddFundsSheetExpoView: ExpoView {
 
     let onDismiss = EventDispatcher()
     let onConnectWalletTap = EventDispatcher()
-    let onFaucetTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -15,8 +14,7 @@ public final class NativeAddFundsSheetExpoView: ExpoView {
             let contentView = AddFundsSheetWrapperView(
                 viewModel: viewModel,
                 onDismiss: { [weak self] in self?.onDismiss() },
-                onConnectWalletTap: { [weak self] in self?.onConnectWalletTap() },
-                onFaucetTap: { [weak self] in self?.onFaucetTap() }
+                onConnectWalletTap: { [weak self] in self?.onConnectWalletTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

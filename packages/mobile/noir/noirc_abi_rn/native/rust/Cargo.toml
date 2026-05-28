@@ -1,6 +1,6 @@
 [package]
 name = "noirc_abi_rn"
-version = "4.3.0-nightly.20260513"
+version = "4.3.0"
 edition = "2021"
 
 [lib]

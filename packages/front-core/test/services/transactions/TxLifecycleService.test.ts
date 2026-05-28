@@ -1,57 +1,11 @@
 import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
 
-// Mock utils/faucet first
-vi.mock("src/utils/faucet", () => ({
-  faucetAssets: [
-    {
-      name: "WETH",
-      symbol: "WETH",
-      decimals: 18,
-      amount: "1",
-    },
-    {
-      name: "DAI",
-      symbol: "DAI",
-      decimals: 9,
-      amount: "1000",
-    },
-    {
-      name: "USDC",
-      symbol: "USDC",
-      decimals: 6,
-      amount: "1000",
-    },
-  ],
-  getLogoForSymbol: vi.fn((symbol: string) => `https://example.com/${symbol.toLowerCase()}.png`),
-  getPriceForSymbol: vi.fn(() => 1),
-}))
-
 // Mock backend
 vi.mock("src/core", async () => {
   const actual = await vi.importActual("src/core")
   return {
     ...actual,
     ASSET_CONSTANTS: {
-      WETH: {
-        name: "WETH",
-        symbol: "WETH",
-        color: "blue",
-        logo: "https://example.com/eth.png",
-        price: 1796.55,
-        change: 0.5,
-        changeAmount: 8.98,
-        decimals: 18,
-      },
-      DAI: {
-        name: "DAI",
-        symbol: "DAI",
-        color: "yellow",
-        logo: "https://example.com/dai.png",
-        price: 1.0,
-        change: 0,
-        changeAmount: 0,
-        decimals: 18,
-      },
       USDC: {
         name: "USDC",
         symbol: "USDC",
