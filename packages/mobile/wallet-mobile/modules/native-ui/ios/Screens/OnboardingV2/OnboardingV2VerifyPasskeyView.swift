@@ -90,7 +90,7 @@ private struct BulletPanel: View {
     }
 
     private let bullets: [Bullet] = [
-        Bullet(icon: "onboarding-v2-bullet-key", copy: "Use this passkey to enter zkMoney. Nothing to remember, nothing to lose."),
+        Bullet(icon: "onboarding-v2-bullet-key", copy: "Use this passkey to enter zk.money. Nothing to remember, nothing to lose."),
         Bullet(icon: "onboarding-v2-bullet-lock", copy: "Passkeys can't be phished or stolen the way passwords can."),
         Bullet(icon: "onboarding-v2-bullet-shield", copy: "Built for self-custody. Only you can access your account."),
     ]

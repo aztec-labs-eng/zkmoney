@@ -11,12 +11,13 @@ import {
   normalizeTag,
   ContactStorage,
 } from "@obsidion/front-core"
-import { useRouter } from "expo-router"
+import { useLocalSearchParams, useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {
   NativeNewPaymentView,
   NativeOnchainTransferSheetView,
   NativeAddContactSheetView,
+  NativePaymentLinkIntroSheetView,
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
@@ -25,7 +26,7 @@ import {
   type NativeContactTapPayload,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
-import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../../src/platform/bridge"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -39,6 +40,7 @@ import {
 import { useOverlayVisibility, useTabBarFocusReset } from "../../src/hooks/useOverlayVisibility"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
+import { useInlineAddContact } from "../../src/hooks/useInlineAddContact"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
 import { asyncStorageAdapter } from "../../src/platform"
@@ -93,6 +95,18 @@ export default function PaymentsTab() {
     refreshContacts: contactsDirectory.refresh,
   })
 
+  // Inline add-contact pipeline used by NewPayment's "Add @<tag> as a new
+  // contact" CTA — same resolve+save as `addContactSheet`, but no sheet:
+  // we run it on tap and jump straight into the new contact's chat on
+  // success. `addContactSheet` is still used by the full ContactsView page.
+  const inlineAddContact = useInlineAddContact({
+    rollupAddress,
+    tagService,
+    addContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
   // ─── Current wallet identity ────────────────────────────────────────────
 
   const currentWalletIdentity = useCurrentWalletIdentity()
@@ -110,6 +124,7 @@ export default function PaymentsTab() {
   const [contactsViewVisible, setContactsViewVisible] = useState(false)
   const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
+  const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
@@ -124,6 +139,7 @@ export default function PaymentsTab() {
     contactDetailVisible ||
       amountFlowVisible ||
       sendLinkVisible ||
+      paymentLinkIntroVisible ||
       claimPaylinkVisible ||
       onchainTransferVisible,
   )
@@ -132,8 +148,11 @@ export default function PaymentsTab() {
     contactDetailVisible ||
     amountFlowVisible ||
     sendLinkVisible ||
+    paymentLinkIntroVisible ||
     claimPaylinkVisible ||
-    onchainTransferVisible
+    onchainTransferVisible ||
+    addContactSheet.sheetProps.visible ||
+    selectedTx !== null
 
   useEffect(() => {
     setTabBarHidden(paymentsOverlayHidesTabBar)
@@ -171,6 +190,137 @@ export default function PaymentsTab() {
     }
   }, [])
 
+  // ─── QR-scan handoff ─────────────────────────────────────────────────────
+  // The home tab parses a tag out of a scanned QR code and routes to
+  // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
+  // the tag, add the contact (if new), open the chat, then clear the
+  // param so re-navigating to /payments doesn't re-trigger the flow.
+  const searchParams = useLocalSearchParams<{ openTag?: string; openContactId?: string }>()
+  const openTagParam = searchParams.openTag
+  const openContactIdParam = searchParams.openContactId
+  // Guard against handling the same param twice (StrictMode double-invoke,
+  // re-renders before the param clears, etc.).
+  const handledOpenTagRef = useRef<string | null>(null)
+  const handledOpenContactIdRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!openTagParam) {
+      handledOpenTagRef.current = null
+      return
+    }
+    if (handledOpenTagRef.current === openTagParam) return
+    handledOpenTagRef.current = openTagParam
+
+    const bareTag = normalizeTag(openTagParam) ?? openTagParam
+    if (!bareTag) {
+      router.setParams({ openTag: undefined })
+      return
+    }
+
+    void (async () => {
+      try {
+        // Existing contact: skip the on-chain resolve + add, jump straight
+        // into their chat.
+        const existing = contactsDirectory.lookup(bareTag)
+        if (existing && existing.addressKind !== "ethereum-l1") {
+          setSelectedContact({
+            id: existing.id,
+            name: existing.name,
+            tag: existing.tag,
+            address: existing.address,
+            addressKind: "aztec-l2",
+          })
+          setContactDetailVisible(true)
+          return
+        }
+
+        // Resolve on-chain. If the tag has been retired (no current
+        // owner) we silently drop the scan — the user just sees the
+        // scanner close with no chat opened.
+        const result = await tagService.resolveL2(bareTag, rollupAddress ?? "")
+        if ("retired" in result) {
+          console.warn("[payments] qr-scan: tag not found", bareTag)
+          return
+        }
+        const address = result.l2Address
+
+        // Add to ContactStorage so the user sees them in the contact list
+        // afterwards. If the storage write fails we still open the chat
+        // — payment send/request will still work because we pass the
+        // resolved address through `selectedContact`.
+        const response = await addContact(bareTag, address, undefined, undefined, bareTag)
+        if (response.success) {
+          await contactsDirectory.refresh()
+        } else {
+          console.warn("[payments] qr-scan: addContact failed", response.errors)
+        }
+
+        setSelectedContact({
+          id: bareTag,
+          name: bareTag,
+          tag: bareTag,
+          address,
+          addressKind: "aztec-l2",
+        })
+        setContactDetailVisible(true)
+      } catch (err) {
+        console.warn("[payments] qr-scan handoff failed", err)
+      } finally {
+        router.setParams({ openTag: undefined })
+      }
+    })()
+    // We intentionally narrow to `openTagParam` — the other deps are
+    // stable for this hook's lifetime and including them would cause
+    // double-runs on every re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openTagParam])
+
+  // tx-detail → chat handoff. The activity and home tabs fire `onShowContact`
+  // when the user taps the contact-identity hero in `ActivityTransactionDetailSheet`;
+  // they close the tx-detail sheet and navigate here with
+  // `?openContactId=<contact.id>`. We resolve any kind of contact (L1
+  // or L2) via the directory's `lookup` (matches by `c.id === id || c.tag === id`)
+  // and open its chat. Distinct from the QR-handoff `openTag` flow above:
+  // that flow accepts an arbitrary tag string and falls through to an
+  // on-chain `tagService.resolveL2` + auto-add when no saved contact
+  // matches. Here the contact is known to exist (we built the contact
+  // payload from it during tx-detail enrichment) so the fallback is just
+  // a no-op + param clear.
+  useEffect(() => {
+    if (!openContactIdParam) {
+      handledOpenContactIdRef.current = null
+      return
+    }
+    if (handledOpenContactIdRef.current === openContactIdParam) return
+
+    const existing = contactsDirectory.lookup(openContactIdParam)
+    if (!existing) {
+      // Cold-start race: when the user lands here via a cross-tab
+      // navigation (activity → payments?openContactId=…) before
+      // `ContactStorage.initialize()` has finished populating the
+      // directory, the lookup will miss. Don't mark the id as handled
+      // and don't clear the route param — the effect re-runs when
+      // `contactsDirectory.contacts` updates and the retry succeeds.
+      return
+    }
+
+    handledOpenContactIdRef.current = openContactIdParam
+    setSelectedContact({
+      id: existing.id,
+      name: existing.name,
+      tag: existing.tag,
+      address: existing.address,
+      addressKind: existing.addressKind,
+      provenance: existing.provenance,
+    })
+    setContactDetailVisible(true)
+    router.setParams({ openContactId: undefined })
+    // Re-run when the directory's `contacts` array populates so the
+    // cold-start retry above lands. `contacts` is a stable reference
+    // until the underlying state updates — no spurious re-runs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openContactIdParam, contactsDirectory.contacts])
+
   const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
     return buildNativeContactPayload(selectedContact, avatarColorsForTag)
   }, [selectedContact])
@@ -196,10 +346,14 @@ export default function PaymentsTab() {
   // ─── Send / Request flow ────────────────────────────────────────────────
 
   const onSendComplete = useCallback(() => {
-    setSelectedContact(null)
-    setContactDetailVisible(false)
+    // Close the amount-entry sheet but keep `selectedContact` so the user
+    // lands back on `ContactDetail` for the same contact — they can see
+    // the new transaction appear in the chat history. Previously this
+    // also cleared `selectedContact` and hid `ContactDetail`, which
+    // bounced the user all the way back to the NewPayment root.
     setAmountFlowVisible(false)
-  }, [setContactDetailVisible, setAmountFlowVisible])
+    setContactDetailVisible(true)
+  }, [setAmountFlowVisible, setContactDetailVisible])
 
   const onRequestComplete = useCallback(() => {
     setAmountFlowVisible(false)
@@ -262,6 +416,35 @@ export default function PaymentsTab() {
       setContactDetailVisible(true)
     },
     [contactsDirectory, setContactDetailVisible],
+  )
+
+  // NewPayment's debounced resolve: the user is typing a query with no local
+  // match, the native side fires this so we can do the on-chain lookup and
+  // reflect the outcome via the `resolvedTag` / `resolveStatus` props.
+  const handleResolveTagRequest = useCallback(
+    (event: { nativeEvent: { tag: string } }) => {
+      void inlineAddContact.resolveTag(event.nativeEvent.tag)
+    },
+    [inlineAddContact],
+  )
+
+  // NewPayment's inline add: only fired after `resolveStatus === "found"`,
+  // so the address is already cached on the hook and we go straight to
+  // ContactStorage + open the new contact's chat.
+  const handleInlineAddContactTap = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const added = await inlineAddContact.saveResolvedTag(event.nativeEvent.tag)
+      if (!added) return
+      setSelectedContact({
+        id: added.tag,
+        name: added.tag,
+        tag: added.tag,
+        address: added.address,
+        addressKind: "aztec-l2",
+      })
+      setContactDetailVisible(true)
+    },
+    [inlineAddContact, setContactDetailVisible],
   )
 
   const handleStartFlow = useCallback(
@@ -360,22 +543,63 @@ export default function PaymentsTab() {
     setTabBarHidden,
   ])
 
+  // Fired by ContactProfileSheet's "Delete contact" → confirm flow. The
+  // SwiftUI side has already shown the two-stage confirmation, so by the
+  // time this lands the user has committed; we just need to remove the
+  // entry and close the chat. L1 contacts need the `provider` slug to
+  // disambiguate same-address rows from different wallets — we recover
+  // it via the contacts directory (the `id` field also encodes it, but
+  // the directory row is the source of truth).
+  const handleDeleteContact = useCallback(async () => {
+    if (!selectedContact) return
+    const addressKind = selectedContact.addressKind ?? "aztec-l2"
+    const row = contactsDirectory.lookup(selectedContact.id)
+    const address = selectedContact.address ?? row?.address
+    if (!address) {
+      console.warn("[payments] delete contact: missing address for", selectedContact.id)
+      return
+    }
+    try {
+      await ContactStorage.get().removeEntry({
+        address,
+        addressKind,
+        provider: addressKind === "ethereum-l1" ? row?.provider : undefined,
+      })
+      await contactsDirectory.refresh()
+    } catch (err) {
+      console.warn("[payments] delete contact failed", err)
+    } finally {
+      setContactDetailVisible(false)
+      setSelectedContact(null)
+    }
+  }, [selectedContact, contactsDirectory, setContactDetailVisible])
+
   const handleBridgeTxTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const idLower = id.toLowerCase()
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
       if (deposit) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        setSelectedTx(enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectory))
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        setSelectedTx(enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectory))
       }
     },
-    [deposits, withdrawals],
+    [deposits, withdrawals, contactsDirectory],
   )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. In the payments tab the user is already in this contact's
+  // chat (tx-detail is reached from a bridge bubble inside the chat), so
+  // navigating again would be a no-op. We just close the tx-detail sheet.
+  const handleTxDetailShowContact = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
 
   const handleTxDetailClose = useCallback(() => {
     setSelectedTx(null)
@@ -397,12 +621,20 @@ export default function PaymentsTab() {
         showBack={false}
         contacts={contactsJson}
         onContactTap={handleContactTap}
-        onAddContactTap={(event) => addContactSheet.open(event.nativeEvent.tag)}
+        onAddContactTap={handleInlineAddContactTap}
+        onResolveTagRequest={handleResolveTagRequest}
+        resolvedTag={inlineAddContact.lastResolved?.tag ?? ""}
+        resolveStatus={inlineAddContact.lastResolved?.status}
+        isSavingContact={inlineAddContact.isSaving}
+        saveErrorMessage={inlineAddContact.saveError}
         onGoToContactsTap={() => setContactsViewVisible(true)}
         onPaymentMethodTap={(event) => {
           const id = event.nativeEvent.id
           if (id === "payment-link") {
-            setSendLinkVisible(true)
+            // Show the intro bottom-sheet over NewPayment. The user picks
+            // "Send payment" (or dismisses) from there; only then does the
+            // full-screen `SendFundsLinkNative` modal open at the amount step.
+            setPaymentLinkIntroVisible(true)
           } else if (id === "onchain-transfer") {
             openOnchainTransferSheet()
           } else if (id === "claim-paylink") {
@@ -439,6 +671,17 @@ export default function PaymentsTab() {
         {...addContactSheet.sheetProps}
       />
 
+      <NativePaymentLinkIntroSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={paymentLinkIntroVisible ? "auto" : "none"}
+        visible={paymentLinkIntroVisible}
+        onDismiss={() => setPaymentLinkIntroVisible(false)}
+        onSendPayment={() => {
+          setPaymentLinkIntroVisible(false)
+          setSendLinkVisible(true)
+        }}
+      />
+
       <NativeContactDetailView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={contactDetailVisible ? "auto" : "none"}
@@ -460,6 +703,7 @@ export default function PaymentsTab() {
         onAcceptRequest={handleAcceptRequest}
         onDeclineRequest={paymentRequests.decline}
         onBridgeTxTap={handleBridgeTxTap}
+        onDeleteContact={handleDeleteContact}
       />
 
       <NativeContactAmountFlowView
@@ -492,6 +736,7 @@ export default function PaymentsTab() {
         detail={selectedTx ? JSON.stringify(selectedTx) : ""}
         onClose={handleTxDetailClose}
         onOpenExplorer={handleOpenExplorer}
+        onShowContact={handleTxDetailShowContact}
       />
     </View>
   )

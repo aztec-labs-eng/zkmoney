@@ -55,6 +55,7 @@ const BASE_CONFIG: GatewayConfig = {
   APP_ATTEST_ENABLED: false,
   IS_TEST_MODE: true,
   TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: false,
 }
 
 const BASE_RECORD: StealthAddressRecord = {
@@ -64,7 +65,6 @@ const BASE_RECORD: StealthAddressRecord = {
   recoveryAddress: DUMMY_HEX as `0x${string}`,
   ephemeralPublicKey: "0x" + "00".repeat(33) as `0x${string}`,
   sharedSecret: "0",
-  stealthTag: "0x" + "00".repeat(32) as `0x${string}`,
   nonce: "0",
   recipient: "0x" + "00".repeat(32) as `0x${string}`,
   username: "alice",

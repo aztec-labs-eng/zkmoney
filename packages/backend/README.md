@@ -100,13 +100,17 @@ pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes ema
 pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes emailRegistry --force
 ```
 
-Required env vars (`packages/backend/.env`):
+Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
 ```
-ADMIN_SECRET_KEY=0x...
-L1_PRIVATE_KEY=...
-L1_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/...
+ADMIN_SECRET_KEY=0x...                                   # required; deployer refuses to start without it
+L1_PRIVATE_KEY=...                                       # required for testnet/mainnet
+L1_RPC_URL=https://eth-sepolia.g.alchemy.com/v2/<key>    # required for testnet/mainnet
 USE_HARDCODED_ARTIFACT=true
 ```
+
+> **Secrets policy.** The deployer refuses to use hardcoded RPC URLs or the Anvil test mnemonic
+> for non-sandbox networks. In CI / staging, secrets are fetched from AWS Secrets Manager via the
+> GitHub Actions OIDC role; never commit a real key to `.env` or `deployed-contracts.json`.
 
 ## Database
 

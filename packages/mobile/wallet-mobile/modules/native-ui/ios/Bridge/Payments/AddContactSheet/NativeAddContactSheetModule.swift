@@ -9,10 +9,7 @@ public class NativeAddContactSheetModule: Module {
                 "onDismiss",
                 "onSubmit",
                 "onContactTap",
-                "onDirectoryTap",
-                "onScanTap",
-                "onPaymentLinkTap",
-                "onOnchainTransferTap"
+                "onDirectoryTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in

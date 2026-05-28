@@ -60,7 +60,7 @@ export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "
 // Contract ABIs
 export {
   BridgePolicyAbi,
-  ObsidionTokenPortalAbi,
+  TEEPortalAbi,
   StealthDepositFactoryAbi,
   StealthDepositAbi,
   ObsidionStealthResolverAbi,
@@ -69,6 +69,7 @@ export {
 // Deployment utilities
 export {
   deployBridgeContracts,
+  deployBridgeContractsWithRealNitro,
   initializePortal,
   mintTestTokens,
   loadArtifact,

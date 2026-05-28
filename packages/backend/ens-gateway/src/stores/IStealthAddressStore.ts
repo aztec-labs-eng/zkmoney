@@ -10,13 +10,16 @@ import type { Address } from "viem/accounts"
 
 // ── Data model ──────────────────────────────────────────────────────────────
 
-export type StealthAddressStatus =
-  | "pending"
-  | "sweeping"
-  | "resweep_pending"
-  | "swept"
-  | "failed"
+export type StealthAddressStatus = "pending" | "sweeping" | "resweep_pending" | "swept" | "failed"
 
+/**
+ * Persisted record for a generated stealth deposit address.
+ *
+ * The L2 bridge `claim` recomputes the stealth tag internally from
+ * `(shared_secret, recipient)`, so `stealthTag` is not on the record.
+ * `nonce` stays so the gateway can keep deterministic ephemeral-key +
+ * refund-address derivation across restarts.
+ */
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */
   depositAddress: Address

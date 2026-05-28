@@ -16,7 +16,7 @@ struct OnboardingV2WelcomeView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            SplashBeamsBackground()
+            AppTheme.launchBackgroundGradient.ignoresSafeArea()
 
             VStack(spacing: 32) {
                 VStack(spacing: 40) {
@@ -25,7 +25,7 @@ struct OnboardingV2WelcomeView: View {
                             .font(.appBody)
                             .foregroundColor(AppTheme.secondaryText)
 
-                        Text("Welcome\nto zkMoney!")
+                        Text("Welcome\nto zk.money!")
                             .font(.system(size: 40, weight: .regular))
                             .tracking(-1)
                             .foregroundStyle(AppTheme.titleTextGradient)

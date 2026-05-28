@@ -31,12 +31,20 @@ export interface GatewayConfig {
   rollupId: string
   /** StealthDepositFactory address */
   factoryAddress: `0x${string}`
-  /** ObsidionTokenPortal address */
+  /** TEEPortal address */
   portalAddress: `0x${string}`
   /** ERC20 token address */
   tokenAddress: `0x${string}`
   /** Bridge relayer URL for /sweep-stealth */
   relayerUrl: string
+  /**
+   * Extra headers sent on every relayer request. Carries the dev tier's
+   * CloudFront edge gate secret (`X-Obsidion-Client`); undefined for local
+   * sandbox and any tier whose relayer is not behind a shared-secret gate.
+   * Mirrors the mobile client's `RELAYER_HEADERS` shape in
+   * `packages/mobile/wallet-mobile/src/config.ts`.
+   */
+  relayerHeaders?: Record<string, string>
   /** Server port */
   port: number
   /** Seconds before signed response expires */
@@ -57,6 +65,12 @@ export interface GatewayConfig {
   IS_TEST_MODE: boolean
   /** When true, only mount L2 tag routes — skip all L1 stealth/CCIP infrastructure */
   TAG_RESOLVER_ONLY: boolean
+  /**
+   * Whether the embedded SweepPoller runs inside the HTTP process. Default true
+   * preserves the historical single-process shape. Set false on the HTTP service
+   * when the poller runs as its own ECS worker (see iac/modules/ecs-worker).
+   */
+  SWEEP_POLLER_ENABLED: boolean
   /** Override the Apple App Attest Root CA PEM (for testing with mock CA) */
   APP_ATTEST_ROOT_CA_PEM?: string
   /** Override the App ID used for rpIdHash verification (for testing) */
@@ -66,6 +80,24 @@ export interface GatewayConfig {
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
 const DUMMY_KEY =
   "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
+
+// The on-chain OffchainResolver address that the gateway uses as the
+// signature domain (see SigningService.ts). Source of truth is the SSM-backed
+// env var `RESOLVER_ADDRESS` written by deploy-ens-dev; we fall back to the
+// address registry's `l1.resolver` for backward compatibility, and finally
+// to DUMMY_HEX to keep the service bootable when ENS hasn't been wired up.
+// The placeholder string "REPLACE" (the Terraform-managed SSM shell default)
+// is treated as "unset".
+function pickResolverAddress(
+  envValue: string | undefined,
+  registryValue: string | undefined,
+): `0x${string}` {
+  const isAddress = (v: unknown): v is `0x${string}` =>
+    typeof v === "string" && /^0x[0-9a-fA-F]{40}$/.test(v)
+  if (isAddress(envValue)) return envValue
+  if (isAddress(registryValue)) return registryValue
+  return DUMMY_HEX
+}
 
 export async function loadConfig(): Promise<GatewayConfig> {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
@@ -89,6 +121,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
       APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
       IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
       TAG_RESOLVER_ONLY: true,
+      SWEEP_POLLER_ENABLED: false,
     }
   }
 
@@ -158,13 +191,17 @@ export async function loadConfig(): Promise<GatewayConfig> {
     portalAddress: l1.portal as `0x${string}`,
     tokenAddress: l1.token as `0x${string}`,
     relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    relayerHeaders: process.env.RELAYER_CLIENT_SECRET
+      ? { "X-Obsidion-Client": process.env.RELAYER_CLIENT_SECRET }
+      : undefined,
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
     sweepReconcileInterval: parseInt(process.env.SWEEP_RECONCILE_INTERVAL ?? "30000", 10),
-    resolverAddress: (l1.resolver as `0x${string}`) || DUMMY_HEX,
+    resolverAddress: pickResolverAddress(process.env.RESOLVER_ADDRESS, l1.resolver),
     APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
     IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
     TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: process.env.SWEEP_POLLER_ENABLED !== "false",
   }
 }

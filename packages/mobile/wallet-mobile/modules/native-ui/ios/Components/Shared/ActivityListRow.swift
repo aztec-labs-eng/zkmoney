@@ -37,7 +37,7 @@ struct ActivityListRow: View {
                     if let badge = transaction.counterpartyBadge {
                         Text(badge)
                             .font(.appCaptionMedium)
-                            .foregroundColor(Color(hex: "#72C3FF"))
+                            .foregroundColor(AppTheme.accentGold)
                     }
                 }
                 secondaryLine
@@ -78,6 +78,10 @@ struct ActivityListRow: View {
             Image(systemName: "checkmark.circle.fill")
         case "Failed":
             Image(systemName: "xmark.circle.fill")
+        case "Cancelled":
+            Image(systemName: "xmark.circle.fill")
+        case "Replaced":
+            Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
         default:
             ProgressView()
                 .scaleEffect(0.7)
@@ -90,6 +94,7 @@ struct ActivityListRow: View {
         switch label {
         case "Complete": return AppTheme.accentGreen
         case "Failed": return AppTheme.accentPink
+        case "Cancelled", "Replaced": return AppTheme.secondaryText
         default: return AppTheme.secondaryText
         }
     }
@@ -113,6 +118,13 @@ struct ActivityListRow: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .clipShape(Circle())
+
+        case .contact(let name, let colors):
+            // Match the avatar used in the tx-details + contact-profile
+            // heroes so a row and its sheet share one visual identity.
+            // Row outer frame is 44pt — pass that through so the initial
+            // and ring math (in GradientInitialAvatar) scale correctly.
+            GradientInitialAvatar(name: name, colors: colors, size: 44)
         }
     }
 

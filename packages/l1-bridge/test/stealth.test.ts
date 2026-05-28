@@ -23,6 +23,7 @@ import {
 } from "../src/stealth.js"
 import { computeRecipientHash as hashComputeRecipientHash } from "../src/hash.js"
 import { computeSalt } from "../src/create2.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const TEST_SECRET_KEY = 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn
 const TEST_PORTAL = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
@@ -103,24 +104,46 @@ describe("ECDH shared secret (salt)", () => {
 })
 
 describe("recipientHash", () => {
-  it("stealth.ts and hash.ts produce the same recipientHash", () => {
-    const salt = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
+  // recipient_hash signature matches the oxide shape:
+  // `(sharedSecret, recipient, portal, l1ChainId)`. Nonce doesn't feed the
+  // on-chain commitment; per-deposit uniqueness comes from sharedSecret freshness.
+  const SAMPLE_RECIPIENT = AztecAddress.fromString(TEST_RECIPIENT)
 
-    const hash1 = computeRecipientHash(TEST_PORTAL, TEST_RECIPIENT, salt, TEST_CHAIN_ID)
-    const hash2 = hashComputeRecipientHash(TEST_PORTAL, TEST_RECIPIENT, salt, TEST_CHAIN_ID)
+  it("stealth.ts and hash.ts produce the same recipientHash", () => {
+    const sharedSecret = 0xfeedfacecafebeefn
+
+    const hash1 = computeStealthRecipientHash(
+      sharedSecret,
+      SAMPLE_RECIPIENT,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
+    )
+    const hash2 = hashComputeStealthRecipientHash(
+      sharedSecret,
+      SAMPLE_RECIPIENT,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
+    )
 
     expect(hash1).toBe(hash2)
   })
 
-  it("different salts produce different hashes", () => {
-    const h0 = computeRecipientHash(TEST_PORTAL, TEST_RECIPIENT, 0x1n, TEST_CHAIN_ID)
-    const h1 = computeRecipientHash(TEST_PORTAL, TEST_RECIPIENT, 0x2n, TEST_CHAIN_ID)
+  it("different shared secrets produce different hashes", () => {
+    const hash1 = computeStealthRecipientHash(0x1111n, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
+    const hash2 = computeStealthRecipientHash(0x2222n, SAMPLE_RECIPIENT, TEST_PORTAL, TEST_CHAIN_ID)
 
-    expect(h0).not.toBe(h1)
+    expect(hash1).not.toBe(hash2)
   })
 
   it("output is a valid Field (starts with 0x00)", () => {
-    const hash = computeRecipientHash(TEST_PORTAL, TEST_RECIPIENT, 0xabcdn, TEST_CHAIN_ID)
+    const hash = computeStealthRecipientHash(
+      0xdeadbeefn,
+      SAMPLE_RECIPIENT,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
+    )
+
+    // sha256ToField truncates the top byte to ensure < 2^254
     expect(hash).toMatch(/^0x00/)
   })
 })
@@ -138,7 +161,13 @@ describe("Deposit Identification", () => {
       TEST_CHAIN_ID,
     )
 
-    const isForMe = identifyDeposit(recipientKeys.resolverPrivateKey, TEST_RECIPIENT, deposit.ephemeralPublicKey, deposit.recipientHash, TEST_PORTAL, TEST_CHAIN_ID,
+    const isForMe = identifyDeposit(
+      recipientKeys.resolverPrivateKey,
+      TEST_RECIPIENT,
+      deposit.ephemeralPublicKey,
+      deposit.recipientHash,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
     )
 
     expect(isForMe).toBe(true)
@@ -157,7 +186,13 @@ describe("Deposit Identification", () => {
       TEST_CHAIN_ID,
     )
 
-    const isForMe = identifyDeposit(wrongKeys.resolverPrivateKey, TEST_RECIPIENT, deposit.ephemeralPublicKey, deposit.recipientHash, TEST_PORTAL, TEST_CHAIN_ID,
+    const isForMe = identifyDeposit(
+      wrongKeys.resolverPrivateKey,
+      TEST_RECIPIENT,
+      deposit.ephemeralPublicKey,
+      deposit.recipientHash,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
     )
 
     expect(isForMe).toBe(false)
@@ -181,8 +216,16 @@ describe("CREATE2 Salt Computation", () => {
     const recoveryAddress = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
     const tokenAddress = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as `0x${string}`
 
-    const salt1 = computeSalt("0x1111111111111111111111111111111111111111111111111111111111111111" as `0x${string}`, recoveryAddress, tokenAddress)
-    const salt2 = computeSalt("0x2222222222222222222222222222222222222222222222222222222222222222" as `0x${string}`, recoveryAddress, tokenAddress)
+    const salt1 = computeSalt(
+      "0x1111111111111111111111111111111111111111111111111111111111111111" as `0x${string}`,
+      recoveryAddress,
+      tokenAddress,
+    )
+    const salt2 = computeSalt(
+      "0x2222222222222222222222222222222222222222222222222222222222222222" as `0x${string}`,
+      recoveryAddress,
+      tokenAddress,
+    )
 
     expect(salt1).not.toBe(salt2)
   })
@@ -225,17 +268,32 @@ describe("Full Stealth Flow", () => {
     expect(deposit.salt).toBeGreaterThan(0n)
     expect(deposit.recipientHash).toBeTruthy()
 
-    const isForMe = identifyDeposit(recipientKeys.resolverPrivateKey, TEST_RECIPIENT, deposit.ephemeralPublicKey, deposit.recipientHash, TEST_PORTAL, TEST_CHAIN_ID,
+    const isForMe = identifyDeposit(
+      recipientKeys.resolverPrivateKey,
+      TEST_RECIPIENT,
+      deposit.ephemeralPublicKey,
+      deposit.recipientHash,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
     )
     expect(isForMe).toBe(true)
 
-    const recovered = recoverSalt(recipientKeys.resolverPrivateKey, deposit.ephemeralPublicKey)
-    expect(recovered).toBe(deposit.salt)
+    // Recipient recovers shared secret
+    const recovered = recoverSharedSecret(
+      recipientKeys.spendingPrivateKey,
+      deposit.ephemeralPublicKey,
+    )
+    expect(recovered).toBe(deposit.sharedSecret)
 
-    const recomputedHash = computeRecipientHash(
-      TEST_PORTAL,
-      TEST_RECIPIENT,
+    // Verify tag matches
+    const recomputedTag = computeStealthTag(recovered, TEST_RECIPIENT)
+    expect(recomputedTag).toBe(deposit.stealthTag)
+
+    // Verify recipientHash matches (recompute via the new oxide-shaped signature)
+    const recomputedHash = computeStealthRecipientHash(
       recovered,
+      AztecAddress.fromString(TEST_RECIPIENT),
+      TEST_PORTAL,
       TEST_CHAIN_ID,
     )
     expect(recomputedHash).toBe(deposit.recipientHash)
@@ -348,7 +406,13 @@ describe("Deterministic Ephemeral Keys", () => {
       node,
     )
 
-    const isForMe = identifyDeposit(keys.resolverPrivateKey, TEST_RECIPIENT, deposit.ephemeralPublicKey, deposit.recipientHash, TEST_PORTAL, TEST_CHAIN_ID,
+    const isForMe = identifyDeposit(
+      keys.resolverPrivateKey,
+      TEST_RECIPIENT,
+      deposit.ephemeralPublicKey,
+      deposit.recipientHash,
+      TEST_PORTAL,
+      TEST_CHAIN_ID,
     )
 
     expect(isForMe).toBe(true)

@@ -26,10 +26,22 @@ struct TransactionKindChip: View {
         ))
     }
 
+    @ViewBuilder
     private func icon(_ config: ChipConfig) -> some View {
-        Image(systemName: config.icon)
-            .font(.system(size: 9, weight: .medium))
-            .foregroundColor(config.foreground)
+        switch config.icon {
+        case .sfSymbol(let name):
+            Image(systemName: name)
+                .font(.system(size: 9, weight: .medium))
+                .foregroundColor(config.foreground)
+        case .depositTray:
+            DepositTrayIconShape()
+                .fill(config.foreground)
+                .frame(width: 12, height: 12)
+        case .withdrawTray:
+            WithdrawTrayIconShape()
+                .fill(config.foreground)
+                .frame(width: 12, height: 12)
+        }
     }
 
     private func label(_ config: ChipConfig) -> some View {
@@ -38,9 +50,15 @@ struct TransactionKindChip: View {
             .foregroundColor(config.foreground)
     }
 
+    private enum ChipIcon {
+        case sfSymbol(String)
+        case depositTray
+        case withdrawTray
+    }
+
     private struct ChipConfig {
         let label: String
-        let icon: String
+        let icon: ChipIcon
         let iconLeading: Bool
         let foreground: Color
         let tint: Color?
@@ -55,7 +73,7 @@ struct TransactionKindChip: View {
         case .received:
             return ChipConfig(
                 label: "Received",
-                icon: "arrowshape.turn.up.left.fill",
+                icon: .sfSymbol("arrowshape.turn.up.left.fill"),
                 iconLeading: true,
                 foreground: .white,
                 tint: nil,
@@ -65,8 +83,8 @@ struct TransactionKindChip: View {
         case .deposit:
             return ChipConfig(
                 label: "Deposit",
-                icon: "arrow.down.to.line",
-                iconLeading: true,
+                icon: .depositTray,
+                iconLeading: false,
                 foreground: .white,
                 tint: nil,
                 tintOpacity: 0,
@@ -75,7 +93,7 @@ struct TransactionKindChip: View {
         case .sent:
             return ChipConfig(
                 label: "You sent",
-                icon: "arrowshape.turn.up.right.fill",
+                icon: .sfSymbol("arrowshape.turn.up.right.fill"),
                 iconLeading: false,
                 foreground: .white,
                 tint: nil,
@@ -85,7 +103,7 @@ struct TransactionKindChip: View {
         case .withdraw:
             return ChipConfig(
                 label: "Withdrawal",
-                icon: "arrow.up.to.line",
+                icon: .withdrawTray,
                 iconLeading: false,
                 foreground: .white,
                 tint: nil,
@@ -95,7 +113,7 @@ struct TransactionKindChip: View {
         case .incomingRequest:
             return ChipConfig(
                 label: "You owe",
-                icon: "clock.fill",
+                icon: .sfSymbol("clock.fill"),
                 iconLeading: false,
                 foreground: gold,
                 tint: gold,
@@ -105,7 +123,7 @@ struct TransactionKindChip: View {
         case .outgoingLink:
             return ChipConfig(
                 label: "You send",
-                icon: "arrowshape.turn.up.right.fill",
+                icon: .sfSymbol("arrowshape.turn.up.right.fill"),
                 iconLeading: false,
                 foreground: gold,
                 tint: gold,

@@ -4,9 +4,15 @@ trash
 figma-exports
 output.json
 note.md
+temp.md
 dist
 dest
 .env
+# Local-only env files for compose stack (e.g. .env.dev, .env.local, .env.testnet).
+# Keep .env.example tracked (negation below).
+.env.*
+!.env.example
+!**/.env.example
 *storybook.log
 *storybook-static
 .tsbuildinfo
@@ -66,3 +72,4 @@ CLAUDE.md
 /docs/plans/
 /docs/reviews/
 /docs/futurework/
+/docs/feedback

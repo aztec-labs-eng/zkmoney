@@ -6,10 +6,19 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
-import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
+import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
+
 
 /**
  * @title StealthDeposit
+ * @notice Deployed via CREATE2 at a deterministic address. Constructor auto-sweeps
+ *         any ERC20 balance to the oxide TEEPortal, bridging it to Aztec L2.
+ *
+ *         Flow:
+ *         1. Sender computes the CREATE2 address off-chain (no on-chain tx needed).
+ *         2. Sender transfers ERC20 tokens to that address.
+ *         3. Anyone (relayer) calls StealthDepositFactory.deploy() which deploys
+ *            this contract. The constructor atomically sweeps the tokens.
  * @notice CREATE2-deployed contract that bridges its USDC balance to Aztec L2.
  *
  *         Multi-use design: the constructor sweeps once (nonce = 0), and
@@ -130,7 +139,7 @@ contract StealthDeposit is EIP712 {
 
   function _bridgeBalance(uint256 amount, uint64 sweepNonce) private {
     IERC20(bridgeToken).forceApprove(portal, amount);
-    IObsidionTokenPortal(portal).depositToAztec(recipientHash, amount, sweepNonce);
+    ITEEPortal(portal).deposit(recipientHash, amount, sweepNonce);
     emit Swept(sweepNonce, amount);
   }
 

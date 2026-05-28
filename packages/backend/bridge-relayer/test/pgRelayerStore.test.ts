@@ -40,10 +40,7 @@ async function setupTestDb(): Promise<pg.Pool> {
   `)
 
   // Run the migration SQL directly
-  const migrationsDir = path.join(
-    import.meta.dirname,
-    "../src/db/migrations",
-  )
+  const migrationsDir = path.join(import.meta.dirname, "../src/db/migrations")
   const migrationFiles = fs
     .readdirSync(migrationsDir)
     .filter((f) => f.endsWith(".sql"))
@@ -76,12 +73,10 @@ const ALICE_EOA = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as Address
 const BOB_EOA = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" as Address
 
 // A valid 32-byte AztecAddress in hex form
-const ALICE_AZTEC = AztecAddress.fromBigInt(
-  0x1111111111111111111111111111111111111111111111111111111111111111n,
-)
-const BOB_AZTEC = AztecAddress.fromBigInt(
-  0x2222222222222222222222222222222222222222222222222222222222222222n,
-)
+const ALICE_AZTEC =
+  AztecAddress.fromBigInt(0x1111111111111111111111111111111111111111111111111111111111111111n)
+const BOB_AZTEC =
+  AztecAddress.fromBigInt(0x2222222222222222222222222222222222222222222222222222222222222222n)
 
 function makeUser(overrides?: Partial<UserRegistration>): UserRegistration {
   return {
@@ -202,9 +197,8 @@ describe("user registrations", () => {
   })
 
   it("happy path: AztecAddress with non-trivial bigint value round-trips correctly", async () => {
-    const bigAddress = AztecAddress.fromBigInt(
-      0x0f1e2d3c4b5a6978879665544332211000ffeeddccbbaa9988776655443322n,
-    )
+    const bigAddress =
+      AztecAddress.fromBigInt(0x0f1e2d3c4b5a6978879665544332211000ffeeddccbbaa9988776655443322n)
     await store.registerUser(makeUser({ recipient: bigAddress }))
 
     const retrieved = await store.getUser(ALICE_EOA)
@@ -287,9 +281,7 @@ describe("job store — sweep jobs", () => {
   })
 
   it("edge case: updateJob on non-existent ID is a no-op (does not throw)", async () => {
-    await expect(
-      store.updateJob("nonexistent-id", { status: "done" }),
-    ).resolves.not.toThrow()
+    await expect(store.updateJob("nonexistent-id", { status: "done" })).resolves.not.toThrow()
   })
 })
 

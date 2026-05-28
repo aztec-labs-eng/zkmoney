@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useReducer, useRef } from "react"
-import { Alert, AppState, AppStateStatus, Linking, StyleSheet, View } from "react-native"
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { Alert, AppState, AppStateStatus, Linking, Share, StyleSheet, View } from "react-native"
+import { useRouter } from "expo-router"
 import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
@@ -13,7 +14,13 @@ import {
   NativeSecurityPrivacyView,
   NativeAccountPrivacyView,
   NativeEditTagSheetView,
+  NativeQRView,
 } from "../../modules/native-ui"
+import {
+  buildUserQRPayload,
+  parseUserTagFromQRPayload,
+  qrPayloadDisplayLabel,
+} from "../../src/utils/qrPayload"
 import type {
   ProfileOpenExternalUrlKind,
   SecurityItemKey,
@@ -49,13 +56,19 @@ function ProfileTabContent() {
   } = useUserProfile()
   const { setTabBarHidden } = useBottomSheet()
   const { recoverSigningKey, obsidionAccount, getSecretKey } = useAccountContext()
+  const router = useRouter()
 
-  // Single-writer tab-bar sync — reset on unmount/blur-equivalent.
+  /** Whether the user's QR-code sheet is currently presented. */
+  const [qrVisible, setQrVisible] = useState(false)
+
+  // Single-writer tab-bar sync — hide while a bottom sheet (e.g. EditTag)
+  // OR the QR overlay is presented. Security/Account subpages keep the
+  // tab bar visible per the screens-where-tab-bar-shows spec.
   useEffect(() => {
-    const shouldHide = state.route !== "root" || state.activeSheet !== "none"
+    const shouldHide = state.activeSheet !== "none" || qrVisible
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [state.route, state.activeSheet, setTabBarHidden])
+  }, [state.activeSheet, qrVisible, setTabBarHidden])
 
   const handleNotificationsToggle = useCallback(
     async (event: { nativeEvent: { enabled: boolean } }) => {
@@ -90,9 +103,50 @@ function ProfileTabContent() {
     [],
   )
 
+  // ─── QR sheet ────────────────────────────────────────────────────────────
+  // The QR encodes a full `https://<tag>.zk.money` URL (see
+  // `src/utils/qrPayload.ts`). Scanning another user's QR from inside this
+  // sheet performs the same parse + handoff to the payments tab that the
+  // home tab does — so the user lands in the new contact's chat regardless
+  // of where they opened the scanner.
+  const userTag = currentWalletIdentity.tag
+  const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
+  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
+  const qrUserHandle = useMemo(
+    () => (userTag ? `@${userTag}.zk.money` : "@"),
+    [userTag],
+  )
+  const qrUserName = useMemo(() => (userTag || "you"), [userTag])
+
   const handleShowTagQR = useCallback(() => {
-    Alert.alert("Coming soon", "QR sharing isn't available yet")
+    setQrVisible(true)
   }, [])
+
+  const handleCloseQR = useCallback(() => {
+    setQrVisible(false)
+  }, [])
+
+  const handleQrShare = useCallback(async () => {
+    try {
+      await Share.share({ message: qrPayload })
+    } catch (error) {
+      console.warn("[Profile] qr-share failed", error)
+    }
+  }, [qrPayload])
+
+  const handleQrScanResult = useCallback(
+    (payload: string) => {
+      setQrVisible(false)
+      const scannedTag = parseUserTagFromQRPayload(payload)
+      if (!scannedTag) {
+        console.warn("[Profile] qr-scan: unrecognised payload", payload)
+        return
+      }
+      if (userTag && scannedTag === userTag.toLowerCase()) return
+      router.push({ pathname: "/(tabs)/payments", params: { openTag: scannedTag } })
+    },
+    [router, userTag],
+  )
 
   const handleReferralTap = useCallback(() => {
     Alert.alert("Coming soon", "Referral rewards aren't available yet")
@@ -380,6 +434,22 @@ function ProfileTabContent() {
         onDismiss={handleDismissSheet}
         onSubmit={handleEditTagSubmit}
       />
+
+      {qrVisible && (
+        <NativeQRView
+          style={[styles.layer, { zIndex: 99 }]}
+          visible
+          userName={qrUserName}
+          userHandle={qrUserHandle}
+          payload={qrPayload}
+          displayLabel={qrDisplayLabel}
+          onBack={handleCloseQR}
+          onHelp={() => Alert.alert("Coming soon", "QR help isn't available yet")}
+          onShare={handleQrShare}
+          onScan={() => {}}
+          onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
+        />
+      )}
 
       {/* `loading` state is reserved — visual loading treatment lands in Unit 3. */}
       {!loading && null}

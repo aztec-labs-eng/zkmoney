@@ -20,6 +20,11 @@ const VALID_BYTES32 = "0x" + "11".repeat(32)
 const VALID_ADDRESS = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12"
 const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address string
 
+/**
+ * The /sweep payload carries neither `stealthTag` nor `nonce`; the bridge
+ * `claim` recomputes the stealth tag internally from `(shared_secret,
+ * recipient)`.
+ */
 const validSweep = {
   salt: VALID_BYTES32,
   recipientHash: VALID_BYTES32,
@@ -42,14 +47,6 @@ describe("sweepRequestSchema", () => {
   it("accepts a fully valid sweep request", () => {
     const result = sweepRequestSchema.safeParse(validSweep)
     expect(result.success).toBe(true)
-  })
-
-  it("does not require a constructor nonce", () => {
-    const result = sweepRequestSchema.safeParse(validSweep)
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect("nonce" in result.data).toBe(false)
-    }
   })
 
   it("strips extra fields (Zod strip mode)", () => {
@@ -250,12 +247,6 @@ describe("validateRequest middleware — /sweep", () => {
     expect(res.status).toBe(400)
     const fields = res.body.details.map((d: { field: string }) => d.field)
     expect(fields).toContain("recoveryAddress")
-  })
-
-  it("strips a legacy nonce field and reaches the handler", async () => {
-    const res = await request(app).post("/sweep").send({ ...validSweep, nonce: "42" })
-    expect(res.status).toBe(200)
-    expect("nonce" in res.body.body).toBe(false)
   })
 })
 

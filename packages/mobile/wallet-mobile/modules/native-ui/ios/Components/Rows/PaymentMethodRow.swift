@@ -68,15 +68,30 @@ struct DimMethodIcon: View {
     let systemName: String
     var size: CGFloat = 18
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: size, weight: .medium))
-            .foregroundColor(Color(hex: "#565656"))
-            .frame(width: 44, height: 44)
-            .background(
-                Circle()
-                    .fill(Color.white.opacity(0.03))
-                    .shadow(color: .black.opacity(0.1), radius: 8.6, x: 0, y: 0)
-            )
+        DimMethodIconChrome {
+            Image(systemName: systemName)
+                .font(.system(size: size, weight: .medium))
+                .foregroundColor(Color(hex: "#565656"))
+        }
+    }
+}
+
+/// Same chrome as `DimMethodIcon`, but hosting a custom SwiftUI icon
+/// (e.g. a `Shape` traced from Figma) instead of an SF Symbol. Uses the
+/// shared liquid-glass circle treatment with a dimmer fallback color so the
+/// row still reads as disabled.
+struct DimMethodIconChrome<Icon: View>: View {
+    @ViewBuilder var icon: () -> Icon
+    var body: some View {
+        ZStack {
+            icon()
+        }
+        .frame(width: 44, height: 44)
+        .modifier(LiquidGlassCircleModifier(
+            fallbackColor: Color.white.opacity(0.03),
+            shadowColor: .black.opacity(0.1),
+            shadowRadius: 8.6
+        ))
     }
 }
 

@@ -13,6 +13,13 @@ enum HomeTransactionAvatar {
     case brandGradient
     case brandGradientIcon(systemName: String)
     case image(assetName: String)
+    /// `GradientInitialAvatar`-style avatar: gradient circle with the
+    /// contact's initial centred. Matches the avatar used in the
+    /// transaction-details / contact-profile heroes so a row and its
+    /// detail surface use the same visual identity. Populated by the
+    /// React layer from `ContactStorage` lookups (transfers) or bridge
+    /// record metadata (deposits / withdrawals).
+    case contact(name: String, colors: [Color])
 }
 
 struct TransactionRowAction {

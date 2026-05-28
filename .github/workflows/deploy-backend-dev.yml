@@ -1,56 +1,5 @@
-# Deploy backend services (dev) — via AWS SSM
-#
-# Pushes the `iac/backend-compose/docker-compose.yml` stack onto the single-VM dev
-# host. Manual-only
-# (`workflow_dispatch`) so deploys are deliberate.
-#
-# Approach: build-on-host, no image registry. The workflow uses AWS Systems Manager
-# `SendCommand` to drive the host — no SSH key, no port 22, no known_hosts. The host's
-# instance profile is the source of truth for secrets access; the workflow's OIDC role only
-# needs SSM permissions.
-#
-# Prerequisites (operator-managed, not in code):
-#
-# 1. GitHub Actions secrets:
-#    - AWS_DEPLOY_ROLE_DEV            (OIDC role with ssm:SendCommand + ssm:GetCommandInvocation
-#                                      on the dev instance, plus the existing contract-deploy
-#                                      perms if you want to share the role)
-#
-# 2. GitHub Actions variables:
-#    - DEV_INSTANCE_ID            (EC2 instance ID, e.g. i-0abc123...)
-#    - DEV_REPO_PATH              (defaults to /home/ubuntu/obsidion-wallet if unset)
-#
-# 3. AWS SSM Parameter Store entries (read by the host's instance profile, NOT by the
-#    workflow):
-#    - /obsidion/dev/compose/<KEY>  (one SecureString per env-var; walked via
-#                                      GetParametersByPath into .env.dev. Required keys:
-#                                      POSTGRES_PASSWORD, EMAIL_REGISTRY_DB_PASSWORD,
-#                                      ENS_GATEWAY_DB_PASSWORD, SENDER_DISCOVERY_DB_PASSWORD,
-#                                      BRIDGE_RELAYER_DB_PASSWORD, NETWORK,
-#                                      OBSIDION_SECRETS_SOURCE=aws, OBSIDION_TIER=dev,
-#                                      AWS_REGION=eu-west-2.)
-#    - /obsidion/dev/<service>/<KEY>  (read at container startup by the loader at
-#                                      packages/backend/src/secrets/, when
-#                                      OBSIDION_SECRETS_SOURCE=aws.)
-#
-# 4. Host bootstrap (handled by cloud-init / dev-host module, no manual step):
-#    - Docker + docker compose v2 installed.
-#    - SSM agent installed and reporting (default on Ubuntu 20.04+ AMIs).
-#    - Instance profile attached granting:
-#        ssm:GetParameter / ssm:GetParameters on arn:aws:ssm:*:*:parameter/obsidion/dev/*
-#        kms:Decrypt scoped via kms:ViaService = ssm.<region>.amazonaws.com
-#        ssmmessages:* (for the agent)
-#
-#    The first workflow run clones the repo to DEV_REPO_PATH using the per-run
-#    GITHUB_TOKEN (passed via SSM and applied as an http.extraheader so it isn't
-#    persisted in .git/config). Subsequent runs fetch with the same mechanism.
-#    The token is short-lived (expires when the workflow ends) and scoped to
-#    `contents: read` on this repo — see the `permissions:` block below.
-#
-# Why no image registry:
-#   For one dev host with infrequent deploys, building on the host is simpler than
-#   maintaining ECR + tag conventions + retention. The staging/prod tiers move to ECS
-#   with a real registry; see iac/envs/staging/main.tf TODO block.
+# Deploy backend services (dev) — build-on-host via SSM SendCommand.
+# See iac/docs/dev-deploy-runbook.md for prerequisites + secret layout.
 
 name: Deploy backend (dev)
 
@@ -75,18 +24,165 @@ concurrency:
   group: deploy-backend-dev
   cancel-in-progress: false
 
+# Aztec SDK version pin — must match cloud-init.yml + pnpm-lock.yaml.
+# Hoisted to workflow env so both prepare-contracts and the cache-key
+# hash see the same value.
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+
 jobs:
-  deploy:
-    name: Roll dev stack via SSM
+  # Builds contracts on the GH runner only when the .nr inputs change,
+  # caches the artifacts tarball in S3 keyed by sha256(inputs). The
+  # deploy job downloads by that sha so the EC2 host never runs nargo.
+  prepare-contracts:
+    name: Cache compiled contracts
     runs-on: ubuntu-latest
     environment: dev
     timeout-minutes: 30
+    outputs:
+      sha: ${{ steps.hash.outputs.sha }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: eu-west-2
+
+      - name: Compute input hash
+        id: hash
+        run: |
+          set -euo pipefail
+          # VERSION comes from package.json's update-versions script
+          VERSION=$(grep -m 1 '"update-versions":' package.json \
+            | grep -o -- "--newVersion [0-9a-zA-Z.-]*" | awk '{print $2}')
+          sha=$( \
+            { \
+              find packages/contracts/contracts -type f \( -name '*.nr' -o -name 'Nargo.toml' \) \
+                | sort \
+                | xargs cat ; \
+              printf 'AZTEC_VERSION=%s\nVERSION=%s\n' "$AZTEC_VERSION" "$VERSION" ; \
+            } | sha256sum | cut -d' ' -f1)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Contracts input hash: $sha"
+
+      - name: Check S3 cache
+        id: cache
+        env:
+          BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${BUCKET:-}" ]; then
+            echo "::error::vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET is not set"
+            exit 1
+          fi
+          SHA="${{ steps.hash.outputs.sha }}"
+          if aws s3api head-object --bucket "$BUCKET" --key "artifacts/${SHA}.tar.gz" >/dev/null 2>&1; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cache HIT for $SHA"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Cache MISS for $SHA — will build + upload"
+          fi
+
+      # Cache-miss path mirrors deploy-contracts-dev.yml — keep them in lockstep.
+      - uses: pnpm/action-setup@v4
+        if: steps.cache.outputs.hit == 'false'
+
+      - uses: actions/setup-node@v4
+        if: steps.cache.outputs.hit == 'false'
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install
+        if: steps.cache.outputs.hit == 'false'
+        run: pnpm install --frozen-lockfile
+
+      # Cache key includes run_id so successful installs get unique entries; restore-keys
+      # prefix-matches the most recent. Repairs the bad-tree-stuck-forever failure mode of the
+      # combined cache action by separating restore + save.
+      - name: Restore Aztec installation
+        if: steps.cache.outputs.hit == 'false'
+        id: cache-aztec
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+          restore-keys: |
+            aztec-installation-${{ env.AZTEC_VERSION }}-
+
+      - name: Install Foundry
+        if: steps.cache.outputs.hit == 'false'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      # Installer needs .bashrc PATH visible in the same shell — don't wrap in `bash -i -c`.
+      # Probe `aztec-up` directly rather than the cache-hit boolean: a prefix-matched restore can
+      # leave a partial tree, and `aztec-up` is the earliest-written binary.
+      - name: Install Aztec
+        if: steps.cache.outputs.hit == 'false'
+        id: install-aztec
+        run: |
+          if [ -x "$HOME/.aztec/bin/aztec-up" ]; then
+            echo "::notice::aztec install present from cache restore, skipping installer"
+            echo "did_install=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::notice::aztec install missing — running installer"
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+          echo "did_install=true" >> "$GITHUB_OUTPUT"
+
+      - name: Save Aztec installation
+        if: steps.cache.outputs.hit == 'false' && steps.install-aztec.outputs.did_install == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}-${{ github.run_id }}
+
+      - name: Add Aztec binaries to PATH
+        if: steps.cache.outputs.hit == 'false'
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Build contracts
+        if: steps.cache.outputs.hit == 'false'
+        run: bash scripts/build_contracts.sh
+
+      - name: Upload tarball to S3
+        if: steps.cache.outputs.hit == 'false'
+        env:
+          BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
+        run: |
+          set -euo pipefail
+          SHA="${{ steps.hash.outputs.sha }}"
+          tar -czf "/tmp/${SHA}.tar.gz" -C packages/contracts/src/artifacts .
+          aws s3 cp "/tmp/${SHA}.tar.gz" "s3://${BUCKET}/artifacts/${SHA}.tar.gz" \
+            --content-type application/gzip
+          echo "::notice::Uploaded artifacts/${SHA}.tar.gz"
+
+  deploy:
+    needs: prepare-contracts
+    name: Roll dev stack via SSM
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 120
     env:
       INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
       REPO_PATH: ${{ vars.DEV_REPO_PATH || '/home/ubuntu/obsidion-wallet' }}
       DEPLOY_REF: ${{ inputs.ref }}
       SERVICES: ${{ inputs.services }}
       AWS_REGION: eu-west-2
+      CONTRACTS_SHA: ${{ needs.prepare-contracts.outputs.sha }}
+      CONTRACTS_ARTIFACTS_BUCKET: ${{ vars.OBSIDION_CONTRACTS_ARTIFACTS_BUCKET }}
 
     steps:
       - name: Validate inputs
@@ -103,188 +199,147 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Run deploy on host (SSM SendCommand)
-        id: ssm
+      # Two-step pattern (kickoff + poll) so each SSM cmd stays under the 30-min IPC heartbeat.
+      # Real work runs detached in deploy-host.sh → /var/log/obsidion-deploy.log,
+      # status to /tmp/obsidion-deploy.status.
+      - name: Kick off deploy on host
         env:
-          # The remote script runs verbatim on the host. It pulls compose-time secrets from
-          # Secrets Manager via the instance profile, writes .env.dev, then rolls the
-          # stack. Substitution of $DEPLOY_REF / $SERVICES / $REPO_PATH happens at YAML render
-          # time on the runner; the rest of the bash is single-quoted via the heredoc to keep
-          # \$variables host-side.
-          SCRIPT: |
-            set -euo pipefail
+          KICKOFF: |
+            set -eu
 
             REPO_PATH='${{ env.REPO_PATH }}'
             DEPLOY_REF='${{ env.DEPLOY_REF }}'
             SERVICES='${{ env.SERVICES }}'
             REPO_SLUG='${{ github.repository }}'
             GH_TOKEN='${{ secrets.GITHUB_TOKEN }}'
+            CONTRACTS_SHA='${{ env.CONTRACTS_SHA }}'
+            CONTRACTS_ARTIFACTS_BUCKET='${{ env.CONTRACTS_ARTIFACTS_BUCKET }}'
 
-            # First-run clone / subsequent-run fetch using the per-run GITHUB_TOKEN.
-            # The token is passed via `-c http.extraheader=...` so it lives only
-            # in process memory for that single git invocation — it is never
-            # persisted to .git/config (the remote URL is the credential-free
-            # form). `git remote set-url` on every run normalizes any prior
-            # token-embedded URL left over from earlier manual clones.
+            AUTH_URL="https://x-access-token:${GH_TOKEN}@github.com/${REPO_SLUG}.git"
+            PUBLIC_URL="https://github.com/${REPO_SLUG}.git"
             if [ ! -d "$REPO_PATH/.git" ]; then
               sudo mkdir -p "$REPO_PATH"
               sudo chown ubuntu:ubuntu "$REPO_PATH"
-              sudo -u ubuntu git clone \
-                -c http.extraheader="AUTHORIZATION: bearer $GH_TOKEN" \
-                "https://github.com/$REPO_SLUG.git" "$REPO_PATH"
+              sudo -u ubuntu git clone "$AUTH_URL" "$REPO_PATH"
             fi
             cd "$REPO_PATH"
-            sudo -u ubuntu git remote set-url origin "https://github.com/$REPO_SLUG.git"
-            sudo -u ubuntu git -c http.extraheader="AUTHORIZATION: bearer $GH_TOKEN" \
-              fetch --all --prune --tags
+            sudo -u ubuntu git remote set-url origin "$PUBLIC_URL"
+            sudo -u ubuntu git fetch "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
             sudo -u ubuntu git checkout "$DEPLOY_REF"
+            # reset --hard rather than pull --ff-only: the dev host has no local
+            # commits to protect, and force-pushes to feature branches are normal
+            # (a rebase against alpha rewrites SHAs and breaks fast-forward).
             if sudo -u ubuntu git symbolic-ref -q HEAD >/dev/null; then
-              sudo -u ubuntu git -c http.extraheader="AUTHORIZATION: bearer $GH_TOKEN" \
-                pull --ff-only
+              sudo -u ubuntu git reset --hard "origin/$DEPLOY_REF"
             fi
 
-            # Materialize the compose env-file from SSM Parameter Store. Host instance profile
-            # must have ssm:GetParametersByPath on /obsidion/dev/compose/* and kms:Decrypt for
-            # SecureString. Per-key model: walk every parameter under the path, write KEY=VALUE
-            # per line. NextToken loop handles >10 keys (current limit per page).
-            umask 077
-            envfile="$REPO_PATH/iac/backend-compose/.env.dev"
-            : > "$envfile"
-            next=""
-            while :; do
-              if [ -n "$next" ]; then
-                page=$(aws ssm get-parameters-by-path \
-                  --region eu-west-2 \
-                  --path /obsidion/dev/compose/ \
-                  --with-decryption \
-                  --no-recursive \
-                  --next-token "$next")
-              else
-                page=$(aws ssm get-parameters-by-path \
-                  --region eu-west-2 \
-                  --path /obsidion/dev/compose/ \
-                  --with-decryption \
-                  --no-recursive)
-              fi
-              echo "$page" | jq -r '.Parameters[] | "\(.Name | split("/") | last)=\(.Value)"' >> "$envfile"
-              next=$(echo "$page" | jq -r '.NextToken // empty')
-              [ -z "$next" ] && break
-            done
-            chown ubuntu:ubuntu "$envfile"
-            chmod 600 "$envfile"
+            # Reset prior state, claim log + pid + status files as ubuntu.
+            sudo rm -f /var/log/obsidion-deploy.log /tmp/obsidion-deploy.pid /tmp/obsidion-deploy.status
+            sudo install -o ubuntu -g ubuntu -m 644 /dev/null /var/log/obsidion-deploy.log
 
-            # Dev intentionally uses ONLY the base docker-compose.yml — NOT the testnet override.
-            # Dev = single-VM, single shared Postgres for all services including bridge_relayer.
-            # The testnet override (docker-compose.testnet.yml) splits bridge_relayer onto a
-            # dedicated `postgres-bridge` instance, which the dev VM does not run. If the dev
-            # topology ever grows a dedicated bridge Postgres, add `-f docker-compose.testnet.yml`
-            # (or accept an override path as workflow input) here.
-            compose() {
-              sudo -u ubuntu docker compose \
-                -f "$REPO_PATH/iac/backend-compose/docker-compose.yml" \
-                --env-file "$REPO_PATH/iac/backend-compose/.env.dev" "$@"
-            }
+            # setsid detaches from this session so SSM cmd exits while the
+            # deploy continues. stdin closed, stdout+stderr → log file.
+            sudo -u ubuntu setsid env \
+              REPO_PATH="$REPO_PATH" DEPLOY_REF="$DEPLOY_REF" SERVICES="$SERVICES" \
+              CONTRACTS_SHA="$CONTRACTS_SHA" \
+              CONTRACTS_ARTIFACTS_BUCKET="$CONTRACTS_ARTIFACTS_BUCKET" \
+              bash "$REPO_PATH/iac/scripts/deploy-host.sh" \
+              </dev/null >>/var/log/obsidion-deploy.log 2>&1 &
+            DEPLOY_PID=$!
+            echo "$DEPLOY_PID" | sudo tee /tmp/obsidion-deploy.pid >/dev/null
 
-            # Services whose schemas are NOT auto-applied at container start.
-            # bridge-relayer runs migrations from its own app.ts and is excluded.
-            # Each entry's `db:migrate` script is idempotent (CREATE ... IF NOT
-            # EXISTS or already-exists skip), so re-running on every deploy is a
-            # ~1s no-op once schemas are current. `compose run --rm` picks up
-            # the service's depends_on (postgres healthy + multidb-init
-            # completed) before invoking the migrator.
-            MIGRATE_SERVICES="ens-gateway email-registry sender-discovery"
-
-            migrate_for() {
-              for svc in "$@"; do
-                case " $MIGRATE_SERVICES " in
-                  *" $svc "*)
-                    compose run --rm "$svc" pnpm db:migrate
-                    ;;
-                esac
-              done
-            }
-
-            if [ -n "$SERVICES" ]; then
-              targets=$(echo "$SERVICES" | tr "," " ")
-              compose build $targets
-              migrate_for $targets
-              compose up -d --no-deps $targets
-            else
-              compose build
-              migrate_for $MIGRATE_SERVICES
-              compose up -d --remove-orphans
+            sleep 2
+            if ! kill -0 "$DEPLOY_PID" 2>/dev/null; then
+              echo "ERROR: deploy process exited immediately:" >&2
+              cat /var/log/obsidion-deploy.log >&2
+              exit 1
             fi
-
-            sudo -u ubuntu docker system prune -f --filter "until=24h" >/dev/null
-            echo "deploy-ok"
+            echo "Deploy kicked off as PID $DEPLOY_PID"
         run: |
           set -euo pipefail
-          # Submit the command. SSM caps the inline script at ~4KB; if it grows past that,
-          # check it into the repo as scripts/deploy-host.sh and have SSM invoke it instead.
+          params=$(jq -n --arg s "$KICKOFF" '{commands: [$s], executionTimeout: ["300"]}')
           cmd_id=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name "AWS-RunShellScript" \
-            --comment "deploy-backend-dev ref=$DEPLOY_REF" \
-            --parameters "commands=[\"$(printf '%s' "$SCRIPT" | jq -Rs .)\"]" \
-            --output-s3-region "$AWS_REGION" \
-            --query "Command.CommandId" \
-            --output text)
-          echo "command_id=$cmd_id" >> "$GITHUB_OUTPUT"
-          echo "Submitted SSM command $cmd_id; waiting…"
-
-          # Wait up to ~25 min (25 * 60s polls). SSM `wait command-executed` itself polls every
-          # 5s under the hood and times out at 100 attempts; we wrap in our own loop so the
-          # workflow timeout is the authority.
-          for i in $(seq 1 300); do
-            status=$(aws ssm get-command-invocation \
-              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
-              --query "Status" --output text 2>/dev/null || echo "Pending")
-            case "$status" in
-              Success) echo "Command succeeded"; break ;;
-              Cancelled|TimedOut|Failed) echo "::error::SSM command ended with status=$status"; break ;;
-              *) sleep 5 ;;
-            esac
-          done
-
-          # Pull the final invocation for logs + exit handling.
-          invocation=$(aws ssm get-command-invocation \
-            --command-id "$cmd_id" --instance-id "$INSTANCE_ID" --output json)
-          echo "$invocation" | jq -r ".StandardOutputContent" || true
-          stderr=$(echo "$invocation" | jq -r ".StandardErrorContent")
-          if [ -n "$stderr" ] && [ "$stderr" != "null" ]; then
-            echo "::group::stderr"
-            echo "$stderr"
-            echo "::endgroup::"
-          fi
-          final_status=$(echo "$invocation" | jq -r ".Status")
-          if [ "$final_status" != "Success" ]; then
-            echo "::error::SSM invocation final status=$final_status"
-            exit 1
-          fi
-
-      - name: Smoke-check via SSM
-        env:
-          SCRIPT: |
-            set -e
-            curl -fsS --max-time 5 http://localhost:5030/health
-        run: |
-          set -euo pipefail
-          cmd_id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name "AWS-RunShellScript" \
-            --parameters "commands=[\"$(printf '%s' "$SCRIPT" | jq -Rs .)\"]" \
+            --comment "deploy-backend-dev kickoff ref=$DEPLOY_REF" \
+            --parameters "$params" \
             --query "Command.CommandId" --output text)
-          for i in $(seq 1 30); do
+          echo "Kickoff cmd $cmd_id"
+          for i in $(seq 1 60); do
             status=$(aws ssm get-command-invocation \
               --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
               --query "Status" --output text 2>/dev/null || echo "Pending")
             case "$status" in
-              Success) echo "ens-gateway /health OK"; exit 0 ;;
-              Cancelled|TimedOut|Failed) echo "::error::ens-gateway /health failed"; exit 1 ;;
-              *) sleep 5 ;;
+              Success) break ;;
+              Cancelled|TimedOut|Failed) echo "::error::Kickoff $status"; aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE_ID"; exit 1 ;;
+              *) sleep 2 ;;
             esac
           done
-          echo "::error::Smoke check timed out"
+          aws ssm get-command-invocation --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+            --query StandardOutputContent --output text
+
+      - name: Poll deploy until done
+        env:
+          POLL: |
+            set -eu
+            if [ -f /tmp/obsidion-deploy.status ]; then
+              cat /tmp/obsidion-deploy.status
+              echo "--- last 80 log lines ---"
+              tail -80 /var/log/obsidion-deploy.log 2>/dev/null || true
+            elif [ -f /tmp/obsidion-deploy.pid ] && kill -0 "$(cat /tmp/obsidion-deploy.pid)" 2>/dev/null; then
+              echo "RUNNING pid=$(cat /tmp/obsidion-deploy.pid)"
+              tail -10 /var/log/obsidion-deploy.log 2>/dev/null || true
+            else
+              echo "MISSING — process gone but no status file"
+              tail -80 /var/log/obsidion-deploy.log 2>/dev/null || true
+            fi
+        run: |
+          set -euo pipefail
+          params=$(jq -n --arg s "$POLL" '{commands: [$s], executionTimeout: ["60"]}')
+          # Poll every 30s for up to 90 min.
+          for poll in $(seq 1 180); do
+            cmd_id=$(aws ssm send-command \
+              --instance-ids "$INSTANCE_ID" \
+              --document-name "AWS-RunShellScript" \
+              --parameters "$params" \
+              --query "Command.CommandId" --output text)
+            for i in $(seq 1 15); do
+              cmd_status=$(aws ssm get-command-invocation \
+                --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+                --query "Status" --output text 2>/dev/null || echo "Pending")
+              case "$cmd_status" in
+                Success|Cancelled|TimedOut|Failed) break ;;
+                *) sleep 2 ;;
+              esac
+            done
+            output=$(aws ssm get-command-invocation \
+              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+              --query "StandardOutputContent" --output text 2>/dev/null || echo "")
+            first=$(echo "$output" | head -1)
+            case "$first" in
+              DEPLOY_OK*)
+                echo "$output"
+                echo "::notice::Deploy succeeded"
+                exit 0
+                ;;
+              DEPLOY_FAILED*|MISSING*)
+                echo "$output"
+                echo "::error::Deploy failed"
+                exit 1
+                ;;
+              RUNNING*)
+                echo "[$(date -u +%H:%M:%S)] $first"
+                echo "$output" | tail -5
+                sleep 30
+                ;;
+              *)
+                echo "[$(date -u +%H:%M:%S)] poll returned unexpected output:"
+                echo "$output" | head -10
+                sleep 30
+                ;;
+            esac
+          done
+          echo "::error::Poll timed out after 90 min"
           exit 1
 
       - name: Summary

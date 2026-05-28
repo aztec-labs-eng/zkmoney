@@ -78,6 +78,42 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
+    // @aztec/accounts/dest/stub/{schnorr,ecdsa}/lazy.js does a relative
+    // dynamic import of ../../../artifacts/<Name>.json. With Metro's
+    // unstable_enablePackageExports + pnpm symlinks, the relative
+    // resolution can mis-anchor and Metro fails to find the .json on
+    // disk. Intercept the known stub-artifact basenames and resolve them
+    // to the .pnpm store directly.
+    const stubArtifactMatch = moduleName.match(
+      /(?:^|\/)(SimulatedSchnorrAccount|SimulatedEcdsaAccount|StubSchnorrAccount|StubEcdsaAccount)(?:\.json)?$/,
+    )
+    if (stubArtifactMatch) {
+      const fs = require("fs")
+      const artifactName = stubArtifactMatch[1]
+      // Resolve against root .pnpm store. Find via glob — pnpm peer-suffix
+      // makes the exact dir name unpredictable.
+      const pnpmRoot = path.resolve(__dirname, "../../../../node_modules/.pnpm")
+      try {
+        const entries = fs.readdirSync(pnpmRoot)
+        const aztecAccountsDir = entries.find((e) =>
+          e.startsWith("@aztec+accounts@") && !e.includes("nightly") && !e.includes("rc."),
+        )
+        if (aztecAccountsDir) {
+          const candidate = path.join(
+            pnpmRoot,
+            aztecAccountsDir,
+            "node_modules/@aztec/accounts/artifacts",
+            `${artifactName}.json`,
+          )
+          if (fs.existsSync(candidate)) {
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+      } catch {
+        // Fall through to default resolver
+      }
+    }
+
     // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
     // TypeScript source. These packages declare "react-native": "src/index.ts"
     // which Metro picks up, but Babel's ESM→CJS transform creates a getter-only
@@ -161,6 +197,173 @@ const createCustomResolver = (defaultResolver) => {
       const resolved = path.resolve(__dirname, obsidionPackages[moduleName])
       if (DEBUG) console.log(`[resolver:obsidion] ${moduleName} -> ${resolved}`)
       return { type: "sourceFile", filePath: resolved }
+    }
+
+    // `@crate-crypto/node-eth-kzg` ships per-arch `.node` native binaries
+    // (`node-eth-kzg.darwin-arm64.node`, `…android-arm64.node`, etc.) that
+    // Metro can't bundle for iOS. `@aztec/blob-lib`'s `kzg_context.js`
+    // does a top-level import from it, so just *loading* the module
+    // crashes the bundle. KZG / blob-DA code paths are L1/backend-only;
+    // mobile pulls `@aztec/blob-lib` only for the `Poseidon2Sponge` /
+    // `SpongeBlob` types referenced by `@oxide/oxide-lib/types.js`. Mock with
+    // hard-fail-at-call-time semantics. See
+    // mocks/crate-crypto-node-eth-kzg-mock.js.
+    if (
+      moduleName === "@crate-crypto/node-eth-kzg" ||
+      moduleName.startsWith("@crate-crypto/node-eth-kzg/") ||
+      moduleName.startsWith("@crate-crypto/node-eth-kzg-")
+    ) {
+      const mockPath = path.resolve(__dirname, "../mocks/crate-crypto-node-eth-kzg-mock.js")
+      if (DEBUG) console.log(`[resolver:crate-crypto-kzg-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // `@hpke/common` re-exports `hmac` and `sha256` (inlined noble-hashes,
+    // pure JS) that `mocks/hpke-core-mobile.js` consumes to rebuild the HKDF
+    // path without WebCrypto. The shim sits at `wallet-mobile/mocks/` and
+    // `wallet-mobile/node_modules/@hpke/` only symlinks `dhkem-x25519`, so a
+    // plain `require("@hpke/common")` from the shim can't reach the package
+    // via the usual node_modules walk. Route the bare specifier directly to
+    // the ESM entry. Same UMD-vs-ESM concern as `@hpke/dhkem-x25519` below —
+    // the script entry's top-level `require` is inside a UMD factory function
+    // and Metro's static graph builder can't see through it.
+    if (moduleName === "@hpke/common") {
+      const fs = require("fs")
+      // Mobile workspace .pnpm store first (packages/mobile/node_modules/.pnpm),
+      // root workspace store as a fallback (node_modules/.pnpm at repo root).
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../../node_modules/.pnpm/@hpke+common@1.10.1/node_modules/@hpke/common/esm/mod.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../../../node_modules/.pnpm/@hpke+common@1.10.1/node_modules/@hpke/common/esm/mod.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:hpke-common] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
+    // `@hpke/dhkem-x25519` ships both an ESM (`esm/mod.js`) and a CJS UMD
+    // (`script/mod.js`) entry. With `unstable_enablePackageExports=true` and
+    // `conditionNames=["react-native","browser","require"]`, Metro picks the
+    // CJS UMD entry, whose top-level `require("./src/dhkemX25519.js")` is
+    // wrapped inside a UMD factory function. Metro's static module-graph
+    // builder can't see through the wrapper, so the inner file is never
+    // bundled and the wrapper throws "Requiring unknown module" at runtime.
+    // The ESM entry uses top-level `export from "./src/…"` which Metro picks
+    // up statically. Route the bare specifier directly to the ESM entry so
+    // both `mod.js` and its `src/*` siblings end up in the bundle.
+    if (moduleName === "@hpke/dhkem-x25519") {
+      const fs = require("fs")
+      const candidates = [
+        path.resolve(
+          __dirname,
+          "../node_modules/@hpke/dhkem-x25519/esm/mod.js",
+        ),
+        path.resolve(
+          __dirname,
+          "../../node_modules/@hpke/dhkem-x25519/esm/mod.js",
+        ),
+      ]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:hpke-dhkem-x25519] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
+    // `@hpke/core`'s `DhkemX25519HkdfSha256` requires WebCrypto X25519, which
+    // Hermes lacks and react-native-quick-crypto does not implement. Redirect
+    // module-name `@hpke/core` to a thin shim that re-exports the real package
+    // with `DhkemX25519HkdfSha256` swapped for the pure-JS variant from
+    // `@hpke/dhkem-x25519`. The shim itself does `require("@hpke/core")` — we
+    // detect that reentry via `context.originModulePath` and fall through to
+    // the default resolver so the real package loads instead of looping. See
+    // mocks/hpke-core-mobile.js for the rationale.
+    if (moduleName === "@hpke/core") {
+      const shimPath = path.resolve(__dirname, "../mocks/hpke-core-mobile.js")
+      if (context.originModulePath !== shimPath) {
+        if (DEBUG) console.log(`[resolver:hpke-core-mobile] ${moduleName} -> ${shimPath}`)
+        return { type: "sourceFile", filePath: shimPath }
+      }
+    }
+
+    // `@oxide/tee-attestation` is a mixed package: some subpaths are pure
+    // Zod / foundation code that the mobile runtime legitimately needs
+    // (e.g. `attestation_data.js`, which `oxide-lib/codec.js` references
+    // as the result schema for the `getAttestation` RPC — without it
+    // `RPC_METHODS.getAttestation.result` is `undefined` and
+    // `RemoteTeeSigner.connect` throws "Cannot read property 'parseAsync'
+    // of undefined" before reaching the enclave). Other subpaths use Node
+    // stdlib (`node:crypto`, `node:child_process`, `node:fs`) and would
+    // crash the bundle:
+    //   - `fixtures/*` — used by `@obsidion/l1-bridge`'s `deploy.ts` to
+    //     generate test Nitro attestations from a local AWS Nitro CLI
+    //     install. Deploy code path only.
+    //   - `nitro_attestation/verify_nitro_attestation.js` — uses
+    //     `node:crypto`'s X509Certificate / verify. Re-exported by the
+    //     package barrel (`verify_tee_attestation.js` → `verifyTeeAttestation`),
+    //     but no mobile-reachable code calls it; the wallet trusts the
+    //     on-chain TEE binding instead of re-verifying COSE_Sign1
+    //     attestations client-side.
+    // Mock only the Node-using subpaths; let everything else fall through
+    // to the general `@oxide/*` resolver below so it maps to vendored
+    // `dest/`. See mocks/oxide-tee-attestation-mock.js for the rationale.
+    if (
+      moduleName.startsWith("@oxide/tee-attestation/fixtures") ||
+      moduleName.startsWith("@oxide/tee-attestation/nitro_attestation/verify_nitro_attestation")
+    ) {
+      const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
+      if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // Handle @oxide/* packages — vendored under vendor/oxide/yarn-project/<pkg>/.
+    // These are pure-TS vendor libs (no mobile-specific runtime, no aztec-version
+    // forks needed at the package level — the existing pnpm.overrides on
+    // @aztec/* take care of transitive aztec deps inside the oxide compiled
+    // output). They don't need wrapper packages like sdk-mobile/front-core-mobile.
+    //
+    // The reason this custom resolver entry is needed at all: mobile's nested
+    // pnpm workspace doesn't install @oxide/* in its own node_modules tree, and
+    // Metro's resolver doesn't walk up to the root workspace's
+    // packages/sdk/node_modules where the @oxide/* symlinks live. The package
+    // exports field `{ "./*": "./dest/*" }` would work if Metro could find the
+    // package — this maps it directly to the built dest/ files. The mapping is
+    // declarative: any future @oxide/<pkg>/<subpath> import lands automatically.
+    if (moduleName.startsWith("@oxide/")) {
+      const fs = require("fs")
+      const parts = moduleName.split("/")
+      // @oxide/foo[/sub/path.js] -> packageName="foo", subpath="sub/path.js"
+      const packageName = parts[1]
+      const subpath = parts.slice(2).join("/")
+      const vendorRoot = path.resolve(__dirname, "../../../../vendor/oxide/yarn-project")
+      const packageDir = path.join(vendorRoot, packageName)
+      if (fs.existsSync(packageDir)) {
+        // No subpath → main entry from package.json (oxide pkgs don't ship a
+        // top-level barrel today, so this is unlikely, but be defensive).
+        const target = subpath
+          ? path.join(packageDir, "dest", subpath)
+          : path.join(packageDir, "dest", "index.js")
+        const candidates = [target, target.replace(/\.js$/, ".js"), `${target}.js`]
+        for (const candidate of candidates) {
+          if (fs.existsSync(candidate)) {
+            if (DEBUG) console.log(`[resolver:oxide] ${moduleName} -> ${candidate}`)
+            return { type: "sourceFile", filePath: candidate }
+          }
+        }
+        if (DEBUG)
+          console.log(
+            `[resolver:oxide] ${moduleName} → tried ${target} (and .js variants); not found`,
+          )
+      }
     }
 
     // Handle Node.js built-in subpath imports that extraNodeModules doesn't catch

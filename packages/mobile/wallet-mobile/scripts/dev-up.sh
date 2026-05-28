@@ -81,19 +81,33 @@ end tell
 APPLESCRIPT
 }
 
+# Return 0 if a TCP listener is bound to the given port on localhost.
+# Used to skip re-spawning a Terminal window when the relevant process is
+# already running from a previous `dev-up.sh` invocation.
+port_in_use() {
+  local port="$1"
+  lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1
+}
+
+# One-shot liveness check for the Aztec sandbox JSON-RPC. Returns 0 if it
+# responds to node_getNodeInfo with `l1ContractAddresses`, 1 otherwise.
+sandbox_is_up() {
+  local body='{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
+  local resp
+  resp="$(curl -s -m 2 -X POST http://localhost:8080 \
+            -H 'Content-Type: application/json' \
+            -d "$body" 2>/dev/null || true)"
+  [[ "$resp" == *l1ContractAddresses* ]]
+}
+
 # Poll the Aztec sandbox JSON-RPC until node_getNodeInfo returns a response
 # containing l1ContractAddresses, or until timeout. Returns 0 on success, 1 on
 # timeout. Prints a dot per attempt for liveness feedback.
 wait_for_sandbox() {
   local timeout_secs="${1:-90}"
   local deadline=$(( $(date +%s) + timeout_secs ))
-  local body='{"jsonrpc":"2.0","method":"node_getNodeInfo","params":[],"id":1}'
   while (( $(date +%s) < deadline )); do
-    local resp
-    resp="$(curl -s -m 3 -X POST http://localhost:8080 \
-              -H 'Content-Type: application/json' \
-              -d "$body" 2>/dev/null || true)"
-    if [[ "$resp" == *l1ContractAddresses* ]]; then
+    if sandbox_is_up; then
       return 0
     fi
     printf '.'
@@ -137,31 +151,53 @@ step "1  Setting device IP in .env"
 "$SET_IP_SCRIPT"
 
 # ── 2. (sandbox only) Boot aztec + wait for readiness ────────────────────────
+# Skip the spawn if the sandbox is already responding on 8080 — the user has
+# one running from a previous `dev-up.sh` invocation and we don't need a
+# second Terminal window for the same process.
 if [[ "$NETWORK" == "sandbox" ]]; then
-  step "2  Starting Aztec sandbox in a new Terminal window"
-  spawn_terminal "[obsidion] aztec sandbox" "$REPO_ROOT" "aztec start --local-network"
-
-  log "Waiting for sandbox to respond on localhost:8080 (up to 90s)..."
-  if wait_for_sandbox 90; then
-    printf '\n'
-    log "Sandbox is up."
+  if sandbox_is_up; then
+    step "2  Aztec sandbox already running on localhost:8080 — skipping spawn"
   else
-    printf '\n'
-    fail "Sandbox did not become ready within 90s. Check the aztec window for errors."
+    step "2  Starting Aztec sandbox in a new Terminal window"
+    spawn_terminal "[obsidion] aztec sandbox" "$REPO_ROOT" "aztec start --local-network"
+
+    log "Waiting for sandbox to respond on localhost:8080 (up to 90s)..."
+    if wait_for_sandbox 90; then
+      printf '\n'
+      log "Sandbox is up."
+    else
+      printf '\n'
+      fail "Sandbox did not become ready within 90s. Check the aztec window for errors."
+    fi
   fi
 fi
 
 # ── 3. Backend servers ───────────────────────────────────────────────────────
-step "3  Starting backend servers in a new Terminal window ($NETWORK)"
-spawn_terminal "[obsidion] backend ($NETWORK)" "$WALLET_MOBILE_DIR" "$SERVERS_SCRIPT"
-log "Giving address-registry a moment to come up..."
-sleep 3
+# `start-servers-*.sh` boots address-registry first (port 8082) and every
+# other service depends on it, so port 8082 is the canonical "backend stack
+# is up" signal. Skip the spawn if it's already listening. For a clean
+# restart the user can close the existing backend window manually.
+if port_in_use 8082; then
+  step "3  Backend servers already running (port 8082 in use) — skipping spawn"
+else
+  step "3  Starting backend servers in a new Terminal window ($NETWORK)"
+  spawn_terminal "[obsidion] backend ($NETWORK)" "$WALLET_MOBILE_DIR" "$SERVERS_SCRIPT"
+  log "Giving address-registry a moment to come up..."
+  sleep 3
+fi
 
 # ── 4. Metro ─────────────────────────────────────────────────────────────────
-step "4  Starting Metro in a new Terminal window"
-spawn_terminal "[obsidion] metro" "$WALLET_MOBILE_DIR" "pnpm start --reset-cache"
-log "Giving Metro a moment to bind 8081..."
-sleep 3
+# Metro binds 8081; if something's already there it's almost certainly a
+# previous Metro instance. Skip the spawn so we don't stack two Metro
+# windows that fight over the same port.
+if port_in_use 8081; then
+  step "4  Metro already running on localhost:8081 — skipping spawn"
+else
+  step "4  Starting Metro in a new Terminal window"
+  spawn_terminal "[obsidion] metro" "$WALLET_MOBILE_DIR" "pnpm start --reset-cache"
+  log "Giving Metro a moment to bind 8081..."
+  sleep 3
+fi
 
 # ── 5. iOS build (this terminal) ─────────────────────────────────────────────
 step "5  Building and launching the iOS app ($TARGET)"

@@ -1,110 +1,189 @@
-import { hexToBytes } from "@noble/hashes/utils"
-import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+// Cross-chain hash adapters. Byte layouts are owned by the vendored
+// `@oxide/tee` package — this file only converts between obsidion-side types
+// (bigint / viem `Address` / `Hex`) and oxide's typed surface (Fr /
+// EthAddress / AztecAddress) so the SDK, front-core, and relayer call sites
+// don't have to move.
+//
+// Two helpers stay obsidion-side because oxide doesn't export them:
+//   - `computeStealthTag` — defined in oxide's content_hash.ts but
+//     un-exported. Re-implementing it here keeps obsidion compileable
+//     without a vendor edit. Parity vs. oxide is enforced by the JSON
+//     vectors in `oxide-parity.test.ts`.
+//   - `computeRegisterSignerContentHash` — mirrors the L1→L2 message
+//     digest L1's `TEERegistrationLib` emits for `registerTee`. No
+//     internal caller; exported for downstream consumers that want to
+//     verify register-signer message membership.
+//
+// Source of truth for the cross-impl bytes is
+// `vendor/oxide/yarn-project/oxide-lib/src/content_hash.ts`.
+
 import { Fr } from "@aztec/aztec.js/fields"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { EthAddress } from "@aztec/foundation/eth-address"
+import { hexToBytes } from "@noble/hashes/utils"
 
-import { DOMAIN_MAGIC } from "./constants.js"
-import { Address, Hex } from "viem"
-import { bigIntToBytes } from "./utils.js"
+import {
+  computeStealthRecipientHash as oxideComputeStealthRecipientHash,
+  getClaimContentHash as oxideGetClaimContentHash,
+  getWithdrawContentHash as oxideGetWithdrawContentHash,
+} from "@oxide/oxide-lib/content_hash.js"
+import { BRIDGE_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/types.js"
+
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Address, Hex } from "viem"
 
 /**
- * Constant secret hash for NO_SECRET design
- * This is poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH) - publicly known
- * Security comes from contentHash verification, not secret knowledge
+ * Constant secret hash for the NO_SECRET design — re-exported from oxide
+ * as the single source of truth. `BRIDGE_CONSTANT_SECRET_HASH` equals
+ * `poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)`.
  */
-export const CONSTANT_SECRET_HASH =
-  "0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250" as const
+export const CONSTANT_SECRET_HASH = BRIDGE_CONSTANT_SECRET_HASH.toString() as Hex
 
 /**
- * Constant secret preimage for L2 claim
- * Aztec protocol internally computes hash(0) to verify against secretHash
+ * Constant secret preimage for L2 claim. Aztec protocol internally computes
+ * `hash(0)` and verifies against `CONSTANT_SECRET_HASH`.
  */
 export const CONSTANT_SECRET = 0n
 
-/**
- * Compute the stealth recipientHash.
- *
- * Layout (108 bytes):
- *   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || recipient(32) || salt(32)
- *
- * Per-resolution uniqueness is provided by `salt` alone — the gateway
- * generates a fresh ECDH shared secret per resolution by deriving a fresh
- * ephemeral key from its HD path. Two resolutions for the same recipient
- * produce different salts and therefore different recipientHashes (and
- * different CREATE2 addresses). No explicit resolution nonce is needed.
- *
- * Must match Noir `compute_recipient_hash` and the L1 portal's recipientHash.
- *
- * @param portal The L1 TokenPortal address
- * @param recipient The Aztec recipient address (L2)
- * @param salt The blinding factor (ECDH shared secret, reduced to Fr)
- * @param chainId The L1 chain ID
- * @returns The recipientHash as a hex string
- */
-export function computeRecipientHash(
-  portal: Address,
-  recipient: AztecAddress | Hex,
-  salt: bigint,
-  chainId: bigint,
-): Hex {
-  const recipientStr = typeof recipient === "string" ? recipient : recipient.toString()
-  const data = new Uint8Array(108)
+// ---------------------------------------------------------------------------
+// Type-conversion helpers — bridge obsidion's bigint/Address/Hex surface to
+// oxide's Fr/EthAddress/AztecAddress.
+// ---------------------------------------------------------------------------
 
-  // DOMAIN_MAGIC (16 bytes)
-  data.set(DOMAIN_MAGIC, 0)
+function frFromBigInt(value: bigint): Fr {
+  if (value < 0n) throw new Error(`non-negative required, got ${value}`)
+  // Reduce modulo Fr to match obsidion's pre-vendor behavior (oversized
+  // sharedSecret values are wrapped, not rejected).
+  return new Fr(value % Fr.MODULUS)
+}
 
-  // chainId (8 bytes, big-endian)
-  data.set(bigIntToBytes(chainId, 8), 16)
-
-  // portal (20 bytes)
-  data.set(hexToBytes(portal.slice(2).padStart(40, "0")), 24)
-
-  // recipient (32 bytes)
-  data.set(hexToBytes(recipientStr.slice(2).padStart(64, "0")), 44)
-
-  // salt (32 bytes) — reduce mod Fr to match Noir Field semantics
-  const reducedSalt = salt % Fr.MODULUS
-  data.set(bigIntToBytes(reducedSalt, 32), 76)
-
-  return sha256ToField([Buffer.from(data)]).toString()
+function ethAddressFromHex(address: Address): EthAddress {
+  return EthAddress.fromString(address)
 }
 
 /**
- * Compute the claim contentHash.
- *
- * Layout (88 bytes):
- *   DOMAIN_MAGIC(16) || recipientHash(32) || amount(32) || sweepNonce(8)
- *
- * `sweepNonce` is the shared `nonce` value consumed by this particular
- * `StealthDeposit` sweep. It is 0 for the constructor sweep. Later `sweep()`
- * calls use the next shared nonce, which may skip values consumed by signed
- * recovery. It is distinct from the address nonce baked into `recipientHash`.
- *
- * Must match L1 portal `depositToAztec` and L2 bridge `get_claim_content_hash`.
- *
- * @param recipientHash The recipient hash (computed via computeRecipientHash)
- * @param amount The amount swept in this particular L1→L2 message
- * @param sweepNonce Per-sweep counter from the StealthDeposit contract
- * @returns The content hash as a hex string
+ * Several obsidion call sites (e.g. `stealth.test.ts`, the test helpers)
+ * pass a `0x…` hex string where the TS signature says `AztecAddress`. The
+ * pre-vendor hash module silently accepted that via `recipient.toString()`;
+ * oxide's vendored helpers call `recipient.toField()` and reject strings.
+ * Normalize at the adapter boundary so loose call shapes keep working.
  */
-export function computeClaimContentHash(
-  recipientHash: Hex,
-  amount: bigint,
-  sweepNonce: bigint,
+function aztecAddressFrom(value: AztecAddress | `0x${string}`): AztecAddress {
+  return typeof value === "string" ? AztecAddress.fromString(value) : value
+}
+
+// ---------------------------------------------------------------------------
+// Stealth tag (64-byte preimage) — kept obsidion-side because oxide does not
+// export its internal `computeStealthTag`.
+// ---------------------------------------------------------------------------
+
+/**
+ * `stealth_tag = sha256ToField(shared_secret(32) || recipient(32))`
+ *
+ * Mirror of oxide's `computeStealthTag` (un-exported there). Parity is
+ * enforced by `oxide-parity.test.ts` against the JSON vector fixture.
+ */
+export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress): Hex {
+  const data = new Uint8Array(64)
+  data.set(frFromBigInt(sharedSecret).toBuffer(), 0)
+  const recipientBytes = hexToBytes(
+    aztecAddressFrom(recipient as AztecAddress | `0x${string}`)
+      .toString()
+      .slice(2)
+      .padStart(64, "0"),
+  )
+  data.set(recipientBytes, 32)
+  return sha256ToField([Buffer.from(data)]).toString() as Hex
+}
+
+// ---------------------------------------------------------------------------
+// Recipient hash (112-byte preimage) — routes through vendored.
+// ---------------------------------------------------------------------------
+
+export function computeStealthRecipientHash(
+  sharedSecret: bigint,
+  recipient: AztecAddress,
+  // NOTE: portal + l1ChainId are accepted for caller compatibility but no longer
+  // bound into the hash domain — oxide's v4.3.0 dropped L1-context binding
+  // (commit ade5dbd "Update to 4.3.0 stable"). Hash output values differ from
+  // rc.1 for the same inputs. The L1 portal contract is expected to match.
+  _portal: Address,
+  _l1ChainId: bigint,
 ): Hex {
-  const data = new Uint8Array(88)
+  return oxideComputeStealthRecipientHash(
+    frFromBigInt(sharedSecret),
+    aztecAddressFrom(recipient as AztecAddress | `0x${string}`),
+  ).toString() as Hex
+}
 
-  // DOMAIN_MAGIC (16 bytes)
-  data.set(DOMAIN_MAGIC, 0)
+/**
+ * Backward-compat shim — pre-stealth recipient hash with `derivationIndex`.
+ *
+ * @deprecated Use `computeStealthRecipientHash` directly.
+ */
+export function computeRecipientHash(
+  portal: Address,
+  recipient: Hex,
+  derivationIndex: bigint,
+  chainId: bigint,
+): Hex {
+  return computeStealthRecipientHash(
+    derivationIndex,
+    AztecAddress.fromString(recipient),
+    portal,
+    chainId,
+  )
+}
 
-  // recipientHash (32 bytes)
-  data.set(hexToBytes(recipientHash.slice(2).padStart(64, "0")), 16)
+// ---------------------------------------------------------------------------
+// Claim + withdraw content hashes — routes through vendored.
+// ---------------------------------------------------------------------------
 
-  // amount (32 bytes, big-endian)
-  data.set(bigIntToBytes(amount, 32), 48)
+export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex {
+  return oxideGetClaimContentHash(Fr.fromHexString(recipientHash), amount).toString() as Hex
+}
 
-  // sweepNonce (8 bytes, big-endian)
-  data.set(bigIntToBytes(sweepNonce, 8), 80)
+export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint): Hex {
+  return oxideGetWithdrawContentHash(ethAddressFromHex(l1Recipient), amount).toString() as Hex
+}
 
-  return sha256ToField([Buffer.from(data)]).toString()
+// ---------------------------------------------------------------------------
+// Register-signer content hash — kept obsidion-side. No oxide analog; the
+// `consume_signer_registration` seam this drives is replaced by oxide's
+// `registerTee`/`addTee` machinery elsewhere.
+// ---------------------------------------------------------------------------
+
+function be32(value: bigint): Uint8Array {
+  if (value < 0n) throw new Error(`non-negative required, got ${value}`)
+  const out = new Uint8Array(32)
+  let v = value
+  for (let i = 31; i >= 0; i--) {
+    out[i] = Number(v & 0xffn)
+    v >>= 8n
+  }
+  if (v !== 0n) throw new Error(`value ${value} overflows 32 bytes`)
+  return out
+}
+
+/**
+ * Mirror of L1 `TEERegistrationLib`'s register-signer message content hash.
+ * Upstream `TEEPortal.registerTee` at 6f6cf248 emits the L1→L2 inbox message
+ * with `sha256ToField(abi.encodeWithSignature("register_signer(bytes32,bytes32)",
+ * x, y))` — the eth address is derived on-chain from the pubkey and is NOT
+ * part of the message preimage. Helper unused internally today, but exported
+ * via `@obsidion/l1-bridge/hash` for any downstream consumer that wants to
+ * verify membership without re-implementing the digest.
+ */
+export function computeRegisterSignerContentHash(pubKeyX: bigint, pubKeyY: bigint): Hex {
+  const selectorPreimage = new TextEncoder().encode("register_signer(bytes32,bytes32)")
+  const selectorHash = keccak256(Buffer.from(selectorPreimage))
+  const selector = Uint8Array.prototype.slice.call(selectorHash, 0, 4)
+
+  const data = new Uint8Array(68)
+  data.set(selector, 0)
+  data.set(be32(pubKeyX % Fr.MODULUS), 4)
+  data.set(be32(pubKeyY % Fr.MODULUS), 36)
+
+  return sha256ToField([Buffer.from(data)]).toString() as Hex
 }

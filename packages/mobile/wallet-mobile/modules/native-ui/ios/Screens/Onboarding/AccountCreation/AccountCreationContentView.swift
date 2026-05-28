@@ -33,7 +33,7 @@ struct AccountCreationContentView: View {
                         )
 
                     VStack(spacing: 8) {
-                        Text("zkMoney")
+                        Text("zk.money")
                             .font(.system(size: 36, weight: .bold, design: .rounded))
                             .foregroundStyle(
                                 LinearGradient(

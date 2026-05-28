@@ -18,7 +18,8 @@ public class NativeHomeModule: Module {
                 "onBalanceErrorClose",
                 "onBalanceErrorReport",
                 "onTransactionTap",
-                "onSeeAllTap"
+                "onSeeAllTap",
+                "onRefresh"
             )
 
             Prop("userName") { (view, value: String?) in
@@ -61,6 +62,14 @@ public class NativeHomeModule: Module {
             Prop("pendingTransactions") { (view, json: String?) in
                 let parsed = NativeHomeTransactionMapper.decode(json)
                 DispatchQueue.main.async { view.viewModel.pendingTransactions = parsed }
+            }
+
+            Prop("isRefreshing") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isRefreshing = value ?? false }
+            }
+
+            Prop("isInitialLoad") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.isInitialLoad = value ?? false }
             }
         }
     }

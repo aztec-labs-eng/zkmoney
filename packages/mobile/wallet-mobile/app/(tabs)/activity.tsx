@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
-import { useNavigation, useFocusEffect } from "expo-router"
+import { useNavigation, useFocusEffect, useRouter } from "expo-router"
 import * as Clipboard from "expo-clipboard"
 import type { Address } from "viem"
 import {
@@ -32,12 +32,20 @@ import {
   NativeTxDetailView,
   type ActivityFilter,
   type HomeTransactionKind,
+  type NativeHomeTransactionAvatar,
   type NativeHomeTransactionDTO,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
+import { avatarColorsForTag } from "../../src/utils/avatarColors"
+import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
 import { asyncStorageAdapter } from "../../src/platform"
-import { bridgePhaseSubline, buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import {
+  bridgePhaseSubline,
+  buildBridgeTxDetailDTO,
+  enrichTxDetailWithContact,
+  resolveContactByCounterparty,
+} from "../../src/platform/bridge"
 import {
   ActivityFeed,
   DepositStorage,
@@ -78,6 +86,20 @@ function resolveCounterparty(value: string | undefined, resolveTag?: Counterpart
   if (!validateAddress(value)) return value
   return resolveTag?.(value) ?? truncateMiddle(value, 15)
 }
+
+/**
+ * Optional resolver for the row's contact-style avatar. Returns the
+ * contact's display name + a two-colour gradient seed when the
+ * counterparty address resolves to a saved contact; the bridge layer
+ * decodes this into `HomeTransactionAvatar.contact`, which renders via
+ * `GradientInitialAvatar` — the same component the tx-details and
+ * contact-profile heroes use, so a row and its sheet share one visual
+ * identity. Returns `undefined` for unsaved counterparties (the row
+ * falls back to the brand-gradient circle).
+ */
+export type ContactAvatarResolver = (
+  address: string,
+) => { name: string; colorHex: [string, string] } | undefined
 
 /**
  * Which Transaction rows are admitted into the Activity feed (and the Home
@@ -284,6 +306,11 @@ export function transformTransactions(
      *  when no pending record exists. */
     pendingRecordsByHash?: ReadonlyMap<string, PendingTxRecord>
     now: number
+    /** Optional row-avatar resolver — see `ContactAvatarResolver`. When
+     *  supplied, transfer rows whose counterparty resolves to a saved
+     *  contact emit `avatar: { type: "contact", … }` so the row uses the
+     *  same `GradientInitialAvatar` the tx-details hero renders. */
+    resolveContactAvatar?: ContactAvatarResolver
   } = {
     pendingTxHashes: new Set(),
     pendingRecordsByHash: new Map(),
@@ -412,6 +439,50 @@ export function transformTransactions(
         : tx.kind === "withdraw" || tx.kind === "paylink-create"
         ? tx.kind
         : "send"
+    // paylink-create rows carry the share-sheet payload so taps from
+    // history can re-open the same SwiftUI sheet that appeared at
+    // creation. Pure pass-through from `tx.paylink` (the claim URL
+    // persisted by `TransactionStorage`); other transaction kinds leave
+    // this undefined.
+    const paylinkDetail = isPaylinkCreate
+      ? buildPaylinkHistoryDetail(
+          tx as PaylinkTransaction,
+          amountFormatted,
+          counterparty,
+          undefined,
+        )
+      : null
+    const highLevelStatus = deriveHighLevelStatus({
+      detailedStatus: tx.detailedStatus,
+      legacyStatus: tx.status,
+    })
+    // Surface terminal non-success states on the row's secondary line so
+    // failed / cancelled / replaced transactions don't look identical to
+    // successful ones in the home + activity lists. Successful and pending
+    // rows leave `phaseLabel` undefined — pending UI is handled elsewhere
+    // (cancel chip, etc.), and the timestamp is the natural subline for
+    // the success case.
+    const terminalNonSuccessLabel =
+      highLevelStatus === "failed"
+        ? "Failed"
+        : highLevelStatus === "cancelled"
+        ? "Cancelled"
+        : highLevelStatus === "replaced"
+        ? "Replaced"
+        : undefined
+    // Row avatar — for transfer rows whose counterparty address resolves
+    // to a saved contact, emit a `GradientInitialAvatar`-shaped payload
+    // matching the tx-details hero. Faucets, paylinks, and unresolved
+    // sends/receives fall through to undefined → brandGradient default
+    // on the Swift side.
+    const counterpartyAddress = isSend ? toAddress : fromAddress
+    const avatar: NativeHomeTransactionAvatar | undefined =
+      !isFaucet && !isPaylinkCreate && !isPaylinkClaim && !isPaylinkRefund && counterpartyAddress
+        ? (() => {
+            const c = opts.resolveContactAvatar?.(counterpartyAddress)
+            return c ? { type: "contact" as const, name: c.name, colorHex: c.colorHex } : undefined
+          })()
+        : undefined
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
@@ -419,8 +490,11 @@ export function transformTransactions(
       amountFormatted,
       kind,
       pending,
+      phaseLabel: terminalNonSuccessLabel,
+      avatar,
       legKind: toNativeLegKind(tx.kind),
       flowKind,
+      paylink: paylinkDetail ?? undefined,
       // paylink-claim and paylink-refund rows are never cancellable from
       // the Activity surface. `persistPendingRecord` writes a
       // `PendingTxRecord` for every kind (ObsidionWallet.ts:1985-2045), so
@@ -440,10 +514,7 @@ export function transformTransactions(
       detailedStatus: tx.detailedStatus,
       // pre-derived high-level pill, forwarded onto the detail DTO.
       // Race-terminal state is layered in by the remediation hook.
-      highLevelStatus: deriveHighLevelStatus({
-        detailedStatus: tx.detailedStatus,
-        legacyStatus: tx.status,
-      }),
+      highLevelStatus,
     }
   })
 }
@@ -483,9 +554,38 @@ function deriveHighLevelStatus(args: {
   }
 }
 
+// Row avatar for bridge deposit/withdrawal rows. Prefers the matched
+// saved-contact identity (when one exists in `ContactStorage`) so the
+// row's colour gradient lines up with the tx-details hero — both surfaces
+// then share one seed (`contact.id`, which for L1 rows is
+// `"l1:${provider}:${addr.toLowerCase()}"`). Without this alignment the
+// row seeded on the raw `walletAddress.toLowerCase()` while the sheet
+// seeded on the prefixed contact id, producing two different gradients
+// for the same counterparty.
+//
+// Falls back to a bridge-record-only identity (wallet name + address as
+// seed) when no contact matches — that happens only for transient
+// pre-attestation deposits and arbitrary-address withdraws.
+function bridgeAvatarFromWallet(
+  walletName: string | undefined,
+  walletAddress: string,
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionAvatar {
+  const matched = resolveContactAvatar?.(walletAddress)
+  if (matched) {
+    return { type: "contact", name: matched.name, colorHex: matched.colorHex }
+  }
+  return {
+    type: "contact",
+    name: walletName ?? "Wallet",
+    colorHex: avatarColorsForTag(walletAddress.toLowerCase()),
+  }
+}
+
 export function transformInFlightDeposits(
   deposits: DepositRecord[],
   now: number,
+  resolveContactAvatar?: ContactAvatarResolver,
 ): NativeHomeTransactionDTO[] {
   return deposits
     .filter((d) => isInFlightBridgeRecord(d, now, IN_FLIGHT_DEPOSIT_PHASES))
@@ -502,16 +602,26 @@ export function transformInFlightDeposits(
         phaseLabel: isTerminalBridgePhase(d.phase)
           ? terminalPhaseLabel(d.phase)
           : bridgePhaseSubline(d.phase),
+        avatar: bridgeAvatarFromWallet(d.walletName, d.walletAddress, resolveContactAvatar),
       }
     })
     .sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
-export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransactionDTO[] {
+export function transformDeposits(
+  deposits: DepositRecord[],
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionDTO[] {
   return deposits.map((d) => {
     const isPending = d.phase !== "done" && d.phase !== "failed"
     const amountNumber = Number(d.amount)
     const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+    // Terminal deposits aren't covered by `transformInFlightDeposits`,
+    // so the failed / done label has to come from here to render on the
+    // row's secondary line. Mirrors the withdraw treatment.
+    const phaseLabel = isTerminalBridgePhase(d.phase)
+      ? terminalPhaseLabel(d.phase)
+      : undefined
     return {
       id: d.depositAddress,
       counterparty: "Stealth deposit",
@@ -519,6 +629,8 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
       amountFormatted: formatFiat(amount, 1, "+"),
       kind: "deposit",
       pending: isPending,
+      phaseLabel,
+      avatar: bridgeAvatarFromWallet(d.walletName, d.walletAddress, resolveContactAvatar),
     }
   })
 }
@@ -554,6 +666,7 @@ function withdrawalTerminalPhaseLabel(w: WithdrawalRecord): string | undefined {
 export function transformInFlightWithdrawals(
   withdrawals: WithdrawalRecord[],
   now: number,
+  resolveContactAvatar?: ContactAvatarResolver,
 ): NativeHomeTransactionDTO[] {
   return withdrawals
     .filter((w) => isInFlightBridgeRecord(w, now, IN_FLIGHT_WITHDRAWAL_PHASES))
@@ -570,7 +683,7 @@ export function transformInFlightWithdrawals(
         kind: "withdraw" as const,
         pending: true,
         phaseLabel: terminalLabel ?? bridgePhaseSubline(w.phase),
-        avatar: { type: "brandGradientIcon" as const, name: "arrow.up" },
+        avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
         // surface synth-row identifying fields so the activity-row
         // mount gate can resolve the cancel sheet for pre-submit-phase
         // withdraw rows. `canShowCancel` is monotonically true while the
@@ -594,12 +707,20 @@ export function transformInFlightWithdrawals(
     .sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
-export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHomeTransactionDTO[] {
+export function transformWithdrawals(
+  withdrawals: WithdrawalRecord[],
+  resolveContactAvatar?: ContactAvatarResolver,
+): NativeHomeTransactionDTO[] {
   return withdrawals.map((w) => {
     const isPending = w.phase !== "done" && w.phase !== "failed"
     const amountNumber = Number(w.amount)
     const amount = Number.isFinite(amountNumber) ? amountNumber : 0
     const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+    // Terminal withdraw rows are not covered by `applyBridgeInFlightState`
+    // (the in-flight transformer only emits rows for non-terminal phases),
+    // so the failed / cancelled / done labels have to land here too — or
+    // a failed withdrawal shows only a timestamp on its secondary line.
+    const phaseLabel = withdrawalTerminalPhaseLabel(w)
     return {
       id: w.l2TxHash ?? w.localId,
       counterparty: recipientLabel,
@@ -607,7 +728,8 @@ export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHom
       amountFormatted: formatFiat(amount, 1, "-"),
       kind: "withdraw",
       pending: isPending,
-      avatar: { type: "brandGradientIcon", name: "arrow.up" },
+      phaseLabel,
+      avatar: bridgeAvatarFromWallet(w.recipientAlias, w.recipient, resolveContactAvatar),
       // same fields as the in-flight transformer, projected onto
       // every withdraw row in the merged feed. Terminal rows have
       // `canShowCancel === false` (gated on phase === "submitting") so
@@ -649,9 +771,13 @@ function buildTxDetailDTO(
     tx.highLevelStatus === "cancelled" ||
     tx.highLevelStatus === "replaced"
   const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
+  // outgoingLink rows with a populated `paylink` carrier project to
+  // `kind: "paylink"` so the SwiftUI side renders the share sheet.
+  // Legacy rows without the carrier keep the generic transferSent layout.
+  const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
   return {
     id: tx.id,
-    kind: kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
@@ -683,6 +809,7 @@ function buildTxDetailDTO(
     // / `cancelled-local`) is layered onto this in `TxDetailWithRemediation`
     // because that information lives in the remediation hook.
     highLevelStatus: tx.highLevelStatus,
+    paylink: tx.paylink,
   }
 }
 
@@ -751,6 +878,20 @@ function TxDetailWithRemediation(props: {
    * wrapper's own state.
    */
   onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
+  /**
+   * Forwarded paylink share callbacks. Only fire for paylink-kind rows
+   * (where the SwiftUI sheet renders the share section). Other transfer
+   * rows render the generic detail layout, where the share section is
+   * unmounted and these callbacks never fire.
+   */
+  onCopyLink?: () => void
+  onShareLink?: () => void
+  /**
+   * Forwarded from the consumer. Fires when the user taps the
+   * contact-identity hero on a contact-bearing tx-detail. Only
+   * meaningful when `baseDetail.contact` is set.
+   */
+  onShowContact?: () => void
 }) {
   const {
     baseDetail,
@@ -760,6 +901,9 @@ function TxDetailWithRemediation(props: {
     liveDetailedStatus,
     liveTxHash,
     onOpenExplorer,
+    onCopyLink,
+    onShareLink,
+    onShowContact,
   } = props
   const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
@@ -938,6 +1082,9 @@ function TxDetailWithRemediation(props: {
       onClose={onClose}
       onRequestRowCancel={onRequestRowCancel}
       onOpenExplorer={onOpenExplorer}
+      onCopyLink={onCopyLink}
+      onShareLink={onShareLink}
+      onShowContact={onShowContact}
     />
   )
 }
@@ -1029,11 +1176,28 @@ export default function ActivityTab() {
   const { transactions } = useTransactions(obsidionAccount)
   const { obsidionWallet } = useAztecContext()
   const navigation = useNavigation()
+  const router = useRouter()
   const walletConnect = useWalletConnect()
-  useBottomSheet()
+  const { setTabBarHidden } = useBottomSheet()
 
-  const { lookupByAddress } = useContactsDirectory()
+  const contactsDirectoryForTx = useContactsDirectory()
+  const { lookupByAddress } = contactsDirectoryForTx
   const resolveTag = useCallback((addr: string) => lookupByAddress(addr)?.tag, [lookupByAddress])
+  // Row-avatar resolver — emits the contact's display name + a stable
+  // colour gradient seeded on the row id so the list-row avatar matches
+  // the tx-details / contact-profile hero rendered later. The lookup
+  // tolerates both address- and tag-shaped counterparties — receive rows
+  // typically carry `tx.from` as a tag (e.g. `"joetest2"`) rather than an
+  // L2 hex address, so an address-only resolver would miss them and the
+  // row would fall back to the brand-gradient circle (no initial).
+  const resolveContactAvatar = useCallback(
+    (value: string) => {
+      const row = resolveContactByCounterparty(value, contactsDirectoryForTx)
+      if (!row) return undefined
+      return { name: row.name, colorHex: avatarColorsForTag(row.id) }
+    },
+    [contactsDirectoryForTx],
+  )
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
@@ -1116,16 +1280,27 @@ export default function ActivityTab() {
     // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
     // refresh window of becoming eligible. No dedicated interval needed.
     const now = Date.now()
-    const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
-    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
+    const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now, resolveContactAvatar)
+    const inFlightWithdrawals = transformInFlightWithdrawals(
+      withdrawals,
+      now,
+      resolveContactAvatar,
+    )
     return [
       ...transformTransactions(transactions, resolveTag, {
         pendingTxHashes,
         pendingRecordsByHash,
         now,
+        resolveContactAvatar,
       }),
-      ...applyBridgeInFlightState(transformDeposits(visibleDeposits), inFlightDeposits),
-      ...applyBridgeInFlightState(transformWithdrawals(withdrawals), inFlightWithdrawals),
+      ...applyBridgeInFlightState(
+        transformDeposits(visibleDeposits, resolveContactAvatar),
+        inFlightDeposits,
+      ),
+      ...applyBridgeInFlightState(
+        transformWithdrawals(withdrawals, resolveContactAvatar),
+        inFlightWithdrawals,
+      ),
     ]
   }, [
     transactions,
@@ -1135,6 +1310,7 @@ export default function ActivityTab() {
     pendingRecordsByHash,
     terminalFlashTick,
     resolveTag,
+    resolveContactAvatar,
   ])
 
   const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
@@ -1163,11 +1339,22 @@ export default function ActivityTab() {
   //   snapshot so the sheet doesn't go blank.
   const liveSelectedTx = useMemo(() => {
     if (!selectedTx) return null
+    // The re-derive rebuilds the DTO from the underlying record so the
+    // sheet's phase/state stays live as the bridge advances. Each rebuild
+    // must re-apply the contact enrichment too — otherwise the
+    // `contact` + `heroSubtitleOverride` fields set in
+    // `handleTransactionTap` get wiped on the first re-render and the
+    // SwiftUI hero falls back to the arrow icon.
     if (selectedTx.kind === "deposit") {
       const d = deposits.find(
         (record) => record.depositAddress.toLowerCase() === selectedTx.id.toLowerCase(),
       )
-      return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : selectedTx
+      if (!d) return selectedTx
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
+        d.walletAddress,
+        contactsDirectoryForTx,
+      )
     }
     if (selectedTx.kind === "withdrawal") {
       // Match by ANY of the
@@ -1185,7 +1372,12 @@ export default function ActivityTab() {
           record.localId === selectedTx.id ||
           (selectedTx.queueId !== undefined && record.localId === selectedTx.queueId),
       )
-      return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : selectedTx
+      if (!w) return selectedTx
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
+        w.recipient,
+        contactsDirectoryForTx,
+      )
     }
     const live = mergedTransactions.find((t) => {
       if (selectedTx.operationId && t.operationId === selectedTx.operationId) return true
@@ -1194,8 +1386,12 @@ export default function ActivityTab() {
       return false
     })
     if (!live) return selectedTx
-    return buildTxDetailDTO(live, selectedTx.remediation)
-  }, [selectedTx, mergedTransactions, deposits, withdrawals])
+    return enrichTxDetailWithContact(
+      buildTxDetailDTO(live, selectedTx.remediation),
+      undefined,
+      contactsDirectoryForTx,
+    )
+  }, [selectedTx, mergedTransactions, deposits, withdrawals, contactsDirectoryForTx])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -1206,6 +1402,15 @@ export default function ActivityTab() {
 
   const [showManualTransfer, setShowManualTransfer] = useState(false)
   const [manualIsGenerating, setManualIsGenerating] = useState(false)
+
+  // Single-writer tab-bar sync — hide the tab bar while the Onchain
+  // Deposit revival modal or the transaction-detail sheet is presented
+  // over the Activity list.
+  useEffect(() => {
+    const shouldHide = showManualTransfer || selectedTx !== null
+    setTabBarHidden(shouldHide)
+    return () => setTabBarHidden(false)
+  }, [showManualTransfer, selectedTx, setTabBarHidden])
 
   const manualTransferQrPayload = useMemo(() => {
     const address = walletConnect.depositAddress?.address
@@ -1229,23 +1434,43 @@ export default function ActivityTab() {
 
       const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
+        setSelectedTx(
+          enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
+        )
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
+        setSelectedTx(
+          enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
+        )
         return
       }
 
       // Token/faucet transfer rows open the new TxDetail overlay.
       const tx = mergedTransactions.find((t) => t.id === id)
       if (tx) {
-        setSelectedTx(buildTxDetailDTO(tx))
+        const dto = buildTxDetailDTO(tx)
+        setSelectedTx(enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx))
       }
     },
-    [deposits, withdrawals, mergedTransactions],
+    [deposits, withdrawals, mergedTransactions, contactsDirectoryForTx],
   )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. Closes the tx-detail and navigates to the payments tab with
+  // `?openContactId=<id>`; the payments handler resolves the contact via
+  // `contactsDirectory.lookup` and opens its chat. Works for both L2
+  // contacts (transfer rows) and L1 wallet contacts (deposit/withdrawal
+  // rows) — `lookup(idOrTag)` matches on either side.
+  const handleTxDetailShowContact = useCallback(() => {
+    const contactId = selectedTx?.contact?.id
+    setSelectedTx(null)
+    if (!contactId) return
+    router.navigate({ pathname: "/(tabs)/payments", params: { openContactId: contactId } })
+  }, [selectedTx, router])
 
   const handleFilterChange = useCallback(
     (event: { nativeEvent: { filter: ActivityFilter | null } }) => {
@@ -1263,6 +1488,18 @@ export default function ActivityTab() {
       console.warn("[Activity] open explorer failed:", err)
     })
   }, [])
+
+  const handlePaylinkCopy = useCallback(async () => {
+    const url = liveSelectedTx?.paylink?.claimURL
+    if (!url) return
+    await Clipboard.setStringAsync(url)
+  }, [liveSelectedTx])
+
+  const handlePaylinkShare = useCallback(async () => {
+    const url = liveSelectedTx?.paylink?.claimURL
+    if (!url) return
+    await Share.share({ message: url })
+  }, [liveSelectedTx])
 
   useFocusEffect(
     useCallback(() => {
@@ -1468,6 +1705,9 @@ export default function ActivityTab() {
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
+          onShowContact={handleTxDetailShowContact}
           // read the live detailedStatus + real txHash from the most
           // recent merge so the cancel router sees the up-to-date stage
           // AND uses the real txHash patched by `patchTxHashForQueue` (not
@@ -1495,6 +1735,9 @@ export default function ActivityTab() {
           detail={selectedTxJson}
           onClose={handleTxDetailClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
+          onShowContact={handleTxDetailShowContact}
         />
       )}
     </View>

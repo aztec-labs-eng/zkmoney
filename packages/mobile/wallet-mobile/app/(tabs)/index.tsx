@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -25,6 +26,7 @@ import {
   NativeManualTransferView,
   NativeNotificationsView,
   NativeQRView,
+  NativeQRScannerView,
   NativeStoryView,
   NativeTxDetailView,
   type NativeContactPayload,
@@ -33,6 +35,11 @@ import {
   type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import {
+  buildUserQRPayload,
+  parseUserTagFromQRPayload,
+  qrPayloadDisplayLabel,
+} from "../../src/utils/qrPayload"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -50,7 +57,11 @@ import {
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
-import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+import {
+  buildBridgeTxDetailDTO,
+  enrichTxDetailWithContact,
+  resolveContactByCounterparty,
+} from "../../src/platform/bridge"
 import { useUserProfile } from "../../src/profile/useUserProfile"
 
 registerBridgeNotificationTargets()
@@ -64,7 +75,7 @@ registerBridgeNotificationTargets()
 // lands in one render batch without the intermediate frame that separate
 // useState calls would produce.
 
-type TopOverlay = "notifications" | "qr" | "story" | "txDetail" | null
+type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {
   active: TopOverlay
@@ -106,52 +117,15 @@ function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd } = useBalance()
-  const { loadAssets } = useAssetContext()
+  const { loadAssets, assetsLoading, tokenService } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
   const {
     setSheetVisible,
+    setTabBarHidden,
     setWithdrawFlowStartForLinkedWalletHandler,
     setWithdrawFlowStartHandler,
   } = useBottomSheet()
   const router = useRouter()
-
-  // Seed the contacts at root-tab mount. The Payments tab also reads
-  // ContactStorage and benefits from this seed; keeping it on Home means
-  // it runs on cold start regardless of which tab is opened first since Home
-  // is the default route.
-  useEffect(() => {
-    const seedContacts = async () => {
-      const contactStorage = ContactStorage.get()
-      await contactStorage.initialize()
-
-      const testContacts = [
-        {
-          name: "Maria Teixeira",
-          tag: "maria",
-          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-        },
-        {
-          name: "Theo",
-          tag: "theo",
-          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-        },
-        {
-          name: "Simply Jack",
-          tag: "simply-jack",
-          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
-        },
-      ]
-      for (const contact of testContacts) {
-        const existing = await contactStorage.findByTag(contact.tag)
-        if (!existing) {
-          try {
-            await contactStorage.addEntry(contact)
-          } catch {}
-        }
-      }
-    }
-    seedContacts().catch(console.warn)
-  }, [])
 
   useEffect(() => {
     if (IS_TEST_ACCOUNT && rollupAddress) {
@@ -160,6 +134,56 @@ function HomeWithAccount() {
       )
     }
   }, [rollupAddress])
+
+  // Cold-start balance fetch. The `useAsset` hook in front-core fires its
+  // own `loadAssets` when `tokenService` is first created, but on a fresh
+  // app load that call can land before `ContractService` has resolved the
+  // USDC address from the registry. The resulting `initialTokens` ends
+  // up empty, `loadAssets` hits its `tokensToLoad.length === 0` early-
+  // return, and `assets` is set to `[]` — leaving the home-screen balance
+  // stuck at $0.00 until the user pulls to refresh.
+  //
+  // Re-trigger the same fetch path as pull-to-refresh once `tokenService`
+  // is non-null. That's the right gate (not `obsidionAccount`) because:
+  //   1. `loadAssets` closes over `tokenService` and early-returns when
+  //      it's null — firing before then accomplishes nothing.
+  //   2. `TokenService.create` requires `ContractService` to look up the
+  //      token's contract address, so by the time `tokenService` is set
+  //      we know the registry is cached and `getContractAddress("USDC")`
+  //      will resolve immediately.
+  // One-shot ref guard so this doesn't re-fire on every render; the
+  // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
+  const coldStartBalanceFiredRef = useRef(false)
+  // Stays false from mount until the cold-start fetch settles
+  // (success OR failure). ORed into `isRefreshing` below so the
+  // balance text shimmers from the very first frame instead of
+  // briefly rendering normally while we wait for `tokenService` and
+  // the first `loadAssets` call to fire.
+  const [coldStartBalanceSettled, setColdStartBalanceSettled] = useState(false)
+  useEffect(() => {
+    if (!tokenService || coldStartBalanceFiredRef.current) return
+    coldStartBalanceFiredRef.current = true
+    void (async () => {
+      try {
+        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+        if (!usdcAddr) return
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      } catch (err) {
+        console.warn("[Home] cold-start balance fetch failed:", err)
+      } finally {
+        setColdStartBalanceSettled(true)
+      }
+    })()
+  }, [tokenService, loadAssets])
 
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
@@ -318,19 +342,37 @@ function HomeWithAccount() {
       }))
   }, [l1WalletContacts, visibleDeposits])
 
-  const { lookupByAddress } = useContactsDirectory()
+  const contactsDirectoryForTx = useContactsDirectory()
+  const { lookupByAddress, refresh: refreshContacts } = contactsDirectoryForTx
   const resolveTag = useCallback(
     (addr: string) => lookupByAddress(addr)?.tag,
     [lookupByAddress],
   )
+  // Row-avatar resolver — see `ContactAvatarResolver`. Emits the saved
+  // contact's name + stable colour gradient seed so the list-row avatar
+  // matches the tx-details hero. Tolerates both address- and tag-shaped
+  // counterparties — receive rows carry `tx.from` as a tag, not an L2
+  // address, so an address-only lookup misses them.
+  const resolveContactAvatar = useCallback(
+    (value: string) => {
+      const row = resolveContactByCounterparty(value, contactsDirectoryForTx)
+      if (!row) return undefined
+      return { name: row.name, colorHex: avatarColorsForTag(row.id) }
+    },
+    [contactsDirectoryForTx],
+  )
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
-      ...transformTransactions(transactions, resolveTag),
-      ...transformDeposits(visibleDeposits),
-      ...transformWithdrawals(withdrawals),
+      ...transformTransactions(transactions, resolveTag, {
+        pendingTxHashes: new Set(),
+        now: Date.now(),
+        resolveContactAvatar,
+      }),
+      ...transformDeposits(visibleDeposits, resolveContactAvatar),
+      ...transformWithdrawals(withdrawals, resolveContactAvatar),
     ],
-    [transactions, visibleDeposits, withdrawals, resolveTag],
+    [transactions, visibleDeposits, withdrawals, resolveTag, resolveContactAvatar],
   )
 
   const homeTransactionsJson = useMemo(
@@ -371,6 +413,23 @@ function HomeWithAccount() {
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
   const [showInviteCard, setShowInviteCard] = useState(true)
 
+  // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
+  // overlay or sheet is presented over the Home dashboard. Notifications
+  // is intentionally excluded: the user can still navigate elsewhere while
+  // reading their notifications. WithdrawFlow already manages its own
+  // tab-bar visibility via `useWithdrawIntegration`.
+  useEffect(() => {
+    const shouldHide =
+      connectWalletVisible ||
+      depositFlow.depositFlowVisible ||
+      topOverlay.active === "qr" ||
+      topOverlay.active === "qrScanner" ||
+      topOverlay.active === "story" ||
+      topOverlay.active === "txDetail"
+    setTabBarHidden(shouldHide)
+    return () => setTabBarHidden(false)
+  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
+
   const {
     notificationsJson,
     hasUnreadNotifications,
@@ -386,9 +445,56 @@ function HomeWithAccount() {
   })
 
   const handleScanTap = useCallback(() => {
-    console.log("[Home] onScanTap fired -> opening QR overlay")
-    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
+    dispatchTopOverlay({ type: "SHOW", overlay: "qrScanner" })
   }, [])
+
+  // ─── Pull-to-refresh ─────────────────────────────────────────────────────
+  // `isRefreshing` drives the balance-text shimmer (and the pull-to-
+  // refresh anchor's "already loading" guard) via the `NativeHomeView`
+  // prop bridge. We track three signals:
+  //
+  // - `coldStartBalanceSettled`: false from mount until the cold-start
+  //   fetch completes. Keeps the shimmer on from the very first frame
+  //   so the user never sees an un-shimmered "$0.00" placeholder.
+  // - `pullInFlight`: true while our handler is awaiting `loadAssets`.
+  // - `assetsLoading`: the context's global load flag, true while *any*
+  //   `loadAssets` call (ours OR a background listener like
+  //   `onIncomingTransfer`) is fetching balances.
+  //
+  // Bound to `!coldStartBalanceSettled || pullInFlight || assetsLoading`
+  // so the shimmer stays on until every concurrent load settles —
+  // important because we intentionally do NOT pass
+  // `bypassLoadingCheck: true`: forcing a concurrent simulation against
+  // the PXE while a background load is running yields malformed
+  // JSON-RPC error responses ("Cannot read property 'message' of
+  // undefined") and clobbers `assets` to `[]` via `getAssets`'s catch
+  // block.
+  const [pullInFlight, setPullInFlight] = useState(false)
+  const isRefreshing = !coldStartBalanceSettled || pullInFlight || assetsLoading
+
+  const handleRefresh = useCallback(async () => {
+    if (pullInFlight) return
+    setPullInFlight(true)
+    try {
+      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      if (usdcAddr) {
+        await loadAssets({
+          tokensToUpdateBalance: [
+            {
+              address: usdcAddr.toString(),
+              symbol: "USDC",
+              decimals: 6,
+              name: "USDC",
+            },
+          ],
+        })
+      }
+    } catch (err) {
+      console.warn("[Home] pull-to-refresh failed:", err)
+    } finally {
+      setPullInFlight(false)
+    }
+  }, [pullInFlight, loadAssets])
 
   const handleAvatarTap = useCallback(() => {
     if (!topOverlay.hasUnviewedStory) return
@@ -410,25 +516,31 @@ function HomeWithAccount() {
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (deposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
         })
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
         return
       }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
-      dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: buildTxDetailDTO(tx) })
+      const dto = buildTxDetailDTO(tx)
+      dispatchTopOverlay({
+        type: "TX_DETAIL_SELECT",
+        tx: enrichTxDetailWithContact(dto, undefined, contactsDirectoryForTx),
+      })
     },
-    [mergedTransactions, visibleDeposits, withdrawals],
+    [mergedTransactions, visibleDeposits, withdrawals, contactsDirectoryForTx],
   )
 
   const handleBridgeBubbleTap = useCallback(
@@ -438,22 +550,37 @@ function HomeWithAccount() {
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (deposit) {
+        const dto = buildBridgeTxDetailDTO({ kind: "deposit", record: deposit })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+          tx: enrichTxDetailWithContact(dto, deposit.walletAddress, contactsDirectoryForTx),
         })
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal) {
+        const dto = buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal })
         dispatchTopOverlay({
           type: "TX_DETAIL_SELECT",
-          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+          tx: enrichTxDetailWithContact(dto, withdrawal.recipient, contactsDirectoryForTx),
         })
       }
     },
-    [visibleDeposits, withdrawals],
+    [visibleDeposits, withdrawals, contactsDirectoryForTx],
   )
+
+  // Fires when the user taps the contact-identity hero in the tx-detail
+  // sheet. Closes the overlay and navigates to the payments tab with
+  // `?openContactId=<id>`; the payments handler resolves the contact via
+  // `contactsDirectory.lookup` and opens its chat. Works for both L2
+  // contacts (transfer rows) and L1 wallet contacts (deposit/withdrawal
+  // rows) — `lookup(idOrTag)` matches on either side.
+  const handleTxDetailShowContact = useCallback(() => {
+    const contactId = topOverlay.selectedTx?.contact?.id
+    dispatchTopOverlay({ type: "HIDE" })
+    if (!contactId) return
+    router.navigate({ pathname: "/(tabs)/payments", params: { openContactId: contactId } })
+  }, [topOverlay.selectedTx, router])
 
   const handleSeeAllTap = useCallback(() => {
     router.navigate("/activity")
@@ -468,6 +595,18 @@ function HomeWithAccount() {
       console.warn("[Home] open explorer failed:", err)
     })
   }, [])
+
+  const handlePaylinkCopy = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Clipboard.setStringAsync(url)
+  }, [topOverlay.selectedTx])
+
+  const handlePaylinkShare = useCallback(async () => {
+    const url = topOverlay.selectedTx?.paylink?.claimURL
+    if (!url) return
+    await Share.share({ message: url })
+  }, [topOverlay.selectedTx])
 
   const handleStoryComplete = useCallback(() => {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
@@ -494,17 +633,34 @@ function HomeWithAccount() {
   const liveSelectedTx = useMemo(() => {
     const sel = topOverlay.selectedTx
     if (!sel) return null
+    // The re-derive rebuilds the DTO from the underlying record so the
+    // sheet's phase/state stays live as the bridge advances. Each rebuild
+    // must re-apply the contact enrichment too — otherwise the
+    // `contact` + `heroSubtitleOverride` fields set in the original
+    // `handleHomeTransactionTap` / `handleBridgeBubbleTap` get
+    // wiped on the first re-render and the SwiftUI hero falls back to the
+    // arrow icon.
     if (sel.kind === "deposit") {
       const d = visibleDeposits.find(
         (record) => record.depositAddress.toLowerCase() === sel.id.toLowerCase(),
       )
-      return d ? buildBridgeTxDetailDTO({ kind: "deposit", record: d }) : sel
+      if (!d) return sel
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "deposit", record: d }),
+        d.walletAddress,
+        contactsDirectoryForTx,
+      )
     }
     if (sel.kind === "withdrawal") {
       const w = withdrawals.find(
         (record) => (record.l2TxHash ?? record.localId) === sel.id,
       )
-      return w ? buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }) : sel
+      if (!w) return sel
+      return enrichTxDetailWithContact(
+        buildBridgeTxDetailDTO({ kind: "withdrawal", record: w }),
+        w.recipient,
+        contactsDirectoryForTx,
+      )
     }
     const live = mergedTransactions.find((t) => {
       if (sel.operationId && t.operationId === sel.operationId) return true
@@ -513,8 +669,14 @@ function HomeWithAccount() {
       return false
     })
     if (!live) return sel
-    return buildTxDetailDTO(live)
-  }, [topOverlay.selectedTx, mergedTransactions, visibleDeposits, withdrawals])
+    return enrichTxDetailWithContact(buildTxDetailDTO(live), undefined, contactsDirectoryForTx)
+  }, [
+    topOverlay.selectedTx,
+    mergedTransactions,
+    visibleDeposits,
+    withdrawals,
+    contactsDirectoryForTx,
+  ])
 
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
@@ -576,10 +738,11 @@ function HomeWithAccount() {
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
-  const qrPayload = useMemo(() => {
-    const bareHandle = userTag || "me"
-    return `zkmoney/pay/me/${bareHandle}`
-  }, [userTag])
+  // QR payload is a full https URL so the QR can be scanned by any
+  // generic camera app and (eventually, once we wire up deep-links) open
+  // the wallet directly. See `src/utils/qrPayload.ts` for parsing.
+  const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
+  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
 
   const handleQrShare = useCallback(async () => {
     try {
@@ -588,6 +751,36 @@ function HomeWithAccount() {
       console.warn("[Home] qr-share failed", error)
     }
   }, [qrPayload])
+
+  /**
+   * Handle a payload from either the QR display's scan button or the
+   * standalone scanner. Closes the overlay, parses the bare tag out of
+   * the URL, and hands off to the payments tab via an `openTag` query
+   * param — the payments tab handles add-contact + open-chat from there.
+   *
+   * Guards: ignore foreign / unparseable QR codes; ignore self-scans
+   * (scanning your own QR shouldn't add yourself as a contact). Deep-link
+   * handling (opening these URLs from outside the app) is intentionally
+   * not implemented yet.
+   */
+  const handleScannedQrPayload = useCallback(
+    (payload: string) => {
+      console.log("[Home] qr-scan result:", payload)
+      handleTopOverlayClose()
+
+      const scannedTag = parseUserTagFromQRPayload(payload)
+      if (!scannedTag) {
+        console.warn("[Home] qr-scan: payload is not a recognised zk.money URL", payload)
+        return
+      }
+      if (userTag && scannedTag === userTag.toLowerCase()) {
+        console.log("[Home] qr-scan: ignoring self-scan")
+        return
+      }
+      router.push({ pathname: "/(tabs)/payments", params: { openTag: scannedTag } })
+    },
+    [handleTopOverlayClose, router, userTag],
+  )
 
   return (
     <View style={styles.container}>
@@ -608,13 +801,16 @@ function HomeWithAccount() {
         onDepositTap={handleAddFundsTap}
         onSendTap={handleSendFundsTap}
         onReceiveTap={handleReceiveTap}
-        onMoreTap={() => handleStubbedTap("more")}
+        onMoreTap={handleSeeAllTap}
         onInviteTap={() => handleStubbedTap("invite")}
         onInviteDismiss={() => setShowInviteCard(false)}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
         onSeeAllTap={handleSeeAllTap}
+        isRefreshing={isRefreshing}
+        isInitialLoad={!coldStartBalanceSettled}
+        onRefresh={handleRefresh}
       />
 
       <NativeConnectWalletView
@@ -656,6 +852,22 @@ function HomeWithAccount() {
           })
         }}
         onBridgeTxTap={handleBridgeBubbleTap}
+        onDeleteContact={async () => {
+          const { walletAddressFull, walletProvider } = depositFlow.walletThreadIdentity
+          if (!walletAddressFull) return
+          try {
+            await ContactStorage.get().removeEntry({
+              address: walletAddressFull,
+              addressKind: "ethereum-l1",
+              provider: walletProvider,
+            })
+            await refreshContacts()
+          } catch (err) {
+            console.warn("[home] delete linked-wallet contact failed", err)
+          } finally {
+            depositFlow.handleDepositBack()
+          }
+        }}
       />
 
       <NativeManualTransferView
@@ -705,15 +917,20 @@ function HomeWithAccount() {
           userName={userName}
           userHandle={userHandle}
           payload={qrPayload}
-          displayLabel={qrPayload}
+          displayLabel={qrDisplayLabel}
           onBack={handleTopOverlayClose}
           onHelp={() => handleStubbedTap("qr-help")}
           onShare={handleQrShare}
           onScan={() => console.log("[Home] qr-scan button tapped")}
-          onScanResult={(e) => {
-            console.log("[Home] qr-scan result:", e.nativeEvent.payload)
-            handleTopOverlayClose()
-          }}
+          onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
+        />
+      )}
+
+      {topOverlay.active === "qrScanner" && (
+        <NativeQRScannerView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          onClose={handleTopOverlayClose}
+          onScanResult={(e) => handleScannedQrPayload(e.nativeEvent.payload)}
         />
       )}
 
@@ -732,6 +949,9 @@ function HomeWithAccount() {
           detail={selectedTxJson}
           onClose={handleTopOverlayClose}
           onOpenExplorer={handleOpenExplorer}
+          onCopyLink={handlePaylinkCopy}
+          onShareLink={handlePaylinkShare}
+          onShowContact={handleTxDetailShowContact}
         />
       )}
     </View>
@@ -743,21 +963,42 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     deposit: "deposit",
     withdraw: "withdrawal",
     sent: "transferSent",
+    // outgoingLink rows with a populated `paylink` carrier render the
+    // share sheet (kind === "paylink"); rows missing the carrier (legacy
+    // data) fall back to the generic transferSent layout.
     outgoingLink: "transferSent",
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }
+  const isPaylinkShare = tx.kind === "outgoingLink" && tx.paylink !== undefined
+  // Mirror activity.tsx's `buildTxDetailDTO` so the home detail sheet's
+  // status pill reads the same source of truth. Reading `tx.pending` in
+  // isolation collapses every non-pending state to "completed" and
+  // misreports failed/cancelled/replaced rows as "Successful" — see the
+  // home-vs-activity divergence on paylinks.
+  const isTerminal =
+    tx.highLevelStatus === "successful" ||
+    tx.highLevelStatus === "failed" ||
+    tx.highLevelStatus === "cancelled" ||
+    tx.highLevelStatus === "replaced"
+  const showAsPending = tx.highLevelStatus ? tx.highLevelStatus === "pending" : tx.pending
   return {
     id: tx.id,
-    kind: kindMap[tx.kind],
+    kind: isPaylinkShare ? "paylink" : kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
-    transactionId: tx.pending ? "Pending" : tx.id.slice(0, 12),
-    state: tx.pending
+    transactionId: showAsPending ? "Pending" : tx.id.slice(0, 12),
+    state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
+      : isTerminal && tx.highLevelStatus === "cancelled"
+      ? { kind: "cancelled" }
+      : isTerminal && tx.highLevelStatus === "replaced"
+      ? { kind: "replaced" }
       : { kind: "completed" },
     steps: [],
+    highLevelStatus: tx.highLevelStatus,
+    paylink: tx.paylink,
   }
 }
 

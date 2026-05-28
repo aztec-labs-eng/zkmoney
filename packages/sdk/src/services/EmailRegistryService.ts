@@ -19,12 +19,12 @@ export class EmailRegistryService extends ServiceContractBase {
 
   constructor(
     wallet: ObsidionWallet,
-    backendUrl: string,
+    emailRegistryUrl: string,
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
     super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress)
-    this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
+    this.emailRegistryStoreClient = new EmailRegistryStoreClient(emailRegistryUrl, networkId)
   }
 
   public async getEmailRegistryContract(): Promise<EmailRegistryContract> {
@@ -40,16 +40,10 @@ export class EmailRegistryService extends ServiceContractBase {
   public async isValidJwk(jwkId: string | bigint, account: Account): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistryContract()
     const jwkField = Fr.fromString(jwkId.toString())
-    try {
-      const call = await emailRegistry.methods.is_valid_jwk(jwkField).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "bool")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const simResult = await emailRegistry.methods
-        .is_valid_jwk(jwkField)
-        .simulate({ from: account.getAddress() })
-      return simResult.result !== 0n
-    }
+    const simResult = await emailRegistry.methods
+      .is_valid_jwk(jwkField)
+      .simulate({ from: account.getAddress() })
+    return simResult.result !== 0n
   }
 
   /**
@@ -60,57 +54,29 @@ export class EmailRegistryService extends ServiceContractBase {
   public async isAudAllowed(audHash: string | bigint, account: Account): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistryContract()
     const audField = Fr.fromString(audHash.toString())
-    try {
-      const call = await emailRegistry.methods.is_aud_allowed(audField).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, "bool")
-    } catch (e) {
-      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const simResult = await emailRegistry.methods
-        .is_aud_allowed(audField)
-        .simulate({ from: account.getAddress() })
-      return simResult.result !== 0n
-    }
+    const simResult = await emailRegistry.methods
+      .is_aud_allowed(audField)
+      .simulate({ from: account.getAddress() })
+    return simResult.result !== 0n
   }
 
   public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
-    console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
-      // Hash the email using the same method as in the contract
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-      console.log("emailHash: ", emailHash.toString())
-
       const emailRegistry = await this.getEmailRegistryContract()
-      const call = await emailRegistry.methods.get_associated_address(emailHash).getFunctionCall()
-      const preassociatedAddress = await this.wallet.simulatePublicCall(call, "address")
-      console.log("preassociatedAddress: ", preassociatedAddress.toString())
-
-      // Check if address has 10 or more leading zeros (essentially zero address)
-      const addrStr = preassociatedAddress.toString()
+      const simResult = await emailRegistry.methods
+        .get_associated_address(emailHash)
+        .simulate({ from: account.getAddress() })
+      if (!simResult?.result) return null
+      const addrStr = simResult.result.toString()
+      // Zero-address sentinel: 10+ leading zeros after the 0x prefix.
       if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
         return null
       }
-
-      return preassociatedAddress.toString()
+      return addrStr
     } catch (error) {
-      console.log("simulatePublicCalls failed, falling back to contract instance method:", error)
-      // Fallback to contract instance method
-      try {
-        const emailRegistry = await this.getEmailRegistryContract()
-        const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-
-        const preassociatedAddress = await emailRegistry.methods
-          .get_associated_address(emailHash)
-          .simulate({ from: account.getAddress() })
-
-        const addrStr = preassociatedAddress.toString()
-        if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
-          return null
-        }
-        return preassociatedAddress ? preassociatedAddress.toString() : null
-      } catch (fallbackError) {
-        console.error("Fallback also failed:", fallbackError)
-        return null
-      }
+      console.error("getRegisteredAddress failed:", error)
+      return null
     }
   }
 

@@ -1,0 +1,62 @@
+# .dockerignore for backend service builds.
+#
+# Build context for these Dockerfiles is the repo root (compose's
+# `context: ../..`). Without filtering, every `docker build` sends the
+# entire repo — including packages/mobile (hundreds of MB), every
+# node_modules/, every dist/, .git, etc. — to the Docker daemon as a
+# tarball before any RUN steps fire. With this file, the context drops
+# from hundreds of MB to a few, and per-file hash inputs to layer
+# caching collapse to just what the Dockerfile actually reads.
+
+# Git metadata
+.git
+.gitignore
+.github
+
+# OS / IDE noise
+.DS_Store
+.vscode
+.idea
+
+# Anything that ends up being a node_modules dir, anywhere
+**/node_modules
+
+# TypeScript build outputs — Dockerfile rebuilds these inside the image.
+# (Don't blanket-exclude `dist/` — some packages bundle data files
+# under dist/data; for the ones we care about, dist/ is regenerated.)
+packages/core/dist
+packages/contracts/dist
+packages/sdk/dist
+packages/front-core/dist
+packages/l1-bridge/dist
+packages/proving-progress/dist
+packages/backend/*/dist
+**/*.tsbuildinfo
+
+# Mobile workspace + bench — not built by any backend service. The
+# mobile subtree alone is ~hundreds of MB of native code, RN deps,
+# CRS files, and Xcode artifacts.
+packages/mobile
+packages/web-bench
+
+# Logs + caches
+**/*.log
+**/.expo
+**/.expo-shared
+**/.next
+**/.cache
+**/.turbo
+
+# Anything that's intentionally local (gitignored already, but a belt
+# on top of the suspenders so a `git stash`-orphaned file doesn't
+# accidentally end up in the build context).
+**/.env
+**/.env.local
+**/.env.dev
+**/.env.*.local
+
+# IaC files — Dockerfile doesn't read these
+iac
+
+# Worktree-only files
+.git_worktree

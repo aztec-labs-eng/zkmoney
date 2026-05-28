@@ -23,11 +23,20 @@ struct ContactChatDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
+    /// Tap on the hero (avatar + name + handle). Parent dismisses this
+    /// sheet and presents `ContactProfileSheet`.
+    var onShowProfile: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 24) {
+            // Custom drag handle (system one is hidden via the parent's
+            // `SheetPresentationModifier`). Matches the pattern used by
+            // every other sheet in the app, including the 16pt top padding
+            // that gives the handle breathing room from the sheet's edge.
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
             ConfirmationSheetHeader(title: title, onClose: onClose)
-                .padding(.top, 24)
 
             hero
                 .padding(.top, 8)
@@ -65,32 +74,49 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    private var heroIcon: String {
+    private var heroCaption: String {
         switch variant {
-        case .transfer(let isSent): return isSent ? "arrowshape.turn.up.right.fill" : "arrowshape.turn.up.left.fill"
-        case .outgoingRequest, .incomingRequest: return "clock.fill"
-        }
-    }
-
-    private var heroTint: Color {
-        switch variant {
-        case .transfer: return .white
-        case .outgoingRequest, .incomingRequest: return AppTheme.accentGold
+        case .transfer(let isSent): return isSent ? "Sent to" : "Received from"
+        case .outgoingRequest: return "You requested from"
+        case .incomingRequest: return "Requested by"
         }
     }
 
     // MARK: - Hero
+    //
+    // Contact-centric hero: tappable avatar + name + handle, then the amount
+    // below. Replaces the prior up/down-arrow icon block. Tap on the upper
+    // half fires `onShowProfile` so the parent (`ContactDetailContentView`)
+    // can hand off to `ContactProfileSheet`.
 
     private var hero: some View {
         VStack(spacing: 12) {
-            ZStack {
-                Circle()
-                    .fill(Color.white.opacity(0.04))
-                    .frame(width: 80, height: 80)
-                Image(systemName: heroIcon)
-                    .font(.appDisplay)
-                    .foregroundColor(heroTint)
+            Button(action: onShowProfile) {
+                VStack(spacing: 8) {
+                    GradientInitialAvatar(
+                        name: contact.name,
+                        colors: contact.avatarColors,
+                        size: 80
+                    )
+                    VStack(spacing: 2) {
+                        Text(heroCaption)
+                            .font(.appCaption)
+                            .foregroundColor(AppTheme.secondaryText)
+                        Text(contact.name)
+                            .font(.appCardTitle)
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                        Text(contact.displayHandle)
+                            .font(.appCaption)
+                            .foregroundColor(AppTheme.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(contact.name)'s profile")
+
             Text(amount)
                 .font(.system(size: 44, weight: .semibold))
                 .foregroundColor(.white)

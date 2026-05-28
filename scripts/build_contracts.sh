@@ -158,10 +158,12 @@ fi
 mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
-# 1) Find each folder that has Nargo.toml under contracts/ and circuits/
+# 1) Find each folder that has Nargo.toml under contracts/ and circuits/.
+# Also include the vendored oxide asserted_token_contract — it's the canonical L2 bridge.
 SEARCH_ROOTS=()
 [[ -d "packages/contracts/contracts" ]] && SEARCH_ROOTS+=("packages/contracts/contracts")
 [[ -d "packages/contracts/circuits" ]] && SEARCH_ROOTS+=("packages/contracts/circuits")
+[[ -d "vendor/oxide/noir-projects/asserted_token_contract" ]] && SEARCH_ROOTS+=("vendor/oxide/noir-projects/asserted_token_contract")
 
 for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
@@ -211,7 +213,17 @@ for NARGO_FILE in $(find "${SEARCH_ROOTS[@]}" -type f -name "Nargo.toml" -not -p
     # Compile the Noir contract with VERSION environment variable.
     # Retry to absorb transient github.com 5xx during nargo's git fetch of
     # Aztec / Noir dependencies (see `with_retry` header above).
-    with_retry env VERSION=$VERSION aztec compile --silence-warnings
+    #
+    # asserted_token_contract must match oxide's cd-dev compile flags exactly so
+    # the bytecode (and therefore the contract class id) matches the on-chain
+    # instance deployed by oxide's pipeline. The `--inliner-aggressiveness 0`
+    # flag is set in vendor/oxide/.github/workflows/cd-dev.yml under the
+    # `aztec compile asserted_token_contract` step.
+    if [[ "$CONTRACT_NAME" == "asserted_token_contract" ]]; then
+      with_retry env VERSION=$VERSION aztec compile --silence-warnings --inliner-aggressiveness 0
+    else
+      with_retry env VERSION=$VERSION aztec compile --silence-warnings
+    fi
 
     # Postprocess the Noir contract, generates the VKEYS
     # VERSION=$VERSION aztec-postprocess-contract

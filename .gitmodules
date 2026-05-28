@@ -4,3 +4,7 @@
 [submodule "packages/l1-bridge/lib/forge-std"]
 	path = packages/l1-bridge/lib/forge-std
 	url = https://github.com/foundry-rs/forge-std
+[submodule "vendor/oxide"]
+	path = vendor/oxide
+	url = https://github.com/aztec-labs-eng/oxide.git
+	ignore = dirty

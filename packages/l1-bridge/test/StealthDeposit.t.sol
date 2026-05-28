@@ -42,30 +42,32 @@ contract MockERC20 is IERC20 {
   }
 }
 
-// Minimal mock portal that records the latest deposit and counts events
+// Minimal mock portal that records deposits. Matches oxide
+// `deposit(bytes32,uint256,bytes)` and records the trailing predicateAuth
+// blob so we can assert StealthDeposit passes the empty bytes value.
 contract MockPortal {
-  IERC20 public underlying;
-  bytes32 public lastRecipientHash;
-  uint256 public lastAmount;
-  uint64 public lastNonce;
-  uint256 public depositCount;
+    IERC20 public underlying;
+    bytes32 public lastRecipientHash;
+    uint256 public lastAmount;
+    bytes public lastPredicateAuth;
+    uint256 public depositCount;
 
   constructor(address _token) {
     underlying = IERC20(_token);
   }
 
-  function depositToAztec(bytes32 recipientHash, uint256 amount, uint64 nonce)
-    external
-    returns (bytes32 key, uint256 index)
-  {
-    underlying.transferFrom(msg.sender, address(this), amount);
-    lastRecipientHash = recipientHash;
-    lastAmount = amount;
-    lastNonce = nonce;
-    depositCount++;
-    key = keccak256(abi.encodePacked(recipientHash, amount, depositCount));
-    index = depositCount;
-  }
+    function deposit(bytes32 recipientHash, uint256 amount, bytes calldata predicateAuth)
+        external
+        returns (bytes32 key, uint256 index)
+    {
+        underlying.transferFrom(msg.sender, address(this), amount);
+        lastRecipientHash = recipientHash;
+        lastAmount = amount;
+        lastPredicateAuth = predicateAuth;
+        depositCount++;
+        key = keccak256(abi.encodePacked(recipientHash, amount, depositCount));
+        index = depositCount;
+    }
 }
 
 contract StealthDepositTest is Test {
@@ -126,13 +128,33 @@ contract StealthDepositTest is Test {
 
     factory.deploy(salt, recipientHash, recoveryAddr, address(token), address(portal));
 
-    assertEq(token.balanceOf(address(portal)), amount);
-    assertEq(token.balanceOf(predicted), 0);
-    assertEq(portal.lastRecipientHash(), recipientHash);
-    assertEq(portal.lastAmount(), amount);
-    assertEq(portal.lastNonce(), 0, "constructor sweep uses nonce 0");
-    assertEq(StealthDeposit(payable(predicted)).nonce(), 0);
-  }
+        // Tokens should have been swept to the portal
+        assertEq(token.balanceOf(address(portal)), amount, "portal should have received tokens");
+        assertEq(token.balanceOf(predicted), 0, "deposit address should have zero balance");
+        assertEq(portal.lastRecipientHash(), recipientHash, "portal should have correct recipientHash");
+        assertEq(portal.lastAmount(), amount, "portal should have correct amount");
+    }
+
+    // ── StealthDeposit calls oxide-shape deposit() with empty predicateAuth ──
+
+    function test_ConstructorCallsDepositWithEmptyPredicateAuth() public {
+        bytes32 recipientHash = bytes32(uint256(0xCAFE));
+        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+        address predicted = factory.computeAddress(
+            salt, recipientHash, refundAddr, address(token), address(portal)
+        );
+
+        uint256 amount = 100e6;
+        token.mint(predicted, amount);
+
+        factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+
+        // StealthDeposit must invoke `deposit(bytes32,uint256,bytes)` and pass
+        // empty bytes for `_predicateAuth` (no predicate gating yet — IPredicate seam).
+        assertEq(portal.lastPredicateAuth().length, 0, "predicateAuth should be empty bytes");
+    }
+
+    // ── Zero-balance deploy is no-op ──────────────────────────────────────────
 
   function test_ZeroBalanceDeployIsNoOp() public {
     bytes32 recipientHash = bytes32(uint256(0xDEAD));

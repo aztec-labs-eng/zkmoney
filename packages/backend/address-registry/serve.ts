@@ -14,6 +14,11 @@ function serve() {
   // Enable CORS for all origins (needed for local development)
   app.use(cors())
 
+  // Liveness probe; registered before the catch-all so it doesn't get shadowed.
+  app.get("/health", (_req, res) => {
+    res.json({ ok: true, service: "address-registry" })
+  })
+
   // Endpoint to expose the contract address
   app.get(`/*`, (req, res) => {
     // fetch deployed contracts from deployed-contracts.json

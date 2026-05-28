@@ -35,6 +35,16 @@ export interface ValidateStealthKeysInput {
   stealthSignature: string | undefined
 }
 
+/**
+ * Result returned by `StealthAddressService.generate`.
+ *
+ * Neither `stealthTag` nor `nonce` is on this surface: the L2 bridge's
+ * `claim(recipient, amount, shared_secret, message_leaf_index)` recomputes
+ * the stealth tag internally from `(shared_secret, recipient)`, so the
+ * gateway no longer threads either field to the relayer. `nonce` is still
+ * tracked internally for deterministic ephemeral-key derivation and
+ * deterministic refund-address derivation.
+ */
 export interface GeneratedStealthAddress {
   depositAddress: Address
   salt: Hex
@@ -153,11 +163,7 @@ export class StealthAddressService {
     // through `recipientHash` (which already embeds the gateway's salt)
     // plus the per-resolution recoveryAddress, so no nonce is needed in
     // the salt itself.
-    const salt = computeSalt(
-      stealthParams.recipientHash,
-      recoveryAddress,
-      this.config.tokenAddress,
-    )
+    const salt = computeSalt(stealthParams.recipientHash, recoveryAddress, this.config.tokenAddress)
 
     const depositAddress = computeDepositAddress(
       this.config.factoryAddress,

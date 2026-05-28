@@ -31,6 +31,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
   const [callingGetAccountContract, setCallingGetAccountContract] = useState<boolean>(false)
+  /**
+   * Non-empty when the most recent unlock attempt failed (Face ID
+   * cancelled, biometric mismatch, or any auth-service error). Consumers
+   * (e.g. the boot loading screen) can render this and call
+   * `retryUnlock()` to invoke another Face ID prompt without forcing a
+   * full app restart.
+   */
+  const [unlockError, setUnlockError] = useState<string | undefined>(undefined)
 
   const { obsidionWallet } = useAztecContext()
   const { showUnlockModal, authService } = useAuthenticator()
@@ -64,6 +72,11 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return
     }
 
+    // Clear any previous unlock error — if this attempt fails the catch
+    // block below sets a fresh message; if it succeeds the state stays
+    // cleared.
+    setUnlockError(undefined)
+
     console.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getAccount()
 
@@ -83,7 +96,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       const secretKey = await service.getSecretKey()
       console.log("secretKey in getAccountContract: ", secretKey?.toString())
-      if (!isDefined(secretKey, "secretKey")) return
+      if (!isDefined(secretKey, "secretKey")) {
+        // Mobile auth service returns `undefined` (not throws) when Face ID
+        // is cancelled or fails — surface a retryable error so the UI can
+        // prompt the user to try again instead of getting stuck.
+        setUnlockError("Authentication failed. Tap retry to unlock your account.")
+        return
+      }
 
       const storedCompleteAddress = currentAccount.completeAddress
         ? await CompleteAddress.fromString(currentAccount.completeAddress)
@@ -105,9 +124,25 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return obsidionAccount
     } catch (error) {
       console.error("Failed to get obsidion account: ", error)
+      setUnlockError(error instanceof Error ? error.message : "Failed to unlock account.")
       return
     } finally {
       setCallingGetAccountContract(false)
+    }
+  }
+
+  /**
+   * Re-attempt unlocking the account after a failed Face ID / biometric
+   * prompt. Calls `getAccountContract` (which triggers a fresh
+   * `getSecretKey` → Face ID prompt) and installs the recovered account
+   * on success. The auth service is a process singleton with no cached
+   * MSK after failure, so calling `getSecretKey` again surfaces a new
+   * biometric prompt.
+   */
+  const retryUnlock = async (): Promise<void> => {
+    const recoveredObsidionAccount = await getAccountContract()
+    if (isDefined(recoveredObsidionAccount, "obsidionAccount")) {
+      setObsidionAccount(recoveredObsidionAccount)
     }
   }
 
@@ -296,5 +331,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     createAccount,
     getSecretKey,
     recoverSigningKey,
+    unlockError,
+    retryUnlock,
   }
 }

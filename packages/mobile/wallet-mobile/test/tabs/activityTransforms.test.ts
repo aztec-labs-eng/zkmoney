@@ -263,16 +263,40 @@ describe("transformInFlightDeposits", () => {
     )
   })
 
-  it("preserves normal deposit transform semantics outside the in-flight path", () => {
+  it("emits a terminal phase label on completed deposits outside the in-flight path", () => {
     const result = transformDeposits([deposit({ phase: "done", endTime: NOW })])
 
     expect(result[0]).toEqual(
       expect.objectContaining({
         kind: "deposit",
         pending: false,
+        phaseLabel: "Complete",
       }),
     )
-    expect(result[0]).not.toHaveProperty("phaseLabel")
+  })
+
+  it("emits a Failed phase label on failed deposits", () => {
+    const result = transformDeposits([deposit({ phase: "failed", endTime: NOW })])
+
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        kind: "deposit",
+        pending: false,
+        phaseLabel: "Failed",
+      }),
+    )
+  })
+
+  it("leaves phaseLabel undefined for in-flight (non-terminal) deposits", () => {
+    const result = transformDeposits([deposit({ phase: "sweeping" })])
+
+    expect(result[0]).toEqual(
+      expect.objectContaining({
+        kind: "deposit",
+        pending: true,
+      }),
+    )
+    expect(result[0].phaseLabel).toBeUndefined()
   })
 })
 

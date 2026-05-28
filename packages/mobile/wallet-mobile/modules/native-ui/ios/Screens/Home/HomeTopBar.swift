@@ -22,7 +22,9 @@ struct HomeTopBar: View {
                     StoryRingAvatar(
                         name: userName,
                         size: 48,
-                        hasUnviewedStory: hasUnviewedStory
+                        hasUnviewedStory: false,
+                        showNotificationDot: hasUnviewedStory,
+                        notificationDotColor: AppTheme.accentPink
                     )
                 }
                 .buttonStyle(.plain)
@@ -36,7 +38,7 @@ struct HomeTopBar: View {
                         .foregroundStyle(nameGradient)
                     Text(userHandle)
                         .font(.appBodyMedium)
-                        .foregroundColor(Color(hex: "#BAB7C0"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
             }
 
@@ -69,6 +71,11 @@ struct HomeTopBar: View {
         .padding(.horizontal, 16)
         .padding(.top, 20)
         .padding(.bottom, 16)
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.7)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 }
 
@@ -76,7 +83,21 @@ struct HomeTopBar: View {
 
 #Preview {
     ZStack(alignment: .top) {
-        AppTheme.backgroundGradient.ignoresSafeArea()
+        AuroraBackground()
+
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 12) {
+                ForEach(0..<30, id: \.self) { index in
+                    Text("Scroll content row \(index)")
+                        .font(.appTitleSmall)
+                        .foregroundStyle(Color.white)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 24)
+                }
+            }
+            .padding(.top, 8)
+        }
+
         HomeTopBar(
             userName: "Honk",
             userHandle: "@honktheg00se",
@@ -87,4 +108,5 @@ struct HomeTopBar: View {
             onNotificationTap: { print("notification_tap") }
         )
     }
+    .colorScheme(.dark)
 }

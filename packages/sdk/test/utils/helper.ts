@@ -15,7 +15,6 @@ import {
   NodeContractServiceStorage,
   TokenContract,
   CONTRACT_SERVICE_VERSION,
-  EcdsaK256ModuleContract,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
   Network,
@@ -32,24 +31,22 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 dotenv.config()
 
-// Local imports
+// SDK unit tests use `wonderland_token` as the test ERC20-equivalent rather
+// than the production `asserted_token_contract`. AssertedToken's PXE-side
+// `validate_note` requires the full TEE flow (signer registered on L2,
+// signed notes, DA capsules) — without it, every minted note is dropped
+// during discovery and `_subtract_balance` reports zero. These tests are
+// about entrypoint / FPC / paylink logic, not the bridge token, so the
+// realistic-but-TEE-free wonderland_token is the right substrate. The
+// bridge-relayer e2e (`packages/backend/bridge-relayer/test/create2flow.test.ts`)
+// still uses AssertedToken because it sets up the TEE flow end-to-end.
 const getTokenArtifact = async () => {
-  // if (process.env.USE_LOCAL_ARTIFACT === "true") {
-  //   console.log("loading artifact from local token")
-  // const artifactJson = await import(
-  //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
-  // )
   const artifactJson = await import(
-    "../../../contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json"
+    "../../../contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
   return artifact
-  // } else {
-  // console.log("loading artifact from wonderland")
-  // const artifact = await import("@defi-wonderland/aztec-standards/current/artifacts/Token.js")
-  // return artifact.TokenContractArtifact
-  // }
 }
 
 // const getDripperArtifact = async () => {
@@ -72,15 +69,9 @@ export interface TestSetupResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }
 
-export const setupTest = async (
-  // disable this if you test obsidion account's entrypoint logic
-  simulatedSimulations: boolean = true,
-): Promise<TestSetupResult> => {
+export const setupTest = async (): Promise<TestSetupResult> => {
   const node = createAztecNodeClient(SANDBOX_URL)
   const wallet = await ObsidionWalletTest.create(node)
-  if (simulatedSimulations) {
-    wallet.enableSimulatedSimulations()
-  }
   const accountsData = await getInitialTestAccountsData()
   const secretKeys: Fr[] = []
   const accounts = await Promise.all(
@@ -98,7 +89,12 @@ export const setupTest = async (
   // Register all accounts with the wallet at once
   await wallet.setAccounts(accounts)
 
-  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
+  // Sandbox tests never have an address-registry backend running, so registry
+  // fetches just emit noisy `ECONNREFUSED` stderr before falling back to local
+  // artifacts. Default to local artifacts here (testnet's setup does the same
+  // — see test/testnet/setupTestnet.ts:130-131). Honor `USE_LOCAL_ARTIFACT`
+  // for compatibility with anyone explicitly opting out.
+  const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT !== "false"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   // clear the contract service instance if exits
@@ -113,6 +109,12 @@ export const setupTest = async (
       useHardcodedArtifact: isLocalArtifact,
       useLocalArtifactForToken: isLocalArtifact,
     },
+    // addressRegistryURL: "" disables `fetchAddressesForRegistry` (the
+    // useHardcodedArtifact flag above only affects artifact loading; it does
+    // NOT short-circuit the registry HTTP fetch on getContractAddress paths).
+    // Sandbox tests have no address-registry backend running, so default to
+    // "" and skip the network call entirely.
+    "",
   )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -142,12 +144,10 @@ export const setupTest = async (
  * Useful for two-PXE testing scenarios (e.g., user PXE + admin PXE).
  *
  * @param node - The shared AztecNode from the primary setup
- * @param simulatedSimulations - Whether to enable simulated simulations
  * @param dataDirectory - Optional unique data directory (defaults to pxe-{timestamp})
  */
 export const setupAdditionalPXE = async (
   node: AztecNode,
-  simulatedSimulations: boolean = true,
   dataDirectory?: string,
 ): Promise<{
   wallet: ObsidionWalletTest
@@ -161,10 +161,6 @@ export const setupAdditionalPXE = async (
   const wallet = await ObsidionWalletTest.create(node, {
     dataDirectory: dataDirectory ?? `pxe-${Date.now()}`,
   })
-
-  if (simulatedSimulations) {
-    wallet.enableSimulatedSimulations()
-  }
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()

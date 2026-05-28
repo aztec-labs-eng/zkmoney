@@ -27,7 +27,6 @@ describe("FPCDeployer Integration Test", () => {
   beforeAll(async () => {
     const node = createAztecNodeClient(SANDBOX_URL)
     wallet = await ObsidionWalletTest.create(node)
-    wallet.enableSimulatedSimulations()
 
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(

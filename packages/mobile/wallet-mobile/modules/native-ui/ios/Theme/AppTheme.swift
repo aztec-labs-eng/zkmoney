@@ -109,6 +109,15 @@ enum AppTheme {
         endPoint: .top
     )
 
+    // Same stops as `backgroundGradient` but anchored at the bottom — used by
+    // launch / onboarding screens where the brand sits centered above a purple
+    // glow rising from the foot of the canvas.
+    static let launchBackgroundGradient = LinearGradient(
+        stops: backgroundGradientStops,
+        startPoint: .top,
+        endPoint: .bottom
+    )
+
     // MARK: - Radial background (from Figma)
     // Radial gradient centered at bottom, purple glow fading to dark
 

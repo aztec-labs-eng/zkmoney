@@ -1,5 +1,5 @@
 {
-  "0.1.0": {
+  "0.0.1": {
     "adminAccount": {
       "address": {
         "testnet": "0x29244dcd0e40d4f03c4d7c7403ef14d35401e0194da4a1dec63f999eb03a5404",
@@ -18,7 +18,7 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x13945eb2c4903c7fc631caa298aaabc425df9161e518b3f35db4b815562e0a49",
+        "testnet": "0x1d468431cf6e2a3cac3bd163dee3eac24f12093b241aefadc47b65f8f73b54df",
         "mainnet": "",
         "sandbox": ""
       },
@@ -32,28 +32,28 @@
       },
       "artifactHash": "0x22b0ea97dcd85a2a2dda9fba87576a24d87043def63b2e0673051d2368242679"
     },
-    "obsidionTokenBridge": {
+    "assertedToken": {
       "address": {
-        "testnet": "0x0ed0efdca194173ce1063d2b62061a0a45cb764d58dd643287554918565304ac",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x0a9cb5b0720e58f15c567c373e1997a2d0efec3e3e706e6ea734359d748b8350"
+      "artifactHash": ""
     },
     "USDC": {
       "address": {
-        "testnet": "0x04c9a20c26d60dd709663056c5b1c423ff76a43ed52d2bd46aab59ad7a111b73",
+        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
         "mainnet": "",
         "sandbox": ""
       },
-      "artifactHash": "0x25c48993e2de57b925a66d4eadca2bf8f30d675d5cce7d6b8ac70649a841603d"
+      "artifactHash": ""
     }
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x3a9f72d0b3ece5b6a160b3b9eac6a55cd0286552",
-      "portal": "0x81e707dfda736722245ca2989c042a64eaba6fcc",
-      "factory": "0x2b7a7af897aa80f06bdca962e4b47767c53f1e47"
+      "token": "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b",
+      "portal": "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1",
+      "factory": "0x2c5eabc1c0ff859900efbe47a55e8f171d6ac001"
     }
   }
 }

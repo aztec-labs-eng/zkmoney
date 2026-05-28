@@ -287,6 +287,13 @@ config.watchFolders = [
   // with unstable_enableSymlinks=true.
   path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm
   path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm
+  // Vendored oxide packages. The custom @oxide/* resolver in
+  // metroResolvers/index.js maps subpath imports directly into the
+  // vendor's compiled `dest/` files, but Metro still needs the parent
+  // directory watched so it can compute SHA-1 for the resolved files.
+  // Watch the whole `vendor/oxide/yarn-project` tree because all imported
+  // oxide packages (oxide-client, tee, l1-contracts, ...) live under it.
+  path.resolve(__dirname, "../../../vendor/oxide/yarn-project"),
 ]
 
 module.exports = config

@@ -22,6 +22,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig, type GatewayConfig } from "./src/utils/config.js"
 import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
@@ -88,10 +89,7 @@ export function createApp(config: GatewayConfig): {
     appId: config.APP_ATTEST_APP_ID,
   })
 
-  app.use(
-    "/attest-key",
-    createAttestKeyRouter(appAttestVerifier, appAttestStore, config),
-  )
+  app.use("/attest-key", createAttestKeyRouter(appAttestVerifier, appAttestStore, config))
 
   // L2 tag routes (always mounted). Rate limits match the retiring
   // xmtp-registry's baseline; disabled under IS_TEST_MODE so local tests
@@ -185,6 +183,16 @@ async function main() {
   console.log("=".repeat(60))
   console.log("ENS CCIP-Read Gateway")
   console.log("=".repeat(60))
+
+  // Pull runtime secrets (GATEWAY_SIGNER_PRIVATE_KEY, L1_RPC_URL, etc.) from
+  // AWS Secrets Manager into process.env before loadConfig() reads them. No-op
+  // when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev path).
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "ens-gateway",
+    })
+  }
 
   const config = await loadConfig()
   const { app, signingService, shutdown } = createApp(config)

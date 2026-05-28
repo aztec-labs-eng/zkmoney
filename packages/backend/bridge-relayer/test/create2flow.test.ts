@@ -21,24 +21,19 @@ import {
   getAddress,
   type Address,
 } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import { privateKeyToAccount, generatePrivateKey } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, CompleteAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { BaseAccount } from "@aztec/aztec.js/account"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import type { BaseAccount, Account } from "@aztec/aztec.js/account"
+import { getInitialTestAccountsData, type InitialAccountData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { deriveKeys } from "@aztec/aztec.js/keys"
-import { computeAddress } from "@aztec/stdlib/keys"
-import { bigIntToBytes } from "../../../l1-bridge/src/utils.js"
-
-import { deployTestToken } from "../../../sdk/test/utils/helper.js"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 
 import {
-  deployBridgeContracts,
+  deployBridgeContractsWithRealNitro,
   initializePortal,
   mintTestTokens,
   loadArtifact,
@@ -50,15 +45,25 @@ import {
   loadStealthDepositBytecode,
   ObsidionStealthResolverAbi,
 } from "@obsidion/l1-bridge"
+import { LocalTEESignerClient, registerTeeSigner } from "../src/tee/index.js"
+import { EthAddress as TeeEthAddress } from "@aztec/foundation/eth-address"
 import {
   getSponsoredFPCInstance,
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
-  TokenContract,
+  AssertedTokenContract,
+  DEFAULT_CONTRACTS,
   Network,
+  TokenService,
   deriveXmtpSigner,
 } from "@obsidion/sdk"
+import { createExtendedL1Client } from "@aztec/ethereum/client"
+import { buildSpendMetadata } from "@oxide/oxide-client/spend_metadata.js"
+import type {
+  NullificationEffectData,
+  SpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import {
@@ -67,14 +72,32 @@ import {
   L1_RPC_URL as CORE_L1_RPC_URL,
 } from "@obsidion/core/constants"
 import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js"
+import { L1Withdrawer, type L1WithdrawerConfig } from "../src/L1Withdrawer.js"
 import { createApp } from "../app.js"
 import { RelayerState } from "../src/RelayerState.js"
 import { JobQueue } from "../src/JobQueue.js"
 import { createApp as createGatewayApp } from "../../ens-gateway/app.js"
 import type { GatewayConfig } from "../../ens-gateway/src/utils/config.js"
-import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { buildCcipCallData, dnsEncodeName } from "../../ens-gateway/src/utils/dnsName.js"
 import type { StealthAddressRecord } from "../../ens-gateway/src/stores/IStealthAddressStore.js"
+
+/**
+ * Build a SpendMetadataResolver for a Schnorr-backed `InitialAccountData`
+ * fixture by delegating to oxide-client's `buildSpendMetadata`. Used by the
+ * user-driven E2E (test 3) — the production resolver for
+ * `ObsidionAccountContract` is
+ * `ObsidionAccountContractManager.makeSpendMetadataResolver()` and is
+ * covered separately.
+ */
+function makeSchnorrFixtureResolver(account: InitialAccountData): SpendMetadataResolver {
+  return async (nullified: NullificationEffectData) =>
+    buildSpendMetadata({
+      secret: account.secret,
+      salt: account.salt,
+      signingKey: account.signingKey,
+      creationTxHash: nullified.creationTxHash,
+    })
+}
 
 // -- Constants ---------------------------------------------------------------
 
@@ -155,18 +178,34 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
   let resolverAddress: Address
 
   // L2 addresses / contracts
-  let l2TokenAddress: AztecAddress
+  // The consolidated bridge IS the token. We keep a single bridge handle
+  // and use it for both claim-target and balance_of_private.
   let l2BridgeAddress: AztecAddress
-  let l2Token: TokenContract
+  let l2Bridge: AssertedTokenContract
 
   // Services
   let bridgeService: BridgeService
 
-  // Alice stealth identity
-  const aliceSecret = Fr.random()
+  // Test 3 user-driven E2E — shared TEE signer instance so the relayer's
+  // BridgeService and the user-driven SDK services validate against the same
+  // approved key on L2.
+  let teeSignerForSdk: LocalTEESignerClient
+
+  // Alice — real Schnorr signing account, needed so she can drive the L2
+  // transfer in test 3. Sourced from `initialFundedAccounts[1]` so the
+  // deployed address matches `aliceData.address` and oxide's
+  // `buildSpendMetadata` (Schnorr-hardcoded) produces the right preimage.
+  let aliceData: InitialAccountData
+  let aliceSigningAccount: BaseAccount
   let aliceStealthKeys: ReturnType<typeof deriveResolverKeys>
   let aliceViewingKeyNodeXpriv: string
   let aliceL2Address: AztecAddress
+
+  // Bob — second Schnorr signing account, recipient of Alice's transfer +
+  // sender of the L2→L1 withdraw.
+  let bobData: InitialAccountData
+  let bobSigningAccount: BaseAccount
+  let bobL2Address: AztecAddress
 
   // HTTP servers
   let relayerServer: Server
@@ -227,8 +266,9 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     // -- Aztec wallet ---------------------------------------------------------
     aztecNode = createAztecNodeClient(AZTEC_NODE_URL)
     const nodeInfo = await aztecNode.getNodeInfo()
-    registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
-    const rollupId = nodeInfo.l1ContractAddresses.rollupAddress.toString()
+    const l1Addrs = nodeInfo.l1ContractAddresses
+    registryAddress = l1Addrs.registryAddress.toString() as `0x${string}`
+    const rollupId = l1Addrs.rollupAddress.toString()
     console.log(`   Aztec registry: ${registryAddress}`)
     console.log(`   Rollup ID: ${rollupId}`)
 
@@ -272,13 +312,54 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("DEPLOYING L1 CONTRACTS")
     console.log("=".repeat(60))
 
-    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, registryAddress)
+    // Generate an ephemeral TEE signer for this test run. The Grumpkin pubkey
+    // gets baked into the Nitro fixture below, then mirrored to L2 via
+    // `registerTeeSigner` after portals are deployed. Same instance is reused
+    // by the SDK-side services in test 3 so the same approved key validates
+    // both the relayer claim and the user-driven transfer/withdraw.
+    const draftBridgeContext = {
+      l1Portal: TeeEthAddress.ZERO,
+      l1ChainId: L1_CHAIN_ID,
+      l2Bridge: AztecAddress.ZERO,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
+    }
+    const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
+
+    // Fixture timestamp must use L1 block time, not wall clock — the rollup
+    // setup may warp L1 forward, so a wall-clock timestamp would trip
+    // StaleTEEAttestation in TEERegistrationLib.
+    const l1Block = await publicClient.getBlock()
+
+    const l1Deployment = await deployBridgeContractsWithRealNitro(
+      relayerWallet,
+      publicClient,
+      {
+        registry: registryAddress,
+        rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+        inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+        outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+        rollupVersion: BigInt(nodeInfo.rollupVersion),
+      },
+      {
+        pubKeyX: teeSigner.publicKey.x,
+        pubKeyY: teeSigner.publicKey.y,
+        ethAddress: teeSigner.ethAddress,
+        encryptionPublicKey: teeSigner.encryptionPublicKey,
+      },
+      {
+        relayerPrivateKey: RELAYER_PRIVATE_KEY,
+        l1Chain: foundry,
+        l1RpcUrl: L1_RPC_URL,
+        l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+      },
+    )
     portalAddress = l1Deployment.tokenPortal
     l1TokenAddress = l1Deployment.testToken
     factoryAddress = l1Deployment.stealthDepositFactory!
     console.log(`   TokenPortal: ${portalAddress}`)
     console.log(`   TestERC20: ${l1TokenAddress}`)
     console.log(`   StealthDepositFactory: ${factoryAddress}`)
+    console.log(`   TEE eth: ${teeSigner.ethAddress.toString()}`)
 
     // -- Deploy L2 Bridge (token=ZERO initially) ------------------------------
     console.log("\n" + "=".repeat(60))
@@ -302,82 +383,128 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       network: Network.SANDBOX,
     }
 
-    bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount)
+    bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount, teeSigner)
 
-    const l2Bridge = await bridgeService.deployL2Bridge(
-      { tokenAddress: AztecAddress.ZERO, portalAddress },
+    l2Bridge = (await bridgeService.deployL2Bridge(
+      {
+        portalAddress,
+        name: "USDC",
+        symbol: "USDC",
+        decimals: 6,
+        minterAddress: adminAccount.getAddress(),
+        adminAddress: adminAccount.getAddress(),
+      },
       { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
-    )
+    )) as AssertedTokenContract
     l2BridgeAddress = l2Bridge.address
     console.log(`   L2 Bridge: ${l2BridgeAddress.toString()}`)
 
-    // -- Deploy L2 Token ------------------------------------------------------
+    // -- Initialize L2 claimer + L1 portal -----------------------------------
+    // Balances live on the consolidated bridge — there is no separate L2
+    // token contract and no `setToken` on-chain call. Just point the claimer
+    // at the bridge for `balance_of_private` lookups.
     console.log("\n" + "=".repeat(60))
-    console.log("DEPLOYING L2 TOKEN")
+    console.log("INITIALIZING L2 CLAIMER & L1 PORTAL")
     console.log("=".repeat(60))
 
-    const tokenDeploy = await deployTestToken(
-      //@ts-ignore
-      obsidionWallet as unknown as ObsidionWalletTest,
-      adminAccount.getAddress(),
-      l2BridgeAddress,
-      adminAccount.getAddress(),
-      0n,
-      undefined,
-      "BridgeTestToken",
-      "BTT",
-      6n,
-      {
-        from: adminAccount.getAddress(),
-        fee: { paymentMethod: sponsoredFeePaymentMethod },
-      },
-    )
-    l2TokenAddress = tokenDeploy.contract.address
-    l2Token = tokenDeploy.contract
-    console.log(`   L2 Token: ${l2TokenAddress.toString()}`)
-
-    // -- Set token on bridge + initialize L1 portal ---------------------------
-    console.log("\n" + "=".repeat(60))
-    console.log("SETTING TOKEN ON BRIDGE & INITIALIZING L1 PORTAL")
-    console.log("=".repeat(60))
-
-    await bridgeService.setToken(l2TokenAddress, {
-      from: adminAccount.getAddress(),
-      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    // Reify the signer with the real bridge context now that the L2 bridge
+    // address is known. Re-init the claimer so it picks up the new signer.
+    const reifiedSigner = teeSigner.withBridgeContext({
+      l1Portal: TeeEthAddress.fromString(portalAddress),
+      l1ChainId: L1_CHAIN_ID,
+      l2Bridge: l2BridgeAddress,
+      rollupVersion: BigInt(nodeInfo.rollupVersion),
     })
+    await bridgeService.setTeeSigner(reifiedSigner)
+    // Test-3 services share this reified signer.
+    teeSignerForSdk = reifiedSigner
+    await bridgeService.initializeL2ClaimerWithToken(l2BridgeAddress)
 
-    await initializePortal(
-      relayerWallet,
-      publicClient,
-      portalAddress,
-      registryAddress,
-      l1TokenAddress,
-      l2BridgeAddress,
+    await initializePortal(relayerWallet, publicClient, portalAddress, l2BridgeAddress)
+
+    // Register the TEE on L1 + propagate to L2 `approved_signers`. Without
+    // this, `AssertedNote::create`'s seven validation predicates fail during
+    // PXE note discovery and `balance_of_private` would return 0.
+    console.log("\n" + "=".repeat(60))
+    console.log("REGISTERING TEE SIGNER")
+    console.log("=".repeat(60))
+    const bridgeArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
     )
+    const extendedL1Client = createExtendedL1Client([L1_RPC_URL], RELAYER_PRIVATE_KEY, foundry)
+    await registerTeeSigner({
+      signer: reifiedSigner,
+      portal: l1Deployment.portal,
+      fixture: l1Deployment.fixture,
+      nitroValidatorAddress: l1Deployment.nitroValidatorAddress,
+      l2BridgeAddress,
+      bridgeArtifact,
+      wallet: obsidionWallet,
+      relayerAccount: adminAccount,
+      l1Client: extendedL1Client,
+      network: Network.SANDBOX,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+    })
+    console.log(`   TEE registered successfully`)
+
+    // -- Alice + Bob: real Schnorr signing accounts ---------------------------
+    // Alice needs to be a deployed signing account so she can drive a
+    // private transfer via `TokenService.sendToken`. Sourced from
+    // `initialFundedAccounts[1]` so the deployed address is canonical and
+    // matches what oxide's `buildSpendMetadata` derives from the same
+    // `(secret, salt, signingKey)` tuple. Bob is sourced similarly from [2]
+    // — recipient of Alice's transfer + sender of the L2→L1 withdraw.
+    console.log("\n" + "=".repeat(60))
+    console.log("DEPLOYING ALICE + BOB SIGNING ACCOUNTS")
+    console.log("=".repeat(60))
+
+    aliceData = accountsData[1]
+    bobData = accountsData[2]
+
+    const aliceDeploy = await obsidionWallet.createAdminAccount(
+      aliceData.secret,
+      aliceData.salt,
+      undefined,
+      sponsoredFeePaymentMethod,
+    )
+    aliceSigningAccount = aliceDeploy.account as BaseAccount
+    aliceL2Address = aliceSigningAccount.getAddress()
+    if (!aliceL2Address.equals(aliceData.address)) {
+      throw new Error(
+        `Alice deploy mismatch: expected ${aliceData.address.toString()}, got ${aliceL2Address.toString()}. The Schnorr salt/secret didn't reproduce the canonical initialFundedAccounts[1] address.`,
+      )
+    }
+    console.log(`   Alice signing account: ${aliceL2Address.toString()}`)
+
+    const bobDeploy = await obsidionWallet.createAdminAccount(
+      bobData.secret,
+      bobData.salt,
+      undefined,
+      sponsoredFeePaymentMethod,
+    )
+    bobSigningAccount = bobDeploy.account as BaseAccount
+    bobL2Address = bobSigningAccount.getAddress()
+    if (!bobL2Address.equals(bobData.address)) {
+      throw new Error(
+        `Bob deploy mismatch: expected ${bobData.address.toString()}, got ${bobL2Address.toString()}.`,
+      )
+    }
+    console.log(`   Bob signing account: ${bobL2Address.toString()}`)
 
     // -- Alice's stealth identity ---------------------------------------------
+    // Stealth keys are derived from Alice's secret but the L2 recipient
+    // address is her deployed Schnorr account address — the stealth recipient
+    // hash binds (sharedSecret, aliceL2Address), so the relayer's claim
+    // mints into the real signing account.
     console.log("\n" + "=".repeat(60))
     console.log("SETTING UP ALICE'S STEALTH IDENTITY")
     console.log("=".repeat(60))
 
-    aliceStealthKeys = deriveResolverKeys(aliceSecret.toBigInt())
-    const aliceRefundKeys = deriveBaseRecoveryKeys(aliceSecret.toBigInt())
-    const aliceXmtpAddress = deriveXmtpSigner(aliceSecret.toBigInt()).address
+    aliceStealthKeys = deriveResolverKeys(aliceData.secret.toBigInt())
+    const aliceRefundKeys = deriveBaseRecoveryKeys(aliceData.secret.toBigInt())
+    const aliceXmtpAddress = deriveXmtpSigner(aliceData.secret.toBigInt()).address
     const resolverKeyNode = extractResolverKeyNode(aliceStealthKeys.resolverPrivateKey)
     aliceViewingKeyNodeXpriv = resolverKeyNode.privateExtendedKey
-
-    // Derive Alice's L2 Aztec address
-    const aliceKeys = await deriveKeys(aliceSecret)
-    const partialAddress = Fr.random() // Partial address for the "account contract"
-    aliceL2Address = await computeAddress(aliceKeys.publicKeys, partialAddress)
-
-    // Register Alice as a recipient on the PXE so balance_of_private works
-    const aliceCompleteAddress = await CompleteAddress.create(
-      aliceL2Address,
-      aliceKeys.publicKeys,
-      partialAddress,
-    )
-    await obsidionWallet.pxe.registerAccount(aliceSecret, aliceCompleteAddress.partialAddress)
 
     console.log(`   Alice spending pub: ${aliceStealthKeys.resolverPublicKey}`)
     console.log(`   Alice L2 address: ${aliceL2Address.toString()}`)
@@ -666,7 +793,8 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect((result.result as any).amount).toBe(DEPOSIT_AMOUNT.toString())
 
     // Step e: Verify Alice's L2 balance_of_private = DEPOSIT_AMOUNT
-    const aliceBalance = await l2Token.methods
+    // Balances live on the consolidated bridge directly.
+    const aliceBalance = await l2Bridge.methods
       .balance_of_private(aliceL2Address)
       .simulate({ from: aliceL2Address })
     expect(aliceBalance.result).toBe(DEPOSIT_AMOUNT)
@@ -677,4 +805,188 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect(l1Balance).toBe(0n)
     console.log(`   L1 deposit address balance: 0 (verified)`)
   }, 300_000)
+
+  // -- Test 3: User-driven transfer + withdraw E2E ---------------------------
+  //
+  // Exercises every TEE-attested component end-to-end against real signing
+  // accounts: TEE signer, DA capsules, oxide's `submit()` for both transfer
+  // + withdraw, `withdrawPublished()`, archive root + outbox witness, ECDSA
+  // signature on L1. Pre-state: Alice holds `DEPOSIT_AMOUNT` from test 2.
+  //
+  // 1. Alice transfers `DEPOSIT_AMOUNT / 2` → Bob via the rewired
+  //    `TokenService.sendToken`. Asserts both private balances update.
+  // 2. Bob withdraws his balance to a fresh L1 address via the rewired
+  //    `TokenService.exitToL1Private`. Captures the burn tx hash +
+  //    block number.
+  // 3. Drives the relayer's `L1Withdrawer.withdrawToL1` against the burn —
+  //    `withdrawPublished` reads the `publish_withdrawal` log, signs the
+  //    final digest with the TEE, and submits `TEEPortal.withdraw`.
+  // 4. Asserts the L1 recipient's ERC20 balance increased by the withdrawn
+  //    amount.
+
+  it("alice transfers to bob, bob withdraws to L1", async () => {
+    if (!infraAvailable) return
+    expect(aliceSigningAccount).toBeDefined()
+    expect(bobSigningAccount).toBeDefined()
+
+    console.log("\n Alice → Bob transfer → Bob → L1 withdraw")
+
+    const TRANSFER_AMOUNT = DEPOSIT_AMOUNT / 2n
+    const aliceResolver = makeSchnorrFixtureResolver(aliceData)
+    const bobResolver = makeSchnorrFixtureResolver(bobData)
+
+    // -- Step a: Alice constructs a TokenService bound to the deployed bridge.
+    const aliceTokenService = await TokenService.create(
+      obsidionWallet,
+      aliceSigningAccount as unknown as Account,
+      DEFAULT_CONTRACTS.assertedToken,
+      l2BridgeAddress,
+      teeSignerForSdk,
+    )
+
+    // Sanity-check the pre-state Alice owns DEPOSIT_AMOUNT before transfer.
+    const aliceBalanceBefore = await l2Bridge.methods
+      .balance_of_private(aliceL2Address)
+      .simulate({ from: aliceL2Address })
+    expect(aliceBalanceBefore.result).toBe(DEPOSIT_AMOUNT)
+
+    // -- Step b: Alice transfers half her balance to Bob via submit().
+    console.log(`   Alice → Bob: ${TRANSFER_AMOUNT / 10n ** 6n} tokens`)
+    const transferHandle = await aliceTokenService.sendToken(
+      bobL2Address,
+      TRANSFER_AMOUNT.toString(),
+      {
+        useRawAmount: true,
+        resolveSpendMetadata: aliceResolver,
+        sendOptions: {
+          from: aliceL2Address,
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        },
+      },
+    )
+    const transferResult = await transferHandle.txPromise
+    console.log(`   Transfer tx: ${transferResult.txHash}`)
+
+    // -- Step c: Verify balances after transfer.
+    const aliceBalanceAfter = await l2Bridge.methods
+      .balance_of_private(aliceL2Address)
+      .simulate({ from: aliceL2Address })
+    expect(aliceBalanceAfter.result).toBe(DEPOSIT_AMOUNT - TRANSFER_AMOUNT)
+    console.log(`   Alice balance after transfer: ${aliceBalanceAfter.result}`)
+
+    const bobBalanceAfter = await l2Bridge.methods
+      .balance_of_private(bobL2Address)
+      .simulate({ from: bobL2Address })
+    expect(bobBalanceAfter.result).toBe(TRANSFER_AMOUNT)
+    console.log(`   Bob balance after transfer: ${bobBalanceAfter.result}`)
+
+    // -- Step d: Bob exits to L1 via the merged TokenService.
+    const bobTokenService = await TokenService.create(
+      obsidionWallet,
+      bobSigningAccount as unknown as Account,
+      DEFAULT_CONTRACTS.assertedToken,
+      l2BridgeAddress,
+      teeSignerForSdk,
+    )
+
+    // Fresh L1 recipient — pick a wallet we haven't funded so the pre-balance
+    // is exactly 0 and the post-balance assertion is unambiguous.
+    const l1RecipientPrivateKey = generatePrivateKey()
+    const l1RecipientAddress = privateKeyToAccount(l1RecipientPrivateKey).address as Address
+    const l1RecipientPreBalance = await publicClient.readContract({
+      address: l1TokenAddress,
+      abi: [
+        {
+          name: "balanceOf",
+          type: "function",
+          inputs: [{ name: "addr", type: "address" }],
+          outputs: [{ name: "", type: "uint256" }],
+          stateMutability: "view",
+        },
+      ] as const,
+      functionName: "balanceOf",
+      args: [l1RecipientAddress],
+    })
+    expect(l1RecipientPreBalance).toBe(0n)
+
+    console.log(
+      `   Bob → L1 recipient ${l1RecipientAddress}: ${TRANSFER_AMOUNT / 10n ** 6n} tokens`,
+    )
+    const withdrawHandle = await bobTokenService.exitToL1Private(
+      EthAddress.fromString(l1RecipientAddress),
+      TRANSFER_AMOUNT.toString(),
+      {
+        useRawAmount: true,
+        resolveSpendMetadata: bobResolver,
+        sendOptions: {
+          from: bobL2Address,
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        },
+      },
+    )
+    const withdrawResult = await withdrawHandle.txPromise
+    console.log(`   Burn tx: ${withdrawResult.txHash} (block ${withdrawResult.blockNumber})`)
+    expect(withdrawResult.blockNumber).toBeDefined()
+
+    // -- Step e: Verify Bob's balance is now 0 on L2.
+    const bobBalanceAfterBurn = await l2Bridge.methods
+      .balance_of_private(bobL2Address)
+      .simulate({ from: bobL2Address })
+    expect(bobBalanceAfterBurn.result).toBe(0n)
+
+    // -- Step f: Drive L1Withdrawer to finalize the withdraw on L1.
+    // The SDK call above only initiated the burn; the relayer's L1Withdrawer
+    // consumes the L2→L1 outbox message and calls `TEEPortal.withdraw` via
+    // oxide's `withdrawPublished`. In production this runs per-user via the
+    // relayer's withdraw queue; here we drive it directly.
+    // Re-fetch L1 addresses — `nodeInfo` lived in the `beforeAll` scope.
+    const liveNodeInfo = await aztecNode.getNodeInfo()
+    const l1WithdrawerConfig: L1WithdrawerConfig = {
+      portalAddress,
+      tokenAddress: l1TokenAddress,
+      outboxAddress: liveNodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`,
+      rollupAddress: liveNodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`,
+      l1RpcUrl: L1_RPC_URL,
+      relayerPrivateKey: RELAYER_PRIVATE_KEY,
+      l1Chain: foundry,
+      network: Network.SANDBOX,
+      timeoutSeconds: 600,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+    }
+    const l1Withdrawer = new L1Withdrawer(
+      aztecNode,
+      obsidionWallet,
+      adminAccount,
+      teeSignerForSdk,
+      l1WithdrawerConfig,
+    )
+
+    const l1TxHash = await l1Withdrawer.withdrawToL1({
+      blockNumber: Number(withdrawResult.blockNumber),
+      amount: TRANSFER_AMOUNT,
+      recipient: l1RecipientAddress,
+      l2BridgeAddress,
+      l2TxHash: withdrawResult.txHash as `0x${string}`,
+    })
+    console.log(`   L1 finalize tx: ${l1TxHash}`)
+    expect(l1TxHash).toMatch(/^0x[0-9a-fA-F]{64}$/)
+
+    // -- Step g: Verify L1 recipient now holds TRANSFER_AMOUNT.
+    const l1RecipientPostBalance = await publicClient.readContract({
+      address: l1TokenAddress,
+      abi: [
+        {
+          name: "balanceOf",
+          type: "function",
+          inputs: [{ name: "addr", type: "address" }],
+          outputs: [{ name: "", type: "uint256" }],
+          stateMutability: "view",
+        },
+      ] as const,
+      functionName: "balanceOf",
+      args: [l1RecipientAddress],
+    })
+    expect(l1RecipientPostBalance).toBe(TRANSFER_AMOUNT)
+    console.log(`   L1 recipient final balance: ${l1RecipientPostBalance} ✓`)
+  }, 600_000)
 })

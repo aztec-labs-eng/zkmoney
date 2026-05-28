@@ -66,6 +66,7 @@ const CONFIG: GatewayConfig = {
   APP_ATTEST_ENABLED: false,
   IS_TEST_MODE: true,
   TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: false,
 }
 
 const FULL_RESOLUTION: TagResolution = {

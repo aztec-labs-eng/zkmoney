@@ -5,10 +5,10 @@ import {
   ContractService,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
+  Network,
   NodeContractServiceStorage,
   ObsidionAccount,
   ObsidionWallet,
-  TokenBridgeService,
   TokenService,
 } from "@obsidion/sdk"
 import {
@@ -19,14 +19,13 @@ import {
   saveStoredAccount,
   StoredAccount,
 } from "./alphaAuth"
-import { FAUCET_AMOUNT, NODE_URL, REGISTRY_URL, TRANSFER_AMOUNT, TRANSFER_RECIPIENT } from "./constants"
+import { NODE_URL, REGISTRY_URL, TRANSFER_AMOUNT, TRANSFER_RECIPIENT } from "./constants"
 
 export interface BenchContext {
   wallet: ObsidionWallet
   contractService: ContractService
   account: ObsidionAccount | null
   tokenService: TokenService | null
-  bridgeService: TokenBridgeService | null
 }
 
 /**
@@ -46,12 +45,12 @@ export async function initBench(): Promise<BenchContext> {
   // Reset ContractService singleton in case of a hot reload — then seed it
   // for sandbox with the local registry URL.
   ContractService.resetInstance()
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
   const contractService = ContractService.getInstance(
     storage,
     wallet.node,
     wallet.pxe,
-    "sandbox",
+    Network.SANDBOX,
     // Use bundled/hardcoded artifacts — sandbox has no public artifact registry.
     { useHardcodedArtifact: true, useLocalArtifactForToken: true },
     REGISTRY_URL,
@@ -64,14 +63,13 @@ export async function initBench(): Promise<BenchContext> {
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC)
-  await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionTokenBridge)
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
 
   return {
     wallet,
     contractService,
     account: null,
     tokenService: null,
-    bridgeService: null,
   }
 }
 
@@ -112,32 +110,20 @@ async function attachAccount(ctx: BenchContext, stored: StoredAccount): Promise<
   ctx.account = account
   console.log("[bench] account address:", account.getAddress().toString())
 
-  // Prime token + bridge services now that we have an account.
+  // Prime token service now that we have an account. TokenService owns the
+  // merged surface (transfer + exitToL1Private + deployBridge) post-U3.
   ctx.tokenService = await TokenService.create(ctx.wallet, account, "USDC")
-  ctx.bridgeService = await TokenBridgeService.create(ctx.wallet, account, ctx.tokenService)
   return account
-}
-
-/**
- * Stage 3a: Faucet. Mints tokens via the bridge drip_to_private call.
- * This will ALSO deploy + initialize the account on the first run (via
- * entrypoint_setup), so the first faucet is much slower than subsequent
- * operations. This matches the SDK's paylink fpc-benchmark pattern.
- */
-export async function runFaucet(ctx: BenchContext): Promise<string> {
-  if (!ctx.bridgeService) throw new Error("bridge service not initialized — create an account first")
-  console.log("[bench] faucet: dripping", FAUCET_AMOUNT, "USDC via bridge")
-  const result = await ctx.bridgeService.dripToken(FAUCET_AMOUNT)
-  const receipt = await result.txPromise
-  const txHash = (await result.txHash).toString()
-  console.log("[bench] faucet done, tx:", txHash, "receipt:", receipt)
-  return txHash
 }
 
 /**
  * Stage 3b: The actual benchmark — a private→private transfer paid via our
  * sponsorFPC. Per-kernel proving timings are logged by the PXE fork to the
  * browser console.
+ *
+ * NOTE: the previous `runFaucet` stage has been removed in U7 — the bridge's
+ * `dripToken` faucet path is gone. Accounts must be pre-funded via the
+ * L1-deposit flow before this benchmark can be run.
  */
 export async function runTransfer(ctx: BenchContext): Promise<string> {
   if (!ctx.tokenService) throw new Error("token service not initialized — create an account first")

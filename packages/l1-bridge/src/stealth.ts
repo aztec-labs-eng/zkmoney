@@ -208,10 +208,7 @@ export function generateDeterministicRecoveryAddress(
  *
  * recovery_privkey = base_privkey * (nonce + 2) mod n
  */
-export function deriveRecoveryPrivateKey(
-  baseRecoveryPrivateKey: bigint,
-  nonce: bigint,
-): bigint {
+export function deriveRecoveryPrivateKey(baseRecoveryPrivateKey: bigint, nonce: bigint): bigint {
   const index = nonce + 2n
   return (baseRecoveryPrivateKey * index) % CURVE_ORDER
 }
@@ -384,10 +381,7 @@ export function recoverTypedDataHash(params: RecoverSigParams): Hex {
  * baseRecoveryPrivateKey, nonce)`, where `nonce` is the gateway's
  * per-resolution scalar index — NOT the StealthDeposit's per-contract nonce.
  */
-export function signRecover(
-  recoveryPrivateKey: bigint,
-  params: RecoverSigParams,
-): Hex {
+export function signRecover(recoveryPrivateKey: bigint, params: RecoverSigParams): Hex {
   const digest = recoverTypedDataHash(params)
   return signDigest(recoveryPrivateKey, digest)
 }

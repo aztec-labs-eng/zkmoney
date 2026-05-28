@@ -6,9 +6,7 @@ import { z } from "zod"
  * Any 0x-prefixed hex string of one or more hex characters.
  * Covers L2 tx hashes where exact length may vary.
  */
-const hexStringSchema = z
-  .string()
-  .regex(/^0x[0-9a-fA-F]+$/, "Must be a 0x-prefixed hex string")
+const hexStringSchema = z.string().regex(/^0x[0-9a-fA-F]+$/, "Must be a 0x-prefixed hex string")
 
 /**
  * Exactly 32 bytes: 0x + 64 hex characters.
@@ -29,28 +27,30 @@ const ethAddressSchema = z
  * A string that can be parsed to a BigInt without throwing.
  * Accepts decimal strings as well as 0x-prefixed hex strings.
  */
-const bigintStringSchema = z
-  .string()
-  .refine(
-    (val) => {
-      try {
-        BigInt(val)
-        return true
-      } catch {
-        return false
-      }
-    },
-    { message: "Must be a string parseable to bigint (decimal or 0x-prefixed hex)" },
-  )
+const bigintStringSchema = z.string().refine(
+  (val) => {
+    try {
+      BigInt(val)
+      return true
+    } catch {
+      return false
+    }
+  },
+  { message: "Must be a string parseable to bigint (decimal or 0x-prefixed hex)" },
+)
 
 // ── Request schemas ───────────────────────────────────────────────────────────
 
 /**
  * POST /sweep request body.
  *
- * Validates the seven parameters consumed by the sweep handler before they
+ * Validates the five parameters consumed by the sweep handler before they
  * reach the service layer. Extra fields are stripped by Zod's default
  * object parsing (strip mode).
+ *
+ * The bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`,
+ * so the payload carries neither `stealthTag` nor `nonce`.
  */
 export const sweepRequestSchema = z.object({
   /** CREATE2 salt used to derive the stealth deposit address */
@@ -94,7 +94,7 @@ export const resweepRequestSchema = z.object({
  * Validates the four parameters consumed by the withdraw handler.
  */
 export const withdrawRequestSchema = z.object({
-  /** L2 block number containing the exit_to_l1_private tx (positive integer) */
+  /** L2 block number containing the `withdraw` tx that emitted the L2→L1 message */
   blockNumber: z
     .number()
     .int("blockNumber must be an integer")

@@ -20,6 +20,15 @@ contract StealthDepositFactory {
         address portal
     );
 
+    /**
+     * @notice Deploy a StealthDeposit contract via CREATE2
+     * @param salt The deterministic salt (keccak256 of deposit parameters)
+     * @param recipientHash The recipient hash for the L2 claim
+     * @param refundAddress Address that can recover stuck tokens
+     * @param token The ERC20 token being deposited
+     * @param portal The oxide TEEPortal address
+     * @return addr The deployed contract address
+     */
     function deploy(
         bytes32 salt,
         bytes32 recipientHash,
@@ -34,6 +43,15 @@ contract StealthDepositFactory {
         emit StealthDepositDeployed(addr, recipientHash, recoveryAddress, token, portal);
     }
 
+    /**
+     * @notice Compute the CREATE2 address for a StealthDeposit deployment
+     * @param salt The deterministic salt
+     * @param recipientHash The recipient hash for the L2 claim
+     * @param refundAddress Address that can recover stuck tokens
+     * @param token The ERC20 token
+     * @param portal The oxide TEEPortal address
+     * @return The predicted deployment address
+     */
     function computeAddress(
         bytes32 salt,
         bytes32 recipientHash,
