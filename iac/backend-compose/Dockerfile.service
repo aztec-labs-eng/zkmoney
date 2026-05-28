@@ -81,16 +81,20 @@ ENV PATH=$PNPM_HOME:$PATH
 RUN corepack enable && corepack prepare pnpm@9.14.4 --activate && corepack prepare yarn@4.5.2 --activate
 
 # Foundry (forge) is needed by build-oxide-tee.mjs to compile
-# vendor/oxide/l1-contracts/ and its nested nitro-validator/. Pin to v1.2.3 —
-# the same version host operators run locally and the version build-oxide-tee.mjs
-# was tested with. Latest `nightly` was tried but its forge build skipped
-# test/oxide/fixtures/MockCertManager.sol, breaking gen_abis.mjs which expects
-# `out/MockCertManager.sol/MockCertManager.json`. v1.2.3 compiles that path
-# the same way the host's forge does.
+# vendor/oxide/l1-contracts/ and its nested nitro-validator/. Pin to the
+# nightly tag at commit 99634144b6c9371982dcfc551a7975c5dbf9fad8 (2025-06-06)
+# — this is the forge build-oxide-tee.mjs's author developed and tested
+# against. v1.2.3 release was tried but compiles different files than this
+# nightly does (the test/oxide/fixtures/*.sol fixtures gen_abis.mjs needs
+# don't land in out/ on bare `forge build` under v1.2.3, but do under this
+# nightly). Rolling `nightly` was also tried and failed the same way.
+#
+# Asset file in a nightly release tag is named `foundry_nightly_*` (NOT
+# `foundry_nightly-<sha>_*`) regardless of the tag's commit SHA.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates git \
  && rm -rf /var/lib/apt/lists/* \
- && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/v1.2.3/foundry_v1.2.3_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
+ && curl -fsSL https://github.com/foundry-rs/foundry/releases/download/nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8/foundry_nightly_linux_amd64.tar.gz -o /tmp/foundry.tar.gz \
  && mkdir -p /opt/foundry/bin \
  && tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin \
  && rm /tmp/foundry.tar.gz \
