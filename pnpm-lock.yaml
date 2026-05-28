@@ -1271,9 +1271,6 @@ importers:
       '@aztec/stdlib':
         specifier: 4.3.0
         version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@hpke/chacha20poly1305':
-        specifier: ^1.8.0
-        version: 1.8.0
       '@hpke/core':
         specifier: ^1.9.0
         version: 1.9.0
@@ -2855,10 +2852,6 @@ packages:
 
   '@harperfast/extended-iterable@1.0.3':
     resolution: {integrity: sha512-sSAYhQca3rDWtQUHSAPeO7axFIUJOI6hn1gjRC5APVE1a90tuyT8f5WIgRsFhhWA7htNkju2veB9eWL6YHi/Lw==}
-
-  '@hpke/chacha20poly1305@1.8.0':
-    resolution: {integrity: sha512-FcBfAQ+Y99vMNJP2yrZ9wpL8V0GOwp1+zMyzvc6alasrBygfFjFm1yeUtyADJCu/27C3Lm5mJzx6u7pwg+cX5w==}
-    engines: {node: '>=16.0.0'}
 
   '@hpke/common@1.10.1':
     resolution: {integrity: sha512-moJwhmtLtuxiUzzNp1jpfBfx8yefKoO9D/RCR9dmwrnc7qjJqId1rEtQz+lSlU5cabX8daToMSx/7HayXOiaFw==}
@@ -12677,10 +12670,6 @@ snapshots:
   '@hapi/bourne@3.0.0': {}
 
   '@harperfast/extended-iterable@1.0.3': {}
-
-  '@hpke/chacha20poly1305@1.8.0':
-    dependencies:
-      '@hpke/common': 1.10.1
 
   '@hpke/common@1.10.1': {}
 
