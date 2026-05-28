@@ -110,12 +110,22 @@ if (!existsSync(SENTINELS.nitroForge)) {
 }
 
 if (!existsSync(SENTINELS.l1Forge)) {
+  // Debug: are the test fixture files actually present pre-build?
+  console.error("vendor/oxide/l1-contracts: test/oxide/fixtures/ before forge build:")
+  run("ls", ["-la", "test/oxide/fixtures"], L1_CONTRACTS)
+  // Debug: does foundry.toml have what we think?
+  console.error("vendor/oxide/l1-contracts: foundry.toml head:")
+  run("head", ["-20", "foundry.toml"], L1_CONTRACTS)
+  // Debug: yarn install state
+  console.error("vendor/oxide/l1-contracts: node_modules/@aztec/l1-artifacts presence:")
+  run("ls", ["-la", "node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/access"], L1_CONTRACTS)
+
   console.error("vendor/oxide/l1-contracts: forge build")
   run("forge", ["build"], L1_CONTRACTS)
-  // Debug: enumerate what landed in out/ so we can diff container vs local.
-  // Remove once container-vs-local forge behavior parity is confirmed.
-  console.error("vendor/oxide/l1-contracts: out/ inventory after forge build:")
-  run("ls", ["-la", "out"], L1_CONTRACTS)
+
+  // Debug: does forge SEE the test fixtures?
+  console.error("vendor/oxide/l1-contracts: out/ entries matching *Cert*:")
+  run("sh", ["-c", "ls out/ | grep -i cert || echo NO-CERT-FILES"], L1_CONTRACTS)
 }
 
 const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
