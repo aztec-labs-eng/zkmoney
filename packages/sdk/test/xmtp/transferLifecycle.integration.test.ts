@@ -48,8 +48,10 @@ import { beforeAll, afterAll, describe, expect, it } from "vitest"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 
 import { TxHash } from "@aztec/stdlib/tx"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 
-import { deployTestToken, setupTest, TIMEOUT } from "../utils/index.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import {
   AztecSendTransferContentTypeId,
@@ -72,35 +74,30 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   let wallet: ObsidionWalletTest
   let alice: BaseAccount
   let bob: BaseAccount
-  let aliceTokenService: TokenService
-  let bobTokenService: TokenService
+  // Single asserted-token service; send/verify select the acting account
+  // per call (`userAccount` / `recipientAccount`), matching tokenEvent.test.ts.
+  let tokenService: TokenService
+  let resolveSpendMetadata: SpendMetadataResolver
 
   // ──── XMTP state ───────────────────────────────────────────────────────
   let xmtp: TwoPartyXmtpResult
 
-  const initialBalance = 100n
   const transferAmount = 25n
 
   beforeAll(async () => {
-    const setup = await setupTest()
-    wallet = setup.wallet
-    alice = setup.accounts[0]
-    bob = setup.accounts[1]
-
-    const token = await deployTestToken(
-      wallet,
-      alice.getAddress(),
-      alice.getAddress(),
-      alice.getAddress(),
-      initialBalance,
-      undefined,
-      "Integration Token",
-      "IT",
-      0n,
-    )
-
-    aliceTokenService = await TokenService.create(wallet, alice, "USDC", token.contract.address)
-    bobTokenService = await TokenService.create(wallet, bob, "USDC", token.contract.address)
+    // `sendToken` / `verifyTransferClaims` take the human amount string
+    // ("25"), parsed against the token's 6 decimals; the XMTP wire content
+    // carries its own self-described amount. The relayer (accounts[0] ==
+    // alice) receives the initial L1→L2 funded balance (100 > 25).
+    const sandbox = await setupAssertedTokenSandbox({
+      tokenDecimals: 6,
+      initialFundHuman: "100",
+    })
+    wallet = sandbox.wallet
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    alice = sandbox.accounts[0]!
+    bob = sandbox.accounts[1]!
 
     xmtp = await twoPartyXmtpClients("dev")
   }, TIMEOUT)
@@ -113,11 +110,10 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
     "delivers a verified transfer end-to-end via real XMTP + real PXE",
     async () => {
       // ── 1. Alice sends an on-chain transfer to Bob. ─────────────────────
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferAmount.toString(), {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
       if (result.receipt.blockNumber === undefined) {
         throw new Error("expected mined transfer to have a block number")
@@ -132,7 +128,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       const content: AztecSendTransferContent = buildAztecSendTransfer({
         senderTag: "alice-it",
         token: {
-          address: aliceTokenService.tokenAddress.toString(),
+          address: tokenService.tokenAddress.toString(),
           symbol: "IT",
           decimals: 0,
         },
@@ -169,7 +165,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       //      is required. The verifier returns the decoded on-chain
       //      `event`, which the receiver propagates downstream — claims
       //      values must NOT be echoed.
-      const verified = await bobTokenService.verifyTransferClaims({
+      const verified = await tokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
         amount: transferAmount.toString(),
@@ -179,9 +175,12 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       })
       expect(verified.ok).toBe(true)
       if (!verified.ok) throw new Error("unreachable")
+      // The on-chain TransferEvent carries the atomic amount (human × 10^decimals),
+      // not the human value echoed on the wire.
+      const transferRaw = await tokenService.parseAmount(transferAmount.toString())
       expect(verified.event.from.toString()).toBe(alice.getAddress().toString())
       expect(verified.event.to.toString()).toBe(bob.getAddress().toString())
-      expect(verified.event.amount).toBe(transferAmount)
+      expect(verified.event.amount).toBe(transferRaw)
       expect(verified.event.blockNumber).toBe(blockNumber)
     },
     TIMEOUT,
@@ -190,11 +189,10 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
   it(
     "rejects a mismatched claim after a real XMTP round-trip",
     async () => {
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferAmount.toString(), {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
       if (result.receipt.blockNumber === undefined) {
         throw new Error("expected mined transfer to have a block number")
@@ -205,7 +203,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       const content = buildAztecSendTransfer({
         senderTag: "alice-it",
         token: {
-          address: aliceTokenService.tokenAddress.toString(),
+          address: tokenService.tokenAddress.toString(),
           symbol: "IT",
           decimals: 0,
         },
@@ -230,7 +228,7 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       // verifier reads the on-chain TransferEvent (real PXE) and returns
       // `{ok:false, reason:"mismatch"}` — the receiver maps this to a
       // verifier-rejected-final outcome.
-      const verified = await bobTokenService.verifyTransferClaims({
+      const verified = await tokenService.verifyTransferClaims({
         sender: alice.getAddress(),
         recipient: bob.getAddress(),
         amount: (transferAmount + 1n).toString(),
