@@ -9,9 +9,10 @@
  *     default `SponsoredFPC` only if the registry has no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * Funding goes through `obsidionTokenBridge.drip_to_private(amountAtomic)` —
- * same code path the mobile wallet's `useFaucet` hook uses. Token transfers
- * use the standard Aztec `TokenContract.transfer_in_private`.
+ * NOTE: the previous `drip(amount)` faucet wrapper has been removed in U7.
+ * The wallet must be pre-funded via the L1-deposit flow before
+ * `transferToTag` will succeed — see `commands/sendPayment.ts` for the
+ * known-regression note.
  */
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -28,7 +29,6 @@ import {
   Network,
   ObsidionFeeJuicePaymentMethod,
   TokenService,
-  TokenBridgeService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type NetworkType,
@@ -48,12 +48,6 @@ export interface AztecWallet {
   defaultTokenAddress: string
   tokenSymbol: string
   tokenDecimals: number
-  /**
-   * Top up the CLI's L2 account by calling `bridgeService.dripToken` — the
-   * same path the mobile wallet's faucet uses. Amount is human-readable
-   * (e.g. "10" for 10 USDC).
-   */
-  drip(amount: string): Promise<{ txHash: string }>
   /**
    * Tag-to-tag private transfer via TokenService. Amount is human-readable
    * (e.g. "10" for 10 USDC). Returns the L2 tx hash, the parsed atomic
@@ -179,12 +173,11 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  // TokenService + TokenBridgeService own contract registration, artifact
-  // lookup, and decimal handling. The mobile wallet uses the same services,
-  // so the bot stays in lock-step with the deployed token's actual ABI
-  // (avoids the stock-TokenContract selector mismatch that broke earlier).
+  // TokenService now owns contract registration, artifact lookup, decimal
+  // handling, AND the L1<->L2 bridge surface (post-U3 merge). The mobile
+  // wallet uses the same service, so the bot stays in lock-step with the
+  // deployed token's actual ABI.
   const tokenService = await TokenService.create(backend, account, "USDC")
-  const bridgeService = await TokenBridgeService.create(backend, account, tokenService)
   const tokenInfo = await tokenService.fetchTokenInformation()
 
   return {
@@ -192,18 +185,6 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     defaultTokenAddress: tokenInfo.address,
     tokenSymbol: tokenInfo.symbol,
     tokenDecimals: tokenInfo.decimals,
-    async drip(amount) {
-      log.info("dripping from bridge", { amount, token: tokenInfo.symbol })
-      const result = await bridgeService.dripToken(amount, {
-        sendOptions: {
-          from: account.getAddress(),
-          fee: { paymentMethod: sponsoredFeePaymentMethod },
-        },
-      })
-      const settled = await result.txPromise
-      log.info("drip landed", { txHash: settled.txHash })
-      return { txHash: settled.txHash }
-    },
     async transferToTag(args) {
       log.info("submitting transfer", {
         from: l2Address,
@@ -280,21 +261,3 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   }
 }
 
-export interface EnsureFundedOptions {
-  wallet: AztecWallet
-  /** Human-readable amount to drip (e.g. "10" for 10 USDC). */
-  amount: string
-}
-
-/**
- * Top up the wallet by dripping from the bridge — same faucet flow the mobile
- * wallet uses (`bridgeService.dripToken` → `drip_to_private`). Idempotent in
- * the sense that "already funded" still works fine, since drip just adds more.
- *
- * No balance check yet — the bridge accepts dripping freely on sandbox, and
- * the alternative requires registering and decrypting private notes for the
- * specific token. Worth adding once we want strict idempotence.
- */
-export async function ensureFunded(opts: EnsureFundedOptions): Promise<void> {
-  await opts.wallet.drip(opts.amount)
-}

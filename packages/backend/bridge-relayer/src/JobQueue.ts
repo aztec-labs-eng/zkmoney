@@ -15,13 +15,17 @@ export type JobStatus = "pending" | "running" | "done" | "failed"
 /**
  * Sub-phase for sweep jobs while status === "running".
  * - "sweeping": L1 CREATE2 deploy + portal deposit in flight
- * - "claiming": L1 done, waiting for L1→L2 message + L2 claim_private
+ * - "claiming": L1 done, waiting for L1→L2 message + L2 claim
  */
 // TODO: add the callbacks into the phases throughout the job
 export type JobPhase = "sweeping" | "claiming" | "mining"
 
 /**
  * Typed parameters for a stealth CREATE2 sweep+claim job.
+ *
+ * The L2 bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`, so
+ * the job surface carries neither `stealthTag` nor `nonce`.
  */
 export interface SweepJobParams {
   /** CREATE2 salt used to derive the stealth deposit address */
@@ -34,17 +38,13 @@ export interface SweepJobParams {
   recipient: string
   /** ECDH shared secret for stealth verification */
   sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
-  /** Deposit nonce (as string to survive JSON round-trip) */
-  nonce: string
 }
 
 /**
  * Typed parameters for an L2→L1 withdrawal finalization job.
  */
 export interface WithdrawJobParams {
-  /** L2 block number containing the exit_to_l1_private tx */
+  /** L2 block number containing the bridge `withdraw` tx that emitted the L2→L1 message */
   blockNumber: number
   /** Amount to withdraw (as string to survive JSON round-trip) */
   amount: string

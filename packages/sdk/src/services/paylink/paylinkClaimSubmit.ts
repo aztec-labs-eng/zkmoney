@@ -1,0 +1,184 @@
+import {
+  BatchCall,
+  ContractFunctionInteraction,
+  SendInteractionOptions,
+} from "@aztec/aztec.js/contracts"
+import { TxReceipt } from "@aztec/aztec.js/tx"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { Capsule } from "@aztec/stdlib/tx"
+
+import { ObsidionWallet } from "../../obsidion/ObsidionWallet.js"
+import { type MethodOptions } from "../ServiceBase.js"
+import { type BuildTeeOperationSendOpts, buildTeeOperation } from "../teeOperation.js"
+import type { Operation } from "../../oxide/index.js"
+import type { ClaimSubmitContext } from "./types.js"
+import { makePaylinkSpendMetadataResolver } from "./paylinkSpendMetadata.js"
+import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
+
+/**
+ * Closure that wires an `outerCall` operation to the underlying interaction
+ * with the seed / strict-mode / signature capsules supplied by
+ * `buildTeeOperation`. Exported so paylink deposit (which dispatches via
+ * `wallet.sendTx + onProven`, not `sendAndWait`) reuses the same shape — see
+ * U5 for the deposit branch.
+ *
+ * The helper throws on any non-outerCall kind: the paylink flow uses
+ * `outerCall` exclusively, and a token-side `transfer` / `withdraw` should
+ * never land here.
+ */
+export function buildOperationCall(
+  op: Operation,
+  capsules: Capsule[],
+): ContractFunctionInteraction {
+  if (op.kind !== "outerCall") {
+    throw new Error(
+      `[paylinkClaimSubmit.buildOperationCall] Unexpected operation kind "${op.kind}"; this builder only handles outerCall.`,
+    )
+  }
+  return op.interaction.with({
+    capsules,
+    authWitnesses: op.authwits ?? [],
+  })
+}
+
+/**
+ * Ingredients returned by {@link preparePaylinkClaimSubmit}. The caller —
+ * `PaylinkService.claimPaylink` / `PaylinkService.refundPaylink` / a
+ * `PaylinkClaimService` leaf, all of which extend `ServiceBase` — passes
+ * `initFn` + `buildResult` to `this.sendAndWait(...)`, threading
+ * `sendOptions` along with `operationId` / `kind`.
+ *
+ * The helper does NOT dispatch directly because `ServiceBase.sendAndWait`
+ * is `protected` and the helper is a free function — the caller-side
+ * `sendAndWait` invocation is what preserves `operationId`/`kind`
+ * threading into the wallet's Mining-stage START emit and the post-receipt
+ * `provingProgress.emitStageComplete(Mining, operationId)` fire.
+ */
+export interface PreparedPaylinkClaimSubmit {
+  initFn: () => Promise<{
+    interaction: BatchCall
+    sendOpts: BuildTeeOperationSendOpts
+  }>
+  buildResult: (data: { txHash: string; receipt: TxReceipt }) => {
+    txHash: string
+    receipt: TxReceipt
+  }
+  sendOptions: SendInteractionOptions
+}
+
+/**
+ * Shared preparation helper for every paylink leaf claim service AND
+ * `PaylinkService.refundPaylink`. Wraps `buildTeeOperation` with the
+ * `outerCall` op variant so the inner
+ * `transfer(paylink -> claimer/depositor, amount)` triggered by the noir
+ * `execute_claim` / `execute_refund` ships with the TEE capsules required
+ * for `validate_note` to accept the resulting balance note on the
+ * recipient's PXE.
+ *
+ * The nullified note belongs to the paylink contract; the spend-metadata
+ * resolver is derived from `submitContext.paylinkSecret` +
+ * `submitContext.paylinkInstance` + `submitContext.depositTxHash`.
+ *
+ * Each leaf service (email / direct / twitter / zkpName) builds its own
+ * `interaction` with the verifier-specific args, then defers to this
+ * helper for the TEE-aware preparation. Refund builds its own
+ * `refund_pre_claim()` / `refund_post_claim()` interaction.
+ *
+ * Note: this helper is claim+refund-only. Paylink deposit
+ * (`PaylinkService.createPaylinkContract`) calls `buildTeeOperation`
+ * directly and dispatches via `wallet.sendTx + onProven` for the
+ * synchronous ciphertext extraction — the resolver in that case is the
+ * caller-supplied `options.resolveSpendMetadata` (sender-owned notes),
+ * not the paylink-flavoured one this helper builds.
+ */
+export async function preparePaylinkClaimSubmit(args: {
+  wallet: ObsidionWallet
+  node: AztecNode
+  interaction: ContractFunctionInteraction
+  batchSender: AztecAddress
+  submitContext: ClaimSubmitContext
+  options?: MethodOptions
+}): Promise<PreparedPaylinkClaimSubmit> {
+  const { wallet, node, interaction, batchSender, submitContext, options } = args
+
+  // Step 1. Fee resolution: see `resolveFeePaymentMethod` for the chain
+  // (caller explicit → submitContext → wallet default).
+  const feePaymentMethod = await resolveFeePaymentMethod(
+    options,
+    submitContext.feePaymentMethod,
+    wallet,
+    batchSender,
+  )
+
+  // Step 2. Paylink-flavoured spend-metadata resolver. The deposit tx hash
+  // overrides the nullification effect's `creationTxHash` (which can be
+  // `TxHash.zero()` if the paylink contract hasn't synced its own note).
+  const resolveSpendMetadata = makePaylinkSpendMetadataResolver(
+    submitContext.paylinkSecret,
+    submitContext.paylinkInstance,
+    submitContext.depositTxHash,
+  )
+
+  // Step 3. Token contract + TEE signer come from the router-prepared
+  // `submitContext` — `tokenService.getTokenContract()` is async, so we
+  // resolve it eagerly here.
+  const tokenContract = await submitContext.tokenService.getTokenContract()
+  const teeSigner = submitContext.teeSigner
+
+  // Step 4-5. Compose initFn. buildTeeOperation builds + simulates +
+  // TEE-signs the batched call and returns the unsent `BatchCall` + send
+  // sidecar; the caller dispatches via `this.sendAndWait(...)`.
+  const initFn = async () => {
+    const { batchCall, sendOpts } = await buildTeeOperation(
+      { wallet, node, paymentMethod: feePaymentMethod },
+      batchSender,
+      {
+        tokenContract,
+        signer: teeSigner,
+        operations: [
+          {
+            kind: "outerCall",
+            interaction,
+            // Paylink contract owns the nullified note + is the caller of
+            // the inner `transfer(paylink -> ...)` — PXE needs its keys in
+            // scope to validate the contract-side spend.
+            additionalScopes: [submitContext.paylinkInstance.address],
+          },
+        ],
+        buildOperationCall,
+        resolveSpendMetadata,
+      },
+    )
+    return { interaction: batchCall, sendOpts }
+  }
+
+  // Step 6. buildResult passes the receipt through unchanged. Claim/refund
+  // don't need offchain effects extracted by the caller — that's the
+  // deposit-only path which runs through `wallet.sendTx + onProven`.
+  const buildResult = ({
+    txHash,
+    receipt,
+  }: {
+    txHash: string
+    receipt: TxReceipt
+  }) => ({ txHash, receipt })
+
+  // Step 7. sendOptions baseline: caller-supplied `sendOptions` (with `from`
+  // forced to `batchSender` and the paylink scope added) wins over the
+  // wallet default. The caller's `sendAndWait` call merges this with the
+  // helper's `sendOpts` sidecar (per the dedupe + shallow-merge contract
+  // documented on `sendAndWait`).
+  const baselineSendOptions =
+    options?.sendOptions ?? (await wallet.getDefaultSendOptions(batchSender))
+  const sendOptions: SendInteractionOptions = {
+    ...baselineSendOptions,
+    from: batchSender,
+    additionalScopes: [
+      ...(baselineSendOptions?.additionalScopes ?? []),
+      submitContext.paylinkInstance.address,
+    ],
+  }
+
+  return { initFn, buildResult, sendOptions }
+}

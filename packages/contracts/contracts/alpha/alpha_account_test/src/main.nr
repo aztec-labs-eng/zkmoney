@@ -33,7 +33,6 @@ pub contract ObsidionAccountAlphaTest {
         compute_intents_hash_from_inner_hash,
         compute_combined_payloads_and_intents_hash,
         set_as_fee_payer,
-        set_sender,
         push_tx_nullifier_if_cancellable,
         handle_recovery_fee,
         verify_master_key_ownership,
@@ -62,7 +61,6 @@ pub contract ObsidionAccountAlphaTest {
     #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
         assert_is_initialized_private(self.context);
-        set_sender(self.address);
         assert(validate_normal(self.storage, app_payload.hash()), "entrypoint validation failed");
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, false, empty_hashes);
     }
@@ -76,7 +74,6 @@ pub contract ObsidionAccountAlphaTest {
         cancellable: bool,
     ) {
         assert_is_initialized_private(self.context);
-        set_sender(self.address);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(validate_normal(self.storage, outer_hash), "entrypoint_with_intent validation failed");
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, true, intent_hashes);
@@ -91,7 +88,6 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
-        set_sender(self.address);
         mark_as_initialized_from_private_initializer(self.context, false);
         assert(
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
@@ -110,7 +106,6 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_x: [u8; 32],
         pub_key_y: [u8; 32],
     ) {
-        set_sender(self.address);
         mark_as_initialized_from_private_initializer(self.context, false);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(

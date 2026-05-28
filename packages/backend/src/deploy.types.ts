@@ -67,7 +67,7 @@ export interface DeployOptions {
   includes?: DeployableContract[]
   /**
    * Skip these contracts (takes precedence over includes)
-   * Supports comma-separated values: ["USDC", "DAI", "WETH"]
+   * Supports comma-separated values: ["USDC"]
    */
   excludes?: DeployableContract[]
   /** Force redeploy even if contract already exists (default: false) */
@@ -78,7 +78,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   // L1 Bridge configuration
   // ─────────────────────────────────────────────────────────────
-  /** L1 ObsidionTokenPortal address for the L2 bridge constructor.
+  /** L1 TEEPortal address for the L2 bridge constructor.
    *  If not set, deploys bridge with EthAddress.ZERO (drip-only mode). */
   portalAddress?: string
 
@@ -91,14 +91,12 @@ export interface DeployOptions {
    */
   tokenAddresses?: {
     USDC?: string
-    DAI?: string
-    WETH?: string
   }
   /** Override the computed SponsoredFPC address for bootstrapping (e.g. Aztec team's announced address) */
   sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
-  /** Deploy specific tokens (e.g., ["USDC", "DAI"]) — overrides deployLocalTokens */
+  /** Deploy specific tokens (e.g., ["USDC"]) — overrides deployLocalTokens */
   deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────

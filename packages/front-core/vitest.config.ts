@@ -20,6 +20,8 @@ export default defineConfig({
         resources: "usable",
       },
     },
+    // Coverage gate. Thresholds pinned to current measured baseline; bump in
+    // lockstep with new tests, never lower. Target is 80/80 line+branch.
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
@@ -31,6 +33,10 @@ export default defineConfig({
         "**/*.config.js",
         "src/stories/**",
       ],
+      thresholds: {
+        lines: 50,
+        branches: 75,
+      },
     },
     deps: {
       optimizer: {

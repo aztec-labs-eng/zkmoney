@@ -24,7 +24,8 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
    * @param input - Twitter username string or TwitterCommitmentInput
    * @returns The username hash as Fr
    */
-  async computeCommitmentHash(input: CommitmentInput): Promise<Fr> {
+  async computeCommitmentHash(input?: CommitmentInput): Promise<Fr> {
+    assert(input !== undefined, "Twitter paylink requires a commitment input")
     let username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
     assert(typeof username === "string", "Username must be a string")

@@ -3,7 +3,7 @@
  *
  * Owns the UI state machine (amount → confirm → sending → success | failed),
  * wires the proving-progress emitter for the overlay, and stitches together
- * `TokenBridgeService.exitToL1Private`, `WithdrawalStorage`, and
+ * `TokenService.exitToL1Private`, `WithdrawalStorage`, and
  * `WithdrawalTrackingService` so the view layer only sees getters + actions.
  *
  * Timing critical to remember:
@@ -44,6 +44,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import {
+  useAccountContext,
   useAssetContext,
   TxLifecycleService,
   useAztecContext,
@@ -197,8 +198,9 @@ function isPreSignError(err: unknown): boolean {
 }
 
 export function useWithdrawFlow(): UseWithdrawFlowResult {
-  const { bridgeService } = useAssetContext()
+  const { tokenService } = useAssetContext()
   const { obsidionWallet } = useAztecContext()
+  const { obsidionAccount } = useAccountContext()
 
   // ── State ──────────────────────────────────────────────────────────────────
   const [step, setStep] = useState<WithdrawStep>("idle")
@@ -223,7 +225,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
   // Per-attempt Symbol token for the pre-wallet-context window.
   // `pendingDraftRef` is set synchronously
   // BEFORE the first await, but the wallet's `withProvingScope` doesn't
-  // register an operation context until inside `bridgeService.exitToL1Private`
+  // register an operation context until inside `tokenService.exitToL1Private`
   // (after `recordPreSubmitWithdrawRow`). During that window
   // `wallet.requestLocalCancel()` returns `'no-active-prove'` — silent
   // no-op that drops the user's visible Cancel tap. The wrapper `cancel`
@@ -347,7 +349,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     inFlightAttemptRef.current = attemptId
 
     try {
-      if (!bridgeService) {
+      if (!tokenService) {
         setErrorMessage("Wallet not ready — try again in a moment.")
         setStep("failed")
         return
@@ -507,8 +509,16 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       // for the entire L2 mine window (~minutes on testnet).
       let submittedTxHash: string
       try {
+        if (!obsidionAccount) {
+          throw new Error(
+            "ObsidionAccount not available — required for exit-to-L1 spend-metadata resolution.",
+          )
+        }
+        // `exitToL1Private` nullifies the burned note for the L1 exit message;
+        // TokenService.exitToL1Private hard-requires a spend-metadata resolver.
+        const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const ethRecipient = EthAddress.fromString(draft.recipient)
-        const handle = await bridgeService.exitToL1Private(ethRecipient, amount, {
+        const handle = await tokenService.exitToL1Private(ethRecipient, amount, {
           // thread op-id and kind so wallet.sendTx (via interaction.send)
           // emits proving-progress events with operationId set, registers a
           // matching ProvingOperationContext, and tags persisted records with
@@ -516,12 +526,13 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           // correctly.
           //
           // Round-6 (immediate-cancel-dismiss): forward `isCancelled` so the
-          // SDK's pre-dispatch gate inside `TokenBridgeService.exitToL1Private`
+          // SDK's pre-dispatch gate inside `TokenService.exitToL1Private`
           // can throw the MARKED AbortError on a fresh Cancel tap. The catch
           // below discriminates via `isPaylinkPreDispatchAbortError`.
           operationId,
           kind: "withdraw",
           isCancelled: () => inFlightAttemptRef.current !== attemptId,
+          resolveSpendMetadata,
         })
         // `cancel()` uses `wallet.requestLocalCancel`
         // (abort, not park). Cancel during sim/witgen/proving raises
@@ -613,7 +624,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         })()
       } catch (err) {
         // Round-6 (immediate-cancel-dismiss): MARKED pre-dispatch AbortError.
-        // The SDK gate inside `TokenBridgeService.exitToL1Private` fires
+        // The SDK gate inside `TokenService.exitToL1Private` fires
         // when our `isCancelled` predicate returns true — i.e. cancel
         // happened during SDK prep, BEFORE `withProvingScope` opened. No
         // L2 burn was submitted; remove the seed record so a refresh
@@ -747,7 +758,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
     } finally {
       inFlightRef.current = false
     }
-  }, [amount, bridgeService, recipient, recipientAlias, recipientProvenance, step, tokenSymbol])
+  }, [amount, tokenService, recipient, recipientAlias, recipientProvenance, step, tokenSymbol])
 
   const retry = useCallback(async () => {
     if (!activeKey) {

@@ -61,6 +61,16 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
     const { cancellable, txNonce, feePaymentMethodOptions } = options
 
+    // Build a fresh capsules list for THIS request instead of mutating the
+    // caller's `exec.capsules`. `sendTx` reuses the same `ExecutionPayload`
+    // across pre-simulation and prove; mutating it here makes the pre-sim's
+    // intent capsule leak into the prove request, where PXE's transient
+    // capsule lookup (`.find()`, first match wins) returns the stale one
+    // while `entrypoint_with_intent`'s ABI param has the up-to-date hashes.
+    // `verify_private_authwit` then queries the wrong slot and the note
+    // lookup fails.
+    let requestCapsules: Capsule[] = [...capsules]
+
     // Defensive: setup txs (entrypoint_setup / entrypoint_setup_with_intent)
     // MUST NOT be cancellable — the cancel nullifier path is not wired into
     // the setup branch, and the wallet caller should never set both flags.
@@ -98,7 +108,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       const encodedArgs = encodeArguments(abi, abiArgs)
       entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
 
-      capsules.push(
+      requestCapsules = this.withEntrypointIntentCapsule(
+        requestCapsules,
         new Capsule(this.address, new Fr(CAPSULE_SLOT), [appEncodedCallsHash, ...intentHashes]),
       )
 
@@ -131,7 +142,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       txContext,
       argsOfCalls: [...appEncodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
       authWitnesses: [...authWitnesses, combinedPayloadAuthWitness],
-      capsules,
+      capsules: requestCapsules,
       salt: Fr.random(),
     })
   }
@@ -182,6 +193,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   ): Promise<ExecutionPayload> {
     const { authWitnesses, capsules, extraHashedArgs, feePayer } = exec
     const callData = await this.buildEntrypointCallData(exec, options)
+    const wrappedCapsules = this.withEntrypointIntentCapsule(capsules, callData.intentCapsule)
 
     const entrypointCall = FunctionCall.from({
       name: callData.abi.name,
@@ -197,7 +209,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     return new ExecutionPayload(
       [entrypointCall],
       [callData.payloadAuthWitness, ...authWitnesses],
-      capsules,
+      wrappedCapsules,
       [...callData.encodedCalls.hashedArguments, ...extraHashedArgs],
       feePayer ?? this.address,
     )
@@ -220,6 +232,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     let abi: FunctionAbi
     let args: any[]
     let payloadHash: Fr
+    let intentCapsule: Capsule | undefined
 
     if (hasIntents) {
       const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
@@ -235,6 +248,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         [appEncodedCallsHash, ...intentHashes],
         DomainSeparator.SIGNATURE_PAYLOAD,
       )
+      intentCapsule = new Capsule(
+        this.address,
+        new Fr(CAPSULE_SLOT),
+        [appEncodedCallsHash, ...intentHashes],
+      )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
       args = this.buildArgs(encodedCalls, feePaymentMethodOptions, !!cancellable, false)
@@ -245,7 +263,43 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
     const payloadAuthWitness = await this.authProvider.createAuthWit(payloadHash)
 
-    return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness }
+    return { encodedCalls, abi, encodedArgs, functionSelector, payloadAuthWitness, intentCapsule }
+  }
+
+  /**
+   * Append the alpha account's intent capsule to the request's capsule list,
+   * displacing any prior capsule at `(this.address, CAPSULE_SLOT, ZERO scope)`.
+   *
+   * Why displace, not append: PXE's transient capsule lookup uses `.find(...)`
+   * over the request's capsule list (see `pxe/src/storage/capsule_store/
+   * capsule_service.ts` — transient capsules `overshadow` persisted data with
+   * first-match-wins semantics). Two capsules at the same `(address, slot,
+   * scope)` triple means the older one wins and the newer ABI `intent_hashes`
+   * parameter no longer agrees with what `verify_private_authwit` loads from
+   * the capsule, producing a slot mismatch on `intents_hashes.at(...).get_note()`.
+   *
+   * Filtering by `(address, slot, scope)` is intentional — capsules pushed by
+   * unrelated contracts (e.g. a sponsor FPC) or by the same contract at a
+   * different slot must pass through untouched.
+   */
+  private withEntrypointIntentCapsule(
+    capsules: Capsule[],
+    intentCapsule?: Capsule,
+  ): Capsule[] {
+    if (!intentCapsule) {
+      return [...capsules]
+    }
+
+    const slot = new Fr(CAPSULE_SLOT)
+    const filtered = capsules.filter(
+      (capsule) =>
+        !(
+          capsule.contractAddress.equals(this.address) &&
+          capsule.storageSlot.equals(slot) &&
+          (capsule.scope ?? AztecAddress.ZERO).equals(AztecAddress.ZERO)
+        ),
+    )
+    return [...filtered, intentCapsule]
   }
 
   private getEntrypointType(hasIntents: boolean, isSetup: boolean): EntrypointType {

@@ -30,6 +30,7 @@ import {
   EncryptedStorageAdapter,
   PendingTxStore,
   TestAlphaAuthService,
+  type UseAssetOptions,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -72,7 +73,9 @@ import {
   L1_RPC_URL,
   RELAYER_URL,
   RELAYER_HEADERS,
+  TEE_ENCLAVE_HTTP_URL,
 } from "../src/config"
+import { TARGET_CHAIN } from "../src/wallet/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
@@ -309,6 +312,20 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
         relayerHeaders: RELAYER_HEADERS,
+        // U2/U2b: when all three are set, useAsset background-connects
+        // a TeeSigner via @obsidion/sdk's loadTeeSigner and fans it into
+        // TokenService + PaylinkService (via AssetContext). Leaving any
+        // of the three unset keeps the sandbox path (teeSigner=undefined).
+        teeEnclaveUrl: TEE_ENCLAVE_HTTP_URL || undefined,
+        l1RpcUrl: L1_RPC_URL || undefined,
+        // Narrowed cast: mobile pulls `viem@2.47.12` while front-core
+        // targets `@aztec/viem@2.38.2`. `sepolia` is identical at runtime;
+        // the TS mismatch is the two `Chain` types coming from different
+        // copies in node_modules. Cast through `unknown` rather than
+        // `any` so a hypothetical future contract change in
+        // `UseAssetOptions.l1Chain` (e.g. shape requirement) still
+        // surfaces here at compile time.
+        l1Chain: TARGET_CHAIN as unknown as UseAssetOptions["l1Chain"],
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />
@@ -489,6 +506,7 @@ function TxLifecycleBoot() {
         const tracker = WithdrawalTrackingService.get({
           store: withdrawalStorage,
           relayerUrl: RELAYER_URL,
+          relayerHeaders: RELAYER_HEADERS,
         })
 
         // Do NOT gate subscriber registration on

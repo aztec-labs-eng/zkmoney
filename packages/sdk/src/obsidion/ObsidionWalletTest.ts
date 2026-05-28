@@ -1,5 +1,6 @@
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
+import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
 import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
@@ -13,7 +14,12 @@ import {
   TxReceipt,
 } from "@aztec/stdlib/tx"
 // import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
-import { FeePaymentOptions, ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
+import {
+  type AlphaAccountType,
+  FeePaymentOptions,
+  ObsidionWallet,
+  type ObsidionWalletOptions,
+} from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
@@ -39,11 +45,8 @@ import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/cont
  * - createSchnorrAccount / createECDSAKAccount / createECDSARAccount: Create standard Aztec accounts
  * - proveTx: Prove transactions without sending (privacy risk)
  * - getNotes: Access internal note data (exposes contract internals)
- * - enableSimulatedSimulations: Toggle simulation mode
  */
 export class ObsidionWalletTest extends ObsidionWallet {
-  private simulatedSimulations = false
-
   constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
     super(pxe, node, walletOpts)
   }
@@ -56,10 +59,17 @@ export class ObsidionWalletTest extends ObsidionWallet {
     return DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   }
 
-  // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
-  async setAccounts(accounts: Account[]) {
+  // Helper to add accounts to the wallet, e.g. test accounts from
+  // `getInitialTestAccountsData()` (Schnorr fixtures) or alpha accounts
+  // already registered via `createObsidionAccount`. When `type` is
+  // omitted, ObsidionAccount instances are tagged `"alpha"` and the rest
+  // default to `"schnorr"` (the upstream sandbox fixture's account type);
+  // pass an explicit type for ECDSA test accounts or to override.
+  async setAccounts(accounts: Account[], type?: AlphaAccountType) {
     for (const account of accounts) {
-      this.addAccount(account.getAddress(), account)
+      const effectiveType: AlphaAccountType =
+        type ?? (account instanceof ObsidionAccount ? "alpha" : "schnorr")
+      this.addAccount(account.getAddress(), account, effectiveType)
     }
   }
 
@@ -95,7 +105,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
   async createSchnorrAccount(secret: Fr, salt: Salt, signingKey?: Fq): Promise<AccountManager> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "schnorr")
   }
 
   /**
@@ -109,7 +119,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
    */
   async createECDSAKAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaKAccountContract(signingKey)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256k1")
   }
 
   /**
@@ -123,7 +133,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
    */
   async createECDSARAccount(secret: Fr, salt: Salt, signingKey: Buffer): Promise<AccountManager> {
     const contract = new EcdsaRAccountContract(signingKey)
-    return await this.createTestAccountInternal(secret, salt, contract)
+    return await this.createTestAccountInternal(secret, salt, contract, "ecdsasecp256r1")
   }
 
   /**
@@ -133,12 +143,13 @@ export class ObsidionWalletTest extends ObsidionWallet {
     secret: Fr,
     salt: Salt,
     contract: AccountContract,
+    type: AlphaAccountType,
   ): Promise<AccountManager> {
     const accountManager = await AccountManager.create(this, secret, contract, salt)
     const instance = await accountManager.getInstance()
     const artifact = await accountManager.getAccountContract().getContractArtifact()
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
-    this.addAccount(accountManager.address, await accountManager.getAccount())
+    this.addAccount(accountManager.address, await accountManager.getAccount(), type)
     return accountManager
   }
 
@@ -192,32 +203,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
     // If fee payer is provided, use the default behavior from BaseWallet
     return super.completeFeeOptions(config)
-  }
-
-  // -- Simulated Simulations Toggle --
-
-  /**
-   * Enable the "simulated simulation" path for simulateTx.
-   * When enabled, simulations use TypeScript emulation instead of actual circuit execution.
-   *
-   * WARNING: Not cryptographically sound - only for testing speed.
-   */
-  enableSimulatedSimulations(): void {
-    this.simulatedSimulations = true
-  }
-
-  /**
-   * Disable the "simulated simulation" path for simulateTx.
-   */
-  disableSimulatedSimulations(): void {
-    this.simulatedSimulations = false
-  }
-
-  /**
-   * Check if simulated simulations are enabled.
-   */
-  isSimulatedSimulationsEnabled(): boolean {
-    return this.simulatedSimulations
   }
 
   // -- Unsafe Testing Utilities --

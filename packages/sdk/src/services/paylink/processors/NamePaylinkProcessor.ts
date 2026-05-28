@@ -22,7 +22,7 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
    * @param input - Name commitment input (firstName and lastName)
    * @returns The name hash as Fr
    */
-  async computeCommitmentHash(input: CommitmentInput): Promise<FieldLike> {
+  async computeCommitmentHash(input?: CommitmentInput): Promise<FieldLike> {
     // Validate input is an object with firstName and lastName
     assert(
       input && typeof input === "object" && !Array.isArray(input),
