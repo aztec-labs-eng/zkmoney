@@ -61,7 +61,7 @@ export interface PaylinkRefundResult {
 export const usePaylink = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, assets } = useAssetContext()
+  const { tokenService, teeSigner, assets } = useAssetContext()
   const paylinkRegistry = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -92,6 +92,21 @@ export const usePaylink = () => {
 
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.emailRegistryAddress])
+
+  // Fan the TEE signer from `AssetContext` into the local `PaylinkService`.
+  // `useAsset` owns the single connect call (background, off the asset-
+  // bootstrap critical path) and exposes the result through `AssetContext`;
+  // this effect mirrors `tokenService.setTeeSigner` for paylink.
+  //
+  // We call `setTeeSigner(teeSigner)` whenever either changes — including
+  // when `teeSigner` transitions BACK to `undefined` after a config switch
+  // (account / network / portal change in `useAsset`'s cleanup). The
+  // `ServiceBase.setTeeSigner(undefined)` clear path is what guards
+  // against a stale signer lingering on PaylinkService.
+  useEffect(() => {
+    if (!paylinkService) return
+    paylinkService.setTeeSigner(teeSigner)
+  }, [paylinkService, teeSigner])
 
   const matchesEmailPayment = (
     payToEmailSecret: string,
@@ -238,12 +253,16 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        // Paylink deposit nullifies sender notes via the inner
+        // `transfer_private_to_private`; required by `prepareDepositSubmit`.
+        const resolveSpendMetadata = await obsidionAccount.makeSpendMetadataResolver()
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
           DEFAULT_CONTRACTS.paylinkDirect,
           {
             operationId,
             ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+            resolveSpendMetadata,
           },
         )
 
@@ -454,6 +473,11 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        // Claim only RECEIVES notes; no sender-side nullification happens
+        // here, so `paylinkService.claimPaylink` does not require (or accept)
+        // a `resolveSpendMetadata` resolver. Required-resolver flows
+        // (sendToken, exitToL1Private, createPaylinkContract via
+        // prepareDepositSubmit) are wired in their own call sites.
         const result = await paylinkService.claimPaylink(
           DEFAULT_CONTRACTS.paylinkDirect,
           paylinkParams,
@@ -629,6 +653,11 @@ export const usePaylink = () => {
         }
 
         const paylinkType = paylinkParams.paylinkType as ContractName
+        // `refundPaylink` currently does not take a `resolveSpendMetadata`
+        // option — the SDK's refund path nullifies the paylink-owned note
+        // server-side without calling the spend-metadata helper. If the
+        // SDK ever extends this surface, plumb the resolver here the same
+        // way `createPaylinkContract` does above.
         const result = await paylinkService.refundPaylink(
           paylinkType,
           paylinkParams.secret,

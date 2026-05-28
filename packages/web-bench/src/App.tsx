@@ -4,7 +4,6 @@ import {
   createAccount,
   initBench,
   rehydrateAccount,
-  runFaucet,
   runTransfer,
   wipe,
 } from "./bench"
@@ -157,16 +156,10 @@ export default function App() {
           hint="Generates a master secret + passkey. No tx yet."
         />
         <Btn
-          onClick={withGuard(() => runFaucet(ctx!))}
-          disabled={busy || status !== "ready"}
-          label="Faucet (drip via bridge)"
-          hint="First call also deploys the account via entrypoint_setup."
-        />
-        <Btn
           onClick={withGuard(() => runTransfer(ctx!))}
           disabled={busy || status !== "ready"}
           label="Transfer 1 USDC (BENCHMARK)"
-          hint="Private→private. This is the run whose per-kernel proving times matter."
+          hint="Private→private. Account must be pre-funded via L1-deposit."
         />
         <Btn
           onClick={onWipe}

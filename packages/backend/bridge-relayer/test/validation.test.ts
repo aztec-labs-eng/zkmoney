@@ -15,11 +15,16 @@ import { validateRequest } from "../src/validation/middleware.js"
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const VALID_HEX = "0xdeadbeefcafebabe"
-/** salt, recipientHash, stealthTag: bytes32HexSchema (0x + 64 hex chars). */
+/** salt, recipientHash: bytes32HexSchema (0x + 64 hex chars). */
 const VALID_BYTES32 = "0x" + "11".repeat(32)
 const VALID_ADDRESS = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12"
 const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address string
 
+/**
+ * The /sweep payload carries neither `stealthTag` nor `nonce`; the bridge
+ * `claim` recomputes the stealth tag internally from `(shared_secret,
+ * recipient)`.
+ */
 const validSweep = {
   salt: VALID_BYTES32,
   recipientHash: VALID_BYTES32,
@@ -27,8 +32,6 @@ const validSweep = {
   recipient: VALID_AZTEC_RECIPIENT,
   /** hexStringSchema: 0x-prefixed hex (not a decimal bigint string). */
   sharedSecret: "0x" + "aa".repeat(32),
-  stealthTag: VALID_BYTES32,
-  nonce: "42",
 }
 
 const validWithdraw = {
@@ -46,12 +49,20 @@ describe("sweepRequestSchema", () => {
     expect(result.success).toBe(true)
   })
 
-  it("defaults nonce to '0' when omitted", () => {
-    const { nonce: _omitted, ...withoutNonce } = validSweep
-    const result = sweepRequestSchema.safeParse(withoutNonce)
+  it("strips legacy stealthTag and nonce fields", () => {
+    // Old clients may still send `stealthTag` and `nonce`. Strip-mode
+    // parsing silently drops them rather than rejecting the request, so a
+    // rolling deploy doesn't break inflight sweeps.
+    const withLegacy = {
+      ...validSweep,
+      stealthTag: "0x" + "11".repeat(32),
+      nonce: "42",
+    }
+    const result = sweepRequestSchema.safeParse(withLegacy)
     expect(result.success).toBe(true)
     if (result.success) {
-      expect(result.data.nonce).toBe("0")
+      expect("stealthTag" in result.data).toBe(false)
+      expect("nonce" in result.data).toBe(false)
     }
   })
 
@@ -113,19 +124,6 @@ describe("sweepRequestSchema", () => {
     }
   })
 
-  it("rejects a nonce that is not parseable to bigint", () => {
-    const result = sweepRequestSchema.safeParse({ ...validSweep, nonce: "not-a-number" })
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      const fields = result.error.issues.map((i) => i.path[0])
-      expect(fields).toContain("nonce")
-    }
-  })
-
-  it("accepts a 0x-prefixed hex nonce", () => {
-    const result = sweepRequestSchema.safeParse({ ...validSweep, nonce: "0x1a" })
-    expect(result.success).toBe(true)
-  })
 })
 
 describe("withdrawRequestSchema", () => {
@@ -223,8 +221,8 @@ describe("validateRequest middleware — /sweep", () => {
     const res = await request(app).post("/sweep").send(validSweep)
     expect(res.status).toBe(200)
     expect(res.body.ok).toBe(true)
-    // nonce was sent as "42" and should be unchanged
-    expect(res.body.body.nonce).toBe("42")
+    expect(res.body.body.sharedSecret).toBe(validSweep.sharedSecret)
+    expect(res.body.body.recipient).toBe(validSweep.recipient)
   })
 
   it("returns 400 with details when a required field is missing", async () => {
@@ -256,12 +254,6 @@ describe("validateRequest middleware — /sweep", () => {
     expect(fields).toContain("refundAddress")
   })
 
-  it("defaults nonce to '0' and reaches the handler when nonce is omitted", async () => {
-    const { nonce: _omitted, ...body } = validSweep
-    const res = await request(app).post("/sweep").send(body)
-    expect(res.status).toBe(200)
-    expect(res.body.body.nonce).toBe("0")
-  })
 })
 
 describe("validateRequest middleware — /withdraw", () => {

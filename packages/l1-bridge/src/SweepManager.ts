@@ -24,8 +24,8 @@ import {
 import { Address, privateKeyToAccount } from "viem/accounts"
 
 import { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
-import { StealthDepositFactoryAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
-import { BALANCE_OF_ABI, DEPOSIT_TO_AZTEC_EVENT } from "./constants.js"
+import { StealthDepositFactoryAbi, TEEPortalAbi } from "./contracts/index.js"
+import { BALANCE_OF_ABI, DEPOSIT_EVENT } from "./constants.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /** Timeout for the writeContract RPC call itself (60s). */
@@ -75,7 +75,7 @@ export interface SweepManagerConfig {
   logScanChunkBlocks?: number
   /**
    * How many blocks back from "latest" to scan when recovering a historical
-   * DepositToAztec event. Bound on the worst-case scan effort. Sepolia at
+   * Deposit event. Bound on the worst-case scan effort. Sepolia at
    * 12s blocks ≈ 7200 blocks/day, so 100k ≈ ~2 weeks of history.
    * Default: 100_000.
    */
@@ -217,15 +217,15 @@ export class SweepManager {
       throw new Error(`Stealth sweep failed: ${txHash}`)
     }
 
-    // Parse DepositToAztec event from the portal
+    // Parse Deposit event from the portal (oxide-aligned).
     const portalLogs = parseEventLogs({
-      abi: ObsidionTokenPortalAbi,
+      abi: TEEPortalAbi,
       logs: receipt.logs,
-      eventName: "DepositToAztec",
+      eventName: "Deposit",
     })
 
     if (portalLogs.length === 0) {
-      throw new Error("DepositToAztec event not found — deposit may have had zero balance")
+      throw new Error("Deposit event not found — deposit may have had zero balance")
     }
 
     const event = portalLogs[0]
@@ -263,11 +263,11 @@ export class SweepManager {
   }
 
   /**
-   * Recover the historical DepositToAztec event for a recipientHash by
-   * scanning the portal's past logs. Used when factory.deploy reverts because
-   * the StealthDeposit was already deployed in a previous attempt — the
-   * funds are already bridged on L1, we just need to find the message leaf
-   * index so we can run the L2 claim.
+   * Recover the historical Deposit event for a recipientHash by scanning the
+   * portal's past logs. Used when factory.deploy reverts because the
+   * StealthDeposit was already deployed in a previous attempt — the funds
+   * are already bridged on L1, we just need to find the message leaf index
+   * so we can run the L2 claim.
    *
    * Walks **backward from the latest block** in fixed-size windows because
    * Alchemy's free tier caps eth_getLogs at a 10-block range. Paid tiers can
@@ -291,7 +291,7 @@ export class SweepManager {
     const minBlock = latestBlock > lookback ? latestBlock - lookback : 0n
 
     console.log(
-      `[SweepManager] Scanning portal ${this.config.portalAddress} for DepositToAztec(recipientHash=${recipientHash}) in blocks [${minBlock}..${latestBlock}], chunk=${chunkSize}`,
+      `[SweepManager] Scanning portal ${this.config.portalAddress} for Deposit(recipientHash=${recipientHash}) in blocks [${minBlock}..${latestBlock}], chunk=${chunkSize}`,
     )
 
     let toBlock = latestBlock
@@ -304,7 +304,7 @@ export class SweepManager {
       try {
         const logs = await this.publicClient.getLogs({
           address: this.config.portalAddress,
-          event: DEPOSIT_TO_AZTEC_EVENT,
+          event: DEPOSIT_EVENT,
           args: { recipientHash },
           fromBlock: clampedFrom,
           toBlock,
@@ -323,7 +323,7 @@ export class SweepManager {
             index: bigint
           }
           console.log(
-            `[SweepManager] Found DepositToAztec for ${recipientHash} at block ${event.blockNumber} after ${chunksScanned} chunk(s) — amount=${args.amount}, leafIndex=${args.index}`,
+            `[SweepManager] Found Deposit for ${recipientHash} at block ${event.blockNumber} after ${chunksScanned} chunk(s) — amount=${args.amount}, leafIndex=${args.index}`,
           )
           return {
             amount: args.amount,
@@ -349,7 +349,7 @@ export class SweepManager {
     }
 
     throw new Error(
-      `No historical DepositToAztec event found for recipientHash ${recipientHash} in blocks [${minBlock}..${latestBlock}] (${chunksScanned} chunks scanned)`,
+      `No historical Deposit event found for recipientHash ${recipientHash} in blocks [${minBlock}..${latestBlock}] (${chunksScanned} chunks scanned)`,
     )
   }
 

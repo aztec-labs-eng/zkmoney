@@ -1,6 +1,7 @@
 import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
-import type { ClaimService } from "../types.js"
+import type { ClaimService, ClaimSubmitContext } from "../types.js"
+import { preparePaylinkClaimSubmit } from "../paylinkClaimSubmit.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ParsedHashingData } from "../../../twitter/att_verifier_parsing/src/types.js"
@@ -13,6 +14,12 @@ export interface PaylinkTwitterClaimTransactionResult {
   txHash: Promise<string>
 }
 
+/**
+ * Claim service for Twitter paylinks (zkTLS attestation verified on-chain).
+ * Builds the `claim(...attestationFields)` interaction with the leaf-specific
+ * zkTLS verifier args and routes through the shared
+ * `preparePaylinkClaimSubmit` helper for TEE-aware preparation.
+ */
 export class PaylinkTwitterClaimService extends ServiceBase implements ClaimService {
   private sender: Account
   public contractAddress?: AztecAddress // Stored after claim registration
@@ -22,48 +29,43 @@ export class PaylinkTwitterClaimService extends ServiceBase implements ClaimServ
     this.sender = sender
   }
 
-  /**
-   * Claim a payment using Twitter zkTLS attestation
-   */
   public async claimPayment(
     contractInstance: ContractBase,
     attestation: ParsedHashingData,
     recipient: Account,
+    submitContext: ClaimSubmitContext,
     options?: MethodOptions,
   ): Promise<PaylinkTwitterClaimTransactionResult> {
     this.emitInit()
 
     assert(contractInstance, "Contract instance does not have a claim method")
 
-    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    const interaction = contractInstance.methods.claim!(
+      attestation.publicKeyX,
+      attestation.publicKeyY,
+      attestation.hash,
+      attestation.signature,
+      attestation.requestUrls[0] as (number | bigint)[],
+      attestation.allowedUrls[0] as (number | bigint)[],
+      attestation.dataHashes[0] as (number | bigint)[],
+      attestation.plainJsonResponses[0] as (number | bigint)[],
+      attestation.id as number | bigint,
+    )
 
-    const initFn = async () => {
-      const interaction = contractInstance.methods.claim!(
-        attestation.publicKeyX,
-        attestation.publicKeyY,
-        attestation.hash,
-        attestation.signature,
-        attestation.requestUrls[0] as (number | bigint)[],
-        attestation.allowedUrls[0] as (number | bigint)[],
-        attestation.dataHashes[0] as (number | bigint)[],
-        attestation.plainJsonResponses[0] as (number | bigint)[],
-        attestation.id as number | bigint,
-      )
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash, receipt }: Record<string, unknown>) => ({
-      txHash: txHash as string,
-      receipt: receipt as TxReceipt,
+    const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      interaction,
+      batchSender: recipient.getAddress(),
+      submitContext,
+      options,
     })
 
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions: {
-        ...sendOptions,
-        from: recipient.getAddress(),
-        additionalScopes: [contractInstance.address],
-      },
+      sendOptions,
       profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
     })
   }
 }

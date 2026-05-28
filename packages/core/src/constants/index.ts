@@ -19,11 +19,9 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 export const CONTRACT_SERVICE_VERSION = "0.0.1"
 
 export const DEFAULT_CONTRACTS = {
-  obsidionTokenBridge: "obsidionTokenBridge",
+  assertedToken: "assertedToken",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
-  WETH: "WETH",
-  DAI: "DAI",
   USDC: "USDC",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
@@ -40,11 +38,9 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.obsidionTokenBridge,
+  DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
-  DEFAULT_CONTRACTS.WETH,
-  DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
@@ -254,14 +250,14 @@ export const SERVICE_PORTS = {
 // emailRegistry, which auto-triggers the same refresh).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x18b961440ef158589fe44d9585a847430062488801fc7b89c6aec689dcda4119",
-  paylinkEmail: "0x0398afe5c69876074abf830f59b216694358c7afaf8cdbfef0fd1f324945f205",
-  paylinkTwitter: "0x08a4ad509ba65c74e5b63c9672aac6d41fa5e17488c6bf25d81a6bee5e8bc5d3",
-  paylinkZKPName: "0x2d1ec119e2439efbe18682388af88a56a140b358272bbaa8e962ecd5d3a111b2",
+  paylinkDirect: "0x05cd11df24d33e5c887044ff56b591b4048a3a71a433a3090dd3d819da6a7463",
+  paylinkEmail: "0x0c61f0c6e4caf6ad10314f1e04539fa2d35cb0ea26ee1c71a3ee202e4ad2e37b",
+  paylinkTwitter: "0x031abec25629dbab18d915fd90aaee95e4805bdbdeda3af036cb036a36ef35c3",
+  paylinkZKPName: "0x0b46ce53d966b164c48bd4f6d5538f53453c265fc3f19a7fa228d85e2d4cc717",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =
-  "0x2fdc7aa4fc910698b6a0ba65471497fa0a9bb310908de53a364da54b2e6772ed"
+  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
 // ── END AUTO-GEN: contract class ids ──
 
 // ── Test fixtures ────────────────────────────────────────────────────

@@ -151,7 +151,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     const completeAddress = await accountManager.getCompleteAddress()
     // Casting here to base account, changed from accountwithsecretkey which is less versatile
     const account = accountManager.getAccountContract().getAccount(completeAddress) as Account
-    this.addAccount(account.getAddress(), account)
+    this.addAccount(account.getAddress(), account, "schnorr")
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree
     const contractMetadata = await this.getContractMetadata(account.getAddress())
@@ -208,7 +208,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     )
 
     const account = await accountManager.getAccount()
-    this.addAccount(account.getAddress(), account)
+    this.addAccount(account.getAddress(), account, "schnorr")
 
     return account
   }

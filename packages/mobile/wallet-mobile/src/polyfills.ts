@@ -85,6 +85,27 @@ if (typeof global.crypto.randomBytes === "undefined") {
   }
 }
 
+// Install `crypto.subtle` for libraries that lazily read `globalThis.crypto.subtle`
+// — most notably `@hpke/common`'s `NativeAlgorithm._setup`, which the HPKE
+// CipherSuite used by `oxide-lib/encryption.ts` (`sealRequest` /
+// `openResponse`) calls for HMAC importKey + sign during HKDF extract/expand.
+// `react-native-quick-crypto` provides a partial WebCrypto SubtleCrypto: HMAC,
+// SHA, AES, PBKDF2, ECDSA, ECDH all work; X25519 and HKDF-deriveBits do NOT.
+// The X25519 gap is patched at the import layer by Metro-aliasing `@hpke/core`
+// to a shim that swaps `DhkemX25519HkdfSha256` for the pure-JS variant from
+// `@hpke/dhkem-x25519`; HKDF deriveBits is unused because `HkdfSha256` runs
+// extract/expand through HMAC importKey + sign, both supported by RNQC. See
+// mocks/hpke-core-mobile.js + metroResolvers/index.js.
+if (typeof global.crypto.subtle === "undefined") {
+  const rnqc = require("react-native-quick-crypto")
+  const QuickCrypto = rnqc?.default ?? rnqc
+  if (QuickCrypto?.subtle) {
+    global.crypto.subtle = QuickCrypto.subtle
+  } else {
+    console.warn("react-native-quick-crypto subtle not available — HPKE will fail at runtime")
+  }
+}
+
 // Add Buffer global if needed
 if (typeof global.Buffer === "undefined") {
   global.Buffer = require("buffer").Buffer

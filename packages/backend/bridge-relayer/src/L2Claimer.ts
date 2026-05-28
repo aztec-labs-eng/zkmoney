@@ -3,25 +3,39 @@
  *
  * This module waits for L1→L2 messages to be consumable and then
  * executes the claim on L2 to mint tokens to the recipient.
+ *
+ * The claim path runs through `@oxide/oxide-client/l2_operations.js::submit()`,
+ * which:
+ *   1. Simulates the claim with only a seed capsule to collect offchain effects.
+ *   2. Builds a `TokenOperation` (claim has empty `spentNotes`, one `createdNote`,
+ *      one `DepositClaim` with inbox membership witness).
+ *   3. Asks the TEE signer to sign the created note's siloed hash.
+ *   4. Resubmits with all capsules: seed, strict-mode, per-note signature, and
+ *      the four DA capsules (`TEE_NOTES`, `TEE_REQUIRED_NULLIFIERS`, `TEE_METADATA`,
+ *      `TEE_EXIT_MESSAGE_HASHES`) attached to `publish_da()`.
+ * Without this orchestration the PXE silently drops the freshly-minted note
+ * during discovery (validation.nr's 7 predicates AND-fail).
  */
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { TxReceipt } from "@aztec/stdlib/tx"
-import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { Network, ObsidionTokenBridgeContract, PasswordFPCPaymentMethod } from "@obsidion/sdk"
+import { Network, AssertedTokenContract, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { sendEmptyTxs } from "@obsidion/sdk"
+import { buildTeeOperation, sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import { withTimeout } from "./utils.js"
-import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
-import type { Address, Hex } from "viem"
+import type { Capsule } from "@aztec/stdlib/tx"
+import { MAX_CLAIM_ATTEMPTS, MIN_FEE_FLOOR, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
+import type { Hex } from "viem"
 import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
+import type { ITEESigner } from "./tee/index.js"
+import { withTimeout } from "./utils.js"
 import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 
 /**
@@ -49,7 +63,11 @@ export interface L2ClaimerConfig {
 }
 
 /**
- * Parameters for claiming tokens on L2
+ * Parameters for claiming tokens on L2.
+ *
+ * The bridge's `claim(recipient, amount, shared_secret, message_leaf_index)`
+ * recomputes the stealth tag internally from `(shared_secret, recipient)`,
+ * so `stealthTag` and `nonce` are not threaded through the call.
  */
 export interface ClaimParams {
   /** L2 recipient address */
@@ -58,10 +76,6 @@ export interface ClaimParams {
   amount: bigint
   /** ECDH shared secret for stealth verification */
   sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
-  /** Deposit nonce */
-  nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
   /**
@@ -84,11 +98,12 @@ export interface ClaimParams {
 export class L2Claimer {
   private config: L2ClaimerConfig
   private logger: Logger
-  private bridgeContract?: ObsidionTokenBridgeContract
+  private bridgeContract?: AssertedTokenContract
 
   constructor(
     private wallet: ObsidionWalletBackend,
     private adminAccount: BaseAccount,
+    private teeSigner: ITEESigner,
     config: L2ClaimerConfig,
   ) {
     this.config = {
@@ -99,9 +114,9 @@ export class L2Claimer {
     this.logger = createLogger("L2Claimer")
   }
 
-  private async getBridgeContract(): Promise<ObsidionTokenBridgeContract> {
+  private async getBridgeContract(): Promise<AssertedTokenContract> {
     if (!this.bridgeContract) {
-      this.bridgeContract = ObsidionTokenBridgeContract.at(
+      this.bridgeContract = AssertedTokenContract.at(
         this.config.bridgeAddress,
         this.config.bridgeArtifact,
         this.wallet,
@@ -141,10 +156,6 @@ export class L2Claimer {
       )
     }
 
-    // await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
-    //   timeoutSeconds: this.config.timeoutSeconds!,
-    // })
-
     const deadline = Date.now() + this.config.timeoutSeconds! * 1000
     let attempt = 0
     while (Date.now() < deadline) {
@@ -167,25 +178,28 @@ export class L2Claimer {
   /**
    * Claim bridged tokens to private balance via stealth claim.
    *
-   * Retries up to MAX_CLAIM_ATTEMPTS times with exponential fee escalation
-   * on nullifier conflicts (mempool already has a competing tx) or timeouts
-   * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
+   * Drives oxide-client's `submit()` to get the full TEE-attested capsule
+   * payload landed in one batch. Retries up to MAX_CLAIM_ATTEMPTS on
+   * mempool nullifier conflicts or per-attempt timeouts.
    */
   async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     await this.waitForMessageConsumable(params)
 
     const bridge = await this.getBridgeContract()
 
-    // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
-    // (these 256-bit values may exceed the BN254 field modulus)
+    // Convert secp256k1-derived shared secret to a BN254 field element. The
+    // 256-bit value may exceed the field modulus, so we reduce. The bridge's
+    // `claim` recomputes the stealth tag internally from
+    // `(shared_secret, recipient)`.
     const sharedSecretBigInt = BigInt(params.sharedSecret)
-    const stealthTagBigInt = BigInt(params.stealthTag)
     const sharedSecretFr = Fr.fromBufferReduce(
       Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
     )
-    const stealthTagFr = Fr.fromBufferReduce(
-      Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
-    )
+
+    // `submit()` needs the inbox message key — same value as the one we
+    // polled on in `waitForMessageConsumable`, sourced directly from the L1
+    // log via `params.messageHash` rather than re-derived in TypeScript.
+    const messageKey = Fr.fromString(params.messageHash)
 
     // Fail closed once, before any attempt: on testnet+ we pay via the PasswordFPC and must never
     // fall back to the drainable SponsorFPC. Throwing here (not inside the loop) surfaces a
@@ -199,9 +213,16 @@ export class L2Claimer {
     }
 
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
-      // Fetch fresh fees each attempt — they may have changed
-      const minFees = await this.wallet.node.getCurrentMinFees()
+      this.logger.info(`Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS}`)
 
+      // Refresh `maxFeesPerGas` per attempt with extra headroom for prove-time
+      // floor drift. Upstream `BaseWallet.completeFeeOptions` pads
+      // `getCurrentMinFees()` by 1.5×, which is sampled BEFORE the 3-5s
+      // ClientIVC proof and routinely falls behind a rising testnet floor —
+      // the submit then rejects with `Invalid tx: Insufficient fee per gas`
+      // and the retry loop repeats the same race shape. 4× gives enough
+      // ceiling to ride the prove window through a moving floor.
+      const minFees = await this.wallet.node.getCurrentMinFees()
       // Apply fee floor (never submit with fee=0) + exponential escalation per retry
       const multiplier = 2 ** attempt
       const bumpedFees = new GasFees(
@@ -213,38 +234,72 @@ export class L2Claimer {
       // Fee method, resolved per attempt so the embedded max_fee tracks the escalated gas.
       // testnet+: rebuild the PasswordFPC method with THIS attempt's gasSettings (so the in-circuit
       // max_fee == sendOptions fee limit); sandbox: keep the existing sponsored/default behavior.
-      const paymentMethod: FeePaymentMethod | undefined = passwordFpc
+      const payment: FeePaymentMethod | undefined = passwordFpc
         ? new PasswordFPCPaymentMethod(passwordFpc.password, passwordFpc.address, gasSettings)
         : feePaymentMethod
 
-      const sendOptions = {
-        from: this.adminAccount.getAddress(),
-        fee: paymentMethod ? { paymentMethod, gasSettings } : { gasSettings },
-      }
-
-      this.logger.info(
-        `Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS} ` +
-          `(fee: DA=${bumpedFees.feePerDaGas}, L2=${bumpedFees.feePerL2Gas})`,
-      )
-
       try {
-        const { receipt } = await withTimeout(
-          bridge.methods
-            .claim_private(
-              params.recipient,
-              params.amount,
-              sharedSecretFr,
-              stealthTagFr,
-              params.nonce,
-              new Fr(params.messageLeafIndex),
+        const result = await withTimeout(
+          (async () => {
+            // Build + simulate + TEE-sign via the SDK's internalized dispatch
+            // helper. This used to call `@oxide/oxide-client/l2_operations.submit`
+            // directly, but `buildTeeOperation` is the canonical entry point
+            // (the same one app-side flows go through) and avoids any local
+            // vendor divergence on `@oxide/oxide-client`.
+            const { batchCall, sendOpts } = await buildTeeOperation(
+              {
+                wallet: this.wallet,
+                node: this.wallet.node,
+                paymentMethod: payment,
+              },
+              this.adminAccount.getAddress(),
+              {
+                tokenContract: bridge,
+                signer: this.teeSigner,
+                operations: [
+                  {
+                    kind: "claim",
+                    recipient: params.recipient,
+                    amount: params.amount,
+                    sharedSecret: sharedSecretFr,
+                    messageLeafIndex: params.messageLeafIndex,
+                    messageKey,
+                  },
+                ],
+                // Mirrors the upstream `submit()` claim branch:
+                //   contract.methods.claim(recipient, amount, sharedSecret, Fr(leafIndex))
+                buildOperationCall: (op, capsules: Capsule[]) => {
+                  if (op.kind !== "claim") {
+                    throw new Error(
+                      `[L2Claimer] unexpected operation kind '${op.kind}' — relayer only batches 'claim'`,
+                    )
+                  }
+                  return bridge.methods
+                    .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+                    .with({ capsules })
+                },
+                // Claim has no nullified notes; resolveSpendMetadata is unreachable.
+              },
             )
-            .send(sendOptions),
+
+            // Dispatch with our caller-supplied `gasSettings` merged into the
+            // helper's `{ paymentMethod }` fee. `BuildTeeOperationSendOpts.fee`
+            // is intentionally `gasSettings`-free (see the INVARIANT in
+            // `teeOperation.ts`) precisely so callers can layer it in here.
+            const { receipt } = await batchCall.send({
+              from: this.adminAccount.getAddress(),
+              ...sendOpts,
+              fee: { ...sendOpts.fee!, gasSettings },
+            })
+
+            return { receipt }
+          })(),
           PER_ATTEMPT_TIMEOUT_MS,
-          `claim_private attempt ${attempt + 1}`,
+          `claim attempt ${attempt + 1}`,
         )
 
-        this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
-        return receipt
+        this.logger.info(`Claim successful: ${result.receipt.txHash.toString()}`)
+        return result.receipt
       } catch (err) {
         const classified = classifyClaimError(err, attempt + 1, PER_ATTEMPT_TIMEOUT_MS)
         const isRetryable =
@@ -254,7 +309,7 @@ export class L2Claimer {
           this.logger.warn(
             `Claim attempt ${attempt + 1} failed: ${
               classified instanceof NullifierConflictError ? "nullifier conflict" : "timeout"
-            }. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`,
+            }. Retrying...`,
           )
           continue
         }

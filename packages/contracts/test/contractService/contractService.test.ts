@@ -88,7 +88,7 @@ const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.USDC,
-  DEFAULT_CONTRACTS.obsidionTokenBridge,
+  DEFAULT_CONTRACTS.assertedToken,
 ]
 
 // Tests assert against testnet because that's where the current v0.0.1 deploy
@@ -187,13 +187,19 @@ describe("ContractService", () => {
     expect(artifact.functions.length).toBeGreaterThan(0)
   })
 
-  it("returns undefined for a DEFAULT_CONTRACTS entry with no sandbox deployment", async () => {
-    const service = buildService({ fetchFunction: fileFetch })
+  it("returns undefined for a DEFAULT_CONTRACTS entry with no deployment on the active network", async () => {
+    // Build with sandbox — sandbox slots are intentionally left empty in
+    // the checked-in registry (sandbox is wiped at the start of every CI
+    // run). All DEFAULT_CONTRACTS entries have empty `sandbox` addresses,
+    // so any of them exercises the "registered name, missing address"
+    // branch. Previously this test used testnet + assertedToken, which
+    // worked only while the testnet slot was unpopulated; the new oxide
+    // testnet deployment populates it.
+    const service = buildService({ fetchFunction: fileFetch, network: Network.SANDBOX })
     await service.fetchAddressesForRegistry()
 
-    // DAI is in DEFAULT_CONTRACTS but not in the v0.9.0 sandbox deploy plan.
-    const dai = await service.getContractAddress(DEFAULT_CONTRACTS.DAI)
-    expect(dai).toBeUndefined()
+    const assertedToken = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
+    expect(assertedToken).toBeUndefined()
   })
 
   it("does not throw if the requested version is missing from the registry", async () => {

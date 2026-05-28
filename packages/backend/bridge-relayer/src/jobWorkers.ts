@@ -63,8 +63,6 @@ export function createSweepWorker(
       {
         recipient: recipientAddress,
         sharedSecret: params.sharedSecret,
-        stealthTag: params.stealthTag,
-        nonce: BigInt(params.nonce),
       },
       feePaymentMethod,
       async (phase, partialResult) => {

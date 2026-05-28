@@ -164,7 +164,7 @@ async function main() {
   const factoryAddress = l1Deployment.stealthDepositFactory!
 
   console.log(`  MockERC20:             ${tokenAddress}`)
-  console.log(`  ObsidionTokenPortal:   ${portalAddress} (not initialized — resolver-only)`)
+  console.log(`  TEEPortal:             ${portalAddress} (not initialized — resolver-only)`)
   console.log(`  StealthDepositFactory: ${factoryAddress}`)
 
   // ── Phase 4: Deploy Resolver ──────────────────────────────────────────────
@@ -285,7 +285,7 @@ async function main() {
   console.log("L1 Contracts:")
   console.log(`  MockERC20:             ${tokenAddress}`)
   console.log(`  StealthDepositFactory: ${factoryAddress}`)
-  console.log(`  ObsidionTokenPortal:   ${portalAddress}`)
+  console.log(`  TEEPortal:             ${portalAddress}`)
   console.log("")
   console.log(`ENS Gateway:   http://localhost:${GATEWAY_PORT}`)
   console.log("")

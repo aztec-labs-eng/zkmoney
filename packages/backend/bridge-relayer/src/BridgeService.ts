@@ -6,13 +6,12 @@
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
 import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
+import { ServiceContractBase, AssertedTokenContract, type NetworkType } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -25,6 +24,7 @@ import { CLAIM_TIMEOUT_MS } from "./constants.js"
 import { withTimeout } from "./utils.js"
 import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
 import type { JobPhase } from "./JobQueue.js"
+import type { ITEESigner } from "./tee/index.js"
 
 /**
  * Configuration for BridgeService
@@ -55,12 +55,29 @@ export interface BridgeServiceConfig {
 }
 
 /**
- * Parameters for deploying the L2 bridge
+ * Parameters for deploying the L2 bridge.
+ *
+ * The L2 bridge is the vendored `AssertedToken` contract; its constructor is
+ * `(portal_address, name, symbol, decimals, minter, admin)` — matching the
+ * shape `TokenService.deployBridge` uses on the SDK side. Token metadata
+ * (`name`, `symbol`, `decimals`) and the two roles (`minterAddress`,
+ * `adminAddress`) must be supplied; `tokenAddress` remains on the interface as
+ * an ignored field so out-of-tree callers don't break.
  */
 export interface DeployL2BridgeParams {
-  adminAddress?: AztecAddress
-  tokenAddress: AztecAddress
   portalAddress: Address
+  /** Token display name baked into the constructor (max 31 chars). */
+  name: string
+  /** Token symbol baked into the constructor (max 31 chars). */
+  symbol: string
+  /** Token decimals baked into the constructor. */
+  decimals: number
+  /** L2 address with mint authority (typically the relayer/admin account). */
+  minterAddress: AztecAddress
+  /** L2 admin address baked into the constructor. */
+  adminAddress: AztecAddress
+  /** @deprecated bridge consolidated balances; no separate token contract. */
+  tokenAddress?: AztecAddress
 }
 
 export class BridgeService extends ServiceContractBase {
@@ -72,18 +89,21 @@ export class BridgeService extends ServiceContractBase {
   private serviceConfig: BridgeServiceConfig
   private adminAccount: BaseAccount
   private relayerAccount: BaseAccount
+  private teeSigner: ITEESigner
   private tokenAddress?: AztecAddress
 
   constructor(
     config: BridgeServiceConfig,
     wallet: ObsidionWalletBackend,
     adminAccount: BaseAccount,
+    teeSigner: ITEESigner,
     relayerAccount?: BaseAccount,
   ) {
-    super("obsidionTokenBridge", wallet, undefined, adminAccount)
+    super("assertedToken", wallet, undefined, adminAccount)
 
     this.serviceConfig = config
     this.adminAccount = adminAccount
+    this.teeSigner = teeSigner
     this.relayerAccount = relayerAccount ?? adminAccount
     this.serviceLogger = createLogger("BridgeService")
     this.publicClient = createPublicClient({
@@ -117,17 +137,18 @@ export class BridgeService extends ServiceContractBase {
   async deployL2Bridge(
     params: DeployL2BridgeParams,
     sendOptions?: SendInteractionOptions,
-  ): Promise<ObsidionTokenBridgeContract> {
-    const adminAddress = params.adminAddress ?? this.adminAccount.getAddress()
-
+  ): Promise<AssertedTokenContract> {
     this.serviceLogger.info("Deploying L2 bridge contract...")
 
+    // AssertedToken constructor signature (oxide 4.3.0 stable):
+    //   (portal_address, name, symbol, decimals)
+    // `minter` + `admin` constructor args were dropped in oxide commit
+    // ade5dbd (Update to 4.3.0 stable). `params.minterAddress` /
+    // `params.adminAddress` remain on `DeployL2BridgeParams` for now to
+    // avoid touching every caller in this diff; they are intentionally
+    // unused here. Follow-up cleanup tracked separately.
     const deployed = await this.deployContract(
-      [
-        adminAddress,
-        EthAddress.fromString(params.portalAddress),
-        new Fr(this.serviceConfig.l1ChainId),
-      ],
+      [EthAddress.fromString(params.portalAddress), params.name, params.symbol, params.decimals],
       sendOptions,
     )
 
@@ -137,23 +158,25 @@ export class BridgeService extends ServiceContractBase {
 
     this.serviceLogger.info(`L2 bridge deployed at: ${deployed.address.toString()}`)
     await this.initializeL2Claimer()
-    return deployed as ObsidionTokenBridgeContract
+    return deployed as AssertedTokenContract
   }
 
-  async setToken(
-    tokenAddress: AztecAddress,
-    sendOptions?: SendInteractionOptions,
-  ): Promise<TxReceipt> {
-    const bridge = await this.getBridgeContract()
-    this.serviceLogger.info(`Setting token on bridge to: ${tokenAddress.toString()}`)
-
-    const { receipt } = await bridge.methods
-      .set_token(tokenAddress)
-      .send(sendOptions ?? { from: this.adminAccount.getAddress() })
-
+  /**
+   * Balance state lives on the consolidated bridge itself: there is no separate
+   * token contract, and the bridge has no `set_token` method. This call is now
+   * a relayer-local bookkeeping step — it records the L2 token address so
+   * `initializeL2Claimer` can fill in `L2ClaimerConfig.tokenAddress`. It is
+   * kept as a method (rather than inlined into `initializeL2ClaimerWithToken`)
+   * so existing call sites in `setup-local.ts` and `deploy.ts` stay green.
+   *
+   * @deprecated Use `initializeL2ClaimerWithToken` for new code.
+   */
+  async setToken(tokenAddress: AztecAddress, _sendOptions?: SendInteractionOptions): Promise<void> {
+    this.serviceLogger.info(
+      `Setting token address on relayer (no on-chain call post-consolidation): ${tokenAddress.toString()}`,
+    )
     this.tokenAddress = tokenAddress
     await this.initializeL2Claimer()
-    return receipt
   }
 
   async initializeL2ClaimerWithToken(tokenAddress: AztecAddress): Promise<void> {
@@ -170,15 +193,24 @@ export class BridgeService extends ServiceContractBase {
     const bridgeAddress = await this.getContractAddress()
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
 
-    this.l2Claimer = new L2Claimer(this.wallet as ObsidionWalletBackend, this.relayerAccount, {
-      bridgeAddress,
-      bridgeArtifact,
-      tokenAddress: this.tokenAddress,
-      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-      network: this.serviceConfig.network,
-      feePaymentMethod: this.serviceConfig.feePaymentMethod,
-      passwordFpc: this.serviceConfig.passwordFpc,
-    })
+    // Hybrid: oxide's 4-arg constructor (with teeSigner positional) +
+    // alpha's #305 config shape (no portalAddress / l1ChainId, because
+    // L2Claimer no longer re-derives messageHash — it reads it from
+    // the L1 log via params.messageHash).
+    this.l2Claimer = new L2Claimer(
+      this.wallet as ObsidionWalletBackend,
+      this.relayerAccount,
+      this.teeSigner,
+      {
+        bridgeAddress,
+        bridgeArtifact,
+        tokenAddress: this.tokenAddress,
+        timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+        network: this.serviceConfig.network,
+        feePaymentMethod: this.serviceConfig.feePaymentMethod,
+        passwordFpc: this.serviceConfig.passwordFpc,
+      },
+    )
   }
 
   private async initializeL1Withdrawer(): Promise<void> {
@@ -188,6 +220,7 @@ export class BridgeService extends ServiceContractBase {
       (this.wallet as ObsidionWalletBackend).node,
       this.wallet as ObsidionWalletBackend,
       this.adminAccount,
+      this.teeSigner,
       {
         portalAddress: this.serviceConfig.l1Config.portalAddress,
         tokenAddress: this.serviceConfig.l1Config.tokenAddress,
@@ -205,7 +238,7 @@ export class BridgeService extends ServiceContractBase {
 
   async registerBridgeContracts(): Promise<void> {
     const bridgeAddress = await this.getContractAddress()
-    await this.contractService.registerContractWithAddress(bridgeAddress, "obsidionTokenBridge")
+    await this.contractService.registerContractWithAddress(bridgeAddress, "assertedToken")
 
     if (this.tokenAddress) {
       await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
@@ -220,8 +253,8 @@ export class BridgeService extends ServiceContractBase {
     return this.getContractAddress()
   }
 
-  async getBridgeContract(): Promise<ObsidionTokenBridgeContract> {
-    return (await this.getContract()) as ObsidionTokenBridgeContract
+  async getBridgeContract(): Promise<AssertedTokenContract> {
+    return (await this.getContract()) as AssertedTokenContract
   }
 
   getSweepManager(): SweepManager {
@@ -240,6 +273,23 @@ export class BridgeService extends ServiceContractBase {
 
   getRelayerAddress(): string {
     return this.relayerAccount.getAddress().toString()
+  }
+
+  /** TEE signer used for L2 note attestation + L1 exit ECDSA. Wired through
+   *  L2Claimer (claim) and L1Withdrawer (withdraw). Setup scripts use this
+   *  to invoke `registerTeeSigner` once the L2 bridge address is known. */
+  getTeeSigner(): ITEESigner {
+    return this.teeSigner
+  }
+
+  /** Override the TEE signer. Useful after bridge deployment to swap in a
+   *  signer bound to the freshly-known `BridgeContext` (l1Portal + l2Bridge
+   *  +rollupVersion). Re-initializes the claimer to pick up the new signer. */
+  async setTeeSigner(signer: ITEESigner): Promise<void> {
+    this.teeSigner = signer
+    if (this.tokenAddress) {
+      await this.initializeL2Claimer()
+    }
   }
 
   // ===========================================================================
@@ -307,9 +357,9 @@ export class BridgeService extends ServiceContractBase {
     // If a previous attempt actually completed the sweep on-chain but the
     // relayer/gateway crashed before recording it, the StealthDeposit
     // address already has bytecode at it and CREATE2 will revert. We catch
-    // that specific case and recover the historical DepositToAztec event so
-    // we can still run the L2 claim — otherwise the user's funds are
-    // bridged on L1 forever with nobody to claim them.
+    // that specific case and recover the historical `Deposit` event so we
+    // can still run the L2 claim — otherwise the user's funds are bridged
+    // on L1 forever with nobody to claim them.
     await onPhase?.("sweeping")
     const sweepManager = this.getSweepManager()
     let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
@@ -328,7 +378,7 @@ export class BridgeService extends ServiceContractBase {
       }
 
       this.serviceLogger.warn(
-        `Sweep reverted but ${depositAddress} already has bytecode — recovering historical DepositToAztec event for ${recipientHash}`,
+        `Sweep reverted but ${depositAddress} already has bytecode — recovering historical Deposit event for ${recipientHash}`,
       )
       sweep = await sweepManager.findHistoricalDepositEvent(recipientHash)
       // Patch in the deposit address so callers / logs are coherent.

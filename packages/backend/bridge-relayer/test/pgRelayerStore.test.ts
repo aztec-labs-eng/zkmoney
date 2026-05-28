@@ -104,8 +104,6 @@ function makeSweepJob(overrides?: Partial<Job>): Job {
       refundAddress: ALICE_EOA,
       recipient: ALICE_AZTEC.toString(),
       sharedSecret: "0xcccc" as `0x${string}`,
-      stealthTag: "0xdddd" as `0x${string}`,
-      nonce: "12345",
     },
     createdAt: now,
     updatedAt: now,

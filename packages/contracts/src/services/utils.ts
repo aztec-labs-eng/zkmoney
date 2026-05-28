@@ -6,12 +6,12 @@ import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
 import EmailRegistryContractArtifactJson from "../artifacts/target/email_registry/email_registry-EmailRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }
-import ObsidionTokenContractArtifactJson from "../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json" with { type: "json" }
 import SponsorFPCContractArtifactJson from "../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
-import ObsidionTokenBridgeArtifactJson from "../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json" with { type: "json" }
+import AssertedTokenContractArtifactJson from "../artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json" with { type: "json" }
 import ObsidionFPCContractArtifactJson from "../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json" with { type: "json" }
 import ObsidionAccountAlphaArtifactJson from "../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json" with { type: "json" }
 import ObsidionAccountAlphaTestArtifactJson from "../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json" with { type: "json" }
+import ObsidionAccountAlphaSimulatedArtifactJson from "../artifacts/target/alpha_account_simulated/obsidion_alpha_account_simulated-ObsidionAccountAlphaSimulated.json" with { type: "json" }
 import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json" with { type: "json" }
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
 import PaylinkTwitterContractArtifactJson from "../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json" with { type: "json" }
@@ -34,18 +34,16 @@ export const getHardcodedArtifact = async (
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
     artifactJson = IdentityRegistryContractArtifactJson
   }
-  if (
-    contract === DEFAULT_CONTRACTS.USDC ||
-    contract === DEFAULT_CONTRACTS.DAI ||
-    contract === DEFAULT_CONTRACTS.WETH
-  ) {
-    artifactJson = ObsidionTokenContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.USDC) {
+    // USDC resolves to the vendored AssertedTokenContract artifact;
+    // there is no separate token contract per asset.
+    artifactJson = AssertedTokenContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
-    artifactJson = ObsidionTokenBridgeArtifactJson
+  if (contract === DEFAULT_CONTRACTS.assertedToken) {
+    artifactJson = AssertedTokenContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionAccountAlpha) {
     artifactJson = ObsidionAccountAlphaArtifactJson
@@ -72,4 +70,25 @@ export const getHardcodedArtifact = async (
     artifactJson = PasswordFPCContractArtifactJson
   }
   return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
+}
+
+/**
+ * Loads the simulated stub artifact for `ObsidionAccountAlpha`. Cached
+ * once per process. The wallet uses this during kernelless simulation
+ * to install a `currentContractClassId` override on the user's account
+ * via `SimulationOverrides`.
+ *
+ * Intentionally NOT routed through `DEFAULT_CONTRACTS` / `ContractService`:
+ * the stub has no on-chain address and is never deployed -- it only
+ * exists in PXE's class registry to satisfy the override dispatch path.
+ */
+let _cachedSimulatedAlphaAccountArtifact: ContractArtifact | null = null
+
+export const getSimulatedAlphaAccountArtifact = (): ContractArtifact => {
+  if (!_cachedSimulatedAlphaAccountArtifact) {
+    _cachedSimulatedAlphaAccountArtifact = loadContractArtifact(
+      ObsidionAccountAlphaSimulatedArtifactJson as unknown as NoirCompiledContract,
+    )
+  }
+  return _cachedSimulatedAlphaAccountArtifact
 }
