@@ -27,6 +27,23 @@ NODE_REQUIRED_MAJOR=24
 
 cd "$REPO_PATH"
 
+# Initialize the vendor/oxide submodule before ANY downstream build step.
+# Needed by:
+#   - scripts/build_contracts.sh (Noir compile reads vendor/oxide/noir-projects)
+#   - Dockerfile.service (pnpm install resolves vendor/oxide/yarn-project/* as
+#     workspaces per pnpm-workspace.yaml)
+# OXIDE_SUBMODULE_PAT comes via setsid env from the workflow kickoff. Without
+# it, vendor/oxide stays empty and the docker build fails on missing workspace
+# package.jsons. Credential rewrite keeps the PAT out of any committed/persisted
+# git config.
+if [ -n "${OXIDE_SUBMODULE_PAT:-}" ]; then
+  sudo -u ubuntu git -C "$REPO_PATH" \
+    -c "url.https://${OXIDE_SUBMODULE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+    submodule update --init --recursive vendor/oxide
+else
+  echo "::warning::OXIDE_SUBMODULE_PAT not set — skipping vendor/oxide submodule init. Builds that depend on it will fail."
+fi
+
 # Idempotent toolchain fallbacks — cloud-init covers fresh hosts.
 if ! command -v aws >/dev/null 2>&1; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y unzip

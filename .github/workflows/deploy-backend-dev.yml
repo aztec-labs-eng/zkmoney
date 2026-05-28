@@ -49,6 +49,17 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/, so the
+      # submodule MUST be initialized before any contracts build (cache hit or
+      # miss). Pattern mirrors ci-bridge.yml — credential rewrite keeps the PAT
+      # out of git config history.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Configure AWS credentials (OIDC)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -212,6 +223,7 @@ jobs:
             SERVICES='${{ env.SERVICES }}'
             REPO_SLUG='${{ github.repository }}'
             GH_TOKEN='${{ secrets.GITHUB_TOKEN }}'
+            OXIDE_SUBMODULE_PAT='${{ secrets.OXIDE_SUBMODULE_PAT }}'
             CONTRACTS_SHA='${{ env.CONTRACTS_SHA }}'
             CONTRACTS_ARTIFACTS_BUCKET='${{ env.CONTRACTS_ARTIFACTS_BUCKET }}'
 
@@ -243,6 +255,7 @@ jobs:
               REPO_PATH="$REPO_PATH" DEPLOY_REF="$DEPLOY_REF" SERVICES="$SERVICES" \
               CONTRACTS_SHA="$CONTRACTS_SHA" \
               CONTRACTS_ARTIFACTS_BUCKET="$CONTRACTS_ARTIFACTS_BUCKET" \
+              OXIDE_SUBMODULE_PAT="$OXIDE_SUBMODULE_PAT" \
               bash "$REPO_PATH/iac/scripts/deploy-host.sh" \
               </dev/null >>/var/log/obsidion-deploy.log 2>&1 &
             DEPLOY_PID=$!
