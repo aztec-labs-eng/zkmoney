@@ -155,8 +155,12 @@ RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
 WORKDIR /repo
 
 # wget for compose healthchecks; not in node:*-slim by default.
+# postgresql-client for ens-gateway + email-registry `pnpm db:migrate` step,
+# which calls `psql` against the per-service Postgres role to apply the
+# numbered SQL migrations under src/db/migrations/. deploy-host.sh's
+# migrate_for() invokes this on every deploy that includes those services.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends wget \
+ && apt-get install -y --no-install-recommends wget postgresql-client \
  && rm -rf /var/lib/apt/lists/*
 
 # Create app user + chown /repo before COPY to avoid pathological recursive
