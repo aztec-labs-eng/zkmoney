@@ -160,6 +160,12 @@ RUN groupadd --system app \
 # invalidates when source changed.
 COPY --from=build --chown=app:app /repo/node_modules ./node_modules
 COPY --from=build --chown=app:app /repo/packages ./packages
+# pnpm-workspace.yaml links @oxide/* to vendor/oxide/yarn-project/*. Without
+# vendor/ at runtime, the offline relink below either fails or leaves
+# dangling workspace symlinks that crash at first @oxide/* import. Copy from
+# the build stage so we ship the same dest/ artifacts the SDK was compiled
+# against.
+COPY --from=build --chown=app:app /repo/vendor ./vendor
 
 # Workspace root manifests for the offline relink below.
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
