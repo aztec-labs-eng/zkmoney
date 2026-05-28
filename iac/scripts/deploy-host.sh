@@ -27,6 +27,23 @@ NODE_REQUIRED_MAJOR=24
 
 cd "$REPO_PATH"
 
+# Initialize the vendor/oxide submodule before ANY downstream build step.
+# Needed by:
+#   - scripts/build_contracts.sh (Noir compile reads vendor/oxide/noir-projects)
+#   - Dockerfile.service (pnpm install resolves vendor/oxide/yarn-project/* as
+#     workspaces per pnpm-workspace.yaml)
+# OXIDE_SUBMODULE_PAT comes via setsid env from the workflow kickoff. Without
+# it, vendor/oxide stays empty and the docker build fails on missing workspace
+# package.jsons. Credential rewrite keeps the PAT out of any committed/persisted
+# git config.
+if [ -n "${OXIDE_SUBMODULE_PAT:-}" ]; then
+  sudo -u ubuntu git -C "$REPO_PATH" \
+    -c "url.https://${OXIDE_SUBMODULE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+    submodule update --init --recursive vendor/oxide
+else
+  echo "::warning::OXIDE_SUBMODULE_PAT not set — skipping vendor/oxide submodule init. Builds that depend on it will fail."
+fi
+
 # Idempotent toolchain fallbacks — cloud-init covers fresh hosts.
 if ! command -v aws >/dev/null 2>&1; then
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y unzip
@@ -108,6 +125,18 @@ fi
 # only changes when source under packages/{core,contracts,sdk,front-core,
 # l1-bridge,proving-progress} actually changes. A "nothing changed" deploy
 # now hits the cache and skips re-building entirely.
+#
+# `pnpm install` (WITHOUT the sdk build step) was re-added on 2026-05-28
+# for forge build below. Post-oxide-merge, packages/l1-bridge/foundry.toml
+# remappings resolve `@oz/`, `@aztec/`, etc. through
+# `node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/...`
+# — that path requires `pnpm install` to extract from the npm tarball.
+# Cache impact: zero. `**/node_modules` is in iac/backend-compose/.dockerignore,
+# so the host's node_modules never enters Docker's build context. The host's
+# install is purely transient for the forge build's use.
+# --ignore-scripts skips postinstall hooks that could mutate files outside
+# of node_modules and bust the Docker cache.
+sudo -u ubuntu pnpm -C "$REPO_PATH" install --frozen-lockfile --ignore-scripts
 
 # ens-gateway reads StealthDeposit bytecode at runtime via loadStealthDepositBytecode();
 # `out/` is gitignored and foundry isn't in the base image, so build on host before compose.
