@@ -250,8 +250,22 @@ async function main() {
 
   // ── Queue setup ────────────────────────────────────────────────────────────
 
-  // Sweep concurrency is intentionally 1 — see createApp() comment.
-  const sweepQueue = new JobQueue(1, store)
+  // Sweep concurrency defaults to 1 because every sweep tx is signed by the
+  // same EOA — running multiple in parallel can race on the on-chain nonce.
+  // Operators can bump it for throughput when the sweep backlog grows; the
+  // process stays singleton, so concurrency is bounded by an in-process
+  // nonce allocator (TODO when SWEEP_CONCURRENCY > 1). Clamped to [1, 20]
+  // to keep a typo from exhausting Sepolia RPC quotas.
+  const sweepConcurrency = Math.max(
+    1,
+    Math.min(20, parseInt(process.env.SWEEP_CONCURRENCY ?? "1", 10) || 1),
+  )
+  if (sweepConcurrency !== 1) {
+    logger.warn(
+      `SWEEP_CONCURRENCY=${sweepConcurrency} — parallel sweeps require an in-process L1 nonce allocator that is not yet implemented; you may hit mempool collisions until that lands. Keep this at 1 unless you know what you're doing.`,
+    )
+  }
+  const sweepQueue = new JobQueue(sweepConcurrency, store)
   const withdrawQueue = new JobQueue(50, store)
 
   await recoverIncompleteJobs(

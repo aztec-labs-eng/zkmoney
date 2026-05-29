@@ -471,6 +471,10 @@ module "bridge_relayer" {
     # (obsidionFPC, tokenPortal, etc.) from this URL — without it the relayer
     # silently loads the prod testnet registry default.
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    # JobQueue concurrency for sweep handling. Default 1 because all sweeps
+    # share one L1 EOA; >1 needs the in-process nonce allocator (not yet
+    # built). Bump only with that context — see app.ts:251-266.
+    SWEEP_CONCURRENCY = "1"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["bridge-relayer"].arn_pattern]
