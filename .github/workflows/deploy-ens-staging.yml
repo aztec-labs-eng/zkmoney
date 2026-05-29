@@ -1,0 +1,222 @@
+# One-shot L1 ENS OffchainResolver deploy (staging). Run AFTER
+# deploy-contracts-staging so the L1 portal address is in the registry.
+#
+# Differs from deploy-ens-dev.yml in one substantive way: the gateway
+# response signer is a KMS-backed secp256k1 key (not a raw private key in
+# SSM). This workflow derives the Ethereum address that corresponds to
+# `alias/obsidion-staging-ens-gateway-signer` and passes it via
+# GATEWAY_SIGNER_ADDRESS to deploy-sepolia.ts, which then bakes that
+# address into the OffchainResolver constructor.
+#
+# After deploy, the resolver address is written back to SSM at
+# `/obsidion/staging/ens-gateway/RESOLVER_ADDRESS`; ens-gateway reads
+# this on next ECS task start (re-roll via deploy-backend-staging.yml or
+# `aws ecs update-service --force-new-deployment`).
+
+name: Deploy L1 ENS (staging)
+
+on:
+  workflow_dispatch:
+
+env:
+  # Staging gets its own ENS name to avoid colliding with dev / mainnet.
+  ENS_LABEL: zkmon-staging
+  ENS_SUBDOMAIN: kz
+  GATEWAY_URL: https://ens-gateway.staging.obsidion.xyz/ccip/{sender}/{data}
+  AZTEC_VERSION: 4.3.0-nightly.20260513
+  # Alias created by iac/modules/kms-signing-key. Address-only — no signing
+  # rights granted to the workflow's OIDC role; kms:Sign stays on the
+  # runtime ens-gateway task role.
+  KMS_SIGNER_ALIAS: alias/obsidion-staging-ens-gateway-signer
+  AWS_REGION: eu-west-2
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-ens-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy L1 ENS resolver
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30 # commit-reveal wait + a few txs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      # Needed for the workspace tsc chain through l1-bridge.
+      - name: Cache forge build (l1-bridge)
+        id: cache-forge
+        uses: actions/cache@v4
+        with:
+          path: packages/l1-bridge/out
+          key:
+            l1-bridge-forge-${{ hashFiles('packages/l1-bridge/src/**/*.sol',
+            'packages/l1-bridge/foundry.toml') }}
+
+      - name: Forge build (l1-bridge)
+        if: steps.cache-forge.outputs.cache-hit != 'true'
+        working-directory: packages/l1-bridge
+        run: forge build
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
+          fetch() {
+            local path="$1"; local key="$2"; local alias="${3:-}"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
+          }
+          fetch /obsidion/staging/common/  L1_RPC_URL SEPOLIA_RPC_URL
+          fetch /obsidion/staging/deploy/  DEPLOYER_PRIVATE_KEY
+
+          # Address registry URL — staging serves it from the
+          # address_registry CloudFront distribution. Read from a plain SSM
+          # parameter so this workflow doesn't have to know the URL shape.
+          fetch /obsidion/staging/common/  ADDRESS_REGISTRY_URL || true
+
+      # Derive the gateway-response signer address from the KMS key. The
+      # script shells out to `aws kms get-public-key` — the OIDC role has
+      # kms:GetPublicKey scoped to keys in this region.
+      - name: Derive KMS signer address
+        run: |
+          set -euo pipefail
+          addr=$(node iac/scripts/kms-eoa-address.mjs "$KMS_SIGNER_ALIAS")
+          if ! [[ "$addr" =~ ^0x[0-9a-fA-F]{40}$ ]]; then
+            echo "::error::kms-eoa-address.mjs returned unexpected output: $addr"
+            exit 1
+          fi
+          echo "GATEWAY_SIGNER_ADDRESS=$addr" >> "$GITHUB_ENV"
+          echo "::notice::Gateway signer address: $addr"
+
+      - name: Deploy L1 ENS resolver
+        working-directory: packages/backend/ens-gateway
+        env:
+          NETWORK: testnet
+        run: pnpm exec tsx scripts/deploy-sepolia.ts
+
+      - name: Upload deployment artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sepolia-ens-deployment
+          path: packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
+          if-no-files-found: error
+
+      # Gateway reads RESOLVER_ADDRESS from SSM at container start. Same
+      # shape as deploy-ens-dev — tier-stable, not in the per-release
+      # address registry.
+      - name: Publish resolver address to SSM
+        working-directory: packages/backend/ens-gateway/scripts
+        run: |
+          set -euo pipefail
+          resolver=$(jq -r .contracts.resolver sepolia-ens-deployment.json)
+          if [ -z "$resolver" ] || [ "$resolver" = "null" ]; then
+            echo "::error::Resolver address missing from sepolia-ens-deployment.json"
+            exit 1
+          fi
+          aws ssm put-parameter \
+            --region "$AWS_REGION" \
+            --name /obsidion/staging/ens-gateway/RESOLVER_ADDRESS \
+            --type SecureString \
+            --value "$resolver" \
+            --overwrite >/dev/null
+          {
+            echo "## SSM updated"
+            echo "- \`/obsidion/staging/ens-gateway/RESOLVER_ADDRESS\` = \`$resolver\`"
+            echo ""
+            echo "Re-roll ens-gateway via \`deploy-backend-staging\` (or"
+            echo "\`aws ecs update-service --force-new-deployment\`) so the new"
+            echo "resolver address takes effect."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summary
+        if: always()
+        run: |
+          set -euo pipefail
+          json=packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
+          if [ ! -f "$json" ]; then
+            echo "## ENS deploy failed before writing output" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          resolver=$(jq -r .contracts.resolver "$json")
+          domain=$(jq -r .ens.resolverDomain "$json")
+          parent=$(jq -r .ens.domain "$json")
+          signer=$(jq -r .gateway.signerAddress "$json")
+          gw=$(jq -r .gateway.url "$json")
+          {
+            echo "## L1 ENS deployment (staging)"
+            echo ""
+            echo "| Field | Value |"
+            echo "|---|---|"
+            echo "| Parent name | \`$parent\` |"
+            echo "| Resolver-bound subdomain | \`$domain\` |"
+            echo "| OffchainResolver | \`$resolver\` |"
+            echo "| Gateway signer (KMS) | \`$signer\` |"
+            echo "| Embedded gateway URL | \`$gw\` |"
+            echo "| Etherscan | https://sepolia.etherscan.io/address/$resolver |"
+          } >> "$GITHUB_STEP_SUMMARY"
