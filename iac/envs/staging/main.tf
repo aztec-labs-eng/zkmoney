@@ -1019,6 +1019,15 @@ resource "aws_route53_record" "address_registry" {
 
 # ─── OIDC role for CI ────────────────────────────────────────────────────────
 
+# The OIDC role's INLINE policy holds only grants that can be expressed
+# against static ARN patterns — no references to module outputs that
+# wouldn't exist yet during a -target=module.oidc bootstrap apply. Grants
+# tied to specific resource ARNs (address-registry bucket + CloudFront
+# distribution IDs) live in dedicated aws_iam_role_policy attachments
+# further down the file; each depends only on its target module + the
+# role itself. This lets Step 0 of the runbook truly create just the
+# OIDC role + ECR + SSM shells without pulling in the full CloudFront
+# dependency graph.
 data "aws_iam_policy_document" "staging_deploy" {
   statement {
     actions = [
@@ -1038,17 +1047,6 @@ data "aws_iam_policy_document" "staging_deploy" {
       variable = "kms:ViaService"
       values   = ["ssm.${var.aws_region}.amazonaws.com"]
     }
-  }
-
-  # address-registry write + invalidate
-  statement {
-    actions   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
-    resources = [module.address_registry.bucket_arn, "${module.address_registry.bucket_arn}/*"]
-  }
-
-  statement {
-    actions   = ["cloudfront:CreateInvalidation"]
-    resources = ["arn:aws:cloudfront::*:distribution/${module.address_registry.distribution_id}"]
   }
 
   # ECR push for service images
@@ -1083,13 +1081,6 @@ data "aws_iam_policy_document" "staging_deploy" {
   statement {
     actions   = ["iam:PassRole"]
     resources = ["arn:aws:iam::*:role/${local.name_prefix}-*"]
-  }
-
-  # CloudFront invalidation for ens-gateway after a deploy that changes
-  # cacheable paths (rare, but useful to have wired).
-  statement {
-    actions   = ["cloudfront:CreateInvalidation"]
-    resources = ["arn:aws:cloudfront::*:distribution/${module.ens_gateway_cloudfront.distribution_id}"]
   }
 
   # Lambda code roll: the deploy-lambdas-staging workflow builds zips via
@@ -1139,6 +1130,49 @@ module "oidc" {
   create_oidc_provider       = var.oidc_provider_arn == null
   existing_oidc_provider_arn = var.oidc_provider_arn
   inline_policy_json         = data.aws_iam_policy_document.staging_deploy.json
+}
+
+# Side-policies attached to the OIDC role for grants that reference dynamic
+# module-output ARNs. Split out of the inline policy so the inline policy
+# stays static-ARN-only and the OIDC bootstrap doesn't pull the full
+# CloudFront dependency graph (address-registry CDN, ens-gateway CDN, the
+# ALB origin under it, the WAF + ACM cert) into a -target apply.
+
+data "aws_iam_policy_document" "oidc_address_registry" {
+  # deploy-contracts-staging.yml writes /addresses/<version>.json +
+  # /addresses/latest.json to the bucket, then optionally creates an
+  # invalidation against the CDN.
+  statement {
+    actions   = ["s3:PutObject", "s3:GetObject", "s3:ListBucket"]
+    resources = [module.address_registry.bucket_arn, "${module.address_registry.bucket_arn}/*"]
+  }
+
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/${module.address_registry.distribution_id}"]
+  }
+}
+
+resource "aws_iam_role_policy" "oidc_address_registry" {
+  name   = "address-registry"
+  role   = module.oidc.role_name
+  policy = data.aws_iam_policy_document.oidc_address_registry.json
+}
+
+data "aws_iam_policy_document" "oidc_ens_gateway_invalidate" {
+  # Lets the workflow invalidate the ens-gateway CDN after a deploy that
+  # changes cacheable paths. Rare but operationally useful — keeps a CF
+  # cache from masking a fresh resolver address.
+  statement {
+    actions   = ["cloudfront:CreateInvalidation"]
+    resources = ["arn:aws:cloudfront::*:distribution/${module.ens_gateway_cloudfront.distribution_id}"]
+  }
+}
+
+resource "aws_iam_role_policy" "oidc_ens_gateway_invalidate" {
+  name   = "ens-gateway-invalidate"
+  role   = module.oidc.role_name
+  policy = data.aws_iam_policy_document.oidc_ens_gateway_invalidate.json
 }
 
 # ─── Outputs ─────────────────────────────────────────────────────────────────
