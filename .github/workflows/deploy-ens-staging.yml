@@ -46,6 +46,21 @@ jobs:
     timeout-minutes: 30 # commit-reveal wait + a few txs
     steps:
       - uses: actions/checkout@v4
+
+      # Noir paylink crates depend on @oxide/asserted_token_contract under
+      # vendor/oxide/; --recursive also pulls in l1-contracts/lib/nitro-validator
+      # which build-oxide-tee.mjs `forge build`s during l1-bridge's tsc prebuild.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      # packages/l1-bridge `forge build` reads lib/forge-std + lib/openzeppelin-contracts.
+      - name: Init l1-bridge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }

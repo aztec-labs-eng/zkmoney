@@ -57,6 +57,19 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/
+      # (paylink crates depend on @oxide/asserted_token_contract), and
+      # @obsidion/l1-bridge's tsc prebuild runs forge build inside
+      # vendor/oxide/l1-contracts/lib/nitro-validator — so the submodule
+      # MUST be initialized recursively before any contracts or sdk build.
+      # Pattern mirrors deploy-backend-dev.yml.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - id: short
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
