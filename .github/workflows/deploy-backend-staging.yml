@@ -80,6 +80,13 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # vendor/oxide/l1-contracts/package.json declares
+      # "packageManager": "yarn@4.5.2"; build-oxide-tee.mjs runs `yarn install`
+      # there during l1-bridge's tsc prebuild. Without corepack the runner's
+      # classic yarn 1.22.22 refuses with a packageManager-mismatch error.
+      - name: Enable Corepack
+        run: corepack enable
+
       # Split restore + save: a prefix-matched restore that returns a bad
       # tree is the failure mode the dev workflow hit; probing aztec-up
       # before re-installing recovers from that without thrashing the cache.

@@ -58,6 +58,13 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
 
+      # vendor/oxide/l1-contracts/package.json declares
+      # "packageManager": "yarn@4.5.2"; build-oxide-tee.mjs runs `yarn install`
+      # there during l1-bridge's tsc prebuild. Without corepack the runner's
+      # classic yarn 1.22.22 refuses with a packageManager-mismatch error.
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Install
         run: pnpm install --frozen-lockfile
 
