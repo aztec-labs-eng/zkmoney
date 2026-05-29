@@ -1118,18 +1118,31 @@ data "aws_iam_policy_document" "staging_deploy" {
   }
 }
 
+# Reuse the account-level GitHub OIDC provider. It's a singleton per AWS
+# account, so when dev + staging share an account (the common case) dev
+# created it first and staging just references it. The data lookup is
+# skipped when var.oidc_provider_arn is explicitly set as an override.
+data "aws_iam_openid_connect_provider" "github" {
+  count = var.oidc_provider_arn == null ? 1 : 0
+  url   = "https://token.actions.githubusercontent.com"
+}
+
 module "oidc" {
   source = "../../modules/github-oidc-role"
 
-  env                        = local.env
-  repo                       = var.github_repo
+  env  = local.env
+  repo = var.github_repo
   # Trust scoped to the `staging` GitHub environment. Branch eligibility is
   # controlled by the environment's deployment branch policy in repo
   # Settings, Environments, staging (not in IaC).
-  allowed_refs               = ["environment:staging"]
-  create_oidc_provider       = var.oidc_provider_arn == null
-  existing_oidc_provider_arn = var.oidc_provider_arn
-  inline_policy_json         = data.aws_iam_policy_document.staging_deploy.json
+  allowed_refs         = ["environment:staging"]
+  create_oidc_provider = false
+  existing_oidc_provider_arn = (
+    var.oidc_provider_arn != null
+    ? var.oidc_provider_arn
+    : data.aws_iam_openid_connect_provider.github[0].arn
+  )
+  inline_policy_json = data.aws_iam_policy_document.staging_deploy.json
 }
 
 # Side-policies attached to the OIDC role for grants that reference dynamic

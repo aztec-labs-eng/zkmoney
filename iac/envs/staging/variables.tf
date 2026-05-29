@@ -14,7 +14,23 @@ variable "github_repo" {
 }
 
 variable "oidc_provider_arn" {
-  description = "ARN of the existing GitHub OIDC provider. Null = create a new one (only one provider per account)."
+  description = <<-EOT
+    Optional ARN override for the GitHub OIDC provider. Default (null)
+    looks the provider up via data source — the right behavior when
+    another tier (dev) in the same account already owns the provider.
+
+    The OIDC provider for token.actions.githubusercontent.com is a
+    singleton per AWS account. If you're standing up staging in a
+    greenfield single-tier account where no provider exists yet, create
+    one out-of-band first:
+
+      aws iam create-open-id-connect-provider \\
+        --url https://token.actions.githubusercontent.com \\
+        --client-id-list sts.amazonaws.com \\
+        --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1
+
+    Or set this var to a literal ARN to short-circuit the data lookup.
+  EOT
   type        = string
   default     = null
 }
