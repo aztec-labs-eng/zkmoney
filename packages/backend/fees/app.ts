@@ -30,9 +30,11 @@ app.use((req, res, next) => {
 
 app.use(express.json())
 
-// Health check
-app.get("/fees/api/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() })
+// Health check. ECS target group + container healthCheck (iac/modules/
+// ecs-service) probe `/health` by default; the `/fees/api/health` form
+// stays for compose-era callers that may still hit it.
+app.get(["/health", "/fees/api/health"], (req, res) => {
+  res.json({ status: "ok", service: "fees", timestamp: new Date().toISOString() })
 })
 
 app.listen(PORT, () => {

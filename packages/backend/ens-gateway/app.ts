@@ -55,6 +55,10 @@ export function createApp(config: GatewayConfig): {
   shutdown: () => Promise<void>
 } {
   const app: Express = express()
+  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the
+  // real client IP from X-Forwarded-For instead of the CF edge address. Value
+  // of 1 (not `true`) prevents downstream callers from spoofing the header.
+  app.set("trust proxy", 1)
 
   app.use(
     cors({
