@@ -147,6 +147,12 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
           aws-region: ${{ env.AWS_REGION }}
 
+      # Fail fast if any SSM parameter under /obsidion/staging/* still holds
+      # the `REPLACE` sentinel — without this, deploys against an unseeded
+      # tier crash later at task boot with confusing Fr.fromString errors.
+      - name: Validate staging secrets
+        run: iac/scripts/validate-staging-secrets.sh
+
       - name: ECR login
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
