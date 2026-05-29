@@ -39,6 +39,14 @@ locals {
       # takes the KMS branch unconditionally). Leaving the shell out keeps
       # there from being a dormant PK slot an operator could later
       # populate by accident.
+      # Oxide v4.3.0 TEE signer config. Without these, resolveTeeSigner()
+      # falls back to backend="local" which requires TEE_SECP_SK (not set
+      # on staging) and crashes the relayer at boot. Same values as dev's
+      # testnet config — both tiers point at the same oxide-published
+      # enclave. See packages/backend/bridge-relayer/src/createRelayerBackend.ts
+      # resolveTeeSigner() for the runtime switch logic.
+      TEE_BACKEND          = "TEE signer backend: 'local' (sandbox) or 'remote' (testnet/prod)"
+      TEE_ENCLAVE_HTTP_URL = "Oxide enclave HTTP endpoint (testnet value: http://54.235.34.228:8080/rpc)"
     }
     fees = {
       # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated

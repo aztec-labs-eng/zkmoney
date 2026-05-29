@@ -274,10 +274,13 @@ done
 echo
 echo "==> Copying shared values from /obsidion/dev/"
 
-copy_from_dev "common/L1_RPC_URL"              "L1 RPC endpoint"
-copy_from_dev "deploy/GOOGLE_CLIENT_ID"        "Google OAuth client ID (add staging origins in console)"
-copy_from_dev "bridge-relayer/AZTEC_NODE_URL"  "Aztec testnet node URL"
-copy_from_dev "ens-gateway/ROLLUP_ID"          "L2 rollup ID"
+copy_from_dev "common/L1_RPC_URL"                    "L1 RPC endpoint"
+copy_from_dev "deploy/GOOGLE_CLIENT_ID"              "Google OAuth client ID (add staging origins in console)"
+copy_from_dev "bridge-relayer/AZTEC_NODE_URL"        "Aztec testnet node URL"
+# Oxide TEE signer config — same enclave for dev + staging (singleton per testnet).
+copy_from_dev "bridge-relayer/TEE_BACKEND"           "Oxide TEE signer backend (local|remote)"
+copy_from_dev "bridge-relayer/TEE_ENCLAVE_HTTP_URL"  "Oxide TEE enclave HTTP endpoint"
+copy_from_dev "ens-gateway/ROLLUP_ID"                "L2 rollup ID"
 
 # ── 4. Per-tier hardcoded strings ─────────────────────────────────────────────
 
