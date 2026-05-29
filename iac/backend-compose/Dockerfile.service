@@ -43,9 +43,10 @@ WORKDIR /repo
 RUN --mount=type=bind,source=.,target=/src,readonly \
     cp /src/pnpm-lock.yaml /src/pnpm-workspace.yaml /src/package.json /repo/ \
  && cd /src \
- && find packages -name 'package.json' \
+ && find packages vendor/oxide/yarn-project -name 'package.json' \
       -not -path '*/node_modules/*' \
       -not -path '*/dist/*' \
+      -not -path '*/dest/*' \
       -print0 \
     | tar --null -czf - -T - \
     | tar -xzf - -C /repo/
@@ -68,7 +69,11 @@ FROM ${NODE_IMAGE} AS build
 
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+# @obsidion/l1-bridge's tsc prebuild (build-oxide-tee.mjs) runs `yarn install`
+# under vendor/oxide/l1-contracts, whose package.json declares
+# "packageManager": "yarn@4.5.2". Pre-shim + activate yarn alongside pnpm so
+# the prebuild doesn't ENOENT on a missing `yarn` binary in the slim image.
+RUN corepack enable && corepack prepare pnpm@9.14.4 yarn@4.5.2 --activate
 
 WORKDIR /repo
 
@@ -84,6 +89,17 @@ COPY --from=deps /repo/packages ./packages
 # without it, `tsc -b` errors with TS5083 on the first package it walks.
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.json ./
 COPY packages packages
+
+# Vendored oxide TS packages are pnpm-workspace members (see
+# pnpm-workspace.yaml) imported by @obsidion/l1-bridge as
+# `@oxide/*` workspace:* deps. The runner already ran the SDK build
+# host-side (deploy-backend-staging.yml: "Build workspace dists"),
+# populating the sentinel files build-oxide-tee.mjs checks
+# (l1-contracts/node_modules/.yarn-state.yml, out/TEEPortal.sol/*,
+# yarn-project/l1-contracts/src/abis/*.ts, *_escape_door stubs).
+# Copying that tree in lets the in-container prebuild short-circuit
+# every yarn/forge step — no yarn or foundry needed inside the image.
+COPY vendor vendor
 
 # Build the SDK chain. pnpm walks workspace topology to compile in the right
 # order. tsbuildinfo is captured in each dist/ so an incremental rebuild on
@@ -124,6 +140,9 @@ RUN groupadd --system app \
 # invalidates when source changed.
 COPY --from=build --chown=app:app /repo/node_modules ./node_modules
 COPY --from=build --chown=app:app /repo/packages ./packages
+# `@oxide/*` workspace symlinks under node_modules point at
+# vendor/oxide/yarn-project/*; bridge-relayer imports them at runtime.
+COPY --from=build --chown=app:app /repo/vendor ./vendor
 
 # Workspace root manifests for the offline relink below.
 COPY --chown=app:app pnpm-lock.yaml pnpm-workspace.yaml package.json ./
