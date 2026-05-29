@@ -1070,7 +1070,14 @@ data "aws_iam_policy_document" "staging_deploy" {
     }
   }
 
-  # ECR push for service images
+  # ECR push for service images. BatchGetImage + GetDownloadUrlForLayer
+  # are required for buildx's post-push HEAD verification of pushed
+  # manifests (including the attestation manifest emitted by default
+  # provenance: mode=max), and for `cache-from=type=gha,scope=...` to
+  # read existing layer manifests when the ghactions cache has them.
+  # Without them buildx errors out with `403 Forbidden` on
+  # `HEAD /v2/<repo>/manifests/<digest>` even after the push itself
+  # succeeded.
   statement {
     actions = [
       "ecr:GetAuthorizationToken",
@@ -1081,6 +1088,8 @@ data "aws_iam_policy_document" "staging_deploy" {
       "ecr:UploadLayerPart",
       "ecr:DescribeRepositories",
       "ecr:DescribeImages",
+      "ecr:BatchGetImage",
+      "ecr:GetDownloadUrlForLayer",
     ]
     resources = ["*"]
   }
