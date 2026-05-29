@@ -16,13 +16,20 @@ locals {
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key (also used for ens-gateway sepolia setup scripts)"
+      # Wired into the email-registry contract at deploy time. deploy.ts:1574
+      # throws if either is unset when `emailRegistry` is in scope.
+      GOOGLE_CLIENT_ID = "Google OAuth client ID — wired into the deployed email-registry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
     }
     bridge-relayer = {
-      RELAYER_PRIVATE_KEY = "Bridge relayer L1 EOA private key"
-      AZTEC_NODE_URL      = "Aztec node URL the relayer connects to"
+      AZTEC_NODE_URL = "Aztec node URL the relayer connects to"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
+      # RELAYER_PRIVATE_KEY is intentionally absent: staging signs via KMS
+      # (env L1_EOA_KMS_KEY_ARN is set on the task definition, so app.ts
+      # takes the KMS branch unconditionally). Leaving the shell out keeps
+      # there from being a dormant PK slot an operator could later
+      # populate by accident.
     }
     fees = {
       # Empty after alpha's FPC refactor (commit 0eb2285e2) consolidated
@@ -33,9 +40,9 @@ locals {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       # No admin key on email-registry HTTP — that lives in email-registry-jwk.
       DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
-      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.obsidion.xyz,obsidion.xyz)"
+      ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.zk.money,zk.money)"
       # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
-      EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.obsidion.xyz/email)"
+      EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.zk.money/email)"
     }
     email-registry-jwk = {
       # ADMIN_SECRET_KEY comes from /common/. Service-specific keys would
@@ -47,7 +54,15 @@ locals {
       MAILGUN_FROM    = "Mailgun From: header"
     }
     ens-gateway = {
-      GATEWAY_SIGNER_PRIVATE_KEY = "ENS CCIP-Read response signer (reused by ens-gateway-poller worker)"
+      # GATEWAY_SIGNER_PRIVATE_KEY is intentionally absent: staging signs
+      # CCIP-Read responses via KMS (env GATEWAY_SIGNER_KMS_KEY_ARN is set
+      # on both the ens-gateway service and the poller worker, so
+      # loadConfig() takes the KMS branch). deploy-ens-staging derives
+      # the address via iac/scripts/kms-eoa-address.mjs and bakes it into
+      # the OffchainResolver — neither runtime nor deploy needs the PK.
+      #
+      # Written by deploy-ens-staging after resolver deploy; "REPLACE" sentinel = no resolver yet.
+      RESOLVER_ADDRESS = "L1 OffchainResolver contract address (0x-prefixed, 42 chars)"
       # L2 rollup id the tag resolver uses to scope tag lookups (e.g. testnet rollup id).
       # Empty string disables tag scoping; production should set explicitly.
       ROLLUP_ID = "L2 rollup id used by the tag resolver"
@@ -76,12 +91,26 @@ module "secrets" {
 
 # ─── Foundational shared layer ───────────────────────────────────────────────
 
+# AWS-managed prefix list of CloudFront origin-facing IPs. Used to lock
+# down the ALB SG so only CloudFront edge nodes can reach origin TCP —
+# direct ALB-hostname hits get RST. Region-scoped: the resolved ID below
+# is the staging-region ID for the global CloudFront PL.
+data "aws_ec2_managed_prefix_list" "cloudfront_origins" {
+  name = "com.amazonaws.global.cloudfront.origin-facing"
+}
+
 module "core" {
   source = "../../modules/core-backend"
 
   name_prefix         = local.name_prefix
   azs                 = var.azs
-  alb_certificate_arn = var.alb_certificate_arn
+  alb_certificate_arn = aws_acm_certificate_validation.alb.certificate_arn
+
+  # Every public hostname goes through CloudFront; the ALB only ever sees
+  # connections from CloudFront edges. Empty list = world-open (bring-up
+  # fallback). Until then there's no way to bypass the CloudFront WAF by
+  # hitting the ALB DNS directly.
+  alb_ingress_prefix_list_ids = [data.aws_ec2_managed_prefix_list.cloudfront_origins.id]
 
   # Staging defaults: cost-optimized, single-AZ RDS, single NAT.
   single_nat_gateway     = true
@@ -96,9 +125,12 @@ module "core" {
 module "address_registry" {
   source = "../../modules/address-registry"
 
-  bucket_name         = var.address_registry_bucket_name
-  aliases             = var.address_registry_aliases
-  acm_certificate_arn = var.address_registry_acm_certificate_arn
+  bucket_name = var.address_registry_bucket_name
+  # Mirrors dev's `addresses.<zone>` shape. ContractService.fetchAddressesForRegistry()
+  # resolves https://addresses.staging.zk.money/addresses/latest.json. Override
+  # via a different alias only if you want a non-conventional registry hostname.
+  aliases             = ["addresses.${var.service_domain_zone}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
 }
 
 # ─── Shared ECR repo (one per tier) ──────────────────────────────────────────
@@ -209,8 +241,9 @@ module "ens_gateway" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # KMS resource + IAM are wired ahead of the code swap from privateKeyToAccount → kmsAccount.
-    # Until that lands, ens-gateway still signs with GATEWAY_SIGNER_PRIVATE_KEY from the secret bundle.
+    # ens-gateway's runtime CCIP-Read signer: KMS-backed secp256k1 key,
+    # never leaves the HSM. The companion poller worker (below) reads the
+    # same env var and shares the key.
     GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
     # The poller runs as its own worker (module.ens_gateway_poller below);
     # turn off the embedded one so only one process advances the cursor.
@@ -295,7 +328,7 @@ module "ens_gateway_cloudfront" {
   origin_domain_name = module.core.alb_dns_name
 
   aliases             = ["ens-gateway.${var.service_domain_suffix}"]
-  acm_certificate_arn = var.cloudfront_certificate_arn_us_east_1
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
 
   web_acl_arn = module.waf_cloudfront.web_acl_arn
 
@@ -316,14 +349,58 @@ module "ens_gateway_cloudfront" {
   }
 }
 
+# fees and email-registry CloudFronts. Same shape as ens-gateway minus the
+# cache: every request is mutating (or at least not safe to cache without
+# explicit per-route opt-in), so TTL=0. Reason for fronting them at all:
+# uniform CloudFront WAF coverage + the ALB SG is locked to the
+# CloudFront prefix list, so direct ALB-hostname hits get RST.
+
+module "fees_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name               = "${local.name_prefix}-fees"
+  comment            = "fees edge (TTL=0, mutating)"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["fees.${var.service_domain_suffix}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+
+  # Forward Host so the ALB listener rule matches on the public hostname.
+  forward_headers = ["Host", "Authorization", "Origin"]
+
+  cache_ttl       = { min = 0, default = 0, max = 0 }
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+  cached_methods  = ["GET", "HEAD"]
+}
+
+module "email_registry_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name               = "${local.name_prefix}-email-registry"
+  comment            = "email-registry edge (TTL=0, mutating)"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["email-registry.${var.service_domain_suffix}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+  web_acl_arn         = module.waf_cloudfront.web_acl_arn
+
+  forward_headers = ["Host", "Authorization", "Origin"]
+
+  cache_ttl       = { min = 0, default = 0, max = 0 }
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+  cached_methods  = ["GET", "HEAD"]
+}
+
 # ── bridge-relayer ───────────────────────────────────────────────────────────
 # Internal HTTP service. Receives /sweep dispatches from ens-gateway-poller,
 # signs L1 transactions, manages the L1 EOA nonce. Singleton (singleton matches
 # singleton-nonce) until C.11 advisory-lock leader election.
 #
-# L1 EOA key lives in KMS. The single most sensitive key in the system never leaves the
-# HSM. Service code calls KMS.Sign instead of holding RELAYER_PRIVATE_KEY in
-# process memory.
+# L1 EOA key lives in KMS. The single most sensitive key in the system
+# never leaves the HSM. Service code calls KMS.Sign via createKmsAccount
+# (packages/backend/bridge-relayer/src/utils/kmsAccount.ts) — no raw
+# private key in process memory, no RELAYER_PRIVATE_KEY in SSM either.
 
 module "bridge_relayer_l1_eoa" {
   source = "../../modules/kms-signing-key"
@@ -349,8 +426,9 @@ module "bridge_relayer" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # KMS resource + IAM are wired ahead of the code swap from privateKeyToAccount → kmsAccount.
-    # Until that lands, bridge-relayer still signs L1 txs with RELAYER_PRIVATE_KEY.
+    # bridge-relayer's runtime L1 signer: KMS-backed secp256k1 key. app.ts
+    # constructs a viem LocalAccount via createKmsAccount and plumbs it
+    # through SweepManager + L1Withdrawer; no PK ever enters env.
     L1_EOA_KMS_KEY_ARN = module.bridge_relayer_l1_eoa.key_arn
   }
 
@@ -377,22 +455,14 @@ resource "aws_iam_role_policy" "bridge_relayer_kms_sign" {
   policy = data.aws_iam_policy_document.bridge_relayer_kms_sign.json
 }
 
-# ─── WAF (regional + cloudfront) ─────────────────────────────────────────────
-# Rate limiting + OWASP / IP-rep managed rules at the edge. Two ACLs because WAFv2 scopes can't mix.
-
-module "waf_alb" {
-  source = "../../modules/waf-managed"
-
-  name        = "${local.name_prefix}-alb"
-  description = "Regional WAF for the public ALB (fees, email-registry HTTP)"
-  scope       = "REGIONAL"
-  alb_arn     = module.core.alb_arn
-
-  # Staging defaults; tune per-tier. Anonymous IP block off in staging so
-  # corporate VPN traffic isn't dropped during demos.
-  rate_limit_per_5min = 2000
-  block_anonymous_ips = false
-}
+# ─── WAF ─────────────────────────────────────────────────────────────────────
+# Single CloudFront-scoped WAF: every public service is fronted by CloudFront,
+# so all public traffic is filtered at the edge before reaching the ALB. The
+# ALB security group additionally restricts ingress to the CloudFront managed
+# prefix list (see local.cloudfront_prefix_list + module.core wiring), so
+# direct ALB-hostname hits get TCP RST rather than reaching application code.
+# The regional waf_alb module was dropped — defense-in-depth duplication was
+# only useful while fees/email-registry served traffic ALB-direct.
 
 module "waf_cloudfront" {
   source = "../../modules/waf-managed"
@@ -450,8 +520,14 @@ module "email_registry" {
 # JWK cron — same image, jwk-cron.ts entry. Holds ADMIN_SECRET_KEY via a
 # distinct runtime secret bundle; the HTTP service has no access to it because
 # its task role is granted only its own secret ARN.
+#
+# Shape: EventBridge Scheduler fires a one-shot Fargate task on the hour.
+# The application code (jwk-cron.ts) detects ONE_SHOT=true and exits after a
+# single sync; without that env var it would run node-cron in-container
+# forever (the dev tier still does that). Replaces an ecs-worker with
+# desired_count=1 + in-process node-cron — same cadence, less idle compute.
 module "email_registry_jwk_cron" {
-  source = "../../modules/ecs-worker"
+  source = "../../modules/eventbridge-cron-task"
 
   name        = "email-registry-jwk-cron"
   name_prefix = local.name_prefix
@@ -459,11 +535,16 @@ module "email_registry_jwk_cron" {
   image   = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
   command = ["node", "--import", "tsx", "jwk-cron.ts"]
 
+  # Hourly on the hour, UTC. Matches the prior in-container `cron.schedule("0 * * * *")`.
+  schedule_expression = "cron(0 * * * ? *)"
+
   env = {
     NETWORK                 = "testnet"
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # Application contract: jwk-cron.ts exits after a single sync when this is set.
+    ONE_SHOT = "true"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry-jwk"].arn_pattern]
@@ -507,7 +588,7 @@ module "mailgun_consumer" {
   zip_path        = var.mailgun_lambda_zip_path
   zip_source_hash = filebase64sha256(var.mailgun_lambda_zip_path)
   handler         = "index.handler"
-  runtime         = "nodejs20.x"
+  runtime         = "nodejs22.x"
 
   queue_arn           = module.mailgun_queue.arn
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["mailgun-deliver"].arn_pattern]
@@ -562,7 +643,7 @@ module "paylink_get" {
   zip_path        = var.paylink_get_lambda_zip_path
   zip_source_hash = filebase64sha256(var.paylink_get_lambda_zip_path)
   handler         = "index.handler"
-  runtime         = "nodejs20.x"
+  runtime         = "nodejs22.x"
   memory_mb       = 256
   timeout_seconds = 5
 
@@ -586,7 +667,7 @@ module "paylink_store" {
   zip_path        = var.paylink_store_lambda_zip_path
   zip_source_hash = filebase64sha256(var.paylink_store_lambda_zip_path)
   handler         = "index.handler"
-  runtime         = "nodejs20.x"
+  runtime         = "nodejs22.x"
   memory_mb       = 256
   timeout_seconds = 5
 
@@ -722,7 +803,7 @@ module "paylink_cloudfront" {
   origin_domain_name = replace(aws_apigatewayv2_api.paylink.api_endpoint, "https://", "")
 
   aliases             = ["paylink.${var.service_domain_suffix}"]
-  acm_certificate_arn = var.cloudfront_certificate_arn_us_east_1
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
 
   web_acl_arn = module.waf_cloudfront.web_acl_arn
 
@@ -751,14 +832,84 @@ data "aws_route53_zone" "service" {
   name = var.service_domain_zone
 }
 
+# ─── ACM certs (eu-west-2 ALB + us-east-1 CloudFront) ──────────────────────────
+# Two certs for the same wildcard SAN, because:
+#   - ALB consumes certs in its own region (eu-west-2 here).
+#   - CloudFront only consumes us-east-1 certs.
+# DNS-validated against the staging hosted zone. The zone itself is still
+# provisioned out-of-band (NS delegation from the parent), but cert lifecycle
+# now lives in IaC.
+
+resource "aws_acm_certificate" "alb" {
+  domain_name       = "*.${var.service_domain_zone}"
+  validation_method = "DNS"
+
+  lifecycle { create_before_destroy = true }
+}
+
+resource "aws_route53_record" "alb_validation" {
+  for_each = {
+    for dvo in aws_acm_certificate.alb.domain_validation_options :
+    dvo.domain_name => {
+      name   = dvo.resource_record_name
+      record = dvo.resource_record_value
+      type   = dvo.resource_record_type
+    }
+  }
+
+  zone_id         = data.aws_route53_zone.service.zone_id
+  name            = each.value.name
+  type            = each.value.type
+  records         = [each.value.record]
+  ttl             = 60
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "alb" {
+  certificate_arn         = aws_acm_certificate.alb.arn
+  validation_record_fqdns = [for r in aws_route53_record.alb_validation : r.fqdn]
+}
+
+resource "aws_acm_certificate" "edge" {
+  provider          = aws.us_east_1
+  domain_name       = "*.${var.service_domain_zone}"
+  validation_method = "DNS"
+
+  lifecycle { create_before_destroy = true }
+}
+
+resource "aws_route53_record" "edge_validation" {
+  for_each = {
+    for dvo in aws_acm_certificate.edge.domain_validation_options :
+    dvo.domain_name => {
+      name   = dvo.resource_record_name
+      record = dvo.resource_record_value
+      type   = dvo.resource_record_type
+    }
+  }
+
+  zone_id         = data.aws_route53_zone.service.zone_id
+  name            = each.value.name
+  type            = each.value.type
+  records         = [each.value.record]
+  ttl             = 60
+  allow_overwrite = true
+}
+
+resource "aws_acm_certificate_validation" "edge" {
+  provider                = aws.us_east_1
+  certificate_arn         = aws_acm_certificate.edge.arn
+  validation_record_fqdns = [for r in aws_route53_record.edge_validation : r.fqdn]
+}
+
 resource "aws_route53_record" "fees" {
   zone_id = data.aws_route53_zone.service.zone_id
   name    = "fees.${var.service_domain_suffix}"
   type    = "A"
 
   alias {
-    name                   = module.core.alb_dns_name
-    zone_id                = module.core.alb_zone_id
+    name                   = module.fees_cloudfront.distribution_domain
+    zone_id                = module.fees_cloudfront.hosted_zone_id
     evaluate_target_health = false
   }
 }
@@ -769,8 +920,8 @@ resource "aws_route53_record" "email_registry" {
   type    = "A"
 
   alias {
-    name                   = module.core.alb_dns_name
-    zone_id                = module.core.alb_zone_id
+    name                   = module.email_registry_cloudfront.distribution_domain
+    zone_id                = module.email_registry_cloudfront.hosted_zone_id
     evaluate_target_health = false
   }
 }
@@ -799,14 +950,13 @@ resource "aws_route53_record" "paylink" {
   }
 }
 
-# One record per configured alias on the address-registry CloudFront. Z2FDTNDATAQYW2
-# is CloudFront's fixed alias hosted-zone ID; the address-registry module doesn't
-# export hosted_zone_id today (cloudfront-origin does), so it's inlined here.
+# A record for the address-registry CloudFront. Single alias —
+# `addresses.<zone>` (mirrors dev). Z2FDTNDATAQYW2 is CloudFront's fixed
+# alias hosted-zone ID; the address-registry module doesn't export
+# hosted_zone_id today (cloudfront-origin does), so it's inlined here.
 resource "aws_route53_record" "address_registry" {
-  for_each = toset(var.address_registry_aliases)
-
   zone_id = data.aws_route53_zone.service.zone_id
-  name    = each.value
+  name    = "addresses.${var.service_domain_zone}"
   type    = "A"
 
   alias {
@@ -890,6 +1040,40 @@ data "aws_iam_policy_document" "staging_deploy" {
     actions   = ["cloudfront:CreateInvalidation"]
     resources = ["arn:aws:cloudfront::*:distribution/${module.ens_gateway_cloudfront.distribution_id}"]
   }
+
+  # Lambda code roll: the deploy-lambdas-staging workflow builds zips via
+  # esbuild and pushes via `aws lambda update-function-code` directly. TF
+  # drifts on `filename`/`source_code_hash` until tfvars are re-pointed at
+  # the freshly-built zip — operationally cheap to accept until the future
+  # S3-backed code source lands.
+  statement {
+    actions = [
+      "lambda:UpdateFunctionCode",
+      "lambda:GetFunction",
+      "lambda:GetFunctionConfiguration",
+    ]
+    resources = ["arn:aws:lambda:${var.aws_region}:*:function:${local.name_prefix}-*"]
+  }
+
+  # KMS public-key read: the deploy-ens-staging workflow derives the
+  # gateway signer's Ethereum address from the KMS key so the deploy
+  # script can bake it into the OffchainResolver. Read-only metadata; the
+  # actual kms:Sign permission stays on the runtime task role, not here.
+  statement {
+    actions = [
+      "kms:GetPublicKey",
+      "kms:DescribeKey",
+    ]
+    resources = ["arn:aws:kms:${var.aws_region}:*:key/*"]
+  }
+
+  # SSM write: deploy-ens-staging publishes the resolver address back to
+  # the gateway's runtime secret bundle. Scoped to the single key so the
+  # role can't accidentally clobber any other secret.
+  statement {
+    actions   = ["ssm:PutParameter"]
+    resources = ["arn:aws:ssm:${var.aws_region}:*:parameter/obsidion/staging/ens-gateway/RESOLVER_ADDRESS"]
+  }
 }
 
 module "oidc" {
@@ -924,7 +1108,7 @@ output "secret_path_prefixes" {
 }
 
 output "alb_dns_name" {
-  description = "ALB DNS name. Public service records are wired in Route53 via aws_route53_record.fees / .email_registry; this output is kept for ad-hoc diagnostics."
+  description = "Internal ALB DNS. Origin for every CloudFront distribution; no public Route53 records point here directly. Kept for ad-hoc diagnostics (curl from inside the VPC, e.g. via the bastion)."
   value       = module.core.alb_dns_name
 }
 
@@ -993,12 +1177,30 @@ output "mailgun_consumer_log_group" {
   value       = module.mailgun_consumer.log_group_name
 }
 
-output "waf_alb_acl_arn" {
-  value = module.waf_alb.web_acl_arn
+output "waf_cloudfront_acl_arn" {
+  description = "Single CloudFront-scoped WAF covers every public service. The regional waf_alb was retired when fees + email-registry moved behind CloudFront."
+  value       = module.waf_cloudfront.web_acl_arn
 }
 
-output "waf_cloudfront_acl_arn" {
-  value = module.waf_cloudfront.web_acl_arn
+output "fees_cloudfront_domain" {
+  description = "Public CDN domain for fees. The fees.<service_domain_suffix> Route53 ALIAS points here automatically."
+  value       = module.fees_cloudfront.distribution_domain
+}
+
+output "email_registry_cloudfront_domain" {
+  description = "Public CDN domain for email-registry. The email-registry.<service_domain_suffix> Route53 ALIAS points here automatically."
+  value       = module.email_registry_cloudfront.distribution_domain
+}
+
+output "service_cloudfront_distribution_ids" {
+  description = "Map of public service → CloudFront distribution ID. Use for invalidations (`aws cloudfront create-invalidation --distribution-id ...`)."
+  value = {
+    "fees"           = module.fees_cloudfront.distribution_id
+    "email-registry" = module.email_registry_cloudfront.distribution_id
+    "ens-gateway"    = module.ens_gateway_cloudfront.distribution_id
+    "paylink"        = module.paylink_cloudfront.distribution_id
+    "addresses"      = module.address_registry.distribution_id
+  }
 }
 
 output "paylink_table_name" {

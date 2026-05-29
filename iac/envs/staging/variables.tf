@@ -26,17 +26,9 @@ variable "address_registry_bucket_name" {
   type        = string
 }
 
-variable "address_registry_aliases" {
-  description = "CNAMEs for the CloudFront distribution. Empty to use the default *.cloudfront.net domain."
-  type        = list(string)
-  default     = []
-}
-
-variable "address_registry_acm_certificate_arn" {
-  description = "ACM cert ARN in us-east-1, required when address_registry_aliases is non-empty."
-  type        = string
-  default     = null
-}
+# Address-registry alias and cert are no longer inputs: the alias is
+# hardcoded to `addresses.<service_domain_zone>` (mirrors dev) and the
+# cert is the us-east-1 wildcard provisioned in main.tf.
 
 # ─── core-backend ────────────────────────────────────────────────────────────
 
@@ -46,27 +38,23 @@ variable "azs" {
   default     = ["eu-west-2a", "eu-west-2b"]
 }
 
-variable "alb_certificate_arn" {
-  description = "ACM cert ARN in var.aws_region for *.staging.obsidion.xyz (or whatever domain fronts the ALB)."
-  type        = string
-}
+# alb_certificate_arn is no longer an input — main.tf provisions the cert
+# in eu-west-2 via aws_acm_certificate.alb + DNS validation against
+# service_domain_zone.
 
 variable "service_domain_suffix" {
-  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. fees.staging.obsidion.xyz."
+  description = "Hostname suffix for ALB-routed services. Each service gets <name>.<suffix>, e.g. fees.staging.zk.money."
   type        = string
 }
 
 variable "service_domain_zone" {
-  description = "Hosted-zone apex where service DNS records live (e.g. `staging.obsidion.xyz`). The zone is provisioned out-of-band via NS delegation from the parent account; Terraform discovers its zone ID via data source. Usually equal to service_domain_suffix; can differ if records sit in a parent zone with no subdomain delegation."
+  description = "Hosted-zone apex where service DNS records live (e.g. `staging.zk.money`). The zone is provisioned out-of-band via NS delegation from the parent account; Terraform discovers its zone ID via data source. Usually equal to service_domain_suffix; can differ if records sit in a parent zone with no subdomain delegation."
   type        = string
 }
 
-# ─── CloudFront in front of services ─────────────────────────────────────────
-
-variable "cloudfront_certificate_arn_us_east_1" {
-  description = "ACM cert ARN in us-east-1 covering the public CloudFront aliases (e.g. ens-gateway.staging.obsidion.xyz). Required because CloudFront only consumes us-east-1 certs."
-  type        = string
-}
+# cloudfront_certificate_arn_us_east_1 is no longer an input — main.tf
+# provisions the cert in us-east-1 via aws_acm_certificate.edge + DNS
+# validation against service_domain_zone (same SAN as the ALB cert).
 
 # ─── Service image tags ──────────────────────────────────────────────────────
 
