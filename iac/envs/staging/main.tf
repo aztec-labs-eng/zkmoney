@@ -231,6 +231,13 @@ module "ens_gateway_signing_key" {
 
   name        = "${local.name_prefix}-ens-gateway-signer"
   description = "ens-gateway CCIP-Read response signer (EIP-191 / secp256k1)"
+  # BYOK so we can import an existing secp256k1 key (e.g. the dev gateway
+  # signer that's already registered on the OffchainResolver) instead of
+  # using AWS-generated material that would mint a fresh EOA. After
+  # terraform apply, key is in PendingImport — run
+  # iac/scripts/kms-import-material.sh against it before any ens-gateway
+  # task tries to sign.
+  byok = true
   # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
   # (attached after the task role exists).
 }
@@ -444,6 +451,12 @@ module "bridge_relayer_l1_eoa" {
 
   name        = "${local.name_prefix}-bridge-relayer-l1-eoa"
   description = "bridge-relayer L1 EOA signer (secp256k1). Signs sweeps, withdraws, deposits."
+  # BYOK so we can import an existing already-Sepolia-funded relayer
+  # private key — preserves the on-chain EOA address, no faucet round-
+  # trip. After terraform apply, key is in PendingImport — run
+  # iac/scripts/kms-import-material.sh against it before any L1 tx will
+  # sign.
+  byok = true
   # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
   # below (attached after the task role exists).
 }
