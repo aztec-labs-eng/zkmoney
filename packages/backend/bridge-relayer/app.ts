@@ -45,6 +45,7 @@ import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { retryWithBackoff } from "../src/retry.js"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -174,6 +175,40 @@ async function main() {
 
   if (!config.adminSecretKey) throw new Error("ADMIN_SECRET_KEY env var is required")
 
+  // ── HTTP server: bind /health first so ECS sees the task as alive ────────
+  // while the heavy node/L1 init runs. Without this, a transient Aztec
+  // node outage at task boot turned into a tight ECS crashloop.
+  const app: Express = express()
+  // Trust exactly one proxy hop (Cloud Map → ALB or direct intra-VPC) so
+  // any rate-limiting middleware reads the real client IP.
+  app.set("trust proxy", 1)
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      methods: ["GET", "POST", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+      preflightContinue: false,
+      optionsSuccessStatus: 204,
+    }),
+  )
+  app.use(express.json())
+  // Shallow liveness — process is up. Independent of whether the Aztec
+  // node + DB + L1 connection have finished initializing.
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", service: "bridge-relayer" })
+  })
+  // Readiness — true once heavy init has completed. ECS uses /health;
+  // external monitoring + automated rollouts watch /ready.
+  let ready = false
+  app.get("/ready", (_req, res) => {
+    if (ready) res.json({ status: "ready" })
+    else res.status(503).json({ status: "initializing" })
+  })
+  const server = app.listen(config.port, () => {
+    logger.info(`HTTP server listening on http://localhost:${config.port} (initializing…)`)
+  })
+
   // ── L1/L2 addresses from ContractService (address registry) ───────────────
 
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
@@ -185,7 +220,15 @@ async function main() {
     undefined,
     config.addressRegistryUrl,
   )
-  const l1 = await cs.getL1Addresses()
+  const l1 = await retryWithBackoff(() => cs.getL1Addresses(), {
+    description: "ContractService.getL1Addresses",
+    onRetry: (err, attempt, nextDelayMs) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      logger.warn(
+        `getL1Addresses attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+      )
+    },
+  })
   logger.info(`L1 addresses loaded from ContractService (${config.network})`)
 
   const PORTAL_ADDRESS = l1.portal as Address
@@ -215,28 +258,43 @@ async function main() {
   const store = new PgRelayerStore(pool)
 
   // ── BridgeService setup ────────────────────────────────────────────────────
+  // createRelayerBackend connects to the Aztec node + L1 RPC eagerly; both
+  // can be transiently unavailable at task startup. Retry with backoff so
+  // brief outages don't crashloop the container.
 
-  const { bridgeService, sponsoredFeePaymentMethod } = await createRelayerBackend(
+  const { bridgeService, sponsoredFeePaymentMethod } = await retryWithBackoff(
+    () =>
+      createRelayerBackend(
+        {
+          aztecNodeUrl: config.aztecNodeUrl,
+          relayerPrivateKey: config.relayerPrivateKey,
+          l1RpcUrl: config.l1RpcUrl,
+          l1ChainId: config.l1ChainId,
+          l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
+          portalAddress: PORTAL_ADDRESS,
+          tokenAddress: L1_TOKEN_ADDRESS,
+          l2BridgeAddress: L2_BRIDGE_ADDRESS,
+          l2TokenAddress: L2_TOKEN_ADDRESS,
+          l2TimeoutSeconds: 2400,
+          network: config.network,
+          factoryAddress: FACTORY_ADDRESS,
+          adminSecretKey: config.adminSecretKey,
+          relayerSecretKey: config.relayerSecretKey,
+          sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
+          logScanChunkBlocks: config.logScanChunkBlocks,
+          logScanLookbackBlocks: config.logScanLookbackBlocks,
+        },
+        store,
+      ),
     {
-      aztecNodeUrl: config.aztecNodeUrl,
-      relayerPrivateKey: config.relayerPrivateKey,
-      l1RpcUrl: config.l1RpcUrl,
-      l1ChainId: config.l1ChainId,
-      l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
-      portalAddress: PORTAL_ADDRESS,
-      tokenAddress: L1_TOKEN_ADDRESS,
-      l2BridgeAddress: L2_BRIDGE_ADDRESS,
-      l2TokenAddress: L2_TOKEN_ADDRESS,
-      l2TimeoutSeconds: 2400,
-      network: config.network,
-      factoryAddress: FACTORY_ADDRESS,
-      adminSecretKey: config.adminSecretKey,
-      relayerSecretKey: config.relayerSecretKey,
-      sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
-      logScanChunkBlocks: config.logScanChunkBlocks,
-      logScanLookbackBlocks: config.logScanLookbackBlocks,
+      description: "createRelayerBackend",
+      onRetry: (err, attempt, nextDelayMs) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        logger.warn(
+          `createRelayerBackend attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+        )
+      },
     },
-    store,
   )
 
   const relayerAddress = bridgeService.getRelayerAddress()
@@ -277,20 +335,23 @@ async function main() {
     logger,
   )
 
-  // ── HTTP server ────────────────────────────────────────────────────────────
+  // ── Mount full route surface (HTTP server already listening above) ────────
+  // /health was bound pre-init so ECS sees the task as alive during boot;
+  // /sweep + /withdraw + /balance go on now that bridgeService is ready.
+  app.use(createHealthRouter({ bridgeService }))
+  app.use("/sweep", createSweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod: sponsoredFeePaymentMethod }))
+  app.use("/withdraw", createWithdrawRouter({ store, bridgeService, withdrawQueue }))
 
-  const app = createApp(bridgeService, store, sweepQueue, withdrawQueue, sponsoredFeePaymentMethod)
-
-  const server = app.listen(config.port, () => {
-    logger.info(`Server listening on http://localhost:${config.port}`)
-    logger.info("Endpoints:")
-    logger.info("  GET  /health               - Health check")
-    logger.info("  GET  /balance/:eoaAddress  - Check balance")
-    logger.info("  POST /sweep                - Queue stealth CREATE2 sweep+claim job")
-    logger.info("  GET  /sweep/:jobId         - Poll sweep job")
-    logger.info("  POST /withdraw             - Queue L2→L1 withdrawal job")
-    logger.info("  GET  /withdraw/:jobId      - Poll withdrawal job")
-  })
+  ready = true
+  logger.info("Relayer ready — full route surface live")
+  logger.info("Endpoints:")
+  logger.info("  GET  /health               - Liveness (always on)")
+  logger.info("  GET  /ready                - Readiness (true post-init)")
+  logger.info("  GET  /balance/:eoaAddress  - Check balance")
+  logger.info("  POST /sweep                - Queue stealth CREATE2 sweep+claim job")
+  logger.info("  GET  /sweep/:jobId         - Poll sweep job")
+  logger.info("  POST /withdraw             - Queue L2→L1 withdrawal job")
+  logger.info("  GET  /withdraw/:jobId      - Poll withdrawal job")
 
   // ── Graceful shutdown ──────────────────────────────────────────────────────
 
