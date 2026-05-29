@@ -299,6 +299,24 @@ resource "aws_iam_role_policy" "ens_gateway_kms_sign" {
   policy = data.aws_iam_policy_document.ens_gateway_kms_sign.json
 }
 
+# Poller gets read-only KMS (GetPublicKey/DescribeKey only) — loadConfig()
+# constructs a signer eagerly when GATEWAY_SIGNER_KMS_KEY_ARN is set, which
+# calls GetPublicKey to derive the Ethereum address. The poller dispatches
+# sweeps to the bridge-relayer rather than signing CCIP-Read responses
+# itself, so kms:Sign is not granted here.
+data "aws_iam_policy_document" "ens_gateway_poller_kms_read" {
+  statement {
+    actions   = ["kms:GetPublicKey", "kms:DescribeKey"]
+    resources = [module.ens_gateway_signing_key.key_arn]
+  }
+}
+
+resource "aws_iam_role_policy" "ens_gateway_poller_kms_read" {
+  name   = "kms-read"
+  role   = module.ens_gateway_poller.task_role_name
+  policy = data.aws_iam_policy_document.ens_gateway_poller_kms_read.json
+}
+
 # ens-gateway sweep poller — same image, different entry. Singleton; pinned
 # to FARGATE (no Spot) because mid-tick interruption costs us nothing for
 # the next tick (cursor doesn't advance until success), but the reconcile
@@ -320,6 +338,11 @@ module "ens_gateway_poller" {
     AWS_REGION              = var.aws_region
     RELAYER_URL             = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
     ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    # loadConfig() throws if neither GATEWAY_SIGNER_PRIVATE_KEY nor this is
+    # set, even though the poller doesn't sign CCIP-Read responses itself —
+    # signer construction is eager. Read-only KMS (GetPublicKey/DescribeKey)
+    # is sufficient for the poller; sign access lives on the HTTP service.
+    GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
   }
 
   # Same secret bundle as the HTTP service — both processes read DATABASE_URL,

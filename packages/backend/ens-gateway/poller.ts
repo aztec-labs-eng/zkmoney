@@ -13,6 +13,7 @@
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig } from "./src/utils/config.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
@@ -24,6 +25,16 @@ async function main() {
   console.log("=".repeat(60))
   console.log("ENS Gateway — SweepPoller worker")
   console.log("=".repeat(60))
+
+  // Pull runtime secrets (DATABASE_URL, L1_RPC_URL, GATEWAY_SIGNER_KMS_KEY_ARN,
+  // etc.) from AWS into process.env before loadConfig() reads them. Same shape
+  // as app.ts — both share the "ens-gateway" SSM bundle.
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "ens-gateway",
+    })
+  }
 
   const config = await loadConfig()
 
