@@ -55,6 +55,20 @@ variable "alb_logs_bucket" {
   default     = null
 }
 
+variable "alb_ingress_prefix_list_ids" {
+  description = <<-EOT
+    Restrict ALB ingress on 80/443 to these AWS-managed prefix lists.
+    Empty list (default) = world-open (0.0.0.0/0), suitable for the
+    bring-up phase. In production-shape deployments, pass the CloudFront
+    origin-facing prefix list (`com.amazonaws.global.cloudfront.origin-facing`)
+    via `data.aws_ec2_managed_prefix_list` so the ALB only accepts
+    connections proxied through CloudFront edge nodes; direct ALB
+    hostname hits get TCP RST.
+  EOT
+  type        = list(string)
+  default     = []
+}
+
 # ─── RDS ─────────────────────────────────────────────────────────────────────
 
 variable "db_engine_version" {
