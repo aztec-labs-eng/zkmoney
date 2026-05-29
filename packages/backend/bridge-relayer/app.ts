@@ -68,6 +68,7 @@ interface RelayerConfig {
   network: Network
   isSandbox: boolean
   relayerPrivateKey: Hex | undefined
+  l1EoaKmsKeyArn: string | undefined
   l1RpcUrl: string
   aztecNodeUrl: string
   l1ChainId: bigint
@@ -90,6 +91,7 @@ function loadConfig(): RelayerConfig {
       (isSandbox
         ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
         : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined,
+    l1EoaKmsKeyArn: process.env.L1_EOA_KMS_KEY_ARN,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
       (isSandbox ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
@@ -174,6 +176,14 @@ async function main() {
   const config = loadConfig()
 
   if (!config.adminSecretKey) throw new Error("ADMIN_SECRET_KEY env var is required")
+
+  // L1 signing source check — staging uses KMS, dev uses raw key. Exactly
+  // one must be set when L1 signing is required (i.e. not pure sandbox).
+  if (!config.isSandbox && !config.relayerPrivateKey && !config.l1EoaKmsKeyArn) {
+    throw new Error(
+      "On non-sandbox tiers, one of RELAYER_PRIVATE_KEY or L1_EOA_KMS_KEY_ARN is required",
+    )
+  }
 
   // ── HTTP server: bind /health first so ECS sees the task as alive ────────
   // while the heavy node/L1 init runs. Without this, a transient Aztec
@@ -268,6 +278,7 @@ async function main() {
         {
           aztecNodeUrl: config.aztecNodeUrl,
           relayerPrivateKey: config.relayerPrivateKey,
+          l1EoaKmsKeyArn: config.l1EoaKmsKeyArn,
           l1RpcUrl: config.l1RpcUrl,
           l1ChainId: config.l1ChainId,
           l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
