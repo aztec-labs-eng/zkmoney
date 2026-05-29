@@ -12,6 +12,15 @@ locals {
     common = {
       L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
       ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
+      # Public URL of the address-registry CloudFront distribution
+      # (https://addresses.<service_domain_zone>/addresses/latest.json).
+      # Read by ContractService at runtime to resolve obsidionFPC,
+      # emailRegistry, identityRegistry, and tokenPortal addresses for
+      # this tier. Without it, services fall back to the prod testnet
+      # default in @obsidion/core/constants — silently loading the
+      # wrong addresses. Seeded by seed-staging-secrets.sh; also fetched
+      # by deploy-ens-staging to pass to the resolver setup script.
+      ADDRESS_REGISTRY_URL = "Address-registry CloudFront URL ending in /addresses/latest.json"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
@@ -250,6 +259,10 @@ module "ens_gateway" {
     SWEEP_POLLER_ENABLED = "false"
     # bridge-relayer is internal — Cloud Map private DNS, no ALB hop.
     RELAYER_URL = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+    # ContractService reads obsidionFPC + emailRegistry + identityRegistry +
+    # tokenPortal addresses from this URL at runtime. Without it, services
+    # fall back to the prod testnet default in @obsidion/core/constants.
+    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["ens-gateway"].arn_pattern]
@@ -306,6 +319,7 @@ module "ens_gateway_poller" {
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
     RELAYER_URL             = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   # Same secret bundle as the HTTP service — both processes read DATABASE_URL,
@@ -430,6 +444,10 @@ module "bridge_relayer" {
     # constructs a viem LocalAccount via createKmsAccount and plumbs it
     # through SweepManager + L1Withdrawer; no PK ever enters env.
     L1_EOA_KMS_KEY_ARN = module.bridge_relayer_l1_eoa.key_arn
+    # ContractService.fetchAddressesForRegistry resolves contract addresses
+    # (obsidionFPC, tokenPortal, etc.) from this URL — without it the relayer
+    # silently loads the prod testnet registry default.
+    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["bridge-relayer"].arn_pattern]
@@ -500,6 +518,9 @@ module "email_registry" {
     # Mailgun delivery is async via SQS — handler enqueues, Lambda calls Mailgun.
     # Removes synchronous Mailgun-HTTP-from-the-request-handler.
     MAILGUN_QUEUE_URL = module.mailgun_queue.url
+    # Resolved against the address registry CloudFront alias; ContractService
+    # in this service reads it for emailRegistry contract instance discovery.
+    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry"].arn_pattern]
@@ -543,6 +564,9 @@ module "email_registry_jwk_cron" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # jwk-cron resolves the email-registry contract instance via
+    # ContractService.fetchAddressesForRegistry, which reads this URL.
+    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     # Application contract: jwk-cron.ts exits after a single sync when this is set.
     ONE_SHOT = "true"
   }

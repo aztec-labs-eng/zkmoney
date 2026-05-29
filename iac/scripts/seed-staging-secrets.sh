@@ -284,6 +284,7 @@ copy_from_dev "ens-gateway/ROLLUP_ID"          "L2 rollup ID"
 echo
 echo "==> Per-tier hardcoded values"
 
+seed_param "common/ADDRESS_REGISTRY_URL"            "https://addresses.$DOMAIN/addresses/latest.json" "address-registry URL"
 seed_param "email-registry/ALLOWED_PAYLINK_DOMAINS" "$DOMAIN"                              "paylink domain allowlist"
 seed_param "email-registry/EMAIL_REGISTRY_URL"      "https://email-registry.$DOMAIN/email" "self-reference URL"
 seed_param "ens-gateway/APP_ATTEST_ENABLED"         "true"                                  "production-equivalent attest checks"
