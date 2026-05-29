@@ -151,7 +151,7 @@ beforeAll(async () => {
   await setupTestDb()
 
   const config = mockConfig()
-  const { app, shutdown } = createApp(config)
+  const { app, shutdown } = await createApp(config)
   shutdownFn = shutdown
 
   await new Promise<void>((resolve) => {

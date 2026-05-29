@@ -45,7 +45,7 @@ import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.
 
 dotenv.config({ path: [".env", "../.env"] })
 
-export function createApp(config: GatewayConfig): {
+export async function createApp(config: GatewayConfig): Promise<{
   app: Express
   userStore: IUserStore
   stealthStore: PgStealthAddressStore
@@ -53,7 +53,7 @@ export function createApp(config: GatewayConfig): {
   signingService: SigningService | null
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
-} {
+}> {
   const app: Express = express()
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the
   // real client IP from X-Forwarded-For instead of the CF edge address. Value
@@ -127,7 +127,9 @@ export function createApp(config: GatewayConfig): {
 
   if (!config.TAG_RESOLVER_ONLY) {
     stealthService = new StealthAddressService(config, stealthStore)
-    signingService = new SigningService(config)
+    // Async because SigningService may need to talk to KMS to derive its
+    // viem Account (one-time GetPublicKey at construction).
+    signingService = await SigningService.create(config)
 
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
@@ -182,7 +184,7 @@ async function main() {
   }
 
   const config = await loadConfig()
-  const { app, signingService, shutdown } = createApp(config)
+  const { app, signingService, shutdown } = await createApp(config)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)

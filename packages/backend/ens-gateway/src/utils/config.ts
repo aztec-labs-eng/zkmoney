@@ -15,8 +15,16 @@ import {
  */
 
 export interface GatewayConfig {
-  /** Private key for signing CCIP-Read responses */
-  signerPrivateKey: `0x${string}`
+  /**
+   * Private key for signing CCIP-Read responses. Exactly one of
+   * signerPrivateKey or signerKmsKeyArn must be set; SigningService picks
+   * the right viem Account shape. Dev tiers use the raw key (loaded from
+   * SSM via loadSecretsIntoEnv); staging/prod set the KMS arn instead so
+   * the secp256k1 private material never leaves the HSM.
+   */
+  signerPrivateKey?: `0x${string}`
+  /** AWS KMS key ARN for signing CCIP-Read responses (production-shape). */
+  signerKmsKeyArn?: string
   /** L1 RPC URL */
   l1RpcUrl: string
   /** L1 chain ID */
@@ -121,8 +129,16 @@ export async function loadConfig(): Promise<GatewayConfig> {
     }
   }
 
-  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
-  if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
+  // Accept either a raw private key (dev tier) or a KMS key ARN (staging /
+  // prod) — exactly one must be set. SigningService picks the right viem
+  // Account shape based on which one is populated.
+  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}` | undefined
+  const signerKmsKeyArn = process.env.GATEWAY_SIGNER_KMS_KEY_ARN
+  if (!signerPrivateKey && !signerKmsKeyArn) {
+    throw new Error(
+      "GATEWAY_SIGNER_PRIVATE_KEY or GATEWAY_SIGNER_KMS_KEY_ARN is required",
+    )
+  }
 
   // L1 addresses: always from ContractService (address registry is the source of truth).
   // The package id is held in a variable so vitest/vite cannot statically resolve it —
@@ -172,6 +188,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
 
   return {
     signerPrivateKey,
+    signerKmsKeyArn,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
       (network === Network.SANDBOX

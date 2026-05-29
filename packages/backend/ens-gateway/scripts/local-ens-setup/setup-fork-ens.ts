@@ -341,7 +341,7 @@ async function main() {
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, signingService, shutdown } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = await createApp(gatewayConfig)
 
   assert(signingService, "Signing service is required")
 

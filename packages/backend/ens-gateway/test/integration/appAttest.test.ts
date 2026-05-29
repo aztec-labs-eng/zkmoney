@@ -89,7 +89,7 @@ beforeAll(async () => {
     APP_ATTEST_APP_ID: TEST_APP_ID,
   }
 
-  const { app } = createApp(config)
+  const { app } = await createApp(config)
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
