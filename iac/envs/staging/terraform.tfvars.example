@@ -1,5 +1,5 @@
 aws_region   = "eu-west-2"
-github_repo  = "obsidion-labs/obsidion-wallet"
+github_repo  = "obsidionlabs/obsidion-wallet"
 
 # Address registry
 address_registry_bucket_name = "obsidion-address-registry-staging"
