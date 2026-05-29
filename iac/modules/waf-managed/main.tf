@@ -8,6 +8,19 @@
 # Pass `scope = "REGIONAL"` for ALB-fronted services (fees, email-registry),
 # `scope = "CLOUDFRONT"` for CloudFront-fronted services (ens-gateway).
 
+# Declared here (not in iac/envs/staging/providers.tf) because callers pass
+# `providers = { aws = aws.us_east_1 }` to point this module at us-east-1
+# for the CloudFront-scoped instance. Without a required_providers entry,
+# TF can't validate that swap and emits a warning.
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = ">= 6.0"
+    }
+  }
+}
+
 resource "aws_wafv2_web_acl" "this" {
   name        = var.name
   description = var.description
