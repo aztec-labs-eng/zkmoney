@@ -1,5 +1,5 @@
 /**
- * Startup guard for the `IS_TEST_MODE` signature bypass (R-SEC5).
+ * Startup guard for the `IS_TEST_MODE` signature bypass.
  *
  * `IS_TEST_MODE` disables signature verification on registration endpoints so
  * local/sandbox tests aren't blocked. If it ever reaches a networked tier

@@ -44,13 +44,6 @@ import {
 } from "../utils/registerAddress.js"
 import { verifyRegistrationSignature } from "../utils/register.js"
 
-/**
- * Max outstanding unswept (pending + sweeping) rows per tag. Bounds
- * nonce-exhaustion abuse and unbounded sweep-poller cost from a single tag.
- * Tunable; an honest user funds shown addresses, draining the count.
- */
-export const MAX_OUTSTANDING_PENDING_PER_USER = 20
-
 /** Distinct error codes so the client can route the failure (re-enroll, fix
  *  rollup config, retry, etc.) instead of guessing from a generic message. */
 type ErrorCode =
@@ -61,7 +54,6 @@ type ErrorCode =
   | "MISSING_STEALTH_KEYS"
   | "INVALID_SIGNATURE"
   | "ADDRESS_MISMATCH"
-  | "TOO_MANY_PENDING"
 
 function fail(res: Response, status: number, code: ErrorCode, error: string): void {
   res.status(status).json({ error, code })
@@ -157,21 +149,6 @@ export function createRegisterAddressRouter(
             "ADDRESS_MISMATCH",
             "gateway re-derivation does not match the submitted depositAddress",
           )
-        }
-
-        // Per-user cap, but never block an idempotent re-registration of
-        // an address already watched (app relaunch / multi-device).
-        const alreadyWatched = await stealthStore.getAddress(derived.depositAddress)
-        if (!alreadyWatched) {
-          const outstanding = await stealthStore.countUnswept(tag)
-          if (outstanding >= MAX_OUTSTANDING_PENDING_PER_USER) {
-            return fail(
-              res,
-              429,
-              "TOO_MANY_PENDING",
-              "too many outstanding unswept registrations for this tag",
-            )
-          }
         }
 
         // Persist the GATEWAY-derived row idempotently. Both fresh insert and

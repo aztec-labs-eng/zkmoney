@@ -205,16 +205,6 @@ export class PgStealthAddressStore implements IStealthAddressStore {
     return parseInt(result.rows[0].count, 10)
   }
 
-  async countUnswept(username: string): Promise<number> {
-    const result = await this.pool.query(
-      `SELECT COUNT(*) AS count
-       FROM stealth_addresses
-       WHERE username = $1 AND status IN ('pending', 'sweeping')`,
-      [username],
-    )
-    return parseInt(result.rows[0].count, 10)
-  }
-
   // ── Test helpers ─────────────────────────────────────────────────────────
 
   async clearAll(): Promise<void> {

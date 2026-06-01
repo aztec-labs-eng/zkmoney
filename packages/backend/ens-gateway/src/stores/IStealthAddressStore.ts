@@ -160,11 +160,4 @@ export interface IStealthAddressStore {
 
   /** Total number of stored stealth address records. */
   getCount(): Promise<number>
-
-  /**
-   * Count a user's outstanding unswept rows (`pending` + `sweeping`). Backs the
-   * per-user cap on the registration endpoint (R-SEC3) that bounds nonce
-   * exhaustion and unbounded sweep-poller cost from a single tag.
-   */
-  countUnswept(username: string): Promise<number>
 }

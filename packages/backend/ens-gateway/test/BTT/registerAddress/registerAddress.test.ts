@@ -64,12 +64,8 @@ const userStore = { resolveTag: mockResolveTag } as unknown as IUserStore
 const mockDeriveAt = vi.fn<unknown[], Promise<DerivedStealthFields>>()
 const stealthService = { deriveAt: mockDeriveAt } as unknown as StealthAddressService
 
-const mockGetAddress = vi.fn()
-const mockCountUnswept = vi.fn<[string], Promise<number>>()
 const mockAddAddress = vi.fn<unknown[], Promise<StealthAddressPersistResult>>()
 const stealthStore = {
-  getAddress: mockGetAddress,
-  countUnswept: mockCountUnswept,
   addAddress: mockAddAddress,
 } as unknown as IStealthAddressStore
 
@@ -103,8 +99,6 @@ beforeEach(() => {
   // Happy-path defaults; individual tests override.
   mockResolveTag.mockResolvedValue(FULL_RESOLUTION)
   mockDeriveAt.mockResolvedValue(DERIVED)
-  mockGetAddress.mockResolvedValue(null)
-  mockCountUnswept.mockResolvedValue(0)
   mockAddAddress.mockResolvedValue({ status: "pending", inserted: true })
 })
 
@@ -186,21 +180,13 @@ describe("POST /register-address (IS_TEST_MODE — signature bypassed)", () => {
     expect(res.status).toBe(200)
   })
 
-  it("enforces the per-tag outstanding cap with TOO_MANY_PENDING", async () => {
-    mockCountUnswept.mockResolvedValue(20)
-    const res = await post("/tm", baseBody())
-    expect(res.status).toBe(429)
-    expect((await res.json()).code).toBe("TOO_MANY_PENDING")
-  })
-
-  it("does NOT count the cap when re-registering an already-watched address", async () => {
-    mockGetAddress.mockResolvedValue({ depositAddress: DERIVED_ADDR, status: "pending" })
-    mockCountUnswept.mockResolvedValue(999) // would exceed the cap if checked
+  it("returns 200 on an idempotent re-registration of an already-watched address", async () => {
+    // ON CONFLICT path: the row already exists, so addAddress reports inserted=false.
     mockAddAddress.mockResolvedValue({ status: "pending", inserted: false })
 
     const res = await post("/tm", baseBody())
     expect(res.status).toBe(200)
-    expect(mockCountUnswept).not.toHaveBeenCalled()
+    expect(await res.json()).toEqual({ depositAddress: DERIVED_ADDR, status: "pending" })
   })
 
   it("persists the gateway-derived row and returns { depositAddress, status }", async () => {
