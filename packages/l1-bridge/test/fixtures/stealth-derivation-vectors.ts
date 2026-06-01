@@ -90,6 +90,6 @@ export const STEALTH_DERIVATION_VECTOR: StealthDerivationVector = {
     recipientHash: "0x008e2607e3a3b56592bc5a42ab96eb236cd4e5b3f18b833073ec179773b24c53",
     refundAddress: "0x98804980cda16C8B49A0d6AEaCdf88657C5b3652",
     salt: "0xe72ee5d5e77378bb1fa4be9181ac34480c1214826aee1ee5b4635291a069d932",
-    depositAddress: "0x30B921732AD05845B9fbaD50972ecc67a4D963e0",
+    depositAddress: "0x0f958f00b520A9283d6e22b3E105BA26bdf70cAE",
   },
 }
