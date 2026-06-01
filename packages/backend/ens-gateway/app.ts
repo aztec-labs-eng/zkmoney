@@ -28,6 +28,7 @@ import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
 import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
 import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
+import { createRegisterAddressRouter } from "./src/routes/registerAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
@@ -42,6 +43,8 @@ import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createAttestKeyRouter } from "./src/routes/attestKey.js"
 import { createPool } from "./src/db/pool.js"
 import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.js"
+import { assertTestModeAllowed } from "./src/utils/testModeGuard.js"
+import { Network } from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -54,6 +57,10 @@ export function createApp(config: GatewayConfig): {
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
 } {
+  // R-SEC5: fail fast if the signature-bypass test mode is set on a networked
+  // tier. Must run before any route is mounted.
+  assertTestModeAllowed(config.IS_TEST_MODE, process.env.NETWORK ?? Network.SANDBOX)
+
   const app: Express = express()
 
   app.use(
@@ -132,6 +139,15 @@ export function createApp(config: GatewayConfig): {
     app.use(
       "/deposit-address",
       createDepositAddressRouter(userStore, stealthService, config.rollupId),
+    )
+
+    // Client-derived odd-nonce stealth address registration. Per-IP rate limited
+    // (registerLimiter); the route additionally enforces a per-tag cap on
+    // outstanding unswept rows. CORS intentionally omitted (native caller).
+    app.use(
+      "/register-address",
+      registerLimiter(config.IS_TEST_MODE),
+      createRegisterAddressRouter(userStore, stealthService, stealthStore, config),
     )
 
     app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))

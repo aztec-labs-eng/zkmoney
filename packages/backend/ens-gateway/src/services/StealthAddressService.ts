@@ -13,7 +13,10 @@ import {
 import { HDKey } from "@scure/bip32"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
+import type {
+  IStealthAddressStore,
+  StealthAddressRecord,
+} from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
 import {
   computeRegistrationMessageHash,
@@ -51,6 +54,44 @@ export interface GeneratedStealthAddress {
   recipientHash: Hex
   ephemeralPublicKey: Hex
   sharedSecret: bigint
+}
+
+/**
+ * The full set of sweep-relevant fields derived for one (user, nonce). Produced
+ * by {@link StealthAddressService.deriveAt} and consumed both by `generate()`
+ * (CCIP even-nonce path) and the `POST /register-address` endpoint (client
+ * odd-nonce path), which re-derives to verify the client's claimed address.
+ */
+export interface DerivedStealthFields {
+  depositAddress: Address
+  salt: Hex
+  recipientHash: Hex
+  refundAddress: Address
+  ephemeralPublicKey: Hex
+  sharedSecret: bigint
+}
+
+/**
+ * Build the persisted record from derived fields. Single source of row shape so
+ * the CCIP path and the registration endpoint persist identical structures.
+ */
+export function toStealthAddressRecord(
+  derived: DerivedStealthFields,
+  meta: { nonce: bigint; l2Address: string; username: string; createdAt: number },
+): StealthAddressRecord {
+  return {
+    depositAddress: derived.depositAddress,
+    salt: derived.salt,
+    recipientHash: derived.recipientHash,
+    refundAddress: derived.refundAddress,
+    ephemeralPublicKey: derived.ephemeralPublicKey,
+    sharedSecret: `0x${derived.sharedSecret.toString(16)}` as Hex,
+    nonce: meta.nonce.toString(),
+    recipient: meta.l2Address as `0x${string}`,
+    username: meta.username,
+    status: "pending",
+    createdAt: meta.createdAt,
+  }
 }
 
 export class StealthAddressService {
@@ -137,8 +178,45 @@ export class StealthAddressService {
     viewingKeyNodeXpriv: string,
     refundBasePublicKey: Hex,
   ): Promise<GeneratedStealthAddress> {
-    const { AztecAddress } = await import("@aztec/aztec.js/addresses")
     const nonce = await this.store.nextNonce(username)
+
+    const derived = await this.deriveAt(
+      spendingPublicKey,
+      l2Address,
+      viewingKeyNodeXpriv,
+      refundBasePublicKey,
+      nonce,
+    )
+
+    // Store for sweep poller
+    await this.store.addAddress(
+      toStealthAddressRecord(derived, { nonce, l2Address, username, createdAt: Date.now() }),
+    )
+
+    return {
+      depositAddress: derived.depositAddress,
+      salt: derived.salt,
+      recipientHash: derived.recipientHash,
+      ephemeralPublicKey: derived.ephemeralPublicKey,
+      sharedSecret: derived.sharedSecret,
+    }
+  }
+
+  /**
+   * Derive every sweep-relevant field for an explicit (user keys, nonce) without
+   * allocating a nonce or persisting. The deterministic core shared by the CCIP
+   * `generate()` path and the `POST /register-address` re-derive-and-compare. The
+   * caller supplies the nonce: `generate()` allocates an even one; the endpoint
+   * passes the client-claimed odd one to verify the client's `depositAddress`.
+   */
+  async deriveAt(
+    spendingPublicKey: Hex,
+    l2Address: string,
+    viewingKeyNodeXpriv: string,
+    refundBasePublicKey: Hex,
+    nonce: bigint,
+  ): Promise<DerivedStealthFields> {
+    const { AztecAddress } = await import("@aztec/aztec.js/addresses")
 
     // Deserialize viewing key node for deterministic ephemeral key derivation
     const viewingKeyNode = HDKey.fromExtendedKey(viewingKeyNodeXpriv)
@@ -170,27 +248,11 @@ export class StealthAddressService {
       this.bytecode,
     )
 
-    // Store for sweep poller
-    await this.store.addAddress({
-      depositAddress,
-      salt,
-      recipientHash: stealthParams.recipientHash,
-      refundAddress,
-      ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
-      nonce: nonce.toString(),
-      recipient: l2Address as `0x${string}`,
-      username,
-      status: "pending",
-      createdAt: Date.now(),
-    })
-
-    // TODO: all we need to return here is the deposit address?
-
     return {
       depositAddress,
       salt,
       recipientHash: stealthParams.recipientHash,
+      refundAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
       sharedSecret: stealthParams.sharedSecret,
     }
