@@ -4,14 +4,9 @@
  */
 
 import {
-  generateStealthDeposit,
-  generateDeterministicRefundAddress,
-  computeSalt,
-  computeDepositAddress,
+  deriveStealthDepositAddress,
   loadStealthDepositBytecode,
 } from "@obsidion/l1-bridge"
-import { HDKey } from "@scure/bip32"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import type {
   IStealthAddressStore,
@@ -216,45 +211,20 @@ export class StealthAddressService {
     refundBasePublicKey: Hex,
     nonce: bigint,
   ): Promise<DerivedStealthFields> {
-    const { AztecAddress } = await import("@aztec/aztec.js/addresses")
-
-    // Deserialize viewing key node for deterministic ephemeral key derivation
-    const viewingKeyNode = HDKey.fromExtendedKey(viewingKeyNodeXpriv)
-
-    // Generate stealth deposit params (deterministic ephemeral key)
-    const stealthParams = generateStealthDeposit(
+    // Single source of truth for the derive chain — the same function the mobile
+    // client allocator calls, guaranteeing client and gateway derive identical
+    // addresses (pinned by the stealth-derivation parity tests in l1-bridge).
+    return deriveStealthDepositAddress({
       spendingPublicKey,
-      AztecAddress.fromString(l2Address),
+      l2Address,
+      viewingKeyNodeXpriv,
+      refundBasePublicKey,
       nonce,
-      this.config.portalAddress,
-      this.config.l1ChainId,
-      viewingKeyNode,
-    )
-
-    // Derive per-deposit refund address via scalar indexing (base_pubkey * (nonce + 2))
-    // Only the user (who holds the base private key) can spend from these addresses
-    const refundAddress = generateDeterministicRefundAddress(refundBasePublicKey, nonce)
-
-    // Compute CREATE2 salt and address
-    const salt = computeSalt(stealthParams.recipientHash, refundAddress, this.config.tokenAddress)
-
-    const depositAddress = computeDepositAddress(
-      this.config.factoryAddress,
-      salt,
-      stealthParams.recipientHash,
-      refundAddress,
-      this.config.tokenAddress,
-      this.config.portalAddress,
-      this.bytecode,
-    )
-
-    return {
-      depositAddress,
-      salt,
-      recipientHash: stealthParams.recipientHash,
-      refundAddress,
-      ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret,
-    }
+      chainId: this.config.l1ChainId,
+      factory: this.config.factoryAddress,
+      token: this.config.tokenAddress,
+      portal: this.config.portalAddress,
+      bytecode: this.bytecode,
+    })
   }
 }

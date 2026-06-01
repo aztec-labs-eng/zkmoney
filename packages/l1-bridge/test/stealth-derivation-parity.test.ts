@@ -28,6 +28,7 @@ import {
   generateDeterministicRefundAddress,
   computeSalt,
   computeDepositAddress,
+  deriveStealthDepositAddress,
   StealthDepositBytecode,
 } from "../src/index.js"
 import { HDKey } from "@scure/bip32"
@@ -95,6 +96,30 @@ describe("stealth-derivation parity (Node / upstream foundation)", () => {
     expect(`0x${stealthKeys.viewingPrivateKey.toString(16)}`).toBe(inputs.viewingPrivateKey)
     expect(viewingKeyNode.privateExtendedKey).toBe(inputs.viewingKeyNodeXpriv)
     expect(refundKeys.refundBasePublicKey).toBe(inputs.refundBasePublicKey)
+  })
+
+  it("pins the canonical deriveStealthDepositAddress helper to the golden vector", () => {
+    // The shared helper both the gateway and the client call. Pinning it here
+    // guarantees they cannot silently diverge from the golden bytes.
+    const d = deriveStealthDepositAddress({
+      spendingPublicKey: inputs.spendingPublicKey,
+      l2Address: inputs.l2Address,
+      viewingKeyNodeXpriv: inputs.viewingKeyNodeXpriv,
+      refundBasePublicKey: inputs.refundBasePublicKey,
+      nonce: BigInt(inputs.nonce),
+      chainId: BigInt(inputs.chainId),
+      factory: inputs.factory,
+      token: inputs.token,
+      portal: inputs.portal,
+      bytecode: StealthDepositBytecode,
+    })
+
+    expect(d.depositAddress).toBe(expected.depositAddress)
+    expect(d.salt).toBe(expected.salt)
+    expect(d.recipientHash).toBe(expected.recipientHash)
+    expect(d.refundAddress).toBe(expected.refundAddress)
+    expect(d.ephemeralPublicKey).toBe(expected.ephemeralPublicKey)
+    expect(`0x${d.sharedSecret.toString(16)}`).toBe(expected.sharedSecret)
   })
 
   it("derives deterministically and differently for even vs odd nonce", () => {

@@ -49,6 +49,13 @@ export { bigIntToBytes, bigIntToBytes32 } from "./utils.js"
 // CREATE2 address computation
 export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
 
+// Canonical full-chain stealth deposit derivation (shared by gateway + client)
+export {
+  deriveStealthDepositAddress,
+  type StealthDepositDerivationInput,
+  type StealthDepositDerivation,
+} from "./deriveStealthDepositAddress.js"
+
 // Contract ABIs
 export {
   BridgePolicyAbi,
