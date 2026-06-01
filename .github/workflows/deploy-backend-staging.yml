@@ -35,7 +35,7 @@ concurrency:
 # Pin must match pnpm-lock.yaml and iac/scripts/deploy-host.sh. Bumping
 # requires a coordinated change across all three.
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
   AWS_REGION: eu-west-2
   NAME_PREFIX: obsidion-staging
 

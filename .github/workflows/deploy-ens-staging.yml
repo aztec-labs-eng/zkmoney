@@ -23,7 +23,7 @@ env:
   ENS_LABEL: zkmon-staging
   ENS_SUBDOMAIN: kz
   GATEWAY_URL: https://ens-gateway.staging.obsidion.xyz/ccip/{sender}/{data}
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
   # Alias created by iac/modules/kms-signing-key. Address-only — no signing
   # rights granted to the workflow's OIDC role; kms:Sign stays on the
   # runtime ens-gateway task role.

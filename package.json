@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0-nightly.20260513 --newVersion v4.3.0",
+    "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0 --newVersion v4.3.0",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:backend": "pnpm --filter ./packages/backend preview",
