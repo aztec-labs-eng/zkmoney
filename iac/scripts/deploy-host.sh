@@ -22,7 +22,7 @@ trap on_exit EXIT
 
 REPO_PATH="${REPO_PATH:-/home/ubuntu/obsidion-wallet}"
 SERVICES="${SERVICES:-}"
-AZTEC_VERSION=4.3.0-nightly.20260513
+AZTEC_VERSION=4.3.0
 NODE_REQUIRED_MAJOR=24
 
 cd "$REPO_PATH"
