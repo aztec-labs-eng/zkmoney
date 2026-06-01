@@ -62,7 +62,6 @@ const BASE_CONFIG: Omit<GatewayConfig, "IS_TEST_MODE"> = {
   relayerUrl: "",
   port: 0,
   responseTtl: 0,
-  sweepPollInterval: 999_999_999,
   sweepStaleAfterMs: 999_999_999,
   sweepReconcileInterval: 999_999_999,
   resolverAddress: DUMMY_HEX,
