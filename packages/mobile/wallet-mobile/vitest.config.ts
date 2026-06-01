@@ -46,6 +46,10 @@ export default defineConfig({
       "@obsidion/l1-bridge": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
       "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
       "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+      // The mobile foundation fork imports `@aztec/bb.js` at module load even
+      // for pure-JS paths. Keep unit tests independent from bb-rn's generated
+      // `dest/` and native Nitro bridge.
+      "@aztec/bb.js": path.resolve(__dirname, "./test/shims/aztecBbJs.ts"),
       "@obsidion/react-native-keys": path.resolve(
         __dirname,
         "./test/shims/reactNativeKeys.ts",
