@@ -58,6 +58,7 @@ const EXPECTED_CONSTRUCTOR_INPUTS: Array<{
       { name: "registry", type: "address" },
       { name: "frozenNotesEscapeDoorVerifier", type: "address" },
       { name: "frozenMessageEscapeDoorVerifier", type: "address" },
+      { name: "unprocessedMessageEscapeDoorVerifier", type: "address" },
       { name: "rollupVersion", type: "uint256" },
     ],
   },
@@ -81,9 +82,9 @@ describe("TEEPortal constructor ABI", () => {
       inputs.map((i) => ({
         name: i.name,
         type: i.type,
-        components: i.components
-          ? i.components.map((c) => ({ name: c.name, type: c.type }))
-          : undefined,
+        ...(i.components
+          ? { components: i.components.map((c) => ({ name: c.name, type: c.type })) }
+          : {}),
       }))
 
     expect(normalize(actualInputs)).toEqual(EXPECTED_CONSTRUCTOR_INPUTS)

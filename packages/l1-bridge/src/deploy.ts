@@ -164,10 +164,10 @@ export async function deployBridgeContracts(
   // 3. TEEPortal — vendored from oxide. Constructor wiring:
   //   (owner, certManager, nitroValidator, predicate, underlying, AztecWiring,
   //    rate, globalLimit, txLimit)
-  // We pass address(0) for certManager/nitroValidator/frozenNotesEscapeDoorVerifier/
-  // frozenMessageEscapeDoorVerifier because the deploy skips TEE registration
-  // and forced exits. Caps use uint128 max — effectively permissive while
-  // staying inside Caps's arithmetic headroom (see UINT128_MAX comment above).
+  // We pass address(0) for certManager/nitroValidator and escape-door verifiers
+  // because the deploy skips TEE registration and forced exits. Caps use uint128
+  // max — effectively permissive while staying inside Caps's arithmetic headroom
+  // (see UINT128_MAX comment above).
   console.log("Deploying TEEPortal...")
   const aztecStruct = {
     inbox: aztec.inbox,
@@ -176,6 +176,7 @@ export async function deployBridgeContracts(
     registry: aztec.registry,
     frozenNotesEscapeDoorVerifier: ZERO_ADDRESS,
     frozenMessageEscapeDoorVerifier: ZERO_ADDRESS,
+    unprocessedMessageEscapeDoorVerifier: ZERO_ADDRESS,
     rollupVersion: aztec.rollupVersion,
   }
   const tokenPortal = await deployContract(walletClient, publicClient, "TEEPortal", [
