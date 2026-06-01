@@ -22,6 +22,13 @@ packages/example-app
 **/tests
 **/__tests__
 **/coverage
+# Exception: vendor/oxide/l1-contracts/test/ contains Solidity test fixtures
+# (MockCertManager, MockNitroValidator, TestCertManager) that gen_abis.mjs
+# reads from out/ to emit ABI .ts exports. The full SDK build chain depends
+# on those ABI files, so forge must compile them, so they must reach the
+# build context. The broader `**/test` exclusion would otherwise drop them.
+!vendor/oxide/l1-contracts/test
+!vendor/oxide/l1-contracts/test/**
 
 # Local state
 **/.env

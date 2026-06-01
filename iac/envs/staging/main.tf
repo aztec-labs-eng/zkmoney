@@ -245,7 +245,7 @@ module "ens_gateway_signing_key" {
   # terraform apply, key is in PendingImport — run
   # iac/scripts/kms-import-material.sh against it before any ens-gateway
   # task tries to sign.
-  byok = true
+  byok = false
   # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
   # (attached after the task role exists).
 }
@@ -464,7 +464,7 @@ module "bridge_relayer_l1_eoa" {
   # trip. After terraform apply, key is in PendingImport — run
   # iac/scripts/kms-import-material.sh against it before any L1 tx will
   # sign.
-  byok = true
+  byok = false
   # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
   # below (attached after the task role exists).
 }

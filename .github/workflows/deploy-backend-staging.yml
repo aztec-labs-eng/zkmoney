@@ -99,8 +99,17 @@ jobs:
           restore-keys: |
             aztec-installation-${{ env.AZTEC_VERSION }}-
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+      # Pinned Foundry nightly — MUST match the pin in Dockerfile.service (forge runs on the runner in "Build workspace dists").
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
 
       - name: Install Aztec
         id: install-aztec
@@ -153,11 +162,7 @@ jobs:
       - name: Codegen TS artifacts
         run: pnpm codegen
 
-      # Backend services import @obsidion/sdk, which depends on
-      # @obsidion/contracts and @obsidion/l1-bridge. The Dockerfile uses
-      # --ignore-scripts internally, so dist/ must be populated on the
-      # host before docker build copies packages in. Sdk's build script
-      # walks the dep chain (core → contracts → l1-bridge → sdk).
+      # Prebuild the SDK chain on the runner so the Dockerfile build stage short-circuits tsc/forge (artifact-aware build).
       - name: Build workspace dists
         run: pnpm --filter @obsidion/sdk build
 
