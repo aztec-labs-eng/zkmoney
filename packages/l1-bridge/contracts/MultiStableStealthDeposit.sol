@@ -3,6 +3,8 @@ pragma solidity >=0.8.27;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {ICurvePool} from "./interfaces/ICurvePool.sol";
@@ -29,8 +31,15 @@ import {ICurvePool} from "./interfaces/ICurvePool.sol";
  *         The constructor sums everything (pre-existing BOLD + swap outputs)
  *         and issues a single `portal.deposit` at the end.
  */
-contract MultiStableStealthDeposit {
+contract MultiStableStealthDeposit is EIP712 {
   using SafeERC20 for IERC20;
+
+  /// @dev EIP-712 typehash for an ERC20 recovery authorization signed by `refundAddress`.
+  bytes32 private constant RECOVER_TYPEHASH =
+    keccak256("Recover(address token,uint256 amount,address recipient)");
+
+  /// @dev EIP-712 typehash for an ETH recovery authorization signed by `refundAddress`.
+  bytes32 private constant RECOVER_ETH_TYPEHASH = keccak256("RecoverETH(address recipient)");
 
   // ── Mainnet constants ──────────────────────────────────────────────────────
 
@@ -63,7 +72,9 @@ contract MultiStableStealthDeposit {
 
   // ── Constructor ───────────────────────────────────────────────────────────
 
-  constructor(bytes32 _recipientHash, address _refundAddress) {
+  constructor(bytes32 _recipientHash, address _refundAddress)
+    EIP712("MultiStableStealthDeposit", "1")
+  {
     refundAddress = _refundAddress;
 
     // USDC leg — swap pre-existing USDC to BOLD via the BOLD/USDC pool.
@@ -103,15 +114,27 @@ contract MultiStableStealthDeposit {
   // ── Recovery ──────────────────────────────────────────────────────────────
 
   /// @notice Recover stuck tokens (wrong token sent, sub-MIN dust, etc.).
-  function recover(address _token, uint256 _amount) external {
-    require(msg.sender == refundAddress, "only refundAddress");
-    IERC20(_token).safeTransfer(refundAddress, _amount);
+  /// @dev Permit-style: anyone may submit, but the call must carry an EIP-712
+  ///      signature from `refundAddress` authorizing this exact (token, amount,
+  ///      recipient). Funds go to the signer-chosen `_recipient`, so the caller
+  ///      cannot redirect them. No nonce/deadline — the domain separator binds
+  ///      the signature to this contract + chain, and replay can only re-send to
+  ///      an already-authorized recipient.
+  function recover(address _token, uint256 _amount, address _recipient, bytes calldata _signature) external {
+    bytes32 structHash = keccak256(abi.encode(RECOVER_TYPEHASH, _token, _amount, _recipient));
+    address signer = ECDSA.recover(_hashTypedDataV4(structHash), _signature);
+    require(signer == refundAddress, "invalid signature");
+    IERC20(_token).safeTransfer(_recipient, _amount);
   }
 
-  /// @notice Recover ETH forced in via selfdestruct or coinbase.
-  function recoverETH() external {
-    require(msg.sender == refundAddress, "only refundAddress");
-    (bool ok, ) = refundAddress.call{value: address(this).balance}("");
+  /// @notice Recover ETH forced in via selfdestruct or coinbase. Sweeps the full
+  ///         balance to `_recipient`, gated by an EIP-712 signature from
+  ///         `refundAddress` (see `recover`).
+  function recoverETH(address _recipient, bytes calldata _signature) external {
+    bytes32 structHash = keccak256(abi.encode(RECOVER_ETH_TYPEHASH, _recipient));
+    address signer = ECDSA.recover(_hashTypedDataV4(structHash), _signature);
+    require(signer == refundAddress, "invalid signature");
+    (bool ok, ) = _recipient.call{value: address(this).balance}("");
     require(ok, "ETH transfer failed");
   }
 }

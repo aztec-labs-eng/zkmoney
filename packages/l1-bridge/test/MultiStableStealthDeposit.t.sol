@@ -42,7 +42,8 @@ contract MultiStableStealthDepositForkTest is Test {
 
   MultiStableStealthDepositFactory factory;
   MockPortal mockPortal;
-  address refundAddr = address(0xBEEF);
+  uint256 constant refundPk = 0xBEEF;
+  address refundAddr = vm.addr(refundPk);
 
   function setUp() public {
     // Install the mock portal at the constant address baked into the contract.
@@ -64,6 +65,40 @@ contract MultiStableStealthDepositForkTest is Test {
     bytes32 salt = factory.computeSalt(recipientHash, refundAddr);
     address predicted = factory.computeAddress(salt, recipientHash, refundAddr);
     return (predicted, salt);
+  }
+
+  // Helper: EIP-712 domain separator for a deployed deposit at `deposit`.
+  function _domainSeparator(address deposit) internal view returns (bytes32) {
+    return keccak256(
+      abi.encode(
+        keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)"),
+        keccak256(bytes("MultiStableStealthDeposit")),
+        keccak256(bytes("1")),
+        block.chainid,
+        deposit
+      )
+    );
+  }
+
+  // Helper: sign a `recover(token, amount, recipient)` authorization with `pk`.
+  function _signRecover(uint256 pk, address deposit, address token, uint256 amount, address recipient)
+    internal
+    view
+    returns (bytes memory)
+  {
+    bytes32 structHash =
+      keccak256(abi.encode(keccak256("Recover(address token,uint256 amount,address recipient)"), token, amount, recipient));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(deposit), structHash));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
+    return abi.encodePacked(r, s, v);
+  }
+
+  // Helper: sign a `recoverETH(recipient)` authorization with `pk`.
+  function _signRecoverETH(uint256 pk, address deposit, address recipient) internal view returns (bytes memory) {
+    bytes32 structHash = keccak256(abi.encode(keccak256("RecoverETH(address recipient)"), recipient));
+    bytes32 digest = keccak256(abi.encodePacked("\x19\x01", _domainSeparator(deposit), structHash));
+    (uint8 v, bytes32 r, bytes32 s) = vm.sign(pk, digest);
+    return abi.encodePacked(r, s, v);
   }
 
   // ── computeAddress matches actual deployment ──────────────────────────────
@@ -205,9 +240,11 @@ contract MultiStableStealthDepositForkTest is Test {
     assertEq(IERC20(USDC).balanceOf(deployed), dust, "USDC dust should remain");
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit should occur");
 
-    // recover() returns the dust.
-    vm.prank(refundAddr);
-    MultiStableStealthDeposit(deployed).recover(USDC, dust);
+    // recover() returns the dust — submitted by an arbitrary relayer with the
+    // refundAddress's signature.
+    bytes memory sig = _signRecover(refundPk, deployed, USDC, dust, refundAddr);
+    vm.prank(address(0xC0FFEE)); // arbitrary relayer, not the refundAddress
+    MultiStableStealthDeposit(deployed).recover(USDC, dust, refundAddr, sig);
     assertEq(IERC20(USDC).balanceOf(refundAddr), dust, "refund should hold dust");
   }
 
@@ -226,8 +263,9 @@ contract MultiStableStealthDepositForkTest is Test {
     assertEq(IERC20(DAI).balanceOf(deployed), daiAmount, "DAI should remain");
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit");
 
-    vm.prank(refundAddr);
-    MultiStableStealthDeposit(deployed).recover(DAI, daiAmount);
+    bytes memory sig = _signRecover(refundPk, deployed, DAI, daiAmount, refundAddr);
+    vm.prank(address(0xC0FFEE)); // arbitrary relayer
+    MultiStableStealthDeposit(deployed).recover(DAI, daiAmount, refundAddr, sig);
     assertEq(IERC20(DAI).balanceOf(refundAddr), daiAmount, "refund should recover DAI");
   }
 
@@ -242,21 +280,64 @@ contract MultiStableStealthDepositForkTest is Test {
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit on empty deploy");
   }
 
-  // ── recover only callable by refundAddress ──────────────────────────────
+  // ── recover requires a signature from refundAddress (any caller) ─────────
 
-  function test_RecoverOnlyRefundAddress() public {
+  function test_RecoverRequiresRefundSignature() public {
     bytes32 recipientHash = bytes32(uint256(0x100A));
     (address predicted, bytes32 salt) = _addressFor(recipientHash);
     deal(USDC, predicted, 1); // dust below MIN
 
     address deployed = factory.deploy(salt, recipientHash, refundAddr);
 
+    // A signature from a non-refund key is rejected.
+    uint256 badPk = 0xBAD;
+    bytes memory badSig = _signRecover(badPk, deployed, USDC, 1, refundAddr);
     vm.prank(address(0xBAD));
-    vm.expectRevert("only refundAddress");
-    MultiStableStealthDeposit(deployed).recover(USDC, 1);
+    vm.expectRevert("invalid signature");
+    MultiStableStealthDeposit(deployed).recover(USDC, 1, refundAddr, badSig);
 
-    vm.prank(refundAddr);
-    MultiStableStealthDeposit(deployed).recover(USDC, 1);
+    // A valid refundAddress signature succeeds even when an unrelated relayer
+    // submits it.
+    bytes memory sig = _signRecover(refundPk, deployed, USDC, 1, refundAddr);
+    vm.prank(address(0xC0FFEE));
+    MultiStableStealthDeposit(deployed).recover(USDC, 1, refundAddr, sig);
     assertEq(IERC20(USDC).balanceOf(refundAddr), 1);
+  }
+
+  // ── recover routes funds to the signer-chosen recipient ──────────────────
+
+  function test_RecoverToArbitraryRecipient() public {
+    bytes32 recipientHash = bytes32(uint256(0x100B));
+    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    deal(USDC, predicted, 1); // dust below MIN
+
+    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+
+    address recipient = address(0xCAFE);
+    bytes memory sig = _signRecover(refundPk, deployed, USDC, 1, recipient);
+    vm.prank(address(0xC0FFEE));
+    MultiStableStealthDeposit(deployed).recover(USDC, 1, recipient, sig);
+
+    assertEq(IERC20(USDC).balanceOf(recipient), 1, "funds follow the signature, not msg.sender");
+    assertEq(IERC20(USDC).balanceOf(refundAddr), 0, "refundAddress should not receive funds");
+  }
+
+  // ── recoverETH sweeps ETH to the signer-chosen recipient ─────────────────
+
+  function test_RecoverETH_Signed() public {
+    bytes32 recipientHash = bytes32(uint256(0x100C));
+    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+
+    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    vm.deal(deployed, 1 ether);
+
+    address recipient = address(0xCAFE);
+    uint256 balBefore = recipient.balance;
+    bytes memory sig = _signRecoverETH(refundPk, deployed, recipient);
+    vm.prank(address(0xC0FFEE));
+    MultiStableStealthDeposit(deployed).recoverETH(recipient, sig);
+
+    assertEq(recipient.balance - balBefore, 1 ether, "recipient should receive swept ETH");
+    assertEq(deployed.balance, 0, "deposit ETH balance should be drained");
   }
 }
