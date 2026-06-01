@@ -21,10 +21,12 @@ import {
   isAddressRegistrationTimestampFresh,
   serializeAddressRegistrationPreimage,
   signAddressRegistration,
-  verifyAddressRegistrationSignature,
   type AddressRegistrationMessage,
 } from "../../src/utils/registerAddress.js"
-import { computeRegistrationMessageHash } from "../../src/utils/register.js"
+import {
+  computeRegistrationMessageHash,
+  verifyRegistrationSignature,
+} from "../../src/utils/register.js"
 
 // ── Cross-suite vector (keep in lockstep with the mobile test) ───────────────────
 
@@ -101,7 +103,7 @@ describe("address-registration sign / verify", () => {
   it("round-trips: a message signed by the spending key verifies against its pubkey", () => {
     const sig = signAddressRegistration(CROSS_SUITE_VECTOR.message, PRIV, PUB)
     const hash = computeAddressRegistrationMessageHash(CROSS_SUITE_VECTOR.message)
-    expect(verifyAddressRegistrationSignature(sig, hash, PUB)).toEqual({ valid: true })
+    expect(verifyRegistrationSignature(sig, hash, PUB)).toEqual({ valid: true })
   })
 
   it("rejects a signature from a different spending key", () => {
@@ -114,7 +116,7 @@ describe("address-registration sign / verify", () => {
     const hash = computeAddressRegistrationMessageHash(CROSS_SUITE_VECTOR.message)
 
     // …but verification against the VICTIM's resolved key must fail.
-    expect(verifyAddressRegistrationSignature(sig, hash, PUB).valid).toBe(false)
+    expect(verifyRegistrationSignature(sig, hash, PUB).valid).toBe(false)
   })
 
   it("rejects a signature when any bound field is tampered after signing", () => {
@@ -123,7 +125,7 @@ describe("address-registration sign / verify", () => {
       ...CROSS_SUITE_VECTOR.message,
       addressNonce: 999n,
     })
-    expect(verifyAddressRegistrationSignature(sig, tamperedHash, PUB).valid).toBe(false)
+    expect(verifyRegistrationSignature(sig, tamperedHash, PUB).valid).toBe(false)
   })
 })
 

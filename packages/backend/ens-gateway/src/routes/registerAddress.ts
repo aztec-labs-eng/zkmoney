@@ -25,15 +25,14 @@
  * web client is ever added, restrict the GLOBAL policy for this path instead.
  */
 
+// NOTE: this will most likely be removed when the new spec is introduced, it just reinforces that we are deriving correctly on the client side.
+
 import { Router, type Request, type Response } from "express"
 
 import type { GatewayConfig } from "../utils/config.js"
 import type { IUserStore } from "../stores/IUserStore.js"
 import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
-import {
-  StealthAddressService,
-  toStealthAddressRecord,
-} from "../services/StealthAddressService.js"
+import { StealthAddressService, toStealthAddressRecord } from "../services/StealthAddressService.js"
 import { validateRequest } from "../middleware/validation.js"
 import {
   registerAddressBodySchema,
@@ -41,12 +40,12 @@ import {
 } from "../validation/registerAddressSchema.js"
 import {
   computeAddressRegistrationMessageHash,
-  verifyAddressRegistrationSignature,
   isAddressRegistrationTimestampFresh,
 } from "../utils/registerAddress.js"
+import { verifyRegistrationSignature } from "../utils/register.js"
 
 /**
- * Max outstanding unswept (pending + sweeping) rows per tag (R-SEC3). Bounds
+ * Max outstanding unswept (pending + sweeping) rows per tag. Bounds
  * nonce-exhaustion abuse and unbounded sweep-poller cost from a single tag.
  * Tunable; an honest user funds shown addresses, draining the count.
  */
@@ -100,12 +99,7 @@ export function createRegisterAddressRouter(
         // Bug 8: the client pins rollupId to the gateway's config. A mismatch is a
         // misconfiguration — surface it distinctly, never as a generic "not found".
         if (rollupId !== config.rollupId) {
-          return fail(
-            res,
-            400,
-            "ROLLUP_MISMATCH",
-            "rollupId does not match this gateway's rollup",
-          )
+          return fail(res, 400, "ROLLUP_MISMATCH", "rollupId does not match this gateway's rollup")
         }
 
         // Resolve the tag on the GATEWAY's rollup (never a client-supplied one).
@@ -136,7 +130,7 @@ export function createRegisterAddressRouter(
             rollupId,
             timestamp,
           })
-          const sig = verifyAddressRegistrationSignature(
+          const sig = verifyRegistrationSignature(
             signature,
             messageHash,
             resolution.spendingPublicKey,
@@ -146,7 +140,7 @@ export function createRegisterAddressRouter(
           }
         }
 
-        // R10: re-derive every sweep field from the nonce and require it to match
+        // re-derive every sweep field from the nonce and require it to match
         // the client's claimed address (case-insensitive). This is the integrity
         // gate — the client never injects sweep fields, only proposes a nonce.
         const derived = await stealthService.deriveAt(
@@ -165,8 +159,8 @@ export function createRegisterAddressRouter(
           )
         }
 
-        // Per-user cap (R-SEC3), but never block an idempotent re-registration of
-        // an address already watched (app relaunch / multi-device, R6/Unit 7).
+        // Per-user cap, but never block an idempotent re-registration of
+        // an address already watched (app relaunch / multi-device).
         const alreadyWatched = await stealthStore.getAddress(derived.depositAddress)
         if (!alreadyWatched) {
           const outstanding = await stealthStore.countUnswept(tag)

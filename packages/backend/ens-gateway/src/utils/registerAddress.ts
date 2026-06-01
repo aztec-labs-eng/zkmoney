@@ -16,11 +16,7 @@
 
 import { sha256 } from "@noble/hashes/sha2.js"
 
-import {
-  buildRegistrationSignature,
-  verifyRegistrationSignature,
-  type ValidationResult,
-} from "./register.js"
+import { buildRegistrationSignature } from "./register.js"
 import { secp256k1 } from "@noble/curves/secp256k1"
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -92,21 +88,7 @@ export function isAddressRegistrationTimestampFresh(
   return Math.abs(nowSeconds - timestamp) <= windowSeconds
 }
 
-// ── Sign / verify ────────────────────────────────────────────────────────────────
-
-/**
- * Verify an address-registration signature against the resolved user's spending
- * public key. The caller MUST pass the key looked up from the user's stored
- * record — never a client-supplied key — so the signature proves control of the
- * registered tag's spending key (the cross-tag-squatting guard).
- */
-export function verifyAddressRegistrationSignature(
-  signature: string,
-  messageHash: Uint8Array,
-  expectedPublicKey: string,
-): ValidationResult {
-  return verifyRegistrationSignature(signature, messageHash, expectedPublicKey)
-}
+// ── Sign ─────────────────────────────────────────────────────────────────────────
 
 /**
  * Sign an address-registration message with a spending private key, producing a
