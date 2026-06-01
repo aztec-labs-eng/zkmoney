@@ -50,6 +50,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/ (e.g.
+      # asserted_token_contract), so the oxide submodule MUST be initialized
+      # before the contracts build — cache hit or miss. Mirrors
+      # deploy-backend-dev.yml: the credential rewrite keeps the PAT out of git
+      # config history, and the default checkout token can't read the private
+      # aztec-labs-eng/oxide repo, hence a dedicated step rather than checkout's
+      # `submodules:` option.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
