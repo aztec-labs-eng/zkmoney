@@ -236,7 +236,14 @@ jobs:
             fi
             cd "$REPO_PATH"
             sudo -u ubuntu git remote set-url origin "$PUBLIC_URL"
-            sudo -u ubuntu git fetch "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
+            # --no-recurse-submodules: vendor/oxide is a private aztec-labs-eng
+            # repo. Once the submodule exists on the host (from a prior deploy),
+            # git's default fetch.recurseSubmodules=on-demand tries to fetch
+            # submodule changes using the parent fetch's credentials — which
+            # is the GH_TOKEN scoped to obsidion-wallet, not OXIDE_SUBMODULE_PAT.
+            # deploy-host.sh handles vendor/oxide explicitly with the right PAT
+            # via the credential-rewrite pattern, so skip the auto-recurse here.
+            sudo -u ubuntu git fetch --no-recurse-submodules "$AUTH_URL" --prune --tags '+refs/heads/*:refs/remotes/origin/*'
             sudo -u ubuntu git checkout "$DEPLOY_REF"
             # reset --hard rather than pull --ff-only: the dev host has no local
             # commits to protect, and force-pushes to feature branches are normal

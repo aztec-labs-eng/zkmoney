@@ -37,12 +37,29 @@ const YARN_PROJECT = resolve(VENDOR_ROOT, "yarn-project")
 const L1_CONTRACTS = resolve(VENDOR_ROOT, "l1-contracts")
 const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
 
+// All ABI .ts files gen_abis.mjs writes. The sentinel for the abi step
+// checks every file exists, not just TEEPortal.ts — gen_abis.mjs writes one
+// at a time and a partial run (e.g. crashed on a missing forge artifact)
+// would otherwise let a subsequent run skip ABI generation entirely.
+const ABI_TARGETS = [
+  "TEEPortal.ts",
+  "MockCertManager.ts",
+  "MockNitroValidator.ts",
+  "MockPredicate.ts",
+  "OxideTestERC20.ts",
+  "TestCertManager.ts",
+  "FrozenNotesEscapeDoorVerifier.ts",
+  "FrozenMessageEscapeDoorVerifier.ts",
+  "CertManager.ts",
+  "NitroValidator.ts",
+]
+const ABI_DIR = resolve(YARN_PROJECT, "l1-contracts/src/abis")
+
 // Sentinel files that mark each upstream-build step as done.
 const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
-  abis: resolve(YARN_PROJECT, "l1-contracts/src/abis/TEEPortal.ts"),
   frozenNotesArtifact: resolve(
     VENDOR_ROOT,
     "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
@@ -97,7 +114,8 @@ if (!existsSync(SENTINELS.l1Forge)) {
   run("forge", ["build"], L1_CONTRACTS)
 }
 
-if (!existsSync(SENTINELS.abis)) {
+const allAbisExist = ABI_TARGETS.every((name) => existsSync(resolve(ABI_DIR, name)))
+if (!allAbisExist) {
   console.error("vendor/oxide/yarn-project/l1-contracts: gen_abis.mjs")
   run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
 }
