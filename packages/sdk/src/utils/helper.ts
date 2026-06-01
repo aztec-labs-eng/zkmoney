@@ -7,6 +7,7 @@ import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { SendInteractionOptions, TxSendResultMined } from "@aztec/aztec.js/contracts"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { GasSettings } from "@aztec/stdlib/gas"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion.
@@ -120,9 +121,17 @@ export const sendEmptyTx = async (
     from: account.getAddress(),
   }
 
-  if (feePaymentMethod !== null) {
+  const gasSettings = GasSettings.fallback({
+    maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+  })
+
+  if (feePaymentMethod === null) {
+    sendOptions.fee = { gasSettings }
+  } else {
+    const paymentMethod = feePaymentMethod ?? (await getSponsoredFeePaymentMethod(wallet.pxe))
     sendOptions.fee = {
-      paymentMethod: feePaymentMethod ?? (await getSponsoredFeePaymentMethod(wallet.pxe)),
+      paymentMethod,
+      gasSettings: paymentMethod.getGasSettings() ?? gasSettings,
     }
   }
 
