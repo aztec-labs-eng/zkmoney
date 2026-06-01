@@ -3,13 +3,14 @@ pragma solidity >=0.8.27;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
 import {MultiStableStealthDeposit} from "../contracts/MultiStableStealthDeposit.sol";
 import {MultiStableStealthDepositFactory} from "../contracts/MultiStableStealthDepositFactory.sol";
 
 /// @notice Mock TEEPortal — installed at the contract's hardcoded `PORTAL`
 ///         constant via `vm.etch`. Records the recipientHash / amount /
-///         predicateAuth so we can assert the constructor's final portal call.
+///         predicateAuth so we can assert `initialize`'s final portal call.
 contract MockPortal {
   bytes32 public lastRecipientHash;
   uint256 public lastAmount;
@@ -60,11 +61,9 @@ contract MultiStableStealthDepositForkTest is Test {
     factory = new MultiStableStealthDepositFactory();
   }
 
-  // Helper: get the stealth address, fund it, deploy, return deposit address.
-  function _addressFor(bytes32 recipientHash) internal view returns (address, bytes32) {
-    bytes32 salt = factory.computeSalt(recipientHash, refundAddr);
-    address predicted = factory.computeAddress(salt, recipientHash, refundAddr);
-    return (predicted, salt);
+  // Helper: predicted CREATE2 address for the (recipientHash, refundAddr) pair.
+  function _addressFor(bytes32 recipientHash) internal view returns (address) {
+    return factory.computeAddress(recipientHash, refundAddr);
   }
 
   // Helper: EIP-712 domain separator for a deployed deposit at `deposit`.
@@ -105,8 +104,8 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_ComputeAddressMatchesDeployment() public {
     bytes32 recipientHash = bytes32(uint256(0x1234));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
-    address actual = factory.deploy(salt, recipientHash, refundAddr);
+    address predicted = _addressFor(recipientHash);
+    address actual = factory.deploy(recipientHash, refundAddr);
     assertEq(actual, predicted, "CREATE2 address mismatch");
   }
 
@@ -114,12 +113,12 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_UsdcOnly_SwapsToBold() public {
     bytes32 recipientHash = bytes32(uint256(0x1001));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 usdcAmount = 1_000e6; // $1,000 USDC
     deal(USDC, predicted, usdcAmount);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     // Portal received BOLD within slippage tolerance.
     uint256 boldAtPortal = IERC20(BOLD).balanceOf(PORTAL);
@@ -137,12 +136,12 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_UsdtOnly_TwoHopSwapsToBold() public {
     bytes32 recipientHash = bytes32(uint256(0x1002));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 usdtAmount = 1_000e6;
     deal(USDT, predicted, usdtAmount);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     uint256 boldAtPortal = IERC20(BOLD).balanceOf(PORTAL);
     // Two hops, two 50bps tolerances → conservative floor is 99% of nominal.
@@ -156,12 +155,12 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_BoldOnly_Passthrough() public {
     bytes32 recipientHash = bytes32(uint256(0x1003));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 boldAmount = 250e18;
     deal(BOLD, predicted, boldAmount);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     assertEq(IERC20(BOLD).balanceOf(PORTAL), boldAmount, "portal BOLD should equal exact deposit");
     assertEq(IERC20(BOLD).balanceOf(predicted), 0, "deposit address should have zero BOLD");
@@ -172,11 +171,11 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_TinyBold_StillBridges() public {
     bytes32 recipientHash = bytes32(uint256(0x1004));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     deal(BOLD, predicted, 1); // 1 wei BOLD
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     assertEq(IERC20(BOLD).balanceOf(PORTAL), 1, "portal should receive even 1 wei BOLD");
     assertEq(MockPortal(PORTAL).depositCount(), 1, "depositCount should be 1");
@@ -186,14 +185,14 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_MixedUsdcAndBold_SinglePortalCallSummed() public {
     bytes32 recipientHash = bytes32(uint256(0x1005));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 usdcAmount = 500e6;
     uint256 boldAmount = 100e18;
     deal(USDC, predicted, usdcAmount);
     deal(BOLD, predicted, boldAmount);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     uint256 boldAtPortal = IERC20(BOLD).balanceOf(PORTAL);
     uint256 expectedFloor = (usdcAmount * 1e12 * 9950) / 10_000 + boldAmount;
@@ -206,7 +205,7 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_AllThreeLegs_Active() public {
     bytes32 recipientHash = bytes32(uint256(0x1006));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 usdcAmount = 300e6;
     uint256 usdtAmount = 200e6;
@@ -215,7 +214,7 @@ contract MultiStableStealthDepositForkTest is Test {
     deal(USDT, predicted, usdtAmount);
     deal(BOLD, predicted, boldAmount);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     uint256 boldAtPortal = IERC20(BOLD).balanceOf(PORTAL);
     uint256 expectedFloor = (usdcAmount * 1e12 * 9950) / 10_000 + (usdtAmount * 1e12 * 9900) / 10_000 + boldAmount;
@@ -230,12 +229,12 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_DustUsdc_NoOpDeploy() public {
     bytes32 recipientHash = bytes32(uint256(0x1007));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 dust = MIN_STABLE_6DEC - 1; // $4.999_999
     deal(USDC, predicted, dust);
 
-    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    address deployed = factory.deploy(recipientHash, refundAddr);
 
     assertEq(IERC20(USDC).balanceOf(deployed), dust, "USDC dust should remain");
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit should occur");
@@ -253,12 +252,12 @@ contract MultiStableStealthDepositForkTest is Test {
   function test_WrongToken_NoOp_Recoverable() public {
     address DAI = 0x6B175474E89094C44Da98b954EedeAC495271d0F;
     bytes32 recipientHash = bytes32(uint256(0x1008));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
 
     uint256 daiAmount = 1_000e18;
     deal(DAI, predicted, daiAmount);
 
-    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    address deployed = factory.deploy(recipientHash, refundAddr);
 
     assertEq(IERC20(DAI).balanceOf(deployed), daiAmount, "DAI should remain");
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit");
@@ -273,9 +272,8 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_ZeroBalance_NoOpDeploy() public {
     bytes32 recipientHash = bytes32(uint256(0x1009));
-    (, bytes32 salt) = _addressFor(recipientHash);
 
-    factory.deploy(salt, recipientHash, refundAddr);
+    factory.deploy(recipientHash, refundAddr);
 
     assertEq(MockPortal(PORTAL).depositCount(), 0, "no portal deposit on empty deploy");
   }
@@ -284,10 +282,10 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_RecoverRequiresRefundSignature() public {
     bytes32 recipientHash = bytes32(uint256(0x100A));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
     deal(USDC, predicted, 1); // dust below MIN
 
-    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    address deployed = factory.deploy(recipientHash, refundAddr);
 
     // A signature from a non-refund key is rejected.
     uint256 badPk = 0xBAD;
@@ -308,10 +306,10 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_RecoverToArbitraryRecipient() public {
     bytes32 recipientHash = bytes32(uint256(0x100B));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
+    address predicted = _addressFor(recipientHash);
     deal(USDC, predicted, 1); // dust below MIN
 
-    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    address deployed = factory.deploy(recipientHash, refundAddr);
 
     address recipient = address(0xCAFE);
     bytes memory sig = _signRecover(refundPk, deployed, USDC, 1, recipient);
@@ -326,9 +324,8 @@ contract MultiStableStealthDepositForkTest is Test {
 
   function test_RecoverETH_Signed() public {
     bytes32 recipientHash = bytes32(uint256(0x100C));
-    (address predicted, bytes32 salt) = _addressFor(recipientHash);
 
-    address deployed = factory.deploy(salt, recipientHash, refundAddr);
+    address deployed = factory.deploy(recipientHash, refundAddr);
     vm.deal(deployed, 1 ether);
 
     address recipient = address(0xCAFE);
@@ -339,5 +336,36 @@ contract MultiStableStealthDepositForkTest is Test {
 
     assertEq(recipient.balance - balBefore, 1 ether, "recipient should receive swept ETH");
     assertEq(deployed.balance, 0, "deposit ETH balance should be drained");
+  }
+
+  // ── Clone pattern guards ─────────────────────────────────────────────────
+
+  // A deployed clone cannot be re-initialized (the swap-and-deposit flow runs
+  // exactly once).
+  function test_CannotReinitializeClone() public {
+    bytes32 recipientHash = bytes32(uint256(0x100D));
+    address deployed = factory.deploy(recipientHash, refundAddr);
+
+    vm.expectRevert(Initializable.InvalidInitialization.selector);
+    MultiStableStealthDeposit(deployed).initialize(recipientHash, refundAddr);
+  }
+
+  // Deploying the same (recipientHash, refundAddr) pair twice reverts: the salt
+  // is derived from the args, so the second CREATE2 collides with the first.
+  function test_CannotRedeploySameParams() public {
+    bytes32 recipientHash = bytes32(uint256(0x100E));
+    factory.deploy(recipientHash, refundAddr);
+
+    vm.expectRevert(); // ERC-1167 clone create fails at an occupied address
+    factory.deploy(recipientHash, refundAddr);
+  }
+
+  // The shared implementation is locked at construction and can never itself be
+  // initialized.
+  function test_ImplementationCannotBeInitialized() public {
+    address impl = factory.implementation();
+
+    vm.expectRevert(Initializable.InvalidInitialization.selector);
+    MultiStableStealthDeposit(impl).initialize(bytes32(uint256(0x1)), refundAddr);
   }
 }

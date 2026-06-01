@@ -5,17 +5,26 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {EIP712} from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
+import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 
 import {ITEEPortal} from "@oxide/interfaces/ITEEPortal.sol";
 import {ICurvePool} from "./interfaces/ICurvePool.sol";
 
 /**
  * @title MultiStableStealthDeposit
- * @notice CREATE2-deployed stealth deposit that accepts USDC, USDT, or BOLD and
- *         forwards everything to the Oxide TEEPortal as BOLD.
+ * @notice Stealth deposit that accepts USDC, USDT, or BOLD and forwards
+ *         everything to the Oxide TEEPortal as BOLD.
+ *
+ *         Deployed as an EIP-1167 minimal proxy (clone) of a single shared
+ *         implementation. The clone is created at a deterministic CREATE2
+ *         address by `MultiStableStealthDepositFactory` and then `initialize`d
+ *         in the same transaction; `initialize` runs the swap-and-deposit flow
+ *         exactly once (it carries the logic that previously lived in the
+ *         constructor). Because a clone never runs the implementation's
+ *         constructor, all per-deposit work must happen in `initialize`.
  *
  *         Per-network token, pool, and threshold values are baked in as
- *         compile-time constants. The constructor takes only the recipient hash
+ *         compile-time constants. `initialize` takes only the recipient hash
  *         and refund address — every other parameter (route, indices,
  *         slippage, MIN amounts) is fixed at build time.
  *
@@ -28,10 +37,10 @@ import {ICurvePool} from "./interfaces/ICurvePool.sol";
  *         — any positive balance is forwarded. USDC and USDT below
  *         MIN_STABLE_6DEC are skipped so dust deposits do not pay swap gas.
  *
- *         The constructor sums everything (pre-existing BOLD + swap outputs)
- *         and issues a single `portal.deposit` at the end.
+ *         `initialize` sums everything (pre-existing BOLD + swap outputs) and
+ *         issues a single `portal.deposit` at the end.
  */
-contract MultiStableStealthDeposit is EIP712 {
+contract MultiStableStealthDeposit is Initializable, EIP712 {
   using SafeERC20 for IERC20;
 
   /// @dev EIP-712 typehash for an ERC20 recovery authorization signed by `refundAddress`.
@@ -68,13 +77,23 @@ contract MultiStableStealthDeposit is EIP712 {
 
   // ── Storage ───────────────────────────────────────────────────────────────
 
-  address public immutable refundAddress;
+  /// @dev No longer `immutable`: clones do not run the implementation's
+  ///      constructor, so this is set per-clone in `initialize`.
+  address public refundAddress;
 
-  // ── Constructor ───────────────────────────────────────────────────────────
+  // ── Constructor / initializer ───────────────────────────────────────────────
 
-  constructor(bytes32 _recipientHash, address _refundAddress)
-    EIP712("MultiStableStealthDeposit", "1")
-  {
+  /// @dev Runs once, on the shared implementation only. Sets the EIP-712
+  ///      name/version immutables (baked into the implementation bytecode and
+  ///      read by every clone via delegatecall) and locks the implementation so
+  ///      it can never itself be initialized.
+  constructor() EIP712("MultiStableStealthDeposit", "1") {
+    _disableInitializers();
+  }
+
+  /// @notice One-shot setup run on the clone by the factory, in the same tx as
+  ///         the CREATE2 deployment. Carries the swap-and-deposit logic.
+  function initialize(bytes32 _recipientHash, address _refundAddress) external initializer {
     refundAddress = _refundAddress;
 
     // USDC leg — swap pre-existing USDC to BOLD via the BOLD/USDC pool.
