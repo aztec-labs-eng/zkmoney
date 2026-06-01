@@ -76,6 +76,12 @@ export function computeDepositAddress(
  * This must be called at startup to load the compiled bytecode.
  * The bytecode is needed for CREATE2 address computation.
  *
+ * NODE-ONLY: uses `node:fs`/`node:url`/`node:path`, so it cannot run on React
+ * Native / mobile (Metro mocks `fs`; calling this there throws). Mobile and any
+ * other `fs`-less environment must use the bundled `StealthDepositBytecode`
+ * constant from `./contracts/index.js` instead. `test/bytecode-constant.test.ts`
+ * pins that constant to this artifact, so the two are guaranteed identical.
+ *
  * @returns The creation bytecode as a hex string
  */
 export function loadStealthDepositBytecode(): Hex {

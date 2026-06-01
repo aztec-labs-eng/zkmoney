@@ -55,6 +55,7 @@ export {
   TEEPortalAbi,
   StealthDepositFactoryAbi,
   StealthDepositAbi,
+  StealthDepositBytecode,
   ObsidionStealthResolverAbi,
 } from "./contracts/index.js"
 
