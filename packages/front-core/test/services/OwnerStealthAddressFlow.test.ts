@@ -14,7 +14,7 @@ import type {
   StealthAddressAllocator,
   AllocatedStealthAddress,
 } from "../../src/core/services/StealthAddressAllocator"
-import type { AddressRegistrationService } from "../../src/core/services/StealthAddressRegistrationService"
+import type { StealthAddressRegistrationService } from "../../src/core/services/StealthAddressRegistrationService"
 
 const TAG = "alice"
 const USER_KEYS = {
@@ -51,7 +51,7 @@ function makeFlow(opts: {
   const sign = opts.sign ?? vi.fn().mockResolvedValue(`0x${"cd".repeat(65)}`)
   const flow = new OwnerStealthAddressFlow({
     allocator: { allocate } as unknown as StealthAddressAllocator,
-    registration: { register } as unknown as AddressRegistrationService,
+    registration: { register } as unknown as StealthAddressRegistrationService,
     rollupId: "rollup-1",
     sign,
     now: opts.now ?? (() => 1_717_200_000),

@@ -142,8 +142,9 @@ export function createApp(config: GatewayConfig): {
     )
 
     // Client-derived odd-nonce stealth address registration. Per-IP rate limited
-    // (registerLimiter); the route additionally enforces a per-tag cap on
-    // outstanding unswept rows. CORS intentionally omitted (native caller).
+    // (registerLimiter). CORS intentionally omitted (native caller).
+    // NOTE: there is no per-tag cap on outstanding unswept rows yet — a bounded
+    // pending-row cap per tag (emitting TOO_MANY_PENDING) is a follow-up.
     app.use(
       "/register-address",
       registerLimiter(config.IS_TEST_MODE),
@@ -194,6 +195,20 @@ async function main() {
   }
 
   const config = await loadConfig()
+
+  // R-SEC5 (defense in depth): createApp() rejects IS_TEST_MODE on a known
+  // non-sandbox NETWORK, but an UNSET NETWORK falls back to sandbox — which would
+  // let the signature bypass boot silently on a misconfigured tier. At the real
+  // server entrypoint, require NETWORK to be set explicitly whenever test mode is
+  // on, so a deploy that forgets it fails fast instead of running unauthenticated.
+  if (config.IS_TEST_MODE && !process.env.NETWORK) {
+    throw new Error(
+      "[security] IS_TEST_MODE is enabled but NETWORK is unset. Set NETWORK explicitly " +
+        "(NETWORK=sandbox for local dev) — refusing to boot the signature bypass on an " +
+        "unspecified network.",
+    )
+  }
+
   const { app, signingService, shutdown } = createApp(config)
 
   app.listen(config.port, () => {

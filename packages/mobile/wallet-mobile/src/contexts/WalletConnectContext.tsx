@@ -219,7 +219,10 @@ function usePublicClient() {
     () =>
       createPublicClient({
         chain: TARGET_CHAIN,
-        transport: http(L1_RPC_URL, { batch: true }),
+        // Pin an explicit timeout so a hung L1 RPC can't stall the (sequential)
+        // owner-deposit address scan — each probe fails fast and the allocator
+        // fails closed rather than leaving the deposit flow hanging.
+        transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
       }),
     [],
   )

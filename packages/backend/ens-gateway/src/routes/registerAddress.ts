@@ -72,9 +72,8 @@ export function createRegisterAddressRouter(
     validateRequest(registerAddressBodySchema, "body"),
     async (req: Request, res: Response) => {
       try {
-        const { tag, addressNonce, depositAddress, rollupId, timestamp } =
+        const { tag, addressNonce, depositAddress, rollupId, timestamp, signature } =
           req.body as RegisterAddressBody
-        const { signature } = req.body as RegisterAddressBody
         const nonce = BigInt(addressNonce)
 
         // R12: the client owns the ODD partition; even nonces are the gateway's.
@@ -168,8 +167,10 @@ export function createRegisterAddressRouter(
           status: persisted.status,
         })
       } catch (err) {
+        // Log detail server-side; return a generic message so internal error
+        // text (dependency errors, stack-ish detail) is never echoed to clients.
         console.error("[POST /register-address] error:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+        res.status(500).json({ error: "internal server error" })
       }
     },
   )

@@ -173,7 +173,24 @@ describe("StealthAddressAllocator.allocate", () => {
       StealthAllocationLookaheadError,
     )
     expect(calls).toHaveLength(3) // probed 1,3,5 then gave up
-    expect(await createStorageNonceHintStore(storage).get(TAG)).toBeNull()
+    // Resumable lookahead: the frontier (last-probed 5, +2 → 7) is persisted so a
+    // retry does NOT restart at 1 and re-probe the same used nonces forever.
+    expect(await createStorageNonceHintStore(storage).get(TAG)).toBe(7n)
+  })
+
+  it("resumes from the persisted frontier across calls instead of restarting at 1", async () => {
+    // 1,3,5 used, 7 free; cap=3 means a single call cannot reach 7 starting from 1.
+    const { probe, calls } = probeUsing([1n, 3n, 5n])
+    const allocator = makeAllocator(probe, 3)
+
+    // First call exhausts the window (1,3,5) and persists the frontier (7).
+    await expect(allocator.allocate(TAG, USER_KEYS)).rejects.toBeInstanceOf(
+      StealthAllocationLookaheadError,
+    )
+    // Second call resumes at 7 and returns it — the reinstall dead-end is gone.
+    const result = await allocator.allocate(TAG, USER_KEYS)
+    expect(result.nonce).toBe(7n)
+    expect(calls).toEqual([addrFor(1n), addrFor(3n), addrFor(5n), addrFor(7n)])
   })
 })
 

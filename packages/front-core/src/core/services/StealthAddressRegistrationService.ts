@@ -36,15 +36,33 @@ export interface StealthAddressRegistrationResult {
 }
 
 /**
+ * The distinct error codes the gateway's `POST /register-address` can return, so
+ * a caller can route the failure (re-enroll, fix rollup config, retry) instead of
+ * parsing the message. Mirrors the gateway's `ErrorCode` union in
+ * `routes/registerAddress.ts` — keep the two in lockstep.
+ */
+export type RegistrationErrorCode =
+  | "EVEN_NONCE"
+  | "STALE_TIMESTAMP"
+  | "ROLLUP_MISMATCH"
+  | "TAG_NOT_FOUND"
+  | "MISSING_STEALTH_KEYS"
+  | "INVALID_SIGNATURE"
+  | "ADDRESS_MISMATCH"
+
+/**
  * A non-2xx response from the gateway. `code` is the gateway's distinct error
- * code (e.g. `ROLLUP_MISMATCH`, `MISSING_STEALTH_KEYS`, `ADDRESS_MISMATCH`,
- * `STALE_TIMESTAMP`, `EVEN_NONCE`, `TOO_MANY_PENDING`, `INVALID_SIGNATURE`),
- * undefined for transport-shaped failures.
+ * code (see {@link RegistrationErrorCode}); undefined for transport-shaped
+ * failures and for schema-validation rejections (which return no `code`).
  */
 export class StealthAddressRegistrationError extends Error {
-  constructor(message: string, readonly status: number, readonly code?: string) {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: RegistrationErrorCode,
+  ) {
     super(message)
-    this.name = "AddressRegistrationError"
+    this.name = "StealthAddressRegistrationError"
   }
 }
 
@@ -93,7 +111,7 @@ export class StealthAddressRegistrationService {
       throw new StealthAddressRegistrationError(
         body.error ?? `register-address failed (${res.status})`,
         res.status,
-        body.code,
+        body.code as RegistrationErrorCode | undefined,
       )
     }
 
