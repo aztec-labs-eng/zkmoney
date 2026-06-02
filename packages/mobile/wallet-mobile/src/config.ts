@@ -63,6 +63,12 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
+// URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
+// override via EXPO_PUBLIC_FAUCET_URL, or set to "" to hide the in-app "Dev
+// faucet" row (see AddFundsSheetNative).
+export const FAUCET_URL =
+  process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
 /**
  * Enclave HTTP proxy endpoint that hosts the TEE signer. When set together
  * with `L1_RPC_URL`, the asset-context background-connects to this URL and

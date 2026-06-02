@@ -14,6 +14,7 @@ packages:
   - packages/cli/xmtp-bot
   - packages/l1-bridge
   - packages/web-bench
+  - packages/web-faucet
   # Mobile packages are managed by nested monorepo at packages/mobile/
   # Vendored oxide TS packages. The nested aztec_packages workspace inside vendor/oxide is intentionally NOT added
   # to avoid duplicate @aztec/* installs. Six packages are included:

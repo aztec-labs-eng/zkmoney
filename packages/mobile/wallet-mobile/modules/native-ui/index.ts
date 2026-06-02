@@ -174,8 +174,12 @@ export interface NativeTabBarViewProps extends ViewProps {
 
 export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
+  /// Whether to render the "Dev faucet" row. Driven from FAUCET_URL on the
+  /// React side; the faucet URL itself never crosses into native.
+  showFaucet?: boolean
   onDismiss?: () => void
   onConnectWalletTap?: () => void
+  onFaucetTap?: () => void
 }
 
 // ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
