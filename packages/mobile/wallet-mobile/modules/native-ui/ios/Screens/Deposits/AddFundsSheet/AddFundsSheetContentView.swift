@@ -109,6 +109,7 @@ struct AddFundsSheetWrapperView: View {
 
 struct AddFundsSheetContentView: View {
     var onConnectWalletTap: (() -> Void)?
+    var onFaucetTap: (() -> Void)?
 
     private var safeAreaBottom: CGFloat {
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
