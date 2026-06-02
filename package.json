@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "prepare": "if git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
+    "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
     "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0 --newVersion v4.3.0",
     "codegen": "scripts/codegen.sh",
