@@ -17,6 +17,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "xyz.obsidion.mobile"
     },
+    "plugins": [
+      ["./plugins/withICloudContainer", { "containerId": "iCloud.xyz.obsidion.mobile" }]
+    ],
     "web": {
       "favicon": "./assets/favicon.png"
     },
