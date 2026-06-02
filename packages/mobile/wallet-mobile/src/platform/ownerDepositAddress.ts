@@ -28,7 +28,7 @@ import {
   StealthAddressAllocator,
   createViemAddressUsageProbe,
   createStorageNonceHintStore,
-  AddressRegistrationService,
+  StealthAddressRegistrationService,
   OwnerStealthAddressFlow,
   type AddressUsagePublicClient,
   type IStorageAdapter,
@@ -78,7 +78,7 @@ export async function getOwnerDepositAddress(
 
   const flow = new OwnerStealthAddressFlow({
     allocator,
-    registration: new AddressRegistrationService(deps.gatewayUrl),
+    registration: new StealthAddressRegistrationService(deps.gatewayUrl),
     rollupId: deps.rollupId,
     // The spending private key never leaves this closure.
     sign: (message) =>
