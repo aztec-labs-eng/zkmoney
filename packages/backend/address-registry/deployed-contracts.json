@@ -47,6 +47,14 @@
         "sandbox": ""
       },
       "artifactHash": ""
+    },
+    "passwordFPC": {
+      "address": {
+        "testnet": "0x08f6d9e9309820d17e5a6cdd1d1c6fb28be139ac407c810fb08ee2547e21ac8e",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x06a2201f2677f9ebb2d0f7645655c084c69e279482b813a68d328952a058f31e"
     }
   },
   "l1Addresses": {

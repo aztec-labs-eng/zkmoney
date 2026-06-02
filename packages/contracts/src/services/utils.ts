@@ -16,6 +16,7 @@ import PaylinkDirectContractArtifactJson from "../artifacts/target/paylink_direc
 import PaylinkEmailContractArtifactJson from "../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json" with { type: "json" }
 import PaylinkTwitterContractArtifactJson from "../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json" with { type: "json" }
 import PaylinkZKPNameContractArtifactJson from "../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json" with { type: "json" }
+import PasswordFPCContractArtifactJson from "../artifacts/target/password_fpc/password_fpc-PasswordFPC.json" with { type: "json" }
 
 export const isContractArtifact = (obj: any): obj is ContractArtifact => {
   return obj && typeof obj === "object" && "functions" in obj && "name" in obj
@@ -65,7 +66,9 @@ export const getHardcodedArtifact = async (
   if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
     artifactJson = ObsidionFPCContractArtifactJson
   }
-
+  if (contract === DEFAULT_CONTRACTS.passwordFPC) {
+    artifactJson = PasswordFPCContractArtifactJson
+  }
   return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
 }
 

@@ -11,6 +11,7 @@ import {
   ContractService,
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
+  PasswordFPCContract,
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -240,6 +241,47 @@ export class FPCDeployer {
       address: fpcAddress,
       assetAddress: AztecAddress.ZERO, // Multi-asset: no single accepted asset
       paymentType: FPCPaymentType.OBSIDION_FPC,
+      instance,
+      artifact,
+    }
+  }
+
+  async deployPasswordFPC(
+    deployerAddress: AztecAddress,
+    password: string,
+    deployOptions?: SendInteractionOptions,
+    maxFeeCap: bigint = PLACEHOLDER_MAX_FEE,
+  ): Promise<RegisteredFPC> {
+    assert(this.contractService, "Contract service is required")
+    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.passwordFPC)
+
+    // `maxFeeCap` is a generous per-tx ceiling (parity with ObsidionFPC's PLACEHOLDER_MAX_FEE):
+    // it must clear the inflated gas limits of the wallet's fee-estimation pass, so it is a
+    // sanity ceiling rather than a tight drain bound. Drain protection rests on password secrecy.
+    const deployment = await PasswordFPCContract.deploy(
+      this.wallet,
+      artifact,
+      password,
+      maxFeeCap,
+    ).send(deployOptions || { from: deployerAddress })
+    const fpcAddress = deployment.contract.address
+
+    console.log(`PasswordFPC deployed at: ${fpcAddress.toString()}`)
+
+    const instance = await this.wallet.node.getContract(fpcAddress)
+    if (!instance) {
+      throw new Error(`Failed to get contract instance for PasswordFPC at ${fpcAddress.toString()}`)
+    }
+
+    await this.wallet.pxe.registerContract({ instance, artifact })
+    await this.wallet.pxe.registerContractClass(artifact)
+
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.passwordFPC, fpcAddress)
+
+    return {
+      address: fpcAddress,
+      assetAddress: AztecAddress.ZERO, // Password FPC doesn't accept any asset
+      paymentType: FPCPaymentType.PASSWORD_FPC,
       instance,
       artifact,
     }

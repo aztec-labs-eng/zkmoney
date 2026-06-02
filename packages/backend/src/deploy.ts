@@ -64,6 +64,7 @@ import {
   DeploymentResult,
   DeploymentSummary,
 } from "./deploy.types.js"
+import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -1481,6 +1482,130 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const errorMsg = error instanceof Error ? error.message : String(error)
         console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
         errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
+      }
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // D3. PasswordFPC Deployment (testnet+ only — the relayer + JWK
+  // cron consumers are sandbox-exempt, and sandbox deploys don't
+  // carry FPC_PASSWORD)
+  // ─────────────────────────────────────────────────────────────
+
+  const shouldDeployPasswordFPC =
+    shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options) && network !== Network.SANDBOX
+
+  if (shouldDeployPasswordFPC) {
+    const existingPasswordFPC = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const passwordFPCArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const currentPasswordFPCArtifactHash = (
+      await computeArtifactHash(passwordFPCArtifact)
+    ).toString()
+    const savedPasswordFPCArtifactHash = getSavedArtifactHash(
+      DEFAULT_CONTRACTS.passwordFPC,
+      options,
+    )
+    const passwordFPCArtifactMatches =
+      savedPasswordFPCArtifactHash === currentPasswordFPCArtifactHash
+
+    let passwordFpcExistsOnChain = false
+    if (existingPasswordFPC) {
+      try {
+        const instance = await node.getContract(existingPasswordFPC)
+        passwordFpcExistsOnChain = instance !== undefined
+      } catch {
+        passwordFpcExistsOnChain = false
+      }
+    }
+
+    if (
+      existingPasswordFPC &&
+      passwordFpcExistsOnChain &&
+      !options.forceRedeploy &&
+      passwordFPCArtifactMatches
+    ) {
+      console.log(
+        `\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`,
+      )
+      // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
+      // an immutable constructor arg, not part of the artifact). If the secret was rotated,
+      // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
+      results.push({
+        contractName: DEFAULT_CONTRACTS.passwordFPC,
+        address: existingPasswordFPC.toString(),
+        artifactHash: "",
+        skipped: true,
+        reason: "Already deployed",
+      })
+    } else {
+      if (existingPasswordFPC && passwordFpcExistsOnChain && !passwordFPCArtifactMatches) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
+        )
+      } else if (existingPasswordFPC && !passwordFpcExistsOnChain) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`,
+        )
+        console.log(`   📝 Deploying fresh PasswordFPC...`)
+      } else {
+        console.log("\n📦 Step D3: Deploying PasswordFPC...")
+      }
+
+      try {
+        // Fail closed: never deploy against a missing / "REPLACE" / invalid password.
+        const password = assertFpcPassword()
+
+        if (!fpcManager) {
+          fpcManager = new FPCManager(
+            wallet,
+            fpcDeployer,
+            bridgeHandler,
+            adminAccount,
+            contractService,
+          )
+        }
+
+        // Pay the one-time deploy with our own funded SponsorFPC (feePaymentMethod was cleared
+        // after Step D) — reconstruct it from the wallet's own FPC address, as Step D2 does.
+        const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
+        let passwordFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
+        if (!passwordFpcFeeMethod && ownFpcAddress) {
+          passwordFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
+            ownFpcAddress,
+            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+          )
+        }
+
+        const passwordFPC = await fpcManager.deployAndFundPasswordFPC(password, {
+          network,
+          existingSponsoredPaymentMethod: passwordFpcFeeMethod,
+          // Step D3 is testnet+ only (gated above), so the longer testnet bridge timeout applies.
+          bridgeTimeoutSeconds: 600,
+        })
+
+        saveDeploymentProgress(
+          DEFAULT_CONTRACTS.passwordFPC,
+          passwordFPC.address.toString(),
+          currentPasswordFPCArtifactHash,
+          options,
+        )
+
+        results.push({
+          contractName: DEFAULT_CONTRACTS.passwordFPC,
+          address: passwordFPC.address.toString(),
+          artifactHash: currentPasswordFPCArtifactHash,
+          skipped: false,
+        })
+
+        console.log(`   ✅ PasswordFPC deployed at: ${passwordFPC.address.toString()}`)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ Failed to deploy PasswordFPC: ${errorMsg}`)
+        errors.push({ contractName: DEFAULT_CONTRACTS.passwordFPC, error: errorMsg })
       }
     }
   }

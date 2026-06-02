@@ -45,6 +45,7 @@ import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -174,6 +175,10 @@ async function main() {
 
   if (!config.adminSecretKey) throw new Error("ADMIN_SECRET_KEY env var is required")
 
+  // Fail closed before doing any work / listening: on testnet+ the relayer pays L2 claim fees
+  // via the PasswordFPC and must have a valid FPC_PASSWORD. Sandbox uses the free default sponsor.
+  const fpcPassword = config.network !== Network.SANDBOX ? assertFpcPassword() : undefined
+
   // ── L1/L2 addresses from ContractService (address registry) ───────────────
 
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
@@ -233,6 +238,7 @@ async function main() {
       adminSecretKey: config.adminSecretKey,
       relayerSecretKey: config.relayerSecretKey,
       sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
+      fpcPassword,
       logScanChunkBlocks: config.logScanChunkBlocks,
       logScanLookbackBlocks: config.logScanLookbackBlocks,
     },
