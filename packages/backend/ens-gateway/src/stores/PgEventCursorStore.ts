@@ -2,7 +2,7 @@
  * PgEventCursorStore — Postgres-backed forward-only block cursor.
  *
  * Schema: `event_cursor` (chain_id PK, last_seen_block BIGINT, updated_at).
- * See `src/db/migrations/005_create_event_cursor.sql`.
+ * See `src/db/migrations/006_create_event_cursor.sql`.
  */
 
 import type { Pool } from "pg"

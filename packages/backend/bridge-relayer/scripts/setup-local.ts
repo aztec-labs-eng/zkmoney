@@ -10,6 +10,7 @@
  * Usage: pnpm setup-local
  */
 
+import dotenv from "dotenv"
 import { createPublicClient, createWalletClient, http } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { rmSync, readdirSync } from "fs"
@@ -30,8 +31,9 @@ import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { RelayerState } from "../src/RelayerState.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import type { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { EmailRegistryService, Network } from "@obsidion/sdk"
+import type { ObsidionWalletTest } from "../../../sdk/src/obsidion/ObsidionWalletTest.js"
+import { Network } from "@obsidion/sdk"
+import { EmailRegistryServer } from "../../email-registry/src/services/EmailRegistryServer.js"
 import {
   AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
   L1_CHAIN_ID as CORE_L1_CHAIN_ID,
@@ -55,6 +57,8 @@ const MINT_AMOUNT = 1000n * 10n ** 6n // 1000 tokens for testing (6 decimals, US
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
+
+dotenv.config({ path: [join(__dirname, "../.env"), join(__dirname, "../../.env")] })
 
 // ── Infrastructure checks ─────────────────────────────────────────────────────
 
@@ -132,16 +136,25 @@ async function main() {
   console.log("STEP 1: Deploy L1 contracts")
   console.log("=".repeat(60))
 
-  // Build an ephemeral TEE signer for this local-network run. Tests bake the
-  // signer's secp256k1 pubkey into a Nitro fixture before deploying the
-  // portal; production loads the key from env (TEE_SECP_SK).
+  // TEE signer: prefer TEE_SECP_SK from env (same key start-servers-sandbox.sh /
+  // app.ts uses). Fall back to ephemeral for one-off runs without persistence.
   const draftBridgeContext = {
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: L1_CHAIN_ID,
     l2Bridge: AztecAddress.ZERO,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   }
-  const teeSigner = LocalTEESignerClient.ephemeral(draftBridgeContext)
+  const teeSigner = process.env.TEE_SECP_SK?.trim()
+    ? await LocalTEESignerClient.fromEnv(draftBridgeContext)
+    : LocalTEESignerClient.ephemeral(draftBridgeContext)
+  if (process.env.TEE_SECP_SK?.trim()) {
+    console.log("  TEE signer: loaded from TEE_SECP_SK")
+  } else {
+    console.warn(
+      "  TEE signer: ephemeral (random) — set TEE_SECP_SK in packages/backend/.env " +
+        "if you restart the relayer via start-servers-sandbox.sh / app.ts",
+    )
+  }
   console.log(`  TEE eth address: ${teeSigner.ethAddress.toString()}`)
   console.log(
     `  TEE secp256k1 pubkey: (x=${teeSigner.publicKey.x
@@ -193,6 +206,7 @@ async function main() {
     {
       aztecNodeUrl: AZTEC_NODE_URL,
       relayerPrivateKey: RELAYER_PRIVATE_KEY,
+      adminSecretKey: process.env.ADMIN_SECRET_KEY as string,
       l1RpcUrl: L1_RPC_URL,
       l1ChainId: L1_CHAIN_ID,
       l1Chain: foundry,
@@ -268,20 +282,23 @@ async function main() {
     console.log("  Token artifact registered on PXE")
   }
 
-  // Deploy the email registry contract
-  const emailRegistryService = new EmailRegistryService(
-    relayer.backend as unknown as import("@obsidion/sdk").ObsidionWallet,
+  // Deploy the email registry contract. The admin-side deploy + AUD/JWK
+  // management lives in EmailRegistryServer (backend); the SDK's
+  // EmailRegistryService is query-only.
+  const GOOGLE_OAUTH_CLIENT_ID =
+    "608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"
+  const emailRegistryServer = new EmailRegistryServer(
+    relayer.backend,
     adminAccount,
-    `http://localhost:${SERVICE_PORTS.emailRegistry}/email`,
-    ["608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"],
     String(CORE_L1_CHAIN_ID.LOCAL),
   )
-  const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize({
-    sendOptions: {
+  const emailRegistry = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    GOOGLE_OAUTH_CLIENT_ID,
+    {
       from: adminAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
     },
-  })
+  )
   const emailRegistryAddress = emailRegistry.address
   console.log(`  Email Registry: ${emailRegistryAddress.toString()}`)
 

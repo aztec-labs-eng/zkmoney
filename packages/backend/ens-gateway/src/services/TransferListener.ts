@@ -129,7 +129,10 @@ export class TransferListener {
         })) as unknown as TransferLog[]
 
         for (const log of logs) {
-          await this.processLog(log)
+          // A failed dispatch leaves the cursor where it is so the event
+          // replays on the next restart/reconnect. Stop here rather than
+          // batch-advancing to windowEnd, which would skip the failed log.
+          if (!(await this.processLog(log))) return
         }
 
         await this.cursorStore.advance(this.chainKey, windowEnd)
@@ -224,21 +227,27 @@ export class TransferListener {
 
   // ── Per-event handler ────────────────────────────────────────────────────
 
-  private async processLog(log: TransferLog): Promise<void> {
+  /**
+   * Returns `true` when the cursor is safe to advance past this log (handled,
+   * irrelevant, or unrecoverable), and `false` when a transient failure means
+   * the event must be replayed on the next restart/reconnect — the caller must
+   * not advance the cursor past it.
+   */
+  private async processLog(log: TransferLog): Promise<boolean> {
     const to = log.args?.to
     const from = log.args?.from
     const value = log.args?.value
     const blockNumber = log.blockNumber
     if (!to || !from || value === undefined || blockNumber === undefined) {
       console.warn("[TransferListener] Malformed Transfer log, skipping:", log)
-      return
+      return true
     }
 
     const record = await this.stealthStore.getAddress(to as Address)
     if (!record) {
       // Not a tracked address — advance cursor and move on.
       await this.cursorStore.advance(this.chainKey, blockNumber)
-      return
+      return true
     }
 
     // Only a `pending` address triggers a sweep. `sweeping` is owned by the
@@ -253,7 +262,7 @@ export class TransferListener {
         )
       }
       await this.cursorStore.advance(this.chainKey, blockNumber)
-      return
+      return true
     }
 
     try {
@@ -262,10 +271,11 @@ export class TransferListener {
     } catch (err) {
       console.error(`[TransferListener] handleTransfer failed for ${record.depositAddress}:`, err)
       // Don't advance the cursor — replay on next reconnect / restart.
-      return
+      return false
     }
 
     await this.cursorStore.advance(this.chainKey, blockNumber)
+    return true
   }
 
   private async captureFunding(
