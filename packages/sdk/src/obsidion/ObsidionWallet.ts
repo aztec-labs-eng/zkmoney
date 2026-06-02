@@ -849,30 +849,6 @@ export class ObsidionWallet extends BaseWallet {
        * `kind: "withdraw"` and `kind: "paylink-create"` respectively.
        */
       kind?: OriginalFlowKind
-      /**
-       * synchronous callback fired AFTER prove resolves but BEFORE
-       * `aztecNode.sendTx` runs. Lets a caller (PaylinkService) extract the
-       * proven tx's offchain effects (e.g. ciphertext payload for the
-       * paylink URL) inside the same wallet pipeline that handles
-       * cancellability, op-id, and persistence — instead of bypassing
-       * `wallet.sendTx` entirely.
-       *
-       * Contract:
-       * - **Synchronous.** `await`-ing inside the callback creates a window
-       *   where the tx is proven, not yet submitted, and no active prove
-       *   context exists for `requestLocalCancel` to abort.
-       * - **Throws abort the rest of the pipeline.** Mining stage-start is
-       *   NOT emitted, `aztecNode.sendTx` is NOT called, and
-       *   `persistPendingRecord` is NOT written. The error propagates out
-       *   of `sendTx` so the caller sees the original throw reason.
-       * - **NOT a user-cancellation.** A throw with `err.name !== "AbortError"`
-       *   does NOT emit `cancelled-local`; the wallet's outer-catch only
-       *   emits cancelled-local for AbortErrors. PaylinkService MUST throw
-       *   non-Abort errors to signal a hard failure (e.g. ciphertext
-       *   extraction broke), preserving the contract that the row stays
-       *   recoverable / surfaces a real failure rather than a cancel.
-       */
-      onProven?: (provenTx: ProvenTx) => void
     },
   ): Promise<SendReturn<W>> {
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
@@ -1110,24 +1086,6 @@ export class ObsidionWallet extends BaseWallet {
           const txHash = tx.getTxHash()
           if (await this.aztecNode.getTxEffect(txHash)) {
             throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-          }
-
-          // synchronous callback for callers that need access to the proven
-          // tx between prove and submit (currently: PaylinkService extracting
-          // the URL ciphertext from `offchainEffects[0]`). Fires BEFORE
-          // `throwIfCancelled` so a callback throw is the same shape as a
-          // pre-submit failure — no Mining emit, no node.sendTx, no persist.
-          // The callback is sync; awaiting inside it would create a window
-          // where the tx is proven, not submitted, and the scope's finally
-          // has not yet cleared the operation context.
-          if (opts.onProven !== undefined) {
-            const provenTxForCaller = new ProvenTx(
-              this.aztecNode,
-              tx,
-              provenTx.getOffchainEffects(),
-              provenTx.stats,
-            )
-            opts.onProven(provenTxForCaller)
           }
 
           // Final abort seam. After this point, `requestLocalCancel`
@@ -1944,15 +1902,13 @@ export class ObsidionWallet extends BaseWallet {
   private async tryParkedFastPath<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     feeOptions: FeeOptions,
-    // Accept the extended sendTx opts type so we can
-    // re-fire `opts.onProven` against the resumed call. The bare
-    // `SendOptions<W>` from upstream doesn't include the obsidion-specific
-    // `onProven` / `kind` / `operationId` extensions; tighten the param
-    // type to match the public `sendTx` signature.
+    // Accept the extended sendTx opts type: the bare `SendOptions<W>` from
+    // upstream doesn't include the obsidion-specific `kind` / `operationId`
+    // extensions; tighten the param type to match the public `sendTx`
+    // signature.
     opts: SendOptions<W> & {
       operationId?: string
       kind?: OriginalFlowKind
-      onProven?: (provenTx: ProvenTx) => void
     },
   ): Promise<SendReturn<W> | undefined> {
     if (this.parkedProve === undefined) return undefined
@@ -2000,33 +1956,6 @@ export class ObsidionWallet extends BaseWallet {
       )
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
-
-      // fire `opts.onProven` against the RESUMED-call's opts (not
-      // the original suspended call's). The
-      // parked slot only stores the TxProvingResult; the original
-      // `onProven` closure was discarded when the prove was suspended.
-      // The resumed call's `opts.onProven` is the right closure to
-      // invoke — for paylink-create resume, it's the ciphertext
-      // extractor on the new `createPaylinkContract` invocation. Without
-      // this, paylink-create park-and-resume submits the parked
-      // tx but `extractedCiphertext` stays undefined and
-      // `createPaylinkContract` throws after submit.
-      //
-      // Fire BEFORE `emitStageStart(Mining)` and `submitStarted = true`.
-      // The public contract (line ~661) says an
-      // `onProven` throw must abort the rest of the pipeline — no Mining
-      // emit, no node.sendTx, no persist. Emitting Mining first leaves
-      // the activity row showing "Mining" with a tx hash for a tx that
-      // never submits when onProven throws.
-      if (opts.onProven !== undefined) {
-        const provenTxForCaller = new ProvenTx(
-          this.aztecNode,
-          tx,
-          provenTx.getOffchainEffects(),
-          provenTx.stats,
-        )
-        opts.onProven(provenTxForCaller)
-      }
 
       // Parked-prove resume: carry the original scope's op id forward so the
       // synth row's bridge keeps tracking the same lifecycle through the
