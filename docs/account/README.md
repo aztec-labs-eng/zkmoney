@@ -1,0 +1,590 @@
+# The Obsidion Account
+
+The authoritative internal reference for the Obsidion account — what it is, and how it works
+**both as a smart contract and as a wallet** (the secret-key model behind it).
+
+> **Naming.** The code says **Obsidion**; the product ships as **zkmoney**. They are the same
+> thing — this doc uses "Obsidion" because that's what the source uses.
+
+**Audience:** internal engineers who already know Aztec basics (PXE, private execution, notes,
+nullifiers, master keys). For protocol background see the
+[Aztec docs](https://docs.aztec.network/) and the
+[accounts page](https://docs.aztec.network/developers/docs/foundational-topics/accounts).
+
+This doc is the unified, current source of truth. It links out to two focused deep-dives rather
+than repeating them:
+
+- [`cancel-retry.md`](./cancel-retry.md) — the full cancel / speed-up transaction lifecycle.
+- [`private-state-security-analysis.md`](./private-state-security-analysis.md) — the private-state
+  threat model behind the "keys are append-only, never disabled" decision.
+
+> ⚠️ The older [`alpha_account.md`](./alpha_account.md) is **deprecated** and superseded by this
+> file. Several of its claims drifted from the code (recovery signature, iCloud sync, PRF) — they
+> are corrected here.
+
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [The account at a glance](#the-account-at-a-glance)
+- [Key and address derivation](#key-and-address-derivation)
+- [The secret key (MSK)](#the-secret-key-msk)
+- [The signing key (passkey)](#the-signing-key-passkey)
+- [The account contract](#the-account-contract)
+- [Entrypoints](#entrypoints)
+- [A private contract: deployment and registration](#a-private-contract-deployment-and-registration)
+- [Fee payment (FPC)](#fee-payment-fpc)
+- [Authwit: the batched meta-hash model](#authwit-the-batched-meta-hash-model)
+- [Recovery](#recovery)
+- [Cancel (and retry)](#cancel-and-retry)
+- [Security model](#security-model)
+- [The "alpha" account](#the-alpha-account)
+- [Future directions](#future-directions)
+- [References](#references)
+
+---
+
+## Overview
+
+An Obsidion account is an **Aztec account contract** (`ObsidionAccountAlpha`) plus the **wallet
+key material** that controls it. Two distinct keys do two different jobs:
+
+| Key | What it is | What it does | Where it lives |
+| --- | --- | --- | --- |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates recovery & cancel | iOS Keychain (device-local today) |
+| **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx) | Secure Enclave / platform authenticator |
+
+The split matters: **the passkey signs transactions, the MSK *is* your identity and private
+state.** Losing the passkey is recoverable (prove MSK knowledge, enroll a new passkey). Losing the
+MSK is not — it is the root from which the address and all viewing/nullifying keys derive.
+
+The contract verifies the passkey's P-256 signature **inline** (no external module call), stores
+enabled signing keys as private notes, and exposes a small set of entrypoints for normal
+transactions, first-tx setup, transaction authorization (authwit), recovery, and cancellation.
+
+---
+
+## The account at a glance
+
+`ObsidionAccountAlpha`
+([`packages/contracts/contracts/alpha/alpha_account/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/main.nr))
+is a standard Aztec account contract: every transaction enters through an **entrypoint** that
+validates a signature over the call payload, then dispatches the requested calls.
+
+On the SDK side, `ObsidionAccount`
+([`packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccount.ts))
+implements Aztec's `Account` interface. It builds a `TxExecutionRequest`, picks the right
+entrypoint (setup vs normal — see [Entrypoints](#entrypoints)), and on a first transaction passes
+the passkey pubkey so the account can enroll it (`ObsidionAccount.ts:98-121`). This is the same
+account-abstraction shape Aztec's built-in accounts use — Obsidion's contribution is the inline
+WebAuthn verification and the batched-authwit model, not a new transaction-submission mechanism.
+
+```
+tx → entrypoint(app_payload, fee_method, cancellable)
+       ├── assert account initialized
+       ├── validate_normal: load passkey witness, check key enabled, verify P-256 sig
+       └── execute_calls: pay fee, (optionally) store intent hashes, run the calls
+```
+
+---
+
+## Key and address derivation
+
+Everything derives from the MSK. Given the MSK (`secretKey: Fr`), Aztec's `deriveKeys` produces the
+four master keys and their public counterparts; the account address is then a function of those
+public keys, a fixed salt, and the contract instance:
+
+```
+MSK (Fr)
+  └── deriveKeys(MSK)
+        ├── nsk_m   (nullifier secret)        → npk_m
+        ├── ivsk_m  (incoming viewing secret) → ivpk_m
+        ├── ovsk_m  (outgoing viewing secret) → ovpk_m
+        └── tsk_m   (tagging secret)          → tpk_m
+
+CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
+  where instance = getContractInstanceFromInstantiationParams(
+      artifact, { salt: Fr(1), publicKeys: deriveKeys(MSK).publicKeys })
+```
+
+- `DEFAULT_ACCOUNT_SALT = Fr(1)` and the derivation live in
+  [`ObsidionAccountContractManager.ts:21,112-131`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
+- The MSK is generated once, at account creation, as `Fr.random()`
+  ([`packages/front-core/src/hooks/useAccount.ts:178`](../../packages/front-core/src/hooks/useAccount.ts)).
+
+Because the address is a pure function of the MSK (plus the fixed salt and artifact), the **same MSK
+always reproduces the same account** — which is what makes MSK-based recovery and cross-device
+restore possible in principle.
+
+### What each derived key can do
+
+| Key | Role | Compromise impact |
+| --- | --- | --- |
+| `ivsk_m` | Decrypt incoming notes | Read all private state |
+| `nsk_m` | Compute nullifiers | Spend / nullify notes |
+| `ovsk_m` | Tag outgoing notes | Reveals what you sent (low) |
+| `tsk_m` | Tagging | Negligible in current protocol |
+
+The full threat analysis (why "signing key only" can't construct proofs, why `nsk` is the real
+lock on funds) is in
+[`private-state-security-analysis.md`](./private-state-security-analysis.md#key-hierarchy-and-attack-surface).
+Recovery and cancel exploit the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK — see
+[Recovery](#recovery).
+
+---
+
+## The secret key (MSK)
+
+The MSK is the root credential. How it is stored is the single most important — and most
+**in-flux** — part of the account model.
+
+### Today: device-local
+
+On iOS the MSK is stored in the Keychain via the native `SecureKeys` JSI module
+([`packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift`](../../packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift)):
+
+- Single Keychain entry — service `"obsidion.aztec"`, account `"aztec_master_secret"`
+  (`SecureKeysBridge.swift:184-185`).
+- **Biometric-gated** on real devices (`.biometryAny`) and accessible only while the device is
+  unlocked (`kSecAttrAccessibleWhenUnlocked`) (`SecureKeysBridge.swift:627,632`).
+- **Not synced.** The Keychain query deliberately omits `kSecAttrSynchronizable`
+  (`masterSecretQueryBase`, `SecureKeysBridge.swift:606-615`) to avoid `errSecNotAvailable` on
+  devices without iCloud Keychain enabled.
+
+> **Correction.** Native code comments at `SecureKeysBridge.swift:183` (and `:356`) still read
+> *"…synced via iCloud Keychain"*, and the old `alpha_account.md` claimed
+> the MSK is *"stored in iCloud Keychain (synced across Apple devices)."* **Both are stale.** The
+> actual query omits `kSecAttrSynchronizable`, so today the MSK is device-local and does **not**
+> sync across devices.
+
+At runtime the MSK is cached in-process for the lifetime of the process by the singleton
+`MobileAlphaAuthService`
+([`packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)),
+cleared only on explicit logout — so biometric unlock is prompted once per process, not per
+transaction.
+
+### Intended: cross-device
+
+Device-local storage limits a user to a single device. The trajectory is **cross-device sync of the
+MSK** so the same account is usable from multiple devices. Two candidate mechanisms:
+
+1. **iCloud Keychain sync** — flip on `kSecAttrSynchronizable`. Simple, but ties the user to Apple
+   and syncs the raw secret.
+2. **Passkey PRF-derived secret** — derive/wrap the MSK from a WebAuthn PRF output so the secret
+   rides the passkey's own sync rather than a second synced blob. This is the preferred direction
+   but is **not yet proven** — see [Future directions](#future-directions).
+
+This "current vs intended" gap is real and deliberate: document and reason about both.
+
+---
+
+## The signing key (passkey)
+
+The signing key is a **WebAuthn P-256 (ES256) credential** — a passkey. It authorizes
+transactions; it is *not* the MSK and is never used to derive the address.
+
+On mobile, passkeys are created and asserted through `react-native-passkeys`
+([`packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts)):
+
+- **RP ID** `"obsidion.xyz"`, **platform** authenticator, `residentKey: "required"`,
+  `userVerification: "required"` (`PasskeyAPIMobile.ts:61-84`).
+- `pubKeyCredParams` lists ES256 (`-7`, P-256) **and an RS256 (`-257`) fallback**
+  (`PasskeyAPIMobile.ts:72-75`). Note: **only P-256 verifies on-chain** — the contract's verifier
+  is `ecdsa_secp256r1` (see below). RS256 is in the request for credential-creation breadth, not
+  because an RS256 credential could authorize a transaction.
+- The MSK is **not** embedded in the passkey's `user.id` — the user handle is random bytes; the MSK
+  is managed entirely separately (`PasskeyAPIMobile.ts:44-59`).
+- The P-256 public key (64 bytes, `x || y`) is extracted from the attestation object's CBOR.
+
+The SDK turns a passkey assertion into an Aztec `AuthWitness` via `WebAuthnAlphaAuthProvider`
+([`packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts`](../../packages/sdk/src/obsidion/alpha/auth/WebAuthnAlphaAuthProvider.ts)),
+which lays out the witness exactly as the contract expects:
+
+```
+witness[0..31]    pub_key_x        (32 bytes)
+witness[32..63]   pub_key_y        (32 bytes)
+witness[64..127]  signature        (64 bytes, r||s)
+witness[128..164] authenticator_data (37 bytes)
+witness[165]      client_data_json_len
+witness[166..]    client_data_json (≤ 256 bytes)
+```
+
+Total capacity `MAX_WITNESS_LEN = 500`
+([`packages/sdk/src/utils/constants.ts:18`](../../packages/sdk/src/utils/constants.ts),
+`authwit.nr:3-23`).
+
+### Test mode
+
+When `IS_TEST_ACCOUNT` is set (Maestro automation, CI), the production passkey path is swapped for
+ECDSA K256 signing so there are no biometric prompts:
+`useAuthenticator.ts:29-31` selects `TestAlphaAuthService` → `EcdsaK256AlphaAuthProvider`, and the
+test wallet targets a **separate** test contract `obsidionAccountAlphaTest`
+([`alpha_account_test/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account_test/src/main.nr)).
+The production `ObsidionAccountAlpha` only accepts P-256 WebAuthn — it does **not** accept K256.
+
+---
+
+## The account contract
+
+`ObsidionAccountAlpha` verifies signatures **inline** (no external authenticator module) and keeps
+two private maps (`main.nr:50-54`):
+
+```noir
+struct Storage<Context> {
+    enabled_keys:   Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
+    intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
+}
+```
+
+- `enabled_keys` — keyed by a `key_id` derived from a passkey pubkey; presence of a `true`
+  `BoolNote` means "this key may authorize transactions."
+- `intents_hashes` — stores authorized intent hashes for the batched authwit model
+  (see [Authwit](#authwit-the-batched-meta-hash-model)).
+
+The `key_id` packs each 32-byte pubkey coordinate into two field halves and hashes them with a
+domain separator ([`lib/src/keys.nr:13-23`](../../packages/contracts/contracts/alpha/lib/src/keys.nr)):
+
+```noir
+key_id = poseidon2_hash_with_separator(
+    [pack(x[0..16]), pack(x[16..32]), pack(y[0..16]), pack(y[16..32])],
+    DOM_SEP__ALPHA_KEY_ID,
+)
+```
+
+Signature verification is a standard WebAuthn P-256 check
+([`webauthn.nr:5-42`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr)):
+base64url-encode the challenge and assert it appears in `clientDataJSON`, SHA-256 the client data,
+concatenate with `authenticatorData`, SHA-256 again, then `std::ecdsa_secp256r1::verify_signature`
+against the witness pubkey.
+
+Keys are **append-only**: there is `enable_key` (and the setup/recovery paths that call it) but no
+`disable_key`. That is a deliberate decision grounded in the limits of private-state verification —
+see [Security model](#security-model).
+
+---
+
+## Entrypoints
+
+| Entrypoint | Purpose |
+| --- | --- |
+| `entrypoint` | Normal tx — validates the passkey signature via the witness pubkey |
+| `entrypoint_with_intent` | Normal tx that also authorizes intents (batched authwit) |
+| `entrypoint_setup` | First tx — initializes the account, enrolls the passkey, validates |
+| `entrypoint_setup_with_intent` | First tx + intents |
+| `entrypoint_cancel` | Cancel an in-flight cancellable tx (master-key auth, no passkey) |
+
+Other functions:
+
+- `enable_key(pub_key_x, pub_key_y)` — enroll an additional passkey (self-call only; `main.nr:238-246`).
+- `recover_account(...)` / `recover_account_setup(...)` — enroll a key by proving MSK knowledge
+  (see [Recovery](#recovery)).
+- `verify_private_authwit(inner_hash)` — `#[view]`; authorizes an intent by note membership
+  (see [Authwit](#authwit-the-batched-meta-hash-model)).
+- `get_key_status(key_id)` — `#[utility]` view.
+
+The normal path validates by loading the passkey witness, checking the key is enabled, and
+verifying the P-256 signature (`validate_normal`, `main.nr:152-168`). The setup path enrolls the
+key from the entrypoint args first, marks the account initialized, then validates
+(`validate_setup`, `main.nr:172-192`).
+
+---
+
+## A private contract: deployment and registration
+
+The Obsidion account is a **private contract — it is never publicly deployed.** This is a
+privacy and cost decision, not an oversight.
+
+When an account is created, the SDK does **not** broadcast a deployment transaction. Instead:
+
+1. The contract **instance** is derived deterministically from the artifact, the fixed salt
+   (`Fr(1)`), and the MSK-derived public keys
+   (`ObsidionAccountContractManager.getContractInstance`, `:112-131`).
+2. The account is **registered locally in the PXE** — `createObsidionAccount` calls
+   `ObsidionAccountContractManager.create(..., register=true)`
+   ([`ObsidionWallet.ts:442-454`](../../packages/sdk/src/obsidion/ObsidionWallet.ts)), which calls
+   `ContractService.registerUserAccount` (`ObsidionAccountContractManager.ts:146-149`) →
+   `pxe.registerContract` / `pxe.registerAccount`.
+3. The account becomes "initialized" **lazily, on its first transaction**, via `entrypoint_setup`,
+   which calls `mark_as_initialized_from_private_initializer` (`main.nr:82-97`) — emitting an
+   initialization nullifier rather than a public deploy.
+
+The upshot: the contract **class** does not need to be permanently registered on-chain, and the
+**instance** does not need to be permanently deployed on-chain. (This is an Aztec protocol
+capability the design leans on — stated here as intent, not as something proven by a single line of
+code.) The benefits:
+
+- **More privacy-preserving** — there is no public deployment record tying an address to the
+  Obsidion account class at onboarding time.
+- **Cheaper onboarding** — no upfront public-deployment cost; the account "exists" as soon as it's
+  registered in the PXE, and pays only when it first transacts.
+
+---
+
+## Fee payment (FPC)
+
+Aztec transactions need a fee payer. The account integrates fee payment directly:
+
+- The four **app-submission** entrypoints (`entrypoint`, `entrypoint_with_intent`,
+  `entrypoint_setup`, `entrypoint_setup_with_intent`) take a `fee_method` arg and call
+  `set_as_fee_payer` via `execute_calls` (`main.nr:62,70,84,101,122-134`;
+  [`lib/src/utils.nr:34-44`](../../packages/contracts/contracts/alpha/lib/src/utils.nr)).
+- `recover_account`, `recover_account_setup`, and `entrypoint_cancel` route a `fee_call` through
+  `handle_recovery_fee` (`main.nr:266,285,320`; `lib/src/utils.nr:99-108`) — so recovery/cancel can
+  pay via an FPC without the passkey.
+- View / self-only utility methods (`verify_private_authwit`, `enable_key`, `get_key_status`) take
+  no fee arg.
+
+Fee bumping during a cancel race is covered in
+[`cancel-retry.md`](./cancel-retry.md#provecancel--read-probe-prove).
+
+---
+
+## Authwit: the batched meta-hash model
+
+This is the most distinctive part of the Obsidion account. A single transaction often needs to
+authorize **several** inner calls (e.g. a token `transfer` that the recipient contract pulls). The
+naïve approach signs one authwit per call — meaning **several passkey/Face ID prompts per tx**.
+Obsidion batches them into **one signature**.
+
+### How it works
+
+1. Each intent produces an intent hash (`requestHash`). Up to `INTENT_HASHES_LEN = 4` are packed
+   into an `intent_hashes[4]` array.
+2. The entrypoint computes a single **combined payload hash** over the app payload and the intent
+   hashes:
+
+   ```
+   combined_hash = poseidon2_hash_with_separator(
+       [app_payload_hash, ...intent_hashes], DOM_SEP__SIGNATURE_PAYLOAD)
+   ```
+
+   (`ObsidionAccountEntrypoint.createTxExecutionRequest`, `:84-148`;
+   [`lib/src/utils.nr:56-66`](../../packages/contracts/contracts/alpha/lib/src/utils.nr).)
+3. The passkey **signs that one combined hash** — one prompt, regardless of how many intents the
+   tx carries.
+4. `entrypoint_with_intent` stores **a single `BoolNote`** keyed by the batch hash
+   `compute_intents_hash(intent_hashes)` — one note for the whole 4-slot batch, **not** one note
+   per intent (`main.nr:135-141`; `compute_intents_hash`, `lib/src/utils.nr:68-71`).
+
+### Why per-intent witnesses are empty
+
+Because the single combined-payload signature already binds the intent hashes, the **per-intent
+`AuthWitness` carries no signature bytes**. `ObsidionAccount.createAuthWit` returns a witness of
+`MAX_WITNESS_LEN × Fr.ZERO` for a `CallIntent`/`IntentInnerHash`, and **throws** on a raw hash
+(`ObsidionAccount.ts:124-160`) — passing a raw hash almost always means the caller expected a real
+signature, so failing loudly is safer than silently returning zeros.
+
+`verify_private_authwit` then authorizes an intent purely by **note membership**: it asserts the
+requested inner hash is among the capsule's intent hashes, recomputes the same batch hash, and
+checks that the batch `BoolNote` exists — with **no per-call signature re-verification**
+(`main.nr:229-236`; `compute_intents_hash_from_inner_hash`, `lib/src/utils.nr:73-97`). That's the
+gate optimization: the expensive P-256 verify happens once (the combined-payload sign), not once
+per inner call.
+
+The intent hashes reach the contract through a `Capsule` at `CAPSULE_SLOT = 1234`; the entrypoint
+displaces any stale capsule at that slot so PXE's first-match-wins lookup can't return outdated
+hashes (`withEntrypointIntentCapsule`, `ObsidionAccountEntrypoint.ts:269-303`;
+`compute_intents_hash_from_inner_hash`, `lib/src/utils.nr:73-97`).
+
+### The load-bearing invariant
+
+> Intent authorization is by membership in `storage.intents_hashes` only — per-intent witness bytes
+> are **not** read. Any callee that consumes the alpha account's intent authorization **must** go
+> through `assert_inner_hash_valid_authwit` (in aztec-nr) so the protocol's replay-protection
+> nullifier `poseidon2(account_address, inner_hash)` is emitted on the consumer side. Skipping that
+> path would make `storage.intents_hashes` reusable across transactions — a behavior-breaking
+> change versus this witness-less authwit design.
+
+This invariant is documented in the contract source above `verify_private_authwit`
+(`main.nr:211-228`); preserve it if you touch this path.
+
+---
+
+## Recovery
+
+Passkeys are domain-bound to the RP ID (`obsidion.xyz`). If that domain becomes unreachable, or the
+device holding the passkey is lost, the user must be able to enroll a **new** passkey. Recovery
+authenticates not with a passkey but with **knowledge of the MSK**.
+
+### How `recover_account` works
+
+```noir
+fn recover_account(
+    fee_method: u8,
+    fee_call: FunctionCall,
+    ovsk_m_hi: Field, ovsk_m_lo: Field,   // outgoing viewing secret key
+    tsk_m_hi: Field,  tsk_m_lo: Field,    // tagging secret key
+    new_pub_key_x: [u8; 32],              // new passkey to enable
+    new_pub_key_y: [u8; 32],
+)
+```
+
+The check (`verify_master_key_ownership`, `lib/src/utils.nr:110-136`):
+
+1. Derive `ovpk_m` and `tpk_m` in-circuit from the provided `ovsk`/`tsk` scalars
+   (`fixed_base_scalar_mul`).
+2. Fetch `npk_m`, `ivpk_m`, and the partial address **from the PXE oracle**
+   (`get_public_keys_and_partial_address`) — these are public-key hints, not secrets.
+3. Recompute the account address from all four public keys + partial address and assert it equals
+   `self.address`.
+4. Enroll the new passkey (`_enable_key`).
+
+Because `ovsk`/`tsk` can only be derived from the MSK by one-way derivations (`ovsk` via
+`deriveMasterOutgoingViewingSecretKey`, `tsk` via `sha512ToGrumpkinScalar`; `recovery.ts:37-40`),
+reproducing the correct address proves MSK knowledge. There is **no `msg_sender` check** — authorization *is* the
+key knowledge, so anyone can submit the tx but only the MSK holder can produce valid inputs. The
+most sensitive secrets (`nsk`, `ivsk`) never enter the circuit.
+
+`recover_account_setup` is the same flow for an account that was never initialized (it calls
+`mark_as_initialized_from_private_initializer` first). The SDK builder is `buildRecoveryTxRequest`
+([`recovery.ts:102-111`](../../packages/sdk/src/obsidion/alpha/account/recovery.ts)), which derives
+`ovsk` via `deriveMasterOutgoingViewingSecretKey` and `tsk` via `sha512ToGrumpkinScalar`.
+
+> **Correction.** The old `alpha_account.md` documented a `recover_account` that took
+> `npk_m_x, npk_m_y, ivpk_m_x, ivpk_m_y, partial_address` as explicit arguments. That is **stale** —
+> those values are now fetched from the PXE oracle, and the signature instead takes `fee_method` +
+> `fee_call`. The old doc also listed WebAuthn PRF as a *rejected* recovery alternative; PRF is now
+> a **forward direction** for secret-key sync (see [Future directions](#future-directions)).
+
+---
+
+## Cancel (and retry)
+
+Aztec has no native "replace by nonce." Cancel is synthesized with a deterministic `tx_nonce`
+nullifier collision: every cancellable tx pushes
+`poseidon2_hash_with_separator([tx_nonce], DOM_SEP__TX_NULLIFIER)`
+(`push_tx_nullifier_if_cancellable`, `lib/src/utils.nr:46-54`), so two txs sharing a `tx_nonce`
+emit a **bit-identical nullifier** and only one can mine.
+
+`entrypoint_cancel` (`main.nr:294-323`) is a purpose-built, cheap cancel: it authenticates by
+**master-key knowledge** (the same `verify_master_key_ownership` recovery uses — no passkey
+needed), pays the fee, and pushes the colliding nullifier. No app payload, no signature
+re-verification.
+
+> **Retry is a future TODO, not shipped.** "Retry" here is what
+> [`cancel-retry.md`](./cancel-retry.md#speed-up-in-alpha) calls **Speed Up** / silent auto-retry.
+> Only **Cancel** is user-facing in the app today. The SDK speed-up primitives
+> (`proveSpeedUp`, `buildSpeedUpTxRequest`) are kept and test-exercised, but there is no UI — they
+> are staged for a future backend-driven auto-retry feature.
+
+The full lifecycle — `cancellable=true` plumbing, `PendingTxStore`, fee bumping, joint-state
+polling, terminal states — lives in [`cancel-retry.md`](./cancel-retry.md).
+
+---
+
+## Security model
+
+Two facts shape the security model:
+
+1. **Keys are append-only.** You can `enable_key` but never disable one. This is not laziness — in
+   private execution you cannot prove "this disable-nullifier does **not** exist," so a "disabled"
+   key could be bypassed by an attacker with a stale PXE. Rather than ship a disable button that
+   provides false assurance, the account omits it.
+2. **`nsk` is the real lock.** An attacker with only the signing key cannot construct proofs; with
+   `ivsk` they can read state but cannot spend; only with `nsk` (i.e. full MSK compromise) is the
+   account fully lost. On suspected compromise the remedy is **full account migration**, not
+   partial revocation.
+
+The complete analysis — stale-read attacks, the nullifier-query privacy leak, the per-key
+capability matrix — is in
+[`private-state-security-analysis.md`](./private-state-security-analysis.md).
+
+> **Note on that doc's framing.** `private-state-security-analysis.md` is written around the
+> **old modular** `enabled_authenticators` model (installable authenticator module contracts). The
+> alpha account replaced that with `enabled_keys` (a `BoolNote` keyed by `key_id`,
+> `main.nr:50-54`). The doc's *conclusions* — no-disable, append-only, migrate-on-compromise —
+> carry over to `enabled_keys` unchanged; only the module-specific framing is dated.
+
+---
+
+## The "alpha" account
+
+The contract is named `ObsidionAccountAlpha`, and the word "alpha" is meaningful: this account is
+**intentionally non-modular**, and that is understood to be **temporary** (intent, not a code
+guarantee).
+
+The earlier design was **modular** — multiple installable/uninstallable singleton authenticator
+module contracts, where the account dispatched signature verification to an external module. That
+was dropped for the alpha rollup phase for two reasons:
+
+1. **Fewer kernel calls / gates.** A module call adds an extra `private_kernel_inner` per
+   transaction. Inlining verification removes it.
+2. **Smaller soundness-attack surface.** Fewer contracts and less control-plane state means fewer
+   places for soundness bugs.
+
+The modular architecture may **return** in a later rollup phase. (Intent, per internal direction.)
+
+> ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.** The figures in the old
+> [`alpha_account.md`](./alpha_account.md) (e.g. a module call ≈ one `private_kernel_inner`
+> ≈ ~107k gates; ~57k net savings per tx) and `benchmark_new.txt` predate two changes:
+>
+> - **Oxide.** zkmoney actions now go through Oxide, which adds ~2 more kernel calls not reflected
+>   in those numbers.
+> - **Aztec v5 (expected ~July 2026).** Per Aztec Labs (Grego), v5 collapses the kernel-inner
+>   overhead to a **single** one regardless of how many kernel calls a circuit makes — which
+>   substantially weakens the gate-count rationale for staying non-modular.
+>
+> Treat the old gate numbers as historical/indicative only until a fresh benchmark lands.
+
+---
+
+## Future directions
+
+> Everything in this section is **forward-looking and unproven**. None of it ships today.
+
+### Cross-device MSK sync via passkey PRF (~70% confidence, unproven)
+
+The goal: stop relying on syncing the raw MSK (iCloud Keychain) and instead **derive/wrap the MSK
+from a WebAuthn PRF** output, so the secret rides the passkey's own sync.
+
+The [`prf-compat`](https://github.com/obsidionlabs/prf-compat) harness tested whether this actually
+works across devices. Key empirical findings
+(`prf-compat/docs/prf-cross-device-divergence.md`):
+
+- **PRF output is *not* byte-equal across devices** for the same synced iCloud Keychain credential
+  when each device answers via its own local platform authenticator. This is a **confirmed Apple
+  bug class, not an architecture flaw** — CTAP2 v2.1 §12.5 says `CredRandom` is per-credential and
+  constant, and two Apple engineers (forum threads 764730, 822523) confirmed the PRF "should be
+  identical" across devices.
+- The divergence is **gated on macOS minor version**: an M1 on macOS 26.3.1 diverges, while an
+  M5 Max on 26.4.1 and an iPhone on iOS 26.4.2 match byte-for-byte. No documented Apple fix appears
+  in the 26.4 release notes (verified negative).
+
+Three mitigation patterns the harness identified:
+
+1. **Pin minimum OS** (macOS 26.4+ / iOS equivalent), pending confirmation of what shipped.
+2. **Hybrid-transport-only** — every PRF ceremony goes through the registered phone via QR, so one
+   physical device answers both ceremonies. Stable but UX-painful.
+3. **First-device-wraps + sync-encrypted-blob** — derive the key once via PRF on the first device,
+   persist a wrapped key over a separate E2EE channel (the 1Password/Bitwarden pattern).
+
+**Open risk surface (project context, not a `prf-compat` finding):** PRF support is flaky or absent
+on several providers — Proton, 1Password, Google Password Manager, YubiKey. A candidate mitigation
+is to **restrict passkey creation to iCloud Keychain only**, detecting/rejecting other
+authenticators by AAGUID after creation (`prf-compat` ships an AAGUID map at
+`packages/probe/src/aaguids.ts`). Note that `react-native-passkeys` — the library we use — does
+**not** support YubiKey, so YubiKey support would need a different solution entirely. If PRF-based
+sync ships, it would **replace the need to sync the raw MSK** (the iCloud-Keychain-sync candidate
+above) — not anything that exists today, since the MSK is device-local right now. A dedicated PRF
+design doc is itself a TODO; this section is a summary and pointer.
+
+### Recovery second factor (TODO)
+
+Today recovery requires only MSK knowledge ([Recovery](#recovery)). The plan is to add a **second
+factor**, likely **email ownership proven via zkJWT** — the same primitive used for paylink (see
+[`docs/paylink/`](../paylink/)). This is project direction, not yet built.
+
+---
+
+## References
+
+- Aztec docs: <https://docs.aztec.network/> · accounts:
+  <https://docs.aztec.network/developers/docs/foundational-topics/accounts>
+- Aztec source: <https://github.com/AztecProtocol/aztec-packages>
+- Sibling deep-dives: [`cancel-retry.md`](./cancel-retry.md) ·
+  [`private-state-security-analysis.md`](./private-state-security-analysis.md)
+- PRF research: [`prf-compat`](https://github.com/obsidionlabs/prf-compat) (esp.
+  `docs/prf-cross-device-divergence.md`)
+- Contract: [`packages/contracts/contracts/alpha/`](../../packages/contracts/contracts/alpha/)
+- SDK: [`packages/sdk/src/obsidion/alpha/`](../../packages/sdk/src/obsidion/alpha/)
