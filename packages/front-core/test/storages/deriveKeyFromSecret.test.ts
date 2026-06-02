@@ -79,6 +79,21 @@ describe("deriveKeyFromSecret", () => {
     expect(xmtp[0]).not.toBe(pending[0])
   })
 
+  it("derives a 32-byte key for the xmtp-archive domain", async () => {
+    const key = await deriveKeyFromSecret(new Fr(1234n), "xmtp-archive")
+    expect(key).toBeInstanceOf(Uint8Array)
+    expect(key.length).toBe(32)
+    expect(key[0]).toBe(DOMAIN_SEPARATORS["xmtp-archive"]! & 0xff)
+  })
+
+  it("separates xmtp-archive from xmtp-store for the same secret", async () => {
+    const secret = new Fr(7n)
+    const archive = await deriveKeyFromSecret(secret, "xmtp-archive")
+    const store = await deriveKeyFromSecret(secret, "xmtp-store")
+    expect(Buffer.from(archive).equals(Buffer.from(store))).toBe(false)
+    expect(archive[0]).not.toBe(store[0])
+  })
+
   it("separates secrets — different secrets derive different keys", async () => {
     const k1 = await deriveKeyFromSecret(new Fr(1n), "xmtp-store")
     const k2 = await deriveKeyFromSecret(new Fr(2n), "xmtp-store")
