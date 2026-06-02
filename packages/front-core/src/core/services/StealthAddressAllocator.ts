@@ -109,6 +109,21 @@ export class StealthAddressAllocator {
     let nonce = hint != null && hint > 0n ? hint : 1n
     if (nonce % 2n === 0n) nonce += 1n // odd partition only
 
+    // TODO(perf+robustness): this scan is fully sequential — each iteration awaits
+    // getCode then balanceOf, so a deep scan is up to ~2*lookaheadCap serial RPC
+    // round-trips (painful on mobile). Two improvements, one change:
+    //   1. Batch a WINDOW of candidates per round-trip. Issue getCode + balanceOf
+    //      for [nonce, nonce+2, … nonce+2*(W-1)] in parallel and let the public
+    //      client's `http(..., { batch: true })` transport coalesce them into ~1
+    //      HTTP request, then pick the first unused in nonce order. (NOT Multicall3:
+    //      it can't aggregate eth_getCode, and isn't deployed on the sandbox Anvil —
+    //      plain JSON-RPC batching covers both signals with no on-chain dependency.)
+    //   2. Make the lookahead RESUMABLE: on window exhaustion, persist the hint to
+    //      the last-probed nonce before continuing/throwing, so a heavy-user reinstall
+    //      (hint reset to 1, many odd nonces used) walks to the frontier across calls
+    //      instead of restarting from 1 every retry and getting permanently stuck.
+    // Today's sequential first-hit is fine for the common case (hint at the frontier
+    // → 1-2 probes); this only matters for deep scans / reinstall recovery.
     for (let i = 0; i < this.lookaheadCap; i++) {
       const derivation = deriveStealthDepositAddress({
         spendingPublicKey: userKeys.spendingPublicKey,

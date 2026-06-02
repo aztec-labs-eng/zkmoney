@@ -1,18 +1,20 @@
 /**
- * AddressRegistrationService — gateway POST /register-address HTTP client.
+ * StealthAddressRegistrationService — gateway POST /register-address HTTP client.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 
 import {
-  AddressRegistrationService,
-  AddressRegistrationError,
-  type AddressRegistrationRequest,
-} from "../../src/core/services/AddressRegistrationService"
+  StealthAddressRegistrationService,
+  StealthAddressRegistrationError,
+  type StealthAddressRegistrationRequest,
+} from "../../src/core/services/StealthAddressRegistrationService"
 
 const GATEWAY = "https://gw.example"
 
-function req(overrides: Partial<AddressRegistrationRequest> = {}): AddressRegistrationRequest {
+function req(
+  overrides: Partial<StealthAddressRegistrationRequest> = {},
+): StealthAddressRegistrationRequest {
   return {
     tag: "alice",
     addressNonce: 1n,
@@ -42,13 +44,13 @@ function jsonResponse(status: number, body: unknown): Response {
   } as unknown as Response
 }
 
-describe("AddressRegistrationService.register", () => {
+describe("StealthAddressRegistrationService.register", () => {
   it("POSTs to /register-address and returns the watched status on 2xx", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(200, { depositAddress: req().depositAddress, status: "pending" }),
     )
 
-    const result = await new AddressRegistrationService(GATEWAY).register(req())
+    const result = await new StealthAddressRegistrationService(GATEWAY).register(req())
     expect(result).toEqual({ depositAddress: req().depositAddress, status: "pending" })
 
     const [url, init] = fetchMock.mock.calls[0]
@@ -61,27 +63,27 @@ describe("AddressRegistrationService.register", () => {
     expect(sent.signature).toBe(req().signature)
   })
 
-  it("throws AddressRegistrationError carrying the gateway code on 4xx", async () => {
+  it("throws StealthAddressRegistrationError carrying the gateway code on 4xx", async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(400, { error: "rollup mismatch", code: "ROLLUP_MISMATCH" }),
     )
 
-    const err = await new AddressRegistrationService(GATEWAY).register(req()).catch((e) => e)
-    expect(err).toBeInstanceOf(AddressRegistrationError)
+    const err = await new StealthAddressRegistrationService(GATEWAY).register(req()).catch((e) => e)
+    expect(err).toBeInstanceOf(StealthAddressRegistrationError)
     expect(err.status).toBe(400)
     expect(err.code).toBe("ROLLUP_MISMATCH")
   })
 
   it("throws when a 2xx response omits depositAddress", async () => {
     fetchMock.mockResolvedValue(jsonResponse(200, { status: "pending" }))
-    await expect(new AddressRegistrationService(GATEWAY).register(req())).rejects.toBeInstanceOf(
-      AddressRegistrationError,
-    )
+    await expect(
+      new StealthAddressRegistrationService(GATEWAY).register(req()),
+    ).rejects.toBeInstanceOf(StealthAddressRegistrationError)
   })
 
   it("propagates a network failure (retriable)", async () => {
     fetchMock.mockRejectedValue(new Error("network down"))
-    await expect(new AddressRegistrationService(GATEWAY).register(req())).rejects.toThrow(
+    await expect(new StealthAddressRegistrationService(GATEWAY).register(req())).rejects.toThrow(
       "network down",
     )
   })

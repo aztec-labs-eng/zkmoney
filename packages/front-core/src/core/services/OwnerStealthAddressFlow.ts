@@ -2,8 +2,8 @@
  * OwnerStealthAddressFlow — the owner-path orchestrator that replaces the
  * synchronous `GET /deposit-address/:tag` round-trip.
  *
- * Composes the local allocator (Unit 6) with the registration HTTP client
- * (Unit 5/7) into the two steps the UI needs:
+ * Composes the local allocator with the registration HTTP client
+ * into the two steps the UI needs:
  *
  *   1. `allocate(tag, keys)` — derive the next fresh odd address locally (ONCE).
  *   2. `register(tag, allocated)` — sign + POST it; resolves only on a 2xx ack.
@@ -13,7 +13,7 @@
  * reallocate) so a transient failure can't show address A then fund-vs-watch a
  * different one. The reveal gate is the resolution of `register`: the UI enables
  * QR / copy / share only when it resolves, and blocks on any throw — so a
- * never-acked address is never revealed (the stranded-funds guard, R3b).
+ * never-acked address is never revealed (the stranded-funds guard).
  *
  * Signing is injected: the spending private key lives in the platform layer
  * (mobile secure storage), so the caller passes a signer that binds the message
@@ -28,12 +28,12 @@ import {
   type StealthUserKeys,
 } from "./StealthAddressAllocator.js"
 import {
-  AddressRegistrationService,
-  type AddressRegistrationResult,
-} from "./AddressRegistrationService.js"
+  StealthAddressRegistrationService,
+  type StealthAddressRegistrationResult,
+} from "./StealthAddressRegistrationService.js"
 
 /** The message fields a signer binds (mirrors the gateway/mobile schema). */
-export interface AddressRegistrationSignable {
+export interface StealthAddressRegistrationSignable {
   tag: string
   addressNonce: bigint
   depositAddress: string
@@ -43,23 +43,23 @@ export interface AddressRegistrationSignable {
 
 /** Signs the registration message with the user's spending key. Async-friendly
  *  (mobile secure key access may be async). */
-export type AddressRegistrationSigner = (
-  message: AddressRegistrationSignable,
+export type StealthAddressRegistrationSigner = (
+  message: StealthAddressRegistrationSignable,
 ) => Promise<Hex> | Hex
 
 export class OwnerStealthAddressFlow {
   private readonly allocator: StealthAddressAllocator
-  private readonly registration: AddressRegistrationService
+  private readonly registration: StealthAddressRegistrationService
   private readonly rollupId: string
-  private readonly sign: AddressRegistrationSigner
+  private readonly sign: StealthAddressRegistrationSigner
   private readonly now: () => number
 
   constructor(deps: {
     allocator: StealthAddressAllocator
-    registration: AddressRegistrationService
+    registration: StealthAddressRegistrationService
     /** Pinned to the gateway's rollup (exact format); bound into the signature. */
     rollupId: string
-    sign: AddressRegistrationSigner
+    sign: StealthAddressRegistrationSigner
     /** Injectable clock (unix seconds). Defaults to the system clock. */
     now?: () => number
   }) {
@@ -86,9 +86,9 @@ export class OwnerStealthAddressFlow {
   async register(
     tag: string,
     allocated: AllocatedStealthAddress,
-  ): Promise<AddressRegistrationResult> {
+  ): Promise<StealthAddressRegistrationResult> {
     const timestamp = this.now()
-    const message: AddressRegistrationSignable = {
+    const message: StealthAddressRegistrationSignable = {
       tag,
       addressNonce: allocated.nonce,
       depositAddress: allocated.derivation.depositAddress,

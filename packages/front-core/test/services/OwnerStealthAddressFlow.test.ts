@@ -10,8 +10,11 @@
 import { describe, it, expect, vi } from "vitest"
 
 import { OwnerStealthAddressFlow } from "../../src/core/services/OwnerStealthAddressFlow"
-import type { StealthAddressAllocator, AllocatedStealthAddress } from "../../src/core/services/StealthAddressAllocator"
-import type { AddressRegistrationService } from "../../src/core/services/AddressRegistrationService"
+import type {
+  StealthAddressAllocator,
+  AllocatedStealthAddress,
+} from "../../src/core/services/StealthAddressAllocator"
+import type { AddressRegistrationService } from "../../src/core/services/StealthAddressRegistrationService"
 
 const TAG = "alice"
 const USER_KEYS = {
@@ -40,7 +43,11 @@ function makeFlow(opts: {
   now?: () => number
 }) {
   const allocate = opts.allocate ?? vi.fn().mockResolvedValue(ALLOCATED)
-  const register = opts.register ?? vi.fn().mockResolvedValue({ depositAddress: ALLOCATED.derivation.depositAddress, status: "pending" })
+  const register =
+    opts.register ??
+    vi
+      .fn()
+      .mockResolvedValue({ depositAddress: ALLOCATED.derivation.depositAddress, status: "pending" })
   const sign = opts.sign ?? vi.fn().mockResolvedValue(`0x${"cd".repeat(65)}`)
   const flow = new OwnerStealthAddressFlow({
     allocator: { allocate } as unknown as StealthAddressAllocator,
@@ -91,7 +98,10 @@ describe("OwnerStealthAddressFlow", () => {
     const register = vi
       .fn()
       .mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ depositAddress: ALLOCATED.derivation.depositAddress, status: "pending" })
+      .mockResolvedValueOnce({
+        depositAddress: ALLOCATED.derivation.depositAddress,
+        status: "pending",
+      })
     const { flow, allocate } = makeFlow({ register })
 
     const allocated = await flow.allocate(TAG, USER_KEYS)
@@ -112,7 +122,10 @@ describe("OwnerStealthAddressFlow", () => {
     const register = vi
       .fn()
       .mockRejectedValueOnce(new Error("stale"))
-      .mockResolvedValueOnce({ depositAddress: ALLOCATED.derivation.depositAddress, status: "pending" })
+      .mockResolvedValueOnce({
+        depositAddress: ALLOCATED.derivation.depositAddress,
+        status: "pending",
+      })
     const { flow } = makeFlow({ sign, register, now: () => (t += 1_000) })
 
     await flow.register(TAG, ALLOCATED).catch(() => {})

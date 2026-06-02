@@ -1,5 +1,5 @@
 /**
- * AddressRegistrationService — HTTP client for the gateway's
+ * StealthAddressRegistrationService — HTTP client for the gateway's
  * `POST /register-address` endpoint (Unit 5).
  *
  * Submits a client-derived odd-nonce stealth address for the gateway to watch.
@@ -16,7 +16,7 @@ import type { Address, Hex } from "viem"
 
 const DEFAULT_TIMEOUT_MS = 15_000
 
-export interface AddressRegistrationRequest {
+export interface StealthAddressRegistrationRequest {
   tag: string
   /** The client-allocated ODD nonce. */
   addressNonce: bigint
@@ -29,7 +29,7 @@ export interface AddressRegistrationRequest {
   signature: Hex
 }
 
-export interface AddressRegistrationResult {
+export interface StealthAddressRegistrationResult {
   depositAddress: Address
   /** Persisted row status — "pending" once watched. */
   status: string
@@ -41,18 +41,14 @@ export interface AddressRegistrationResult {
  * `STALE_TIMESTAMP`, `EVEN_NONCE`, `TOO_MANY_PENDING`, `INVALID_SIGNATURE`),
  * undefined for transport-shaped failures.
  */
-export class AddressRegistrationError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-  ) {
+export class StealthAddressRegistrationError extends Error {
+  constructor(message: string, readonly status: number, readonly code?: string) {
     super(message)
     this.name = "AddressRegistrationError"
   }
 }
 
-export class AddressRegistrationService {
+export class StealthAddressRegistrationService {
   constructor(
     private readonly gatewayUrl: string,
     private readonly timeoutMs: number = DEFAULT_TIMEOUT_MS,
@@ -64,7 +60,9 @@ export class AddressRegistrationService {
    * generic error on network/timeout failure (retriable — the caller re-registers
    * the SAME cached address; never reallocates).
    */
-  async register(req: AddressRegistrationRequest): Promise<AddressRegistrationResult> {
+  async register(
+    req: StealthAddressRegistrationRequest,
+  ): Promise<StealthAddressRegistrationResult> {
     const url = `${this.gatewayUrl}/register-address`
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), this.timeoutMs)
@@ -92,7 +90,7 @@ export class AddressRegistrationService {
 
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string }
-      throw new AddressRegistrationError(
+      throw new StealthAddressRegistrationError(
         body.error ?? `register-address failed (${res.status})`,
         res.status,
         body.code,
@@ -101,7 +99,7 @@ export class AddressRegistrationService {
 
     const data = (await res.json()) as { depositAddress?: Address; status?: string }
     if (!data.depositAddress) {
-      throw new AddressRegistrationError("gateway returned no depositAddress", res.status)
+      throw new StealthAddressRegistrationError("gateway returned no depositAddress", res.status)
     }
     return { depositAddress: data.depositAddress, status: data.status ?? "pending" }
   }
