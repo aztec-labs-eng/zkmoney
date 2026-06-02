@@ -6,6 +6,7 @@ struct AddFundsSheetWrapperView: View {
     @ObservedObject var viewModel: AddFundsSheetViewModel
     var onDismiss: (() -> Void)?
     var onConnectWalletTap: (() -> Void)?
+    var onFaucetTap: (() -> Void)?
 
     @State private var scrimOpacity: Double = 0
     @State private var sheetOffset: CGFloat = UIScreen.main.bounds.height
@@ -27,7 +28,18 @@ struct AddFundsSheetWrapperView: View {
                     onConnectWalletTap: {
                         onConnectWalletTap?()
                         animateDismiss()
-                    }
+                    },
+                    // The row renders only when this is non-nil. Gate on the
+                    // React-driven `showFaucet` flag so an empty FAUCET_URL
+                    // (pre-deploy build) hides it.
+                    onFaucetTap: viewModel.showFaucet
+                        ? onFaucetTap.map { fire in
+                            {
+                                fire()
+                                animateDismiss()
+                            }
+                        }
+                        : nil
                 )
                 .offset(y: sheetOffset + max(dragOffset, 0))
                 .gesture(
@@ -139,6 +151,15 @@ struct AddFundsSheetContentView: View {
                     }
                     .buttonStyle(ScaleButtonStyle())
 
+                    if let onFaucetTap {
+                        Button(action: {
+                            onFaucetTap()
+                        }) {
+                            devFaucetRow
+                        }
+                        .buttonStyle(ScaleButtonStyle())
+                    }
+
                     bankDepositRow
                         .opacity(0.4)
                 }
@@ -168,6 +189,41 @@ struct AddFundsSheetContentView: View {
                     font: .system(size: 16, weight: .medium)
                 )
                 Text("Transfer USDC from your wallet")
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.appCaptionMedium)
+                .foregroundColor(Color.white.opacity(0.5))
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 12)
+        .cardContainer()
+    }
+
+    // MARK: - Dev Faucet Row
+
+    private var devFaucetRow: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Image(systemName: "drop.fill")
+                    .font(.appTitleSmall)
+                    .foregroundStyle(AppTheme.iconGradient)
+            }
+            .frame(width: 44, height: 44)
+            .modifier(LiquidGlassCircleModifier(
+                fallbackColor: AppTheme.sendFundsButtonBackground
+            ))
+
+            VStack(alignment: .leading, spacing: 4) {
+                TitleGradientText(
+                    text: "Dev faucet",
+                    font: .system(size: 16, weight: .medium)
+                )
+                Text("Mint test USDC for testing on Sepolia")
                     .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
@@ -226,13 +282,27 @@ struct AddFundsSheetContentView: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Two rows") {
     ZStack {
         AppTheme.backgroundGradient.ignoresSafeArea()
         VStack {
             Spacer()
             AddFundsSheetContentView(
                 onConnectWalletTap: { print("connect_wallet") }
+            )
+        }
+        .ignoresSafeArea()
+    }
+}
+
+#Preview("With Dev faucet") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            AddFundsSheetContentView(
+                onConnectWalletTap: { print("connect_wallet") },
+                onFaucetTap: { print("faucet") }
             )
         }
         .ignoresSafeArea()
