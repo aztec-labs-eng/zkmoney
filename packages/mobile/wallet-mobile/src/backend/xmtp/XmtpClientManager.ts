@@ -15,10 +15,12 @@
  *     open a DM, send a typed or text message.
  *
  * Concerns DEFERRED to a later patch:
- *   - AppState-driven stream cancel/restart. Exposed via `startStreams` /
- *     `stopStreams` hooks; callers wire them up as they become useful.
  *   - Installation rotation (10-cap management).
  *   - Cross-device history sync (manual `sendSyncRequest()` post 5.7.0).
+ *
+ * Streaming: AppState-gated stream cancel/restart is owned by
+ * `XmtpInboxReceiverDriver` (startStream / stopStream). This manager exposes the
+ * raw `subscribeAllMessages` / `syncAllConversations` primitives it builds on.
  *
  * Compromise model: the XMTP identity is deterministic from the Aztec
  * secret, matching the accepted threat model in the XMTP brainstorm doc.
@@ -30,7 +32,9 @@ import {
   PublicIdentity,
   type ConsentState,
   type Conversation,
+  type ConversationId,
   type DecodedMessage,
+  type GroupSyncSummary,
   type InboxId,
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
@@ -55,6 +59,12 @@ const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
 // Derived-key domain for the XMTP local-store encryption key. Typed against
 // KnownDerivedKeyDomain so renaming/removing the domain is a compile error.
 const XMTP_STORE_KEY_DOMAIN: KnownDerivedKeyDomain = "xmtp-store"
+
+// Consent states the receive path streams/syncs over — the inbox poll's
+// allowed + unknown set (denied conversations excluded). streamAllMessages also
+// defaults to [allowed, unknown]; we pass it explicitly so the choice lives in
+// one place.
+const XMTP_RECEIVE_CONSENT_STATES: ConsentState[] = ["allowed", "unknown"]
 
 type XmtpEnv = "dev" | "production" | "local"
 
@@ -152,6 +162,25 @@ export class XmtpClientManager {
     limit?: number,
   ): Promise<DecodedMessage<any>[]> {
     await conversation.sync()
+    return conversation.messages({
+      direction: "ASCENDING",
+      afterNs: sentNs,
+      limit,
+    }) as Promise<DecodedMessage<any>[]>
+  }
+
+  /**
+   * Like {@link messagesAfter} but WITHOUT the per-conversation `sync()`. Reads
+   * messages newer than `sentNs` straight from the local DB — for the receive
+   * driver's probe path, where `syncAllConversations` (or the live stream) has
+   * already pulled the network state and a second per-conversation network
+   * round-trip would defeat the O(changed) goal.
+   */
+  async messagesAfterLocal(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]> {
     return conversation.messages({
       direction: "ASCENDING",
       afterNs: sentNs,
@@ -285,18 +314,61 @@ export class XmtpClientManager {
     }
   }
 
+  // ── Streaming / bulk-sync primitives ────────────────────────────────────
+  //
+  // Low-level wrappers the receive driver builds its stream fast-path and ~5s
+  // probe on. The driver owns the AppState-gated lifecycle (startStream /
+  // stopStream); this manager only exposes the raw SDK surface, encapsulating
+  // the positional signature and the consent-state choice in one place.
+
   /**
-   * Hooks for the app to wire stream lifecycle into AppState events.
-   * Implementations left as no-ops for Unit 4 — Unit 7/9 will supply the
-   * real streaming / rendering hookup against the Contact Payment History
-   * screen.
+   * Subscribe to every incoming message across allowed + unknown conversations.
+   * The callback fires per delivered message; the receive path only ever reads
+   * `message.topic` (the stream is a signal, not a trusted content source —
+   * verification happens on the authoritative cursor re-read). Returns a cancel
+   * handle; the SDK's cancellation is the separate `cancelStreamAllMessages()`,
+   * so callers get a tidy `() => void` instead of juggling two calls.
    */
-  async startStreams(): Promise<void> {
-    // Intentional no-op — stream management lands in a later unit.
+  async subscribeAllMessages(
+    onMessage: (message: DecodedMessage<any>) => void,
+    onClose?: () => void,
+  ): Promise<() => void> {
+    const client = this.requireClient()
+    await client.conversations.streamAllMessages(
+      async (message) => {
+        onMessage(message as DecodedMessage<any>)
+      },
+      "all",
+      XMTP_RECEIVE_CONSENT_STATES,
+      onClose,
+    )
+    return () => {
+      client.conversations.cancelStreamAllMessages()
+    }
   }
 
-  async stopStreams(): Promise<void> {
-    // Intentional no-op — stream management lands in a later unit.
+  /**
+   * Network-sync only the allowed + unknown conversations that have unread
+   * messages (the receive driver's cheap ~5s probe). Returns a {numEligible,
+   * numSynced} summary; the driver discovers *which* conversations changed via
+   * `list(lastActivityAfterNs)` + the per-conversation cursor.
+   */
+  async syncAllConversations(
+    consentStates: ConsentState[] = XMTP_RECEIVE_CONSENT_STATES,
+  ): Promise<GroupSyncSummary> {
+    const client = this.requireClient()
+    return client.conversations.syncAllConversations(consentStates)
+  }
+
+  /**
+   * Resolve a conversation id (the receive driver's cursor-map key) to a live
+   * `Conversation`, or `undefined` if the local DB doesn't know it yet.
+   */
+  async findConversation(conversationId: string): Promise<Conversation<any> | undefined> {
+    const client = this.requireClient()
+    return client.conversations.findConversation(
+      conversationId as ConversationId,
+    ) as Promise<Conversation<any> | undefined>
   }
 
   // ── Internal ────────────────────────────────────────────────────────────
