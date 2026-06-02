@@ -38,10 +38,17 @@ function mockRegistry(version: string, token: string) {
 describe("resolveTokenAddress", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("returns the lowercased allowlisted address from the registry pair", async () => {
+  it("returns the lowercased address from the registry pair", async () => {
     mockRegistry("0.0.1", SEED_TOKEN)
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
+  })
+
+  it("returns whatever address the registry publishes (no pinned allowlist)", async () => {
+    const rotated = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
+    mockRegistry("0.0.2", rotated)
+    const { resolveTokenAddress } = await import("./registry")
+    expect(await resolveTokenAddress()).toBe(rotated)
   })
 
   it("accepts a mixed-case registry address and normalizes it", async () => {
@@ -111,14 +118,6 @@ describe("resolveTokenAddress", () => {
     )
   })
 
-  it("throws when the registry address is not in the allowlist", async () => {
-    const other = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
-    mockRegistry("0.0.1", other)
-    const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow(
-      `unrecognised L1 token from registry: ${other}`,
-    )
-  })
 })
 
 // Build minimal Vercel req/res doubles.

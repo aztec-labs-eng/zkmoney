@@ -1,19 +1,10 @@
-// Resolves the live L1 USDC address from the address registry, then validates
-// it against a code-pinned allowlist (defense-in-depth against DNS/CDN
-// compromise of addresses.dev.zk.money). No cache — two HTTPS GETs per mint.
+// Resolves the live L1 USDC address from the address registry. The registry is
+// the source of truth, so the faucet auto-tracks oxide address rotations with
+// no redeploy — we validate the registry's *shape* (version + address format),
+// not a pinned address. No cache — two HTTPS GETs per mint.
 
 const BASE = "https://addresses.dev.zk.money"
 const LATEST_URL = `${BASE}/addresses/latest.json`
-
-// Permitted L1 token contracts. The registry is authoritative for *which*
-// address to mint into; this allowlist is the integrity guard. A legitimate
-// token rotation requires adding the new address here in the same commit that
-// publishes the new registry version, then redeploying.
-const ALLOWED_L1_TOKENS = new Set(
-  [
-    "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b", // Sepolia USDC (registry seed)
-  ].map((a) => a.toLowerCase()),
-)
 
 // Intentionally accepts only stable numeric versions like "0.0.1".
 // Pre-release shapes such as "0.0.1-rc.1" are rejected — the dev registry only
@@ -50,10 +41,5 @@ export async function resolveTokenAddress(): Promise<`0x${string}`> {
     throw new Error(`registry ${version}.json missing l1Addresses.testnet.token`)
   }
 
-  const normalized = token.toLowerCase()
-  if (!ALLOWED_L1_TOKENS.has(normalized)) {
-    throw new Error(`unrecognised L1 token from registry: ${token}`)
-  }
-
-  return normalized as `0x${string}`
+  return token.toLowerCase() as `0x${string}`
 }
