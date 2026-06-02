@@ -51,11 +51,32 @@ export function createXmtpArchiveService(
         }
       ).createArchive(localPath, key, { archiveElements: ["messages", "consent"] })
     },
+    async archiveMetadata(localPath: string, key: Uint8Array) {
+      const client = manager.getClient()
+      if (!client) throw new Error("XMTP client not ready")
+      const meta = await (
+        client as unknown as {
+          archiveMetadata: (
+            p: string,
+            k: Uint8Array,
+          ) => Promise<{ exportedAtNs: number; elements: string[] }>
+        }
+      ).archiveMetadata(localPath, key)
+      return { exportedAtNs: meta.exportedAtNs, elements: meta.elements }
+    },
+    async importArchive(localPath: string, key: Uint8Array) {
+      const client = manager.getClient()
+      if (!client) throw new Error("XMTP client not ready")
+      await (
+        client as unknown as { importArchive: (p: string, k: Uint8Array) => Promise<void> }
+      ).importArchive(localPath, key)
+    },
   }
 
   const fileIO = {
     tempArchivePath: () => `${RNFS.TemporaryDirectoryPath}/xmtp-archive-${Date.now()}.bin`,
     readBase64: (path: string) => RNFS.readFile(path, "base64"),
+    writeBase64: (path: string, base64: string) => RNFS.writeFile(path, base64, "base64"),
     remove: (path: string) => RNFS.unlink(path),
   }
 

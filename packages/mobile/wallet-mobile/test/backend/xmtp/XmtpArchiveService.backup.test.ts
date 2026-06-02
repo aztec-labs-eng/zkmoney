@@ -34,10 +34,13 @@ function makeDeps(opts: { conversations?: BackupConversation[]; existing?: Sidec
     stat: vi.fn().mockResolvedValue({ exists: existing !== null, sizeBytes: existing ? 10 : 0 }),
     read: vi.fn().mockResolvedValue(existing ? sealSidecar(KEY, existing) : ""),
     writePair: vi.fn().mockResolvedValue(undefined),
+    getDownloadingStatus: vi.fn().mockResolvedValue("current" as const),
+    startDownloading: vi.fn().mockResolvedValue(undefined),
   }
   const fileIO = {
     tempArchivePath: () => "/tmp/a.bin",
     readBase64: vi.fn().mockResolvedValue(Buffer.from("ARCHIVE-BYTES").toString("base64")),
+    writeBase64: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn().mockResolvedValue(undefined),
   }
   const xmtp = {
@@ -47,6 +50,8 @@ function makeDeps(opts: { conversations?: BackupConversation[]; existing?: Sidec
     env: () => "dev",
     listConversations: vi.fn().mockResolvedValue(conversations),
     createArchive: vi.fn().mockResolvedValue(undefined),
+    archiveMetadata: vi.fn().mockResolvedValue({ exportedAtNs: 1, elements: ["messages", "consent"] }),
+    importArchive: vi.fn().mockResolvedValue(undefined),
   }
   const deps: XmtpArchiveDeps = {
     xmtp,
