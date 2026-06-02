@@ -111,6 +111,15 @@ export class XmtpClientManager {
     return this.client
   }
 
+  /**
+   * The XMTP network env this client runs on. The archive backup (Unit 4)
+   * scopes its object name by this so a `dev` archive is never mistaken for a
+   * `production` one — and so backup/restore on the same install always agree.
+   */
+  getEnv(): XmtpEnv {
+    return this.env
+  }
+
   isReady(): boolean {
     return this.state.status === "ready" && this.client !== null
   }

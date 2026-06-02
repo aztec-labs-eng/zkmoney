@@ -1,0 +1,68 @@
+/**
+ * Production wiring for XmtpArchiveService (Unit 4).
+ *
+ * Builds the concrete ports (XMTP client, iCloud capability, file IO, key
+ * derivation) from the real singletons and injects them into the pure
+ * orchestrator. Kept separate from XmtpArchiveService.ts so the service stays
+ * unit-testable without importing react-native-fs / the native iCloud module.
+ * This thin glue is validated on-device, not in CI.
+ */
+
+import RNFS from "react-native-fs"
+import type { Conversation } from "@xmtp/react-native-sdk"
+import type { KnownDerivedKeyDomain } from "@obsidion/front-core"
+import type { AlphaAuthService } from "@obsidion/sdk"
+
+import { ICloudBackup } from "../../../modules/icloud-backup"
+import { XmtpClientManager } from "./XmtpClientManager"
+import {
+  XmtpArchiveService,
+  type BackupConversation,
+  type BackupXmtpPort,
+} from "./XmtpArchiveService"
+
+const XMTP_ARCHIVE_DOMAIN: KnownDerivedKeyDomain = "xmtp-archive"
+
+export function createXmtpArchiveService(
+  authService: Pick<AlphaAuthService, "getDerivedKey">,
+  manager: XmtpClientManager = XmtpClientManager.getInstance(),
+): XmtpArchiveService {
+  const xmtp: BackupXmtpPort = {
+    isReady: () => manager.isReady(),
+    installationId: () => manager.installationId,
+    inboxId: () => manager.getState().inboxId ?? null,
+    env: () => manager.getEnv(),
+    async listConversations(): Promise<BackupConversation[]> {
+      const convs = await manager.listConversations()
+      return convs.map((c: Conversation<any>) => ({
+        isActive: async () => {
+          const fn = (c as unknown as { isActive?: () => boolean | Promise<boolean> }).isActive
+          return typeof fn === "function" ? fn.call(c) : true
+        },
+        sync: () => c.sync(),
+      }))
+    },
+    async createArchive(localPath: string, key: Uint8Array): Promise<void> {
+      const client = manager.getClient()
+      if (!client) throw new Error("XMTP client not ready")
+      await (
+        client as unknown as {
+          createArchive: (p: string, k: Uint8Array, o: { archiveElements: string[] }) => Promise<void>
+        }
+      ).createArchive(localPath, key, { archiveElements: ["messages", "consent"] })
+    },
+  }
+
+  const fileIO = {
+    tempArchivePath: () => `${RNFS.TemporaryDirectoryPath}/xmtp-archive-${Date.now()}.bin`,
+    readBase64: (path: string) => RNFS.readFile(path, "base64"),
+    remove: (path: string) => RNFS.unlink(path),
+  }
+
+  return new XmtpArchiveService({
+    xmtp,
+    icloud: ICloudBackup,
+    fileIO,
+    deriveArchiveKey: () => authService.getDerivedKey(XMTP_ARCHIVE_DOMAIN),
+  })
+}
