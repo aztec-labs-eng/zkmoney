@@ -3,7 +3,7 @@
 `@aztec/pxe` (Private Execution Environment) is consumed straight from upstream npm — there is no
 mobile fork. Upgrading PXE is a version-pin bump.
 
-Last verified: `v4.3.0-nightly.20260421`.
+Last verified: `v4.3.0`.
 
 ---
 
@@ -18,7 +18,7 @@ already inject around PXE, so PXE itself stays untouched.
 | `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The matching `complete` fires from the prover when `generateInitOutput` is entered.                                                                                                                                                                   |
 | `witgen`     | `BBRNPrivateKernelProver.generateInitOutput` emits `start`; `BBRNPrivateKernelProver.createChonkProof` emits `complete` at entry.                                                                                                                                                                                                                                               |
 | `proving`    | `BBRNPrivateKernelProver.createChonkProof` emits `start` at entry and `complete` at return (one pair per kernel iteration).                                                                                                                                                                                                                                                     |
-| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase` (each second-stage helper), and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
+| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
 
 The `ProvingStage` const + type union is exposed from `@obsidion/proving-progress` so consumers
 reference `ProvingStage.Simulating | Witgen | Proving | Mining` instead of bare strings.

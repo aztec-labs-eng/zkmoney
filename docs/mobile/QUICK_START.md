@@ -12,7 +12,7 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 26+** (with iOS 15.1+ SDK)
+- **Xcode 15+** (with iOS 15.1+ SDK) _(Xcode 26+ recommended; the Podfile includes 26-specific compatibility)_
 - **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
@@ -286,8 +286,6 @@ npx expo run:ios --device
 ---
 
 ### Step 9: Run JS (Only in Debug mode)
-
-run
 
 ```shell
 cd wallet-mobile && pnpm start --reset-cache
