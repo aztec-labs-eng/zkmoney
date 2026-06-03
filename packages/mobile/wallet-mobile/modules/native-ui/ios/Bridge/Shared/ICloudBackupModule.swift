@@ -163,6 +163,12 @@ public class ICloudBackupModule: Module {
 
   /// Resolves `<ubiquity-container>/Backups/<name>.<ext>`, creating `Backups/`
   /// if needed. Throws NOT_AVAILABLE when iCloud is unavailable / not signed in.
+  ///
+  /// Passing `nil` resolves the FIRST container in *this build's* entitlements.
+  /// Debug and Release ship different `*.entitlements` (Debug →
+  /// `iCloud.xyz.obsidion.mobile.debug`, Release → `iCloud.xyz.obsidion.mobile`),
+  /// so a Debug binary can only reach the debug container and physically cannot
+  /// touch a production archive — build-variant isolation with no code branch.
   private func objectURL(_ name: String, _ ext: String) throws -> URL {
     guard let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
       throw ICloudError(code: "NOT_AVAILABLE", message: "iCloud is unavailable or not signed in")
