@@ -21,10 +21,10 @@ import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSub
 /**
  * Ingredients returned by {@link prepareDepositSubmit}. The caller —
  * `PaylinkService.createPaylinkContract` — passes `executionPayload` to
- * `wallet.sendTx` directly (NOT `sendAndWait`) so it can attach an
- * `onProven` callback that synchronously extracts the paylink ciphertext
- * from the proven tx's `offchainEffects` before the tx is submitted to the
- * node. `sendAndWait` doesn't expose `onProven`, hence the direct path.
+ * `wallet.sendTx` directly with `wait: NO_WAIT`, then reads the paylink
+ * ciphertext (for the shareable URL) from the send result's
+ * `offchainMessages` (aztec.js `OffchainOutput`). NO_WAIT lets create return
+ * the link as soon as the tx is submitted, without blocking on mining.
  *
  * `sendOpts.additionalScopes` contains the paylink instance address (PXE
  * needs it during sim AND submit for the paylink-owned offchain message
@@ -113,10 +113,11 @@ export async function prepareDepositSubmit(args: {
   )
 
   // Convert the TEE-signed BatchCall into an ExecutionPayload so the caller
-  // can use `wallet.sendTx`'s `onProven` hook (sendAndWait doesn't expose it).
-  // `batchCall.request({ fee })` merges the FPC fee setup call into the
-  // payload exactly as the legacy single-interaction request did
-  // (verified at `aztec.js/src/contract/batch_call.ts:31-40`).
+  // can pass it to `wallet.sendTx` directly (and read the ciphertext from the
+  // send result's `offchainMessages`). `batchCall.request({ fee })` merges the
+  // FPC fee setup call into the payload exactly as the legacy
+  // single-interaction request did (verified at
+  // `aztec.js/src/contract/batch_call.ts:31-40`).
   const executionPayload = await batchCall.request({ fee: sendOpts.fee })
 
   return { executionPayload, sendOpts }
