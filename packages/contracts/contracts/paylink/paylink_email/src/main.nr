@@ -81,10 +81,6 @@ pub contract PaylinkEmail {
         // Bind proof to caller - prevent proof transfer between addresses
         assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
 
-        // Compute vkey hash (Poseidon2 with separator = field count, matching obsidion_fpc)
-        // TODO: for production, store expected vkey hash in PublicImmutable and assert match
-        let vkey_hash = Poseidon2::hash(zkjwt_vkey, VKEY_HASH_SEP);
-
         // Recursively verify the zkJWT proof
         verify_proof_with_type(
             zkjwt_vkey,
@@ -93,6 +89,7 @@ pub contract PaylinkEmail {
             VKEY_HASH,
             HONK_IDENTIFIER,
         );
+
         // TODO: Check the iat is inside the allowed period.
         // We could allow this for paylinks under a certain amount.
         // Decide on what this period should be
