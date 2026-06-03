@@ -40,6 +40,15 @@ struct ConversationRowView: View {
                             .font(.system(size: 13, weight: .regular))
                             .foregroundStyle(Color(hex: "#C5C5C5"))
                             .lineLimit(1)
+                        if item.isActive == false {
+                            Text("Read-only")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(Color(hex: "#8A8A8A"))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color(hex: "#1F1F1F"))
+                                .clipShape(Capsule())
+                        }
                         Spacer()
                         if item.unread {
                             Circle()

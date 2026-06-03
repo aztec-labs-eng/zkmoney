@@ -36,6 +36,12 @@ export interface InboxConversation {
   lastMessagePreview: string | null
   lastMessageTimestamp: number | null
   unread: boolean
+  /**
+   * Whether the current installation is an active member (R7). False for a
+   * just-restored conversation that is read-only until a participant
+   * reactivates it — drives the inbox read-only indicator.
+   */
+  isActive: boolean
   /** Retain the SDK object so Accept/Block can invoke updateConsent. */
   conversation: Conversation<any>
 }
@@ -155,6 +161,7 @@ async function summarize(
     topic?: string
     consentState?: () => Promise<ConsentState>
     lastMessage?: () => Promise<any>
+    isActive?: () => boolean | Promise<boolean>
   }
   const conversationId = asAny.id ?? asAny.topic
   if (!conversationId) return null
@@ -199,6 +206,16 @@ async function summarize(
     }
   })()
 
+  // R7: inactive conversations (e.g. just restored, read-only until a
+  // participant reactivates them) drive the inbox read-only indicator.
+  // Defensive default: active when the SDK fork lacks isActive or it throws.
+  let isActive = true
+  try {
+    if (typeof asAny.isActive === "function") isActive = await asAny.isActive()
+  } catch (err) {
+    console.warn("[useXmtpInbox] isActive failed:", err)
+  }
+
   return {
     summary: {
       conversationId,
@@ -208,6 +225,7 @@ async function summarize(
       lastMessagePreview,
       lastMessageTimestamp,
       unread,
+      isActive,
       conversation,
     },
     consent,

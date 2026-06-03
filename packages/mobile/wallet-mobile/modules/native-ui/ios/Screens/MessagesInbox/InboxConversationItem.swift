@@ -20,4 +20,8 @@ struct InboxConversationItem: Identifiable, Decodable, Equatable {
     let lastMessageTimestamp: Double?
     /// True when the conversation has unseen messages. Drives the red dot.
     let unread: Bool
+    /// Whether the current installation is an active member (R7). Absent/nil is
+    /// treated as active; an explicit `false` (e.g. a just-restored, read-only
+    /// conversation) shows the "Read-only" badge until it reactivates.
+    let isActive: Bool?
 }
