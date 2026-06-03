@@ -5,6 +5,7 @@ import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
 import { getOrCreateWallet } from "../aztec.ts"
+import { ensureCreate2Funded } from "../funding.ts"
 
 export interface SendPaymentOptions {
   tag: string
@@ -43,14 +44,16 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
   })
 
-  // NOTE: the previous `ensureFunded({ wallet, amount })` call has been
-  // removed in U7. `TokenBridgeService.dripToken` is gone; the wallet must
-  // be pre-funded via the L1-deposit flow or an out-of-band step before
-  // calling `transferToTag`. This is a known regression for the xmtp-bot
-  // test/dev path; a follow-up PR will add a relayer-mint-driven seeding
-  // helper.
+  await ensureCreate2Funded({
+    tag: identity.persisted.tag,
+    amount: opts.amount,
+    tokenDecimals: wallet.tokenDecimals,
+    getBalance: wallet.getBalance,
+    config: opts.config,
+  })
 
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,

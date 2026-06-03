@@ -50,7 +50,12 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--tag <name>` / `XMTP_BOT_TAG`                   | `sandbox-bot`                        |
 | `--ens-gateway-url` / `ENS_GATEWAY_URL`           | `http://localhost:5030`              |
 | `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082`              |
+| `--bridge-relayer-url` / `BRIDGE_RELAYER_URL`     | `http://localhost:3457`              |
 | `--aztec-node-url` / `AZTEC_NODE_URL`             | `http://localhost:8080`              |
+| `--l1-rpc-url` / `L1_RPC_URL`                     | `http://localhost:8545`              |
+| `--l1-chain-id` / `L1_CHAIN_ID`                   | `31337`                              |
+| `--l1-depositor-private-key` / `L1_DEPOSITOR_PRIVATE_KEY` | Anvil account #1 on sandbox |
+| `--l1-token-address` / `L1_TOKEN_ADDRESS`         | fetched from address-registry        |
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
@@ -79,10 +84,10 @@ pnpm start --network testnet --tag testnet-bot send-payment <phone-tag> 1
 
 Sends take noticeably longer than on sandbox because the PXE has the prover
 **enabled** for testnet (real proofs are required). Expect tens of seconds per
-`send-payment`. Funding via `bridge.drip_to_private` only works if your testnet
-deployment uses a bridge that permits open drips — otherwise the bot needs to
-be funded manually from the mobile wallet to its L2 address (printed on first
-`register`).
+`send-payment`. If the bot's private balance is short, set
+`L1_DEPOSITOR_PRIVATE_KEY` to a Sepolia key that holds the L1 USDC minted by the
+deployment; the bot will top itself up through the gateway's CREATE2 deposit
+flow before sending.
 
 `XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1` enables
 debug-level logs.
@@ -114,11 +119,24 @@ restart the rollup address changes, so a fresh PXE dir is created — no manual 
 
 ## Funding
 
-`send-payment` calls `ensureFunded` which dispatches
-`obsidionTokenBridge.drip_to_private(amountAtomic)` against the bridge address fetched from
-`address-registry` — the same code path the mobile wallet's `useFaucet` hook uses. If the bridge
-address isn't in the registry, the CLI warns and continues; the operator can faucet manually from
-the mobile wallet to the L2 address logged on first `register`.
+`register` stores the bot's stealth deposit keys in `ens-gateway`. `send-payment`
+checks the bot's private USDC balance before the tag-to-tag transfer. If the
+balance is too low, it:
+
+1. calls `ens-gateway` `GET /deposit-address/:tag` for a fresh CREATE2 address,
+2. transfers the shortfall from the configured L1 depositor to that address,
+3. polls `GET /deposit-status/:depositAddress` until the gateway/relayer sweep
+   and TEE-backed L2 claim complete,
+4. re-checks private balance, then sends the XMTP-backed L2 transfer.
+
+The bot also uses `BRIDGE_RELAYER_URL` to call `/relayer-address` during PXE
+bootstrap. Without that sender registration, the gateway can report the CREATE2
+claim as done while the bot's local PXE still cannot discover the incoming
+private note.
+
+On sandbox the depositor key defaults to Anvil account #1, matching the backend
+deploy script's test USDC recipient. On testnet, set `L1_DEPOSITOR_PRIVATE_KEY`
+or pre-fund the bot's L2 account out of band.
 
 ## App Attest bypass
 

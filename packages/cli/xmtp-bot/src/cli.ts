@@ -22,6 +22,11 @@ interface GlobalOpts {
   ensGatewayUrl?: string
   addressRegistryUrl?: string
   aztecNodeUrl?: string
+  l1RpcUrl?: string
+  l1ChainId?: string
+  l1DepositorPrivateKey?: string
+  l1TokenAddress?: string
+  bridgeRelayerUrl?: string
   xmtpEnv?: XmtpEnv
   network?: string
   home?: string
@@ -32,7 +37,12 @@ async function buildConfig(program: Command): Promise<{ tag: string; config: Res
   const overrides: ConfigOverrides = {
     ensGatewayUrl: globals.ensGatewayUrl,
     addressRegistryUrl: globals.addressRegistryUrl,
+    bridgeRelayerUrl: globals.bridgeRelayerUrl,
     aztecNodeUrl: globals.aztecNodeUrl,
+    l1RpcUrl: globals.l1RpcUrl,
+    l1ChainId: globals.l1ChainId,
+    l1DepositorPrivateKey: globals.l1DepositorPrivateKey,
+    l1TokenAddress: globals.l1TokenAddress,
     xmtpEnv: globals.xmtpEnv,
     network: globals.network,
     home: globals.home,
@@ -52,7 +62,15 @@ program
   .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
   .option("--ens-gateway-url <url>", "override ens-gateway URL")
   .option("--address-registry-url <url>", "override address-registry URL")
+  .option("--bridge-relayer-url <url>", "override bridge-relayer URL")
   .option("--aztec-node-url <url>", "override Aztec node URL")
+  .option("--l1-rpc-url <url>", "override L1 RPC URL used for CREATE2 self-funding")
+  .option("--l1-chain-id <id>", "override L1 chain id used for CREATE2 self-funding")
+  .option(
+    "--l1-depositor-private-key <key>",
+    "L1 key holding bridged USDC for CREATE2 self-funding",
+  )
+  .option("--l1-token-address <address>", "override L1 USDC token address")
   .option("--xmtp-env <env>", "XMTP environment: dev | production | local")
   .option("--network <name>", "network label (e.g. sandbox, testnet)")
   .option("--home <dir>", "override XMTP_BOT_HOME identity directory")

@@ -22,6 +22,7 @@ export async function runBalance(opts: BalanceOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
   })
 
   const atomic = await wallet.getBalance()

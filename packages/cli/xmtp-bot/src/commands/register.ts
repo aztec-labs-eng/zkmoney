@@ -37,6 +37,7 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
   })
 
   // 2. XMTP client bootstrap — ensure the signer address is registered on XMTP

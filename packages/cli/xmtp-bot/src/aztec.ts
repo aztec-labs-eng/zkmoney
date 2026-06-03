@@ -9,10 +9,8 @@
  *     default `SponsoredFPC` only if the registry has no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * NOTE: the previous `drip(amount)` faucet wrapper has been removed in U7.
- * The wallet must be pre-funded via the L1-deposit flow before
- * `transferToTag` will succeed — see `commands/sendPayment.ts` for the
- * known-regression note.
+ * Funding is handled by `commands/sendPayment.ts` through the same CREATE2
+ * stealth deposit + TEE bridge sweep path used by the mobile deposit flow.
  */
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -83,6 +81,7 @@ export interface GetOrCreateWalletOptions {
   nodeUrl: string
   network: string
   addressRegistryUrl: string
+  bridgeRelayerUrl: string
 }
 
 /**
@@ -128,7 +127,7 @@ async function resolveFeePaymentMethod(
 }
 
 export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise<AztecWallet> {
-  const { identity, nodeUrl, network, addressRegistryUrl } = opts
+  const { identity, nodeUrl, network, addressRegistryUrl, bridgeRelayerUrl } = opts
 
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createAztecNodeClient(nodeUrl)
@@ -177,7 +176,14 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
   // handling, AND the L1<->L2 bridge surface (post-U3 merge). The mobile
   // wallet uses the same service, so the bot stays in lock-step with the
   // deployed token's actual ABI.
-  const tokenService = await TokenService.create(backend, account, "USDC")
+  const tokenService = await TokenService.create(
+    backend,
+    account,
+    "USDC",
+    undefined,
+    undefined,
+    bridgeRelayerUrl,
+  )
   const tokenInfo = await tokenService.fetchTokenInformation()
 
   return {
@@ -260,4 +266,3 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     },
   }
 }
-

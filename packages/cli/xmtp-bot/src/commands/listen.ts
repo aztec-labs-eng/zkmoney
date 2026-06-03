@@ -35,6 +35,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     nodeUrl: opts.config.aztecNodeUrl,
     network: opts.config.network,
     addressRegistryUrl: opts.config.addressRegistryUrl,
+    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
   })
   log.info("wallet ready", { l2Address: wallet.l2Address })
 

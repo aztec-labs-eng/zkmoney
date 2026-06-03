@@ -6,7 +6,13 @@ import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 import { computeRegisterMessage as serverComputeRegisterMessage } from "../../../backend/ens-gateway/src/utils/schnorrAuth.ts"
 import { loadOrCreateIdentity } from "../src/identity.ts"
-import { computeRegisterMessage, registerTag, resolveTag } from "../src/ens.ts"
+import {
+  computeRegisterMessage,
+  getDepositStatus,
+  registerTag,
+  requestDepositAddress,
+  resolveTag,
+} from "../src/ens.ts"
 
 let home: string
 
@@ -87,6 +93,10 @@ describe("registerTag (signature verification)", () => {
     expect(body.taggingPublicKey).toBe(identity.persisted.taggingPublicKey)
     expect(body.rollupId).toBe(rollupId)
     expect(body.xmtpAddress).toBe(identity.persisted.xmtpAddress)
+    expect(body.spendingPublicKey).toMatch(/^0x0[23][0-9a-f]{64}$/)
+    expect(body.viewingKeyNodeXpriv).toMatch(/^xprv/)
+    expect(body.refundBasePublicKey).toMatch(/^0x0[23][0-9a-f]{64}$/)
+    expect(body.stealthSignature).toMatch(/^0x[0-9a-f]{130}$/)
     expect(body.signature).toMatch(/^0x[0-9a-f]+$/)
 
     // Verify the signature against the canonical message + persisted public key
@@ -103,7 +113,7 @@ describe("registerTag (signature verification)", () => {
     expect(valid).toBe(true)
   })
 
-  test("409 response is treated as already-registered", async () => {
+  test("409 response is treated as an ownership conflict", async () => {
     const identity = await loadOrCreateIdentity({
       tag: "alice",
       network: "sandbox",
@@ -113,16 +123,17 @@ describe("registerTag (signature verification)", () => {
     vi.stubGlobal("fetch", async () => {
       return new Response(JSON.stringify({ error: "tag already taken" }), { status: 409 })
     })
-    const result = await registerTag({
-      identity,
-      l2Address: "0x" + "33".repeat(32),
-      rollupId: "test-rollup",
-      gatewayUrl: "http://test.local",
-    })
-    expect(result.status).toBe("already-registered")
+    await expect(
+      registerTag({
+        identity,
+        l2Address: "0x" + "33".repeat(32),
+        rollupId: "test-rollup",
+        gatewayUrl: "http://test.local",
+      }),
+    ).rejects.toThrow(/409.*tag already taken/)
   })
 
-  test("non-2xx, non-409 surfaces server body in error", async () => {
+  test("non-2xx surfaces server body in error", async () => {
     const identity = await loadOrCreateIdentity({
       tag: "alice",
       network: "sandbox",
@@ -140,6 +151,52 @@ describe("registerTag (signature verification)", () => {
         gatewayUrl: "http://test.local",
       }),
     ).rejects.toThrow(/400.*invalid signature format/)
+  })
+})
+
+describe("deposit helpers", () => {
+  test("requestDepositAddress calls the gateway tag endpoint", async () => {
+    vi.stubGlobal("fetch", async (url: string) => {
+      expect(url).toBe("http://test.local/deposit-address/alice")
+      return new Response(JSON.stringify({ depositAddress: "0x" + "11".repeat(20) }), {
+        status: 200,
+      })
+    })
+
+    const result = await requestDepositAddress({
+      tag: "alice",
+      gatewayUrl: "http://test.local/",
+    })
+    expect(result.depositAddress).toBe("0x" + "11".repeat(20))
+  })
+
+  test("requestDepositAddress surfaces non-2xx bodies", async () => {
+    vi.stubGlobal("fetch", async () => new Response("missing stealth keys", { status: 404 }))
+    await expect(
+      requestDepositAddress({ tag: "alice", gatewayUrl: "http://test.local" }),
+    ).rejects.toThrow(/404.*missing stealth keys/)
+  })
+
+  test("getDepositStatus returns gateway phase payload", async () => {
+    const depositAddress = ("0x" + "11".repeat(20)) as `0x${string}`
+    vi.stubGlobal("fetch", async (url: string) => {
+      expect(url).toBe(`http://test.local/deposit-status/${depositAddress}`)
+      return new Response(
+        JSON.stringify({
+          depositAddress,
+          phase: "claiming",
+          jobId: "job-1",
+        }),
+        { status: 200 },
+      )
+    })
+
+    const status = await getDepositStatus({
+      depositAddress,
+      gatewayUrl: "http://test.local",
+    })
+    expect(status.phase).toBe("claiming")
+    expect(status.jobId).toBe("job-1")
   })
 })
 
