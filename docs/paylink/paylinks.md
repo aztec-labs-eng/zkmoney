@@ -1,6 +1,9 @@
-# Paylinks
+---
+title: Payment Link
+---
+# Payment Link
 
-A **paylink** is a shareable URL that lets a recipient discover an escrow
+A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow
 contract on Aztec and claim its funds if they satisfy the escrow's condition.
 The link itself carries only a storage key plus an AES key; the funds live in a
 freshly-deployed per-link escrow contract on L2.
