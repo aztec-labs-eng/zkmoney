@@ -2,8 +2,8 @@
 
 Claiming an **email paylink** means proving — in zero knowledge — that you
 signed in to the email the link was bound to. That proof is a UltraHonk proof of
-a standalone **zkJWT circuit** (RSA + SHA-256 + JSON parse over the Google/Apple
-ID token), and it is expensive to generate on a phone. So the app **caches the
+a standalone **[zkJWT circuit](zkjwt-circuit.md)** (RSA + SHA-256 + JSON parse
+over the Google/Apple ID token), and it is expensive to generate on a phone. So the app **caches the
 proof and reuses it**: one sign-in can settle many claims to the same identity,
 OAuth-free.
 
