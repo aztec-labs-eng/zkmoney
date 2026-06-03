@@ -16,9 +16,11 @@
  *   - `start()` on AppState "active"
  *   - `inactive` transitions are intentionally ignored
  *
- * The driver does NOT touch XmtpClientManager.startStreams / stopStreams —
- * those no-op placeholders belong to a future XMTP-streaming workstream
- * unrelated to the receiver loop.
+ * Streaming: this migration adds a stream fast-path plus a tiered backstop
+ * (Units 4-5). The driver consumes the manager's `subscribeAllMessages` /
+ * `syncAllConversations` primitives; the per-conversation cursor + verifier
+ * budget below stay authoritative — the stream is only a "this conversation
+ * changed" signal, never a trusted content source.
  *
  * Correctness invariants:
  *   - Cursor map is bound to the live xmtpInstallationId. On mismatch
@@ -70,6 +72,23 @@ export interface XmtpClientManagerLike {
     sentNs: number,
     limit?: number,
   ): Promise<DecodedMessage<any>[]>
+  // ── Streaming-migration surface (consumed in Units 4-5). The real
+  //    XmtpClientManager satisfies these; tests fake them. ──
+  /** Like `messagesAfter` but reads the local DB without a per-conversation sync. */
+  messagesAfterLocal(
+    conversation: Conversation<any>,
+    sentNs: number,
+    limit?: number,
+  ): Promise<DecodedMessage<any>[]>
+  /** Network-sync only allowed+unknown conversations that have unread messages. */
+  syncAllConversations(): Promise<{ numEligible: number; numSynced: number }>
+  /** Resolve a conversation id (the cursor-map key) to a live handle, or undefined. */
+  findConversation(id: string): Promise<Conversation<any> | undefined>
+  /** Subscribe to all incoming messages (allowed+unknown); returns a cancel handle. */
+  subscribeAllMessages(
+    onMessage: (message: DecodedMessage<any>) => void,
+    onClose?: () => void,
+  ): Promise<() => void>
 }
 import { type AztecSendTransferContent } from "@obsidion/sdk"
 

@@ -46,36 +46,124 @@ interface FakeConversation {
   consent?: "allowed" | "unknown" | "denied"
 }
 
+/**
+ * Test-only controls layered onto the faked manager: drive the scripted stream
+ * (push a message into the registered callback, close it) and read per-method
+ * call counts (for the probe's flat-cost assertions in Unit 5). Existing poll
+ * tests ignore these extra members; streaming/probe tests use them.
+ */
+interface FakeXmtpControls {
+  /** Fire the registered streamAllMessages callback with a scripted message. */
+  pushStreamMessage(message: any): void
+  /** Fire the registered onClose callback and tear the stream down. */
+  closeStream(): void
+  /** Whether a stream subscription is currently live. */
+  streamActive(): boolean
+  counts: {
+    listConversations: number
+    syncAllConversations: number
+    messagesAfter: number
+    messagesAfterLocal: number
+    findConversation: number
+  }
+}
+
 function buildFakeXmtp(opts: {
   installationId?: string | null
   conversations?: FakeConversation[]
   isReady?: boolean
   listConversationsThrows?: boolean
   messagesAfterThrowsFor?: Set<string>
-}): XmtpClientManagerLike {
+}): XmtpClientManagerLike & FakeXmtpControls {
   const conversations = opts.conversations ?? []
+
+  // Identity-stable SDK Conversation handles, memoized by id — mirrors the real
+  // SDK where list()/findConversation() hand back stable references (the
+  // list-derived topic->id map and messagesAfterLocal(conv) rely on this).
+  // Lazy so a conversation added to the array after construction is still
+  // resolvable, preserving the original fresh-map behavior for existing tests.
+  const sdkConvById = new Map<string, any>()
+  const getSdkConv = (c: FakeConversation) => {
+    let sdk = sdkConvById.get(c.id)
+    if (!sdk) {
+      sdk = toSdkConversation(c)
+      sdkConvById.set(c.id, sdk)
+    }
+    return sdk
+  }
+
+  const counts = {
+    listConversations: 0,
+    syncAllConversations: 0,
+    messagesAfter: 0,
+    messagesAfterLocal: 0,
+    findConversation: 0,
+  }
+
+  let streamCb: ((message: any) => void) | null = null
+  let streamOnClose: (() => void) | undefined
+
+  const readAfter = (conv: any, sentNs: number) => {
+    const cid = (conv as any).id as string
+    if (opts.messagesAfterThrowsFor?.has(cid)) throw new Error("messagesAfter boom")
+    const fake = conversations.find((c) => c.id === cid)
+    if (!fake) return []
+    return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
+  }
+
   return {
     isReady: () => opts.isReady ?? true,
     get installationId() {
       return opts.installationId ?? "install-A"
     },
     listConversations: async () => {
+      counts.listConversations++
       if (opts.listConversationsThrows) throw new Error("boom")
-      return conversations.map(toSdkConversation)
+      return conversations.map(getSdkConv)
     },
     messagesAfter: async (conv, sentNs) => {
-      const cid = (conv as any).id as string
-      if (opts.messagesAfterThrowsFor?.has(cid)) throw new Error("messagesAfter boom")
-      const fake = conversations.find((c) => c.id === cid)
-      if (!fake) return []
-      return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
+      counts.messagesAfter++
+      return readAfter(conv, sentNs)
     },
+    messagesAfterLocal: async (conv, sentNs) => {
+      counts.messagesAfterLocal++
+      return readAfter(conv, sentNs)
+    },
+    syncAllConversations: async () => {
+      counts.syncAllConversations++
+      const eligible = conversations.filter((c) => (c.consent ?? "allowed") !== "denied")
+      const synced = eligible.filter((c) => c.messages.length > 0)
+      return { numEligible: eligible.length, numSynced: synced.length }
+    },
+    findConversation: async (id: string) => {
+      counts.findConversation++
+      const fake = conversations.find((c) => c.id === id)
+      return fake ? getSdkConv(fake) : undefined
+    },
+    subscribeAllMessages: async (onMessage, onClose) => {
+      streamCb = onMessage
+      streamOnClose = onClose
+      return () => {
+        streamCb = null
+        streamOnClose = undefined
+      }
+    },
+    // ── test-only controls (not part of XmtpClientManagerLike) ──
+    pushStreamMessage: (message: any) => streamCb?.(message),
+    closeStream: () => {
+      streamOnClose?.()
+      streamCb = null
+      streamOnClose = undefined
+    },
+    streamActive: () => streamCb !== null,
+    counts,
   }
 }
 
 function toSdkConversation(fake: FakeConversation): any {
   return {
     id: fake.id,
+    topic: `/xmtp/mls/1/g-${fake.id}/proto`,
     consentState: async () => fake.consent ?? "allowed",
   }
 }
@@ -829,5 +917,70 @@ describe("XmtpInboxReceiverDriver", () => {
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA ?? 0).toBe(0)
     })
+  })
+})
+
+describe("streaming/probe fake surface (Unit 1)", () => {
+  it("registers a stream callback and fires it on pushStreamMessage", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const received: any[] = []
+    const cancel = await xmtp.subscribeAllMessages((m) => received.push(m))
+
+    expect(xmtp.streamActive()).toBe(true)
+    xmtp.pushStreamMessage({ id: "m1", topic: "/xmtp/mls/1/g-convA/proto" })
+    expect(received).toHaveLength(1)
+    expect(received[0].id).toBe("m1")
+
+    cancel()
+    expect(xmtp.streamActive()).toBe(false)
+    // After cancel, a push is a no-op (no registered callback).
+    xmtp.pushStreamMessage({ id: "m2", topic: "/xmtp/mls/1/g-convA/proto" })
+    expect(received).toHaveLength(1)
+  })
+
+  it("closeStream fires onClose and tears the subscription down", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [] })
+    let closed = false
+    await xmtp.subscribeAllMessages(
+      () => {},
+      () => {
+        closed = true
+      },
+    )
+    xmtp.closeStream()
+    expect(closed).toBe(true)
+    expect(xmtp.streamActive()).toBe(false)
+  })
+
+  it("syncAllConversations returns a {numEligible, numSynced} summary and is counted", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "a", messages: [transferMsg("m1", 100)] }, // eligible + unread
+        { id: "b", messages: [] }, // eligible, no unread
+        { id: "c", messages: [transferMsg("m2", 50)], consent: "denied" }, // excluded
+      ],
+    })
+    const summary = await xmtp.syncAllConversations()
+    expect(summary).toEqual({ numEligible: 2, numSynced: 1 })
+    expect(xmtp.counts.syncAllConversations).toBe(1)
+  })
+
+  it("messagesAfterLocal reads after a cursor, counted separately from messagesAfter", async () => {
+    const conv = { id: "a", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] }
+    const xmtp = buildFakeXmtp({ conversations: [conv] })
+    const handle = await xmtp.findConversation("a")
+
+    const local = await xmtp.messagesAfterLocal(handle!, 100)
+    expect(local.map((m: any) => m.id)).toEqual(["m2"])
+    expect(xmtp.counts.messagesAfterLocal).toBe(1)
+    expect(xmtp.counts.messagesAfter).toBe(0)
+  })
+
+  it("findConversation returns identity-stable handles shared with listConversations", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "a", messages: [] }] })
+    const fromList = (await xmtp.listConversations())[0]
+    const fromFind = await xmtp.findConversation("a")
+    expect(fromFind).toBe(fromList) // same reference
+    expect(await xmtp.findConversation("missing")).toBeUndefined()
   })
 })
