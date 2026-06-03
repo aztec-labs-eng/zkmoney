@@ -90,8 +90,16 @@ directory, on the staging tier via a per-tier DynamoDB table.
 - Invalid input → `400` (dev: `{ error: "Validation failed", details: [...] }`;
   staging: `{ error: <first issue> }`).
 
-**Rate limiting** (dev tier): 100 requests per 15 minutes per IP
-(`express-rate-limit`); staging relies on API Gateway.
+**Rate limiting** is tier-specific, and the per-IP limits diverge sharply:
+
+- **dev** — `express-rate-limit`, 100 requests / 15 min per IP (in-process).
+- **staging** — the Lambdas themselves have none; it is enforced in front of
+  them in two layers. AWS **WAF** at the CloudFront edge applies a per-IP
+  rate-based rule of **5000 req / 5 min per IP** (a web ACL shared with the ENS
+  gateway, so the number is tuned for CCIP-Read traffic), and **API Gateway**
+  stage throttling caps total throughput at **100 req/s steady, 200 burst**
+  (API-wide, *not* per-IP). Both are defined in `iac/`
+  (`modules/waf-managed`, `envs/staging/main.tf`).
 
 ## 5. Two tiers (mind the drift)
 
@@ -102,12 +110,13 @@ semantics must land in both.
 | Aspect        | Dev tier                                   | Staging tier                                   |
 | ------------- | ------------------------------------------ | ---------------------------------------------- |
 | Source        | `app.ts` + `src/routes/paylink.ts`         | `src/lambda/{store,get}.ts`                     |
-| Runtime       | Express container                          | API Gateway + 2 Lambdas                        |
+| Runtime       | Express container                          | CloudFront → API Gateway (HTTP API v2) → 2 Lambdas |
 | Storage       | `src/paylinkStore.ts` → `data/<network>/paylinks.json` | DynamoDB (per-tier table)           |
 | Expiry        | **none** — blobs persist indefinitely      | **30-day TTL** (`PAYLINK_TTL_DAYS`), re-checked at read |
 | `store` reply | `{ success, hash, message }`               | `{ ok: true }`                                 |
 | `get` reply   | `{ success, encryptedData }`               | `{ encryptedData, timestamp }`                 |
 | Not found     | `404 { error, message }`                   | `404 { error: "not found" }`                   |
+| Rate limit    | `express-rate-limit`, 100 req / 15 min per IP | WAF 5000 req / 5 min per IP + API Gateway 100 req/s, 200 burst |
 
 > The dev store keeps a `timestamp` but never expires entries (the
 > `cleanupOldPaylinks` helper the README mentions is **not implemented** in
