@@ -36,7 +36,11 @@ import { maskedEmail } from "../../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../../src/config"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../../src/profile/types"
-import { getXmtpArchiveService } from "../../src/backend/xmtp/xmtpArchiveServiceWiring"
+import {
+  getXmtpArchiveService,
+  logRestoreSnapshot,
+} from "../../src/backend/xmtp/xmtpArchiveServiceWiring"
+import { restoreInspectionEnabled } from "../../src/backend/xmtp/inspectRestoredArchive"
 import {
   describeBackupOutcome,
   describeRestoreOutcome,
@@ -231,6 +235,15 @@ function ProfileTabContent() {
             ])
           }),
       )
+      // Dev/test only: log a Markdown snapshot of what was just imported so we
+      // can inspect the restored conversational layer and scope future handling.
+      if (outcome.status === "restored" && restoreInspectionEnabled()) {
+        try {
+          await logRestoreSnapshot()
+        } catch (snapErr) {
+          console.warn("[Profile] restore snapshot failed", snapErr)
+        }
+      }
       if (outcome.status !== "cancelled") {
         const { title, body } = describeRestoreOutcome(outcome)
         Alert.alert(title, body)

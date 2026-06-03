@@ -24,6 +24,13 @@ import {
 import { deleteXmtpArchive, type DeleteArchiveResult } from "./deleteXmtpArchive"
 import { isConversationActive } from "./conversationActive"
 import { createXmtpArchiveNative } from "./xmtpNativeArchive"
+import {
+  AZTEC_SEND_TRANSFER_TYPE_ID,
+  renderSnapshotMarkdown,
+  type ArchiveSnapshot,
+  type ConversationSnapshot,
+  type MessageSnapshot,
+} from "./inspectRestoredArchive"
 
 const XMTP_ARCHIVE_DOMAIN: KnownDerivedKeyDomain = "xmtp-archive"
 
@@ -111,4 +118,137 @@ export function deleteXmtpArchiveFromICloud(): Promise<DeleteArchiveResult> {
     icloudAvailable: () => ICloudBackup.isICloudAvailable(),
     deleteAll: () => ICloudBackup.deleteAll(),
   })
+}
+
+// ── Restore inspection (dev/test only) ──────────────────────────────────────
+// Enumerates the live conversations a restore just imported, builds an
+// ArchiveSnapshot (the pure shapes from inspectRestoredArchive.ts), renders it
+// to Markdown, and logs it to the console so we can inspect the restored
+// conversational layer in Metro/Xcode. On-device glue; never runs in a normal
+// production build (see `restoreInspectionEnabled`).
+
+/** Decode a message into a bounded, human-readable preview (never throws). */
+function previewMessage(msg: {
+  contentTypeId: string
+  fallback?: string
+  content: () => unknown
+}): Pick<MessageSnapshot, "preview" | "decodeError"> {
+  try {
+    const decoded = msg.content()
+    if (typeof decoded === "string") return { preview: decoded }
+    if (decoded == null) return { preview: msg.fallback ?? "" }
+    return { preview: JSON.stringify(decoded) }
+  } catch (err) {
+    // No registered codec for this type, or a decode failure — fall back to the
+    // SDK-provided `fallback` string and record why the rich decode failed.
+    return {
+      preview: msg.fallback ?? "",
+      decodeError: err instanceof Error ? err.message : String(err),
+    }
+  }
+}
+
+function conversationKind(version: unknown): ConversationSnapshot["kind"] {
+  const v = String(version ?? "").toLowerCase()
+  if (v.includes("dm")) return "dm"
+  if (v.includes("group")) return "group"
+  return "unknown"
+}
+
+/** Build the snapshot from the live client (no network sync of message bodies). */
+async function collectRestoreSnapshot(
+  manager: XmtpClientManager,
+  capturedAtMs: number,
+): Promise<ArchiveSnapshot> {
+  const convs = await manager.listConversations()
+  const conversations: ConversationSnapshot[] = []
+
+  for (const conv of convs) {
+    const c = conv as unknown as {
+      id: string
+      topic: string
+      version: unknown
+      consentState?: () => Promise<string>
+      peerInboxId?: () => Promise<string>
+      messages: (opts?: { direction?: string }) => Promise<
+        Array<{
+          id: string
+          sentNs: number
+          senderInboxId: string
+          contentTypeId: string
+          deliveryStatus: unknown
+          fallback?: string
+          content: () => unknown
+        }>
+      >
+    }
+
+    const active = await isConversationActive(conv)
+    let consent = "unknown"
+    try {
+      consent = (await c.consentState?.()) ?? "unknown"
+    } catch {
+      consent = "unavailable"
+    }
+    let peerInboxId: string | null = null
+    if (typeof c.peerInboxId === "function") {
+      try {
+        peerInboxId = (await c.peerInboxId()) ?? null
+      } catch {
+        peerInboxId = null
+      }
+    }
+
+    let messages: MessageSnapshot[] = []
+    try {
+      // Read imported messages straight from the local DB (ASCENDING). We do
+      // NOT sync() — restored archives are inactive/read-only and sync throws.
+      const raw = await c.messages({ direction: "ASCENDING" })
+      messages = raw.map((m) => ({
+        id: m.id,
+        sentNs: m.sentNs,
+        senderInboxId: m.senderInboxId,
+        contentTypeId: m.contentTypeId,
+        deliveryStatus: String(m.deliveryStatus),
+        isTransfer: m.contentTypeId === AZTEC_SEND_TRANSFER_TYPE_ID,
+        ...previewMessage(m),
+      }))
+    } catch (err) {
+      console.warn("[XMTP-INSPECT] reading messages failed", { convId: c.id, err })
+    }
+
+    conversations.push({
+      id: c.id,
+      topic: c.topic,
+      kind: conversationKind(c.version),
+      active,
+      consent,
+      peerInboxId,
+      messages,
+    })
+  }
+
+  return {
+    capturedAtMs,
+    env: manager.getEnv(),
+    inboxId: manager.getState().inboxId ?? null,
+    conversations,
+  }
+}
+
+/**
+ * Capture + log a Markdown snapshot of the just-restored XMTP data so we can
+ * inspect the restored conversational layer in the Metro/Xcode console. Caller
+ * is responsible for the dev/test gate (`restoreInspectionEnabled`).
+ */
+export async function logRestoreSnapshot(
+  manager: XmtpClientManager = XmtpClientManager.getInstance(),
+): Promise<void> {
+  const snapshot = await collectRestoreSnapshot(manager, Date.now())
+  const markdown = renderSnapshotMarkdown(snapshot)
+  const totalMessages = snapshot.conversations.reduce((n, c) => n + c.messages.length, 0)
+  console.log(
+    `[XMTP-INSPECT] restore snapshot — ${snapshot.conversations.length} conversations, ` +
+      `${totalMessages} messages:\n${markdown}`,
+  )
 }
