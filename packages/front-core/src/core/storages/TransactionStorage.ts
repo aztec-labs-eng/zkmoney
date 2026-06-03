@@ -550,6 +550,67 @@ export class TransactionStorage {
   }
 
   /**
+   * Compute the dedup identity for a row in `importRows`. Returns the
+   * composite `(txHash, action)` when `txHash` is a non-empty string —
+   * `findByTxHash` already scopes by `action` because a self-transfer's send
+   * and receive legs share one `txHash`, so keying by `txHash` alone would
+   * drop one leg.
+   *
+   * Hashless terminal rows (`txHash === ""`, e.g. a failed/cancelled send that
+   * never got a hash back from `wallet.sendTx`) fall back to a synthetic key:
+   * the `operationId` when present (only pre-submit send/paylink rows set one),
+   * else a deterministic composite of the content fields that distinguish such
+   * rows — `kind`, `to`, the token `amount` (which lives under `token`, there
+   * is no top-level `amount`), and `endTime`. `action` is folded in too so the
+   * synthetic and composite namespaces never collide. `kind` defaults to
+   * `"send"` for legacy rows, matching `projectTransaction`.
+   */
+  private static importIdentity(tx: Transaction): string {
+    if (typeof tx.txHash === "string" && tx.txHash !== "") {
+      return `hash:${tx.action}:${tx.txHash}`
+    }
+    if (tx.operationId) {
+      return `op:${tx.action}:${tx.operationId}`
+    }
+    const kind = tx.kind ?? "send"
+    const to = (tx as { to?: string }).to ?? ""
+    const amount = (tx as { token?: TokenInTxService }).token?.amount ?? ""
+    const endTime = tx.endTime ?? ""
+    return `synth:${tx.action}:${kind}:${to}:${amount}:${endTime}`
+  }
+
+  /**
+   * Restore-only bulk import of historical rows. Inserts each row of `rows`
+   * whose dedup identity (`importIdentity`) is not already present — across
+   * the existing list and the rows inserted earlier in this same batch — and
+   * returns the count inserted. Does NOT filter by `status`: it is a plain
+   * insert-if-absent (the settled-rows filter lives in the restore source's
+   * `collect`, a later unit). Existing rows are never mutated or overwritten.
+   *
+   * Runs inside `withSerializedTransactions` like every other writer
+   * (load → mutate in place → conditional save+emit), so it composes with the
+   * live tx pipeline. `shouldSave` is `inserted > 0`, so `transactionsUpdated`
+   * fires only when something actually changed.
+   */
+  public async importRows(rows: Transaction[]): Promise<number> {
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const seen = new Set(transactions.map((tx) => TransactionStorage.importIdentity(tx)))
+        let inserted = 0
+        for (const row of rows) {
+          const identity = TransactionStorage.importIdentity(row)
+          if (seen.has(identity)) continue
+          seen.add(identity)
+          transactions.push(row)
+          inserted += 1
+        }
+        return inserted
+      },
+      (inserted) => inserted > 0,
+    )
+  }
+
+  /**
    * Persist a new incoming `TokenTransaction` (`action: "receive"`) from the
    * XMTP transfer receiver. `from` is the sender's tag or raw L2 address
    * (display value); `senderL2Address` is the proven on-chain sender; `to`
