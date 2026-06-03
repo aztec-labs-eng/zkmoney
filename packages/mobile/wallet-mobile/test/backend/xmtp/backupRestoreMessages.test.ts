@@ -66,6 +66,13 @@ describe("describeICloudError", () => {
     expect(describeICloudError(new Error("boom")).title).toBe("iCloud error")
     expect(describeICloudError(null).title).toBe("iCloud error")
   })
+
+  it("surfaces the underlying message for io / unknown errors (diagnosable alert)", () => {
+    const io = Object.assign(new Error("permission denied"), { kind: "io" })
+    expect(describeICloudError(io).body).toContain("permission denied")
+    // ...but never leaks a literal "undefined" when there's no message.
+    expect(describeICloudError(null).body).not.toContain("undefined")
+  })
 })
 
 describe("describeRestorePreview", () => {

@@ -85,6 +85,11 @@ export function describeRestoreOutcome(outcome: RestoreOutcome): UserMessage {
 /** Map a thrown iCloud error (duck-typed on `kind`) to actionable copy (R9). */
 export function describeICloudError(err: unknown): UserMessage {
   const kind = typeof err === "object" && err !== null ? (err as { kind?: string }).kind : undefined
+  // The native layer preserves the OS `localizedDescription` (and non-iCloud
+  // failures — createArchive, key derivation, file IO — carry their own
+  // message). Surface it for the catch-all cases so a failure is diagnosable
+  // from the alert alone, not just the logs.
+  const detail = err instanceof Error && err.message ? err.message.trim() : undefined
   switch (kind) {
     case "unavailable":
       return {
@@ -101,7 +106,12 @@ export function describeICloudError(err: unknown): UserMessage {
     case "not-found":
       return { title: "No backup found", body: "There's no iCloud backup for this account yet." }
     default:
-      return { title: "iCloud error", body: "Something went wrong talking to iCloud. Please try again." }
+      return {
+        title: "iCloud error",
+        body: detail
+          ? `Something went wrong talking to iCloud.\n\n${detail}`
+          : "Something went wrong talking to iCloud. Please try again.",
+      }
   }
 }
 

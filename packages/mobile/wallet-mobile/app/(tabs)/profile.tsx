@@ -208,6 +208,9 @@ function ProfileTabContent() {
       const { title, body } = describeBackupOutcome(outcome)
       Alert.alert(title, body)
     } catch (err) {
+      // Log the raw error (code + localizedDescription) before it's reduced to
+      // canned copy — the alert only shows a category, the logs show the cause.
+      console.warn("[Profile] XMTP backup failed", err)
       const { title, body } = describeICloudError(err)
       Alert.alert(title, body)
     } finally {
@@ -233,6 +236,7 @@ function ProfileTabContent() {
         Alert.alert(title, body)
       }
     } catch (err) {
+      console.warn("[Profile] XMTP restore failed", err)
       const { title, body } = describeICloudError(err)
       Alert.alert(title, body)
     } finally {
