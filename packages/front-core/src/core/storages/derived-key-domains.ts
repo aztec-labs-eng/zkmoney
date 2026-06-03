@@ -23,6 +23,11 @@ export const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
   // 4-byte selector for the XMTP iCloud-archive encryption key derivation.
   // Stable, cryptographically-irrelevant value; only needs to be unique.
   "xmtp-archive": 0x584d5441, // ASCII "XMTA"
+  // 4-byte selector for the wallet-state iCloud-backup (contacts, transaction
+  // history, bridge records) encryption key derivation. Stable,
+  // cryptographically-irrelevant value; only needs to be unique. FROZEN once
+  // shipped — changing it orphans every existing wallet-state backup.
+  "wallet-state": 0x57535441, // ASCII "WSTA"
 }
 
 /**

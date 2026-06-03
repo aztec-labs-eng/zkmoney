@@ -40,6 +40,19 @@ describe("DOMAIN_SEPARATORS registry", () => {
     const values = Object.values(DOMAIN_SEPARATORS)
     expect(new Set(values).size).toBe(values.length)
   })
+
+  // Ship-blocker: every selector is frozen forever — changing any value rotates
+  // its derived key and silently orphans every existing encrypted record /
+  // iCloud backup on production devices. Pin the exact values so accidental
+  // drift (or removal) fails CI rather than shipping undecryptable data.
+  it("pins every selector to its frozen value", () => {
+    expect(DOMAIN_SEPARATORS).toEqual({
+      "pending-store": 0x70535443, // "pSTC"
+      "xmtp-store": 0x584d5453, // "XMTS"
+      "xmtp-archive": 0x584d5441, // "XMTA"
+      "wallet-state": 0x57535441, // "WSTA"
+    })
+  })
 })
 
 describe("deriveKeyFromSecret", () => {
@@ -84,6 +97,13 @@ describe("deriveKeyFromSecret", () => {
     expect(key).toBeInstanceOf(Uint8Array)
     expect(key.length).toBe(32)
     expect(key[0]).toBe(DOMAIN_SEPARATORS["xmtp-archive"]! & 0xff)
+  })
+
+  it("derives a 32-byte key for the wallet-state domain", async () => {
+    const key = await deriveKeyFromSecret(new Fr(1234n), "wallet-state")
+    expect(key).toBeInstanceOf(Uint8Array)
+    expect(key.length).toBe(32)
+    expect(key[0]).toBe(DOMAIN_SEPARATORS["wallet-state"]! & 0xff)
   })
 
   it("separates xmtp-archive from xmtp-store for the same secret", async () => {
