@@ -108,6 +108,11 @@ const MAX_DIRTY_DRAIN_BATCH = 20
 // the probe's unread-discovery misses can wait, so it is a correctness knob.
 const FULL_SWEEP_INTERVAL_MS = 2 * 60_000
 
+// Stream reconnect (RN has no auto-reconnect). Bounded exponential backoff;
+// correctness is independent of reconnect — the probe + full sweep back it.
+const RECONNECT_BASE_MS = 1_000
+const RECONNECT_MAX_MS = 30_000
+
 // Hardcoded to match the string the XMTP RN SDK puts on
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
@@ -202,6 +207,13 @@ export class XmtpInboxReceiverDriver {
   // grab a fresh 50 and silently multiply the DoS bound.
   private liveBudget: number
 
+  // ── Stream fast-path (Unit 4) ──
+  private streamCancel: (() => void) | null = null
+  private streamWanted = false
+  private reconnectAttempts = 0
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly topicToId = new Map<string, string>()
+
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
     this.fullSweepIntervalMs = opts.fullSweepIntervalMs ?? FULL_SWEEP_INTERVAL_MS
@@ -247,6 +259,7 @@ export class XmtpInboxReceiverDriver {
       clearTimeout(this.drainDebounceHandle)
       this.drainDebounceHandle = null
     }
+    this.stopStream()
     // Intentionally do NOT clear dirtyIds: keeping the marks is idempotent and
     // avoids dropping a late mark across a background/foreground cycle — the
     // drain re-reads authoritatively, and catch-up on restart re-marks anyway.
@@ -351,6 +364,99 @@ export class XmtpInboxReceiverDriver {
       this.warn("drainDirty threw", err)
     } finally {
       this.afterConsumer()
+    }
+  }
+
+  // ── Stream fast-path (Unit 4) ────────────────────────────────────────────
+
+  /**
+   * Subscribe to the message stream and route each delivered message to
+   * markDirty. The stream is a signal — only `msg.topic` is read; the drain
+   * re-reads + verifies authoritatively. Idempotent. The driver owns the
+   * subscription so the topic->id map and reconnect state sit with the dirty-set
+   * state they feed; the Mount just calls start/stopStream on AppState.
+   */
+  async startStream(): Promise<void> {
+    this.streamWanted = true
+    if (this.streamCancel) return
+    if (!this.opts.xmtp.isReady()) return
+    await this.refreshTopicMap()
+    try {
+      this.streamCancel = await this.opts.xmtp.subscribeAllMessages(
+        (msg) => void this.onStreamMessage(msg),
+        () => this.onStreamClose(),
+      )
+      this.reconnectAttempts = 0
+    } catch (err) {
+      this.warn("subscribeAllMessages failed", err)
+      this.scheduleReconnect()
+    }
+  }
+
+  /** Cancel the stream and stop reconnecting (AppState background / teardown). */
+  stopStream(): void {
+    this.streamWanted = false
+    if (this.reconnectTimer !== null) {
+      clearTimeout(this.reconnectTimer)
+      this.reconnectTimer = null
+    }
+    if (this.streamCancel) {
+      try {
+        this.streamCancel()
+      } catch (err) {
+        this.warn("stream cancel threw", err)
+      }
+      this.streamCancel = null
+    }
+  }
+
+  private async onStreamMessage(msg: DecodedMessage<any>): Promise<void> {
+    const topic = (msg as { topic?: string }).topic
+    if (!topic) return
+    let id = this.topicToId.get(topic)
+    if (!id) {
+      // Brand-new conversation: refresh the map from the list and retry once.
+      await this.refreshTopicMap()
+      id = this.topicToId.get(topic)
+    }
+    // An unresolved topic is dropped — the probe / full sweep picks it up.
+    if (id) this.markDirty(id)
+  }
+
+  private onStreamClose(): void {
+    // RN streams don't auto-reconnect. Re-arm with bounded backoff if still
+    // wanted; correctness is independent (probe + sweep back it).
+    this.streamCancel = null
+    if (this.streamWanted) this.scheduleReconnect()
+  }
+
+  private scheduleReconnect(): void {
+    if (!this.streamWanted || this.reconnectTimer !== null) return
+    const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.reconnectAttempts, RECONNECT_MAX_MS)
+    this.reconnectAttempts += 1
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      void this.startStream()
+    }, delay)
+  }
+
+  /**
+   * Rebuild the topic->id map from the conversation list (each Conversation
+   * carries `.topic` and `.id`). The stream delivers `msg.topic`; the cursor map
+   * is keyed by `conversation.id`.
+   */
+  private async refreshTopicMap(): Promise<void> {
+    let convs: Conversation<any>[]
+    try {
+      convs = await this.opts.xmtp.listConversations()
+    } catch (err) {
+      this.warn("refreshTopicMap listConversations failed", err)
+      return
+    }
+    this.topicToId.clear()
+    for (const c of convs) {
+      const topic = (c as { topic?: string }).topic
+      if (topic) this.topicToId.set(topic, getConvId(c))
     }
   }
 

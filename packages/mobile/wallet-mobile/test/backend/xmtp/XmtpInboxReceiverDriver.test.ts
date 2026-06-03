@@ -1231,3 +1231,76 @@ describe("tiered backstop probe (Unit 5)", () => {
     expect(receiver.processMessage).toHaveBeenCalledTimes(1) // local sweep still ran
   })
 })
+
+describe("stream fast-path (Unit 4)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("marks the right conversation dirty from a streamed message's topic", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+      await driver.startStream()
+      expect(xmtp.streamActive()).toBe(true)
+
+      // toSdkConversation builds topic `/xmtp/mls/1/g-<id>/proto`.
+      xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
+      expect((driver as any).dirtyIds.has("convA")).toBe(true)
+
+      driver.stopStream()
+      expect(xmtp.streamActive()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reconnects with backoff after onClose, and stopStream halts reconnection", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({ conversations: [] })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+      await driver.startStream()
+      expect(xmtp.streamActive()).toBe(true)
+
+      xmtp.closeStream() // fires onClose -> schedules a reconnect
+      expect(xmtp.streamActive()).toBe(false)
+      expect((driver as any).reconnectTimer).not.toBeNull()
+
+      await vi.advanceTimersByTimeAsync(1_000) // RECONNECT_BASE_MS (first attempt)
+      expect(xmtp.streamActive()).toBe(true) // reconnected
+
+      driver.stopStream()
+      xmtp.closeStream() // onClose after stop -> no reconnect (streamWanted false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(xmtp.streamActive()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("drops a streamed message with an unresolved topic without throwing", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    await driver.startStream()
+    xmtp.pushStreamMessage({ id: "x", topic: "/xmtp/mls/1/g-ghost/proto" })
+    await new Promise((r) => setTimeout(r, 0)) // let the async miss-refresh settle
+
+    expect((driver as any).dirtyIds.size).toBe(0)
+    driver.stopStream()
+  })
+})

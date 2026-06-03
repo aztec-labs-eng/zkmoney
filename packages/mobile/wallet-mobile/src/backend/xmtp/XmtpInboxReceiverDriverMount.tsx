@@ -271,13 +271,19 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         })
 
         await driver.start()
+        void driver.startStream()
         console.log("[XmtpDriverMount] driver started")
 
-        // Pause polling while backgrounded; resume on foreground. Ignore
-        // `inactive` (Control Center, call banners — transient).
+        // Pause polling + stream while backgrounded; resume on foreground. Ignore
+        // `inactive` (Control Center, call banners — transient). driver.stop() also
+        // tears down the stream + any reconnect timer.
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-          if (status === "background") driver.stop()
-          else if (status === "active") void driver.start()
+          if (status === "background") {
+            driver.stop()
+          } else if (status === "active") {
+            void driver.start()
+            void driver.startStream()
+          }
         })
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.
