@@ -91,10 +91,6 @@ time and returns `404` for an expired-but-not-yet-evicted item (DynamoDB TTL evi
 The staging service runs entirely on managed AWS, defined in `iac/envs/staging/main.tf` (modules
 under `iac/modules/`):
 
-```
-CloudFront (WAF)  →  API Gateway (HTTP API v2)  →  Lambda  →  DynamoDB
-```
-
 - **Region: `eu-west-2` (London).** Staging is locked to it (`iac/envs/staging/variables.tf`).
   `us-east-1` appears only for the CloudFront ACM certificate and the CloudFront-scoped WAF, which
   AWS requires there — _not_ for the Lambdas, table, or API. (The `us-east-1` fallback in the Lambda
