@@ -36,14 +36,13 @@ import { maskedEmail } from "../../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../../src/config"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../../src/profile/types"
-import { createXmtpArchiveService } from "../../src/backend/xmtp/xmtpArchiveServiceWiring"
+import { getXmtpArchiveService } from "../../src/backend/xmtp/xmtpArchiveServiceWiring"
 import {
   describeBackupOutcome,
   describeRestoreOutcome,
   describeICloudError,
   describeRestorePreview,
 } from "../../src/backend/xmtp/backupRestoreMessages"
-import { MobileAlphaAuthService } from "../../src/platform/passkey/MobileAlphaAuthService"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -69,7 +68,7 @@ function ProfileTabContent() {
   // XMTP iCloud archive backup/restore (Units 4–7). Built from the auth service
   // (derives the archive key) + the live XMTP client manager. `archiveBusy`
   // guards against concurrent taps (the service is also single-flight).
-  const archiveService = useMemo(() => createXmtpArchiveService(MobileAlphaAuthService.get()), [])
+  const archiveService = useMemo(() => getXmtpArchiveService(), [])
   const [archiveBusy, setArchiveBusy] = useState(false)
 
   /** Whether the user's QR-code sheet is currently presented. */

@@ -40,6 +40,11 @@ export function describeBackupOutcome(outcome: BackupOutcome): UserMessage {
         title: "Kept the fuller backup",
         body: "iCloud already has a more complete backup, so this one wasn't written.",
       }
+    case "refused-unverifiable":
+      return {
+        title: "Couldn't verify your iCloud backup",
+        body: "Your existing iCloud backup couldn't be read, so this device didn't overwrite it (to avoid losing it). Try again in a moment.",
+      }
   }
 }
 

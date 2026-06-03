@@ -76,7 +76,14 @@ export function openSidecar(archiveKey: Uint8Array, sealedB64: string): SidecarP
     decipher.setAuthTag(tag)
     const pt = Buffer.concat([decipher.update(ct), decipher.final()])
     const parsed = JSON.parse(pt.toString("utf8")) as SidecarPayload
-    if (typeof parsed.exportedAtNs !== "number" || typeof parsed.complete !== "boolean") return null
+    if (
+      parsed.v !== 1 ||
+      typeof parsed.exportedAtNs !== "number" ||
+      typeof parsed.complete !== "boolean" ||
+      typeof parsed.archiveSha256 !== "string"
+    ) {
+      return null
+    }
     return parsed
   } catch {
     return null

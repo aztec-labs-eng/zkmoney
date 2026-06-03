@@ -9,20 +9,20 @@
  */
 
 import RNFS from "react-native-fs"
-import AsyncStorage from "@react-native-async-storage/async-storage"
 import type { Conversation } from "@xmtp/react-native-sdk"
 import type { KnownDerivedKeyDomain } from "@obsidion/front-core"
 import type { AlphaAuthService } from "@obsidion/sdk"
 
 import { ICloudBackup } from "../../../modules/icloud-backup"
 import { MobileAlphaAuthService } from "../../platform/passkey/MobileAlphaAuthService"
-import { XmtpClientManager, STORAGE_KEY_INBOX_ID } from "./XmtpClientManager"
+import { XmtpClientManager } from "./XmtpClientManager"
 import {
   XmtpArchiveService,
   type BackupConversation,
   type BackupXmtpPort,
 } from "./XmtpArchiveService"
 import { deleteXmtpArchive, type DeleteArchiveResult } from "./deleteXmtpArchive"
+import { isConversationActive } from "./conversationActive"
 
 const XMTP_ARCHIVE_DOMAIN: KnownDerivedKeyDomain = "xmtp-archive"
 
@@ -38,10 +38,7 @@ export function createXmtpArchiveService(
     async listConversations(): Promise<BackupConversation[]> {
       const convs = await manager.listConversations()
       return convs.map((c: Conversation<any>) => ({
-        isActive: async () => {
-          const fn = (c as unknown as { isActive?: () => boolean | Promise<boolean> }).isActive
-          return typeof fn === "function" ? fn.call(c) : true
-        },
+        isActive: () => isConversationActive(c),
         sync: () => c.sync(),
       }))
     },
@@ -91,19 +88,28 @@ export function createXmtpArchiveService(
   })
 }
 
+let sharedService: XmtpArchiveService | null = null
+
 /**
- * Delete this account's XMTP iCloud archive on wallet reset (Unit 8 / R15).
- * Wires the real singletons into the injectable `deleteXmtpArchive`. Call this
- * from the reset flow BEFORE clearing AsyncStorage (it reads the cached
- * inboxId) and BEFORE wiping the master secret (it derives the name from it).
- * Never throws — returns a status the caller logs.
+ * Process-wide XmtpArchiveService. Using a singleton (not a per-component
+ * `useMemo`) keeps the service's single-flight guard effective across
+ * Settings-screen remounts — a remount must not be able to start a second
+ * concurrent backup/restore against the same iCloud container.
+ */
+export function getXmtpArchiveService(): XmtpArchiveService {
+  if (!sharedService) sharedService = createXmtpArchiveService(MobileAlphaAuthService.get())
+  return sharedService
+}
+
+/**
+ * Delete the XMTP iCloud archive on wallet reset (Unit 8 / R15). Wires the real
+ * iCloud facade into the injectable `deleteXmtpArchive`. Deletes the whole
+ * `Backups/` dir by container path — no master secret/inboxId, so it can run at
+ * any point in the reset and never prompts for biometrics. Never throws.
  */
 export function deleteXmtpArchiveFromICloud(): Promise<DeleteArchiveResult> {
   return deleteXmtpArchive({
-    readInboxId: () => AsyncStorage.getItem(STORAGE_KEY_INBOX_ID),
-    env: () => XmtpClientManager.getInstance().getEnv(),
-    deriveArchiveKey: () => MobileAlphaAuthService.get().getDerivedKey(XMTP_ARCHIVE_DOMAIN),
     icloudAvailable: () => ICloudBackup.isICloudAvailable(),
-    icloudDelete: (name) => ICloudBackup.delete(name),
+    deleteAll: () => ICloudBackup.deleteAll(),
   })
 }

@@ -269,11 +269,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         style: "destructive",
         onPress: async () => {
           try {
-            // R15: delete the iCloud archive before clearing AsyncStorage /
-            // wiping the master secret (it needs both to derive the name). On
-            // this boot-failure path XMTP may never have initialized, so there
-            // may be no cached inboxId — deleteXmtpArchiveFromICloud surfaces
-            // that as "skipped-no-inbox" rather than silently leaving a copy.
+            // R15: delete the iCloud archive (whole Backups/ dir by container
+            // path — no master secret/inboxId, so it works even on this
+            // boot-failure path and never prompts for biometrics). Best-effort.
             try {
               const result = await deleteXmtpArchiveFromICloud()
               if (result !== "deleted") {

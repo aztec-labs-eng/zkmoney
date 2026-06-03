@@ -17,7 +17,13 @@ describe("describeBackupOutcome", () => {
   })
 
   it("covers every backup status", () => {
-    for (const status of ["not-ready", "in-progress", "refused-older", "refused-less-complete"] as const) {
+    for (const status of [
+      "not-ready",
+      "in-progress",
+      "refused-older",
+      "refused-less-complete",
+      "refused-unverifiable",
+    ] as const) {
       const msg = describeBackupOutcome({ status })
       expect(msg.title).toBeTruthy()
       expect(msg.body).toBeTruthy()

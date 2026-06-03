@@ -38,6 +38,8 @@
 
 import type { Conversation, DecodedMessage } from "@xmtp/react-native-sdk"
 
+import { isConversationActive } from "./conversationActive"
+
 import {
   type IStorageAdapter,
   type PendingReceiveHintStore,
@@ -538,23 +540,6 @@ export class XmtpInboxReceiverDriver {
 
 function getConvId(c: Conversation<any>): string {
   return (c as unknown as { id: string }).id
-}
-
-/**
- * Whether the current installation is an active member of the conversation.
- * Defensive like the `consentState` probe: if the SDK fork lacks `isActive`,
- * or the call throws, treat it as active so we never silently drop a
- * conversation — at worst `messagesAfter` then hits the existing
- * "Group is inactive" catch. A definite `false` means skip syncing it (R7a).
- */
-async function isConversationActive(c: Conversation<any>): Promise<boolean> {
-  const fn = (c as unknown as { isActive?: () => boolean | Promise<boolean> }).isActive
-  if (typeof fn !== "function") return true
-  try {
-    return await fn.call(c)
-  } catch {
-    return true
-  }
 }
 
 /** First 8 chars of a hex/id-like string + "…" — keeps debug logs compact. */

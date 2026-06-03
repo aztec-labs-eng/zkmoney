@@ -73,6 +73,7 @@ export type BackupOutcome =
   | { status: "in-progress" }
   | { status: "refused-older" }
   | { status: "refused-less-complete" }
+  | { status: "refused-unverifiable" }
 
 /** What the restore confirmation screen shows before importing (R6). */
 export interface RestorePreview {
@@ -92,7 +93,7 @@ export type RestoreOutcome =
 
 const DOWNLOAD_POLLS = 5
 const DOWNLOAD_POLL_MS = 500
-const PROBE_ENVS = ["dev", "production"]
+const PROBE_ENVS = ["dev", "production", "local"]
 
 export class XmtpArchiveService {
   private inFlight: Promise<BackupOutcome> | null = null
@@ -102,9 +103,13 @@ export class XmtpArchiveService {
   /** Manual backup. A concurrent call on the same device is a no-op (in-progress). */
   async backup(): Promise<BackupOutcome> {
     if (this.inFlight) return { status: "in-progress" }
-    const run = this.runBackup().finally(() => {
-      this.inFlight = null
-    })
+    // Set inFlight synchronously (defer the work to a microtask) so a concurrent
+    // caller can't slip through the gap before runBackup hits its first await.
+    const run = Promise.resolve()
+      .then(() => this.runBackup())
+      .finally(() => {
+        this.inFlight = null
+      })
     this.inFlight = run
     return run
   }
@@ -141,7 +146,11 @@ export class XmtpArchiveService {
 
     // R14: refuse before the expensive createArchive if we'd clobber a
     // newer/more-complete archive. (TOCTOU vs another device is accepted.)
-    const existing = await this.readExistingSidecar(name, key)
+    const existing = await this.readExistingArchive(name, key)
+    // An archive that exists but whose sidecar can't be read/authenticated must
+    // NOT be clobbered — a prior half-written pair (archive ok, sidecar failed)
+    // would otherwise let a partial backup silently overwrite a complete one.
+    if (existing === "unverifiable") return { status: "refused-unverifiable" }
     const decision = decideOverwrite(existing, { exportedAtNs, complete })
     if (decision !== "proceed") return { status: decision }
 
@@ -165,13 +174,29 @@ export class XmtpArchiveService {
     return { status: "ok", name, exportedAtNs, complete }
   }
 
-  private async readExistingSidecar(name: string, key: Uint8Array): Promise<SidecarPayload | null> {
+  /**
+   * Three states: `null` = no existing archive (safe to write); a
+   * `SidecarPayload` = existing archive we can evaluate against R14;
+   * `"unverifiable"` = an archive exists but its sidecar can't be read or
+   * authenticated, so we must refuse rather than risk clobbering it.
+   */
+  private async readExistingArchive(
+    name: string,
+    key: Uint8Array,
+  ): Promise<SidecarPayload | null | "unverifiable"> {
+    let exists: boolean
     try {
-      if (!(await this.deps.icloud.stat(name)).exists) return null
-      return openSidecar(key, await this.deps.icloud.read(name, "sidecar"))
+      exists = (await this.deps.icloud.stat(name)).exists
     } catch {
-      // A missing/unreadable sidecar means "no usable existing archive to guard".
+      // Can't even stat (e.g. iCloud unavailable) — treat as no guardable
+      // archive; the subsequent writePair surfaces the real iCloud error.
       return null
+    }
+    if (!exists) return null
+    try {
+      return openSidecar(key, await this.deps.icloud.read(name, "sidecar")) ?? "unverifiable"
+    } catch {
+      return "unverifiable"
     }
   }
 
@@ -231,13 +256,21 @@ export class XmtpArchiveService {
   /** Trigger + bounded-poll an iCloud download. Returns true once `current`. */
   private async ensureDownloaded(name: string): Promise<boolean> {
     const { icloud } = this.deps
-    if ((await icloud.getDownloadingStatus(name)) === "current") return true
-    await icloud.startDownloading(name)
-    const delay = this.deps.delay ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
-    for (let i = 0; i < DOWNLOAD_POLLS; i++) {
-      await delay(DOWNLOAD_POLL_MS)
+    try {
       if ((await icloud.getDownloadingStatus(name)) === "current") return true
+      await icloud.startDownloading(name)
+      const delay = this.deps.delay ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+      for (let i = 0; i < DOWNLOAD_POLLS; i++) {
+        await delay(DOWNLOAD_POLL_MS)
+        if ((await icloud.getDownloadingStatus(name)) === "current") return true
+      }
+      return false
+    } catch {
+      // A transient iCloud hiccup mid-download (e.g. getDownloadingStatus
+      // throwing not-found/unavailable after stat() already confirmed the
+      // archive exists) should read as "not yet downloaded" — recoverable,
+      // "try again" — never as a misleading terminal outcome like "no backup".
+      return false
     }
-    return false
   }
 }

@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { ConsentState, Conversation } from "@xmtp/react-native-sdk"
 
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { isConversationActive } from "../backend/xmtp/conversationActive"
 import {
   EnsGatewayXmtpClient,
   type XmtpPeerRecord,
@@ -161,7 +162,6 @@ async function summarize(
     topic?: string
     consentState?: () => Promise<ConsentState>
     lastMessage?: () => Promise<any>
-    isActive?: () => boolean | Promise<boolean>
   }
   const conversationId = asAny.id ?? asAny.topic
   if (!conversationId) return null
@@ -208,13 +208,7 @@ async function summarize(
 
   // R7: inactive conversations (e.g. just restored, read-only until a
   // participant reactivates them) drive the inbox read-only indicator.
-  // Defensive default: active when the SDK fork lacks isActive or it throws.
-  let isActive = true
-  try {
-    if (typeof asAny.isActive === "function") isActive = await asAny.isActive()
-  } catch (err) {
-    console.warn("[useXmtpInbox] isActive failed:", err)
-  }
+  const isActive = await isConversationActive(conversation)
 
   return {
     summary: {

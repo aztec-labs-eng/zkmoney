@@ -157,6 +157,32 @@ public class ICloudBackupModule: Module {
         }
       }
     }
+
+    // Delete the entire Backups/ directory in this build's container (R15).
+    // Path-based, so it needs no archive name / master secret — this avoids the
+    // biometric prompt and the orphan risk of name-derived deletion on reset.
+    AsyncFunction("deleteAll") { (promise: Promise) in
+      DispatchQueue.global().async {
+        guard let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
+          promise.reject("NOT_AVAILABLE", "iCloud is unavailable or not signed in")
+          return
+        }
+        let dir = container.appendingPathComponent(self.subdir, isDirectory: true)
+        guard FileManager.default.fileExists(atPath: dir.path) else {
+          promise.resolve(nil)  // nothing to delete
+          return
+        }
+        var coordError: NSError?
+        NSFileCoordinator().coordinate(writingItemAt: dir, options: .forDeleting, error: &coordError) { u in
+          try? FileManager.default.removeItem(at: u)
+        }
+        if let coordError = coordError {
+          promise.reject("IO_ERROR", coordError.localizedDescription)
+          return
+        }
+        promise.resolve(nil)
+      }
+    }
   }
 
   // MARK: - Helpers

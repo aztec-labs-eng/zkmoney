@@ -87,6 +87,21 @@ describe("XmtpArchiveService.backup", () => {
     })
   })
 
+  it("marks complete=false (but still backs up) when an active conversation fails to sync", async () => {
+    const failingConv: BackupConversation = {
+      isActive: async () => true,
+      sync: vi.fn().mockRejectedValue(new Error("sync boom")),
+    }
+    const { deps, icloud } = makeDeps({ conversations: [failingConv] })
+    expect(await new XmtpArchiveService(deps).backup()).toMatchObject({
+      status: "ok",
+      complete: false,
+    })
+    // A partial backup still writes — it's better than none when nothing
+    // newer/more-complete already exists to refuse against.
+    expect(icloud.writePair).toHaveBeenCalledOnce()
+  })
+
   it("refuses (before archiving) to overwrite a newer archive", async () => {
     const { deps, xmtp, icloud } = makeDeps({ existing: sidecar(1000 * 1_000_000 + 1, true) })
     expect(await new XmtpArchiveService(deps).backup()).toEqual({ status: "refused-older" })
@@ -97,6 +112,17 @@ describe("XmtpArchiveService.backup", () => {
   it("refuses to replace a complete archive with an incomplete one", async () => {
     const { deps, icloud } = makeDeps({ conversations: [inactiveConv()], existing: sidecar(1, true) })
     expect(await new XmtpArchiveService(deps).backup()).toEqual({ status: "refused-less-complete" })
+    expect(icloud.writePair).not.toHaveBeenCalled()
+  })
+
+  it("refuses (without archiving) when an existing archive's sidecar can't be authenticated", async () => {
+    // A prior half-written pair — archive landed, sidecar write failed — would
+    // otherwise let a fresh partial backup silently clobber a complete one.
+    const { deps, xmtp, icloud } = makeDeps()
+    icloud.stat.mockResolvedValue({ exists: true, sizeBytes: 10 })
+    icloud.read.mockResolvedValue("not-a-valid-sealed-sidecar")
+    expect(await new XmtpArchiveService(deps).backup()).toEqual({ status: "refused-unverifiable" })
+    expect(xmtp.createArchive).not.toHaveBeenCalled()
     expect(icloud.writePair).not.toHaveBeenCalled()
   })
 

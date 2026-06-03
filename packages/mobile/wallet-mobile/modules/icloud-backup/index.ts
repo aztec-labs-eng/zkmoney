@@ -42,6 +42,7 @@ interface ICloudBackupNative {
   startDownloading(name: string): Promise<void>
   stat(name: string): Promise<ICloudObjectStat>
   delete(name: string): Promise<void>
+  deleteAll(): Promise<void>
 }
 
 /** Maps a native reject `code` to a stable, user-mappable error kind. */
@@ -140,6 +141,15 @@ export const ICloudBackup = {
   async delete(name: string): Promise<void> {
     try {
       await requireNative().delete(name)
+    } catch (err) {
+      throw mapICloudError(err)
+    }
+  },
+
+  /** Delete the entire backup directory in the current build's container (R15). */
+  async deleteAll(): Promise<void> {
+    try {
+      await requireNative().deleteAll()
     } catch (err) {
       throw mapICloudError(err)
     }

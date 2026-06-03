@@ -12,9 +12,9 @@ export function resetApp() {
       style: "destructive",
       onPress: async () => {
         try {
-          // R15: delete the iCloud archive FIRST — it needs the cached inboxId
-          // (about to be cleared) and the master secret (about to be wiped) to
-          // derive its name. Best-effort: warn if it can't, then proceed.
+          // R15: delete the iCloud archive (the whole Backups/ dir by container
+          // path — no master secret needed, so no biometric prompt and no
+          // orphaning). Best-effort: warn if iCloud is unreachable, then proceed.
           try {
             const result = await deleteXmtpArchiveFromICloud()
             if (result === "deleted") console.log("[Reset] Deleted XMTP iCloud archive")
