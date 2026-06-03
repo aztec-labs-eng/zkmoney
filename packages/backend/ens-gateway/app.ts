@@ -30,6 +30,7 @@ import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
 import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
 import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
+import { createRegisterAddressRouter } from "./src/routes/registerAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
@@ -45,6 +46,8 @@ import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createAttestKeyRouter } from "./src/routes/attestKey.js"
 import { createPool } from "./src/db/pool.js"
 import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.js"
+import { assertTestModeAllowed } from "./src/utils/testModeGuard.js"
+import { Network } from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -58,6 +61,10 @@ export function createApp(config: GatewayConfig): {
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
 } {
+  // R-SEC5: fail fast if the signature-bypass test mode is set on a networked
+  // tier. Must run before any route is mounted.
+  assertTestModeAllowed(config.IS_TEST_MODE, process.env.NETWORK ?? Network.SANDBOX)
+
   const app: Express = express()
 
   app.use(
@@ -139,6 +146,16 @@ export function createApp(config: GatewayConfig): {
       createDepositAddressRouter(userStore, stealthService, config.rollupId),
     )
 
+    // Client-derived odd-nonce stealth address registration. Per-IP rate limited
+    // (registerLimiter). CORS intentionally omitted (native caller).
+    // NOTE: there is no per-tag cap on outstanding unswept rows yet — a bounded
+    // pending-row cap per tag (emitting TOO_MANY_PENDING) is a follow-up.
+    app.use(
+      "/register-address",
+      registerLimiter(config.IS_TEST_MODE),
+      createRegisterAddressRouter(userStore, stealthService, stealthStore, config),
+    )
+
     app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))
 
     // Background sweep work (detection + reconcile) is split out to its own
@@ -203,6 +220,20 @@ async function main() {
   }
 
   const config = await loadConfig()
+
+  // R-SEC5 (defense in depth): createApp() rejects IS_TEST_MODE on a known
+  // non-sandbox NETWORK, but an UNSET NETWORK falls back to sandbox — which would
+  // let the signature bypass boot silently on a misconfigured tier. At the real
+  // server entrypoint, require NETWORK to be set explicitly whenever test mode is
+  // on, so a deploy that forgets it fails fast instead of running unauthenticated.
+  if (config.IS_TEST_MODE && !process.env.NETWORK) {
+    throw new Error(
+      "[security] IS_TEST_MODE is enabled but NETWORK is unset. Set NETWORK explicitly " +
+        "(NETWORK=sandbox for local dev) — refusing to boot the signature bypass on an " +
+        "unspecified network.",
+    )
+  }
+
   const { app, signingService, shutdown } = createApp(config)
 
   app.listen(config.port, () => {

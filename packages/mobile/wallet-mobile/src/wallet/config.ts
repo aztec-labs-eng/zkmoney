@@ -1,15 +1,13 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
-import { Network, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
-// L1 RPC — two env vars, picked by network
-export const L1_RPC_URL =
-  NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
-    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""
+// L1 RPC — single source of truth; device-adjusted (toDeviceUrl) in ../config so
+// a physical device reaches the dev machine's LAN IP instead of its own localhost.
+export { L1_RPC_URL } from "../config"
 
 /**
  * Pick the viem chain for the active NETWORK. The old ternary

@@ -95,18 +95,74 @@ describe("PgStealthAddressStore", () => {
     })
   })
 
-  describe("nextNonce", () => {
+  describe("nextNonce (even-only allocator)", () => {
     it("returns 0n for a new username with no records", async () => {
       const nonce = await store.nextNonce("bob")
       expect(nonce).toBe(0n)
     })
 
-    it("increments nonce on subsequent inserts", async () => {
-      await store.addAddress(makeRecord({ nonce: "0", depositAddress: "0x0001" as `0x${string}` }))
-      await store.addAddress(makeRecord({ nonce: "1", depositAddress: "0x0002" as `0x${string}` }))
+    it("returns the next even nonce above an even max", async () => {
+      await store.addAddress(makeRecord({ nonce: "4", depositAddress: "0x0001" as `0x${string}` }))
 
       const next = await store.nextNonce("alice")
-      expect(next).toBe(2n)
+      expect(next).toBe(6n)
+    })
+
+    it("never returns an odd nonce, even when a client-odd row sits at the max", async () => {
+      // Simulates a client-registered odd row at 5 sitting above the gateway's
+      // even rows. The allocator must skip to the next even (6), not 5 or 7.
+      await store.addAddress(makeRecord({ nonce: "0", depositAddress: "0x0001" as `0x${string}` }))
+      await store.addAddress(makeRecord({ nonce: "5", depositAddress: "0x0002" as `0x${string}` }))
+
+      const next = await store.nextNonce("alice")
+      expect(next).toBe(6n)
+      expect(next % 2n).toBe(0n)
+    })
+
+    it("advances past the max rather than filling parity gaps", async () => {
+      // Even rows at 0 and 4 (gap at 2 left by a swept/other allocation) — the
+      // allocator returns 6 (above max), it does not backfill 2.
+      await store.addAddress(makeRecord({ nonce: "0", depositAddress: "0x0001" as `0x${string}` }))
+      await store.addAddress(makeRecord({ nonce: "4", depositAddress: "0x0002" as `0x${string}` }))
+
+      expect(await store.nextNonce("alice")).toBe(6n)
+    })
+
+    it("scopes the max per username", async () => {
+      await store.addAddress(
+        makeRecord({ username: "alice", nonce: "8", depositAddress: "0x0001" as `0x${string}` }),
+      )
+
+      // bob is unaffected by alice's high nonce.
+      expect(await store.nextNonce("bob")).toBe(0n)
+      expect(await store.nextNonce("alice")).toBe(10n)
+    })
+  })
+
+  describe("addAddress idempotency", () => {
+    it("reports inserted=true and the new status on a fresh insert", async () => {
+      const result = await store.addAddress(makeRecord({ status: "pending" }))
+      expect(result).toEqual({ status: "pending", inserted: true })
+    })
+
+    it("is a no-op on a duplicate deposit_address, returning the existing status", async () => {
+      await store.addAddress(makeRecord({ status: "pending" }))
+
+      // A second registration of the SAME address (e.g. concurrent second device)
+      // must not overwrite or error — it returns the existing row's status.
+      const dup = await store.addAddress(makeRecord({ status: "sweeping", username: "mallory" }))
+      expect(dup).toEqual({ status: "pending", inserted: false })
+
+      // The stored row is unchanged: original status and username preserved.
+      const fetched = await store.getAddress(DEPOSIT_ADDR)
+      expect(fetched!.status).toBe("pending")
+      expect(fetched!.username).toBe("alice")
+    })
+
+    it("keeps a single row after a duplicate registration", async () => {
+      await store.addAddress(makeRecord())
+      await store.addAddress(makeRecord())
+      expect(await store.getCount()).toBe(1)
     })
   })
 

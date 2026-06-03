@@ -339,17 +339,20 @@ describe.skipIf(!HAS_ANVIL)("Stealth address properties (requires Anvil)", () =>
     expect(pending[0].salt).not.toBe(pending[1].salt)
   })
 
-  it("store nonce increments on each generation", async () => {
+  it("store nonce advances by EVEN values on each CCIP generation", async () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
+    // The gateway owns the EVEN nonce partition (the client owns odd), so two
+    // CCIP resolutions mint 0 and 2 — not 0 and 1.
     const stealthStore = new PgStealthAddressStore(getPool())
     const pending = await stealthStore.getPendingAddresses()
     const nonces = pending.map((r) => r.nonce)
     expect(nonces).toContain("0")
-    expect(nonces).toContain("1")
+    expect(nonces).toContain("2")
+    expect(nonces.every((n) => BigInt(n) % 2n === 0n)).toBe(true)
   })
 })
