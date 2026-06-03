@@ -65,6 +65,7 @@ interface FakeXmtpControls {
     messagesAfter: number
     messagesAfterLocal: number
     findConversation: number
+    subscribeAllMessages: number
   }
 }
 
@@ -99,6 +100,7 @@ function buildFakeXmtp(opts: {
     messagesAfter: 0,
     messagesAfterLocal: 0,
     findConversation: 0,
+    subscribeAllMessages: 0,
   }
 
   let streamCb: ((message: any) => void) | null = null
@@ -143,6 +145,7 @@ function buildFakeXmtp(opts: {
       return fake ? getSdkConv(fake) : undefined
     },
     subscribeAllMessages: async (onMessage, onClose) => {
+      counts.subscribeAllMessages++
       streamCb = onMessage
       streamOnClose = onClose
       return () => {
@@ -1198,10 +1201,19 @@ describe("tiered backstop probe (Unit 5)", () => {
       const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
       await driver.probeOnce()
       XmtpInboxReceiverDriver.resetInstance()
-      // syncAllConversations (1) + per-conversation network syncs (0), flat in N.
-      network.push(xmtp.counts.syncAllConversations + xmtp.counts.messagesAfter)
+      // Count the FULL per-tick network surface: syncAllConversations (1) +
+      // listConversations (1, the local sweep's enumerate) + per-conversation
+      // network syncs (0 — the sweep reads messagesAfterLocal). Summing all three
+      // is what makes this a real O(1) guard: a regression that reintroduced a
+      // per-conversation network sync (messagesAfter) would push the total to N.
+      expect(xmtp.counts.messagesAfter).toBe(0)
+      network.push(
+        xmtp.counts.syncAllConversations +
+          xmtp.counts.listConversations +
+          xmtp.counts.messagesAfter,
+      )
     }
-    expect(network).toEqual([1, 1, 1])
+    expect(network).toEqual([2, 2, 2])
   })
 
   it("ingests a new message via the probe and advances the cursor", async () => {
@@ -1301,6 +1313,39 @@ describe("stream fast-path (Unit 4)", () => {
     await new Promise((r) => setTimeout(r, 0)) // let the async miss-refresh settle
 
     expect((driver as any).dirtyIds.size).toBe(0)
+    driver.stopStream()
+  })
+
+  it("stop during the startStream await leaves no dangling subscription", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    // Kick off a start but DON'T await it, then synchronously stop before the
+    // async subscribeAllMessages resolves. The post-await guard in startStream
+    // must cancel the just-opened subscription instead of installing one nobody
+    // wants — otherwise a background transition mid-start leaks a live stream.
+    const starting = driver.startStream()
+    driver.stopStream()
+    await starting
+
+    expect(xmtp.streamActive()).toBe(false)
+    expect((driver as any).streamCancel).toBeNull()
+    expect((driver as any).streamStarting).toBe(false)
+  })
+
+  it("ignores a re-entrant startStream while one is already starting", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    // Two overlapping starts (e.g. AppState `active` racing the reconnect timer)
+    // must open exactly one subscription — the streamStarting guard drops the
+    // second while the first is mid-await.
+    const a = driver.startStream()
+    const b = driver.startStream()
+    await Promise.all([a, b])
+
+    expect(xmtp.streamActive()).toBe(true)
+    expect(xmtp.counts.subscribeAllMessages).toBe(1)
     driver.stopStream()
   })
 })

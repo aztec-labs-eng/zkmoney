@@ -9,7 +9,9 @@
  *     rendering policy live upstream — the consuming screen owns the PXE
  *     context needed for verification)
  *   - Provide `sendTransfer` helpers bound to the DM
- *   - Poll for new messages on a light interval (streaming comes in Unit 7+)
+ *   - Refresh the open conversation on a light interval so the chat view stays
+ *     current. This is the per-DM *view* refresh, separate from the app-wide
+ *     receive-path ingestion (XmtpInboxReceiverDriver, which is stream-fed).
  *
  * Degrades silently when the registry can't resolve, the client isn't
  * ready yet, or the peer isn't reachable over XMTP. The hook never throws
@@ -221,7 +223,9 @@ export function useXmtpConversation(
     void openDm().then(() => void refresh())
   }, [managerReady, normalizedTag, directAddress, openDm, refresh])
 
-  // Polling loop — cheap placeholder until Unit 7+ wires real streaming.
+  // Chat-view refresh loop: re-read the open DM on a light interval so the
+  // visible conversation stays current. Independent of the receive-path
+  // streaming driver, which ingests transfers app-wide.
   useEffect(() => {
     if (state.status !== "ready") return
     const interval = setInterval(() => void refresh(), REFRESH_INTERVAL_MS)

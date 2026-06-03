@@ -113,6 +113,12 @@ const FULL_SWEEP_INTERVAL_MS = 2 * 60_000
 const RECONNECT_BASE_MS = 1_000
 const RECONNECT_MAX_MS = 30_000
 
+// Watchdog: if a consumer's inner work (network RPC / PXE proof) hangs, the
+// single-consumer `running` guard must not stay true forever and silently stop
+// ALL ingestion. The deadline sits well above any legitimate full-drain time, so
+// only a true hang trips it; on trip the guard is released and the next tick runs.
+const CONSUMER_DEADLINE_MS = 5 * 60_000
+
 // Hardcoded to match the string the XMTP RN SDK puts on
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
@@ -213,6 +219,11 @@ export class XmtpInboxReceiverDriver {
   private reconnectAttempts = 0
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private readonly topicToId = new Map<string, string>()
+  private streamStarting = false
+  // Watchdog generation: each guarded consumer gets a fresh gen so a stale release
+  // (watchdog vs finally, or a hung op resolving late) is a no-op.
+  private consumerGen = 0
+  private guardWatchdog: ReturnType<typeof setTimeout> | null = null
 
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
@@ -228,7 +239,7 @@ export class XmtpInboxReceiverDriver {
    * transitions feel responsive, then re-runs every `pollIntervalMs`.
    */
   async start(): Promise<void> {
-    if (this.intervalHandle) return
+    if (this.intervalHandle || this.sweepIntervalHandle) return
     await this.loadIfNeeded()
     // Initial full sweep on (re)start — cold start / foreground resume.
     void this.pollOnce()
@@ -259,6 +270,11 @@ export class XmtpInboxReceiverDriver {
       clearTimeout(this.drainDebounceHandle)
       this.drainDebounceHandle = null
     }
+    // Intentionally do NOT clear the consumer watchdog here: it belongs to the
+    // in-flight consumer (begin/releaseConsumer), not the tick lifecycle. An
+    // in-flight poll/drain when stop() lands (e.g. backgrounding mid-cycle)
+    // winds down on its own and releases the guard; if it instead wedges, the
+    // watchdog is the only thing that un-wedges it across a foreground return.
     this.stopStream()
     // Intentionally do NOT clear dirtyIds: keeping the marks is idempotent and
     // avoids dropping a late mark across a background/foreground cycle — the
@@ -271,13 +287,14 @@ export class XmtpInboxReceiverDriver {
    */
   async pollOnce(): Promise<void> {
     if (this.running) return
-    this.running = true
+    const gen = this.beginConsumer("pollOnce")
     try {
+      this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
       await this.runCycle()
     } catch (err) {
       this.warn("pollOnce threw", err)
     } finally {
-      this.afterConsumer()
+      this.releaseConsumer(gen)
     }
   }
 
@@ -290,13 +307,14 @@ export class XmtpInboxReceiverDriver {
    */
   async probeOnce(): Promise<void> {
     if (this.running) return
-    this.running = true
+    const gen = this.beginConsumer("probeOnce")
     try {
+      this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
       await this.runProbe()
     } catch (err) {
       this.warn("probeOnce threw", err)
     } finally {
-      this.afterConsumer()
+      this.releaseConsumer(gen)
     }
   }
 
@@ -329,10 +347,32 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * Release the single-consumer guard and, if a dirty drain was requested while
-   * a consumer was running (trailing-edge coalescing), run it now.
+   * Acquire the single-consumer guard and arm a watchdog. Each consumer gets a
+   * fresh generation so a stale release (watchdog vs finally, or a hung op
+   * resolving late) is a no-op. Returns the gen to pass to releaseConsumer.
    */
-  private afterConsumer(): void {
+  private beginConsumer(label: string): number {
+    this.running = true
+    const gen = ++this.consumerGen
+    this.guardWatchdog = setTimeout(() => {
+      this.warn(`${label} exceeded ${CONSUMER_DEADLINE_MS}ms — releasing guard`, {})
+      this.releaseConsumer(gen)
+    }, CONSUMER_DEADLINE_MS)
+    return gen
+  }
+
+  /**
+   * Release the single-consumer guard for `gen` (no-op if a newer consumer owns it
+   * or it was already released) and, if a dirty drain was requested while a
+   * consumer was running (trailing-edge coalescing), run it now.
+   */
+  private releaseConsumer(gen: number): void {
+    if (this.consumerGen !== gen) return
+    this.consumerGen++ // consume this gen so a second release (watchdog vs finally) no-ops
+    if (this.guardWatchdog !== null) {
+      clearTimeout(this.guardWatchdog)
+      this.guardWatchdog = null
+    }
     this.running = false
     if (this.pendingDrain) {
       this.pendingDrain = false
@@ -357,13 +397,13 @@ export class XmtpInboxReceiverDriver {
       this.pendingDrain = true
       return
     }
-    this.running = true
+    const gen = this.beginConsumer("drainDirty")
     try {
       await this.runDirtyCycle()
     } catch (err) {
       this.warn("drainDirty threw", err)
     } finally {
-      this.afterConsumer()
+      this.releaseConsumer(gen)
     }
   }
 
@@ -378,24 +418,44 @@ export class XmtpInboxReceiverDriver {
    */
   async startStream(): Promise<void> {
     this.streamWanted = true
-    if (this.streamCancel) return
+    // `streamStarting` guards the await window: subscribeAllMessages is async, so
+    // two overlapping starts (e.g. AppState `active` racing the reconnect timer)
+    // could otherwise open two subscriptions and leak the first.
+    if (this.streamCancel || this.streamStarting) return
     if (!this.opts.xmtp.isReady()) return
-    await this.refreshTopicMap()
+    this.streamStarting = true
     try {
-      this.streamCancel = await this.opts.xmtp.subscribeAllMessages(
+      await this.refreshTopicMap()
+      const cancel = await this.opts.xmtp.subscribeAllMessages(
         (msg) => void this.onStreamMessage(msg),
         () => this.onStreamClose(),
       )
+      // stop()/stopStream() may have fired while we awaited; honour the latest
+      // intent rather than installing a subscription nobody wants.
+      if (!this.streamWanted) {
+        try {
+          cancel()
+        } catch (err) {
+          this.warn("stream cancel threw", err)
+        }
+        return
+      }
+      this.streamCancel = cancel
       this.reconnectAttempts = 0
     } catch (err) {
       this.warn("subscribeAllMessages failed", err)
       this.scheduleReconnect()
+    } finally {
+      this.streamStarting = false
     }
   }
 
   /** Cancel the stream and stop reconnecting (AppState background / teardown). */
   stopStream(): void {
     this.streamWanted = false
+    // Reset backoff so the next start() (foreground return) reconnects from the
+    // base delay instead of inheriting a stale exponent from an earlier session.
+    this.reconnectAttempts = 0
     if (this.reconnectTimer !== null) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -529,9 +589,8 @@ export class XmtpInboxReceiverDriver {
       ...consented.slice(0, startIdx),
     ]
 
-    // Refill the shared budget at the top of this tick; the sweep and any stream
-    // drains between ticks consume from the same counter.
-    this.liveBudget = this.verifierBudgetPerCycle
+    // The shared budget was refilled at the consumer tick (pollOnce / probeOnce);
+    // the sweep and any stream drains between ticks consume from the same counter.
     const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
       ordered,
       currentAccount,
@@ -594,11 +653,16 @@ export class XmtpInboxReceiverDriver {
     if (!currentAccount) return
     if (!this.opts.xmtp.isReady()) return
 
-    // Snapshot + clear; marks arriving during the drain re-accumulate here and
-    // are caught by the trailing-edge re-run.
-    const ids = [...this.dirtyIds]
+    // Snapshot + CAP, then clear. Cap the snapshot (not just the drain) so an
+    // unknown-consent conversation flood can't drive O(N) findConversation /
+    // consentState work per drain — overflow ids are re-queued and drained on a
+    // later tick. Marks arriving during the drain re-accumulate and are caught by
+    // the trailing-edge re-run.
+    const allIds = [...this.dirtyIds]
     this.dirtyIds.clear()
-    if (ids.length === 0) return
+    if (allIds.length === 0) return
+    const ids = allIds.slice(0, MAX_DIRTY_DRAIN_BATCH)
+    for (const id of allIds.slice(MAX_DIRTY_DRAIN_BATCH)) this.dirtyIds.add(id)
 
     const resolved: Conversation<any>[] = []
     for (const id of ids) {
@@ -615,14 +679,9 @@ export class XmtpInboxReceiverDriver {
     }
     if (resolved.length === 0) return
 
-    const ordered = await this.consentOrdered(resolved)
-    if (ordered.length === 0) return
-
-    // Per-drain sync cap: process at most MAX_DIRTY_DRAIN_BATCH; re-queue the rest.
-    const batch = ordered.slice(0, MAX_DIRTY_DRAIN_BATCH)
-    for (const conv of ordered.slice(MAX_DIRTY_DRAIN_BATCH)) {
-      this.dirtyIds.add(getConvId(conv))
-    }
+    // Already capped at the snapshot — consent-order (allowed before unknown), drain.
+    const batch = await this.consentOrdered(resolved)
+    if (batch.length === 0) return
 
     const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
       batch,
@@ -675,9 +734,10 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
-   * Like `filterConsented` but also returns a denied count for debug logs.
-   * Kept as a single source of truth — `filterConsented` just discards
-   * the count for the production hot path.
+   * Full-sweep consent filter: drop denied conversations, keep allowed +
+   * unknown, and return a denied count for debug logs. The dirty drain uses
+   * `consentOrdered` instead (same eligibility rule, but it also priority-orders
+   * allowed before unknown for the shared budget).
    */
   private async filterConsentedDebug(
     conversations: Conversation<any>[],
