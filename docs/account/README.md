@@ -490,11 +490,11 @@ The complete analysis — stale-read attacks, the nullifier-query privacy leak, 
 capability matrix — is in
 [`private-state-security-analysis.md`](./private-state-security-analysis.md).
 
-> **Note on that doc's framing.** `private-state-security-analysis.md` is written around the
-> **old modular** `enabled_authenticators` model (installable authenticator module contracts). The
-> alpha account replaced that with `enabled_keys` (a `BoolNote` keyed by `key_id`,
-> `main.nr:50-54`). The doc's *conclusions* — no-disable, append-only, migrate-on-compromise —
-> carry over to `enabled_keys` unchanged; only the module-specific framing is dated.
+> `private-state-security-analysis.md` has been updated to the alpha `enabled_keys` model (a
+> `BoolNote` keyed by `key_id`, `main.nr:50-54`). It also notes where the non-modular design
+> *changes* the threat model — most importantly, inline verification removes the "compromised
+> authenticator module" attack class that existed in the old modular design. Its core conclusions —
+> no-disable, append-only keys, migrate-on-compromise — are unchanged.
 
 ---
 
