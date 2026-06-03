@@ -313,6 +313,8 @@ export class XmtpClientManager {
   private async initializeClient(secret: Fr): Promise<XmtpClient | null> {
     this.setState({ status: "initializing" })
     try {
+      this.disablePersistentLibXmtpLogWriter()
+
       const signerBundle = createXmtpSignerFromSecret(secret)
       this.signerBundle = signerBundle
 
@@ -370,6 +372,16 @@ export class XmtpClientManager {
       },
       inboxId,
     )
+  }
+
+  private disablePersistentLibXmtpLogWriter(): void {
+    try {
+      if (Client.isLogWriterActive()) {
+        Client.deactivatePersistentLibXMTPLogWriter()
+      }
+    } catch (err) {
+      console.warn("[XmtpClientManager] failed to disable XMTP persistent logging:", err)
+    }
   }
 
   private requireClient(): XmtpClient {

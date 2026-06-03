@@ -23,6 +23,7 @@ import {
 } from "./XmtpArchiveService"
 import { deleteXmtpArchive, type DeleteArchiveResult } from "./deleteXmtpArchive"
 import { isConversationActive } from "./conversationActive"
+import { createXmtpArchiveNative } from "./xmtpNativeArchive"
 
 const XMTP_ARCHIVE_DOMAIN: KnownDerivedKeyDomain = "xmtp-archive"
 
@@ -45,11 +46,9 @@ export function createXmtpArchiveService(
     async createArchive(localPath: string, key: Uint8Array): Promise<void> {
       const client = manager.getClient()
       if (!client) throw new Error("XMTP client not ready")
-      await (
-        client as unknown as {
-          createArchive: (p: string, k: Uint8Array, o: { archiveElements: string[] }) => Promise<void>
-        }
-      ).createArchive(localPath, key, { archiveElements: ["messages", "consent"] })
+      const installationId = manager.installationId
+      if (!installationId) throw new Error("XMTP client missing installation id")
+      await createXmtpArchiveNative(installationId, localPath, key)
     },
     async archiveMetadata(localPath: string, key: Uint8Array) {
       const client = manager.getClient()
