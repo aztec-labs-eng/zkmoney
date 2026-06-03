@@ -21,6 +21,8 @@ new specs are drafted before being pulled down here.
 | | [`bridge/tee-operations.md`](bridge/tee-operations.md) | TEE signer operator runbook (oxide) |
 | **Fees** | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC ZK-sponsored fee payment (`fee_entrypoint_sponsor_zk`, `sponsor_call_zk`) |
 | **Paylink** | [`paylink/paylinks.md`](paylink/paylinks.md) | Paylink escrow system — 4 flavours (direct/email/zkpName/twitter) |
+| | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | On-chain escrow contracts — shared note + library, deposit, per-flavour claim, refund, nullifier model |
+| | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Caching + reuse-validating the email flavour's zkJWT proof (registry re-check, TTLs, claim flow) |
 | **Messaging** | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP off-chain messaging: discovery + transfer notifications |
 | **Conventions** | [`conventions/sequence-diagrams.md`](conventions/sequence-diagrams.md) | Authoring GitHub-renderable Mermaid sequence diagrams |
 | **Proposals** | [`proposals/`](proposals/) | Forward-looking, not-yet-built ideas (clearly labeled) |

@@ -9,6 +9,11 @@ freshly-deployed per-link escrow contract on L2.
 > `packages/sdk/src/services/paylink/*` and the Noir contracts under
 > `packages/contracts/contracts/paylink/*`. Mirrors the canonical "Paylinks
 > Spec" in the ZKPassport Notion workspace.
+>
+> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain
+> escrow, claim, and refund mechanics; and
+> [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how the email flavour's
+> zkJWT proof is cached and reuse-validated on-device.
 
 ## 1. Flavours
 
@@ -29,7 +34,7 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email,ZK
 
 > **Currently in the app:** only the **email** and **direct** flavours are wired
 > into the zkMoney app. The email flavour relies on a zkJWT proof that can be
-> cached and reused, reducing repeat-verification cost.
+> [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
 
 ## 2. Lifecycle
 
