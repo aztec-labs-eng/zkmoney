@@ -1,8 +1,7 @@
-import type { Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { AuthWitness } from "@aztec/aztec.js/authorization"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import type { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
@@ -20,18 +19,21 @@ import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSub
 
 /**
  * Ingredients returned by {@link prepareDepositSubmit}. The caller —
- * `PaylinkService.createPaylinkContract` — passes `executionPayload` to
- * `wallet.sendTx` directly with `wait: NO_WAIT`, then reads the paylink
- * ciphertext (for the shareable URL) from the send result's
- * `offchainMessages` (aztec.js `OffchainOutput`). NO_WAIT lets create return
- * the link as soon as the tx is submitted, without blocking on mining.
+ * `PaylinkService.createPaylinkContract` — wraps `batchCall` in a trivial
+ * `initFn` and dispatches via `this.sendAndWait(initFn, ..., { silent: true })`,
+ * then reads the paylink ciphertext (for the shareable URL) from the
+ * `sentTx` promise's `offchainMessages`. `sendAndWait` sends with `NO_WAIT`,
+ * so `sentTx` resolves as soon as the tx is submitted (post-`aztecNode.sendTx`,
+ * pre-mining) — create returns the link without blocking on the receipt. The
+ * `silent` flag keeps this behavior-neutral vs. the old direct-`sendTx` path
+ * (no lifecycle/status emits).
  *
  * `sendOpts.additionalScopes` contains the paylink instance address (PXE
  * needs it during sim AND submit for the paylink-owned offchain message
  * emit).
  */
 export interface PreparedDepositSubmit {
-  executionPayload: ExecutionPayload
+  batchCall: BatchCall
   sendOpts: BuildTeeOperationSendOpts
 }
 
@@ -112,13 +114,11 @@ export async function prepareDepositSubmit(args: {
     },
   )
 
-  // Convert the TEE-signed BatchCall into an ExecutionPayload so the caller
-  // can pass it to `wallet.sendTx` directly (and read the ciphertext from the
-  // send result's `offchainMessages`). `batchCall.request({ fee })` merges the
-  // FPC fee setup call into the payload exactly as the legacy
-  // single-interaction request did (verified at
-  // `aztec.js/src/contract/batch_call.ts:31-40`).
-  const executionPayload = await batchCall.request({ fee: sendOpts.fee })
-
-  return { executionPayload, sendOpts }
+  // Return the TEE-signed `BatchCall` (+ send sidecar) unsent. The caller
+  // wraps it in an `initFn` for `this.sendAndWait(..., { silent: true })`,
+  // which performs the `BatchCall.send({ ...mergedSendOptions, wait: NO_WAIT })`
+  // — routing through the same `wallet.sendTx` the legacy direct path used,
+  // while unifying onto the shared send abstraction. Mirrors
+  // `preparePaylinkClaimSubmit`'s `{ batchCall, sendOpts }`-via-initFn shape.
+  return { batchCall, sendOpts }
 }
