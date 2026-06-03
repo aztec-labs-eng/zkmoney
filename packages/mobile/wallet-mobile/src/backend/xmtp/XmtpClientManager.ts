@@ -50,7 +50,7 @@ import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
 // encrypted under the OLD random key, which the new derived key can't open. The
 // v2 key makes such a device ignore the stale inboxId and cold-start cleanly
 // (Client.create rebuilds the DB) instead of failing warm-start (Client.build).
-const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
+export const STORAGE_KEY_INBOX_ID = "xmtp.v2.inboxId"
 
 // Derived-key domain for the XMTP local-store encryption key. Typed against
 // KnownDerivedKeyDomain so renaming/removing the domain is a compile error.

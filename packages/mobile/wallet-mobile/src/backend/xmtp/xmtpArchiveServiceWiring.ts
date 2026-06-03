@@ -9,17 +9,20 @@
  */
 
 import RNFS from "react-native-fs"
+import AsyncStorage from "@react-native-async-storage/async-storage"
 import type { Conversation } from "@xmtp/react-native-sdk"
 import type { KnownDerivedKeyDomain } from "@obsidion/front-core"
 import type { AlphaAuthService } from "@obsidion/sdk"
 
 import { ICloudBackup } from "../../../modules/icloud-backup"
-import { XmtpClientManager } from "./XmtpClientManager"
+import { MobileAlphaAuthService } from "../../platform/passkey/MobileAlphaAuthService"
+import { XmtpClientManager, STORAGE_KEY_INBOX_ID } from "./XmtpClientManager"
 import {
   XmtpArchiveService,
   type BackupConversation,
   type BackupXmtpPort,
 } from "./XmtpArchiveService"
+import { deleteXmtpArchive, type DeleteArchiveResult } from "./deleteXmtpArchive"
 
 const XMTP_ARCHIVE_DOMAIN: KnownDerivedKeyDomain = "xmtp-archive"
 
@@ -85,5 +88,22 @@ export function createXmtpArchiveService(
     icloud: ICloudBackup,
     fileIO,
     deriveArchiveKey: () => authService.getDerivedKey(XMTP_ARCHIVE_DOMAIN),
+  })
+}
+
+/**
+ * Delete this account's XMTP iCloud archive on wallet reset (Unit 8 / R15).
+ * Wires the real singletons into the injectable `deleteXmtpArchive`. Call this
+ * from the reset flow BEFORE clearing AsyncStorage (it reads the cached
+ * inboxId) and BEFORE wiping the master secret (it derives the name from it).
+ * Never throws — returns a status the caller logs.
+ */
+export function deleteXmtpArchiveFromICloud(): Promise<DeleteArchiveResult> {
+  return deleteXmtpArchive({
+    readInboxId: () => AsyncStorage.getItem(STORAGE_KEY_INBOX_ID),
+    env: () => XmtpClientManager.getInstance().getEnv(),
+    deriveArchiveKey: () => MobileAlphaAuthService.get().getDerivedKey(XMTP_ARCHIVE_DOMAIN),
+    icloudAvailable: () => ICloudBackup.isICloudAvailable(),
+    icloudDelete: (name) => ICloudBackup.delete(name),
   })
 }

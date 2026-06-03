@@ -60,6 +60,7 @@ import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthS
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
 import { useAuthenticator } from "../src/hooks"
+import { deleteXmtpArchiveFromICloud } from "../src/backend/xmtp/xmtpArchiveServiceWiring"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -268,6 +269,19 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         style: "destructive",
         onPress: async () => {
           try {
+            // R15: delete the iCloud archive before clearing AsyncStorage /
+            // wiping the master secret (it needs both to derive the name). On
+            // this boot-failure path XMTP may never have initialized, so there
+            // may be no cached inboxId — deleteXmtpArchiveFromICloud surfaces
+            // that as "skipped-no-inbox" rather than silently leaving a copy.
+            try {
+              const result = await deleteXmtpArchiveFromICloud()
+              if (result !== "deleted") {
+                console.warn(`[Reset] XMTP iCloud archive may remain (${result})`)
+              }
+            } catch (e) {
+              console.warn("[Reset] XMTP iCloud archive deletion failed:", e)
+            }
             await AsyncStorage.clear()
             try {
               await SecureKeys.deleteMasterSecret()
