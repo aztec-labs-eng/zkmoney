@@ -10,9 +10,10 @@ freshly-deployed per-link escrow contract on L2.
 > `packages/contracts/contracts/paylink/*`. Mirrors the canonical "Paylinks
 > Spec" in the ZKPassport Notion workspace.
 >
-> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain
-> escrow, claim, and refund mechanics; [`zkjwt-circuit.md`](zkjwt-circuit.md) —
-> what the email zkJWT proof checks and its trust assumptions;
+> **Deep dives:** [`paylink-sdk.md`](paylink-sdk.md) — the SDK client
+> architecture and how to add a flavour; [`paylink-contracts.md`](paylink-contracts.md)
+> — on-chain escrow, claim, and refund mechanics; [`zkjwt-circuit.md`](zkjwt-circuit.md)
+> — what the email zkJWT proof checks and its trust assumptions;
 > [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how that proof is cached
 > and reuse-validated on-device; and [`paylink-storage.md`](paylink-storage.md)
 > — the untrusted backend that stores the encrypted link payload.
