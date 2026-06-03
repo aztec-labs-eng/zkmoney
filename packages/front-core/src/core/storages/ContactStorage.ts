@@ -292,6 +292,71 @@ export class ContactStorage {
   }
 
   /**
+   * Restore-only bulk import (insert-if-absent merge). Unlike `addEntries`,
+   * this NEVER throws on name/tag/email collisions — a backed-up contact whose
+   * address is new but whose name (or tag/email) clashes with an on-device
+   * contact is still inserted, and one colliding row never drops the rest of
+   * the batch. Mirrors how `upsertL1WalletContact` opts out of name uniqueness.
+   *
+   * Dedup is by identity only:
+   *   - No identity match → insert (skipping `validateDuplicateEntry`).
+   *   - L1 `(provider, address)` match (`sameL1WalletIdentity`) → merge with the
+   *     same rules as `upsertL1WalletContact` (`strongerProvenance` +
+   *     `Math.max(lastUsedAt)`), so backed-up `deposit-attested` provenance and
+   *     `lastUsedAt` are never downgraded. A merge is NOT counted as an insert.
+   *   - L2 address match (`sameAddressIdentity`) → skip (the on-device row wins).
+   *
+   * Persists once at the end (only if anything changed). Returns the number of
+   * inserted rows (merges and skips do not count).
+   */
+  public async importEntries(contacts: Contact[]): Promise<number> {
+    await this.ensureLoaded()
+    let inserted = 0
+    let changed = false
+    for (const incoming of contacts) {
+      const existingIndex = this.entries.findIndex((entry) => sameAddressIdentity(entry, incoming))
+      if (existingIndex === -1) {
+        this.entries.push(incoming)
+        inserted += 1
+        changed = true
+        continue
+      }
+      // Identity match. For L1 rows, merge so provenance/lastUsedAt are not
+      // downgraded (same logic as `upsertL1WalletContact`); for L2 rows the
+      // on-device row wins and we skip.
+      const existing = this.entries[existingIndex]
+      if (sameL1WalletIdentity(existing, incoming)) {
+        const existingWallet = existing.l1Wallet
+        const incomingWallet = incoming.l1Wallet
+        const merged: Contact = {
+          ...existing,
+          name: existing.name ?? incoming.name,
+          address: incoming.address,
+          addressKind: "ethereum-l1",
+          avatar: incoming.avatar ?? existing.avatar,
+          l1Wallet: {
+            provider: incomingWallet?.provider ?? existingWallet?.provider ?? "unknown",
+            walletId: incomingWallet?.walletId ?? existingWallet?.walletId,
+            walletName: incomingWallet?.walletName ?? existingWallet?.walletName,
+            imageUrl: incomingWallet?.imageUrl ?? existingWallet?.imageUrl,
+            provenance: strongerProvenance(
+              existingWallet?.provenance,
+              incomingWallet?.provenance ?? "saved-recipient",
+            ),
+            lastUsedAt: Math.max(existingWallet?.lastUsedAt ?? 0, incomingWallet?.lastUsedAt ?? 0),
+          },
+        }
+        this.entries[existingIndex] = merged
+        changed = true
+      }
+    }
+    if (changed) {
+      await this.saveToStorage()
+    }
+    return inserted
+  }
+
+  /**
    * Auto-attestation upsert. Identity-merges by `(provider, addressLower)`
    * (`sameL1WalletIdentity`). Per R4a, this path **does not** run cross-kind
    * name uniqueness — blocking a deposit-attest because the user happens to
