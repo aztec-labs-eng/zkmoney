@@ -290,29 +290,51 @@ export class XmtpInboxReceiverDriver {
       ...consented.slice(0, startIdx),
     ]
 
-    let verifierBudget = this.verifierBudgetPerCycle
-    let nextResumeId: string | undefined
+    const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
+      ordered,
+      currentAccount,
+      this.verifierBudgetPerCycle,
+    )
 
-    for (const conv of ordered) {
-      // Note: we don't pre-bail on budget=0. processConversation handles
-      // it and only marks exhaustedMidConversation when it actually had
-      // a transfer message it couldn't process. A conversation with no
-      // new transfer messages costs 0 budget and shouldn't push the
-      // round-robin checkpoint forward.
+    this.state.resumeConversationId = exhaustedConvId
+    await this.persist()
+    this.debug("cycle end", {
+      verifierBudgetRemaining: budgetRemaining,
+      resumeConversationId: exhaustedConvId ?? null,
+    })
+  }
+
+  /**
+   * Drain an already-ordered list of conversations under a shared verifier
+   * budget. Extracted from runCycle so the full sweep, the stream-driven dirty
+   * drain (Unit 3), and the probe (Unit 5) share one budget-aware, cursor-aware
+   * loop. Does NOT touch `resumeConversationId` — that round-robin checkpoint
+   * belongs to the full sweep and stays in runCycle.
+   *
+   * Returns the remaining budget and, when the budget was exhausted partway
+   * through a conversation, that conversation's id (so the full sweep can set
+   * its round-robin resume point).
+   */
+  private async drainConversations(
+    conversations: Conversation<any>[],
+    currentAccount: CurrentAccountInfo,
+    budget: number,
+  ): Promise<{ budgetRemaining: number; exhaustedConvId?: string }> {
+    let verifierBudget = budget
+    let exhaustedConvId: string | undefined
+    for (const conv of conversations) {
+      // We don't pre-bail on budget=0. processConversation handles it and only
+      // marks exhaustedMidConversation when it actually had a transfer message
+      // it couldn't process — a conversation with no new transfer messages
+      // costs 0 budget and shouldn't push the checkpoint forward.
       const result = await this.processConversation(conv, verifierBudget, currentAccount)
       verifierBudget = result.budgetRemaining
       if (result.exhaustedMidConversation) {
-        nextResumeId = getConvId(conv)
+        exhaustedConvId = getConvId(conv)
         break
       }
     }
-
-    this.state.resumeConversationId = nextResumeId
-    await this.persist()
-    this.debug("cycle end", {
-      verifierBudgetRemaining: verifierBudget,
-      resumeConversationId: nextResumeId ?? null,
-    })
+    return { budgetRemaining: verifierBudget, exhaustedConvId }
   }
 
   /**
