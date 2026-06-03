@@ -61,6 +61,22 @@ export interface BaseServiceMethodOptions {
    * NOT consume this — it is router-only.
    */
   isCancelled?: () => boolean
+  /**
+   * When true, `sendAndWait` suppresses ALL of its own progress/status
+   * emissions for this call: the service status events
+   * (`emitProveAndSend`/`emitMining`/`emitSuccess`/`emitFailed`), the
+   * wait-phase `provingProgress.emitStageComplete(Mining)`, and the
+   * catch-block `provingProgress.emitReset()`. Used by `paylink-create`,
+   * which historically dispatched via a bespoke direct `wallet.sendTx(...
+   * NO_WAIT)` that emitted none of these — keeping it `silent` makes routing
+   * through `sendAndWait` behavior-neutral (no service-emitted status row
+   * feeding the tracked-tx queue, no proving-UI reset). The wallet-boundary
+   * proving emissions and proving-scope registration inside `wallet.sendTx`
+   * (driven by `kind` / `operationId`) are unaffected — they already fired
+   * on the direct path, so `silent` only gates this class's own emits.
+   * Defaults to false — no change for existing callers.
+   */
+  silent?: boolean
 }
 
 /**
@@ -280,7 +296,7 @@ export class ServiceBase extends EventEmitter {
     return createAsyncTransaction(
       async () => {
         try {
-          this.emitProveAndSend()
+          if (!options?.silent) this.emitProveAndSend()
           const init = await initFn()
 
           // Profile if requested (capsules from sendOptions must also be available during simulation).
@@ -352,20 +368,24 @@ export class ServiceBase extends EventEmitter {
             offchainEffects: offchainEffects,
           }
         } catch (error) {
-          provingProgress.emitReset()
-          this.emitFailed(undefined)
+          if (!options?.silent) {
+            provingProgress.emitReset()
+            this.emitFailed(undefined)
+          }
           throw error
         }
       },
       async (init) => {
         try {
-          this.emitMining()
+          if (!options?.silent) this.emitMining()
           // Use waitForTx to wait for the transaction to be mined
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
-          provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
-          this.emitSuccess(init.txHash)
+          if (!options?.silent) {
+            provingProgress.emitStageComplete(ProvingStage.Mining, options?.operationId)
+            this.emitSuccess(init.txHash)
+          }
           const { interaction, sendOpts, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<
             TInit,
@@ -375,8 +395,10 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           } & OffchainOutput)
         } catch (error) {
-          provingProgress.emitReset()
-          this.emitFailed(init.txHash)
+          if (!options?.silent) {
+            provingProgress.emitReset()
+            this.emitFailed(init.txHash)
+          }
           throw error
         }
       },
