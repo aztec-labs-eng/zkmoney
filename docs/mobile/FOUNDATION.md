@@ -9,7 +9,7 @@ Last synced: v4.3.0
 
 ## Overview
 
-This fork modifies the `crypto/*`, `curves/bn254/*`, `log/*`, `testing/*`, and adds `proving-progress/*`
+This fork modifies the `crypto/*`, `curves/bn254/*`, `log/*`, and `testing/*` areas
 to work in React Native.
 
 We aim to keep **runtime** modules outside those areas identical to upstream. Some **test files** may
@@ -28,7 +28,7 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `curves/bn254/point` | Uses `BarretenbergSync` + `BN254_G*_GENERATOR`      | Uses `BarretenbergApiNative` + hardcoded generators           | bb-rn.js doesn't export generated curve constants             |
 | `log/*`              | Pino logger with Node.js streams                    | Simple console-based logger                                   | Pino depends on Node.js modules unavailable in RN             |
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
-| `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use mobile SimpleLogger                          | No pino on mobile                                             |
+| `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use the mobile `createLogger` factory                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
 | `json-rpc/client/fetch.ts` | Reads `responseJson.error.message` unguarded on non-OK responses | Optional-chain + JSON-stringified fallback for missing `error.message` | Hosted RPC providers / CDNs return non-conformant JSON-RPC error bodies; unguarded read throws `TypeError: Cannot read property 'message' of undefined`, swallowing the real HTTP status. Mobile-only because the local Docker setup never produced these response shapes. |
 
@@ -43,7 +43,8 @@ Both upstream and mobile are now fully async, but the forks remain necessary bec
    mobile uses `BarretenbergNative.initSingleton()` which returns the API directly.
 2. **Different API surface**: Upstream calls `api.poseidon2Hash({ inputs })` (object arg),
    mobile calls `api.poseidon2Hash(inputs)` (direct arg). Return types differ too
-   (upstream returns `{ hash }` objects, mobile returns raw buffers).
+   (upstream returns `{ hash }` objects, mobile returns field objects exposing
+   `.toBuffer()` / `.toString()`).
 3. **JSI bridge**: `BarretenbergApiNative` is a JSI bridge to native Rust, not WASM.
 
 **Upstream (async WASM, v4.1.0+):**
@@ -62,7 +63,7 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
 ```typescript
 public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
   const api = await BarretenbergNative.initSingleton() // returns API directly
-  const result = await api.poseidon2Hash(inputFields)  // direct arg, returns buffer
+  const result = await api.poseidon2Hash(inputFields)  // direct arg, returns a field object
   return Fr.fromBuffer(Buffer.from(result.toBuffer()))
 }
 ```
@@ -92,7 +93,9 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
 
 ### log/
 
-- `pino-logger.ts` - Replaced with `SimpleLogger` using `console.log`
+- `pino-logger.ts` - Replaces pino with a console-based `createLogger` factory (routes to
+  `console.log`/`warn`/`error`/`debug` by level)
+- `console.ts` - Internal `ConsoleLogger` class + `createConsoleLogger(prefix)` helper
 - `index.ts` - Re-exports mobile pino-logger
 - `gcloud-logger-config.ts` - Stubbed (empty)
 - `libp2p_logger.ts` - Rewritten without pino `.child()`
@@ -108,13 +111,6 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
   remote returns a non-conformant body (common with hosted RPC providers / CDN edges);
   mobile fork uses `responseJson?.error?.message ?? JSON.stringify(responseJson)` so
   the real HTTP status surfaces to the retry layer instead of a cryptic type error.
-
-### proving-progress/ (mobile-only)
-
-- `index.ts` - `ProvingProgressEmitter` singleton for proving UI feedback:
-  - `emitStageStart(stage)`
-  - `emitStageComplete(stage)`
-  - `emitReset()` (dismiss UI on errors/cancellation)
 
 ---
 

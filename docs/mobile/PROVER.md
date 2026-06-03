@@ -117,8 +117,7 @@ falling back for steps that don't have it (e.g. user circuit steps).
 ## Dependencies
 
 - `@aztec/bb.js` - Resolves to `bb-rn.js` in mobile workspace (native Barretenberg)
-- `@aztec/simulator` - For `CircuitSimulator` interface/types
-- `@obsidion/aztec-react-native-simulator` - Native `ACVMRNSimulator` implementation
+- `@aztec/simulator` - For `CircuitSimulator` interface/types (the declared dependency)
 - `@aztec/noir-protocol-circuits-types` - For circuit artifacts and artifact provider
 - `@aztec/stdlib` - For kernel types, prover interface, and proof types
 - `msgpackr` - For efficient data serialization to/from native

@@ -131,6 +131,7 @@ scripts/
 
 docs/
   bridge/            — L1->L2 token bridge architecture (CEX-style, EIP-7702)
+  mobile/            — Mobile build/setup guides + forked-package internals (hub: docs/mobile/README.md)
   paylink/           — Payment link specs (email/zkPassport/twitter flavors)
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
@@ -317,9 +318,8 @@ exceptions.
 
 ## Mobile Architecture (packages/mobile/)
 
-> **For mobile UI development**, read `packages/mobile/wallet-mobile/maestro/MAESTRO.md` first.
-> It covers the full automated build → screenshot → review workflow, SwiftUI patterns for
-> ExpoView hosting, Figma integration, troubleshooting, and reusable Maestro action flows.
+> **For mobile build/setup and forked-package internals**, see the mobile docs hub at
+> `docs/mobile/README.md` (moved here from `packages/mobile/docs/`).
 
 The mobile app is a **separate nested pnpm workspace** with its own lock file. It runs a full PXE
 on-device with native ZK proving.
@@ -372,11 +372,10 @@ packages/mobile/
                                    # Folder-references modules/native-ui/ios/{Screens,
                                    #  Components,Theme,Shapes,Models}; zero RN/Expo/JSI
                                    #  deps. See PreviewApp/README.md.
-    maestro/                      # Maestro E2E automation (see MAESTRO.md)
     src/                          # Hooks, backend adapters, config, polyfills
     ios/                          # Xcode project + CRS files
 
-  docs/                           # 10 detailed docs (QUICK_START, METRO_AND_POLYFILLS, BBJS, etc.)
+  # (mobile docs moved to repo-root docs/mobile/ — hub: docs/mobile/README.md)
   scripts/download-crs.sh         # Downloads CRS via Rust binary
 ```
 
@@ -420,7 +419,7 @@ SwiftUI.
 Amount → Confirm Send → Proving → Success → Home
 
 **Test account mode:** `IS_TEST_ACCOUNT = true` in `src/config.ts` swaps WebAuthn for ECDSA K256
-signing, enabling Maestro automation without biometric prompts.
+signing, enabling automated UI testing without biometric prompts.
 
 ### Standalone Preview App (for iterating on SwiftUI views)
 
@@ -560,21 +559,6 @@ to compiled `dist/` paths.
   runtime download.
 - **Injectable artifacts** — Noir contract artifacts transformed to be parameter-based (not
   hardcoded JSON imports).
-
-## Computer-Use MCP (iOS Simulator)
-
-Before using computer-use MCP to interact with the iOS simulator, **read
-`packages/mobile/wallet-mobile/COMPUTER_USE_GUIDE.md`**. It covers build commands, app navigation
-map, all user flows, computer-use gotchas, and backend service requirements.
-
-Key points:
-- **Faucet first** — without Add Funds, all send operations fail
-- **Google/Apple Sign-In don't work on simulator** — use Skip or direct paylink claim
-- **`type` tool doesn't work** with iOS simulator text fields — use on-screen keyboard taps or
-  clipboard paste instead
-- **Dismiss keyboard** before navigating — stuck keyboards block the tab bar
-- **Multi-monitor** — Simulator may be on any display, use `switch_display` to find it
-- **Maestro preferred** over computer-use for automated UI testing (no focus stealing)
 
 ## Troubleshooting (mobile)
 
