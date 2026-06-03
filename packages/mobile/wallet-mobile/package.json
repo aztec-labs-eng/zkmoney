@@ -70,7 +70,7 @@
     "@reown/appkit-ethers-react-native": "^2.0.2",
     "@reown/appkit-react-native": "^2.0.2",
     "@xmtp/content-type-primitives": "^2.0.2",
-    "@xmtp/react-native-sdk": "^5.7.0",
+    "@xmtp/react-native-sdk": "5.7.0",
     "assert": "^2.1.0",
     "buffer": "^6.0.3",
     "cbor-x": "^1.6.4",
