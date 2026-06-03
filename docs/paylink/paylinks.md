@@ -12,6 +12,14 @@ freshly-deployed per-link escrow contract on L2.
 > `packages/sdk/src/services/paylink/*` and the Noir contracts under
 > `packages/contracts/contracts/paylink/*`. Mirrors the canonical "Paylinks
 > Spec" in the ZKPassport Notion workspace.
+>
+> **Deep dives:** [`paylink-sdk.md`](paylink-sdk.md) — the SDK client
+> architecture and how to add a flavour; [`paylink-contracts.md`](paylink-contracts.md)
+> — on-chain escrow, claim, and refund mechanics; [`zkjwt-circuit.md`](zkjwt-circuit.md)
+> — what the email zkJWT proof checks and its trust assumptions;
+> [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how that proof is cached
+> and reuse-validated on-device; and [`paylink-storage.md`](paylink-storage.md)
+> — the untrusted backend that stores the encrypted link payload.
 
 ## 1. Flavours
 
@@ -32,7 +40,7 @@ Flavours are keyed by `ContractName` (`DEFAULT_CONTRACTS.paylink{Direct,Email,ZK
 
 > **Currently in the app:** only the **email** and **direct** flavours are wired
 > into the zkMoney app. The email flavour relies on a zkJWT proof that can be
-> cached and reused, reducing repeat-verification cost.
+> [cached and reused](zkjwt-proof-caching.md), reducing repeat-verification cost.
 
 ## 2. Lifecycle
 
@@ -77,9 +85,9 @@ The link payload is protected as follows:
 
 - **Encrypted client-side** with a random 128-bit AES key (AES-128-CBC, random IV
   prepended).
-- **Stored by hash** — the ciphertext is uploaded to the storage backend
-  (`PaylinkStorageClient`), keyed by SHA-256 of the ciphertext truncated to
-  14 bytes (112 bits).
+- **Stored by hash** — the ciphertext is uploaded to the
+  [storage backend](paylink-storage.md) (`PaylinkStorageClient`), keyed by
+  SHA-256 of the ciphertext truncated to 14 bytes (112 bits).
 - **Key never leaves the URL** — the AES key sits in the URL **fragment** (`#…`),
   which browsers never send to the server. The backend only ever sees opaque
   ciphertext and its hash.
