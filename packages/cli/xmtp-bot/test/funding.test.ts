@@ -1,11 +1,7 @@
-import { afterEach, describe, expect, test, vi } from "vitest"
+import { describe, expect, test } from "vitest"
 
 import { resolveConfig } from "../src/config.ts"
-import { ensureCreate2Funded } from "../src/funding.ts"
-
-afterEach(() => {
-  vi.unstubAllGlobals()
-})
+import { fundViaBridge, type FundViaBridgeOptions } from "../src/funding.ts"
 
 function makeConfig(overrides: Parameters<typeof resolveConfig>[0] = {}) {
   return resolveConfig({
@@ -19,16 +15,19 @@ function makeConfig(overrides: Parameters<typeof resolveConfig>[0] = {}) {
   })
 }
 
-describe("ensureCreate2Funded", () => {
-  test("returns immediately when the bot already has enough private balance", async () => {
-    let fetchCalled = false
-    vi.stubGlobal("fetch", async () => {
-      fetchCalled = true
-      return new Response("", { status: 500 })
-    })
+// These cases all short-circuit before the first L1/PXE call, so they only read
+// `amount`/`tokenDecimals`/`getBalance`/`config`. The remaining required opts
+// (wallet/account/bridgeContract/teeSigner/feePaymentMethod) are never touched,
+// so we cast a partial to keep the test offline.
+function run(
+  opts: Pick<FundViaBridgeOptions, "amount" | "tokenDecimals" | "getBalance" | "config">,
+) {
+  return fundViaBridge(opts as unknown as FundViaBridgeOptions)
+}
 
-    const result = await ensureCreate2Funded({
-      tag: "alice",
+describe("fundViaBridge (pre-flight)", () => {
+  test("returns immediately when the bot already has enough private balance", async () => {
+    const result = await run({
       amount: "1",
       tokenDecimals: 6,
       getBalance: async () => 1_000_000n,
@@ -37,13 +36,11 @@ describe("ensureCreate2Funded", () => {
 
     expect(result.funded).toBe(false)
     expect(result.balance).toBe(1_000_000n)
-    expect(fetchCalled).toBe(false)
   })
 
   test("rejects amounts below one atomic unit", async () => {
     await expect(
-      ensureCreate2Funded({
-        tag: "alice",
+      run({
         amount: "0.0000001",
         tokenDecimals: 6,
         getBalance: async () => 0n,
@@ -52,22 +49,25 @@ describe("ensureCreate2Funded", () => {
     ).rejects.toThrow(/at least one atomic unit/)
   })
 
-  test("requires an L1 depositor key when balance is insufficient", async () => {
-    let fetchCalled = false
-    vi.stubGlobal("fetch", async () => {
-      fetchCalled = true
-      return new Response("", { status: 500 })
-    })
-
+  test("requires PORTAL_ADDRESS when a top-up is needed", async () => {
     await expect(
-      ensureCreate2Funded({
-        tag: "alice",
+      run({
         amount: "1",
         tokenDecimals: 6,
         getBalance: async () => 0n,
-        config: makeConfig({ network: "testnet" }),
+        config: makeConfig(),
+      }),
+    ).rejects.toThrow(/PORTAL_ADDRESS/)
+  })
+
+  test("requires an L1 depositor key once the portal is configured", async () => {
+    await expect(
+      run({
+        amount: "1",
+        tokenDecimals: 6,
+        getBalance: async () => 0n,
+        config: makeConfig({ network: "testnet", portalAddress: `0x${"11".repeat(20)}` }),
       }),
     ).rejects.toThrow(/no L1 depositor key/)
-    expect(fetchCalled).toBe(false)
   })
 })

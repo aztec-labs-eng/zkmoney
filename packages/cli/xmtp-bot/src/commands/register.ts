@@ -32,13 +32,7 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
 
   // 1. Bootstrap the Aztec wallet so we have an L2 address for the tag binding.
   log.info("bootstrapping Aztec wallet", { nodeUrl: opts.config.aztecNodeUrl })
-  const wallet = await getOrCreateWallet({
-    identity,
-    nodeUrl: opts.config.aztecNodeUrl,
-    network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
-    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
-  })
+  const wallet = await getOrCreateWallet({ identity, config: opts.config })
 
   // 2. XMTP client bootstrap — ensure the signer address is registered on XMTP
   // before ens-gateway points other users at it.

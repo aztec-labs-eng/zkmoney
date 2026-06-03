@@ -56,6 +56,10 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--l1-chain-id` / `L1_CHAIN_ID`                   | `31337`                              |
 | `--l1-depositor-private-key` / `L1_DEPOSITOR_PRIVATE_KEY` | Anvil account #1 on sandbox |
 | `--l1-token-address` / `L1_TOKEN_ADDRESS`         | fetched from address-registry        |
+| `PORTAL_ADDRESS`                                  | required for self-funding (L1 TEEPortal) |
+| `TEE_BACKEND`                                     | `local` (sandbox) / `remote` (testnet) |
+| `TEE_SECP_SK`                                     | local TEE signer key (sandbox, `TEE_BACKEND=local`) |
+| `TEE_ENCLAVE_HTTP_URL`                            | enclave endpoint (testnet, `TEE_BACKEND=remote`) |
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
@@ -84,10 +88,11 @@ pnpm start --network testnet --tag testnet-bot send-payment <phone-tag> 1
 
 Sends take noticeably longer than on sandbox because the PXE has the prover
 **enabled** for testnet (real proofs are required). Expect tens of seconds per
-`send-payment`. If the bot's private balance is short, set
-`L1_DEPOSITOR_PRIVATE_KEY` to a Sepolia key that holds the L1 USDC minted by the
-deployment; the bot will top itself up through the gateway's CREATE2 deposit
-flow before sending.
+`send-payment`. For self-funding on testnet, set `TEE_BACKEND=remote` +
+`TEE_ENCLAVE_HTTP_URL` (the enclave the relayer uses), `PORTAL_ADDRESS`, and a
+`L1_DEPOSITOR_PRIVATE_KEY` Sepolia key holding L1 USDC; the bot deposits to the
+TEEPortal and claims into its own PXE before sending. Without a TEE signer +
+portal configured, pre-fund the bot's L2 account out of band.
 
 `XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1` enables
 debug-level logs.
@@ -119,24 +124,33 @@ restart the rollup address changes, so a fresh PXE dir is created — no manual 
 
 ## Funding
 
-`register` stores the bot's stealth deposit keys in `ens-gateway`. `send-payment`
-checks the bot's private USDC balance before the tag-to-tag transfer. If the
-balance is too low, it:
+`send-payment` checks the bot's private USDC balance and, if it's short, tops
+itself up through the **oxide bridge** before the tag-to-tag transfer — the same
+deposit→claim flow the SDK asserted-token tests use
+(`l1DepositAndClaimPrivateBalance` in `packages/sdk/test/utils/assertedTokenOxideSandbox.ts`).
+The claim runs in the bot's **own** PXE, so the minted note is discovered
+locally and the balance is immediately spendable:
 
-1. calls `ens-gateway` `GET /deposit-address/:tag` for a fresh CREATE2 address,
-2. transfers the shortfall from the configured L1 depositor to that address,
-3. polls `GET /deposit-status/:depositAddress` until the gateway/relayer sweep
-   and TEE-backed L2 claim complete,
-4. re-checks private balance, then sends the XMTP-backed L2 transfer.
+1. derive a fresh stealth shared secret + recipient hash bound to the bot's L2 address,
+2. on L1: (sandbox) mint test USDC to the depositor, then `approve` + `TEEPortal.deposit(recipientHash, amount)`,
+3. wait for the L1→L2 message to be consumable (sandbox advances blocks with empty txs),
+4. submit the L2 `claim` from the bot's account through the TEE-attested oxide pipeline,
+5. confirm the private balance, then send the XMTP-backed L2 transfer.
 
-The bot also uses `BRIDGE_RELAYER_URL` to call `/relayer-address` during PXE
-bootstrap. Without that sender registration, the gateway can report the CREATE2
-claim as done while the bot's local PXE still cannot discover the incoming
-private note.
+The AssertedToken bridge has no `mint`/`mint_to_private` shortcut, so this
+deposit→claim flow is the only way to fund an oxide private balance — and the
+claim **must** run in the recipient's own PXE (a relayer claiming into its own
+PXE cannot surface the balance here, which is why the old CREATE2/gateway sweep
+left the bot's balance at 0).
 
-On sandbox the depositor key defaults to Anvil account #1, matching the backend
-deploy script's test USDC recipient. On testnet, set `L1_DEPOSITOR_PRIVATE_KEY`
-or pre-fund the bot's L2 account out of band.
+Required config for self-funding:
+
+- `PORTAL_ADDRESS` — the deployed L1 `TEEPortal` (same value the bridge-relayer uses).
+- `TEE_BACKEND` — `local` (sandbox, default; reads `TEE_SECP_SK`) or `remote` (testnet; connects to `TEE_ENCLAVE_HTTP_URL`). The signer must be in the bridge's on-chain `approved_signers` — i.e. the same TEE identity the relayer registered.
+- `L1_DEPOSITOR_PRIVATE_KEY` — funds the L1 deposit (Anvil #1 by default on sandbox; a Sepolia key holding L1 USDC on testnet).
+
+If `PORTAL_ADDRESS` is unset, `send-payment` (and transfers) fail with a clear
+error while `register`/`balance` still work.
 
 ## App Attest bypass
 

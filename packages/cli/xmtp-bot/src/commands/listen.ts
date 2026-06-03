@@ -30,13 +30,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   })
 
   log.info("bootstrapping aztec wallet for offchain-event verification")
-  const wallet = await getOrCreateWallet({
-    identity,
-    nodeUrl: opts.config.aztecNodeUrl,
-    network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
-    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
-  })
+  const wallet = await getOrCreateWallet({ identity, config: opts.config })
   log.info("wallet ready", { l2Address: wallet.l2Address })
 
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })

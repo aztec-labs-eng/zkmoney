@@ -17,13 +17,7 @@ export async function runBalance(opts: BalanceOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  const wallet = await getOrCreateWallet({
-    identity,
-    nodeUrl: opts.config.aztecNodeUrl,
-    network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
-    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
-  })
+  const wallet = await getOrCreateWallet({ identity, config: opts.config })
 
   const atomic = await wallet.getBalance()
   const human = formatUnits(atomic, wallet.tokenDecimals)

@@ -5,7 +5,6 @@ import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
 import { getOrCreateWallet } from "../aztec.ts"
-import { ensureCreate2Funded } from "../funding.ts"
 
 export interface SendPaymentOptions {
   tag: string
@@ -39,21 +38,9 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  const wallet = await getOrCreateWallet({
-    identity,
-    nodeUrl: opts.config.aztecNodeUrl,
-    network: opts.config.network,
-    addressRegistryUrl: opts.config.addressRegistryUrl,
-    bridgeRelayerUrl: opts.config.bridgeRelayerUrl,
-  })
+  const wallet = await getOrCreateWallet({ identity, config: opts.config })
 
-  await ensureCreate2Funded({
-    tag: identity.persisted.tag,
-    amount: opts.amount,
-    tokenDecimals: wallet.tokenDecimals,
-    getBalance: wallet.getBalance,
-    config: opts.config,
-  })
+  await wallet.fundViaBridge(opts.amount)
 
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,

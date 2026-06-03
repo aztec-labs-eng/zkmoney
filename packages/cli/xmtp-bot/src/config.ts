@@ -14,6 +14,9 @@ export type XmtpEnv = (typeof XMTP_ENVS)[number]
 export const NETWORKS = [Network.SANDBOX, Network.TESTNET] as const
 export type SupportedNetwork = (typeof NETWORKS)[number]
 
+export const TEE_BACKENDS = ["local", "remote"] as const
+export type TeeBackend = (typeof TEE_BACKENDS)[number]
+
 export interface ResolvedConfig {
   ensGatewayUrl: string
   addressRegistryUrl: string
@@ -23,6 +26,19 @@ export interface ResolvedConfig {
   l1ChainId: number
   l1DepositorPrivateKey?: `0x${string}`
   l1TokenAddress?: `0x${string}`
+  /**
+   * L1 `TEEPortal` address. Required for self-funding via the oxide bridge
+   * (deposit → claim). Mirrors the relayer's `PORTAL_ADDRESS`.
+   */
+  portalAddress?: `0x${string}`
+  /**
+   * TEE signer backend used to sign the L2 claim. `local` (sandbox) builds a
+   * signer from `TEE_SECP_SK`; `remote` (testnet+) connects to the enclave at
+   * {@link teeEnclaveUrl}. Mirrors the relayer's `TEE_BACKEND`.
+   */
+  teeBackend: TeeBackend
+  /** Enclave HTTP endpoint, required when `teeBackend === "remote"`. */
+  teeEnclaveUrl?: string
   xmtpEnv: XmtpEnv
   rollupId: string
   network: string
@@ -38,6 +54,9 @@ export interface ConfigOverrides {
   l1ChainId?: string | number
   l1DepositorPrivateKey?: string
   l1TokenAddress?: string
+  portalAddress?: string
+  teeBackend?: string
+  teeEnclaveUrl?: string
   xmtpEnv?: string
   rollupId?: string
   network?: string
@@ -55,6 +74,7 @@ const DEFAULTS: ResolvedConfig = {
   l1RpcUrl: L1_RPC_URL.LOCAL,
   l1ChainId: L1_CHAIN_ID.LOCAL,
   l1DepositorPrivateKey: DEFAULT_SANDBOX_DEPOSITOR_PRIVATE_KEY,
+  teeBackend: "local",
   xmtpEnv: "dev",
   // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
   // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
@@ -178,6 +198,18 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
     optionalPrivateKey(process.env.DEPOSITOR_PRIVATE_KEY) ??
     (network === Network.SANDBOX ? DEFAULT_SANDBOX_DEPOSITOR_PRIVATE_KEY : undefined)
 
+  const teeBackendCandidate = (
+    overrides.teeBackend ??
+    process.env.TEE_BACKEND ??
+    "local"
+  ).trim()
+  const parsedTeeBackend = z.enum(TEE_BACKENDS).safeParse(teeBackendCandidate)
+  if (!parsedTeeBackend.success) {
+    throw new Error(
+      `Invalid TEE_BACKEND "${teeBackendCandidate}". Expected one of: ${TEE_BACKENDS.join(", ")}`,
+    )
+  }
+
   return {
     ensGatewayUrl:
       overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
@@ -201,6 +233,10 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
     ),
     l1DepositorPrivateKey,
     l1TokenAddress: optionalEthAddress(overrides.l1TokenAddress ?? process.env.L1_TOKEN_ADDRESS),
+    portalAddress: optionalEthAddress(overrides.portalAddress ?? process.env.PORTAL_ADDRESS),
+    teeBackend: parsedTeeBackend.data,
+    teeEnclaveUrl:
+      overrides.teeEnclaveUrl ?? process.env.TEE_ENCLAVE_HTTP_URL ?? process.env.TEE_ENCLAVE_URL,
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network,

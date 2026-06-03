@@ -9,8 +9,9 @@
  *     default `SponsoredFPC` only if the registry has no entry
  *   - deterministic Schnorr admin account derived from the CLI's Aztec secret
  *
- * Funding is handled by `commands/sendPayment.ts` through the same CREATE2
- * stealth deposit + TEE bridge sweep path used by the mobile deposit flow.
+ * Funding is handled by `fundViaBridge` (funding.ts): a direct L1 TEEPortal
+ * deposit + L2 claim driven from this wallet's own PXE (the oxide bridging flow
+ * the SDK asserted-token tests use), so the claimed note is discovered locally.
  */
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -30,13 +31,17 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type NetworkType,
+  type TeeSigner,
   type TokenTransferEventMessage,
 } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { ResolvedConfig } from "./config.ts"
+import { fundViaBridge as runFundViaBridge } from "./funding.ts"
 import type { Identity } from "./identity.ts"
 import { updatePersistedIdentity } from "./identity.ts"
 import { log } from "./log.ts"
+import { buildBotTeeSigner } from "./teeSigner.ts"
 import type { OffchainMessage } from "@aztec/aztec.js/contracts"
 
 export interface AztecWallet {
@@ -74,14 +79,17 @@ export interface AztecWallet {
     amountAtomic: string | bigint
     message: TokenTransferEventMessage
   }): Promise<boolean>
+  /**
+   * Self-fund the bot to at least `amount` (human-readable) via the oxide
+   * bridge: L1 `TEEPortal.deposit` → L2 `claim` in this wallet's own PXE.
+   * No-op if already funded. Requires `PORTAL_ADDRESS` + a TEE signer.
+   */
+  fundViaBridge(amount: string): Promise<void>
 }
 
 export interface GetOrCreateWalletOptions {
   identity: Identity
-  nodeUrl: string
-  network: string
-  addressRegistryUrl: string
-  bridgeRelayerUrl: string
+  config: ResolvedConfig
 }
 
 /**
@@ -127,7 +135,9 @@ async function resolveFeePaymentMethod(
 }
 
 export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise<AztecWallet> {
-  const { identity, nodeUrl, network, addressRegistryUrl, bridgeRelayerUrl } = opts
+  const { identity, config } = opts
+  const { network, addressRegistryUrl, bridgeRelayerUrl } = config
+  const nodeUrl = config.aztecNodeUrl
 
   log.info("connecting to Aztec node", { nodeUrl })
   const aztecNode = createAztecNodeClient(nodeUrl)
@@ -185,6 +195,37 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     bridgeRelayerUrl,
   )
   const tokenInfo = await tokenService.fetchTokenInformation()
+
+  // Build the TEE signer the L2 claim needs, bound to the deployed bridge, and
+  // wire it into TokenService so self-funding (deposit → claim) AND transfers
+  // run through the oxide pipeline. Skipped when PORTAL_ADDRESS isn't set —
+  // read-only commands (balance/register) don't need it; funding/transfer then
+  // fail with a clear error.
+  let teeSigner: TeeSigner | undefined
+  if (config.portalAddress) {
+    const l2BridgeAddress = tokenService.tokenAddress
+    const nodeInfo = await backend.node.getNodeInfo()
+    const rollupVersion =
+      typeof nodeInfo.rollupVersion === "bigint"
+        ? nodeInfo.rollupVersion
+        : BigInt(nodeInfo.rollupVersion)
+    teeSigner = await buildBotTeeSigner({
+      teeBackend: config.teeBackend,
+      teeEnclaveUrl: config.teeEnclaveUrl,
+      l1RpcUrl: config.l1RpcUrl,
+      l1ChainId: config.l1ChainId,
+      portalAddress: config.portalAddress,
+      l2BridgeAddress,
+      rollupVersion,
+    })
+    tokenService.setTeeSigner(teeSigner)
+    log.info("TEE signer bound to bridge", {
+      backend: config.teeBackend,
+      l2Bridge: l2BridgeAddress.toString(),
+    })
+  } else {
+    log.warn("PORTAL_ADDRESS not set — self-funding and transfers are unavailable")
+  }
 
   return {
     l2Address,
@@ -249,6 +290,25 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     },
     async getBalance() {
       return tokenService.getBalance()
+    },
+    async fundViaBridge(amount) {
+      if (!teeSigner) {
+        throw new Error(
+          "Cannot self-fund: PORTAL_ADDRESS / TEE signer not configured for this run.",
+        )
+      }
+      const bridgeContract = await tokenService.getTokenContract()
+      await runFundViaBridge({
+        wallet: backend,
+        account,
+        bridgeContract,
+        teeSigner,
+        feePaymentMethod: sponsoredFeePaymentMethod,
+        getBalance: () => tokenService.getBalance(),
+        amount,
+        tokenDecimals: tokenInfo.decimals,
+        config,
+      })
     },
     async verifyOffchainEvent(args) {
       return tokenService.consumeTransferEventAndVerifyClaims(args.message, {
