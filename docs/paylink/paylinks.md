@@ -11,9 +11,10 @@ freshly-deployed per-link escrow contract on L2.
 > Spec" in the ZKPassport Notion workspace.
 >
 > **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain
-> escrow, claim, and refund mechanics; and
-> [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how the email flavour's
-> zkJWT proof is cached and reuse-validated on-device.
+> escrow, claim, and refund mechanics; [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md)
+> — how the email flavour's zkJWT proof is cached and reuse-validated on-device;
+> and [`paylink-storage.md`](paylink-storage.md) — the untrusted backend that
+> stores the encrypted link payload.
 
 ## 1. Flavours
 
@@ -79,9 +80,9 @@ The link payload is protected as follows:
 
 - **Encrypted client-side** with a random 128-bit AES key (AES-128-CBC, random IV
   prepended).
-- **Stored by hash** — the ciphertext is uploaded to the storage backend
-  (`PaylinkStorageClient`), keyed by SHA-256 of the ciphertext truncated to
-  14 bytes (112 bits).
+- **Stored by hash** — the ciphertext is uploaded to the
+  [storage backend](paylink-storage.md) (`PaylinkStorageClient`), keyed by
+  SHA-256 of the ciphertext truncated to 14 bytes (112 bits).
 - **Key never leaves the URL** — the AES key sits in the URL **fragment** (`#…`),
   which browsers never send to the server. The backend only ever sees opaque
   ciphertext and its hash.
