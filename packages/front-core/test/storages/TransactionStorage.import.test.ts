@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  AccountStorage,
   TRANSACTIONS_STORAGE_KEY,
   TransactionStorage,
   globalEventEmitter,
@@ -9,12 +10,18 @@ import type { Transaction, TokenInTxService } from "../../src/types"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 
 const resetSingletons = () => {
+  ;(AccountStorage as unknown as { instance: AccountStorage | null }).instance = null
   ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
 }
 
 const setup = () => {
   resetSingletons()
   const adapter = new InMemoryStorageAdapter()
+  // AccountStorage must be initialized first: on an empty store, the
+  // TransactionStorage load path runs its one-time legacy migration, which calls
+  // AccountStorage.get() (which throws "First call requires parameter" if the
+  // singleton is uninitialized). Mirrors TransactionStorage.test.ts setup.
+  AccountStorage.get(adapter)
   const transactions = TransactionStorage.get(adapter)
   return { adapter, transactions }
 }
