@@ -35,6 +35,8 @@ struct SecurityItemData: Identifiable {
         case "biometrics": return "touchid"
         case "secret-key": return "icloud.and.arrow.up.fill"
         case "signing-key": return "key.fill"
+        case "xmtp-backup": return "icloud.and.arrow.up"
+        case "xmtp-restore": return "icloud.and.arrow.down"
         default: return "circle.fill"
         }
     }
@@ -47,6 +49,8 @@ struct SecurityItemData: Identifiable {
         case "biometrics": return "Biometrics"
         case "secret-key": return "Secret key"
         case "signing-key": return "Signing Key"
+        case "xmtp-backup": return "Back up messages"
+        case "xmtp-restore": return "Restore messages"
         default: return key
         }
     }

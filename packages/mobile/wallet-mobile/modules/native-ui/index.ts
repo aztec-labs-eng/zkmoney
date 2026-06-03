@@ -624,7 +624,14 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
 // ─── NativeSecurityPrivacyView ──────────────────────────────────────────────
 
 export type SecurityLevelProp = "low" | "medium" | "high"
-export type SecurityItemKey = "passkey" | "email" | "biometrics" | "secret-key" | "signing-key"
+export type SecurityItemKey =
+  | "passkey"
+  | "email"
+  | "biometrics"
+  | "secret-key"
+  | "signing-key"
+  | "xmtp-backup"
+  | "xmtp-restore"
 
 export interface NativeSecurityPrivacyViewProps extends ViewProps {
   visible: boolean

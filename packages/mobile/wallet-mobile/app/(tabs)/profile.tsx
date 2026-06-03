@@ -36,6 +36,14 @@ import { maskedEmail } from "../../src/profile/maskedEmail"
 import { PROFILE_EXTERNAL_URLS } from "../../src/config"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import type { UserProfileSettings } from "../../src/profile/types"
+import { createXmtpArchiveService } from "../../src/backend/xmtp/xmtpArchiveServiceWiring"
+import {
+  describeBackupOutcome,
+  describeRestoreOutcome,
+  describeICloudError,
+  describeRestorePreview,
+} from "../../src/backend/xmtp/backupRestoreMessages"
+import { MobileAlphaAuthService } from "../../src/platform/passkey/MobileAlphaAuthService"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -57,6 +65,12 @@ function ProfileTabContent() {
   const { setTabBarHidden } = useBottomSheet()
   const { recoverSigningKey, obsidionAccount, getSecretKey } = useAccountContext()
   const router = useRouter()
+
+  // XMTP iCloud archive backup/restore (Units 4–7). Built from the auth service
+  // (derives the archive key) + the live XMTP client manager. `archiveBusy`
+  // guards against concurrent taps (the service is also single-flight).
+  const archiveService = useMemo(() => createXmtpArchiveService(MobileAlphaAuthService.get()), [])
+  const [archiveBusy, setArchiveBusy] = useState(false)
 
   /** Whether the user's QR-code sheet is currently presented. */
   const [qrVisible, setQrVisible] = useState(false)
@@ -187,6 +201,46 @@ function ProfileTabContent() {
     }
   }, [recoverSigningKey])
 
+  const handleBackup = useCallback(async () => {
+    if (archiveBusy) return
+    setArchiveBusy(true)
+    try {
+      const outcome = await archiveService.backup()
+      const { title, body } = describeBackupOutcome(outcome)
+      Alert.alert(title, body)
+    } catch (err) {
+      const { title, body } = describeICloudError(err)
+      Alert.alert(title, body)
+    } finally {
+      setArchiveBusy(false)
+    }
+  }, [archiveBusy, archiveService])
+
+  const handleRestore = useCallback(async () => {
+    if (archiveBusy) return
+    setArchiveBusy(true)
+    try {
+      const outcome = await archiveService.restore(
+        (preview) =>
+          new Promise<boolean>((resolve) => {
+            Alert.alert("Restore from iCloud", describeRestorePreview(preview), [
+              { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+              { text: "Restore", onPress: () => resolve(true) },
+            ])
+          }),
+      )
+      if (outcome.status !== "cancelled") {
+        const { title, body } = describeRestoreOutcome(outcome)
+        Alert.alert(title, body)
+      }
+    } catch (err) {
+      const { title, body } = describeICloudError(err)
+      Alert.alert(title, body)
+    } finally {
+      setArchiveBusy(false)
+    }
+  }, [archiveBusy, archiveService])
+
   const handleSecurityItemTap = useCallback(
     (event: { nativeEvent: { key: SecurityItemKey } }) => {
       switch (event.nativeEvent.key) {
@@ -202,12 +256,18 @@ function ProfileTabContent() {
         case "secret-key":
           Alert.alert("Coming soon", "Account backup isn't available yet")
           return
+        case "xmtp-backup":
+          void handleBackup()
+          return
+        case "xmtp-restore":
+          void handleRestore()
+          return
         case "biometrics":
           // Biometrics is driven by its toggle; tapping the row is a no-op.
           return
       }
     },
-    [handleRecoverSigningKey, state.recoveringSigningKey],
+    [handleRecoverSigningKey, handleBackup, handleRestore, state.recoveringSigningKey],
   )
 
   const handleBiometricsToggle = useCallback(() => {
@@ -513,6 +573,10 @@ function buildSecurityItems(profileSettings: UserProfileSettings | undefined): {
       key: "signing-key",
       needsAttention: security.signingKeyBackup.needsAttention,
     },
+    // XMTP conversation backup/restore (Unit 7). Static rows — driven by the
+    // archive service, not by `profileSettings.security`.
+    { key: "xmtp-backup", needsAttention: false },
+    { key: "xmtp-restore", needsAttention: false },
   ]
   return {
     authenticationItemsJson: JSON.stringify(auth),
