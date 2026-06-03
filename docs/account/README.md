@@ -18,9 +18,8 @@ than repeating them:
 - [`private-state-security-analysis.md`](./private-state-security-analysis.md) — the private-state
   threat model behind the "keys are append-only, never disabled" decision.
 
-> ⚠️ The older [`alpha_account.md`](./alpha_account.md) is **deprecated** and superseded by this
-> file. Several of its claims drifted from the code (recovery signature, iCloud sync, PRF) — they
-> are corrected here.
+> This file supersedes the former `alpha_account.md`, whose claims had drifted from the code
+> (recovery signature, iCloud sync, PRF) — all corrected here.
 
 ---
 
