@@ -120,7 +120,7 @@ Three properties make this cheap:
 - **No Schnorr/WebAuthn.** Auth is master-key knowledge — the same canonical
   check `recover_account` uses. The user can cancel from any client that
   holds the master secret keys without the original passkey. (See the
-  Recovery section of [account-contract.md](./account-contract.md) for the
+  [Recovery section of README.md](./README.md#recovery) for the
   derivation and security argument; cancel reuses the same primitive.)
 - **FPC fee path only.** `handle_recovery_fee` covers fee setup; the rest
   of the kernel work is just the nullifier push.
@@ -350,5 +350,6 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 
 ## See also
 
-- [account-contract.md](./account-contract.md) — `ObsidionAccountAlpha` contract,
+- [README.md](./README.md) — the unified Obsidion account reference:
+  `ObsidionAccountAlpha` contract, the secret-key/passkey model, and
   master-key recovery (`entrypoint_cancel` reuses the same auth primitive).

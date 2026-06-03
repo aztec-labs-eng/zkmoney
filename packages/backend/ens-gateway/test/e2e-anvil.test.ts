@@ -253,7 +253,6 @@ beforeAll(async () => {
     relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`, // not used in these tests
     port: 0,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999, // disabled — we trigger manually
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_RESOLVER,
