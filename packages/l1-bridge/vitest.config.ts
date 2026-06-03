@@ -10,7 +10,11 @@ export default defineConfig({
     testTimeout: 120_000,
     hookTimeout: 60_000,
     include: ["test/**/*.test.ts"],
-    exclude: ["test/**/*.t.sol"],
+    // The mobile-fork parity test imports the mobile `@aztec/foundation` fork,
+    // whose `@aztec/bb.js` import only loads under the bb.js stub alias. It runs
+    // via its own config (`vitest.mobile-parity.config.ts`, script
+    // `test:mobile-parity`), not the default (upstream-foundation) suite.
+    exclude: ["test/**/*.t.sol", "test/stealth-derivation-parity.mobile.test.ts"],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],

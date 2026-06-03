@@ -157,6 +157,52 @@ describe("XmtpInboxReceiverDriver", () => {
     XmtpInboxReceiverDriver.resetInstance()
   })
 
+  describe("pollNow", () => {
+    it("runs a fresh cycle even when a cycle is already in flight (does not no-op)", async () => {
+      let listCalls = 0
+      let releaseFirst: () => void = () => {}
+      const firstGate = new Promise<void>((resolve) => {
+        releaseFirst = resolve
+      })
+      let processCalls = 0
+
+      const conv: FakeConversation = { id: "convA", messages: [transferMsg("m1", 100)] }
+      const xmtp: XmtpClientManagerLike = {
+        isReady: () => true,
+        get installationId() {
+          return "install-A"
+        },
+        listConversations: async () => {
+          listCalls += 1
+          return [toSdkConversation(conv)]
+        },
+        messagesAfter: async (c, sentNs) =>
+          conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
+      }
+      const receiver: TransferReceiverLike = {
+        processMessage: async () => {
+          processCalls += 1
+          // Block the FIRST cycle inside processMessage so it's still running
+          // when pollNow is called.
+          if (processCalls === 1) await firstGate
+          return { status: "accepted", txHash: "0xabc", transaction: {} as any }
+        },
+      }
+      const driver = buildDriver({ xmtp, receiver })
+
+      // Cycle 1 starts and blocks in processMessage; currentRun is in flight.
+      const p1 = driver.pollOnce()
+      // pollNow must drain the in-flight cycle, then run a guaranteed fresh one.
+      const pNow = driver.pollNow()
+      releaseFirst()
+      await Promise.all([p1, pNow])
+
+      // Two cycles ran (cycle 1 + the fresh cycle pollNow forced). A plain
+      // pollOnce would have coalesced into cycle 1 and left listCalls at 1.
+      expect(listCalls).toBe(2)
+    })
+  })
+
   describe("happy path", () => {
     it("processes AztecSendTransfer messages and advances cursors per conversation", async () => {
       const xmtp = buildFakeXmtp({

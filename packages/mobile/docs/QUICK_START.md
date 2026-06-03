@@ -364,6 +364,41 @@ Once the app launches on your device:
 - Verify Xcode scheme is set to **Release** (see Step 7.6)
 - Check that native modules are actually being used (not falling back to WASM)
 
+**Deposit/balance fails on a physical device with `Network request failed` or
+`balanceOf returned no data ("0x")` pointing at `http://<DEV_MACHINE_IP>:8545`**
+
+On a physical device the app reaches your Mac's services via
+`EXPO_PUBLIC_DEV_MACHINE_IP` (your LAN IP). The ENS gateway and the Aztec node
+bind all interfaces, but the local sandbox's **Anvil (L1 RPC, port 8545) binds
+`127.0.0.1` only** — so the phone can't reach it over the LAN. (The owner deposit
+flow is the first thing that makes the *device* call L1 directly, via viem
+`eth_getCode` / `balanceOf`; everything else went through the gateway server-side.)
+
+- **Don't** start a second standalone `anvil` to get LAN access — that's a
+  separate, empty chain (no token/factory deployed, and not the chain the rollup
+  uses). The device must reach the **sandbox's** Anvil. Symptom of two Anvils:
+  `lsof -nP -iTCP:8545 -sTCP:LISTEN` shows both a `*:8545` and a `127.0.0.1:8545`
+  listener; kill the `*:8545` one.
+- Forward your LAN IP's `:8545` to the loopback Anvil (leave the sandbox running):
+
+  ```bash
+  brew install socat   # once
+  # replace 10.0.0.x with your EXPO_PUBLIC_DEV_MACHINE_IP
+  socat TCP-LISTEN:8545,bind=10.0.0.x,fork,reuseaddr TCP:127.0.0.1:8545 &
+  ```
+
+  Re-run it after a Mac/terminal restart (it survives an Anvil restart — it just
+  forwards to whatever is on `127.0.0.1:8545`). Verify with:
+
+  ```bash
+  # should return the SAME block number as 127.0.0.1:8545
+  curl -s -X POST http://10.0.0.x:8545 -H 'Content-Type: application/json' \
+    -d '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}'
+  ```
+
+  (On the iOS Simulator this is unnecessary — `localhost` reaches the Mac, so the
+  sandbox Anvil is reachable as-is.)
+
 ---
 
 ## Development Workflow
