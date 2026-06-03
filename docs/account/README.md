@@ -630,6 +630,76 @@ sync ships, it would **replace the need to sync the raw MSK** (the iCloud-Keycha
 above) — not anything that exists today, since the MSK is device-local right now. A dedicated PRF
 design doc is itself a TODO; this section is a summary and pointer.
 
+### If PRF is proven: collapse to an immutable signing key (speculative)
+
+> **Contingent and unbuilt.** This only makes sense in the *optimistic* PRF outcome below. It is a
+> design sketch, not a plan.
+
+If PRF-based MSK derivation is proven, the secret key and the signing key (passkey) become a **1:1,
+tightly-coupled pair**: holding the credential gives you both the PRF output (→ the MSK) and the
+ability to sign; losing it loses both. Once that's true, much of the current account's machinery
+exists to solve a problem that no longer exists, and the account could be simplified substantially.
+
+**The chain of consequences:**
+
+1. **Signing-key rotation stops being meaningful.** The MSK is address-binding and not rotatable. If
+   the secret is reproducible only from one credential, there is no scenario where you keep the same
+   identity but swap the signing key — a different passkey is a different identity.
+2. **`enabled_keys` loses its purpose.** A `Map` of enrollable/multiple signing keys only earns its
+   place if more than one key can ever authorize the same account. Under 1:1 coupling there is
+   exactly one key, forever.
+3. **The signing-key state can be removed entirely.** Instead of storing the pubkey in
+   `enabled_keys` (a note write at setup + a private-state read every tx), **commit the P-256 pubkey
+   into the account address** and verify signatures against the committed value. Aztec's
+   [initializerless / `immutables` macro](https://forum.aztec.network/t/initializerless-contracts-the-immutables-macro/8512)
+   does exactly this: it folds immutable config into the address
+   (`salt = poseidon2([actual_salt], serialized_immutables)`) and re-derives it at runtime via a
+   capsule checked against the instance salt — no storage read. `validate_normal` would verify the
+   passkey signature against that committed pubkey directly.
+
+**Precondition — this depends on which PRF model wins:**
+
+- **Optimistic model** (PRF byte-equal cross-device → one synced iCloud credential): the above holds
+  cleanly. One credential, one committed pubkey, no key state.
+- **Fallback model** (cross-device PRF stays broken → first-device-wraps + sync-encrypted-blob, with
+  per-device credentials): you likely keep multiple distinct signing pubkeys per account, so
+  `enabled_keys` still earns its place. Today's prf-compat evidence leans toward the fallback being
+  the safe bet, so collapsing to a single immutable key is a bet on the optimistic outcome.
+
+**Upside (beyond cheaper onboarding):**
+
+- **Cheaper onboarding** — drops the `enabled_keys` note write *and* (with the `immutables` macro)
+  the initializer transaction entirely (the forum post cites a ~110,925-gate lower-bound saving at
+  initialization, against ~1,098 extra gates per benchmarked immutable access).
+- **Security/privacy wins** — removing the per-tx `enabled_keys` note read eliminates the
+  [nullifier-query linkability leak](./private-state-security-analysis.md#the-nullifier-query-privacy-leak)
+  and the [stale-read attack surface](./private-state-security-analysis.md#the-data-integrity-problem)
+  outright (no mutable key state to read stale), and removes the simulated-stub's
+  [`verify_private_authwit` read-request caveat](#contract-variants).
+
+**The load-bearing consequence — recovery changes fundamentally:**
+
+Today, [`recover_account`](#recovery) recovers access by **enrolling a *new* signing key into
+`enabled_keys`** under master-key proof, **without changing the address**. If the pubkey is
+immutable and committed into the address, **that path is gone**: a new passkey ⇒ a new pubkey ⇒ a
+new address ⇒ a new account. Recovery would then mean *"you still hold the credential"* (the synced
+passkey / Apple account intact) rather than *"prove the MSK, enroll a new key."* Note that merely
+restoring the MSK is **not** sufficient here: `validate_normal` verifies against the committed
+pubkey, so without the credential's signing key you still cannot authorize a transaction — recovery
+is bound to the credential, not the secret. This also reshapes the
+[recovery second factor](#recovery-second-factor-todo) plan: an email/zkJWT factor could no longer
+gate "add a new signing key" (there are none to add). **This is the biggest open question and the
+strongest argument for not collapsing the model prematurely.**
+
+**UX is *not* a blocker.** A naïve PRF design would force a passkey ceremony at every app boot just
+to obtain the MSK — and that prompt looks identical to a signing prompt, which would confuse users.
+But this is avoidable: cache the PRF-derived secret in a **Face-ID-gated, encrypted Keychain entry**
+(exactly how the MSK is held today — biometric-gated, encrypted at rest), so everyday access stays a
+single Face ID, and the passkey/PRF ceremony is reserved for recovery / new-device bootstrap. From
+the user's point of view nothing changes versus today. (Whether that Keychain entry is iCloud-synced
+or local, and whether persisting a PRF output at rest warrants any different handling than today's
+MSK, are minor open details — the security posture is the same as the status quo.)
+
 ### Recovery second factor (TODO)
 
 Today recovery requires only MSK knowledge ([Recovery](#recovery)). The plan is to add a **second
