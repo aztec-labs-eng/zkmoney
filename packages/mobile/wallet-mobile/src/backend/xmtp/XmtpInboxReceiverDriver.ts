@@ -103,6 +103,11 @@ const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 const DRAIN_DEBOUNCE_MS = 250
 const MAX_DIRTY_DRAIN_BATCH = 20
 
+// The full network sweep (the unconditional correctness net) runs rarely — the
+// cheap ~5s probe handles the common case. This cadence bounds how long a message
+// the probe's unread-discovery misses can wait, so it is a correctness knob.
+const FULL_SWEEP_INTERVAL_MS = 2 * 60_000
+
 // Hardcoded to match the string the XMTP RN SDK puts on
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
@@ -140,6 +145,8 @@ export interface XmtpInboxReceiverDriverOptions {
   logger?: DriverLogger
   /** Override for tests; defaults to POLL_INTERVAL_MS. */
   pollIntervalMs?: number
+  /** Override for tests; defaults to FULL_SWEEP_INTERVAL_MS (rare full sweep). */
+  fullSweepIntervalMs?: number
   /** Override for tests; defaults to VERIFIER_BUDGET_PER_CYCLE. */
   verifierBudgetPerCycle?: number
   /**
@@ -173,9 +180,11 @@ export class XmtpInboxReceiverDriver {
   }
 
   private readonly pollIntervalMs: number
+  private readonly fullSweepIntervalMs: number
   private readonly verifierBudgetPerCycle: number
   private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
+  private sweepIntervalHandle: ReturnType<typeof setInterval> | null = null
   // Single consumer guard: pollOnce (full sweep / probe tick) and drainDirty
   // (stream-driven) both run through `running`, so only one consumer at a time
   // writes the cursor map + liveBudget. This is the load-bearing concurrency
@@ -195,6 +204,7 @@ export class XmtpInboxReceiverDriver {
 
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
+    this.fullSweepIntervalMs = opts.fullSweepIntervalMs ?? FULL_SWEEP_INTERVAL_MS
     this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
     this.debugEnabled = opts.debug ?? false
     this.liveBudget = this.verifierBudgetPerCycle
@@ -208,11 +218,16 @@ export class XmtpInboxReceiverDriver {
   async start(): Promise<void> {
     if (this.intervalHandle) return
     await this.loadIfNeeded()
-    // Fire immediately; subsequent ticks are interval-driven.
+    // Initial full sweep on (re)start — cold start / foreground resume.
     void this.pollOnce()
+    // ~5s tick: the cheap probe (syncAllConversations + a local-read sweep).
     this.intervalHandle = setInterval(() => {
-      void this.pollOnce()
+      void this.probeOnce()
     }, this.pollIntervalMs)
+    // Rare full network sweep — the unconditional correctness net.
+    this.sweepIntervalHandle = setInterval(() => {
+      void this.pollOnce()
+    }, this.fullSweepIntervalMs)
   }
 
   /**
@@ -223,6 +238,10 @@ export class XmtpInboxReceiverDriver {
     if (this.intervalHandle !== null) {
       clearInterval(this.intervalHandle)
       this.intervalHandle = null
+    }
+    if (this.sweepIntervalHandle !== null) {
+      clearInterval(this.sweepIntervalHandle)
+      this.sweepIntervalHandle = null
     }
     if (this.drainDebounceHandle !== null) {
       clearTimeout(this.drainDebounceHandle)
@@ -247,6 +266,37 @@ export class XmtpInboxReceiverDriver {
     } finally {
       this.afterConsumer()
     }
+  }
+
+  /**
+   * Cheap stall-defense tick (the ~5s timer). One batched network sync of unread
+   * conversations, then a local-read sweep (no per-conversation network sync) — so
+   * steady-state network cost is O(1), not O(consented conversations). The rare
+   * full `pollOnce` sweep remains the unconditional correctness net (the probe
+   * only covers what `syncAllConversations` deems unread).
+   */
+  async probeOnce(): Promise<void> {
+    if (this.running) return
+    this.running = true
+    try {
+      await this.runProbe()
+    } catch (err) {
+      this.warn("probeOnce threw", err)
+    } finally {
+      this.afterConsumer()
+    }
+  }
+
+  private async runProbe(): Promise<void> {
+    if (!this.opts.xmtp.isReady()) return
+    try {
+      await this.opts.xmtp.syncAllConversations()
+    } catch (err) {
+      // Proceed to the local sweep anyway — it reads whatever is already local;
+      // the next probe / full sweep retries the network sync.
+      this.warn("syncAllConversations failed", err)
+    }
+    await this.runCycle(true)
   }
 
   /**
@@ -306,7 +356,7 @@ export class XmtpInboxReceiverDriver {
 
   // ── Internal ──────────────────────────────────────────────────────────
 
-  private async runCycle(): Promise<void> {
+  private async runCycle(local = false): Promise<void> {
     await this.loadIfNeeded()
 
     const currentAccount = await this.opts.currentAccount()
@@ -380,6 +430,7 @@ export class XmtpInboxReceiverDriver {
       ordered,
       currentAccount,
       this.liveBudget,
+      local,
     )
     this.liveBudget = budgetRemaining
 
@@ -406,6 +457,7 @@ export class XmtpInboxReceiverDriver {
     conversations: Conversation<any>[],
     currentAccount: CurrentAccountInfo,
     budget: number,
+    local = false,
   ): Promise<{ budgetRemaining: number; exhaustedConvId?: string }> {
     let verifierBudget = budget
     let exhaustedConvId: string | undefined
@@ -414,7 +466,7 @@ export class XmtpInboxReceiverDriver {
       // marks exhaustedMidConversation when it actually had a transfer message
       // it couldn't process — a conversation with no new transfer messages
       // costs 0 budget and shouldn't push the checkpoint forward.
-      const result = await this.processConversation(conv, verifierBudget, currentAccount)
+      const result = await this.processConversation(conv, verifierBudget, currentAccount, local)
       verifierBudget = result.budgetRemaining
       if (result.exhaustedMidConversation) {
         exhaustedConvId = getConvId(conv)
@@ -566,13 +618,18 @@ export class XmtpInboxReceiverDriver {
     conv: Conversation<any>,
     budget: number,
     currentAccount: CurrentAccountInfo,
+    local = false,
   ): Promise<{ budgetRemaining: number; exhaustedMidConversation: boolean }> {
     const convId = getConvId(conv)
     const cursor = this.state.cursors[convId] ?? 0
 
     let messages: DecodedMessage<any>[]
     try {
-      messages = await this.opts.xmtp.messagesAfter(conv, cursor)
+      // The probe reads locally (syncAllConversations already pulled the network
+      // state); the full sweep does a per-conversation network sync.
+      messages = local
+        ? await this.opts.xmtp.messagesAfterLocal(conv, cursor)
+        : await this.opts.xmtp.messagesAfter(conv, cursor)
     } catch (err) {
       this.warn("messagesAfter failed", { convId, err })
       return { budgetRemaining: budget, exhaustedMidConversation: false }

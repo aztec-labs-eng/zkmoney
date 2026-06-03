@@ -74,6 +74,7 @@ function buildFakeXmtp(opts: {
   isReady?: boolean
   listConversationsThrows?: boolean
   messagesAfterThrowsFor?: Set<string>
+  syncAllConversationsThrows?: boolean
 }): XmtpClientManagerLike & FakeXmtpControls {
   const conversations = opts.conversations ?? []
 
@@ -131,6 +132,7 @@ function buildFakeXmtp(opts: {
     },
     syncAllConversations: async () => {
       counts.syncAllConversations++
+      if (opts.syncAllConversationsThrows) throw new Error("syncAllConversations boom")
       const eligible = conversations.filter((c) => (c.consent ?? "allowed") !== "denied")
       const synced = eligible.filter((c) => c.messages.length > 0)
       return { numEligible: eligible.length, numSynced: synced.length }
@@ -1152,5 +1154,80 @@ describe("dirty-signal drain (Unit 3)", () => {
     await new Promise((r) => setTimeout(r, 0)) // let the trailing drain settle
 
     expect(receiver.processMessage).toHaveBeenCalledTimes(2) // convA then convB
+  })
+})
+
+describe("tiered backstop probe (Unit 5)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("syncs once and reads locally — no per-conversation network sync", async () => {
+    const convs = Array.from({ length: 5 }, (_, i) => ({
+      id: `c${i}`,
+      messages: [transferMsg(`m${i}`, 100)],
+    }))
+    const xmtp = buildFakeXmtp({ conversations: convs })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    await driver.probeOnce()
+
+    // One batched network sync; conversations read from the LOCAL DB (no
+    // per-conversation messagesAfter network sync).
+    expect(xmtp.counts.syncAllConversations).toBe(1)
+    expect(xmtp.counts.messagesAfter).toBe(0)
+    expect(xmtp.counts.messagesAfterLocal).toBe(5)
+  })
+
+  it("keeps network-call count flat in conversation count when idle", async () => {
+    const network: number[] = []
+    for (const n of [1, 50, 200]) {
+      const xmtp = buildFakeXmtp({
+        conversations: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, messages: [] })),
+      })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+      await driver.probeOnce()
+      XmtpInboxReceiverDriver.resetInstance()
+      // syncAllConversations (1) + per-conversation network syncs (0), flat in N.
+      network.push(xmtp.counts.syncAllConversations + xmtp.counts.messagesAfter)
+    }
+    expect(network).toEqual([1, 1, 1])
+  })
+
+  it("ingests a new message via the probe and advances the cursor", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage })
+
+    await driver.probeOnce()
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+  })
+
+  it("tolerates a syncAllConversations failure and still runs the local sweep", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      syncAllConversationsThrows: true,
+    })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+
+    await expect(driver.probeOnce()).resolves.toBeUndefined()
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1) // local sweep still ran
   })
 })
