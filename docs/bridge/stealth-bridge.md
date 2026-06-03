@@ -661,11 +661,10 @@ refundPoint     = refundBasePublicKey * index
 refundAddress   = keccak256(refundPoint_uncompressed[1:])[12:]
 ```
 
-> The older `docs/bridge/CREATE2-Stealth.md` describes refund addresses as
-> BIP-32 children of the viewing key node with purpose `1'`. **That is
-> stale.** Current code is scalar-indexed against a separate base key, so
-> the gateway only ever holds the *public* base key and cannot derive
-> refund private keys. The matching private key is
+> Note: an earlier design derived refund addresses as BIP-32 children of the
+> viewing key node with purpose `1'`. Current code is instead scalar-indexed
+> against a separate base key, so the gateway only ever holds the *public* base
+> key and cannot derive refund private keys. The matching private key is
 > `refundBasePrivateKey * (nonce + 2) mod n`, computed only by the wallet.
 
 **Shared secret + tag**:
@@ -1676,6 +1675,5 @@ In-repo cross-references:
   the L2 bridge Noir contract.
 - `packages/backend/ens-gateway/src/` — gateway service.
 - `packages/backend/bridge-relayer/src/` — relayer service.
-- `docs/bridge/CREATE2-Stealth.md` — older walkthrough; useful background,
-  but current code disagrees in the refund-derivation section (§3.3).
-- `docs/ens-sepolia-resolution.md` — Sepolia-specific deployment notes.
+- [`ens-resolution.md`](./ens-resolution.md) — Sepolia-specific ENS/CCIP-Read deployment notes.
+- [`tee-operations.md`](./tee-operations.md) — TEE signer operator runbook.

@@ -24,6 +24,37 @@ Two entrypoints serve different call patterns:
 Both share the same cryptographic verification pipeline. The difference is the
 call stack topology and who originates the sponsored function call.
 
+### 1.1 Purpose: rate limiting, not access control
+
+Sponsorship exists to give genuine users a reasonable number of free
+transactions without letting the FPC be drained. App Attest (and, on other
+platforms, Play Integrity) gives a strong guarantee that a request comes from a
+genuine, non-jailbroken app instance; the per-day nullifier limit
+(`MAX_DAILY_TX`) bounds how much any one device can spend. It is a rate-limiting
+mechanism, not an identity or authorization system.
+
+When a user exhausts their daily sponsored quota, the wallet falls back to
+paying fees in USDC. The previous **quote FPC** fallback (adapted from
+Nethermind's `aztec-fpc`) is **deprecated**: it had no App Attest gate and, per
+the Oxide design, a user could simply withhold the fee tokens with no way for
+the FPC to collect — i.e. it is rugable. It has been removed.
+
+### 1.2 Platform support
+
+| Platform   | Status      | Attestation    | Notes                                                                                                                                                                            |
+| ---------- | ----------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Apple iOS  | **Shipped** | App Attest     | Single fixed cert chain (1 root, 1 intermediate, credential). This spec describes this flow.                                                                                    |
+| Android    | Planned     | Play Integrity | Variable cert chain → needs a circuit builder fetched per device; the Play Integrity token is verified server-side. The credential key signs `client_data` with a separate P-256 sig the circuit verifies. |
+| GrapheneOS | Future      | TBD            | Open question.                                                                                                                                                                  |
+
+Only the Apple flow is implemented today. The goal is a single sponsorship
+entrypoint that serves all platforms; the current `sponsor_zk` entrypoints are
+Apple-shaped and will be generalized for Android.
+
+> **Backend services** (as opposed to end-user devices) use a separate
+> **password-gated FPC** (`packages/contracts/contracts/fee_paying/password_fpc`),
+> not the App Attest ZK flow described here.
+
 ## 2. Shared Cryptographic Infrastructure
 
 ### 2.1 Apple App Attest Certificate Chain Proof
@@ -74,7 +105,7 @@ approval_hash = poseidon2_hash_with_separator(
 
 - `date` — Packed YYYYMMDD integer (e.g. `20260508`) matching the anchor
 block's UTC date
-- `tx_index` — 0-based index within the daily window (max 19)
+- `tx_index` — 0-based index within the daily window (max `MAX_DAILY_TX - 1`)
 - `tpk_m_hash` — From the cert chain proof public outputs
 - `domain_separator` — Function-specific; see each flow below
 
@@ -114,8 +145,10 @@ nullifier = poseidon2_hash_with_separator(
 ```
 
 The `(date, tx_index, tpk_m_hash)` triple is unique per transaction. With
-`MAX_DAILY_TX = 20` and per-day scoping, a user can submit at most 20
-sponsored transactions per UTC day.
+`MAX_DAILY_TX = 1000` and per-day scoping, a user can submit at most 1000
+sponsored transactions per UTC day. (This limit was raised from 20 to 1000 in
+PR #300; changing it alters the `obsidion_fpc` contract class, so a redeploy is
+required — see deployment notes.)
 
 ### 2.6 Fee Cap Enforcement
 
@@ -585,7 +618,8 @@ SponsorZkService.createFeePaymentMethod()
 ### 6.3 Daily Transaction Limit
 
 Enforced both on-device (client-side check in `getAndIncrementTxIndex`) and
-on-chain (`assert(tx_index < MAX_DAILY_TX)` where `MAX_DAILY_TX = 20`).
+on-chain (`assert(tx_index < MAX_DAILY_TX)` where `MAX_DAILY_TX = 1000`,
+defined in `packages/contracts/contracts/libs/fpc/src/lib.nr`).
 The on-device counter resets when the UTC date changes.
 
 ### 6.4 Recovery and Versioning
