@@ -3,7 +3,9 @@ import { describe, it, expect } from "vitest"
 import {
   archiveObjectName,
   decideOverwrite,
+  openBundle,
   openSidecar,
+  sealBundle,
   sealSidecar,
   sha256OfBase64,
   type SidecarPayload,
@@ -56,6 +58,41 @@ describe("sidecar seal / open", () => {
 
   it("returns null on malformed / too-short input", () => {
     expect(openSidecar(KEY, "AAAA")).toBeNull()
+  })
+})
+
+describe("bundle seal / open", () => {
+  const bundle = {
+    v: 1,
+    account: { completeAddress: "0xabc", name: "alice" },
+    contacts: [
+      { address: "0x1", name: "bob" },
+      { address: "0x2", name: "carol" },
+    ],
+    transactions: [{ txHash: "0xdead", action: "send", amount: 1000 }],
+    nested: { deep: { count: 3, ok: true } },
+  }
+
+  it("round-trips an arbitrary nested JSON value under the same key", () => {
+    expect(openBundle(KEY, sealBundle(KEY, bundle))).toEqual(bundle)
+  })
+
+  it("produces a different ciphertext on each seal (random IV)", () => {
+    expect(sealBundle(KEY, bundle)).not.toBe(sealBundle(KEY, bundle))
+  })
+
+  it("returns null under a different key", () => {
+    expect(openBundle(KEY2, sealBundle(KEY, bundle))).toBeNull()
+  })
+
+  it("returns null on tampered ciphertext", () => {
+    const buf = Buffer.from(sealBundle(KEY, bundle), "base64")
+    buf[buf.length - 1] = buf[buf.length - 1]! ^ 0xff
+    expect(openBundle(KEY, buf.toString("base64"))).toBeNull()
+  })
+
+  it("returns null on malformed / too-short input", () => {
+    expect(openBundle(KEY, "AAAA")).toBeNull()
   })
 })
 

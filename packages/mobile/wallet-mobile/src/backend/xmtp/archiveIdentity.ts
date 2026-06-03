@@ -1,6 +1,9 @@
 /**
  * Pure helpers for the XMTP iCloud archive (Unit 4): the opaque object name,
- * the authenticated sidecar, and the R14 clobber decision.
+ * the authenticated sidecar, and the R14 clobber decision. Also hosts the
+ * generic `sealBundle`/`openBundle` pair (Unit 5) reused by the wallet-state
+ * iCloud archive — kept type-agnostic (any JSON value) so this module stays
+ * decoupled from wallet-state types.
  *
  * Crypto uses Node's `crypto` API, which on React Native resolves to
  * `react-native-quick-crypto` (see metro alias / crypto-mock) and on vitest is
@@ -85,6 +88,42 @@ export function openSidecar(archiveKey: Uint8Array, sealedB64: string): SidecarP
       return null
     }
     return parsed
+  } catch {
+    return null
+  }
+}
+
+/**
+ * AEAD-seal an arbitrary JSON value under a 32-byte key. Same envelope as
+ * `sealSidecar` (`base64([iv | tag | ciphertext])`, AES-256-GCM, a fresh random
+ * 12-byte IV per call) but generic, so this module stays decoupled from the
+ * wallet-state bundle shape. `value` must be JSON-serializable.
+ */
+export function sealBundle(key: Uint8Array, value: unknown): string {
+  const iv = randomBytes(IV_BYTES)
+  const cipher = createCipheriv(GCM, asKey(key), iv)
+  const ct = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(value), "utf8")), cipher.final()])
+  const tag = cipher.getAuthTag()
+  return Buffer.concat([iv, tag, ct]).toString("base64")
+}
+
+/**
+ * Open + authenticate a value sealed by `sealBundle`, parsed as `T`. Returns
+ * null on any failure (wrong key, GCM tamper, malformed base64, JSON parse
+ * error) so a forged or corrupt bundle is treated as "no usable bundle" rather
+ * than trusted. The caller is responsible for validating the decoded shape.
+ */
+export function openBundle<T>(key: Uint8Array, sealed: string): T | null {
+  try {
+    const raw = Buffer.from(sealed, "base64")
+    if (raw.length < IV_BYTES + TAG_BYTES) return null
+    const iv = raw.subarray(0, IV_BYTES)
+    const tag = raw.subarray(IV_BYTES, IV_BYTES + TAG_BYTES)
+    const ct = raw.subarray(IV_BYTES + TAG_BYTES)
+    const decipher = createDecipheriv(GCM, asKey(key), iv)
+    decipher.setAuthTag(tag)
+    const pt = Buffer.concat([decipher.update(ct), decipher.final()])
+    return JSON.parse(pt.toString("utf8")) as T
   } catch {
     return null
   }
