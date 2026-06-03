@@ -1,11 +1,24 @@
 # Private State Security Analysis for Account Contracts
 
 This document analyzes the security and privacy implications of using private state variables
-(specifically `SinglePrivateImmutable`) for account contract control-plane state like
-`enabled_authenticators`. It summarizes an in-depth discussion about Aztec's private execution
-model, data integrity guarantees, and threat models.
+(specifically `SinglePrivateImmutable`) for account contract control-plane state — concretely, the
+alpha account's `enabled_keys` map. It summarizes an in-depth discussion about Aztec's private
+execution model, data integrity guarantees, and threat models.
 
 **Audience**: Obsidion account maintainers, Aztec developers
+
+> **Model note.** This analysis was originally written for the earlier **modular** account design,
+> where an external authenticator module contract performed signature verification and the account
+> stored `enabled_authenticators`. The current **alpha** account
+> ([`ObsidionAccountAlpha`](../../packages/contracts/contracts/alpha/alpha_account/src/main.nr))
+> is **non-modular**: it verifies the passkey signature **inline** and stores
+> `enabled_keys: Map<key_id, SinglePrivateImmutable<BoolNote>>` (`main.nr:50-54`). This doc has been
+> updated to the `enabled_keys` model. The private-state conclusions (non-membership is
+> unprovable → no disable → keys are append-only → migrate on compromise) carry over **unchanged**,
+> because `enabled_keys` uses the exact same `SinglePrivateImmutable<BoolNote>` pattern. Where the
+> non-modular design *changes* the threat model — it removes the "compromised authenticator module"
+> attack class entirely — this is called out inline. See the unified account reference,
+> [`README.md`](./README.md), for the current model end-to-end.
 
 ---
 
@@ -184,9 +197,9 @@ The verification flow:
 
 So "proving EXISTS" works via "transaction fails if it doesn't exist" — not by returning true/false.
 
-### Why We Need Non-Membership for Authenticators
+### Why We'd Need Non-Membership to Verify a Key Is Enabled
 
-For `enabled_authenticators`, we want to verify: **"Is this authenticator ENABLED?"**
+For `enabled_keys`, we want to verify: **"Is this signing key ENABLED?"**
 
 The state model:
 
@@ -198,7 +211,7 @@ Disable: Nullify that note (emit its nullifier)
 "Disabled" = Note exists AND Nullifier EXISTS
 ```
 
-To prove **"authenticator is ENABLED"**, we need:
+To prove **"key is ENABLED"**, we need:
 
 ```
 1. Note exists           → ✅ CAN prove (push_note_hash_read_request)
@@ -252,23 +265,28 @@ This is expensive but guarantees freshness.
 
 ### The "Nullifiable Private Immutable" Pattern
 
-For account control-plane state like `enabled_authenticators`, we want:
+For account control-plane state like `enabled_keys`, we want:
 
 1. **Enable**: Create a `SinglePrivateImmutable<BoolNote>` with `boolean = true`
 2. **Disable**: Nullify the note using `destroy_note_unsafe()` so subsequent reads fail
-3. **Check**: Call `get_note()` — if note is nullified, read fails → authenticator is disabled
+3. **Check**: Call `get_note()` — if note is nullified, read fails → key is disabled
 
 ```noir
-// Enable authenticator
-storage.enabled_authenticators.at(key).initialize(BoolNote { boolean: true });
+// Enable key
+storage.enabled_keys.at(key_id).initialize(BoolNote { boolean: true });
 
-// Disable authenticator (nullifies the note)
+// Disable key (nullifies the note) — NOT implemented in the alpha account
 let (note, hash) = get_note(context, storage_slot);
 destroy_note_unsafe(context, note, hash);
 
-// Check if enabled (in is_valid_impl)
-let is_enabled = storage.enabled_authenticators.at(key).get_note().boolean;  // Fails if nullified
+// Check if enabled (in validate_normal)
+let is_enabled = storage.enabled_keys.at(key_id).get_note().boolean;  // Fails if nullified
 ```
+
+> In the alpha account, `validate_normal` performs exactly the "check" step —
+> `storage.enabled_keys.at(key_id).get_note().boolean` (`main.nr:157`) — and the "disable" step is
+> **deliberately absent** (there is `enable_key`, no `disable_key`). The analysis below is the
+> reason that design is sound.
 
 The idea is that once nullified, `get_note()` should fail because the PXE won't return nullified
 notes. But there's a problem...
@@ -294,58 +312,65 @@ The read request proves note hash membership, but:
 ### Attack Scenario 1: Stale Read with Compromised Keys
 
 ```
-1. User enables authenticator A (creates enabled_authenticators note)
-2. User disables authenticator A (nullifies note via destroy_note_unsafe)
+1. User enables signing key A (creates an enabled_keys note keyed by key_id)
+2. User disables signing key A (nullifies note via destroy_note_unsafe)
 3. Attacker has:
    - User's ivsk (to decrypt old note)
-   - User's signing key (to sign transactions)
+   - The (revoked) passkey for key A (to sign transactions)
    - A malicious/stale PXE that ignores nullification status
 4. Attacker can:
    - Produce a valid read request (note hash still exists in tree!)
-   - Sign with the compromised signing key
+   - Sign with the revoked passkey
    - Bypass the disable mechanism
 ```
 
-### Attack Scenario 2: Compromised Authenticator Module (More Severe)
+> This scenario presumes a *disable* feature exists. The alpha account has none — keys are
+> append-only — precisely so this stale-read bypass can't give a false sense of revocation. The
+> scenario is retained to explain **why** disable was rejected.
 
-```
-1. User enables authenticator A (creates enabled_authenticators note)
-2. User disables authenticator A (nullifies note) - maybe suspects issues
-3. Authenticator A gets hacked/maliciously upgraded
-4. Attacker has:
-   - User's ivsk (to decrypt old enabled note)
-   - Control of authenticator A (can make validate() return true)
-   - A malicious/stale PXE
-5. Attacker can:
-   - Use stale PXE to pass enabled_authenticators check
-   - Compromised authenticator's validate() returns true for ANY input
-   - Execute transactions WITHOUT the user's signing key!
-```
+### Attack Scenario 2: Compromised Authenticator Module — eliminated by the alpha (non-modular) account
 
-**Why Scenario 2 is more severe:**
+This scenario only existed in the **modular** design and is **no longer applicable** to the alpha
+account. It is documented here because removing it was one of the security motivations for going
+non-modular.
 
-| Requirement               | Scenario 1    | Scenario 2    |
-| ------------------------- | ------------- | ------------- |
-| User's ivsk               | ✅ Required   | ✅ Required   |
-| User's signing key        | ✅ Required   | ❌ NOT needed |
-| Compromised authenticator | ❌ Not needed | ✅ Required   |
-
-In Scenario 2, the compromised authenticator can simply return `true`:
+In the modular design, signature verification was delegated to an **external authenticator module
+contract**. That external contract was the danger: if it was maliciously upgraded, its `validate()`
+could be made to return `true` for any input, letting an attacker transact **without the user's
+signing key** (needing only `ivsk` + a stale PXE to pass the `enabled_*` check):
 
 ```noir
-// Malicious upgrade to authenticator A
+// Modular design ONLY — a malicious upgrade to the external authenticator module
 fn validate(outer_hash: Field) -> bool {
     true  // Bypass all signature checks!
 }
 ```
 
-### The Core Problem
+| Requirement               | Scenario 1    | Modular Scenario 2 |
+| ------------------------- | ------------- | ------------------ |
+| User's ivsk               | ✅ Required   | ✅ Required        |
+| User's signing key        | ✅ Required   | ❌ NOT needed      |
+| Compromised module        | ❌ Not needed | ✅ Required        |
 
-The defense relies entirely on the PXE being honest and synced. There's no on-chain enforcement that
-the note hasn't been nullified.
+**The alpha account closes this attack class.** Signature verification is **inline** in the account
+contract (`verify_webauthn_p256`, called from `validate_normal`/`validate_setup` —
+[`webauthn.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/webauthn.nr),
+`main.nr:152-192`). There is no external, separately-upgradeable module whose `validate()` an
+attacker could subvert: authorizing a normal/setup app-payload transaction requires a valid P-256
+signature over the payload. (Recovery and cancel are authenticated separately by **master-key
+knowledge**, not by a passkey or any upgradeable module — see [`README.md`](./README.md#recovery) —
+so they introduce no module-upgrade surface either.) This is a concrete instance of the broader
+"fewer contracts and less control-plane state = smaller soundness-attack surface" rationale behind
+the non-modular alpha design (see [`README.md`](./README.md#the-alpha-account)).
 
-**The user's "disable" action provides a false sense of security** — it appears to revoke the
-authenticator, but an attacker with ivsk can bypass this entirely using the stale read attack.
+### The Core Problem (Scenario 1)
+
+For the remaining (still-relevant) Scenario 1, the defense relies entirely on the PXE being honest
+and synced. There's no on-chain enforcement that the note hasn't been nullified.
+
+**A "disable" action would provide a false sense of security** — it would appear to revoke the key,
+but an attacker with `ivsk` could bypass it entirely using the stale read attack. This is why the
+alpha account omits disable rather than shipping a bypassable one.
 
 ---
 
@@ -382,8 +407,8 @@ When the PXE queries the node for nullifiers:
 
 For account contracts:
 
-- Every transaction calls `is_valid_impl`
-- Which reads `enabled_authenticators.at(key).get_note()`
+- Every transaction runs `validate_normal`
+- Which reads `enabled_keys.at(key_id).get_note()` (`main.nr:157`)
 - PXE syncs and queries for this note's nullifier
 - Node sees repeated queries for the same nullifier
 - **Transactions from the same account can be linked** (though account address isn't revealed)
@@ -399,20 +424,22 @@ Private state is still better for privacy, but there's a metadata leak.
 
 ### Potential Mitigation: PXE Caching
 
-For user-controlled states like `enabled_authenticators`, the nullifier query leak can be mitigated
+For user-controlled states like `enabled_keys`, the nullifier query leak can be mitigated
 by modifying the PXE:
 
 1. **Cache nullifier status locally**: Don't repeatedly query the node for the same nullifiers
 2. **User-triggered sync**: Instead of every transaction simulation, only fetch nullifier status
    when the user explicitly:
-   - Disables an authenticator
+   - Enrolls a new key (`enable_key` / recovery)
    - Switches devices
    - Requests a refresh
 
 This works because:
 
-- The user controls when nullification happens (only they can call `disable_authenticator`)
-- Nullification is one-way (no re-enable), so once disabled, no need to re-check
+- The user controls when their `enabled_keys` state changes (only `enable_key` and the recovery
+  paths mutate it; the alpha account has no `disable_key`, so an enabled key's note is never
+  nullified)
+- Enrollment is monotonic (keys are only added), so cached "enabled" status doesn't go stale
 - The user knows their own state—no need to verify against the node repeatedly
 
 ---
@@ -453,7 +480,7 @@ From the master secret key:
 
 ### The Key Question
 
-For `enabled_authenticators` (and similar account-internal state):
+For `enabled_keys` (and similar account-internal state):
 
 > "Who has a vested interest in the correctness/freshness of this state?"
 
@@ -467,7 +494,7 @@ From Mike (Aztec):
 | State                    | Stakeholders                     | Freshness Critical?                 |
 | ------------------------ | -------------------------------- | ----------------------------------- |
 | Token balance            | Sender, recipient, other users   | ✅ Yes - others rely on correctness |
-| `enabled_authenticators` | Only account owner (who has nsk) | ⚠️ Nuanced                          |
+| `enabled_keys` | Only account owner (who has nsk) | ⚠️ Nuanced                          |
 
 ### Who cares freshness?
 
@@ -535,8 +562,9 @@ But:
 
 - Most valuable operations (transfers, state changes) require nsk
 - If attacker has nsk, they've fully compromised the account anyway
-- The "disable authenticator" feature protects against "signing key leaked, nsk safe" scenario
-- In that scenario, attacker can't produce proofs anyway (no ivsk/nsk)
+- A hypothetical "disable key" feature would target the "signing key leaked, nsk safe" scenario
+- In that scenario, the attacker can't produce proofs anyway (no ivsk/nsk) — which is why disable
+  buys little and the alpha account omits it
 
 ### Is Account ivsk Likely to Be Shared?
 
@@ -556,7 +584,7 @@ But:
 | `PrivateMutable` (nullify on read)   | ✅ Guaranteed fresh     | ⚠️ Nullifier query leak | High   |
 | Public state                         | ✅ Guaranteed fresh     | ❌ On-chain visible     | Medium |
 
-### Recommendation for `enabled_authenticators`
+### Recommendation for `enabled_keys`
 
 **Using `SinglePrivateImmutable` is probably acceptable** because:
 
@@ -564,7 +592,7 @@ But:
    only call public functions (limited value)
 
 2. **No external stakeholders**: Only the account owner (who has nsk) cares about
-   `enabled_authenticators` freshness
+   `enabled_keys` freshness
 
 3. **Key compromise scenarios**:
 
@@ -584,7 +612,7 @@ of security.
 
 ### Rationale
 
-The core problem: to verify "authenticator is enabled," we need to prove "disable nullifier doesn't
+The core problem: to verify "key is enabled," we need to prove "disable nullifier doesn't
 exist," which is impossible in private execution. Any "disable" feature would be bypassable by an
 attacker with sufficient key access, giving users false confidence.
 
@@ -592,9 +620,9 @@ attacker with sufficient key access, giving users false confidence.
 
 ```
 Obsidion accounts support:
-✅ Multiple authenticators and signing keys
-✅ Adding new authenticators at any time
-❌ Disabling/revoking authenticators (not supported)
+✅ Multiple signing keys (passkeys) per account
+✅ Adding new keys at any time (enable_key / recovery)
+❌ Disabling/revoking keys (not supported)
 ```
 
 ### Security Model
@@ -616,11 +644,11 @@ nullification. The damage is limited to:
 
 Users MUST understand:
 
-1. **Never share ivsk or app-siloed ivsk for account/module contracts**
+1. **Never share the account's ivsk (nor app-siloed ivsks)**
 
-   - Unlike app ivsks (for tokens, DEXs), account/module ivsks give attackers the ability to read
-     authenticator state and construct proofs
-   - Treat account ivsk with the same care as a seed phrase
+   - Unlike app ivsks (for tokens, DEXs), the account ivsk gives attackers the ability to read
+     `enabled_keys` state and construct proofs
+   - Treat the account ivsk with the same care as a seed phrase
 
 2. **Minimize public executions**
 
@@ -631,7 +659,7 @@ Users MUST understand:
 
 3. **Full account migration on incident**
 
-   - If signing key or authenticator is compromised, user MUST migrate entire account
+   - If a signing key (passkey) is compromised, user MUST migrate entire account
    - No partial recovery is possible
    - Create new account → transfer all assets → abandon old account
    - This is similar to seed phrase compromise in traditional wallets
@@ -648,10 +676,10 @@ Test Suite: Key Compromise Scenarios
 │   └── Verify: attacker can construct proofs but token transfers fail (no nsk)
 ├── test_signing_key_plus_ivsk_public_function_access()
 │   └── Verify: attacker CAN call public functions (document this risk)
-├── test_malicious_authenticator_upgrade()
-│   └── Verify: upgraded authenticator without ivsk cannot access account state
-├── test_buggy_authenticator_isolation()
-│   └── Verify: authenticator bugs don't leak ivsk or nsk
+├── test_invalid_p256_signature_rejected()
+│   └── Verify: inline verify_webauthn_p256 rejects any tx without a valid passkey signature
+│       (replaces the modular-era "malicious authenticator upgrade" test — there is no
+│        external module to subvert)
 └── test_full_compromise_vs_partial()
     └── Verify: clear difference in capabilities between partial and full key compromise
 ```
@@ -659,10 +687,10 @@ Test Suite: Key Compromise Scenarios
 ### User-Facing Documentation
 
 ```markdown
-## Authenticator Security
+## Signing Key Security
 
-Obsidion accounts support multiple authenticators and signing keys for flexible authentication.
-**Disabling authenticators is not supported** due to fundamental limitations in private blockchain
+Obsidion accounts support multiple signing keys (passkeys) for flexible authentication.
+**Disabling/revoking keys is not supported** due to fundamental limitations in private blockchain
 verification.
 
 ### If You Suspect Compromise
@@ -684,8 +712,8 @@ However, you should immediately:
 | All keys (including nsk) | Full control                              | Migrate immediately |
 
 **Important**: Never share your account's `ivsk` with anyone or any application. Unlike app-specific
-viewing keys, your account's viewing key enables attackers to construct proofs using your
-authenticators.
+viewing keys, your account's viewing key enables attackers to construct proofs against your
+`enabled_keys` state.
 ```
 
 ### Why This Is Acceptable
@@ -705,6 +733,10 @@ authenticators.
 
 ## References
 
+- [README.md](./README.md) — the unified Obsidion account reference (current `enabled_keys` model,
+  inline P-256 verification, the "alpha" non-modular rationale)
+- [`alpha_account/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account/src/main.nr)
+  — `enabled_keys` storage (`:50-54`), `validate_normal` (`:152-168`), inline verification
 - [Aztec Documentation](https://docs.aztec.network/)
 - `aztec-nr/aztec/src/state_vars/private_mutable.nr` - PrivateMutable implementation
 - `aztec-nr/aztec/src/state_vars/single_private_immutable.nr` - SinglePrivateImmutable
