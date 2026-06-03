@@ -1,4 +1,4 @@
-# Obsidion / zk.money docs
+# zk.money Docs
 
 Engineering docs for the wallet, organized by subsystem. These are the
 **self-contained source of truth** in this repo; the upstream design space lives
