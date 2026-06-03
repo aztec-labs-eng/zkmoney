@@ -58,9 +58,9 @@ export interface StealthAddressRecord {
   retries?: number
   /**
    * L1 tx hash that funded this stealth address (USDC Transfer to
-   * depositAddress). Captured by SweepPoller.captureFundingDetails on the
-   * tick that first observes balance > 0. Used by the mobile client as the
-   * authoritative source for "who sent the funds and when".
+   * depositAddress). Captured by TransferListener from the funding Transfer
+   * event log. Used by the mobile client as the authoritative source for
+   * "who sent the funds and when".
    */
   fundingTxHash?: Hex
   /** L1 sender address from the funding Transfer event. */
@@ -107,8 +107,8 @@ export interface IStealthAddressStore {
   ): Promise<void>
 
   /**
-   * Reset a stuck sweeping record back to pending so SweepPoller re-triggers
-   * the sweep on its next tick. Clears the orphaned sweepJobId. After
+   * Reset a stuck sweeping record back to pending so the SweepPoller reconcile
+   * loop re-triggers the sweep. Clears the orphaned sweepJobId. After
    * MAX_RETRIES attempts the record transitions to terminal "failed" instead.
    *
    * Returns:
