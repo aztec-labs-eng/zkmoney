@@ -154,9 +154,10 @@ fn claim(
 ```
 
 - The expensive JWT verification (RSA + SHA-256 + JSON parse + base64) runs in a
-  **standalone zkJWT circuit off-chain**; the contract only recursively verifies
-  the resulting UltraHonk proof (`verify_proof_with_type`, Honk identifier `6`).
-  The circuit's verifying key is pinned by the `VKEY_HASH` constant.
+  **standalone [zkJWT circuit](zkjwt-circuit.md) off-chain**; the contract only
+  recursively verifies the resulting UltraHonk proof (`verify_proof_with_type`,
+  Honk identifier `6`). The circuit's verifying key is pinned by the `VKEY_HASH`
+  constant.
 - **Public outputs** of the proof are
   `[caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id]`. The contract
   matches `pre_email_hash` against `note.hash` (the committed recipient), and

@@ -22,6 +22,7 @@ new specs are drafted before being pulled down here.
 | **Fees** | [`fees/fpc.md`](fees/fpc.md) | ObsidionFPC ZK-sponsored fee payment (`fee_entrypoint_sponsor_zk`, `sponsor_call_zk`) |
 | **Paylink** | [`paylink/paylinks.md`](paylink/paylinks.md) | Paylink escrow system — 4 flavours (direct/email/zkpName/twitter) |
 | | [`paylink/paylink-contracts.md`](paylink/paylink-contracts.md) | On-chain escrow contracts — shared note + library, deposit, per-flavour claim, refund, nullifier model |
+| | [`paylink/zkjwt-circuit.md`](paylink/zkjwt-circuit.md) | The zkJWT Noir circuit — what it constrains, what it delegates to the on-chain allowlist, and what it doesn't check (trust assumptions) |
 | | [`paylink/zkjwt-proof-caching.md`](paylink/zkjwt-proof-caching.md) | Caching + reuse-validating the email flavour's zkJWT proof (registry re-check, TTLs, claim flow) |
 | | [`paylink/paylink-storage.md`](paylink/paylink-storage.md) | Untrusted backend storing the encrypted link payload — trust model, API + validation, dev (JSON) vs staging (DynamoDB) tiers |
 | **Messaging** | [`messaging/xmtp.md`](messaging/xmtp.md) | XMTP off-chain messaging: discovery + transfer notifications |
