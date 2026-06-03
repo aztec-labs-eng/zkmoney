@@ -32,6 +32,7 @@ than repeating them:
 - [The secret key (MSK)](#the-secret-key-msk)
 - [The signing key (passkey)](#the-signing-key-passkey)
 - [The account contract](#the-account-contract)
+- [Contract variants](#contract-variants)
 - [Entrypoints](#entrypoints)
 - [A private contract: deployment and registration](#a-private-contract-deployment-and-registration)
 - [Fee payment (FPC)](#fee-payment-fpc)
@@ -261,6 +262,66 @@ against the witness pubkey.
 Keys are **append-only**: there is `enable_key` (and the setup/recovery paths that call it) but no
 `disable_key`. That is a deliberate decision grounded in the limits of private-state verification —
 see [Security model](#security-model).
+
+---
+
+## Contract variants
+
+There are **three** account contracts under
+[`packages/contracts/contracts/alpha/`](../../packages/contracts/contracts/alpha/). Only the first
+is ever deployed/proven for real users; the other two exist to make testing and gas estimation
+work.
+
+| Contract | Signature check | Purpose |
+| --- | --- | --- |
+| `alpha_account` (`ObsidionAccountAlpha`) | Inline P-256 WebAuthn (`verify_webauthn_p256`) | **Production.** What real accounts run and what real proving uses. |
+| `alpha_account_test` (`ObsidionAccountAlphaTest`) | Inline **ECDSA K256** | **Automated testing** (Maestro/CI). Selected when `IS_TEST_ACCOUNT` is set, so flows run without biometric/passkey prompts. Same `enabled_keys`/`intents_hashes` storage and entrypoints; only the signature scheme differs. |
+| `alpha_account_simulated` (`ObsidionAccountAlphaSimulated`) | **None** (stub) | **Kernelless gas estimation** during simulation. Never proven or deployed. |
+
+### The simulated stub (`alpha_account_simulated`)
+
+This stub exists to make on-device gas estimation **fast**. Simulating against the real contract
+would still execute the expensive P-256 / master-key account-validation circuits during simulation
+just to find out how much gas a transaction will cost. The stub strips those so the kernelless
+simulation stays cheap.
+
+**How it's wired** (all in the SDK `ObsidionWallet`, which mobile uses unchanged):
+
+1. `ObsidionWallet.sendTx` runs a **kernelless pre-simulation** before proving
+   (`ObsidionWallet.ts:921-1000`).
+2. `simulateTx` (`:648`) splits the payload; the entrypoint leg goes to `simulateViaStubEntrypoint`
+   (`:726`), which builds a txRequest with the no-op `StubAlphaAuthProvider` (returns a zeroed
+   `MAX_WITNESS_LEN` witness — `StubAlphaAuthProvider.ts`) and calls `pxe.simulateTx` with a
+   `SimulationOverrides` that re-points the account's `currentContractClassId` to the stub's class
+   (`buildAccountOverrides`, `:2373`).
+3. Because contract overrides are supplied, PXE applies its default **`skipKernels: true`** — the
+   simulation skips kernel proving entirely (no signature work, no master-key check). The stub
+   artifact is loaded once via `getSimulatedAlphaAccountArtifact()`
+   (`packages/contracts/src/services/utils.ts:87`); `alpha_account` and `alpha_account_test` share
+   the same simulated stub.
+4. The result drives two things in `sendTx`: **exact gas limits** (`getGasLimits(simResult)`,
+   replacing an over-allocating fallback) and **authwit capture** (offchain
+   `CallAuthorizationRequest` effects emitted during simulation are re-injected for proving).
+
+**Gas-parity invariant (load-bearing).** The stub strips signature/master-key *verification*, but it
+aims to emit the **same gas-bearing private side effects** as production — nullifiers, note hashes,
+encrypted-log messages, read requests, and public-call counts — so the estimate matches. The stub's
+source documents this per entrypoint (e.g. `_enable_key`'s note write is reproduced inline even
+though `validate_setup` is dropped — [`alpha_account_simulated/src/main.nr`](../../packages/contracts/contracts/alpha/alpha_account_simulated/src/main.nr)).
+If the side effects drift, the simulated `gasUsed` under-counts what proving actually consumes and
+the real (proven) tx fails with *"The gas used exceeds the gas limits."*
+
+> **Known caveat:** the stub's `verify_private_authwit` deliberately **drops** the production storage
+> read (`intents_hashes.at(...).get_note()`) — it surfaced a *"Failed to get a note"* error during
+> mobile simulation — so simulation under-estimates by exactly one read request per
+> `verify_private_authwit` call (`alpha_account_simulated/src/main.nr:270-281`). It's tolerated as
+> long as proving still fits; if a prove ever fails on this, a dummy read request gets added back.
+
+**Real proving is unaffected.** The override applies only to the simulation call;
+`sendTx`'s actual proof is generated against the production `ObsidionAccountAlpha` class with real
+witnesses. On mobile this all runs on-device: the pre-simulation executes against the mobile PXE,
+then native JSI proving runs against production — there is no mobile-specific simulated-stub code,
+the shared SDK path is used as-is.
 
 ---
 
