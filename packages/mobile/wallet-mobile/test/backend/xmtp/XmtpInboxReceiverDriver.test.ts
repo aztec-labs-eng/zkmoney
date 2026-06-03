@@ -984,3 +984,173 @@ describe("streaming/probe fake surface (Unit 1)", () => {
     expect(await xmtp.findConversation("missing")).toBeUndefined()
   })
 })
+
+describe("dirty-signal drain (Unit 3)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("drains only the dirty conversations, not the whole consented set", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convA", messages: [transferMsg("m1", 100)] },
+        { id: "convB", messages: [transferMsg("m2", 150)] },
+      ],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage })
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+    expect(stored.cursors.convB ?? 0).toBe(0) // convB never touched
+    // Targeted drain resolves via findConversation — no full-sweep listConversations.
+    expect(xmtp.counts.listConversations).toBe(0)
+  })
+
+  it("skips an unresolvable dirty id without throwing", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("ghost")
+
+    await expect((driver as any).drainDirty()).resolves.toBeUndefined()
+    expect(receiver.processMessage).not.toHaveBeenCalled()
+  })
+
+  it("drops a denied conversation at the drain-time consent re-check", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)], consent: "denied" }],
+    })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+    expect(receiver.processMessage).not.toHaveBeenCalled()
+  })
+
+  it("drains allowed-consent before unknown under budget pressure", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convU", messages: [transferMsg("mu", 100)], consent: "unknown" },
+        { id: "convA", messages: [transferMsg("ma", 100)], consent: "allowed" },
+      ],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage, verifierBudgetPerCycle: 1 })
+    ;(driver as any).dirtyIds.add("convU")
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+
+    // The single budget slot went to the ALLOWED conversation; the unknown one
+    // was re-queued.
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+    expect(stored.cursors.convU ?? 0).toBe(0)
+    expect((driver as any).dirtyIds.has("convU")).toBe(true)
+  })
+
+  it("caps a drain at the per-drain batch limit and re-queues the overflow", async () => {
+    const convs = Array.from({ length: 25 }, (_, i) => ({
+      id: `c${i}`,
+      messages: [transferMsg(`m${i}`, 100)],
+    }))
+    const xmtp = buildFakeXmtp({ conversations: convs })
+    const receiver = acceptingReceiver()
+    // Budget = batch cap so it ends at 0 and won't auto re-drain (deterministic).
+    const driver = buildDriver({ xmtp, receiver, verifierBudgetPerCycle: 20 })
+    for (const c of convs) (driver as any).dirtyIds.add(c.id)
+
+    await (driver as any).drainDirty()
+
+    // Cap = 20: only 20 synced this drain; the 5 overflow stay dirty.
+    expect(receiver.processMessage).toHaveBeenCalledTimes(20)
+    expect((driver as any).dirtyIds.size).toBe(5)
+  })
+
+  it("coalesces a markDirty burst into one debounced drain", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "a", messages: [transferMsg("ma", 100)] },
+          { id: "b", messages: [transferMsg("mb", 100)] },
+        ],
+      })
+      const receiver = acceptingReceiver()
+      const driver = buildDriver({ xmtp, receiver })
+
+      driver.markDirty("a")
+      driver.markDirty("a") // duplicate within the window
+      driver.markDirty("b")
+      expect(receiver.processMessage).not.toHaveBeenCalled() // debounced, not yet
+
+      await vi.runAllTimersAsync()
+
+      // One drain processed both distinct conversations.
+      expect(receiver.processMessage).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("re-runs once after an in-flight drain when a mark arrives mid-drain (trailing edge)", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convA", messages: [transferMsg("ma", 100)] },
+        { id: "convB", messages: [transferMsg("mb", 100)] },
+      ],
+    })
+    // First processMessage signals it has started, then blocks on `gate` so a
+    // mark can be injected after the first drain's snapshot but before it finishes.
+    let openGate!: () => void
+    const gate = new Promise<void>((r) => (openGate = r))
+    let signalStarted!: () => void
+    const started = new Promise<void>((r) => (signalStarted = r))
+    let calls = 0
+    const receiver: TransferReceiverLike = {
+      processMessage: vi.fn(async (input) => {
+        calls += 1
+        if (calls === 1) {
+          signalStarted()
+          await gate
+        }
+        return { status: "accepted" as const, txHash: input.xmtpMessageId, transaction: {} as any }
+      }),
+    }
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("convA")
+
+    const first = (driver as any).drainDirty() // starts; blocks inside processMessage(convA)
+    await started // snapshot of {convA} is done
+
+    // A mark arrives mid-drain -> deferred via the trailing-edge flag.
+    ;(driver as any).dirtyIds.add("convB")
+    ;(driver as any).requestDrain()
+    expect((driver as any).pendingDrain).toBe(true)
+
+    openGate()
+    await first
+    await new Promise((r) => setTimeout(r, 0)) // let the trailing drain settle
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(2) // convA then convB
+  })
+})

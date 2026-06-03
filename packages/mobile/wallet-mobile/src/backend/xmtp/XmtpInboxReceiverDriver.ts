@@ -96,6 +96,13 @@ const POLL_INTERVAL_MS = 5_000
 const VERIFIER_BUDGET_PER_CYCLE = 50
 const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 
+// Stream-driven dirty drain (Unit 3). Coalesce a burst of markDirty() calls into
+// one drain, and cap how many conversations a single drain syncs so an attacker
+// minting many conversations can't drive unbounded sync work — the overflow
+// stays dirty for the next drain.
+const DRAIN_DEBOUNCE_MS = 250
+const MAX_DIRTY_DRAIN_BATCH = 20
+
 // Hardcoded to match the string the XMTP RN SDK puts on
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
@@ -169,14 +176,28 @@ export class XmtpInboxReceiverDriver {
   private readonly verifierBudgetPerCycle: number
   private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
+  // Single consumer guard: pollOnce (full sweep / probe tick) and drainDirty
+  // (stream-driven) both run through `running`, so only one consumer at a time
+  // writes the cursor map + liveBudget. This is the load-bearing concurrency
+  // invariant — a second unguarded entry point would race the cursor.
   private running = false
   private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
+
+  // ── Stream-driven dirty drain (Units 3-5) ──
+  private readonly dirtyIds = new Set<string>()
+  private drainDebounceHandle: ReturnType<typeof setTimeout> | null = null
+  private pendingDrain = false
+  // Verifier budget shared across triggers, refilled at the top of each full
+  // sweep / probe tick (NOT per call) so a stream drain and a sweep can't each
+  // grab a fresh 50 and silently multiply the DoS bound.
+  private liveBudget: number
 
   constructor(private readonly opts: XmtpInboxReceiverDriverOptions) {
     this.pollIntervalMs = opts.pollIntervalMs ?? POLL_INTERVAL_MS
     this.verifierBudgetPerCycle = opts.verifierBudgetPerCycle ?? VERIFIER_BUDGET_PER_CYCLE
     this.debugEnabled = opts.debug ?? false
+    this.liveBudget = this.verifierBudgetPerCycle
   }
 
   /**
@@ -203,6 +224,13 @@ export class XmtpInboxReceiverDriver {
       clearInterval(this.intervalHandle)
       this.intervalHandle = null
     }
+    if (this.drainDebounceHandle !== null) {
+      clearTimeout(this.drainDebounceHandle)
+      this.drainDebounceHandle = null
+    }
+    // Intentionally do NOT clear dirtyIds: keeping the marks is idempotent and
+    // avoids dropping a late mark across a background/foreground cycle — the
+    // drain re-reads authoritatively, and catch-up on restart re-marks anyway.
   }
 
   /**
@@ -217,7 +245,62 @@ export class XmtpInboxReceiverDriver {
     } catch (err) {
       this.warn("pollOnce threw", err)
     } finally {
-      this.running = false
+      this.afterConsumer()
+    }
+  }
+
+  /**
+   * Mark a conversation as having (possibly) new messages. Called by the stream
+   * fast-path (Unit 4). Coalesces a burst into one debounced drain; the drain
+   * re-reads authoritatively via the cursor and verifies — the mark is only a
+   * "this conversation changed" signal, never trusted content.
+   */
+  markDirty(conversationId: string): void {
+    this.dirtyIds.add(conversationId)
+    if (this.drainDebounceHandle === null) {
+      this.drainDebounceHandle = setTimeout(() => {
+        this.drainDebounceHandle = null
+        this.requestDrain()
+      }, DRAIN_DEBOUNCE_MS)
+    }
+  }
+
+  /**
+   * Release the single-consumer guard and, if a dirty drain was requested while
+   * a consumer was running (trailing-edge coalescing), run it now.
+   */
+  private afterConsumer(): void {
+    this.running = false
+    if (this.pendingDrain) {
+      this.pendingDrain = false
+      void this.drainDirty()
+    }
+  }
+
+  /**
+   * Debounced entry from markDirty. If a consumer (pollOnce or another
+   * drainDirty) is mid-flight, defer via the trailing-edge flag; else run.
+   */
+  private requestDrain(): void {
+    if (this.running) {
+      this.pendingDrain = true
+      return
+    }
+    void this.drainDirty()
+  }
+
+  private async drainDirty(): Promise<void> {
+    if (this.running) {
+      this.pendingDrain = true
+      return
+    }
+    this.running = true
+    try {
+      await this.runDirtyCycle()
+    } catch (err) {
+      this.warn("drainDirty threw", err)
+    } finally {
+      this.afterConsumer()
     }
   }
 
@@ -290,11 +373,15 @@ export class XmtpInboxReceiverDriver {
       ...consented.slice(0, startIdx),
     ]
 
+    // Refill the shared budget at the top of this tick; the sweep and any stream
+    // drains between ticks consume from the same counter.
+    this.liveBudget = this.verifierBudgetPerCycle
     const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
       ordered,
       currentAccount,
-      this.verifierBudgetPerCycle,
+      this.liveBudget,
     )
+    this.liveBudget = budgetRemaining
 
     this.state.resumeConversationId = exhaustedConvId
     await this.persist()
@@ -335,6 +422,98 @@ export class XmtpInboxReceiverDriver {
       }
     }
     return { budgetRemaining: verifierBudget, exhaustedConvId }
+  }
+
+  /**
+   * Drain the dirty set: resolve ids -> live conversations, re-check consent
+   * (allowed before unknown), cap the batch, and run the shared drain loop under
+   * the shared budget. New marks that arrive mid-drain re-accumulate and are
+   * picked up by the trailing-edge re-run.
+   */
+  private async runDirtyCycle(): Promise<void> {
+    await this.loadIfNeeded()
+    const currentAccount = await this.opts.currentAccount()
+    if (!currentAccount) return
+    if (!this.opts.xmtp.isReady()) return
+
+    // Snapshot + clear; marks arriving during the drain re-accumulate here and
+    // are caught by the trailing-edge re-run.
+    const ids = [...this.dirtyIds]
+    this.dirtyIds.clear()
+    if (ids.length === 0) return
+
+    const resolved: Conversation<any>[] = []
+    for (const id of ids) {
+      let conv: Conversation<any> | undefined
+      try {
+        conv = await this.opts.xmtp.findConversation(id)
+      } catch (err) {
+        this.warn("findConversation failed", { id, err })
+        continue
+      }
+      // An unresolvable id (conversation not in the local DB yet) is dropped;
+      // the probe / full sweep picks it up once listConversations sees it.
+      if (conv) resolved.push(conv)
+    }
+    if (resolved.length === 0) return
+
+    const ordered = await this.consentOrdered(resolved)
+    if (ordered.length === 0) return
+
+    // Per-drain sync cap: process at most MAX_DIRTY_DRAIN_BATCH; re-queue the rest.
+    const batch = ordered.slice(0, MAX_DIRTY_DRAIN_BATCH)
+    for (const conv of ordered.slice(MAX_DIRTY_DRAIN_BATCH)) {
+      this.dirtyIds.add(getConvId(conv))
+    }
+
+    const { budgetRemaining, exhaustedConvId } = await this.drainConversations(
+      batch,
+      currentAccount,
+      this.liveBudget,
+    )
+    this.liveBudget = budgetRemaining
+
+    if (exhaustedConvId) {
+      // Budget ran out partway: re-queue the exhausted conversation + the rest of
+      // this batch. Don't trigger an immediate re-drain (it would busy-loop on a
+      // zero budget) — the next sweep / probe tick refreshes the budget.
+      const idx = batch.findIndex((c) => getConvId(c) === exhaustedConvId)
+      if (idx >= 0) for (const conv of batch.slice(idx)) this.dirtyIds.add(getConvId(conv))
+    } else if (this.dirtyIds.size > 0 && this.liveBudget > 0) {
+      // Overflow / new marks remain and budget is left — keep draining.
+      this.pendingDrain = true
+    }
+
+    await this.persist()
+  }
+
+  /**
+   * Re-check consent at drain time and order allowed-consent conversations before
+   * unknown-consent ones, so an unknown-consent flood can't starve allowed
+   * senders for the shared budget. Denied are dropped; a missing/throwing
+   * consentState() is treated as unknown (eligible, low priority).
+   */
+  private async consentOrdered(
+    conversations: Conversation<any>[],
+  ): Promise<Conversation<any>[]> {
+    const allowed: Conversation<any>[] = []
+    const unknown: Conversation<any>[] = []
+    for (const c of conversations) {
+      const asAny = c as unknown as { consentState?: () => Promise<string> }
+      if (typeof asAny.consentState !== "function") {
+        unknown.push(c)
+        continue
+      }
+      try {
+        const state = await asAny.consentState()
+        if (state === "denied") continue
+        if (state === "allowed") allowed.push(c)
+        else unknown.push(c)
+      } catch {
+        unknown.push(c)
+      }
+    }
+    return [...allowed, ...unknown]
   }
 
   /**
