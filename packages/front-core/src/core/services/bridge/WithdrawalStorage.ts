@@ -128,6 +128,16 @@ export class WithdrawalStorage {
     return this.store.list()
   }
 
+  /**
+   * Records in a terminal phase (`done`, `failed`) — the only ones a backup
+   * needs to surface, since in-flight withdrawals resume from their tracker.
+   * Reuses the exported `WITHDRAWAL_TERMINAL_PHASES`; provided for API symmetry
+   * with `DepositStorage.listTerminal()`.
+   */
+  listTerminal(): WithdrawalRecord[] {
+    return this.store.list().filter((r) => WITHDRAWAL_TERMINAL_PHASES.has(r.phase))
+  }
+
   // ============================================================================
   // Writes
   // ============================================================================
@@ -142,6 +152,27 @@ export class WithdrawalStorage {
     const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
     this.indexAddIfPresent(stored)
     return stored
+  }
+
+  /**
+   * Insert a record only if its `localId` key is not already present; otherwise
+   * skip (the live record wins — we never overwrite). Returns `true` when a new
+   * record was inserted, `false` when an existing record was left untouched.
+   *
+   * `load()` runs first because `RecordStorage.getByKey` reads the in-memory Map
+   * without loading; on a fresh process that would read empty and risk
+   * clobbering a live record. Mirrors how `create` / `markMined` load before
+   * reading, and keeps the l2TxHash secondary index in sync on insert.
+   */
+  async insertIfAbsent(record: WithdrawalRecord): Promise<boolean> {
+    await this.load()
+
+    const key = keyForRecord(record)
+    if (this.store.getByKey(key)) return false
+
+    const stored = await this.store.setRecord(key, record)
+    this.indexAddIfPresent(stored)
+    return true
   }
 
   /**

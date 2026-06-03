@@ -141,6 +141,15 @@ export class DepositStorage {
     return this.store.list()
   }
 
+  /**
+   * Records in a terminal phase (`done`, `failed`, `expired`) — the only ones a
+   * backup needs to surface, since in-flight deposits resume from chain rescan.
+   * Keeps the module-private `TERMINAL_ENDTIME_PHASES` set encapsulated.
+   */
+  listTerminal(): DepositRecord[] {
+    return this.store.list().filter((r) => TERMINAL_ENDTIME_PHASES.has(r.phase))
+  }
+
   // ============================================================================
   // Writes
   // ============================================================================
@@ -183,6 +192,25 @@ export class DepositStorage {
     }
 
     return this.store.setRecord(key, next)
+  }
+
+  /**
+   * Insert a record only if its key is not already present; otherwise skip
+   * (the live record wins — we never overwrite). Returns `true` when a new
+   * record was inserted, `false` when an existing record was left untouched.
+   *
+   * `load()` runs first because `RecordStorage.getByKey` reads the in-memory
+   * Map without loading; on a fresh process that would read empty and risk
+   * clobbering a live record. Mirrors how `upsert` loads before reading.
+   */
+  async insertIfAbsent(record: DepositRecord): Promise<boolean> {
+    await this.store.load()
+
+    const key = record.depositAddress.toLowerCase()
+    if (this.store.getByKey(key)) return false
+
+    await this.store.setRecord(key, record)
+    return true
   }
 
   async remove(depositAddress: Address): Promise<void> {
