@@ -362,3 +362,17 @@ export interface ZkProofClaimInput {
     public_inputs: string[]
   }
 }
+
+// ── Benchmark DTOs ───────────────────────────────────────────────────
+// Time-performance benchmark schema (docs/plans/2026-06-03-001). Pure data.
+export type {
+  ThermalState,
+  BenchmarkFlow,
+  BenchmarkSampleStatus,
+  PhaseDurations,
+  BenchmarkSample,
+  BenchmarkProvenance,
+  PhaseStat,
+  FlowSummary,
+  BenchmarkReport,
+} from "./benchmark.js"

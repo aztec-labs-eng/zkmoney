@@ -83,8 +83,11 @@ import {
   PerfBucketAccumulator,
   proveTxWithProgress,
   readPerfLogFlag,
+  readTimingBenchFlag,
   throwIfCancelled,
 } from "./proving-progress-helpers.js"
+import { benchmarkRegistry } from "./benchmark/benchmarkRegistry.js"
+import { benchNow, extractProveTimings } from "./benchmark/proveTimingExtract.js"
 import {
   type InteractionWaitOptions,
   NO_WAIT,
@@ -861,6 +864,12 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     const proveTxPerfLogs = readPerfLogFlag()
+    // Dedicated time-perf benchmark flag (docs/plans/2026-06-03-001, U2).
+    // When off, every benchmark span / registry write below is bypassed.
+    const timingBench = readTimingBenchFlag()
+    // Phase 1b (kernelless pre-simulation) wall-clock, spanned at step 0 below
+    // and handed to the registry's prove-leg contribution after submit.
+    let simPreProveMs = 0
     provingProgress.emitReset()
 
     const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
@@ -922,6 +931,7 @@ export class ObsidionWallet extends BaseWallet {
       // happen BEFORE the fast-path check, so the candidate key the
       // fast-path computes matches the parked key (which was computed
       // post-simulation in the original sendTx call).
+      const t_simPreProve = timingBench ? benchNow() : 0
       const simResult = await this.simulateTx(executionPayload, {
         from: opts.from,
         additionalScopes: opts.additionalScopes,
@@ -930,6 +940,7 @@ export class ObsidionWallet extends BaseWallet {
         skipFeeEnforcement: true,
         fee: { estimateGas: true },
       })
+      if (timingBench) simPreProveMs = benchNow() - t_simPreProve
 
       const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
       const capturedWitnesses = await Promise.all(
@@ -1037,6 +1048,10 @@ export class ObsidionWallet extends BaseWallet {
           }
 
           let provenTx: TxProvingResult
+          // Prove-side benchmark scalars, read+cached in-process BEFORE
+          // `toTx()` (U2) so a benchmarked sample never depends on post-prove
+          // transforms; contributed to the registry after a successful submit.
+          let benchProveScalars: ReturnType<typeof extractProveTimings> = null
           try {
             // Race: whichever happens first wins.
             //   - prove resolves → continue to submit + persist below
@@ -1059,6 +1074,15 @@ export class ObsidionWallet extends BaseWallet {
             }
 
             provenTx = winner
+            // Defensive: extraction must never throw into the send path — a
+            // malformed/unexpected stats shape degrades to `null` (incomplete).
+            if (timingBench) {
+              try {
+                benchProveScalars = extractProveTimings(provenTx.stats?.timings)
+              } catch {
+                benchProveScalars = null
+              }
+            }
           } finally {
             // Clear the marker; the prove outcome is decided. Submit + persist
             // below run after the marker is cleared so suspendCurrentProve sees
@@ -1122,6 +1146,24 @@ export class ObsidionWallet extends BaseWallet {
             throw this.contextualizeError(err, inspect(tx))
           })
           this.log.info(`Sent transaction ${txHash}`)
+
+          // Benchmark prove-leg contribution (U2) — ONLY after a successful
+          // submit, so a tx that proved but failed to submit never finalizes a
+          // sample. Phase 1b (simPreProve) + phases 3/4/5/6 from the cached
+          // stats; `incomplete` when stats were absent (never zeros-as-data).
+          // The registry auto-finalizes once the TEE leg (U3) also reports.
+          if (timingBench) {
+            benchmarkRegistry.contributeProve(opId, {
+              flow: flowKind,
+              simPreProve: simPreProveMs,
+              sync: benchProveScalars?.sync ?? 0,
+              userWitgen: benchProveScalars?.userWitgen ?? 0,
+              kernelWitgen: benchProveScalars?.kernelWitgen ?? 0,
+              proving: benchProveScalars?.proving ?? 0,
+              unaccounted: benchProveScalars?.unaccounted ?? 0,
+              incomplete: benchProveScalars === null,
+            })
+          }
 
           // Submit-then-write: persist the record adjacent to a successful
           // submit. Wrap the persist failure in a typed error so the caller

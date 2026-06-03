@@ -3,8 +3,10 @@ import {
   L1_RPC_URL as CORE_L1_RPC_URL,
   Network,
   TESTNET_NODE_URL,
+  readTimingBenchFlag,
 } from "@obsidion/sdk"
 import * as Device from "expo-device"
+import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
@@ -27,6 +29,23 @@ if (IS_TEST_ACCOUNT && !__DEV__) {
     "EXPO_PUBLIC_IS_TEST_ACCOUNT=true must not ship in a release build. " +
       "Set the EAS production profile to override it, then rebuild. " +
       "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md.",
+  )
+}
+
+// Hard guard for the time-perf benchmark (docs/plans/2026-06-03-001, U6).
+// The benchmark instrumentation is meant to run in a Release build (Debug
+// proving is unrepresentatively slow), so `__DEV__` alone can't gate it — it's
+// false in every Release, including the benchmark one. Instead, a dedicated
+// BENCHMARK build sets `expoConfig.extra.BENCHMARK_BUILD === "true"`. Crash
+// loudly only when the timing flag is active in a Release build that is NOT a
+// benchmark build, so the flag can never silently ship in production (it
+// emits no PII, but the spans add overhead and the export writes files).
+const IS_BENCHMARK_BUILD = Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true"
+if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
+  throw new Error(
+    "EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true must not ship in a non-benchmark release build. " +
+      "Use the dedicated benchmark EAS profile (sets extra.BENCHMARK_BUILD=true), or unset the flag. " +
+      "See docs/plans/2026-06-03-001-feat-ondevice-time-benchmark-plan.md.",
   )
 }
 

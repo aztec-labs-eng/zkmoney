@@ -19,9 +19,9 @@ import { resolveFeePaymentMethod } from "../helpers/feeResolution.js"
 /**
  * Closure that wires an `outerCall` operation to the underlying interaction
  * with the seed / strict-mode / signature capsules supplied by
- * `buildTeeOperation`. Exported so paylink deposit (which dispatches via
- * `wallet.sendTx` directly, not `sendAndWait`) reuses the same shape — see
- * U5 for the deposit branch.
+ * `buildTeeOperation`. Exported so paylink deposit (`prepareDepositSubmit`)
+ * reuses the same shape — both deposit and claim/refund now dispatch through
+ * `sendAndWait` (paylink-create joined as of the 2026-06-03 send unification).
  *
  * The helper throws on any non-outerCall kind: the paylink flow uses
  * `outerCall` exclusively, and a token-side `transfer` / `withdraw` should
@@ -131,7 +131,16 @@ export async function preparePaylinkClaimSubmit(args: {
   // sidecar; the caller dispatches via `this.sendAndWait(...)`.
   const initFn = async () => {
     const { batchCall, sendOpts } = await buildTeeOperation(
-      { wallet, node, paymentMethod: feePaymentMethod },
+      {
+        wallet,
+        node,
+        paymentMethod: feePaymentMethod,
+        // Benchmark correlation (U3) — claim/refund run TEE prep lazily here,
+        // inside the `sendAndWait` initFn. Inert unless the flag + a caller
+        // operationId are both set. Flow tag = the kind (paylink-claim/refund).
+        operationId: options?.operationId,
+        benchmarkFlow: options?.kind,
+      },
       batchSender,
       {
         tokenContract,

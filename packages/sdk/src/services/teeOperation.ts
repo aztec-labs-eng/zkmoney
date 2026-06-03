@@ -39,6 +39,9 @@ import {
   type OutboxExit,
   type TeeSigner,
 } from "@oxide/oxide-lib/types.js"
+import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
+import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
 // Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
 // can consume it without depending on `@oxide/oxide-lib` directly. Per the
@@ -275,6 +278,14 @@ export async function buildTeeOperation(
   const { wallet, node, paymentMethod } = ctx
   const fee = paymentMethod ? { paymentMethod } : undefined
 
+  // Time-perf benchmark TEE-leg spans (docs/plans/2026-06-03-001, U3). Active
+  // only when the flag is on AND the caller threaded a benchmark operationId
+  // onto the ctx. Phase 1a = the simulateTx below; phase 2 = signTokenOperation.
+  // Contributed to the registry before return; never throws into the flow.
+  const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
+  let simTeeMs = 0
+  let enclaveMs = 0
+
   // Union `args.additionalScopes` with the per-op `additionalScopes` carried
   // by `outerCall` operations. Both feed the sim's key-validation oracle and
   // the returned `sendOpts.additionalScopes` (so the caller's `.send()` sees
@@ -297,10 +308,12 @@ export async function buildTeeOperation(
   }
 
   const simPayload = await new BatchCall(wallet, simBatchCalls).request({ fee })
+  const t_simTee = timingBench ? benchNow() : 0
   const simResult = await wallet.simulateTx(
     simPayload,
     toSimulateOptions({ from: batchSender, fee, additionalScopes }),
   )
+  if (timingBench) simTeeMs = benchNow() - t_simTee
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
   const anchorBlockHash = await anchorBlockHeader.hash()
 
@@ -374,7 +387,9 @@ export async function buildTeeOperation(
     exits: exits.length,
     anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
   })
+  const t_enclave = timingBench ? benchNow() : 0
   const signOutput = await signer.signTokenOperation(tokenOperation)
+  if (timingBench) enclaveMs = benchNow() - t_enclave
   // Post-sign: shape only. Signature bytes / requiredNullifiers / teeNotes
   // are nullifier-material-bearing (per this function's INVARIANT) and must
   // not be logged.
@@ -471,6 +486,17 @@ export async function buildTeeOperation(
     dummyCapsules: dummyCapsules.length,
     withdrawalSigCapsules: withdrawalSigCapsules.length,
   })
+  // Benchmark TEE-leg contribution (U3). The registry auto-finalizes once the
+  // prove leg (sendTx) reports for the same operationId. `contributeTee` is
+  // internally defensive — it never throws into this flow.
+  if (timingBench && ctx.operationId) {
+    benchmarkRegistry.contributeTee(ctx.operationId, {
+      flow: ctx.benchmarkFlow ?? "send",
+      simTee: simTeeMs,
+      enclave: enclaveMs,
+    })
+  }
+
   return {
     batchCall: new BatchCall(wallet, realBatchCalls),
     sendOpts: { fee, additionalScopes },

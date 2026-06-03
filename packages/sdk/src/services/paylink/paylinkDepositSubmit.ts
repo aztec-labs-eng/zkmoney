@@ -96,7 +96,16 @@ export async function prepareDepositSubmit(args: {
   )
 
   const { batchCall, sendOpts } = await buildTeeOperation(
-    { wallet, node, paymentMethod: feePaymentMethod },
+    {
+      wallet,
+      node,
+      paymentMethod: feePaymentMethod,
+      // Benchmark correlation (U3) — create's TEE prep runs here, eagerly,
+      // before `createPaylinkContract`'s trivial `sendAndWait` initFn. Inert
+      // unless the flag + a caller operationId are both set.
+      operationId: options?.operationId,
+      benchmarkFlow: options?.kind,
+    },
     sender,
     {
       tokenContract,

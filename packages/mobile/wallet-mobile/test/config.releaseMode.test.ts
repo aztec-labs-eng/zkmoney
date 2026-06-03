@@ -13,13 +13,21 @@ vi.mock("expo-device", () => ({
   isDevice: false,
 }))
 
-// Stub the SDK constants config.ts pulls — these are unrelated to the
-// assertion under test but must resolve for the import to succeed.
+// `expo-constants` is read by the timing-bench guard; default to a
+// non-benchmark build so that guard stays inert in these IS_TEST_ACCOUNT cases.
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { extra: { BENCHMARK_BUILD: "false" } } },
+}))
+
+// Stub the SDK exports config.ts pulls — unrelated to the assertion under
+// test but must resolve for the import to succeed. `readTimingBenchFlag`
+// returns false so the timing-bench guard never fires in these cases.
 vi.mock("@obsidion/sdk", () => ({
   AZTEC_NODE_URL: "http://localhost:8080",
   L1_RPC_URL: { LOCAL: "http://localhost:8545" },
   Network: { SANDBOX: "sandbox", TESTNET: "testnet" },
   TESTNET_NODE_URL: "http://testnet:8080",
+  readTimingBenchFlag: () => false,
 }))
 
 const ORIGINAL_ENV = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT
