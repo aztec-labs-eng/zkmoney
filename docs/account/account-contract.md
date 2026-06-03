@@ -1,3 +1,7 @@
+---
+title: Account
+---
+
 # ObsidionAccountAlpha
 
 Non-modular account contract optimized for the upcoming Aztec alpha.
