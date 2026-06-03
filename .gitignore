@@ -62,7 +62,7 @@ paylink-refunds.json
 *benchmark*.json
 CLAUDE.md
 .mcp.json
-.claude
+.claude/settings.local.json
 
 .context/
 
