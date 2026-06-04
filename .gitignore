@@ -73,3 +73,6 @@ CLAUDE.md
 /docs/reviews/
 /docs/futurework/
 /docs/feedback
+
+# seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
+staging-secrets-backup-*.txt
