@@ -1,5 +1,5 @@
 ---
-title: aztec-react-native-prover
+title: Aztec React Native Prover
 ---
 # aztec-react-native-prover
 
