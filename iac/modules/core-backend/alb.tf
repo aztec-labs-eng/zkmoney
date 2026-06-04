@@ -38,23 +38,22 @@ resource "aws_security_group" "alb" {
   # Restricted ingress — only the supplied prefix lists (typically the
   # CloudFront origin-facing managed prefix list). Direct ALB hostname
   # hits from non-CloudFront sources get TCP RST.
+  #
+  # 443 ONLY — deliberately no port-80 twin of this rule, for two reasons:
+  # 1. A prefix-list rule counts against the rules-per-SG quota (default 60)
+  #    by the list's ENTRY COUNT. The CloudFront origin-facing list weighs
+  #    ~55, so a second rule referencing it exceeds the quota
+  #    (RulesPerSecurityGroupLimitExceeded on the first staging apply).
+  # 2. It would never match anyway: every cloudfront-origin distribution
+  #    reaches this ALB with origin_protocol_policy = "https-only", so
+  #    CloudFront never dials port 80. The HTTP->HTTPS redirect listener
+  #    only serves the world-open mode (above).
   dynamic "ingress" {
     for_each = local.alb_ingress_restricted ? [1] : []
     content {
       description     = "HTTPS from supplied prefix lists"
       from_port       = 443
       to_port         = 443
-      protocol        = "tcp"
-      prefix_list_ids = var.alb_ingress_prefix_list_ids
-    }
-  }
-
-  dynamic "ingress" {
-    for_each = local.alb_ingress_restricted ? [1] : []
-    content {
-      description     = "HTTP redirect (from same prefix lists)"
-      from_port       = 80
-      to_port         = 80
       protocol        = "tcp"
       prefix_list_ids = var.alb_ingress_prefix_list_ids
     }

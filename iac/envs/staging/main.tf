@@ -548,8 +548,9 @@ module "waf_cloudfront" {
     aws = aws.us_east_1
   }
 
-  name        = "${local.name_prefix}-cloudfront"
-  description = "CloudFront WAF (ens-gateway distribution today; future cacheable HTTP services)"
+  name = "${local.name_prefix}-cloudfront"
+  # NOTE: WAFv2 descriptions reject parens/semicolons — pattern ^[\w+=:#@/\-,\.][\w+=:#@/\-,\.\s]+...$
+  description = "CloudFront WAF - ens-gateway distribution today, future cacheable HTTP services"
   scope       = "CLOUDFRONT"
 
   rate_limit_per_5min = 5000 # CCIP-Read traffic is heavier per IP than direct ALB
@@ -680,8 +681,9 @@ module "mailgun_consumer" {
   env = {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    MAILGUN_PARAMETER_PATH  = module.secrets["mailgun-deliver"].path_prefix
+    # AWS_REGION is a Lambda RESERVED key (runtime injects it) — setting it
+    # fails CreateFunction. ECS task defs (above) still set it explicitly.
+    MAILGUN_PARAMETER_PATH = module.secrets["mailgun-deliver"].path_prefix
   }
 
   # Mailgun has per-account rate limits. Cap concurrency so a queue burst
@@ -732,7 +734,7 @@ module "paylink_get" {
   timeout_seconds = 5
 
   env = {
-    AWS_REGION    = var.aws_region
+    # AWS_REGION omitted — Lambda reserved key, injected by the runtime.
     PAYLINK_TABLE = module.paylink_table.name
   }
 
@@ -756,7 +758,7 @@ module "paylink_store" {
   timeout_seconds = 5
 
   env = {
-    AWS_REGION       = var.aws_region
+    # AWS_REGION omitted — Lambda reserved key, injected by the runtime.
     PAYLINK_TABLE    = module.paylink_table.name
     PAYLINK_TTL_DAYS = "30"
   }
