@@ -186,7 +186,12 @@ jobs:
 
       # Sequential image builds share the deps-stage layer cache, so the
       # second and third builds reuse most of the work from the first.
-      # GHA cache backs the layers across workflow runs.
+      # An ECR registry cache (obsidion-staging-buildcache, MUTABLE repo —
+      # see iac/envs/staging module.ecr_buildcache) backs the layers across
+      # runs: the GHA cache backend's 10 GB budget can't hold this
+      # monorepo's deps stage, and a mode=max export to it crawled 30+ min
+      # before wedging on the first staging build. image-manifest=true +
+      # oci-mediatypes=true are required by ECR for cache manifests.
       - name: Build + push (fees)
         uses: docker/build-push-action@v6
         with:
@@ -197,8 +202,8 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend,mode=max,image-manifest=true,oci-mediatypes=true
 
       - name: Build + push (ens-gateway)
         uses: docker/build-push-action@v6
@@ -210,8 +215,8 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:ens-gateway-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend,mode=max,image-manifest=true,oci-mediatypes=true
 
       - name: Build + push (email-registry)
         uses: docker/build-push-action@v6
@@ -223,8 +228,8 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend,mode=max,image-manifest=true,oci-mediatypes=true
 
       - name: Build + push (bridge-relayer)
         uses: docker/build-push-action@v6
@@ -236,8 +241,8 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:bridge-relayer-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
+          cache-to: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend,mode=max,image-manifest=true,oci-mediatypes=true
 
       - name: Summary
         run: |

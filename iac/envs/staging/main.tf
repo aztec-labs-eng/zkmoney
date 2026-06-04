@@ -168,6 +168,23 @@ module "ecr" {
   name   = local.name_prefix
 }
 
+# Buildx registry cache for deploy-backend-staging. Separate MUTABLE repo:
+# the cache manifest tag (`staging-backend`) is overwritten on every build,
+# which the IMMUTABLE image repo above forbids. Registry cache replaces the
+# GHA cache backend, whose 10 GB budget can't hold this monorepo's deps
+# stage (a single mode=max export both exceeded it and crawled for 30+ min
+# on the first staging build). Blob reuse means steady-state exports only
+# upload changed layers. The module's untagged-after-1-day lifecycle rule
+# garbage-collects superseded cache blobs.
+module "ecr_buildcache" {
+  source = "../../modules/ecr-repo"
+  name   = "${local.name_prefix}-buildcache"
+
+  image_tag_mutability = "MUTABLE"
+  # One overwritten tag per cache scope — no need for deep retention.
+  keep_image_count = 10
+}
+
 # ─── Private DNS for in-VPC service-to-service calls ─────────────────────────
 # One namespace per tier. Internal services (bridge-relayer today) register
 # under it; callers reach them at <service>.<namespace>:<port>.
