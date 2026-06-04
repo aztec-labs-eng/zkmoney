@@ -19,7 +19,7 @@ struct OnboardingV2VerifyPasskeyView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            RadialPurpleBackground()
+            PurpleBlueGradientBackground()
 
             VStack(spacing: 32) {
                 VStack(spacing: 24) {

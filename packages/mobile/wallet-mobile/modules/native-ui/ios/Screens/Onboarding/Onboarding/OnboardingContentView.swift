@@ -379,81 +379,45 @@ struct OnboardingContentView: View {
     // MARK: - Claim Tag
 
     private var claimTagView: some View {
-        VStack(spacing: 0) {
-            Spacer()
+        ZStack(alignment: .top) {
+            PurpleBlueGradientBackground()
 
-            Image("onboarding-diamond", bundle: NativeUIBundle.bundle)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(height: 240)
-                .clipped()
-                .padding(.horizontal, 24)
+            VStack(spacing: 32) {
+                VStack(spacing: 24) {
+                    ClaimTagHeroView()
 
-            Spacer()
-                .frame(height: 24)
+                    VStack(spacing: 16) {
+                        Text("Claim your free @tag")
+                            .font(.appDisplay)
+                            .tracking(0.3)
+                            .foregroundStyle(titleGradient)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity)
 
-            Text("Claim your free\nzk.money @tag")
-                .font(.appDisplay)
-                .tracking(32 * 0.0094)
-                .foregroundStyle(titleGradient)
-                .multilineTextAlignment(.center)
-                .lineSpacing(4)
-                .padding(.horizontal, 24)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Payment tag")
+                                .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                                .foregroundColor(AppTheme.secondaryText)
+                                .frame(maxWidth: .infinity, alignment: .leading)
 
-            Spacer()
-                .frame(height: 24)
+                            tagInputField
 
-            // Tag input field
-            HStack(spacing: 0) {
-                Text("@")
-                    .font(.appSectionHeadMedium)
-                    .foregroundColor(Color(hex: "#B3B3B3"))
-
-                TextField("choose your tag", text: Binding(
-                    get: { viewModel.tagInput },
-                    set: { newValue in
-                        let lowered = newValue.lowercased()
-                        onTagInputChanged?(lowered)
+                            if !viewModel.tagError.isEmpty {
+                                Text(viewModel.tagError)
+                                    .font(.appBodySmall)
+                                    .foregroundColor(.red)
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
                     }
-                ))
-                .font(.appSectionHeadMedium)
-                .foregroundColor(.white)
-                .autocapitalization(.none)
-                .disableAutocorrection(true)
-                .textInputAutocapitalization(.never)
-                .focused($isTagFieldFocused)
+                }
+                .frame(maxWidth: .infinity)
 
-                Text(".zk.money")
-                    .font(.appSectionHeadMedium)
-                    .foregroundColor(Color(hex: "#B3B3B3"))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(Color(hex: "#1A1A1A"))
-            .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(
-                        !viewModel.tagError.isEmpty ? Color.red : Color(hex: "#2A2A2A"),
-                        lineWidth: 1
-                    )
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-            .padding(.horizontal, 24)
+                Spacer(minLength: 0)
 
-            // Error text
-            if !viewModel.tagError.isEmpty {
-                Text(viewModel.tagError)
-                    .font(.appBodySmall)
-                    .foregroundColor(.red)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 28)
-                    .padding(.top, 8)
-            }
-
-            Spacer()
-
-            VStack(spacing: 24) {
                 Button(action: {
                     // Drop focus before navigating away so the keyboard
                     // dismisses with the screen transition.
@@ -470,34 +434,76 @@ struct OnboardingContentView: View {
                             .foregroundColor(.white)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
+                    .frame(height: 56)
                     .background(purpleCyanGradient)
                     .clipShape(Capsule())
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .disabled(viewModel.tagInput.count < 3 || viewModel.isRegistering)
                 .opacity(viewModel.tagInput.count < 3 || viewModel.isRegistering ? 0.4 : 1.0)
-
-                Button(action: {
-                    isTagFieldFocused = false
-                    onMaybeLater?()
-                }) {
-                    Text("Maybe later")
-                        .font(.appCardTitleMedium)
-                        .foregroundColor(Color(hex: "#B3B3B3"))
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .disabled(viewModel.isRegistering)
+                .frame(width: 354)
             }
             .padding(.horizontal, 24)
+            .padding(.top, 64)
             .padding(.bottom, 40)
+
+            // Top-right close button — skips the tag-claim step.
+            HStack {
+                Spacer()
+                GlassCircleButton(action: {
+                    isTagFieldFocused = false
+                    onMaybeLater?()
+                }, accessibilityLabel: "Close") {
+                    Image(systemName: "xmark")
+                        .font(.appBodySemibold)
+                        .foregroundColor(.white)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 13)
         }
-        .background(onboardingBackground)
+        .colorScheme(.dark)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                 isTagFieldFocused = true
             }
         }
+    }
+
+    private var tagInputField: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text("@")
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+
+                TextField("", text: Binding(
+                    get: { viewModel.tagInput },
+                    set: { newValue in onTagInputChanged?(newValue.lowercased()) }
+                ))
+                .font(.appCardTitleMedium)
+                .foregroundColor(AppTheme.primaryText)
+                .tint(AppTheme.cardGradientStart)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                .textInputAutocapitalization(.never)
+                .focused($isTagFieldFocused)
+            }
+
+            Spacer(minLength: 8)
+
+            Text(".zk.money")
+                .font(.appCardTitleMedium)
+                .foregroundColor(AppTheme.secondaryText)
+        }
+        .padding(.vertical, 4)
+        .padding(12)
+        .background(Color.white.opacity(0.05))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(viewModel.tagError.isEmpty ? Color.clear : Color.red, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: - Shared Background
@@ -527,6 +533,110 @@ struct OnboardingContentView: View {
                 .offset(x: -249, y: -254)
                 .ignoresSafeArea()
         }
+    }
+}
+
+// MARK: - Claim Tag Hero (glassy @ speech bubble)
+
+/// The Figma claim-tag hero: a clear-glass speech bubble — a faintly lifted
+/// translucent fill so the background gradient reads straight through it, a
+/// bright top-left edge, and a white `@` glyph in its upper-left. Rendered as
+/// SwiftUI shapes (rather than a flat asset). Natural size 261.858 × 104.805
+/// (matches the Figma node, whose fill is `white` at 10% opacity).
+private struct ClaimTagHeroView: View {
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            // Clear glass: a faint white lift so the gradient shows through
+            // (matches the Figma fill of white @ 10% — no heavy frosting).
+            ClaimTagBubbleShape()
+                .fill(Color.white.opacity(0.10))
+
+            // Bright top-left → faint bottom-right glass edge.
+            ClaimTagBubbleShape()
+                .stroke(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+
+            // White `@` glyph, upper-left (Figma offset within the bubble).
+            ClaimTagAtShape()
+                .stroke(
+                    Color.white,
+                    style: StrokeStyle(lineWidth: 3.2151, lineCap: .round, lineJoin: .round)
+                )
+                .frame(width: 39.7039, height: 41.0611)
+                .offset(x: 21.7, y: 19.2)
+        }
+        .frame(width: 261.858, height: 104.805)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Speech-bubble outline (rounded rect + bottom-right tail), transcribed from
+/// the Figma vector. Coordinates are in the 261.858 × 104.805 design space and
+/// scaled to fit whatever rect the shape is drawn into.
+private struct ClaimTagBubbleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 261.858
+        let sy = rect.height / 104.805
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        path.move(to: p(0, 9.64532))
+        path.addCurve(to: p(9.64539, 0), control1: p(0, 4.31837), control2: p(4.31844, 0))
+        path.addLine(to: p(252.212, 0))
+        path.addCurve(to: p(261.858, 9.64531), control1: p(257.539, 0), control2: p(261.858, 4.31835))
+        path.addLine(to: p(261.858, 69.6768))
+        path.addCurve(to: p(252.212, 79.3221), control1: p(261.858, 75.0038), control2: p(257.539, 79.3221))
+        path.addLine(to: p(229.638, 79.3221))
+        path.addCurve(to: p(226.511, 83.2843), control1: p(227.56, 79.3221), control2: p(226.028, 81.2634))
+        path.addLine(to: p(230.046, 98.083))
+        path.addCurve(to: p(225.476, 101.703), control1: p(230.681, 100.742), control2: p(227.919, 102.93))
+        path.addLine(to: p(182.273, 80.0061))
+        path.addCurve(to: p(179.387, 79.3221), control1: p(181.378, 79.5563), control2: p(180.39, 79.3221))
+        path.addLine(to: p(9.6454, 79.3221))
+        path.addCurve(to: p(0, 69.6768), control1: p(4.31844, 79.3221), control2: p(0, 75.0038))
+        path.addLine(to: p(0, 9.64532))
+        path.closeSubpath()
+        return path
+    }
+}
+
+/// The `@` glyph as two open stroke subpaths, transcribed from the Figma
+/// vector. Design space 39.7039 × 41.0611.
+private struct ClaimTagAtShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 39.7039
+        let sy = rect.height / 41.0611
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+        }
+        var path = Path()
+        // Inner hook of the "a".
+        path.move(to: p(26.2828, 15.4011))
+        path.addCurve(to: p(19.7171, 11.4095), control1: p(24.8598, 13.3457), control2: p(22.2052, 11.6342))
+        path.addCurve(to: p(13.0959, 14.2083), control1: p(17.2289, 11.1848), control2: p(14.627, 12.2333))
+        path.addCurve(to: p(11.2707, 20.3718), control1: p(11.7589, 15.9337), control2: p(11.2929, 18.1916))
+        path.addCurve(to: p(13.3816, 27.4868), control1: p(11.2457, 22.8933), control2: p(11.8116, 25.5118))
+        path.addCurve(to: p(20.086, 29.9111), control1: p(14.9516, 29.4618), control2: p(17.6173, 30.4298))
+        path.addCurve(to: p(26.2828, 22.126), control1: p(25.6087, 28.7461), control2: p(25.9194, 23.99))
+        // Outer ring + stem.
+        path.move(to: p(27.6367, 12.8279))
+        path.addCurve(to: p(26.5436, 23.5202), control1: p(25.7994, 17.9314), control2: p(25.9667, 20.0779))
+        path.addCurve(to: p(29.4201, 28.81), control1: p(26.8876, 25.5701), control2: p(27.6005, 27.8031))
+        path.addCurve(to: p(34.8402, 28.0194), control1: p(31.1177, 29.7503), control2: p(33.3534, 29.2677))
+        path.addCurve(to: p(37.6307, 23.0182), control1: p(36.327, 26.7712), control2: p(37.1675, 24.9044))
+        path.addCurve(to: p(33.1121, 6.86046), control1: p(39.026, 17.3429), control2: p(37.2174, 11.0157))
+        path.addCurve(to: p(17.0154, 1.9119), control1: p(29.0013, 2.70245), control2: p(22.7573, 0.82178))
+        path.addCurve(to: p(3.66487, 12.2667), control1: p(11.2736, 3.00203), control2: p(6.1863, 6.99361))
+        path.addCurve(to: p(2.88542, 28.8599), control1: p(1.14344, 17.5398), control2: p(1.00752, 23.3288))
+        path.addCurve(to: p(29.0318, 38.0719), control1: p(7.03788, 41.0926), control2: p(22.7074, 40.438))
+        return path
     }
 }
 
