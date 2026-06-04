@@ -2,5 +2,6 @@
   "readableLineLength": false,
   "showInlineTitle": false,
   "propertiesInDocument": "hidden",
-  "useMarkdownLinks": true
+  "useMarkdownLinks": true,
+  "alwaysUpdateLinks": true
 }
