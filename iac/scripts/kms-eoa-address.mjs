@@ -15,7 +15,15 @@
  */
 
 import { execFileSync } from "node:child_process"
-import { keccak256, toHex } from "viem"
+import { createRequire } from "node:module"
+
+// `viem` isn't installed at the repo root, and ESM resolution walks up from
+// THIS file's directory (iac/scripts/ -> root), not from cwd — so a bare
+// `import "viem"` fails no matter where you run the script from. Borrow the
+// copy hoisted into packages/backend instead (viem ships CJS, so require()
+// works).
+const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
+const { keccak256, toHex } = require("viem")
 
 const keyId = process.argv[2]
 if (!keyId) {
@@ -23,7 +31,12 @@ if (!keyId) {
   process.exit(1)
 }
 
-const region = process.env.AWS_REGION ?? "us-east-1"
+// Region preference: explicit env > the region embedded in a full key ARN
+// (arn:aws:kms:<region>:...) > eu-west-2 (every tier's home region, per the
+// staging runbook header). The old bare us-east-1 fallback looked the key up
+// in the wrong region when invoked exactly as the runbook examples show.
+const arnRegion = /^arn:aws:kms:([a-z0-9-]+):/.exec(keyId)?.[1]
+const region = process.env.AWS_REGION ?? arnRegion ?? "eu-west-2"
 
 // Pull the public key via the AWS CLI rather than wire up the SDK + auth chain
 // for one call. The CLI uses the same credential resolution.
