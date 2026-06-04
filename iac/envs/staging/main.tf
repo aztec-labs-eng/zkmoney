@@ -94,13 +94,14 @@ locals {
       # L1_RPC_URL comes from /common/.
       # DATABASE_URL patched in by rds-bootstrap.sh.
       # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.
-      # L1_WS_URL is deliberately NOT declared: it's an optional websocket
-      # endpoint for Transfer-event deposit detection; unset, the gateway
-      # falls back to HTTP polling (dev runs the same fallback). Declaring
-      # it would create a "REPLACE" shell which is truthy — config.ts would
-      # pass it to the ws transport verbatim and break the listener. If you
-      # ever want ws detection, declare it AND seed a real wss:// URL in the
-      # same change.
+      # Optional websocket endpoint for Transfer-event deposit detection
+      # (#321). Unset/absent, the gateway falls back to HTTP polling (dev
+      # runs the fallback). CAUTION: never leave this at "REPLACE" — the
+      # sentinel is truthy and config.ts hands it to the ws transport
+      # verbatim, breaking the listener. seed-staging-secrets.sh derives a
+      # wss:// value from L1_RPC_URL on Alchemy RPCs, else warns; set
+      # manually (or delete the param) on non-Alchemy providers.
+      L1_WS_URL = "L1 websocket RPC (wss://) for Transfer-event detection; optional — HTTP polling fallback when absent"
     }
   }
 }

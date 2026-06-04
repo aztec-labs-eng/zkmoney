@@ -318,6 +318,39 @@ copy_from_dev "bridge-relayer/TEE_BACKEND"           "Oxide TEE signer backend (
 copy_from_dev "bridge-relayer/TEE_ENCLAVE_HTTP_URL"  "Oxide TEE enclave HTTP endpoint"
 copy_from_dev "ens-gateway/ROLLUP_ID"                "L2 rollup ID"
 
+# ── 3b. ens-gateway L1_WS_URL (copy from dev; never force-rotated) ───────────
+# Optional websocket endpoint for Transfer-event deposit detection (#321).
+# Dev's value was hand-created in SSM (it predates this script knowing the
+# key). NOT rotated on --force: an operator may have pointed staging at its
+# own provider/app — rotating keys is no reason to clobber an endpoint.
+# Fallbacks if dev is missing it: derive from an Alchemy L1_RPC_URL (the wss
+# endpoint is the https endpoint with the scheme swapped), else warn. Never
+# leave this at REPLACE ("REPLACE" is truthy and breaks the gateway's ws
+# transport — see envs/staging/main.tf).
+
+ws_path="ens-gateway/L1_WS_URL"
+ws_current=""
+if ws_current=$(staging_aws ssm get-parameter --with-decryption \
+                  --name "/obsidion/staging/$ws_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
+
+if [ -n "$ws_current" ] && [ "$ws_current" != "REPLACE" ]; then
+  echo "  ⏭  keeping operator-set value (not rotated even with --force): /obsidion/staging/$ws_path"
+elif dev_ws=$(dev_aws ssm get-parameter --with-decryption \
+                --name "/obsidion/dev/$ws_path" --query Parameter.Value --output text 2>/dev/null) \
+     && [ -n "$dev_ws" ] && [ "$dev_ws" != "REPLACE" ]; then
+  seed_param "$ws_path" "$dev_ws" "L1 websocket RPC (copied from dev)"
+else
+  rpc_for_ws=$(staging_aws ssm get-parameter --with-decryption \
+                 --name "/obsidion/staging/common/L1_RPC_URL" --query Parameter.Value --output text 2>/dev/null || true)
+  if [[ "$rpc_for_ws" == https://*.alchemy.com/* ]]; then
+    seed_param "$ws_path" "wss://${rpc_for_ws#https://}" "L1 websocket RPC (derived from Alchemy L1_RPC_URL)"
+  else
+    echo "  ⚠  no dev value and L1_RPC_URL is not an Alchemy https URL — cannot derive."
+    echo "     Set /obsidion/staging/$ws_path manually (or DELETE the param to use"
+    echo "     the HTTP-poll fallback; do not leave it at REPLACE)."
+  fi
+fi
+
 # ── 4. Per-tier hardcoded strings ─────────────────────────────────────────────
 
 echo
