@@ -169,7 +169,7 @@ When upgrading to a new Aztec SDK version, follow these steps.
 
 ### 1. Resolve the exact Noir commit
 
-See [BBJS.md § Resolve the exact Noir commit](./BBJS.md#1-resolve-the-exact-noir-commit) for
+See [BBJS.md § Resolve the exact Noir commit](bb-rn-js.md#1-resolve-the-exact-noir-commit) for
 the full process. **Always use the exact submodule commit hash, never a Noir git tag** — the tag
 and the submodule can point to different commits with incompatible serialization formats.
 
@@ -195,7 +195,7 @@ noirc_printable_type = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
 ### 3. Pin transitive dependencies if needed
 
 Check noir's `Cargo.lock` at the target commit and pin only what breaks. See
-[BBJS.md § Pin transitive dependencies](./BBJS.md#3-pin-transitive-dependencies-if-needed).
+[BBJS.md § Pin transitive dependencies](bb-rn-js.md#3-pin-transitive-dependencies-if-needed).
 Typically only `keccak` needs pinning.
 
 ### 4. Regenerate `Cargo.lock`

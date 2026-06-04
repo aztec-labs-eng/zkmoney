@@ -1,5 +1,5 @@
 ---
-title: Quick Start: Building the Obsidion Mobile Wallet
+title: "Quick Start: Building the Obsidion Mobile Wallet"
 ---
 # Quick Start Guide: Building Obsidion Mobile Wallet
 

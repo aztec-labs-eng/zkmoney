@@ -181,12 +181,12 @@ Benefits:
 ### With Foundation
 
 The mobile foundation fork uses `BarretenbergApiNative` for crypto operations. See
-[FOUNDATION.md](./FOUNDATION.md).
+[foundation.md](foundation.md).
 
 ### With Prover
 
 The `BBRNPrivateKernelProver` uses `BarretenbergApiNative` directly for proof generation. See
-[PROVER.md](./PROVER.md).
+[native-prover.md](native-prover.md).
 
 ---
 
