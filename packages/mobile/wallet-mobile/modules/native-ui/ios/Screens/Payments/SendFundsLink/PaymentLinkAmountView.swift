@@ -245,12 +245,11 @@ struct ProtectPaymentSection: View {
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 12) {
-                BindingChip(
-                    title: PaymentBindingType.xHandle.label,
-                    isSelected: bindingType == .xHandle,
-                    accessibilityIdentifier: "pill-x",
-                    action: { bindingType = .xHandle }
-                )
+                // X-handle binding is hidden until the claim path supports it
+                // (the TS side currently rejects `validationType == "x"` with
+                // "x protection not yet supported"). The `.xHandle` enum case
+                // and bridge plumbing are left intact — re-add the chip below
+                // to bring it back once backend support lands.
                 BindingChip(
                     title: PaymentBindingType.email.label,
                     isSelected: bindingType == .email,
