@@ -1,8 +1,11 @@
+---
+title: zkJWT Proof Caching
+---
 # zkJWT Proof Caching
 
 Claiming an **email paylink** means proving — in zero knowledge — that you signed in to the email
 the link was bound to. That proof is a UltraHonk proof of a standalone
-**[zkJWT circuit](../../packages//contracts/circuits/zkJWT)** (RSA + SHA-256 + JSON parse over the
+**[zkJWT circuit](../../packages/contracts/circuits/zkJWT)** (RSA + SHA-256 + JSON parse over the
 Google/Apple ID token), and it is expensive to generate on a phone. So the app **caches the proof
 and reuses it**: one sign-in can settle many claims to the same identity, OAuth-free.
 
@@ -66,11 +69,11 @@ cryptographically bound to the address that signed in.** A cached bundle is only
 - `@obsidion/zkjwt/state` — the service state (`idle` / `proving` / `cached` / `error`).
 - `@obsidion/zkjwt/proof-cache` — a `Record<commitment, ProofBundle>`.
 
-The cache is **keyed by `commitment` (`pre_email_hash`)**, holds at most `MAX_CACHED_PROOFS = 10`,  
-and evicts the oldest by `cachedAt` when full. So a user who has signed in once can hold valid  
+The cache is **keyed by `commitment` (`pre_email_hash`)**, holds at most `MAX_CACHED_PROOFS = 10`,
+and evicts the oldest by `cachedAt` when full. So a user who has signed in once can hold valid
 proofs for several different email paylinks at the same time.
 
-## 4. Reuse validation 
+## 4. Reuse validation
 
 `getCachedZkProof(caller, commitment)` is the gate the claim path goes through. It loads the bundle
 for that commitment, rejects it if `metadata.callerAddress` differs, then runs `classifyBundle`,

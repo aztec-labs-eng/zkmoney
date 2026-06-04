@@ -1,6 +1,5 @@
 ---
 title: Paylink Storage
-status: Not Implemented
 ---
 # Paylink Storage
 
@@ -16,6 +15,20 @@ contracts the decrypted payload points at see [`paylink-contracts.md`](paylink-c
 > `packages/backend/paylinkStorage/src/lambda/{store,get}.ts`, the shared Zod schema
 > `src/validation/schemas.ts`, and the infrastructure in `iac/envs/staging/main.tf`. Consumed by the
 > SDK client `packages/sdk/src/services/paylink/PaylinkStorageClient.ts`.
+
+
+# Abstract
+
+We can use a URL shortening technique, where the link is: `claim.zk.money/<hash_of_encrypted_note_data>#<aes_key>`
+
+Our server would return the `<encrypted_note_data>` which could be verified by the client/browser (i.e. `H(<encrypted_note_data>)` must equal `<hash_of_encrypted_note_data>` meaning we can't tamper with the response)
+`<encrypted_note_data>` would then be decrypted client-side using `<aes_key>` in the hash fragment part of the URL (never sent to our server)
+
+The `<hash_of_encrypted_note_data>` could be safely truncated to ~112 bits, and the `<aes_key>` would be 128 bits. With base58 encoding, this means a payment link would look like this when shared:
+
+`claim.zk.money/TqJhPA29zWKU5CDBdjp#XrhnQzugz7vXaLC5v3ybAd`
+
+(Currently the SDK encodes both `<hash_of_encrypted_note_data>` and `<aes_key>` for the URL with **base64url** (URL-safe base64, padding stripped — `PaylinkService.generatePaymentLink`), but consider using base58 instead.)
 
 ## 1. Where it sits
 
@@ -116,7 +129,7 @@ under `iac/modules/`):
 | `AWS_REGION`          | Set by the runtime to the deploy region (`eu-west-2`).                     |
 | `PAYLINK_TABLE`       | DynamoDB table name (**required**).                                        |
 | `PAYLINK_TTL_DAYS`    | Item TTL in days (default `30`).                                           |
-| `PAYLINK_STORAGE_URL` | Base URL the SDK client targets (the CloudFront alias `paylink.<suffix>`). |
+| `PAYLINK_STORAGE_URL` | Base URL the SDK client targets. Defaults to `https://registry.obsidion.xyz/paylink` (`@obsidion/core` constant); the deployed staging endpoint is the CloudFront alias `paylink.<suffix>`. |
 
 ## 7. SDK client
 

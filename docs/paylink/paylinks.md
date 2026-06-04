@@ -1,25 +1,22 @@
 ---
-title: Payment Link
+title: Payment Links
 ---
-# Payment Link
+# Payment Links
 
 A payment link (or paylink) is a shareable URL that lets a recipient discover an escrow
 contract on Aztec and claim its funds if they satisfy the escrow's condition.
 The link itself carries only a storage key plus an AES key; the funds live in a
 freshly-deployed per-link escrow contract on L2.
 
-> Source of truth: `packages/sdk/src/services/PaylinkService.ts` +
-> `packages/sdk/src/services/paylink/*` and the Noir contracts under
-> `packages/contracts/contracts/paylink/*`. Mirrors the canonical "Paylinks
-> Spec" in the ZKPassport Notion workspace.
+> See: `packages/sdk/src/services/PaylinkService.ts` + `packages/sdk/src/services/paylink/*`
+> and the Noir contracts under `packages/contracts/contracts/paylink/*`.
 >
-> **Deep dives:** [`paylink-sdk.md`](paylink-sdk.md) — the SDK client
-> architecture and how to add a flavour; [`paylink-contracts.md`](paylink-contracts.md)
-> — on-chain escrow, claim, and refund mechanics; [`zkjwt-circuit.md`](zkjwt-circuit.md)
-> — what the email zkJWT proof checks and its trust assumptions;
-> [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md) — how that proof is cached
-> and reuse-validated on-device; and [`paylink-storage.md`](paylink-storage.md)
-> — the untrusted backend that stores the encrypted link payload.
+> **Deep dives:** [`paylink-contracts.md`](paylink-contracts.md) — on-chain
+> escrow, claim, and refund mechanics; [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md)
+> — how the email zkJWT proof is cached and reuse-validated on-device (its
+> standalone circuit lives under `packages/contracts/circuits/zkJWT`); and
+> [`paylink-storage.md`](paylink-storage.md) — the trustless backend that stores
+> and returns the encrypted link payload, acting as sort of encrypted URL shortening service
 
 ## 1. Flavours
 
@@ -124,7 +121,6 @@ with shared submit helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts
 
 ## 7. Known gaps & caveats
 
-- **Storage backend is an MVP** — no database yet (ticketed).
 - **`PaylinkEmail` hardcodes its verification key and registry address**, and does
   not yet enforce a freshness window on the JWT's `iat` (open product decision).
 

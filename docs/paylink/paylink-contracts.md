@@ -1,3 +1,6 @@
+---
+title: Paylink Contracts
+---
 # Paylink Contracts
 
 The on-chain half of a paylink: a freshly-deployed **escrow contract on Aztec L2** that holds funds
@@ -53,7 +56,7 @@ bytes 16..24  from_claimable  (u64, unix seconds)
 bytes 24..32  until_claimable (u64, unix seconds)
 ```
 
-`pack_data(amount, from, until)` / `unpack_data(field)` are the inverse pair;  
+`pack_data(amount, from, until)` / `unpack_data(field)` are the inverse pair;
 `test_pack_unpack_timestamp_like_values` pins the round-trip.
 
 ## 3. Shared lifecycle primitives
@@ -69,9 +72,9 @@ All four contracts delegate the heavy lifting to `paylink_note`:
 
 Two consequences:
 
-- **One note, one nullifier.** Because `_get_note` is used by _both_ claim and refund and the note  
-  lives at a fixed storage slot, the nullifier is deterministic per escrow. The first successful  
-  claim **or** refund consumes it; any second call fails with a duplicate-nullifier error. This is  
+- **One note, one nullifier.** Because `_get_note` is used by _both_ claim and refund and the note
+  lives at a fixed storage slot, the nullifier is deterministic per escrow. The first successful
+  claim **or** refund consumes it; any second call fails with a duplicate-nullifier error. This is
   the escrow guarantee (no double-claim, no claim-then-refund) and the signal the app uses to derive
   claim status (see §7). A side-effect of this is that anyone with the paylink information can see
   if the paylink has been "spent". But does not know if its a refund or claim operation.
