@@ -94,6 +94,13 @@ locals {
       # L1_RPC_URL comes from /common/.
       # DATABASE_URL patched in by rds-bootstrap.sh.
       # DEPLOYER_PRIVATE_KEY is NOT here — that's a one-off setup key in `deploy`.
+      # L1_WS_URL is deliberately NOT declared: it's an optional websocket
+      # endpoint for Transfer-event deposit detection; unset, the gateway
+      # falls back to HTTP polling (dev runs the same fallback). Declaring
+      # it would create a "REPLACE" shell which is truthy — config.ts would
+      # pass it to the ws transport verbatim and break the listener. If you
+      # ever want ws detection, declare it AND seed a real wss:// URL in the
+      # same change.
     }
   }
 }

@@ -150,6 +150,9 @@ jobs:
           }
           fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
           fetch /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+          # deploy.ts Step D3 (PasswordFPC) fails closed via assertFpcPassword()
+          # unless FPC_PASSWORD is set — seeded by seed-staging-secrets.sh.
+          fetch /obsidion/staging/common/ FPC_PASSWORD
           fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
           # packages/backend/src/deploy.ts:1573-1574 throws unless both
           # GOOGLE_CLIENT_ID and emailRegistryUrl are non-empty when

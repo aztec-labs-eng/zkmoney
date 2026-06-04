@@ -8,6 +8,8 @@
 #                              collide if shared)
 #      - L1_PRIVATE_KEY        (secp256k1; separate gas wallet)
 #      - DEPLOYER_PRIVATE_KEY  (secp256k1; separate Sepolia ENS owner)
+#      - FPC_PASSWORD          (PasswordFPC fee secret; per-tier — gates
+#                              fee payment on this tier's own PasswordFPC)
 #
 #   2. COPY from /obsidion/dev/* for values that are safe to share on
 #      testnet (per the secret-sharing audit):
@@ -228,6 +230,30 @@ if [ -z "$admin_current" ] || [ "$admin_current" = "REPLACE" ] || [ "$FORCE" = "
   echo "ADMIN_SECRET_KEY=$admin_key" >> "$BACKUP_FILE"
 else
   echo "  ⏭  skipping (already set): $full_admin_path"
+fi
+
+echo
+echo "==> /common/ — PasswordFPC fee secret (fresh; per-tier)"
+fpc_path="common/FPC_PASSWORD"
+full_fpc_path="/obsidion/staging/$fpc_path"
+fpc_current=""
+if fpc_current=$(staging_aws ssm get-parameter --with-decryption \
+                   --name "$full_fpc_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
+
+if [ -z "$fpc_current" ] || [ "$fpc_current" = "REPLACE" ] || [ "$FORCE" = "true" ]; then
+  # Spec (assertFpcPassword + the SSM shell description): high-entropy
+  # CSPRNG, ≤31 printable-ASCII chars. 48 random bytes → 64 base64 chars,
+  # strip '=+/' (could shrink the string, hence over-generating), cut to
+  # exactly 31. Alphanumeric-only result ≈ 184 bits of entropy.
+  fpc_password=$(openssl rand -base64 48 | tr -d '=+/\n' | head -c 31)
+  if ! [[ "$fpc_password" =~ ^[A-Za-z0-9]{31}$ ]]; then
+    echo "::error::generated FPC_PASSWORD has unexpected shape" >&2
+    exit 1
+  fi
+  seed_param "$fpc_path" "$fpc_password" "PasswordFPC fee secret (31-char alnum CSPRNG)"
+  echo "FPC_PASSWORD=$fpc_password" >> "$BACKUP_FILE"
+else
+  echo "  ⏭  skipping (already set): $full_fpc_path"
 fi
 
 # ── 2. secp256k1 EOAs ─────────────────────────────────────────────────────────
