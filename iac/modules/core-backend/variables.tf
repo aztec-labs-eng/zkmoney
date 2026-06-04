@@ -72,8 +72,15 @@ variable "alb_ingress_prefix_list_ids" {
 # ─── RDS ─────────────────────────────────────────────────────────────────────
 
 variable "db_engine_version" {
-  type    = string
-  default = "16.3"
+  type = string
+  # Major-only on purpose: AWS retires old postgres minors (16.3 vanished
+  # and failed the first staging apply with "Cannot find version"). With a
+  # bare major, RDS picks the current default minor at create time, the
+  # provider suppresses the plan diff when the configured value is a prefix
+  # of the actual version, and auto_minor_version_upgrade (already true)
+  # keeps it patched. Pin an exact minor only if an app-level incompat ever
+  # forces it.
+  default = "16"
 }
 
 variable "db_instance_class" {

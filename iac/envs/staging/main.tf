@@ -902,8 +902,11 @@ module "paylink_cloudfront" {
     max     = 300
   }
 
-  # Forward POST so /paylink/store reaches the origin uncached.
-  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST"]
+  # Forward POST so /paylink/store reaches the origin uncached. CloudFront
+  # only accepts three exact AllowedMethods sets — [GET,HEAD],
+  # [GET,HEAD,OPTIONS], or all seven — so needing POST means taking the
+  # full set. Harmless: the API only routes GET/POST; the rest 404 at origin.
+  allowed_methods = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
   cached_methods  = ["GET", "HEAD"]
 }
 
