@@ -28,7 +28,6 @@ struct HomeGetStartedView: View {
     var onDepositTap: (() -> Void)?
     var onSendTap: (() -> Void)?
     var onReceiveTap: (() -> Void)?
-    var onMoreTap: (() -> Void)?
     var onInviteTap: (() -> Void)?
     var onInviteDismiss: (() -> Void)?
     var onBalanceErrorClose: (() -> Void)?
@@ -76,7 +75,7 @@ struct HomeGetStartedView: View {
                         onToggleVisibility: { balanceHidden.toggle() }
                     )
                     .padding(.top, 12)
-                    .padding(.bottom, balanceError != nil ? 12 : (userHasFunded ? 24 : 12))
+                    .padding(.bottom, balanceError != nil ? 12 : 24)
 
                     if let balanceError {
                         HomeBalanceErrorTab(
@@ -87,15 +86,16 @@ struct HomeGetStartedView: View {
                         .padding(.bottom, 24)
                     }
 
-                    if userHasFunded {
-                        HomeQuickActionsRow(actions: [
-                            HomeQuickAction(title: "Deposit", assetName: "action-deposit", action: { onDepositTap?() }),
-                            HomeQuickAction(title: "Send", assetName: "action-send", action: { onSendTap?() }),
-                            HomeQuickAction(title: "Receive", assetName: "action-receive", action: { onReceiveTap?() }),
-                            HomeQuickAction(title: "More", assetName: "action-more", action: { onMoreTap?() }),
-                        ])
-                        .padding(.bottom, 32)
-                    }
+                    // Quick actions now render in every state (including the
+                    // unfunded "get started" state), per the redesign. Scan
+                    // replaced "More" as the 4th action and moved off the top bar.
+                    HomeQuickActionsRow(actions: [
+                        HomeQuickAction(title: "Deposit", assetName: "action-deposit", action: { onDepositTap?() }),
+                        HomeQuickAction(title: "Send", assetName: "action-send", action: { onSendTap?() }),
+                        HomeQuickAction(title: "Receive", assetName: "action-receive", action: { onReceiveTap?() }),
+                        HomeQuickAction(title: "Scan", assetName: "action-scan", action: { onScanTap?() }),
+                    ])
+                    .padding(.bottom, 32)
 
                     if showInviteCard {
                         HomeInviteCard(
@@ -139,7 +139,6 @@ struct HomeGetStartedView: View {
                 hasUnviewedStory: hasUnviewedStory,
                 hasUnreadNotifications: hasUnreadNotifications,
                 onAvatarTap: { onAvatarTap?() },
-                onScanTap: { onScanTap?() },
                 onNotificationTap: { onNotificationTap?() }
             )
         }
@@ -184,7 +183,6 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
             onDepositTap: { print("deposit") },
             onSendTap: { print("send") },
             onReceiveTap: { print("receive") },
-            onMoreTap: { print("more") },
             onInviteTap: { print("invite") },
             onInviteDismiss: { print("invite_dismiss") },
             onBalanceErrorClose: { print("balance_error_close") },
@@ -233,7 +231,6 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
             onDepositTap: { print("deposit") },
             onSendTap: { print("send") },
             onReceiveTap: { print("receive") },
-            onMoreTap: { print("more") },
             onTransactionTap: { id in print("transaction_tap \(id)") },
             onSeeAllTap: { print("see_all") }
         )
@@ -264,7 +261,6 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
             onDepositTap: { print("deposit") },
             onSendTap: { print("send") },
             onReceiveTap: { print("receive") },
-            onMoreTap: { print("more") },
             onInviteTap: { print("invite") },
             onInviteDismiss: { print("invite_dismiss") },
             onBalanceErrorClose: { print("balance_error_close") },

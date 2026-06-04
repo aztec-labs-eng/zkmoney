@@ -32,7 +32,6 @@ struct NativeHomeContentView: View {
     var onDepositTap: () -> Void
     var onSendTap: () -> Void
     var onReceiveTap: () -> Void
-    var onMoreTap: () -> Void
     var onInviteTap: () -> Void
     var onInviteDismiss: () -> Void
     var onBalanceErrorClose: () -> Void
@@ -61,7 +60,6 @@ struct NativeHomeContentView: View {
             onDepositTap: onDepositTap,
             onSendTap: onSendTap,
             onReceiveTap: onReceiveTap,
-            onMoreTap: onMoreTap,
             onInviteTap: onInviteTap,
             onInviteDismiss: onInviteDismiss,
             onBalanceErrorClose: onBalanceErrorClose,
@@ -89,7 +87,6 @@ public final class NativeHomeExpoView: ExpoView {
     let onDepositTap = EventDispatcher()
     let onSendTap = EventDispatcher()
     let onReceiveTap = EventDispatcher()
-    let onMoreTap = EventDispatcher()
     let onInviteTap = EventDispatcher()
     let onInviteDismiss = EventDispatcher()
     let onBalanceErrorClose = EventDispatcher()
@@ -109,7 +106,6 @@ public final class NativeHomeExpoView: ExpoView {
                 onDepositTap: { [weak self] in self?.onDepositTap() },
                 onSendTap: { [weak self] in self?.onSendTap() },
                 onReceiveTap: { [weak self] in self?.onReceiveTap() },
-                onMoreTap: { [weak self] in self?.onMoreTap() },
                 onInviteTap: { [weak self] in self?.onInviteTap() },
                 onInviteDismiss: { [weak self] in self?.onInviteDismiss() },
                 onBalanceErrorClose: { [weak self] in self?.onBalanceErrorClose() },

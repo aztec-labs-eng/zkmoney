@@ -6,7 +6,6 @@ struct HomeTopBar: View {
     var hasUnviewedStory: Bool = true
     var hasUnreadNotifications: Bool = false
     var onAvatarTap: () -> Void = {}
-    var onScanTap: () -> Void
     var onNotificationTap: () -> Void
 
     private let nameGradient = LinearGradient(
@@ -22,9 +21,10 @@ struct HomeTopBar: View {
                     StoryRingAvatar(
                         name: userName,
                         size: 48,
-                        hasUnviewedStory: false,
+                        hasUnviewedStory: hasUnviewedStory,
                         showNotificationDot: hasUnviewedStory,
-                        notificationDotColor: AppTheme.accentPink
+                        notificationDotColor: AppTheme.accentPink,
+                        unviewedRingColor: AppTheme.cardGradientStart
                     )
                 }
                 .buttonStyle(.plain)
@@ -45,12 +45,6 @@ struct HomeTopBar: View {
             Spacer()
 
             HStack(spacing: 8) {
-                GlassCircleButton(action: onScanTap, accessibilityLabel: "Scan QR") {
-                    ScanIconShape()
-                        .fill(Color.white)
-                        .frame(width: 24, height: 24)
-                }
-                .accessibilityIdentifier("home-scan")
                 GlassCircleButton(action: onNotificationTap, accessibilityLabel: "Notifications") {
                     BellIconShape()
                         .fill(Color.white)
@@ -104,7 +98,6 @@ struct HomeTopBar: View {
             hasUnviewedStory: true,
             hasUnreadNotifications: true,
             onAvatarTap: { print("avatar_tap") },
-            onScanTap: { print("scan_tap") },
             onNotificationTap: { print("notification_tap") }
         )
     }

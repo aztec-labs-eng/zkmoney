@@ -22,6 +22,9 @@ struct ProfileTabContentView: View {
     var onNotificationsToggle: ((Bool) -> Void)?
     /// Called with the external-URL kind: "twitter" | "app-store" | "support" | "report-bug" | "suggest-feature" | "about".
     var onOpenExternalUrl: ((String) -> Void)?
+    /// Wipes all local data and reloads the app (confirmation prompt lives on
+    /// the React side in `resetApp`).
+    var onResetTap: (() -> Void)?
 
     var body: some View {
         if !viewModel.visible { return AnyView(EmptyView()) }
@@ -57,6 +60,7 @@ struct ProfileTabContentView: View {
                     sectionsCard
                     socialLinksCard
                     supportCard
+                    resetCard
 
                     Color.clear.frame(height: 100)
                 }
@@ -167,6 +171,23 @@ struct ProfileTabContentView: View {
             }
         }
     }
+
+    /// Destructive "Reset app" action. Moved here from the Home screen — the
+    /// red icon signals the destructiveness; the confirmation prompt lives on
+    /// the React side (`resetApp`).
+    private var resetCard: some View {
+        GlassRowCard {
+            SettingsRow(
+                customIcon: AnyView(IconCircleChrome {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(Color(hex: "#E6657E"))
+                }),
+                label: "Reset app",
+                onTap: { onResetTap?() }
+            ) { RowChevron() }
+        }
+    }
 }
 
 // MARK: - Preview
@@ -188,6 +209,7 @@ struct ProfileTabContentView: View {
         onAccountPrivacyTap: { print("account_privacy") },
         onSecurityPrivacyTap: { print("security_privacy") },
         onNotificationsToggle: { v in print("notifications_\(v)") },
-        onOpenExternalUrl: { kind in print("open_\(kind)") }
+        onOpenExternalUrl: { kind in print("open_\(kind)") },
+        onResetTap: { print("reset") }
     )
 }
