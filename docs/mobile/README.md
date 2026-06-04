@@ -1,3 +1,6 @@
+---
+title: Mobile Aztec Packages
+---
 # Mobile Aztec Packages
 
 This is the documentation hub for the mobile-adapted versions of Aztec protocol packages (located

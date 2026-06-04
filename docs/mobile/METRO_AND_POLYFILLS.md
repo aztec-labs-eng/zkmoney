@@ -1,3 +1,6 @@
+---
+title: Metro Configuration & Polyfills
+---
 # Metro Configuration & Polyfills
 
 This document explains the Metro bundler configuration, custom resolvers, and polyfills required to

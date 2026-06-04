@@ -1,3 +1,6 @@
+---
+title: noirc_abi_rn
+---
 # noirc_abi_rn
 
 React Native JSI native module for Noir ABI encoding/decoding.

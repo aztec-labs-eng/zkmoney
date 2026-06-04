@@ -1,3 +1,6 @@
+---
+title: Fee Payer Contract
+---
 # ObsidionFPC ZK Sponsor Specification
 
 > Technical specification for the two ZK-sponsored fee payment flows in the

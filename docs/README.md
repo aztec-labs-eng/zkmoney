@@ -1,3 +1,6 @@
+---
+title: zk.money Docs
+---
 # zk.money Docs
 
 Engineering docs for the wallet, organized by subsystem. These are the

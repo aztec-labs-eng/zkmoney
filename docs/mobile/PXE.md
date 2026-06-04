@@ -1,3 +1,6 @@
+---
+title: PXE
+---
 # PXE
 
 `@aztec/pxe` (Private Execution Environment) is consumed straight from upstream npm — there is no

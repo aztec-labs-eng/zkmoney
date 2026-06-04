@@ -1,3 +1,6 @@
+---
+title: acvm_rn_js
+---
 # acvm_rn_js
 
 React Native JSI native module for Noir ACVM (Abstract Circuit Virtual Machine), providing circuit

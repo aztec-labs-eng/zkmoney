@@ -1,3 +1,6 @@
+---
+title: aztec-react-native-prover
+---
 # aztec-react-native-prover
 
 Standalone React Native prover for Aztec Protocol, implementing the `PrivateKernelProver` interface

@@ -1,3 +1,6 @@
+---
+title: Simulator (React Native)
+---
 # Simulator (React Native)
 
 Standalone React Native circuit simulator for Aztec Protocol, providing a native ACVM-backed

@@ -1,3 +1,6 @@
+---
+title: Private State Security Analysis for Account Contracts
+---
 # Private State Security Analysis for Account Contracts
 
 This document analyzes the security and privacy implications of using private state variables

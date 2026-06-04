@@ -1,3 +1,6 @@
+---
+title: Deposit From EVM L2s (Arbitrum/Base)
+---
 # Deposit From EVM L2s (Arbitrum/Base): Auto-Sweep → Bridge to L1 → Aztec
 
 This document proposes an extension to the Obsidion relayer infrastructure that allows users to

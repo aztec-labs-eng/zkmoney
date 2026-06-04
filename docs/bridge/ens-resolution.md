@@ -1,3 +1,6 @@
+---
+title: ENS Resolution on Sepolia: Architecture & Integration Guide
+---
 # ENS Resolution on Sepolia: Architecture & Integration Guide
 
 ## Overview

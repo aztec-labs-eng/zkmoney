@@ -1,3 +1,6 @@
+---
+title: Sequence Diagram Rules
+---
 # Sequence diagram rules (Mermaid on GitHub/Gist)
 
 This repo uses Mermaid `sequenceDiagram` blocks inside Markdown. GitHub/Gist Mermaid rendering is

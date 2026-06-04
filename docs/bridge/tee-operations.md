@@ -1,3 +1,6 @@
+---
+title: TEE Attestation — Operator Runbook
+---
 # TEE attestation — operator runbook
 
 The bridge depends on a TEE (Trusted Execution Environment) signer for note

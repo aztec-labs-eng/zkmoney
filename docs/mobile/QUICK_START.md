@@ -1,3 +1,6 @@
+---
+title: Quick Start: Building the Obsidion Mobile Wallet
+---
 # Quick Start Guide: Building Obsidion Mobile Wallet
 
 This guide will walk you through building the Obsidion mobile wallet from scratch and running it on

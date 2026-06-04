@@ -1,3 +1,6 @@
+---
+title: Cancel & Retry (alpha)
+---
 # Cancel & Retry (alpha)
 
 How a user gets out of a stuck Aztec tx, and what alpha actually ships.

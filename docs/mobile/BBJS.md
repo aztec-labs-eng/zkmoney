@@ -1,3 +1,6 @@
+---
+title: bb-rn.js
+---
 # bb-rn.js
 
 React Native JSI module for Barretenberg cryptography, replacing upstream `@aztec/bb.js` WASM

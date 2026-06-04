@@ -1,3 +1,6 @@
+---
+title: XMTP Off-chain Messaging
+---
 # XMTP Off-chain Messaging
 
 The wallet uses [XMTP](https://xmtp.org) for peer-to-peer messaging outside the

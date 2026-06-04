@@ -1,3 +1,6 @@
+---
+title: Paylink Ideas
+---
 # New Ideas
 
 > **Status: proposal / brainstorm — not yet built.** This document collects

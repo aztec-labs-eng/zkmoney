@@ -1,3 +1,6 @@
+---
+title: aztec-sqlite-store
+---
 # aztec-sqlite-store
 
 Standalone SQLite-based key-value store for Aztec PXE on React Native, implementing the

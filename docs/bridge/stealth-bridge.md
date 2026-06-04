@@ -1,3 +1,6 @@
+---
+title: Stealth Bridge Spec
+---
 # Stealth Bridge Spec
 
 Target spec for the L1↔L2 stealth deposit / withdrawal stack: the L1 stealth
