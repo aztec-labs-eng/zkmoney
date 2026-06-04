@@ -137,7 +137,12 @@ jobs:
           # `env: X: ${{ env.Y }}` drops masked secrets).
           fetch() {
             local path="$1"; local key="$2"; local alias="${3:-}"
+            # --region pinned: the OIDC session above is us-east-1, but the
+            # /obsidion/staging/* parameters (and their KMS key) live in
+            # eu-west-2 — without this every fetch dies with ParameterNotFound.
+            # This is the runbook's "workflow-region mismatch" gotcha, fixed.
             v=$(aws ssm get-parameter \
+              --region eu-west-2 \
               --name "${path}${key}" \
               --with-decryption \
               --query Parameter.Value --output text)

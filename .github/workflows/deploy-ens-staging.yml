@@ -22,7 +22,12 @@ env:
   # Staging gets its own ENS name to avoid colliding with dev / mainnet.
   ENS_LABEL: zkmon-staging
   ENS_SUBDOMAIN: kz
-  GATEWAY_URL: https://ens-gateway.staging.obsidion.xyz/ccip/{sender}/{data}
+  # MUST match the Route53 record Terraform creates for the gateway
+  # (ens-gateway.<service_domain_suffix> in iac/envs/staging/main.tf) — this
+  # URL is baked into the OffchainResolver constructor on-chain; a wrong
+  # domain bricks every external CCIP-Read resolution. The previous value
+  # pointed at the retired obsidion.xyz domain.
+  GATEWAY_URL: https://ens-gateway.staging.zk.money/ccip/{sender}/{data}
   AZTEC_VERSION: 4.3.0
   # Alias created by iac/modules/kms-signing-key. Address-only — no signing
   # rights granted to the workflow's OIDC role; kms:Sign stays on the

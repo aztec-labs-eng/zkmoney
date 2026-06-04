@@ -243,7 +243,7 @@ Trigger `deploy-ens-staging` from the GitHub Actions UI. It:
 
 1. Derives the KMS signer address (`GATEWAY_SIGNER_ADDRESS`).
 2. Runs `deploy-sepolia.ts`: deploys `ObsidionStealthResolver` with
-   `(signer, [https://ens-gateway.staging.obsidion.xyz/ccip/{sender}/{data}], 300)`,
+   `(signer, [https://ens-gateway.staging.zk.money/ccip/{sender}/{data}], 300)`,
    registers `zkmon-staging.eth` via ENS commit-reveal (Phase 2 polls the
    `latest` block timestamp until it crosses `commit_ts + minCommitmentAge` —
    wall-clock sleeping alone races Sepolia block production and reverts
