@@ -112,7 +112,7 @@ noirc_abi_rn/
 │   └── rust/
 │       ├── src/lib.rs        # Rust ABI bindings
 │       ├── Cargo.toml
-│       └── include/noircabirn.h  # C ABI header
+│       └── native/rust/include/noircabirn.h  # C ABI header
 ├── XCFrameworks/
 │   └── NoircAbiRN.xcframework/   # Pre-built iOS framework
 └── noirc-abi-rn.podspec      # CocoaPods spec
@@ -146,7 +146,7 @@ pnpm run build:ios:sim
 pnpm run build:ios
 
 # Full XCFramework
-pnpm run build:xcframework
+pnpm run build:native
 ```
 
 Requires:
@@ -230,8 +230,8 @@ pnpm build:native   # builds ios_sim + ios + creates XCFramework
 
 | Component         | Version                                    | Notes                          |
 | ----------------- | ------------------------------------------ | ------------------------------ |
-| Aztec SDK         | v4.1.0-rc.4                                | Tag in aztec-packages          |
-| Noir commit       | `2db78f8894936db05c53430f364360ac9cc5c61f`  | Submodule at rc.4, NOT the tag |
+| Aztec SDK         | v4.3.0                                     | Tag in aztec-packages          |
+| Noir commit       | `1d9727a6e0a9df75a71bb9c87daacbe30659ba09`  | Submodule at v4.3.0, NOT the tag |
 | Noir label        | 1.0.0-beta.18                              | Informational only             |
-| noirc_abi_rn crate| 4.1.0-rc.4                                 | Follows SDK version            |
+| noirc_abi_rn crate| 4.3.0                                      | Follows SDK version            |
 

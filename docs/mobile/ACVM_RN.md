@@ -74,20 +74,24 @@ Execute a circuit with foreign call support using pause/resume pattern:
 async function beginExecuteUserCircuit(
   acirBytes: Uint8Array,
   witnessPairs: Array<[number, string]>,
-): Promise<ExecutionResult>
+): Promise<BeginOrResumeResult>
 
 async function resumeExecuteUserCircuit(
   token: string,
   responses: ForeignCallOutput[],
-): Promise<ExecutionResult>
+): Promise<BeginOrResumeResult>
 
-type ExecutionResult = {
-  done: boolean
-  requests: OracleRequest[]
-  token: string
-  partialWitness: Map<number, string>
-  returnWitness: number[]
-}
+type BeginOrResumeResult =
+  | {
+      done: true
+      partialWitness: Array<[number, string]>
+      returnWitness: number[]
+    }
+  | {
+      done: false
+      token: string
+      requests: OracleRequest[]
+    }
 ```
 
 ### executeCircuit
@@ -170,8 +174,8 @@ pnpm run build:ios:sim
 # iOS Device
 pnpm run build:ios
 
-# Full XCFramework
-pnpm run build:xcframework
+# Full XCFramework (ios_sim + ios)
+pnpm run build:native
 ```
 
 Requires:
@@ -259,8 +263,8 @@ pnpm build:native   # builds ios_sim + ios + creates XCFramework
 
 | Component      | Version                                    | Notes                          |
 | -------------- | ------------------------------------------ | ------------------------------ |
-| Aztec SDK      | v4.1.0-rc.4                                | Tag in aztec-packages          |
-| Noir commit    | `2db78f8894936db05c53430f364360ac9cc5c61f`  | Submodule at rc.4, NOT the tag |
+| Aztec SDK      | v4.3.0                                     | Tag in aztec-packages          |
+| Noir commit    | `1d9727a6e0a9df75a71bb9c87daacbe30659ba09`  | Submodule at v4.3.0, NOT the tag |
 | Noir label     | 1.0.0-beta.18                              | Informational only             |
-| acvmrn crate   | 4.1.0-rc.4                                 | Follows SDK version            |
+| acvmrn crate   | 4.3.0                                      | Follows SDK version            |
 

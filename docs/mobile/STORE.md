@@ -41,6 +41,26 @@ async function createStore(
 ): Promise<OPSqliteKVStore>
 ```
 
+### openTmpStore
+
+```typescript
+function openTmpStore(ephemeral: boolean = true): Promise<OPSqliteKVStore>
+```
+
+Opens a temporary store (in-memory when `ephemeral`, else a timestamped file store). Used for tests.
+
+### initStoreForRollup
+
+```typescript
+function initStoreForRollup(
+  store: OPSqliteKVStore,
+  rollupAddress: EthAddress,
+  logger?: Logger,
+): Promise<OPSqliteKVStore>
+```
+
+Exported and used internally by `createStore` to initialize rollup-specific data.
+
 ### OPSqliteKVStore
 
 ```typescript
@@ -53,6 +73,9 @@ class OPSqliteKVStore implements AztecAsyncKVStore {
   openSet<K>(name: string): OPSqliteAztecSet<K>
   openArray<T>(name: string): OPSqliteAztecArray<T>
   openSingleton<T>(name: string): OPSqliteAztecSingleton<T>
+
+  // Container access
+  container(name: string): OPSqliteContainer
 
   // Store operations
   async clear(): Promise<void>

@@ -16,7 +16,7 @@ zero-copy data transfers and significantly better performance on mobile devices.
 ```
 JavaScript (React Native)
     ↓ JSI (zero-copy ArrayBuffers)
-Objective-C++ (BBRN.mm)
+Objective-C++ (HybridBBRN.mm)
     ↓ C ABI (bbrn.h)
 Rust (libbbrn.a - native static library)
     ↓ FFI
@@ -114,8 +114,8 @@ bb-rn.js/
 │   │       └── cached_net_crs.ts
 │   └── types/                 # Type definitions
 ├── ios/
-│   ├── BBRN.h                 # JSI interface header
-│   └── BBRN.mm                # Objective-C++ JSI implementation
+│   ├── HybridBBRN.hpp         # JSI interface header
+│   └── HybridBBRN.mm          # Objective-C++ JSI implementation
 └── native/
     ├── Rust/                  # Rust source code
     │   └── src/
@@ -200,7 +200,7 @@ The `BBRNPrivateKernelProver` uses `BarretenbergApiNative` directly for proof ge
 
 ## Version Bump / Migration Guide
 
-When upgrading to a new Aztec SDK version (e.g. `v4.1.0-rc.4` -> `v4.2.0`), follow these steps.
+When upgrading to a new Aztec SDK version (e.g. `v4.3.0` -> `v4.4.0`), follow these steps.
 
 ### 1. Resolve the exact Noir commit
 
@@ -209,7 +209,7 @@ When upgrading to a new Aztec SDK version (e.g. `v4.1.0-rc.4` -> `v4.2.0`), foll
 > The Aztec monorepo pins noir via a git submodule. The submodule commit often contains
 > post-release changes (e.g. serialization format changes) that are NOT in the corresponding
 > Noir release tag. Using the tag instead of the commit will cause silent incompatibilities —
-> for example, the `v1.0.0-beta.18` tag still uses bincode serialization, but the rc.4
+> for example, the `v1.0.0-beta.18` tag still uses bincode serialization, but the pinned
 > submodule commit (also labeled beta.18) switched to msgpack-only. The `bb` postprocessor
 > writes artifacts in the submodule's format, so the mobile ACVM must match it exactly.
 
@@ -323,9 +323,9 @@ otherwise only surface at runtime during proving or transaction flows.
 
 | Component       | Version                                    | Notes                           |
 | --------------- | ------------------------------------------ | ------------------------------- |
-| Aztec SDK       | v4.1.0-rc.4                                | Tag in aztec-packages           |
-| Noir commit     | `2db78f8894936db05c53430f364360ac9cc5c61f`  | Submodule at rc.4, NOT the tag  |
+| Aztec SDK       | v4.3.0                                     | Tag in aztec-packages           |
+| Noir commit     | `1d9727a6e0a9df75a71bb9c87daacbe30659ba09`  | Submodule at v4.3.0, NOT the tag  |
 | Noir label      | 1.0.0-beta.18                              | Informational only              |
-| barretenberg-rs | 4.1.0-rc.4                                 | Must match SDK version          |
-| bbrn crate      | 4.1.0-rc.4                                 | Follows SDK version             |
+| barretenberg-rs | 4.3.0                                      | Must match SDK version          |
+| bbrn crate      | 4.3.0                                      | Follows SDK version             |
 
