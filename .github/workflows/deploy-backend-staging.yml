@@ -368,10 +368,17 @@ jobs:
               )
           ')
 
-          NEW_ARN=$(echo "$NEW_DEF" | aws ecs register-task-definition \
-            --cli-input-json file:///dev/stdin \
+          # A real temp file, NOT file:///dev/stdin — current AWS CLI v2
+          # rejects piped stdin via the file:// URI with "Invalid JSON
+          # received" even for valid JSON (reproduced on v2.34; failed all
+          # six rolls on the first staging deploy).
+          TD_FILE=$(mktemp)
+          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TD_FILE" \
             --query 'taskDefinition.taskDefinitionArn' \
             --output text)
+          rm -f "$TD_FILE"
           echo "Registered: $NEW_ARN"
 
           if [ "$KIND" = "scheduled" ]; then
