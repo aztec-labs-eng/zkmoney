@@ -19,23 +19,24 @@
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { TxReceipt } from "@aztec/stdlib/tx"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { Network, AssertedTokenContract } from "@obsidion/sdk"
+import { Network, AssertedTokenContract, PasswordFPCPaymentMethod } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { buildTeeOperation, sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { Capsule } from "@aztec/stdlib/tx"
-import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
+import { MAX_CLAIM_ATTEMPTS, MIN_FEE_FLOOR, PER_ATTEMPT_TIMEOUT_MS } from "./constants.js"
 import type { Hex } from "viem"
 import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
 import type { ITEESigner } from "./tee/index.js"
 import { withTimeout } from "./utils.js"
+import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 
 /**
  * Configuration for L2Claimer
@@ -51,8 +52,14 @@ export interface L2ClaimerConfig {
   timeoutSeconds?: number
   /** Network type */
   network: Network
-  /** Fee payment method */
+  /** Fee payment method (sandbox only — testnet+ pays via the PasswordFPC, see `passwordFpc`) */
   feePaymentMethod?: FeePaymentMethod
+  /**
+   * PasswordFPC source for testnet+ fee payment. The payment method is rebuilt **per claim
+   * attempt** with the attempt's escalated gas (the method embeds gasSettings → derives the
+   * in-circuit max_fee from them). Absent on testnet+ → claims fail closed (no SponsorFPC fallback).
+   */
+  passwordFpc?: PasswordFpcSource
 }
 
 /**
@@ -194,7 +201,16 @@ export class L2Claimer {
     // log via `params.messageHash` rather than re-derived in TypeScript.
     const messageKey = Fr.fromString(params.messageHash)
 
-    const payment = feePaymentMethod ?? this.config.feePaymentMethod
+    // Fail closed once, before any attempt: on testnet+ we pay via the PasswordFPC and must never
+    // fall back to the drainable SponsorFPC. Throwing here (not inside the loop) surfaces a
+    // misconfiguration as itself, rather than masked as "Claim failed after N attempts".
+    const passwordFpc =
+      this.config.network === Network.SANDBOX ? undefined : this.config.passwordFpc
+    if (this.config.network !== Network.SANDBOX && !passwordFpc) {
+      throw new Error(
+        "L2Claimer: PasswordFPC not configured (FPC_PASSWORD / passwordFPC address missing) — refusing to claim on testnet+",
+      )
+    }
 
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
       this.logger.info(`Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS}`)
@@ -207,10 +223,20 @@ export class L2Claimer {
       // and the retry loop repeats the same race shape. 4× gives enough
       // ceiling to ride the prove window through a moving floor.
       const minFees = await this.wallet.node.getCurrentMinFees()
-      const CLAIM_FEE_MULTIPLIER = 4n
-      const gasSettings = GasSettings.fallback({
-        maxFeesPerGas: minFees.mul(CLAIM_FEE_MULTIPLIER),
-      })
+      // Apply fee floor (never submit with fee=0) + exponential escalation per retry
+      const multiplier = 2 ** attempt
+      const bumpedFees = new GasFees(
+        BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
+        BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
+      )
+      const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
+
+      // Fee method, resolved per attempt so the embedded max_fee tracks the escalated gas.
+      // testnet+: rebuild the PasswordFPC method with THIS attempt's gasSettings (so the in-circuit
+      // max_fee == sendOptions fee limit); sandbox: keep the existing sponsored/default behavior.
+      const payment: FeePaymentMethod | undefined = passwordFpc
+        ? new PasswordFPCPaymentMethod(passwordFpc.password, passwordFpc.address, gasSettings)
+        : feePaymentMethod
 
       try {
         const result = await withTimeout(

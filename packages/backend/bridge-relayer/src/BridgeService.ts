@@ -9,6 +9,7 @@ import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
+import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
 import { ServiceContractBase, AssertedTokenContract, type NetworkType } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -52,8 +53,10 @@ export interface BridgeServiceConfig {
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
   logScanLookbackBlocks?: number
-  /** Fee payment method for sponsored claims */
+  /** Fee payment method for sponsored claims (sandbox only — testnet+ uses `passwordFpc`) */
   feePaymentMethod?: FeePaymentMethod
+  /** PasswordFPC source for testnet+ claim fees (address + secret); forwarded to L2Claimer */
+  passwordFpc?: PasswordFpcSource
 }
 
 /**
@@ -160,12 +163,7 @@ export class BridgeService extends ServiceContractBase {
     // avoid touching every caller in this diff; they are intentionally
     // unused here. Follow-up cleanup tracked separately.
     const deployed = await this.deployContract(
-      [
-        EthAddress.fromString(params.portalAddress),
-        params.name,
-        params.symbol,
-        params.decimals,
-      ],
+      [EthAddress.fromString(params.portalAddress), params.name, params.symbol, params.decimals],
       sendOptions,
     )
 
@@ -225,6 +223,7 @@ export class BridgeService extends ServiceContractBase {
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         network: this.serviceConfig.network,
         feePaymentMethod: this.serviceConfig.feePaymentMethod,
+        passwordFpc: this.serviceConfig.passwordFpc,
       },
     )
   }

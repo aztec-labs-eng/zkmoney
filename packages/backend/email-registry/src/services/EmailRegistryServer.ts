@@ -46,7 +46,11 @@ export class EmailRegistryServer extends ServiceContractBase {
 
       console.log("JWK added to contract", jwkId.toString())
     } catch (error) {
+      // Rethrow: a swallowed failure here lets JWKSyncService record the key in the DB anyway
+      // (the DB write follows this call), desyncing the registry from on-chain. The caller must
+      // see the failure and abort the run — especially once fees are paid via the PasswordFPC.
       console.error("Error adding JWK to contract:", error)
+      throw error
     }
   }
 
@@ -59,7 +63,9 @@ export class EmailRegistryServer extends ServiceContractBase {
 
       console.log(`Removed JWK ID: ${jwkId.toString()}`)
     } catch (error) {
+      // Rethrow so the caller aborts the run rather than desyncing the DB (see addJWK).
       console.error("Error removing JWK ID from contract:", error)
+      throw error
     }
   }
 

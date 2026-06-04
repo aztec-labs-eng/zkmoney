@@ -46,6 +46,7 @@ import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
+import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -185,6 +186,10 @@ async function main() {
     )
   }
 
+  // Fail closed before doing any work / listening: on testnet+ the relayer pays L2 claim fees
+  // via the PasswordFPC and must have a valid FPC_PASSWORD. Sandbox uses the free default sponsor.
+  const fpcPassword = config.network !== Network.SANDBOX ? assertFpcPassword() : undefined
+
   // ── HTTP server: bind /health first so ECS sees the task as alive ────────
   // while the heavy node/L1 init runs. Without this, a transient Aztec
   // node outage at task boot turned into a tight ECS crashloop.
@@ -292,6 +297,7 @@ async function main() {
           adminSecretKey: config.adminSecretKey,
           relayerSecretKey: config.relayerSecretKey,
           sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
+          fpcPassword,
           logScanChunkBlocks: config.logScanChunkBlocks,
           logScanLookbackBlocks: config.logScanLookbackBlocks,
         },

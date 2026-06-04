@@ -1,5 +1,6 @@
 /**
- * SweepPoller worker entry — runs only the poll + reconcile loops, no Express.
+ * Sweep worker entry — runs the Transfer-event detection (TransferListener)
+ * and the reconcile loop (SweepPoller), no Express.
  *
  * Deployed as its own ECS worker (iac/modules/ecs-worker), sharing the same
  * Docker image as the HTTP gateway but with this file as the CMD entry. The
@@ -16,7 +17,9 @@ import { pathToFileURL } from "url"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig } from "./src/utils/config.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
+import { TransferListener } from "./src/services/TransferListener.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
+import { PgEventCursorStore } from "./src/stores/PgEventCursorStore.js"
 import { createPool } from "./src/db/pool.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -45,19 +48,27 @@ async function main() {
 
   const pool = createPool()
   const stealthStore = new PgStealthAddressStore(pool)
+  const cursorStore = new PgEventCursorStore(pool)
+  const transferListener = new TransferListener(config, stealthStore, cursorStore)
   const poller = new SweepPoller(config, stealthStore)
 
   console.log(`  Token:    ${config.tokenAddress}`)
   console.log(`  Relayer:  ${config.relayerUrl}`)
-  console.log(`  Poll:     ${config.sweepPollInterval}ms`)
+  console.log(
+    `  Detection: Transfer events (${config.l1WsUrl ? `ws ${config.l1WsUrl}` : "http poll-fallback"})`,
+  )
   console.log(`  Reconcile: ${config.sweepReconcileInterval}ms`)
   console.log(`  Stale-after: ${config.sweepStaleAfterMs}ms`)
   console.log("")
 
+  transferListener.start().catch((err) => {
+    console.error("TransferListener failed to start:", err)
+  })
   poller.start()
 
   const shutdown = async () => {
     console.log("\nShutting down…")
+    transferListener.stop()
     poller.stop()
     await pool.end()
     process.exit(0)

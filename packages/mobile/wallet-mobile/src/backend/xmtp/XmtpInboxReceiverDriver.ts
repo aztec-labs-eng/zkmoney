@@ -151,6 +151,7 @@ export class XmtpInboxReceiverDriver {
   private readonly debugEnabled: boolean
   private intervalHandle: ReturnType<typeof setInterval> | null = null
   private running = false
+  private currentRun: Promise<void> | null = null
   private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
 
@@ -188,18 +189,43 @@ export class XmtpInboxReceiverDriver {
 
   /**
    * Run one cycle. Public for tests; the timer calls it internally too.
-   * Re-entrant calls are dropped on the floor — see `running` guard.
+   * Re-entrant calls coalesce into the in-flight cycle — a concurrent caller
+   * gets back the running cycle's promise rather than starting a second one.
    */
   async pollOnce(): Promise<void> {
-    if (this.running) return
+    if (this.running) return this.currentRun ?? undefined
     this.running = true
-    try {
-      await this.runCycle()
-    } catch (err) {
-      this.warn("pollOnce threw", err)
-    } finally {
-      this.running = false
+    const run = (async () => {
+      try {
+        await this.runCycle()
+      } catch (err) {
+        this.warn("pollOnce threw", err)
+      } finally {
+        this.running = false
+        this.currentRun = null
+      }
+    })()
+    // No `await` between the `running = true` above and this assignment, so a
+    // coalescing caller always observes a non-null `currentRun`.
+    this.currentRun = run
+    return run
+  }
+
+  /**
+   * Force a cycle that observes state as of *now*, awaited to completion.
+   *
+   * Unlike `pollOnce` (fired by the 5s timer, and which coalesces into an
+   * already-running cycle), `pollNow` first drains any in-flight cycle — which
+   * may have already scanned past the just-arrived message before the caller
+   * acted — then runs a guaranteed-fresh cycle. This is what pull-to-refresh
+   * needs: "ingest anything that has landed by the moment I pulled," not "join
+   * whatever cycle happened to be mid-flight."
+   */
+  async pollNow(): Promise<void> {
+    if (this.currentRun) {
+      await this.currentRun.catch(() => {})
     }
+    await this.pollOnce()
   }
 
   // ── Internal ──────────────────────────────────────────────────────────

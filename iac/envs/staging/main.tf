@@ -21,6 +21,7 @@ locals {
       # wrong addresses. Seeded by seed-staging-secrets.sh; also fetched
       # by deploy-ens-staging to pass to the resolver setup script.
       ADDRESS_REGISTRY_URL = "Address-registry CloudFront URL ending in /addresses/latest.json"
+      FPC_PASSWORD         = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC, and by the bridge-relayer (follow-up) to pay fees. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"

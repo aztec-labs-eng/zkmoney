@@ -5,7 +5,7 @@ name: Deploy contracts (dev)
 
 # Must match the @aztec/* version in pnpm-lock.yaml + cloud-init.yml.
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
 
 on:
   workflow_dispatch:
@@ -50,6 +50,21 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      # build_contracts.sh compiles Noir under vendor/oxide/noir-projects/ (e.g.
+      # asserted_token_contract), so the oxide submodule MUST be initialized
+      # before the contracts build — cache hit or miss. Mirrors
+      # deploy-backend-dev.yml: the credential rewrite keeps the PAT out of git
+      # config history, and the default checkout token can't read the private
+      # aztec-labs-eng/oxide repo, hence a dedicated step rather than checkout's
+      # `submodules:` option.
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
@@ -111,6 +126,13 @@ jobs:
         if: steps.cache-forge.outputs.cache-hit != 'true'
         working-directory: packages/l1-bridge
         run: forge build
+
+      # @obsidion/l1-bridge's prebuild (build-oxide-tee.mjs) runs `yarn install`
+      # inside vendor/oxide/l1-contracts, whose package.json pins
+      # packageManager: yarn@4.5.2 via Corepack. Without this the runner's global
+      # yarn 1.x aborts the install. Mirrors ci-bridge.yml.
+      - name: Enable Corepack
+        run: corepack enable
 
       # Workspace dist/ is required by tsx — `pnpm install` doesn't build it.
       # The sdk script chains: proving-progress → core → contracts → l1-bridge → sdk.

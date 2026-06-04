@@ -27,6 +27,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { RecordStorage } from "../bridge/RecordStorage"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import {
   PENDING_HINT_PER_SENDER_CAP,
   PENDING_HINT_TOTAL_CAP,
@@ -182,6 +183,11 @@ export class PendingReceiveHintStore {
       retryCount: 0,
     }
     await this.records.setRecord(key, record)
+    // Wake the PendingReceiveHintPoller: a new hint (e.g. a deferred receive)
+    // was just written. Without this, a hint added while the poller is idle
+    // (it stops rescheduling when no hints are pending) sits unprocessed until
+    // the next foreground transition or app restart.
+    globalEventEmitter.emitPendingHintAdded()
     return { inserted: true, record, evicted }
   }
 

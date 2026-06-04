@@ -32,6 +32,7 @@ import {
 } from "@obsidion/front-core"
 
 import { AppNotificationStore } from "../../platform/notifications/AppNotificationStore"
+import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { TokenServiceVerifierAdapter } from "../xmtp/TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "../xmtp/XmtpClientManager"
 import { createXmtpSenderAdapter } from "../xmtp/XmtpSenderAdapter"
@@ -55,6 +56,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
 
     let cancelled = false
     let appStateSub: { remove: () => void } | null = null
+    let unregisterCatchUp: (() => void) | null = null
 
     const accountAddress = obsidionAccount.getAddress()?.toString()
     const networkId = rollupAddress
@@ -170,6 +172,21 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
           console.warn("[PendingHintPollerMount] initial drain failed:", err)
         })
 
+        // The effect may have torn down while we awaited startup; bail before
+        // registering so a stopped poller's closure never leaks into the
+        // module-level registry.
+        if (cancelled) return
+
+        // Let pull-to-refresh flush the hint poller on demand (same effect as
+        // a foreground transition): retry receives that deferred while the tx
+        // block was unavailable, then drain any pending outgoing broadcasts.
+        // order 1: runs after the driver (order 0) so a hint the driver just
+        // wrote during this same pass is promoted without a second pull.
+        unregisterCatchUp = registerReceiveCatchUp(async () => {
+          await poller.tickNow()
+          await queue.drain(accountAddress, networkId)
+        }, 1)
+
         // Ignore `inactive` (Control Center, call banners — transient).
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
           if (cancelled) return
@@ -195,6 +212,7 @@ export function PendingHintPollerMount({ asyncStorage }: Props): null {
     return () => {
       cancelled = true
       appStateSub?.remove()
+      unregisterCatchUp?.()
       pollerRef.current?.stop()
       pollerRef.current = null
       // queueRef intentionally NOT cleared — see `sharedBroadcastQueue.ts`.

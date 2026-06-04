@@ -6,6 +6,13 @@ export interface GlobalEvents {
   accountUpdated: (detail?: { accountId: string }) => void
   incomingTransfer: (tx: TokenTransaction) => void
   transactionsUpdated: () => void
+  /**
+   * Fired when a new pending-receive hint is written (e.g. the driver deferred
+   * a receive because the tx block wasn't available yet). Lets the
+   * `PendingReceiveHintPoller` wake from its idle state immediately instead of
+   * waiting for the next foreground transition / restart.
+   */
+  pendingHintAdded: () => void
 }
 
 class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
@@ -56,6 +63,18 @@ class GlobalEventEmitter extends EventEmitter<GlobalEvents> {
 
   public offIncomingTransfer(listener: (tx: TokenTransaction) => void): void {
     this.off("incomingTransfer", listener)
+  }
+
+  public emitPendingHintAdded(): void {
+    this.emit("pendingHintAdded")
+  }
+
+  public onPendingHintAdded(listener: () => void): void {
+    this.on("pendingHintAdded", listener)
+  }
+
+  public offPendingHintAdded(listener: () => void): void {
+    this.off("pendingHintAdded", listener)
   }
 
   public cleanup(): void {

@@ -39,6 +39,7 @@ import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
 import { createKmsAccount } from "./utils/kmsAccount.js"
 import type { Address } from "viem/accounts"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
+import { resolvePasswordFpc, type PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 
 // TODO: Make a version of this without test accounts
 
@@ -220,6 +221,9 @@ export interface RelayerBackendConfig {
   relayerSecretKey?: string
   /** Override SponsoredFPC address (use custom FPC instead of Aztec Labs default) */
   sponsoredFpcAddress?: string
+  /** PasswordFPC secret (FPC_PASSWORD). Required on testnet+ — the relayer pays L2 claim fees
+   *  via the PasswordFPC there and fails closed without it. Unused on sandbox. */
+  fpcPassword?: string
   /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
@@ -321,6 +325,20 @@ export async function createRelayerBackend(
     logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
+  // testnet+ pays L2 claim fees via the PasswordFPC (fail closed — never the drainable
+  // SponsorFPC). resolvePasswordFpc validates the secret, discovers the address from the registry,
+  // and registers it on the relayer PXE so claim simulation can resolve fee_entrypoint_private; the
+  // {address, password} source is handed to BridgeService → L2Claimer (which builds the payment
+  // method per attempt). It throws on any failure. Sandbox keeps the sponsored default above.
+  let passwordFpc: PasswordFpcSource | undefined
+  if (networkType !== Network.SANDBOX) {
+    passwordFpc = await resolvePasswordFpc(
+      { contractService, node: aztecNode, pxe: backend.pxe },
+      config.fpcPassword,
+    )
+    logger.info(`Using PasswordFPC: ${passwordFpc.address.toString().slice(0, 10)}...`)
+  }
+
   const l2BridgePlaceholder = AztecAddress.ZERO
 
   // Resolve the L1 signer up front. Staging passes l1EoaKmsKeyArn and we
@@ -354,6 +372,7 @@ export async function createRelayerBackend(
     logScanChunkBlocks: config.logScanChunkBlocks,
     logScanLookbackBlocks: config.logScanLookbackBlocks,
     feePaymentMethod: sponsoredFeePaymentMethod,
+    passwordFpc,
   }
 
   // TEE signer: caller-supplied (test/setup scripts) or env-resolved

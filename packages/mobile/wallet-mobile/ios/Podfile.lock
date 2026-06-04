@@ -517,7 +517,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - OpenSSL-Universal (3.3.3001)
+  - OpenSSL-Universal (3.6.2000)
   - RCT-Folly (2024.11.18.00):
     - boost
     - DoubleConversion
@@ -3420,6 +3420,7 @@ DEPENDENCIES:
   - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.29.0_@react-native-commun_cnc2e7f6eckgezewvm5hglais4/node_modules/react-native-nitro-modules`)"
   - noirc-abi-rn (from `../../noir/noirc_abi_rn`)
   - "op-sqlite (from `../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.81.5_@babel+core@7.29.0_@react-native-communi_ko7km4mnka4lyxynmah6lwlzr4/node_modules/@op-engineering/op-sqlite`)"
+  - OpenSSL-Universal (= 3.6.2000)
   - "RCT-Folly (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)"
   - "RCTDeprecation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)"
   - "RCTRequired (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Required`)"
@@ -3817,7 +3818,7 @@ SPEC CHECKSUMS:
   NitroModules: 1ef0796714251dbdaea49af187e291d8b6a7c5ea
   noirc-abi-rn: b7d1ec71fee681ce4906fc13e3fb653a2a429ef4
   op-sqlite: 7c40c4ca62dff02575ead4a0284dfee0e6838be8
-  OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
+  OpenSSL-Universal: ecee7b138fa75a74ecf00d7ffd248fb584739b9e
   RCT-Folly: 846fda9475e61ec7bcbf8a3fe81edfcaeb090669
   RCTDeprecation: 5eb1d2eeff5fb91151e8a8eef45b6c7658b6c897
   RCTRequired: cebcf9442fc296c9b89ac791dfd463021d9f6f23
@@ -3907,6 +3908,6 @@ SPEC CHECKSUMS:
   Yoga: 728df40394d49f3f471688747cf558158b3a3bd1
   YttriumWrapper: d7f63336830536f1da41b745ed8bacedb04228c4
 
-PODFILE CHECKSUM: be5c1b0826f9661632d9c864f72338883e80815f
+PODFILE CHECKSUM: beb0245148520b0a4f6e15c09b029b23103009af
 
 COCOAPODS: 1.16.2

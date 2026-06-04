@@ -52,6 +52,7 @@
     "test": "forge test -vvv",
     "test:ts": "vitest run",
     "test:ts:watch": "vitest",
+    "test:mobile-parity": "vitest run --config vitest.mobile-parity.config.ts",
     "test:coverage": "vitest run --coverage",
     "format": "forge fmt && prettier --write 'src/**/*.ts'",
     "clean": "rm -rf out cache dist"

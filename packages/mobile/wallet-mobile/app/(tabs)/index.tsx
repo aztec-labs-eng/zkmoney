@@ -56,6 +56,7 @@ import {
   useBridgeTerminalFlashTick,
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
+import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import {
   buildBridgeTxDetailDTO,
@@ -476,6 +477,14 @@ function HomeWithAccount() {
     if (pullInFlight) return
     setPullInFlight(true)
     try {
+      // Advance the receive pipeline first (XMTP receiver cycle + pending-hint
+      // flush) so a just-received transfer is ingested before we read balances
+      // — otherwise the swipe only re-simulates `balance_of_private` against a
+      // PXE that hasn't ingested the note yet and shows no change. Sequenced
+      // strictly before `loadAssets`: concurrent PXE simulations corrupt
+      // JSON-RPC responses (see the loading-gate note above).
+      await runReceiveCatchUp()
+
       const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
       if (usdcAddr) {
         await loadAssets({

@@ -71,4 +71,4 @@ runcmd:
   - curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
   - DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
   - npm install -g pnpm@9.14.4 yarn
-  - sudo -u ubuntu bash -i -c 'VERSION=4.3.0-nightly.20260513 bash -i <(curl -sL https://install.aztec.network/4.3.0-nightly.20260513)'
+  - sudo -u ubuntu bash -i -c 'VERSION=4.3.0 bash -i <(curl -sL https://install.aztec.network/4.3.0)'
