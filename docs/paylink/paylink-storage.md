@@ -1,11 +1,15 @@
-# Paylink Storage Service
+---
+title: Paylink Storage
+status: Not Implemented
+---
+# Paylink Storage
 
 The **storage service** is the "store & share" step of the paylink lifecycle: a store for the
 AES-encrypted link payload. The sender uploads an opaque ciphertext blob keyed by a hash; the
 claimer fetches it back by that hash and decrypts it locally. The server never sees the AES key and
 never learns anything about the contents.
 
-For the link format and the client-side crypto see [`paylinks.md`](paylinks.md) §5; for the
+For the link format and the client-side crypto see [`paylinks.md` §5](paylinks.md#5-link--storage); for the
 contracts the decrypted payload points at see [`paylink-contracts.md`](paylink-contracts.md).
 
 > Source of truth: the deployed **staging** service — the Lambda handlers
