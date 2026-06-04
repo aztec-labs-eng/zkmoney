@@ -92,10 +92,21 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # iac/scripts/build-lambdas.sh writes to iac/dist/lambdas/<name>.zip
-      # and uses `pnpm dlx esbuild` so we don't need a workspace install
-      # before bundling. It builds all three; we upload only the matrix
-      # entry's zip as an artifact for the roll job.
+      # esbuild --bundle resolves every runtime import (zod etc.) from
+      # node_modules on disk — `pnpm dlx esbuild` only fetches the bundler
+      # itself, NOT the dependencies (first run failed here with "Could not
+      # resolve zod"). --ignore-scripts keeps the install cheap and skips
+      # @obsidion/contracts' tsc chain, which would otherwise demand Noir
+      # artifacts; the lambda entries import no workspace packages, so no
+      # dist builds are needed. Validated end-to-end in a clean clone:
+      # install → build → bundles load under a flat (Lambda-runtime-style)
+      # @aws-sdk layout and export `handler`.
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      # iac/scripts/build-lambdas.sh writes to iac/dist/lambdas/<name>.zip.
+      # It builds all three; we upload only the matrix entry's zip as an
+      # artifact for the roll job.
       - name: Build zip
         run: bash iac/scripts/build-lambdas.sh
 
