@@ -117,7 +117,7 @@ Not all packages require forking. We use these criteria to decide:
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [native-prover.md](native-prover.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [sqlite-store.md](sqlite-store.md)               |
 | `noir-acvm_js`   | Yes   | Uses WASM                                      | [acvm_rn_js.md](acvm_rn_js.md)           |
-| `noir-noirc_abi` | Yes   | Uses WASM                                      | [noirc_abi.md](noirc_abi.md) |
+| `noir-noirc_abi` | Yes   | Uses WASM                                      | [noirc_abi_rn.md](noirc_abi_rn.md) |
 
 ### Native JSI Modules
 
@@ -127,7 +127,7 @@ These packages replace upstream WASM with native Rust via JSI:
 | ------------------------------------- | ----------------------- | ----------------------------------------- |
 | [`bb-rn.js`](../../packages/mobile/aztec/bb-rn.js)        | `@aztec/bb.js`          | [bb-rn-js.md](bb-rn-js.md)                 |
 | [`acvm_rn_js`](../../packages/mobile/noir/acvm_rn_js)     | `@aztec/noir-acvm_js`   | [acvm_rn_js.md](acvm_rn_js.md)           |
-| [`noirc_abi_rn`](../../packages/mobile/noir/noirc_abi_rn) | `@aztec/noir-noirc_abi` | [noirc_abi.md](noirc_abi.md) |
+| [`noirc_abi_rn`](../../packages/mobile/noir/noirc_abi_rn) | `@aztec/noir-noirc_abi` | [noirc_abi_rn.md](noirc_abi_rn.md) |
 
 ### Standalone Packages
 
@@ -292,7 +292,7 @@ See [metro-polyfills.md](metro-polyfills.md) for detailed documentation.
 | [native-prover.md](native-prover.md)                           | React Native prover implementation         |
 | [sqlite-store.md](sqlite-store.md)                             | SQLite store implementation                |
 | [acvm_rn_js.md](acvm_rn_js.md)                         | ACVM JSI native module                     |
-| [noirc_abi.md](noirc_abi.md)               | Noir ABI JSI native module                 |
+| [noirc_abi_rn.md](noirc_abi_rn.md)               | Noir ABI JSI native module                 |
 
 ---
 
