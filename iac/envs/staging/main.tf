@@ -56,7 +56,7 @@ locals {
     email-registry = {
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       # No admin key on email-registry HTTP — that lives in email-registry-jwk.
-      DATABASE_URL = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
+      DATABASE_URL            = "Patched in post-bootstrap by rds-bootstrap.sh; placeholder pre-bootstrap"
       ALLOWED_PAYLINK_DOMAINS = "Comma-separated paylink domain allowlist for the staging tier (e.g. staging.zk.money,zk.money)"
       # Self-reference URL embedded in paylink claim emails + wired into EmailRegistry contract.
       EMAIL_REGISTRY_URL = "Public email-registry URL for the staging tier (e.g. https://email-registry.staging.zk.money/email)"
@@ -239,12 +239,13 @@ module "ens_gateway_signing_key" {
 
   name        = "${local.name_prefix}-ens-gateway-signer"
   description = "ens-gateway CCIP-Read response signer (EIP-191 / secp256k1)"
-  # BYOK so we can import an existing secp256k1 key (e.g. the dev gateway
-  # signer that's already registered on the OffchainResolver) instead of
-  # using AWS-generated material that would mint a fresh EOA. After
-  # terraform apply, key is in PendingImport — run
-  # iac/scripts/kms-import-material.sh against it before any ens-gateway
-  # task tries to sign.
+  # AWS-generated material: the key is Enabled (signable) straight out of
+  # terraform apply — no PendingImport window, no import step. This mints a
+  # fresh signer EOA, which is fine: deploy-ens-staging derives the address
+  # from this key (kms-eoa-address.mjs) and bakes it into the
+  # OffchainResolver constructor, so nothing needs to pre-exist on-chain.
+  # Flip to byok = true (+ iac/scripts/kms-import-material.sh) only if you
+  # need to preserve a specific signer address, e.g. for prod key escrow.
   byok = false
   # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
   # (attached after the task role exists).
@@ -459,11 +460,13 @@ module "bridge_relayer_l1_eoa" {
 
   name        = "${local.name_prefix}-bridge-relayer-l1-eoa"
   description = "bridge-relayer L1 EOA signer (secp256k1). Signs sweeps, withdraws, deposits."
-  # BYOK so we can import an existing already-Sepolia-funded relayer
-  # private key — preserves the on-chain EOA address, no faucet round-
-  # trip. After terraform apply, key is in PendingImport — run
-  # iac/scripts/kms-import-material.sh against it before any L1 tx will
-  # sign.
+  # AWS-generated material: the key is Enabled (signable) straight out of
+  # terraform apply — no PendingImport window, no import step. This mints a
+  # fresh L1 EOA, so it MUST be funded with Sepolia ETH before the relayer
+  # can sweep — derive the address with
+  #   node iac/scripts/kms-eoa-address.mjs <this key's ARN>
+  # Flip to byok = true (+ iac/scripts/kms-import-material.sh) only if you
+  # need to preserve an existing funded EOA address, e.g. for prod.
   byok = false
   # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
   # below (attached after the task role exists).
