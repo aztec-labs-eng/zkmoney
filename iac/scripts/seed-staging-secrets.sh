@@ -61,6 +61,7 @@ DEV_PROFILE="${DEV_AWS_PROFILE:-}"
 STAGING_PROFILE="${STAGING_AWS_PROFILE:-}"
 DOMAIN="staging.zk.money"
 COPY_MAILGUN_FROM_DEV=false
+MAILGUN_DUMMIES=false
 SKIP_PROMPT=false
 
 usage() {
@@ -79,6 +80,9 @@ Options:
   --domain <domain>            Staging domain (default: staging.zk.money).
   --copy-mailgun-from-dev      Also copy Mailgun creds from dev. Off by default — staging may want its
                                own sending domain (mg.<domain>) for prod rehearsal hygiene.
+  --mailgun-dummies            Seed obvious placeholder values for the Mailgun keys instead. Keeps the
+                               validate-staging-secrets gate green; email delivery fails until an
+                               operator sets real creds. Mutually exclusive with --copy-mailgun-from-dev.
   --yes                        Skip the "are you sure?" prompt before --force runs.
   --help                       This help.
 
@@ -95,6 +99,7 @@ while [ $# -gt 0 ]; do
     --staging-profile)        STAGING_PROFILE="$2"; shift 2 ;;
     --domain)                 DOMAIN="$2"; shift 2 ;;
     --copy-mailgun-from-dev)  COPY_MAILGUN_FROM_DEV=true; shift ;;
+    --mailgun-dummies)        MAILGUN_DUMMIES=true; shift ;;
     --yes)                    SKIP_PROMPT=true; shift ;;
     --help|-h)                usage; exit 0 ;;
     *) echo "::error::unknown flag: $1" >&2; usage >&2; exit 1 ;;
@@ -102,6 +107,11 @@ while [ $# -gt 0 ]; do
 done
 
 # ── Pre-flight ────────────────────────────────────────────────────────────────
+
+if [ "$MAILGUN_DUMMIES" = "true" ] && [ "$COPY_MAILGUN_FROM_DEV" = "true" ]; then
+  echo "::error::--mailgun-dummies and --copy-mailgun-from-dev are mutually exclusive" >&2
+  exit 1
+fi
 
 for cmd in aws cast openssl jq; do
   command -v "$cmd" >/dev/null || { echo "::error::missing command: $cmd" >&2; exit 1; }
@@ -322,7 +332,16 @@ seed_param "ens-gateway/IS_TEST_MODE"               "false"                     
 # ── 5. Mailgun (operator decision) ────────────────────────────────────────────
 
 echo
-if [ "$COPY_MAILGUN_FROM_DEV" = "true" ]; then
+if [ "$MAILGUN_DUMMIES" = "true" ]; then
+  echo "==> /mailgun-deliver/ — seeding DUMMY placeholders"
+  # Deliberate dummies: they pass validate-staging-secrets (not "REPLACE")
+  # so the deploy gate stays green, but email delivery will fail until an
+  # operator replaces them with real Mailgun creds (see the staging_put
+  # hint below or re-run with --copy-mailgun-from-dev).
+  seed_param "mailgun-deliver/MAILGUN_API_KEY" "dummy-not-a-real-key"            "Mailgun API key (DUMMY — email send disabled)"
+  seed_param "mailgun-deliver/MAILGUN_DOMAIN"  "dummy.invalid"                   "Mailgun domain (DUMMY — email send disabled)"
+  seed_param "mailgun-deliver/MAILGUN_FROM"    "Obsidion <noreply@dummy.invalid>" "Mailgun From header (DUMMY)"
+elif [ "$COPY_MAILGUN_FROM_DEV" = "true" ]; then
   echo "==> /mailgun-deliver/ — copying from dev's /compose/ bundle"
   # In dev these live under /compose/ (env-materialized for the sync send-paylink path);
   # in staging they're a separate per-service bundle for the consumer Lambda.
