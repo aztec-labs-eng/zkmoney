@@ -1,4 +1,4 @@
-# Obsidion Wallet — Technical Design
+
 
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a small fleet of Express services and a Solidity L1 bridge.
 
@@ -124,46 +124,9 @@ L2 transactions pay fees in "fee juice". The wallet uses one of two fee-payment 
 #### 2.2.1 SponsorFPC (simple)
 
 The vanilla Aztec sponsor pattern. The FPC pays fees unconditionally on behalf of any caller. Used in dev/simulator mode and as a fallback. Configured via `EXPO_PUBLIC_USE_SPONSOR_FPC=true`.
+NEVER TO BE AVAILABLE IN PRODUCTION 
 
-#### 2.2.2 ObsidionFPC with `fee_entrypoint_private` (App-Attest path)
-
-Goal: prove the caller is a real iOS device under a daily-quota limit, without PII on chain.
-
-Two cryptographic layers:
-
-| Layer            | Key                                      | Role                                         |
-| ---------------- | ---------------------------------------- | -------------------------------------------- |
-| Device identity  | P-256 (Apple App Attest, Secure Enclave) | Signs each per-tx approval request.          |
-| Backend approval | Schnorr / Grumpkin                       | Signs the approval that the L2 FPC verifies. |
-
-**Enrollment (one-time):**
-
-1. App generates an App Attest key (P-256) and produces an attestation object over a challenge from `ens-gateway POST /attest-key`.
-2. Gateway verifies the attestation chain against Apple's root and stores `(p256PublicKey, tpkMHash, userIdHash)` on the L1 `EnrollmentPortal`. `tpkMHash` is derived from the user's tagging public key (`tpk_m`) — it does not reveal `tpk_m`.
-
-**Per-tx:**
-
-1. Device builds the 70-byte preimage: `SHA-256(userIdHash[32] || tpkMHash[32] || date[4 BE] || txIndex[2 BE])`.
-2. Device P-256-signs it via Secure Enclave.
-3. Device POSTs `{p256Sig, date, txIndex, userIdHash, tpkMHash}` to `fees:5040 /app-attest/approve`.
-4. Backend:
-   - Reads `p256PublicKey` from `EnrollmentPortal` and verifies the P-256 signature.
-   - Enforces rate limit (`txIndex < 20` per day).
-   - Computes `hash = Poseidon2WithSeparator([date, txIndex, userIdHash, tpkMHash], 421)` and Schnorr-signs it with the FPC's Grumpkin private key.
-   - Returns `{schnorrSig, date, txIndex, userIdHash}`.
-5. Mobile builds the tx with `AppAttestFeePaymentMethod(fpc, gas, schnorrSig, date, txIndex, userIdHash)`.
-6. **In-circuit**, `fee_entrypoint_private`:
-   - Derives `tpkMHash` from `msg_sender()` — *not* from user input.
-   - Reads the backend pubkey from FPC public storage.
-   - Verifies the Schnorr signature.
-   - Emits `nullifier = Poseidon2WithSeparator([date, txIndex, userIdHash, tpkMHash], 420)` — replay protection lives in the Aztec nullifier tree, which is globally unique, so no extra contract check is needed.
-   - Sets FPC as fee payer; ends setup phase.
-
-**What a malicious backend can do:** forge approvals (sign arbitrary `(date, txIndex, userIdHash, tpkMHash)` tuples), up to the on-chain 20/day cap. It cannot move funds.
-
-**Drift risk.** The FPC contains a recursive verifier for a sister circuit (see App-Attest VK drift workflow §4). A mismatch between the committed circuit JSON and the committed VK base64 silently reverts every fee payment. The `ci-app-attest-vk-drift` workflow is the bug class this guards against.
-
-#### 2.2.3 ObsidionFPC with `fee_entrypoint_sponsor_zk` / `sponsor_call_zk` (ZK sponsor path)
+#### 2.2.2 ObsidionFPC with `fee_entrypoint_sponsor_zk` 
 
 Goal: same outcome, no backend in the loop. The device proves it owns a Grumpkin private key bound to a zkPassport-attested certificate chain rooted in a trusted CA.
 
@@ -182,7 +145,6 @@ Per-tx the FPC verifies:
 Two entrypoint shapes:
 
 - `fee_entrypoint_sponsor_zk` — user's account is at the top of the stack and drives execution; FPC pays in setup phase.
-- `sponsor_call_zk` — FPC is at the top of the stack and dispatches a single authorized call (`_call_sponsored_fn`). `msg_sender == None`; the user is passed as a parameter and bound to the proof. `set_sender_for_tags(user)` is called explicitly so note tagging still attributes correctly.
 
 **Sensitivity:** the device cache holds the Grumpkin private key and the cert chain proof; both are loaded from secure storage per-session.
 
@@ -201,6 +163,7 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 | **Email** (`sendToEmail`)   | `poseidon2(email_bytes)`, `EMAIL_LEN = 64`                                     | Google JWT (signed by Google JWK; rotated ~6h)       | Yes (`emailRegistry`)    |
 | **zkpName** (`zkpEscrow`)   | `getDiscloseParameterCommitment(mask, "LASTNAME<<FIRSTNAME")` (zkPassport MRZ) | zkPassport outer-circuit proof bundle                | Yes (`identityRegistry`) |
 | **Twitter** (`twitter_tls`) | `sha256("\"username\"")`                                                       | zkTLS attestation over a signed Twitter API response | No                       |
+| Direct                      | 0                                                                              | N/A                                                  | No                       |
 
 **Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the recipient never claims, the sender can claim back after `until_claimable`.
 
@@ -212,13 +175,10 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 - `PaylinkService.getClaimService()` currently routes only `twitter`.
 - `CONTRACT_CLASS_IDS` has placeholders for non-twitter flavors.
-- `appAttest` field in `PaylinkParams` is marked `TODO`.
 
 ### 2.4 L1↔L2 token bridge
 
 CEX-style deposits: the user transfers tokens to an L1 address; everything else is automated by the bridge-relayer. There is one live deposit flow — CREATE2 stealth — described below.
-
-> **Removed: per-user EIP-7702 deposit EOA.** An earlier draft of this section described a `BridgePolicy.sol` design where each user got an EIP-7702 EOA-with-code that the relayer swept. That design was abandoned before shipping; the contract is not in `packages/l1-bridge/contracts/`, no live code path exercises it, and the `BridgePolicyAbi` export + `scripts/deploy-sepolia.ts` + `packages/l1-bridge/README.md` references that survive are vestigial and slated for cleanup.
 
 #### 2.4.1 CREATE2 stealth deposit + ENS resolution
 
