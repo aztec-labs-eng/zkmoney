@@ -227,7 +227,6 @@ describe("ZK Sponsor Flow Integration", () => {
     // --- Setup Aztec sandbox ---
     const node = createAztecNodeClient(SANDBOX_URL)
     wallet = await ObsidionWalletTest.create(node)
-    wallet.enableSimulatedSimulations()
 
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(
@@ -465,10 +464,10 @@ describe("ZK Sponsor Flow Integration", () => {
     await expect(replayInteraction.send(sendOptions)).rejects.toThrow()
   })
 
-  it("should reject txIndex >= MAX_DAILY_TX (txIndex=20)", async () => {
+  it("should reject txIndex >= MAX_DAILY_TX (txIndex=1001)", async () => {
     const date = await getChainDateInt(wallet.node)
     // The contract asserts tx_index < 20, so txIndex=20 should fail during simulation
-    const { sendOptions } = await buildZkPaymentMethod(date, 20)
+    const { sendOptions } = await buildZkPaymentMethod(date, 1001)
 
     const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 

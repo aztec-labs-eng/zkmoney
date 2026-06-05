@@ -60,13 +60,13 @@ const CONFIG: GatewayConfig = {
   relayerUrl: "",
   port: 0,
   responseTtl: 300,
-  sweepPollInterval: 999_999_999,
   sweepStaleAfterMs: 999_999_999,
   sweepReconcileInterval: 999_999_999,
   resolverAddress: DUMMY_HEX,
   APP_ATTEST_ENABLED: false,
   IS_TEST_MODE: true,
   TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: false,
 }
 
 const FULL_RESOLUTION: TagResolution = {

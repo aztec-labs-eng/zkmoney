@@ -12,6 +12,12 @@ public class NativeAddFundsSheetModule: Module {
                     view.viewModel.visible = visible ?? false
                 }
             }
+
+            Prop("showFaucet") { (view, showFaucet: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showFaucet = showFaucet ?? false
+                }
+            }
         }
     }
 }

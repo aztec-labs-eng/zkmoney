@@ -316,8 +316,11 @@ export function generateStealthDeposit(
   // Compute stealth tag
   const stealthTag = computeStealthTag(sharedSecret, recipient)
 
-  // Compute recipient hash using stealth tag (replaces raw recipient)
-  const recipientHash = computeStealthRecipientHash(portalAddress, stealthTag, nonce, chainId)
+  // Compute recipient hash. The new signature matches oxide's TS shape:
+  // `(sharedSecret, recipient, portal, chainId)` — stealth_tag is recomputed
+  // internally. `nonce` is no longer part of the on-chain commitment; it stays
+  // gateway-internal as the BIP-32 path component.
+  const recipientHash = computeStealthRecipientHash(sharedSecret, recipient, portalAddress, chainId)
 
   return {
     ephemeralPrivateKey,

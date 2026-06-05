@@ -63,12 +63,47 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
+// External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
+// URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
+// override via EXPO_PUBLIC_FAUCET_URL, or set to "" to hide the in-app "Dev
+// faucet" row (see AddFundsSheetNative).
+export const FAUCET_URL =
+  process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
+/**
+ * Enclave HTTP proxy endpoint that hosts the TEE signer. When set together
+ * with `L1_RPC_URL`, the asset-context background-connects to this URL and
+ * fans the resulting `TeeSigner` into TokenService + PaylinkService (see
+ * `useAsset` / `usePaylink` in `@obsidion/front-core`). Leave unset on
+ * sandbox where signing is mocked / not required.
+ *
+ * Production-ish testnet value (oxide v4.current): `http://54.235.34.228:8080/rpc`.
+ * Treat as bundle-inlined `EXPO_PUBLIC_*` content per the existing pattern;
+ * the URL is the oxide-published proxy address and is not secret.
+ *
+ * Piped through `toDeviceUrl` so a developer running a local enclave/proxy
+ * (`http://localhost:8080/rpc`) on the dev machine reaches it from a
+ * physical device via the LAN-IP rewrite. The remote EC2 URL is unaffected
+ * by the rewrite (it only matches `localhost`).
+ */
+export const TEE_ENCLAVE_HTTP_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? "",
+)
 
 // XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.
 
 /** Active rollup id used when resolving tags to L2 addresses. */
 export const ROLLUP_ID = process.env.EXPO_PUBLIC_ROLLUP_ID ?? ""
+
+// Shared-secret header for the dev tier's CloudFront edge gate on
+// relayer.<dev_zone>. The edge 401s any request lacking this header; see
+// iac/envs/dev/main.tf (origin_selector function). Collapses to {} when
+// no secret is set, so local sandbox / unauthenticated relayers don't
+// accidentally send an empty "X-Obsidion-Client" the edge would reject.
+const RELAYER_CLIENT_SECRET = process.env.EXPO_PUBLIC_RELAYER_CLIENT_SECRET ?? ""
+export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
+  ? { "X-Obsidion-Client": RELAYER_CLIENT_SECRET }
+  : {}
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX

@@ -233,6 +233,28 @@ export class ContractService {
   private fetchAddressPromise: Promise<void> | null = null
   private registryData: Record<string, any> | null = null
 
+  // S3+CloudFront layout (per backend-dossier-alpha §A.4): when ADDRESS_REGISTRY_URL
+  // ends in `/latest.json` the URL is a pointer `{ version: "x.y.z" }`, and the actual
+  // registry payload lives next to it at `<base>/<version>.json`. Any other URL shape
+  // (legacy Express endpoint, or a direct pin to `<base>/<version>.json`) is fetched
+  // unchanged — both paths return the same whole-map JSON shape downstream.
+  private async resolveRegistryFetchUrl(url: string): Promise<string> {
+    if (!url.endsWith("/latest.json")) return url
+
+    const response = await this.fetch(url)
+    if (!response.ok) {
+      throw new Error(`Failed to fetch registry pointer: ${response.statusText}`)
+    }
+    const ptr = (await response.json()) as { version?: unknown }
+    if (typeof ptr?.version !== "string" || ptr.version.length === 0) {
+      throw new Error(
+        `Malformed registry pointer at ${url}: expected { version: string }, got ${JSON.stringify(ptr)}`,
+      )
+    }
+    const base = url.slice(0, -"/latest.json".length)
+    return `${base}/${ptr.version}.json`
+  }
+
   /**
    * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
@@ -256,7 +278,8 @@ export class ContractService {
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
       try {
-        const response = await this.fetch(this.addressRegistryURL)
+        const resolvedUrl = await this.resolveRegistryFetchUrl(this.addressRegistryURL)
+        const response = await this.fetch(resolvedUrl)
 
         if (!response.ok) {
           throw new Error(`Failed to fetch registry: ${response.statusText}`)

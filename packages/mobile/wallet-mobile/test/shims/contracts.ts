@@ -20,5 +20,6 @@ export class EmailRegistryContract {}
 export class IdentityRegistryContract {}
 export class ObsidionTokenBridgeContract {}
 export class ObsidionTokenContract {}
+export class AssertedTokenContract {}
 
 export type TransferEvent = unknown

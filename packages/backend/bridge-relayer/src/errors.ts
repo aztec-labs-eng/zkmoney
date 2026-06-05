@@ -33,7 +33,7 @@ export class MessageAlreadyNullifiedError extends Error {
 /**
  * The CREATE2 stealth-deposit contract is already deployed at the expected
  * address, which means a previous sweep attempt completed on-chain before the
- * relayer crashed.  Recovery: look up the historical DepositToAztec event and
+ * relayer crashed.  Recovery: look up the historical `Deposit` event and
  * proceed to the L2 claim.
  */
 export class SweepAlreadyDeployedError extends Error {
@@ -49,7 +49,7 @@ export class SweepAlreadyDeployedError extends Error {
 }
 
 /**
- * The `claim_private` transaction was not included in a block within the
+ * The bridge `claim` transaction was not included in a block within the
  * per-attempt deadline.  The caller should retry with an escalated fee.
  */
 export class ClaimTimeoutError extends Error {
@@ -61,7 +61,7 @@ export class ClaimTimeoutError extends Error {
     /** Deadline duration in milliseconds. */
     public readonly timeoutMs: number,
   ) {
-    super(`claim_private attempt ${attempt} timed out after ${timeoutMs}ms`)
+    super(`claim attempt ${attempt} timed out after ${timeoutMs}ms`)
     this.name = "ClaimTimeoutError"
   }
 }
@@ -99,7 +99,7 @@ export const AZTEC_ERROR_STRINGS = {
 } as const
 
 /**
- * Inspect an error thrown during a `claim_private` call and return the
+ * Inspect an error thrown during a bridge `claim` call and return the
  * matching domain error, or the original error if the message is not
  * recognised.
  *

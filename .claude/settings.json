@@ -10,6 +10,18 @@
           }
         ]
       }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/.claude/hooks/docs-style-guide.sh\"",
+            "statusMessage": "Applying docs style guide"
+          }
+        ]
+      }
     ]
   }
 }

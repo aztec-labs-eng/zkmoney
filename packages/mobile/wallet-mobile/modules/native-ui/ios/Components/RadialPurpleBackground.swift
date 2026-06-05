@@ -1,9 +1,18 @@
 import SwiftUI
 
 /// Shared full-screen background: dark `#070707` base with a purple→cyan
-/// radial glow centered above the top edge, fading back to the base color.
-/// Used by V2 onboarding screens and the shared error state.
+/// radial glow centered just past one edge, fading back to the base color.
+/// Default `anchor: .top` matches the V2 onboarding / error-state framing;
+/// `anchor: .bottom` flips the glow under the foot of the canvas for the
+/// boot loading screen.
 struct RadialPurpleBackground: View {
+    enum Anchor {
+        case top
+        case bottom
+    }
+
+    var anchor: Anchor = .top
+
     var body: some View {
         ZStack {
             AppTheme.surfaceDark
@@ -17,7 +26,7 @@ struct RadialPurpleBackground: View {
                     .init(color: AppTheme.surfaceDark.opacity(0.5), location: 0.85),
                     .init(color: AppTheme.surfaceDark, location: 1.0),
                 ]),
-                center: UnitPoint(x: 0.5, y: -0.2),
+                center: UnitPoint(x: 0.5, y: anchor == .top ? -0.2 : 1.2),
                 startRadius: 0,
                 endRadius: UIScreen.main.bounds.height * 0.8
             )
@@ -28,6 +37,10 @@ struct RadialPurpleBackground: View {
 
 // MARK: - Preview
 
-#Preview {
+#Preview("Top anchor") {
     RadialPurpleBackground()
+}
+
+#Preview("Bottom anchor") {
+    RadialPurpleBackground(anchor: .bottom)
 }

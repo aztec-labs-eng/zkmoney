@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// Confirmation surface shown after the user taps "Create link". Hosted as the
-/// `step == "confirm"` case inside `SendFundsLinkContentView`'s step switch
-/// (rendered above the existing `ModalContainerView`, not as a system sheet).
-/// Visually mirrors a 440pt drag-indicator bottom sheet.
+/// Confirmation surface shown after the user taps "Create link". Presented
+/// as a real system `.sheet()` from `SendFundsLinkContentView`, layering on
+/// top of the amount-entry view rather than replacing it — matches the
+/// presentation pattern used by `ContactConfirmationSheet` and friends.
 struct PaymentLinkConfirmSheet: View {
     let draft: PaymentLinkDraft
 
@@ -11,38 +11,30 @@ struct PaymentLinkConfirmSheet: View {
     var onCreateAndCopy: () -> Void = {}
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
+        VStack(spacing: 24) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
 
-            VStack(spacing: 32) {
-                dragIndicator
+            ConfirmationSheetHeader(title: "Confirm & create link", onClose: onClose)
 
-                ConfirmationSheetHeader(title: "Confirm & create link", onClose: onClose)
-
-                VStack(alignment: .leading, spacing: 24) {
-                    fromBlock
-                    Divider().background(AppTheme.divider)
-                    detailsBlock
-                }
-
-                PrimaryGradientButton(title: "Create & copy link", action: onCreateAndCopy)
-                    .accessibilityIdentifier("paylink-confirm-create-cta")
+            VStack(alignment: .leading, spacing: 24) {
+                fromBlock
+                Divider().background(AppTheme.divider)
+                detailsBlock
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 12)
-            .padding(.bottom, 48)
-            .background(
-                AppTheme.background
-                    .clipShape(RoundedCornersShape(radius: 24, corners: [.topLeft, .topRight]))
-                    .ignoresSafeArea(edges: .bottom)
-            )
+            .padding(.top, 8)
+
+            PrimaryGradientButton(title: "Create & copy link", action: onCreateAndCopy)
+                .accessibilityIdentifier("paylink-confirm-create-cta")
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 48)
+        // Anchor content to the top of the sheet so the drag handle's
+        // y-position stays fixed and the layout doesn't shift if the
+        // detent has spare room (same pattern as `ContactConfirmationSheet`).
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .colorScheme(.dark)
         .accessibilityIdentifier("paylink-confirm-sheet")
-    }
-
-    private var dragIndicator: some View {
-        SheetDragHandle(opacity: 0.3)
     }
 
     // MARK: - From card

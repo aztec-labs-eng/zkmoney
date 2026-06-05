@@ -363,8 +363,8 @@ importers:
         specifier: workspace:*
         version: link:../../aztec/bb-rn.js
       '@aztec/constants':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513
+        specifier: v4.3.0
+        version: 4.3.0
       '@aztec/foundation':
         specifier: workspace:*
         version: link:../../aztec/foundation
@@ -372,23 +372,23 @@ importers:
         specifier: workspace:*
         version: link:../../noir/acvm_rn_js
       '@aztec/noir-noir_js':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513
+        specifier: v4.3.0
+        version: 4.3.0
       '@aztec/noir-noirc_abi':
         specifier: workspace:*
         version: link:../../noir/noirc_abi_rn
       '@aztec/noir-protocol-circuits-types':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@aztec/noir-types':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513
+        specifier: v4.3.0
+        version: 4.3.0
       '@aztec/simulator':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@obsidion/proving-progress':
         specifier: link:../../../proving-progress
         version: link:../../../proving-progress
@@ -424,11 +424,11 @@ importers:
         specifier: workspace:*
         version: link:../../noir/noirc_abi_rn
       '@aztec/simulator':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@obsidion/proving-progress':
         specifier: link:../../../proving-progress
         version: link:../../../proving-progress
@@ -449,8 +449,8 @@ importers:
         specifier: workspace:*
         version: link:../../aztec/foundation
       '@aztec/kv-store':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@op-engineering/op-sqlite':
         specifier: ^10.1.0
         version: 10.1.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
@@ -477,11 +477,11 @@ importers:
         specifier: workspace:*
         version: link:../../aztec/foundation
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/simulator':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@obsidion/front-core-impl':
         specifier: link:../../../front-core
         version: link:../../../front-core
@@ -532,11 +532,11 @@ importers:
         specifier: workspace:*
         version: link:../../aztec/foundation
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/simulator':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@obsidion/sdk-impl':
         specifier: link:../../../sdk
         version: link:../../../sdk
@@ -550,14 +550,14 @@ importers:
   wallet-mobile:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@aztec/bb.js':
         specifier: workspace:*
         version: link:../aztec/bb-rn.js
       '@aztec/constants':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513
+        specifier: v4.3.0
+        version: 4.3.0
       '@aztec/foundation':
         specifier: workspace:*
         version: link:../aztec/foundation
@@ -568,17 +568,17 @@ importers:
         specifier: workspace:*
         version: link:../noir/noirc_abi_rn
       '@aztec/protocol-contracts':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)
       '@aztec/wallet-sdk':
-        specifier: v4.3.0-nightly.20260513
-        version: 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+        specifier: v4.3.0
+        version: 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@babel/runtime':
         specifier: ^7.28.4
         version: 7.29.2
@@ -588,6 +588,9 @@ importers:
       '@expo/metro-runtime':
         specifier: ~6.1.2
         version: 6.1.2(expo@54.0.33)(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@hpke/dhkem-x25519':
+        specifier: 1.8.0
+        version: 1.8.0
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -650,10 +653,10 @@ importers:
         version: 2.0.2(@types/react@19.1.17)(@walletconnect/react-native-compat@2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(@react-native-community/netinfo@11.4.1(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native-get-random-values@1.11.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       '@reown/appkit-ethers-react-native':
         specifier: ^2.0.2
-        version: 2.0.2(987a9fd5345b6821d3ac8ca16912da92)
+        version: 2.0.2(p33y6avmvguw4wyqb546h27vmu)
       '@reown/appkit-react-native':
         specifier: ^2.0.2
-        version: 2.0.2(10f2c32fb3b9ac32bd3c895438dafb5a)
+        version: 2.0.2(bhmhw7xnf42i2odqavkpfuvrni)
       '@xmtp/content-type-primitives':
         specifier: ^2.0.2
         version: 2.0.3
@@ -701,7 +704,7 @@ importers:
         version: 8.0.11(expo@54.0.33)(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       expo-router:
         specifier: ~6.0.23
-        version: 6.0.23(5af193af40c17007ef447347726b4a3e)
+        version: 6.0.23(tqxisg67m5q6xv6lx7o6i6o3te)
       expo-splash-screen:
         specifier: ~31.0.13
         version: 31.0.13(expo@54.0.33)(typescript@5.7.3)
@@ -1038,95 +1041,95 @@ packages:
     resolution: {integrity: sha512-iY8yvjE0y651BixKNPgmv1WrQc+GZ142sb0z4gYnChDDY2YqI4P/jsSopBWrKfAt7LOJAkOXt7rC/hms+WclQQ==}
     engines: {node: '>=18.0.0'}
 
-  '@aztec/aztec.js@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-EHHh9uSWh0Y6hg0PZ+r7jCCbjVXejbucCLszuQ4OtRXYzsVVkwXSQL40LFa5UHhTkKXpw9Owc+LilNp94foAGg==}
+  '@aztec/aztec.js@4.3.0':
+    resolution: {integrity: sha512-JMu930oQ2Dv+Z4ND9qKn9P8n1BdBJ5XDvwYKwRK3mutb6PhI2ElrEJmD8DECdEZ2s7taGjyOairW25PJJ7E4kw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/bb-prover@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-VmaDYzf3t7ulhJU9P5ETMRHHRwQ0Fj9i2+9S5Wiwcd3kpYTD3rjFtPIHNVUCx/HtSL5W0TD2dz4ECDHOCuS8Dg==}
-    engines: {node: '>=20.10'}
-    hasBin: true
-
-  '@aztec/blob-lib@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-r2lsXMwcYIIDzoJlCSt1Sdc2X+apFeDGwnXNsh1E4GQvhEWqKxY7I199mWnIUxiM7Tn9HMapyRaBcV53tDgeVQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/builder@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-/F9lwDSVlyw6PFfU2jU4FMJe2BinuSJZhGf4s0XkOkMDVtHlaXUEsGlGy9M52G48eh1efyq6l3zMPUzPbMP4pA==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/constants@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-ExOvysvfJ4UPT2sin0YOd/CE6lYI8VLeCzNVUb1xD0pNEwqPGSzjggRAfMAGbIKTOso1X4eOz988nHdjP/G4UQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/entrypoints@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-N9SLG1JsLEO0EQyQsTLdYiM7M3S6HujRuVsKk3exRJ/rcPvUA9Dd7+7di5dVxTLMl9DWiAAVB8eqomqSMShv0w==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/ethereum@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-HBr/g5irlK1tWks4eFYEw8qTQxSthVk8qpLumOLvK4Y2Db5+py9CCGKetStk1v9ZPQ0sWr07Ju/PmkjIWcocAg==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/key-store@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-PmwKqYMT0aUsnz2cZNitQ+iokMLl4+HxmUTwVhxWUJmZiIT1ZW2rlKHbtvtKCGgtwRqDfHVmfJtFLQ9xtpRllg==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/kv-store@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-xVMLfMFjNJhODPLClDU+yCSPmGP7YpELRBU4dBvaYQLySM7OlRXd1criDE3uw4z0O09vd33FvZXTxtkPm62rSw==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/l1-artifacts@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-VblTMyCq3mL5KwDDoSNyGgCVulNKzLEh1VRL3PJvl5OjsqCXa9lKqZSuWsPdI7aYLso133anWa0ewdcu7UVTrQ==}
-
-  '@aztec/merkle-tree@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-Z4cNMPcXhf38wGLlGfaFDBHBa3VnR9X6X5vfuFhJhfmRRVixxittJWZHcQwiPUFycp4zrYTR4pHOF3Rh6+1TGw==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/native@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-H4Ks3ARu1PQUC5DY2zuc7mdc+ro34BS7zy2IEijCX6TusSnnc6MgHFb7ZqTidR82QL3ISfKEUsTwbxCZWtDTkQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-noir_codegen@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-N2g/VWb8109gAa/LIVbbJexnQgUwHyZAJG+jXQD1Y7SP0g6S32etZFzg1kxeJYvi1UU6wVZ8K0sr+A+zwRO6qQ==}
-    hasBin: true
-
-  '@aztec/noir-noir_js@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-nqf60fwVDLpj+3DLOay6dOm/CcHXtIjK5Mskxl2Aue8pW1ZPLhiXpNXbR9F9JqM3A+j+ino5S8lN833v2ipqSA==}
-
-  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-jTHF/tw1R6v+/dVOfF8har24TqwV60qTdYihuAor/Tay6hFwHIt9Ml36RwDf8bCpdSdHT2DDOE/O/hBV0r9pkA==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-types@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-fruNvJROmG/MmWtrTLG1jEBclONdmjmxp7SZTZcqG8Yx/wfw79SrA1qZEo3Sbjo+dEO7w0MmqeGn8hOrzvSYFw==}
-
-  '@aztec/protocol-contracts@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-Q9sEs7erELK+0tic5H+RVjlNY2QzFcb0y/N4vWbRK6lL+FlCYdEuNzJbMsMWf0IURYrYXIpkhP8T3MXa5wrh8A==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/pxe@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-22QiDEBecwYVG49xYAHDX3nAt+gksIUx8y/ULlZZsOGakcdjllB22zj22ey+cLYyZZC9ni3oorZhqunUYXZQVA==}
+  '@aztec/bb-prover@4.3.0':
+    resolution: {integrity: sha512-rUGOFknhpA1Q6pVwTeejSJRzbQwhlKhw0FC9dHP8NBe5xF0f9bJWoKckn6xa9bdamghr6SYhHpzDYHfBO4PYPg==}
     engines: {node: '>=20.10'}
     hasBin: true
 
-  '@aztec/simulator@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-BuoZB0Ulq/yGBtWoZ0Qu3+J9BAe91ewtrpczQl5d4A/jGgIzexrLwT/v6/xeEpM4xSYr7fMVVq72rwAyAXhZBA==}
+  '@aztec/blob-lib@4.3.0':
+    resolution: {integrity: sha512-dCWo15iSOo5enHhnVAY2jOd4/crCnQF8TSmQxMWGyqoTQDWe//l1erTkV+/1MkSSTqpRWoipN11BNFKSFtRG+Q==}
     engines: {node: '>=20.10'}
 
-  '@aztec/sqlite3mc-wasm@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-bJ4daL7ZhemOQKaGYMPItGelKCJSQwQXQlCTnAHzr0WxMe9fwn3l717ekJYO+uJPVKpLWii7rSjPWh236NQXPw==}
+  '@aztec/builder@4.3.0':
+    resolution: {integrity: sha512-CaDqDCgkOsChinmogdD5qGn4ykcRql9J1MelrFZeRPJVz3+m405OUgfDSRVeDjTlEdl5P+lWDoa1iMRA4SP56w==}
     engines: {node: '>=20.10'}
 
-  '@aztec/stdlib@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-6ZLBRvGAYegdnvrBOb4OIjyshN8h4SU6SPg2lTsiIWwQkvqfhl+hfym6IVur/mk4d38uGk1HuAvLwEPRbYNQFA==}
+  '@aztec/constants@4.3.0':
+    resolution: {integrity: sha512-wSJIWmSS9rdHuBSPARxau+1Yop5yvMlO2/Jiw3pzjDJz8BiARWprZU5ts/D4fpwAg+i6xH4Jh3vikqyk8uVQXw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/telemetry-client@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-b16aNAFB2BELSq5mnnd3rqlUkHtPFFFmwewmltQWOJsgdjEuNW7rLo6wzRX3yR5j4eHWHzWUWKGAW8BCx7tGxA==}
+  '@aztec/entrypoints@4.3.0':
+    resolution: {integrity: sha512-z9AA4yMbcMpZMYYfYwaXpV9FfjtgaBRuOhhTzxso+GXLexi8OhSVKBpvfR2EvTOgNN6IyOKY8DwLVZaI4H/3xw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/validator-ha-signer@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-OIrfrMcUqOLnHU7+XU6kpBTxVOauyexFoclWjN/yJbM20Vb1nfTshUPH4jybFWSEcnvbsWYCMGBMbHjBGA5FHw==}
+  '@aztec/ethereum@4.3.0':
+    resolution: {integrity: sha512-LANp49sj5dNR5r8VTbpU+KKfDWLFT0gZ9Xg0+hMSyGL9/re4zP48NUk6C6KaDTkwyAlchVIy4BB4yj0bnD5GqQ==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/key-store@4.3.0':
+    resolution: {integrity: sha512-a+rddpFrSnDKCfAplpHVQy+QMwNKfhvA+h3etAtJ/8aSgtJxCWFUlTqHvoNeUdR4vtOLm2E0BCphkOIK5Dfvwg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/kv-store@4.3.0':
+    resolution: {integrity: sha512-9zrdrEZggNFVwm9X6fZ21euvewymKZKLMR9ty6ngwuZppm6D/75dpTNW5Tdqilwx0X4uQrYGMoCkU9k5w6WmZQ==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/l1-artifacts@4.3.0':
+    resolution: {integrity: sha512-ObDO5ik3GX0rZH8Yb92AcIsnUNFqj9Qev0gWDhG3D/9+AtBy1dEcI1M2gMPZQj08uqOZsvdUqJh2Jds/duj9lw==}
+
+  '@aztec/merkle-tree@4.3.0':
+    resolution: {integrity: sha512-WrmV0yBqVOSSt/hNBe6bz87Vq403ZvayLVHwb952Y6hdfWBZYNAudD8Bz/0qqsbMSllAZANSZI8EG9OtMbXRRQ==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/native@4.3.0':
+    resolution: {integrity: sha512-EtJ80XCr74slB7IAsEFvRTIH8isTPi5Ea8r0OQqw4cnJempkpbmz6BfX98srqsBvozok0yVWw8itRXcGsxO7cw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-noir_codegen@4.3.0':
+    resolution: {integrity: sha512-c08bL7xzXCzixSUcuVc9mybkJFNCAjcI5cWSpuaJzbUTgIlO0tNm51F7yeRZP6fksHzAqf77nd98+aB2M4upxg==}
+    hasBin: true
+
+  '@aztec/noir-noir_js@4.3.0':
+    resolution: {integrity: sha512-u1p8JnKGS9Yz4Gykd9fXcUnZhMA2zCyfuEOnTTJcmS8shLfa4YKK97X/oMVp4M6cX/je+ZoHtF+bQzbCk7MNAQ==}
+
+  '@aztec/noir-protocol-circuits-types@4.3.0':
+    resolution: {integrity: sha512-ZHlyy+U4GftGQ8/eIveVkhdINPk+I5u9Lts404i9lKJrmeywxK14Gv7+ccetqFyptynLQJLb12OdE68R70j4Gw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/noir-types@4.3.0':
+    resolution: {integrity: sha512-E0PDXFU4QYigq0z42AK2gd3JPmmNyrqhqm7xFvT2S3d67/jmrXH1Z3GWrTcROq7dGsbLJssPT+QKl022IYn//w==}
+
+  '@aztec/protocol-contracts@4.3.0':
+    resolution: {integrity: sha512-hA/qF2ghgw0AiX90q8ngahfrKgDhBUGx26y7N8KKKmvIUW/nwaBrxPOu5NZ2QijPpecfownoTxzwo1kVgfbhFw==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/pxe@4.3.0':
+    resolution: {integrity: sha512-b4GpnJmFuxVpeRYgYuEMOnpvAx+N6OEn0QHcGke6OjQqkZ8btvJSzfQTWzF8CmxRL7xtnSLMbx+yFtNEOzNFIw==}
+    engines: {node: '>=20.10'}
+    hasBin: true
+
+  '@aztec/simulator@4.3.0':
+    resolution: {integrity: sha512-2oU34xX6nn0h5P70x5JWS1cJEMLAQNQRwdnUwx2RuCRFAtG8C4Ajo+cXBVFiGi24uE3lrKjbvlGoDSclHPd6ig==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/sqlite3mc-wasm@4.3.0':
+    resolution: {integrity: sha512-xGlfWpv4bnR8rzyVCRf8+sYVRkRncLcjC3magpubVqNZnbMUil58A5qwrbOzoikOB3moJfEWLog7Ab1o7kUTcA==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/stdlib@4.3.0':
+    resolution: {integrity: sha512-o8ImD47fNd5kIA7HIXf0i5cX/i9p2Vms9YCO5isSeSZt0zL/bmLL8/8ZaLCNSaOpgnXy510xdVxRK7ZAh7GYDg==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/telemetry-client@4.3.0':
+    resolution: {integrity: sha512-icgSqERXL7/77Z9LcTActULvvQ9CNBR6exA3Gq2flpGvrGKHKhKpQ88t54ueFBCwt+3r55GEj9AJWkPFNtgR5w==}
+    engines: {node: '>=20.10'}
+
+  '@aztec/validator-ha-signer@4.3.0':
+    resolution: {integrity: sha512-YZi/gGw0K2Rj1gm4mV5VNPmvOx4nKfOZWAOn2SxjLRiaYIBSydz9UgIzidji1/A1e3Wm2tW0KhJ1JIKZVBbF3A==}
     engines: {node: '>=20.10'}
 
   '@aztec/viem@2.38.2':
@@ -1137,12 +1140,12 @@ packages:
       typescript:
         optional: true
 
-  '@aztec/wallet-sdk@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-iFusgBgswRVl4b5F7YNZQa6y+fjs/MrJB7RfYKSNE99CbWg1p3cGhCNCrqNzhHnDd9gwdXEPkSIUZSoQuomkkw==}
+  '@aztec/wallet-sdk@4.3.0':
+    resolution: {integrity: sha512-DODKnw6gL/9oRn2pQ9GVJ2GSt3W4BDzPrjDf3GAtePavg+/bbI/a1uEjLqD/EIKhSbjuWwTRbyvxaosKmTdPJg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/world-state@4.3.0-nightly.20260513':
-    resolution: {integrity: sha512-el57JQdof5mGfY7c8Z7pZLaX4KfUkG5qktib+lyDCw3U1+jw7SeRFGX0JWawc4PdvS6vhKHTv164alsOlWwEig==}
+  '@aztec/world-state@4.3.0':
+    resolution: {integrity: sha512-0RKh2h03O6qjGPm1IohpM9yplZKbujeTgnzXP//ePCPTohIgr+1GXy7HvIJJopLpe+I7Ycijy837CTR9dBB0zg==}
     engines: {node: '>=20.10'}
 
   '@babel/code-frame@7.10.4':
@@ -1944,14 +1947,12 @@ packages:
     engines: {node: '>= 10'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@crate-crypto/node-eth-kzg-linux-x64-gnu@0.10.0':
     resolution: {integrity: sha512-b4klE/jp98PBZ7PWuFE1OscWBILSS8jP+JMbIJ+qE7y42s/6ImWH5bWmVdFOfh6u0o95cb9hCS0xIECM80SqBg==}
     engines: {node: '>= 10'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@crate-crypto/node-eth-kzg-win32-arm64-msvc@0.10.0':
     resolution: {integrity: sha512-tFKv02TG/JYsD4gvV0gTvjLqd09/4g/B37fCPXIuEFzq5LgIuWHu37hhQ6K8eIfoXZOTY3wqqkY1jTXYhs2sTA==}
@@ -2359,6 +2360,14 @@ packages:
 
   '@harperfast/extended-iterable@1.0.3':
     resolution: {integrity: sha512-sSAYhQca3rDWtQUHSAPeO7axFIUJOI6hn1gjRC5APVE1a90tuyT8f5WIgRsFhhWA7htNkju2veB9eWL6YHi/Lw==}
+
+  '@hpke/common@1.10.1':
+    resolution: {integrity: sha512-moJwhmtLtuxiUzzNp1jpfBfx8yefKoO9D/RCR9dmwrnc7qjJqId1rEtQz+lSlU5cabX8daToMSx/7HayXOiaFw==}
+    engines: {node: '>=16.0.0'}
+
+  '@hpke/dhkem-x25519@1.8.0':
+    resolution: {integrity: sha512-S1MWWkAfu+TFxySgv5+2P3O4Mx/jk7BsoplzQaA1s3sfUJVJ2UsZsSzSsMc+FXJumLXncoJFlO6mK6mDGspfmA==}
+    engines: {node: '>=16.0.0'}
 
   '@humanfs/core@0.19.1':
     resolution: {integrity: sha512-5DyQ4+1JEUzejeK1JGICcideyfUbGixgS9jNgex5nqkW+cY7WZhxBigmieN5Qnw9ZosSNVC9KQKyb+GUaGyKUA==}
@@ -3403,79 +3412,66 @@ packages:
     resolution: {integrity: sha512-2QxQrM+KQ7DAW4o22j+XZ6RKdxjLD7BOWTP0Bv0tmjdyhXSsr2Ul1oJDQqh9Zf5qOwTuTc7Ek83mOFaKnodPjg==}
     cpu: [arm]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-arm-musleabihf@4.60.2':
     resolution: {integrity: sha512-TbziEu2DVsTEOPif2mKWkMeDMLoYjx95oESa9fkQQK7r/Orta0gnkcDpzwufEcAO2BLBsD7mZkXGFqEdMRRwfw==}
     cpu: [arm]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-arm64-gnu@4.60.2':
     resolution: {integrity: sha512-bO/rVDiDUuM2YfuCUwZ1t1cP+/yqjqz+Xf2VtkdppefuOFS2OSeAfgafaHNkFn0t02hEyXngZkxtGqXcXwO8Rg==}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-arm64-musl@4.60.2':
     resolution: {integrity: sha512-hr26p7e93Rl0Za+JwW7EAnwAvKkehh12BU1Llm9Ykiibg4uIr2rbpxG9WCf56GuvidlTG9KiiQT/TXT1yAWxTA==}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-loong64-gnu@4.60.2':
     resolution: {integrity: sha512-pOjB/uSIyDt+ow3k/RcLvUAOGpysT2phDn7TTUB3n75SlIgZzM6NKAqlErPhoFU+npgY3/n+2HYIQVbF70P9/A==}
     cpu: [loong64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-loong64-musl@4.60.2':
     resolution: {integrity: sha512-2/w+q8jszv9Ww1c+6uJT3OwqhdmGP2/4T17cu8WuwyUuuaCDDJ2ojdyYwZzCxx0GcsZBhzi3HmH+J5pZNXnd+Q==}
     cpu: [loong64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-ppc64-gnu@4.60.2':
     resolution: {integrity: sha512-11+aL5vKheYgczxtPVVRhdptAM2H7fcDR5Gw4/bTcteuZBlH4oP9f5s9zYO9aGZvoGeBpqXI/9TZZihZ609wKw==}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-ppc64-musl@4.60.2':
     resolution: {integrity: sha512-i16fokAGK46IVZuV8LIIwMdtqhin9hfYkCh8pf8iC3QU3LpwL+1FSFGej+O7l3E/AoknL6Dclh2oTdnRMpTzFQ==}
     cpu: [ppc64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-riscv64-gnu@4.60.2':
     resolution: {integrity: sha512-49FkKS6RGQoriDSK/6E2GkAsAuU5kETFCh7pG4yD/ylj9rKhTmO3elsnmBvRD4PgJPds5W2PkhC82aVwmUcJ7A==}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-riscv64-musl@4.60.2':
     resolution: {integrity: sha512-mjYNkHPfGpUR00DuM1ZZIgs64Hpf4bWcz9Z41+4Q+pgDx73UwWdAYyf6EG/lRFldmdHHzgrYyge5akFUW0D3mQ==}
     cpu: [riscv64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-linux-s390x-gnu@4.60.2':
     resolution: {integrity: sha512-ALyvJz965BQk8E9Al/JDKKDLH2kfKFLTGMlgkAbbYtZuJt9LU8DW3ZoDMCtQpXAltZxwBHevXz5u+gf0yA0YoA==}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-x64-gnu@4.60.2':
     resolution: {integrity: sha512-UQjrkIdWrKI626Du8lCQ6MJp/6V1LAo2bOK9OTu4mSn8GGXIkPXk/Vsp4bLHCd9Z9Iz2OTEaokUE90VweJgIYQ==}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@rollup/rollup-linux-x64-musl@4.60.2':
     resolution: {integrity: sha512-bTsRGj6VlSdn/XD4CGyzMnzaBs9bsRxy79eTqTCBsA8TMIEky7qg48aPkvJvFe1HyzQ5oMZdg7AnVlWQSKLTnw==}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@rollup/rollup-openbsd-x64@4.60.2':
     resolution: {integrity: sha512-6d4Z3534xitaA1FcMWP7mQPq5zGwBmGbhphh2DwaA1aNIXUu3KTOfwrWpbwI4/Gr0uANo7NTtaykFyO2hPuFLg==}
@@ -3784,42 +3780,36 @@ packages:
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-arm64-musl@1.15.24':
     resolution: {integrity: sha512-ZpF/pRe1guk6sKzQI9D1jAORtjTdNlyeXn9GDz8ophof/w2WhojRblvSDJaGe7rJjcPN8AaOkhwdRUh7q8oYIg==}
     engines: {node: '>=10'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@swc/core-linux-ppc64-gnu@1.15.24':
     resolution: {integrity: sha512-QZEsZfisHTSJlmyChgDFNmKPb3W6Lhbfo/O76HhIngfEdnQNmukS38/VSe1feho+xkV5A5hETyCbx3sALBZKAQ==}
     engines: {node: '>=10'}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-s390x-gnu@1.15.24':
     resolution: {integrity: sha512-DLdJKVsJgglqQrJBuoUYNmzm3leI7kUZhLbZGHv42onfKsGf6JDS3+bzCUQfte/XOqDjh/tmmn1DR/CF/tCJFw==}
     engines: {node: '>=10'}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-x64-gnu@1.15.24':
     resolution: {integrity: sha512-IpLYfposPA/XLxYOKpRfeccl1p5dDa3+okZDHHTchBkXEaVCnq5MADPmIWwIYj1tudt7hORsEHccG5no6IUQRw==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@swc/core-linux-x64-musl@1.15.24':
     resolution: {integrity: sha512-JHy3fMSc0t/EPWgo74+OK5TGr51aElnzqfUPaiRf2qJ/BfX5CUCfMiWVBuhI7qmVMBnk1jTRnL/xZnOSHDPLYg==}
     engines: {node: '>=10'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@swc/core-win32-arm64-msvc@1.15.24':
     resolution: {integrity: sha512-Txj+qUH1z2bUd1P3JvwByfjKFti3cptlAxhWgmunBUUxy/IW3CXLZ6l6Gk4liANadKkU71nIU1X30Z5vpMT3BA==}
@@ -4187,6 +4177,7 @@ packages:
 
   '@ungap/structured-clone@1.3.0':
     resolution: {integrity: sha512-WmoN8qaIAo7WTYWbAZuG8PYEhn5fkz7dZrqTBZ7dtt//lL2Gwms1IcnQ5yHqjDfX8Ft5j4YzDM23f87zBfDe9g==}
+    deprecated: Potential CWE-502 - Update to 1.3.1 or higher
 
   '@unrs/resolver-binding-android-arm-eabi@1.11.1':
     resolution: {integrity: sha512-ppLRUgHVaGRWUx0R0Ut06Mjo9gBaBkg3v/8AxusGLhsIotbBLuRk51rAzqLC8gq6NyyAojEXglNjzf6R948DNw==}
@@ -4227,49 +4218,41 @@ packages:
     resolution: {integrity: sha512-34gw7PjDGB9JgePJEmhEqBhWvCiiWCuXsL9hYphDF7crW7UgI05gyBAi6MF58uGcMOiOqSJ2ybEeCvHcq0BCmQ==}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-arm64-musl@1.11.1':
     resolution: {integrity: sha512-RyMIx6Uf53hhOtJDIamSbTskA99sPHS96wxVE/bJtePJJtpdKGXO1wY90oRdXuYOGOTuqjT8ACccMc4K6QmT3w==}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   '@unrs/resolver-binding-linux-ppc64-gnu@1.11.1':
     resolution: {integrity: sha512-D8Vae74A4/a+mZH0FbOkFJL9DSK2R6TFPC9M+jCWYia/q2einCubX10pecpDiTmkJVUH+y8K3BZClycD8nCShA==}
     cpu: [ppc64]
     os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-riscv64-gnu@1.11.1':
     resolution: {integrity: sha512-frxL4OrzOWVVsOc96+V3aqTIQl1O2TjgExV4EKgRY09AJ9leZpEg8Ak9phadbuX0BA4k8U5qtvMSQQGGmaJqcQ==}
     cpu: [riscv64]
     os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-riscv64-musl@1.11.1':
     resolution: {integrity: sha512-mJ5vuDaIZ+l/acv01sHoXfpnyrNKOk/3aDoEdLO/Xtn9HuZlDD6jKxHlkN8ZhWyLJsRBxfv9GYM2utQ1SChKew==}
     cpu: [riscv64]
     os: [linux]
-    libc: [musl]
 
   '@unrs/resolver-binding-linux-s390x-gnu@1.11.1':
     resolution: {integrity: sha512-kELo8ebBVtb9sA7rMe1Cph4QHreByhaZ2QEADd9NzIQsYNQpt9UkM9iqr2lhGr5afh885d/cB5QeTXSbZHTYPg==}
     cpu: [s390x]
     os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-x64-gnu@1.11.1':
     resolution: {integrity: sha512-C3ZAHugKgovV5YvAMsxhq0gtXuwESUKc5MhEtjBpLoHPLYM+iuwSj3lflFwK3DPm68660rZ7G8BMcwSro7hD5w==}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   '@unrs/resolver-binding-linux-x64-musl@1.11.1':
     resolution: {integrity: sha512-rV0YSoyhK2nZ4vEswT/QwqzqQXw5I6CjoaYMOX0TqBlWhojUf8P94mvI7nuJTeaCkkds3QE4+zS8Ko+GdXuZtA==}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   '@unrs/resolver-binding-wasm32-wasi@1.11.1':
     resolution: {integrity: sha512-5u4RkfxJm+Ng7IWgkzi3qrFOvLvQYnPBmjmZQ8+szTK/b31fQCnleNl1GgEt7nIsZRIf5PLhPwT0WM+q45x/UQ==}
@@ -4463,6 +4446,7 @@ packages:
   '@xmldom/xmldom@0.8.12':
     resolution: {integrity: sha512-9k/gHF6n/pAi/9tqr3m3aqkuiNosYTurLLUtc7xQ9sxB/wm7WPygCv8GYa6mS0fLJEHhqMC1ATYhz++U/lRHqg==}
     engines: {node: '>=10.0.0'}
+    deprecated: this version has critical issues, please update to the latest version
 
   '@xmtp/content-type-group-updated@2.0.3':
     resolution: {integrity: sha512-X4h8KBZftFUGA0Zr/im22E52oDdI/krO8Ulh+PcZVvSBhr7Unj4zaDKWkNKQKylwiIcuCi6/tqf3iqfuptw9nw==}
@@ -7087,28 +7071,24 @@ packages:
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-arm64-musl@1.32.0:
     resolution: {integrity: sha512-UpQkoenr4UJEzgVIYpI80lDFvRmPVg6oqboNHfoH4CQIfNA+HOrZ7Mo7KZP02dC6LjghPQJeBsvXhJod/wnIBg==}
     engines: {node: '>= 12.0.0'}
     cpu: [arm64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-linux-x64-gnu@1.32.0:
     resolution: {integrity: sha512-V7Qr52IhZmdKPVr+Vtw8o+WLsQJYCTd8loIfpDaMRWGUZfBOYEJeyJIkqGIDMZPwPx24pUMfwSxxI8phr/MbOA==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [glibc]
 
   lightningcss-linux-x64-musl@1.32.0:
     resolution: {integrity: sha512-bYcLp+Vb0awsiXg/80uCRezCYHNg1/l3mt0gzHnWV9XP1W5sKa5/TCdGWaR/zBM2PeF/HbsQv/j2URNOiVuxWg==}
     engines: {node: '>= 12.0.0'}
     cpu: [x64]
     os: [linux]
-    libc: [musl]
 
   lightningcss-win32-arm64-msvc@1.32.0:
     resolution: {integrity: sha512-8SbC8BR40pS6baCM8sbtYDSwEVQd4JlFTOlaD3gWGHfThTcABnNDBda6eTZeqbofalIJhFx0qKzgHJmcPTnGdw==}
@@ -9421,6 +9401,7 @@ packages:
 
   uuid@7.0.3:
     resolution: {integrity: sha512-DPSke0pXhTZgoF/d+WSt2QaKMCFSfx7QegxEWT+JOuHF5aWrKEn0G+ztjuJg/gG8/ItK+rbPCD/yNv8yyih6Cg==}
+    deprecated: uuid@10 and below is no longer supported.  For ESM codebases, update to uuid@latest.  For CommonJS codebases, use uuid@11 (but be aware this version will likely be deprecated in 2028).
     hasBin: true
 
   uuid@8.3.2:
@@ -10280,15 +10261,15 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.2.4': {}
 
-  '@aztec/aztec.js@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/aztec.js@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
-      '@aztec/entrypoints': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/ethereum': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/constants': 4.3.0
+      '@aztec/entrypoints': 4.3.0(typescript@5.7.3)
+      '@aztec/ethereum': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/l1-artifacts': 4.3.0
+      '@aztec/protocol-contracts': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       axios: 1.15.0
       tslib: 2.8.1
       viem: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
@@ -10304,18 +10285,18 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/bb-prover@4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/bb-prover@4.3.0(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
       '@aztec/bb.js': link:aztec/bb-rn.js
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/noir-types': 4.3.0-nightly.20260513
-      '@aztec/simulator': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/world-state': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 4.3.0(typescript@5.7.3)
+      '@aztec/noir-types': 4.3.0
+      '@aztec/simulator': 4.3.0(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 4.3.0(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/world-state': 4.3.0(typescript@5.7.3)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -10332,17 +10313,17 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/blob-lib@4.3.0-nightly.20260513':
+  '@aztec/blob-lib@4.3.0':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
       '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
 
-  '@aztec/builder@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/builder@4.3.0(typescript@5.7.3)':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       commander: 12.1.0
     transitivePeerDependencies:
       - '@types/pg'
@@ -10355,17 +10336,17 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/constants@4.3.0-nightly.20260513':
+  '@aztec/constants@4.3.0':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
       tslib: 2.8.1
 
-  '@aztec/entrypoints@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/entrypoints@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/protocol-contracts': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       tslib: 2.8.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -10379,12 +10360,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/ethereum@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/ethereum@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/blob-lib': 4.3.0-nightly.20260513
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/blob-lib': 4.3.0
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0
       '@viem/anvil': 0.0.10
       dotenv: 16.6.1
       lodash.chunk: 4.2.0
@@ -10398,12 +10379,12 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/key-store@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/key-store@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/kv-store': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/kv-store': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -10416,14 +10397,14 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/kv-store@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
-      '@aztec/ethereum': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/constants': 4.3.0
+      '@aztec/ethereum': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/native': 4.3.0-nightly.20260513
-      '@aztec/sqlite3mc-wasm': 4.3.0-nightly.20260513
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/native': 4.3.0
+      '@aztec/sqlite3mc-wasm': 4.3.0
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       idb: 8.0.3
       lmdb: 3.5.3
       msgpackr: 1.11.9
@@ -10440,15 +10421,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/l1-artifacts@4.3.0-nightly.20260513':
+  '@aztec/l1-artifacts@4.3.0':
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/merkle-tree@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/merkle-tree@4.3.0(typescript@5.7.3)':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/kv-store': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/kv-store': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       sha256: 0.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -10462,35 +10443,35 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/native@4.3.0-nightly.20260513':
+  '@aztec/native@4.3.0':
     dependencies:
       '@aztec/bb.js': link:aztec/bb-rn.js
       '@aztec/foundation': link:aztec/foundation
       msgpackr: 1.11.9
 
-  '@aztec/noir-noir_codegen@4.3.0-nightly.20260513':
+  '@aztec/noir-noir_codegen@4.3.0':
     dependencies:
-      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/noir-types': 4.3.0
       glob: 13.0.6
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noir_js@4.3.0-nightly.20260513':
+  '@aztec/noir-noir_js@4.3.0':
     dependencies:
       '@aztec/noir-acvm_js': link:noir/acvm_rn_js
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
-      '@aztec/noir-types': 4.3.0-nightly.20260513
+      '@aztec/noir-types': 4.3.0
       pako: 2.1.0
 
-  '@aztec/noir-protocol-circuits-types@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/noir-protocol-circuits-types@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/blob-lib': 4.3.0-nightly.20260513
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/blob-lib': 4.3.0
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
       '@aztec/noir-acvm_js': link:noir/acvm_rn_js
-      '@aztec/noir-noir_codegen': 4.3.0-nightly.20260513
+      '@aztec/noir-noir_codegen': 4.3.0
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
-      '@aztec/noir-types': 4.3.0-nightly.20260513
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/noir-types': 4.3.0
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -10504,13 +10485,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-types@4.3.0-nightly.20260513': {}
+  '@aztec/noir-types@4.3.0': {}
 
-  '@aztec/protocol-contracts@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/protocol-contracts@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       lodash.chunk: 4.2.0
       lodash.omit: 4.18.0
       tslib: 2.8.1
@@ -10525,21 +10506,21 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/pxe@4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/pxe@4.3.0(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
-      '@aztec/bb-prover': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/bb-prover': 4.3.0(typescript@5.7.3)(zod@3.25.76)
       '@aztec/bb.js': link:aztec/bb-rn.js
-      '@aztec/builder': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/constants': 4.3.0-nightly.20260513
-      '@aztec/ethereum': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/builder': 4.3.0(typescript@5.7.3)
+      '@aztec/constants': 4.3.0
+      '@aztec/ethereum': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/key-store': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/kv-store': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/noir-types': 4.3.0-nightly.20260513
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/simulator': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/key-store': 4.3.0(typescript@5.7.3)
+      '@aztec/kv-store': 4.3.0(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 4.3.0(typescript@5.7.3)
+      '@aztec/noir-types': 4.3.0
+      '@aztec/protocol-contracts': 4.3.0(typescript@5.7.3)
+      '@aztec/simulator': 4.3.0(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       koa: 2.16.4
       koa-router: 13.1.1
       lodash.omit: 4.18.0
@@ -10558,19 +10539,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/simulator@4.3.0(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/native': 4.3.0-nightly.20260513
+      '@aztec/native': 4.3.0
       '@aztec/noir-acvm_js': link:noir/acvm_rn_js
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
-      '@aztec/noir-protocol-circuits-types': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/noir-types': 4.3.0-nightly.20260513
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/world-state': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 4.3.0(typescript@5.7.3)
+      '@aztec/noir-types': 4.3.0
+      '@aztec/protocol-contracts': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 4.3.0(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/world-state': 4.3.0(typescript@5.7.3)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -10586,19 +10567,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/sqlite3mc-wasm@4.3.0-nightly.20260513': {}
+  '@aztec/sqlite3mc-wasm@4.3.0': {}
 
-  '@aztec/stdlib@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/stdlib@4.3.0(typescript@5.7.3)':
     dependencies:
       '@aws-sdk/client-s3': 3.1028.0
       '@aztec/bb.js': link:aztec/bb-rn.js
-      '@aztec/blob-lib': 4.3.0-nightly.20260513
-      '@aztec/constants': 4.3.0-nightly.20260513
-      '@aztec/ethereum': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/blob-lib': 4.3.0
+      '@aztec/constants': 4.3.0
+      '@aztec/ethereum': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/l1-artifacts': 4.3.0-nightly.20260513
+      '@aztec/l1-artifacts': 4.3.0
       '@aztec/noir-noirc_abi': link:noir/noirc_abi_rn
-      '@aztec/validator-ha-signer': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/validator-ha-signer': 4.3.0(typescript@5.7.3)
       '@google-cloud/storage': 7.19.0
       axios: 1.15.0
       json-stringify-deterministic: 1.0.12
@@ -10622,10 +10603,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/telemetry-client@4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/telemetry-client@4.3.0(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
       '@opentelemetry/api': 1.9.1
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.1)
@@ -10654,9 +10635,9 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/validator-ha-signer@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/validator-ha-signer@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/ethereum': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/ethereum': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
       node-pg-migrate: 8.0.4(pg@8.20.0)
       pg: 8.20.0
@@ -10687,14 +10668,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)':
+  '@aztec/wallet-sdk@4.3.0(typescript@5.7.3)(zod@3.25.76)':
     dependencies:
-      '@aztec/aztec.js': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/constants': 4.3.0-nightly.20260513
-      '@aztec/entrypoints': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/aztec.js': 4.3.0(typescript@5.7.3)
+      '@aztec/constants': 4.3.0
+      '@aztec/entrypoints': 4.3.0(typescript@5.7.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/pxe': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
+      '@aztec/pxe': 4.3.0(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -10707,16 +10688,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/world-state@4.3.0-nightly.20260513(typescript@5.7.3)':
+  '@aztec/world-state@4.3.0(typescript@5.7.3)':
     dependencies:
-      '@aztec/constants': 4.3.0-nightly.20260513
+      '@aztec/constants': 4.3.0
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/kv-store': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/merkle-tree': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/native': 4.3.0-nightly.20260513
-      '@aztec/protocol-contracts': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/stdlib': 4.3.0-nightly.20260513(typescript@5.7.3)
-      '@aztec/telemetry-client': 4.3.0-nightly.20260513(typescript@5.7.3)(zod@3.25.76)
+      '@aztec/kv-store': 4.3.0(typescript@5.7.3)
+      '@aztec/merkle-tree': 4.3.0(typescript@5.7.3)
+      '@aztec/native': 4.3.0
+      '@aztec/protocol-contracts': 4.3.0(typescript@5.7.3)
+      '@aztec/stdlib': 4.3.0(typescript@5.7.3)
+      '@aztec/telemetry-client': 4.3.0(typescript@5.7.3)(zod@3.25.76)
       tslib: 2.8.1
       zod: 3.25.76
     transitivePeerDependencies:
@@ -11968,7 +11949,7 @@ snapshots:
       wrap-ansi: 7.0.0
       ws: 8.20.0
     optionalDependencies:
-      expo-router: 6.0.23(5af193af40c17007ef447347726b4a3e)
+      expo-router: 6.0.23(kpi33rkcsryld6cdmjsem7qjx4)
       react-native: 0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)
     transitivePeerDependencies:
       - bufferutil
@@ -12264,6 +12245,12 @@ snapshots:
       '@hapi/hoek': 9.3.0
 
   '@harperfast/extended-iterable@1.0.3': {}
+
+  '@hpke/common@1.10.1': {}
+
+  '@hpke/dhkem-x25519@1.8.0':
+    dependencies:
+      '@hpke/common': 1.10.1
 
   '@humanfs/core@0.19.1': {}
 
@@ -12927,6 +12914,18 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.17
 
+  '@radix-ui/react-collection@1.1.7(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-context': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-slot': 1.2.3(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
+
   '@radix-ui/react-compose-refs@1.1.2(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
       react: 19.1.0
@@ -12960,6 +12959,28 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.17
 
+  '@radix-ui/react-dialog@1.1.15(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/primitive': 1.1.3
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-context': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-dismissable-layer': 1.1.11(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-focus-guards': 1.1.3(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-focus-scope': 1.1.7(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-id': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-portal': 1.1.9(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-presence': 1.1.5(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-slot': 1.2.3(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-use-controllable-state': 1.2.2(@types/react@19.1.17)(react@19.1.0)
+      aria-hidden: 1.2.6
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+      react-remove-scroll: 2.7.2(@types/react@19.1.17)(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
+
   '@radix-ui/react-direction@1.1.1(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
       react: 19.1.0
@@ -12978,6 +12999,19 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.17
 
+  '@radix-ui/react-dismissable-layer@1.1.11(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/primitive': 1.1.3
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-use-callback-ref': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-use-escape-keydown': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
+
   '@radix-ui/react-focus-guards@1.1.3(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
       react: 19.1.0
@@ -12993,6 +13027,17 @@ snapshots:
       react-dom: 19.1.0(react@19.1.0)
     optionalDependencies:
       '@types/react': 19.1.17
+
+  '@radix-ui/react-focus-scope@1.1.7(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-use-callback-ref': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
 
   '@radix-ui/react-id@1.1.1(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
@@ -13010,6 +13055,16 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.17
 
+  '@radix-ui/react-portal@1.1.9(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-use-layout-effect': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
+
   '@radix-ui/react-presence@1.1.5(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)':
     dependencies:
       '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
@@ -13019,6 +13074,16 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.1.17
 
+  '@radix-ui/react-presence@1.1.5(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-use-layout-effect': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
+
   '@radix-ui/react-primitive@2.1.3(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)':
     dependencies:
       '@radix-ui/react-slot': 1.2.3(@types/react@19.1.17)(react@19.1.0)
@@ -13026,6 +13091,15 @@ snapshots:
       react-dom: 19.1.0(react@19.1.0)
     optionalDependencies:
       '@types/react': 19.1.17
+
+  '@radix-ui/react-primitive@2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/react-slot': 1.2.3(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
 
   '@radix-ui/react-roving-focus@1.1.11(@types/react@19.1.17)(react-dom@19.1.0(react@19.1.0))(react@19.1.0)':
     dependencies:
@@ -13042,6 +13116,23 @@ snapshots:
       react-dom: 19.1.0(react@19.1.0)
     optionalDependencies:
       '@types/react': 19.1.17
+
+  '@radix-ui/react-roving-focus@1.1.11(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/primitive': 1.1.3
+      '@radix-ui/react-collection': 1.1.7(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-compose-refs': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-context': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-direction': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-id': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-use-callback-ref': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-use-controllable-state': 1.2.2(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
 
   '@radix-ui/react-slot@1.2.0(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
@@ -13071,6 +13162,22 @@ snapshots:
       react-dom: 19.1.0(react@19.1.0)
     optionalDependencies:
       '@types/react': 19.1.17
+
+  '@radix-ui/react-tabs@1.1.13(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      '@radix-ui/primitive': 1.1.3
+      '@radix-ui/react-context': 1.1.2(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-direction': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-id': 1.1.1(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-presence': 1.1.5(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-primitive': 2.1.3(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-roving-focus': 1.1.11(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@radix-ui/react-use-controllable-state': 1.2.2(@types/react@19.1.17)(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 19.1.17
+    optional: true
 
   '@radix-ui/react-use-callback-ref@1.1.1(@types/react@19.1.17)(react@19.1.0)':
     dependencies:
@@ -13607,11 +13714,11 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
 
-  '@reown/appkit-ethers-react-native@2.0.2(987a9fd5345b6821d3ac8ca16912da92)':
+  '@reown/appkit-ethers-react-native@2.0.2(p33y6avmvguw4wyqb546h27vmu)':
     dependencies:
       '@react-native-community/netinfo': 11.4.1(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))
       '@reown/appkit-common-react-native': 2.0.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
-      '@reown/appkit-react-native': 2.0.2(10f2c32fb3b9ac32bd3c895438dafb5a)
+      '@reown/appkit-react-native': 2.0.2(bhmhw7xnf42i2odqavkpfuvrni)
       '@walletconnect/react-native-compat': 2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(@react-native-community/netinfo@11.4.1(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native-get-random-values@1.11.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))
       react: 19.1.0
       react-native: 0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)
@@ -13646,7 +13753,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-react-native@2.0.2(10f2c32fb3b9ac32bd3c895438dafb5a)':
+  '@reown/appkit-react-native@2.0.2(bhmhw7xnf42i2odqavkpfuvrni)':
     dependencies:
       '@reown/appkit-common-react-native': 2.0.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       '@reown/appkit-core-react-native': 2.0.2(@types/react@19.1.17)(@walletconnect/react-native-compat@2.23.9(@react-native-async-storage/async-storage@2.2.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(@react-native-community/netinfo@11.4.1(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native-get-random-values@1.11.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
@@ -16759,7 +16866,50 @@ snapshots:
       react: 19.1.0
       react-native: 0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)
 
-  expo-router@6.0.23(5af193af40c17007ef447347726b4a3e):
+  expo-router@6.0.23(kpi33rkcsryld6cdmjsem7qjx4):
+    dependencies:
+      '@expo/metro-runtime': 6.1.2(expo@54.0.33)(react-dom@19.2.5(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@expo/schema-utils': 0.1.8
+      '@radix-ui/react-slot': 1.2.0(@types/react@19.1.17)(react@19.1.0)
+      '@radix-ui/react-tabs': 1.1.13(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      '@react-navigation/bottom-tabs': 7.15.9(@react-navigation/native@7.2.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-safe-area-context@5.6.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-screens@4.16.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@react-navigation/native': 7.2.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@react-navigation/native-stack': 7.14.10(@react-navigation/native@7.2.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-safe-area-context@5.6.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-screens@4.16.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      client-only: 0.0.1
+      debug: 4.4.3
+      escape-string-regexp: 4.0.0
+      expo: 54.0.33(@babel/core@7.29.0)(@expo/metro-runtime@6.1.2)(expo-router@6.0.23)(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)(typescript@5.7.3)
+      expo-constants: 18.0.13(expo@54.0.33)(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))
+      expo-linking: 8.0.11(expo@54.0.33)(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      expo-server: 1.0.5
+      fast-deep-equal: 3.1.3
+      invariant: 2.2.4
+      nanoid: 3.3.11
+      query-string: 7.1.3
+      react: 19.1.0
+      react-fast-compare: 3.2.2
+      react-native: 0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0)
+      react-native-is-edge-to-edge: 1.3.1(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react-native-safe-area-context: 5.6.2(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react-native-screens: 4.16.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      semver: 7.6.3
+      server-only: 0.0.1
+      sf-symbols-typescript: 2.2.0
+      shallowequal: 1.1.0
+      use-latest-callback: 0.2.6(react@19.1.0)
+      vaul: 1.1.2(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+    optionalDependencies:
+      react-dom: 19.2.5(react@19.1.0)
+      react-native-gesture-handler: 2.28.0(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react-native-reanimated: 4.1.7(react-native-worklets@0.5.1(@babel/core@7.29.0)(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+    transitivePeerDependencies:
+      - '@react-native-masked-view/masked-view'
+      - '@types/react'
+      - '@types/react-dom'
+      - supports-color
+    optional: true
+
+  expo-router@6.0.23(tqxisg67m5q6xv6lx7o6i6o3te):
     dependencies:
       '@expo/metro-runtime': 6.1.2(expo@54.0.33)(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       '@expo/schema-utils': 0.1.8
@@ -16876,7 +17026,7 @@ snapshots:
       react-refresh: 0.14.2
       whatwg-url-without-unicode: 8.0.0-3
     optionalDependencies:
-      '@expo/metro-runtime': 6.1.2(expo@54.0.33)(react-dom@19.1.0(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      '@expo/metro-runtime': 6.1.2(expo@54.0.33)(react-dom@19.2.5(react@19.1.0))(react-native@0.81.5(@babel/core@7.29.0)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
     transitivePeerDependencies:
       - '@babel/core'
       - bufferutil
@@ -21141,6 +21291,16 @@ snapshots:
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'
+
+  vaul@1.1.2(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0):
+    dependencies:
+      '@radix-ui/react-dialog': 1.1.15(@types/react@19.1.17)(react-dom@19.2.5(react@19.1.0))(react@19.1.0)
+      react: 19.1.0
+      react-dom: 19.2.5(react@19.1.0)
+    transitivePeerDependencies:
+      - '@types/react'
+      - '@types/react-dom'
+    optional: true
 
   viem@2.47.12(typescript@5.7.3)(zod@3.25.76):
     dependencies:

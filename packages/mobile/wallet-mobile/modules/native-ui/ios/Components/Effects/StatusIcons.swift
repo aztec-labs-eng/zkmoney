@@ -1,23 +1,18 @@
 import SwiftUI
 
-/// "✓✓" delivery indicator. Two overlapping green checkmarks — the
-/// confirmation marker on confirmed chat bubbles and similar transaction
-/// statuses.
+/// "✓✓" delivery indicator. Streamline Remix `micro/check` traced from Figma —
+/// two overlapping cursive checkmarks in the Figma green `#56E79D` by default.
+/// Used as the confirmation marker on confirmed chat bubbles and similar
+/// transaction statuses. The `size` parameter sets the frame side in points
+/// (the Figma asset is 14×14).
 struct DoubleCheckIcon: View {
-    var color: Color = AppTheme.accentGreen
-    var size: CGFloat = 9
+    var color: Color = Color(hex: "#56E79D")
+    var size: CGFloat = 14
 
     var body: some View {
-        ZStack {
-            Image(systemName: "checkmark")
-                .font(.system(size: size, weight: .bold))
-                .foregroundColor(color)
-                .offset(x: -size / 3)
-            Image(systemName: "checkmark")
-                .font(.system(size: size, weight: .bold))
-                .foregroundColor(color)
-                .offset(x: size / 3)
-        }
+        MicroDoubleCheckIconShape()
+            .fill(color)
+            .frame(width: size, height: size)
     }
 }
 

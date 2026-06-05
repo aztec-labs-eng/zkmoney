@@ -1,11 +1,31 @@
-import { BaseWallet, type FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import {
+  BaseWallet,
+  buildMergedSimulationResult,
+  extractOptimizablePublicStaticCalls,
+  simulateViaNode,
+  type FeeOptions,
+} from "@aztec/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   FPCPaymentType,
   getFPCContractName,
+  getSimulatedAlphaAccountArtifact,
   ContractName,
 } from "@obsidion/contracts"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { SimulationOverrides, type ContractOverrides } from "@aztec/stdlib/tx"
+import { StubAlphaAuthProvider } from "./alpha/auth/StubAlphaAuthProvider.js"
+import { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import {
+  createStubSchnorrAccount,
+  getStubSchnorrAccountContractArtifact,
+} from "@aztec/accounts/stub/schnorr/lazy"
+import {
+  createStubEcdsaAccount,
+  getStubEcdsaAccountContractArtifact,
+} from "@aztec/accounts/stub/ecdsa/lazy"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
@@ -14,17 +34,31 @@ import {
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
-import { ExecutionPayload, mergeExecutionPayloads, type TxExecutionRequest, type TxProvingResult } from "@aztec/stdlib/tx"
+import {
+  collectOffchainEffects,
+  ExecutionPayload,
+  mergeExecutionPayloads,
+  type TxExecutionRequest,
+  type TxProvingResult,
+} from "@aztec/stdlib/tx"
+import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
+import {
+  Aliased,
+  ContractInitializationStatus,
+  TxSimulationResultWithAppOffset,
+} from "@aztec/aztec.js/wallet"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
-import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
-import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { FEE_MULTIPLIER } from "../utils/index.js"
+import {
+  AccountFeePaymentMethodOptions,
+  type DefaultAccountEntrypointOptions,
+} from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -56,6 +90,7 @@ import {
   NO_WAIT,
   type SendReturn,
   extractOffchainOutput,
+  getGasLimits,
 } from "@aztec/aztec.js/contracts"
 import type { SendOptions } from "@aztec/aztec.js/wallet"
 import { waitForTx } from "@aztec/aztec.js/node"
@@ -66,10 +101,7 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
-import {
-  buildCancelTxRequest,
-  type MasterKeyProvider,
-} from "./cancel/buildCancelTxRequest.js"
+import { buildCancelTxRequest, type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
 import { ProvenTx } from "./ProvenTx.js"
 
 export type CreateObsidionAccountWalletOptions = {
@@ -122,10 +154,7 @@ export interface ObsidionWalletOptions {
  * starts with the `kind` discriminator so collisions across kinds are
  * structurally impossible.
  */
-export type ParkedProveInputs =
-  | ParkedSendInputs
-  | ParkedWithdrawInputs
-  | ParkedPaylinkCreateInputs
+export type ParkedProveInputs = ParkedSendInputs | ParkedWithdrawInputs | ParkedPaylinkCreateInputs
 
 /** Send-flow parked inputs. The original (single-shape) ParkedProveInputs. */
 export interface ParkedSendInputs {
@@ -194,10 +223,7 @@ export type RequestLocalCancelPhase =
  */
 export class SubmittedPendingRecordPersistError extends Error {
   override readonly name = "SubmittedPendingRecordPersistError"
-  constructor(
-    public readonly txHash: string,
-    public override readonly cause: Error,
-  ) {
+  constructor(public readonly txHash: string, public override readonly cause: Error) {
     super(`Tx ${txHash} submitted but pending-record persist failed: ${cause.message}`)
   }
 }
@@ -269,11 +295,38 @@ export function nextOperationId(kind: TxKind): string {
 }
 
 /**
+ * Account-type tag for stub-class selection during kernelless simulation.
+ *
+ * Each registered account has one of these tags so `buildAccountOverrides`
+ * can look up the right stub class id, and `createStubAccount` can
+ * construct the matching stub entrypoint (alpha-specific for `'alpha'`,
+ * `@aztec/accounts/stub/*` factories for the others).
+ *
+ * ECDSA `secp256k1` and `secp256r1` share the same stub class -- the
+ * upstream `@aztec/accounts/stub/ecdsa` package is signature-scheme
+ * agnostic because the stub's `is_valid` returns true unconditionally.
+ */
+export type AlphaAccountType = "alpha" | "schnorr" | "ecdsasecp256k1" | "ecdsasecp256r1"
+
+/**
  * ObsidionWallet for the alpha (non-modular) account system.
  * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
  */
 export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
+  /**
+   * Parallel-keyed map: address string -> account type. Populated alongside
+   * `accounts` via `addAccount`. Used by `buildAccountOverrides` and
+   * `createStubAccount` to pick the right stub artifact + entrypoint
+   * factory per address.
+   *
+   * Addresses not in this map default to `'alpha'` so the existing
+   * ObsidionAccount registration paths (`createObsidionAccount`,
+   * `getObsidionAccountWallet`) keep working without explicit type tags.
+   * The test wallet's `createSchnorrAccount` / `createECDSAKAccount` /
+   * `createECDSARAccount` flows call `addAccount` with the right tag.
+   */
+  public accountTypes: Map<string, AlphaAccountType> = new Map()
   public feeService: ClientFeeService | null = null
 
   /**
@@ -355,8 +408,13 @@ export class ObsidionWallet extends BaseWallet {
     return new ObsidionWallet(pxe, node, walletOpts)
   }
 
-  protected addAccount(address: AztecAddress, account: Account): void {
+  protected addAccount(
+    address: AztecAddress,
+    account: Account,
+    type: AlphaAccountType = "alpha",
+  ): void {
     this.accounts.set(address.toString(), account)
+    this.accountTypes.set(address.toString(), type)
   }
 
   protected async getAccountArtifact(): Promise<ContractArtifact> {
@@ -560,51 +618,43 @@ export class ObsidionWallet extends BaseWallet {
     }))
   }
 
-  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    if (calls.length === 0) {
-      return []
-    }
-
-    const nodeInfo = await this._getCachedNodeInfo()
-    const tx = await createTxFromPublicCalls(nodeInfo, calls)
-    const result = await this.node.simulatePublicCalls(tx, true)
-    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
-    return returnValues
-  }
-
-  async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: "fr"): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: "bool"): Promise<boolean>
-  async simulatePublicCall(call: FunctionCall, returnType: "address"): Promise<AztecAddress>
-  async simulatePublicCall(call: FunctionCall, returnType: "bigint"): Promise<bigint>
-  async simulatePublicCall(
-    call: FunctionCall,
-    returnType?: "fr" | "bool" | "address" | "bigint",
-  ): Promise<Fr | undefined | boolean | AztecAddress | bigint> {
-    const result = await this.simulatePublicCalls([call])
-    const value = result[0]?.[0]
-
-    switch (returnType) {
-      case "bool":
-        return value?.toBigInt() !== 0n
-      case "address":
-        if (!value) throw new Error("Failed to get address from public call")
-        return AztecAddress.fromField(value)
-      case "bigint":
-        return value?.toBigInt() ?? 0n
-      case "fr":
-      default:
-        return value
-    }
-  }
-
+  /**
+   * Simulates a tx through two paths in parallel and merges the results:
+   *
+   *   1. Leading public-static calls go directly to `simulateViaNode`,
+   *      which builds a minimal tx via `generateSimulatedProvingResult`
+   *      and dispatches to `node.simulatePublicCalls` -- no entrypoint
+   *      construction, no private-side work, auto-batched by
+   *      `MAX_ENQUEUED_CALLS_PER_CALL`.
+   *
+   *   2. The remaining calls (anything from the first non-public-static
+   *      call onward) go through `simulateViaStubEntrypoint`, which builds
+   *      a txRequest against the `ObsidionAccountAlphaSimulated` stub and
+   *      asks PXE to simulate with a `currentContractClassId` override
+   *      pointing at the stub's class. PXE's default `skipKernels: true`
+   *      kicks in (overrides aren't compatible with `skipKernels: false`),
+   *      so the simulation skips kernel proving entirely.
+   *
+   * `buildMergedSimulationResult` stitches the two return-value streams
+   * back into original call order. Mirrors what upstream
+   * `BaseWallet.simulateTx` does, but with our stub overrides layered onto
+   * the private-side leg.
+   *
+   * The `executionPayload`'s `authWitnesses` flow through unchanged on the
+   * stub leg -- our stub's `verify_private_authwit` returns
+   * `IS_VALID_SELECTOR` unconditionally, so the witnesses don't need to be
+   * real for simulation. Real proving still requires real witnesses.
+   */
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     if (opts.from === NO_FROM) {
-      throw new Error("ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress")
+      throw new Error(
+        "ObsidionWallet.simulateTx does not support NO_FROM -- use a concrete AztecAddress",
+      )
     }
+
     const feeOptions = await this.completeFeeOptions({
       from: opts.from,
       feePayer: executionPayload.feePayer,
@@ -612,32 +662,149 @@ export class ObsidionWallet extends BaseWallet {
       forEstimation: !!opts.fee?.estimateGas,
     })
 
+    const { optimizableCalls, remainingCalls } =
+      extractOptimizablePublicStaticCalls(executionPayload)
+    const remainingPayload: ExecutionPayload = {
+      ...executionPayload,
+      calls: remainingCalls,
+    }
+
+    // Match the upstream pattern: prefer PXE's synced header; fall back to
+    // a fresh node header if PXE hasn't synced yet. The fallback matters
+    // on cold-start where PXE was just constructed.
+    const chainInfo = await this.getChainInfo()
+    let blockHeader
+    try {
+      blockHeader = await this.pxe.getSyncedBlockHeader()
+    } catch {
+      blockHeader = await this.node.getBlockHeader()
+    }
+    if (!blockHeader) {
+      throw new Error("Could not resolve a block header for simulation")
+    }
+
+    const [optimizedResults, normalResult] = await Promise.all([
+      optimizableCalls.length > 0
+        ? simulateViaNode(
+            this.node,
+            optimizableCalls,
+            opts.from,
+            chainInfo,
+            feeOptions.gasSettings,
+            blockHeader,
+            opts.skipFeeEnforcement ?? true,
+            this.getContractName.bind(this),
+          )
+        : Promise.resolve([]),
+      remainingCalls.length > 0
+        ? this.simulateViaStubEntrypoint(remainingPayload, {
+            from: opts.from,
+            feeOptions,
+            additionalScopes: opts.additionalScopes,
+            skipTxValidation: opts.skipTxValidation ?? true,
+            skipFeeEnforcement: opts.skipFeeEnforcement ?? true,
+            sendMessagesAs: opts.sendMessagesAs,
+          })
+        : Promise.resolve(null),
+    ])
+
+    return buildMergedSimulationResult(optimizedResults, normalResult)
+  }
+
+  /**
+   * Builds a stub-account txRequest and runs `pxe.simulateTx` with a
+   * `SimulationOverrides` re-pointing the user's account class to
+   * `ObsidionAccountAlphaSimulated`. PXE defaults `skipKernels: true` --
+   * we MUST NOT override that to `false` here because PXE explicitly
+   * throws "Simulating with overridden contracts is not compatible with
+   * kernel execution" when contracts overrides are non-empty.
+   *
+   * Returns a `TxSimulationResultWithAppOffset` so the upstream
+   * `buildMergedSimulationResult` can re-slot the return values into
+   * original call order alongside any public-static fast-path results.
+   */
+  protected async simulateViaStubEntrypoint(
+    executionPayload: ExecutionPayload,
+    opts: {
+      from: AztecAddress
+      feeOptions: FeeOptions
+      additionalScopes?: AztecAddress[]
+      skipTxValidation: boolean
+      skipFeeEnforcement: boolean
+      sendMessagesAs?: AztecAddress
+    },
+  ): Promise<TxSimulationResultWithAppOffset> {
+    const {
+      from,
+      feeOptions,
+      additionalScopes,
+      skipTxValidation,
+      skipFeeEnforcement,
+      sendMessagesAs,
+    } = opts
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
-    const executionOptions: DefaultAccountEntrypointOptions = {
+    const finalExecutionPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
+      : executionPayload
+
+    const scopes = this.scopesFrom(from, additionalScopes)
+    const overrides = await this.buildAccountOverrides(scopes)
+
+    // Drive `isSetup` from the real account's initialization status so an
+    // alpha stub dispatches to `entrypoint_setup{,_with_intent}` for fresh
+    // accounts and `entrypoint{,_with_intent}` for initialized ones --
+    // matching what the real proven tx will use. Hardcoding `isSetup: false`
+    // caused fresh alpha accounts' stub to dispatch to `entrypoint`, which
+    // calls `assert_is_initialized_private`, which pushes a settled-nullifier
+    // read request for an init nullifier not yet on chain.
+    //
+    // Schnorr / ECDSA stubs use `DefaultAccountEntrypoint` which has no
+    // `isSetup` field, so the flag only matters on the alpha leg.
+    const type = this.accountTypes.get(from.toString()) ?? "alpha"
+    const realAccount = (await this.getAccountFromAddress(from)) as unknown as {
+      getIsInitialized?: () => Promise<boolean>
+    }
+    const isInitialized = (await realAccount.getIsInitialized?.()) ?? true
+    const isSetup = type === "alpha" && !isInitialized
+
+    const stubAccount = await this.createStubAccount(from)
+    const baseExecutionOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions:
         feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
-
-    const finalPayload = feeExecutionPayload
-      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
-      : executionPayload
-
-    const realAccount = await this.getAccountFromAddress(opts.from)
-    const txRequest = await realAccount.createTxExecutionRequest(
-      finalPayload,
+    // The stub's alpha `entrypoint_setup{,_with_intent}` ignores the
+    // pubkey bytes (just forwards them to `_enable_key` which writes to
+    // an unused-by-the-stub slot), so all-zeros is safe and matches the
+    // `StubAlphaAuthProvider`'s `getPubkeys()` return.
+    const executionOptions =
+      type === "alpha"
+        ? {
+            ...baseExecutionOptions,
+            isSetup,
+            setupParams: isSetup
+              ? { pubkeyX: Buffer.alloc(32), pubkeyY: Buffer.alloc(32) }
+              : undefined,
+          }
+        : baseExecutionOptions
+    const txRequest = await stubAccount.createTxExecutionRequest(
+      finalExecutionPayload,
       feeOptions.gasSettings,
       await this.getChainInfo(),
-      executionOptions,
+      executionOptions as DefaultAccountEntrypointOptions,
     )
 
+    // No `skipKernels` here -- PXE defaults it to `true`. Passing `false`
+    // with non-empty `overrides.contracts` triggers a hard PXE error.
     const result = await this.pxe.simulateTx(txRequest, {
       simulatePublic: true,
-      skipTxValidation: true,
-      skipFeeEnforcement: true,
-      scopes: this.scopesFrom(opts.from),
-      senderForTags: this.senderForTagsFrom(opts.from),
+      skipTxValidation,
+      skipFeeEnforcement,
+      overrides,
+      scopes,
+      senderForTags: this.senderForTagsFrom(from, sendMessagesAs),
     })
 
     const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
@@ -682,30 +849,6 @@ export class ObsidionWallet extends BaseWallet {
        * `kind: "withdraw"` and `kind: "paylink-create"` respectively.
        */
       kind?: OriginalFlowKind
-      /**
-       * synchronous callback fired AFTER prove resolves but BEFORE
-       * `aztecNode.sendTx` runs. Lets a caller (PaylinkService) extract the
-       * proven tx's offchain effects (e.g. ciphertext payload for the
-       * paylink URL) inside the same wallet pipeline that handles
-       * cancellability, op-id, and persistence — instead of bypassing
-       * `wallet.sendTx` entirely.
-       *
-       * Contract:
-       * - **Synchronous.** `await`-ing inside the callback creates a window
-       *   where the tx is proven, not yet submitted, and no active prove
-       *   context exists for `requestLocalCancel` to abort.
-       * - **Throws abort the rest of the pipeline.** Mining stage-start is
-       *   NOT emitted, `aztecNode.sendTx` is NOT called, and
-       *   `persistPendingRecord` is NOT written. The error propagates out
-       *   of `sendTx` so the caller sees the original throw reason.
-       * - **NOT a user-cancellation.** A throw with `err.name !== "AbortError"`
-       *   does NOT emit `cancelled-local`; the wallet's outer-catch only
-       *   emits cancelled-local for AbortErrors. PaylinkService MUST throw
-       *   non-Abort errors to signal a hard failure (e.g. ciphertext
-       *   extraction broke), preserving the contract that the row stays
-       *   recoverable / surfaces a real failure rather than a cancel.
-       */
-      onProven?: (provenTx: ProvenTx) => void
     },
   ): Promise<SendReturn<W>> {
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
@@ -745,18 +888,95 @@ export class ObsidionWallet extends BaseWallet {
       // Always compute fee options first — both the parked-fast-path and the
       // normal path need them (the fast-path uses them only to compute the
       // candidate canonical key; the prove was done with the parked feeOptions).
-      const feeOptions = await this.completeFeeOptions({
+      let feeOptions = await this.completeFeeOptions({
         from: opts.from,
         feePayer: executionPayload.feePayer,
         gasSettings: opts.fee?.gasSettings,
       })
 
-      // ─── (1) Parked-prove fast path ─────────────────────────────────────
-      const parkedFastPath = await this.tryParkedFastPath(
-        executionPayload,
-        feeOptions,
-        opts,
+      // ─── (0) Kernelless pre-simulation ──────────────────────────────────
+      //
+      // Routed through `wallet.simulateTx` so the upstream split-and-merge
+      // takes care of (a) public-static fast-path, (b) stub-account
+      // overrides on the entrypoint leg. The result drives two side-effects:
+      //
+      //   - `authWitnesses`: contract code emitted `CallAuthorizationRequest`s
+      //     via `emit_offchain_effect` during simulation. We capture them and
+      //     hand them back to the same payload so proving sees the witnesses
+      //     it needs without the caller having to know about them.
+      //
+      //   - `gasSettings`: `getGasLimits(simResult)` gives us the EXACT gas
+      //     the prove will consume. Replaces the prior `GasSettings.fallback`
+      //     default that systematically over-allocated and starved
+      //     SubscriptionFPC-style fee paths.
+      //
+      // Padding is intentionally `0` -- this wallet treats gas as
+      // deterministic per call (the upstream estimator's output is exact for
+      // given inputs). Caller-supplied `opts.fee.gasSettings.{gasLimits,
+      // teardownGasLimits}` still wins -- only the simulation-derived limits
+      // fill in where the caller left them blank.
+      //
+      // Position matters: the parked-fast-path's canonical key reads from
+      // (executionPayload, feeOptions, txNonce). Both the authwit
+      // appendsto `executionPayload.authWitnesses` AND the gas overwrite
+      // happen BEFORE the fast-path check, so the candidate key the
+      // fast-path computes matches the parked key (which was computed
+      // post-simulation in the original sendTx call).
+      const simResult = await this.simulateTx(executionPayload, {
+        from: opts.from,
+        additionalScopes: opts.additionalScopes,
+        sendMessagesAs: opts.sendMessagesAs,
+        skipTxValidation: true,
+        skipFeeEnforcement: true,
+        fee: { estimateGas: true },
+      })
+
+      const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
+      const capturedWitnesses = await Promise.all(
+        offchainEffects.map(async (effect) => {
+          try {
+            const req = await CallAuthorizationRequest.fromFields(effect.data)
+            return await this.createAuthWit(req.onBehalfOf, {
+              consumer: effect.contractAddress,
+              innerHash: req.innerHash,
+            })
+          } catch {
+            // Non-authwit offchain effects (e.g. paylink ciphertext payloads)
+            // also flow through `emit_offchain_effect`. `fromFields` rejects
+            // those, and we silently ignore -- they're not our problem here.
+            return undefined
+          }
+        }),
       )
+      // Dedupe by `requestHash` before appending. `sendTx` reuses the same
+      // `ExecutionPayload` across the parked-prove fast path and any retry,
+      // so re-running pre-simulation against an already-augmented payload
+      // would double-add the same authwit. The duplicate would shift
+      // `intentHashes` (different array → different `compute_intents_hash`
+      // result) and de-sync the entrypoint ABI param from the capsule the
+      // entrypoint installs, even with the capsule-displacement fix in
+      // `ObsidionAccountEntrypoint.withEntrypointIntentCapsule`.
+      for (const aw of capturedWitnesses) {
+        if (
+          aw &&
+          !executionPayload.authWitnesses.some((existing) =>
+            existing.requestHash.equals(aw.requestHash),
+          )
+        ) {
+          executionPayload.authWitnesses.push(aw)
+        }
+      }
+
+      const estimated = getGasLimits(simResult, 0)
+      const accurateGasSettings = GasSettings.from({
+        ...feeOptions.gasSettings,
+        gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits,
+        teardownGasLimits: opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
+      })
+      feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
+
+      // ─── (1) Parked-prove fast path ─────────────────────────────────────
+      const parkedFastPath = await this.tryParkedFastPath(executionPayload, feeOptions, opts)
       if (parkedFastPath !== undefined) {
         return parkedFastPath as SendReturn<W>
       }
@@ -772,194 +992,179 @@ export class ObsidionWallet extends BaseWallet {
       )
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
-      const scopeResult = await this.withProvingScope(async (ctx) => {
-        // Defensive abort check (top of scope body, after emitReset upstream).
-        throwIfCancelled()
+      const scopeResult = await this.withProvingScope(
+        async (ctx) => {
+          // Defensive abort check (top of scope body, after emitReset upstream).
+          throwIfCancelled()
 
-        // Kick off the prove WITHOUT awaiting — this gives `suspendCurrentProve`
-        // a window to grab the unawaited promise via the pending-suspend marker.
-        const provePromise = proveTxWithProgress(
-          this.pxe,
-          txRequest,
-          {
-            scopes: this.scopesFrom(opts.from, opts.additionalScopes),
-            senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-          },
-          { perfLog: proveTxPerfLogs, logger: this.log },
-        )
-        // Pre-attach a guarded rejection handler on the bare promise so a
-        // background failure after a discard cannot surface as
-        // `unhandledrejection`. The actual await below (or the parked-slot's
-        // own identity-guarded handler from `suspendCurrentProve`) is the
-        // primary consumer; this is just the safety net for the orphan case.
-        provePromise.catch(() => {})
-
-        // Suspend coordination uses a deferred resolution: the pending-suspend
-        // marker lets `suspendCurrentProve` (called from outside the scope)
-        // (a) grab `provePromise` for the parked slot, AND (b) settle this
-        // deferred so the scope returns a `ParkSentinel` immediately, without
-        // waiting for the prove to finish. Without this, the scope would
-        // block until the prove resolved before observing the suspend.
-        let onSuspend!: (key: string) => void
-        const suspendDeferred = new Promise<ParkSentinel>((resolve) => {
-          onSuspend = (key: string) => resolve(new ParkSentinel(key))
-        })
-        this._pendingSuspendMarker = {
-          operationId: ctx.operationId,
-          promise: provePromise,
-          payload: executionPayload,
-          feeOptions,
-          txNonce,
-          canonicalKey,
-          alreadySubmitted: false,
-          onSuspend,
-        }
-
-        let provenTx: TxProvingResult
-        try {
-          // Race: whichever happens first wins.
-          //   - prove resolves → continue to submit + persist below
-          //   - prove rejects  → throw (caught by outer catch)
-          //   - suspend fires  → return ParkSentinel (and prove keeps running)
-          const winner = await Promise.race([provePromise, suspendDeferred])
-
-          if (winner instanceof ParkSentinel) {
-            return winner
-          }
-
-          // Belt-and-suspenders against a microtask race: the user's
-          // `suspendCurrentProve` may have set `this.parkedProve` after
-          // `Promise.race` already locked in `provenTx`. If a parked slot
-          // for OUR operationId now exists, honor it — return ParkSentinel
-          // and let the parked slot own the eventual submit on retap.
-          const slot = this.parkedProve
-          if (slot && slot.operationId === ctx.operationId) {
-            return new ParkSentinel(slot.key)
-          }
-
-          provenTx = winner
-        } finally {
-          // Clear the marker; the prove outcome is decided. Submit + persist
-          // below run after the marker is cleared so suspendCurrentProve sees
-          // the post-prove ctx.submitStarted flag instead.
-          if (this._pendingSuspendMarker?.operationId === ctx.operationId) {
-            this._pendingSuspendMarker = undefined
-          }
-        }
-
-        // ─── Post-prove submit + persist (now inside the scope) ───
-        // Moving submit + persist INSIDE the proving scope means `ctx` is
-        // still registered with `provingProgress` while the wallet talks
-        // to the node and writes the pending record. That keeps the
-        // `submitStarted` flag-flip below reachable to `requestLocalCancel`
-        // for the in-flow modal-mounted Cancel UX — without this shape,
-        // the scope's finally would have already cleared the context and
-        // a tap during submit would land as `'no-active-prove'` instead of
-        // the correct `'too-late'`.
-
-        const offchainOutput = extractOffchainOutput(
-          provenTx.getOffchainEffects(),
-          provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
-        )
-        const tx = await provenTx.toTx()
-        const txHash = tx.getTxHash()
-        if (await this.aztecNode.getTxEffect(txHash)) {
-          throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
-        }
-
-        // synchronous callback for callers that need access to the proven
-        // tx between prove and submit (currently: PaylinkService extracting
-        // the URL ciphertext from `offchainEffects[0]`). Fires BEFORE
-        // `throwIfCancelled` so a callback throw is the same shape as a
-        // pre-submit failure — no Mining emit, no node.sendTx, no persist.
-        // The callback is sync; awaiting inside it would create a window
-        // where the tx is proven, not submitted, and the scope's finally
-        // has not yet cleared the operation context.
-        if (opts.onProven !== undefined) {
-          const provenTxForCaller = new ProvenTx(
-            this.aztecNode,
-            tx,
-            provenTx.getOffchainEffects(),
-            provenTx.stats,
+          // Kick off the prove WITHOUT awaiting — this gives `suspendCurrentProve`
+          // a window to grab the unawaited promise via the pending-suspend marker.
+          const provePromise = proveTxWithProgress(
+            this.pxe,
+            txRequest,
+            {
+              scopes: this.scopesFrom(opts.from, opts.additionalScopes),
+              senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+            },
+            { perfLog: proveTxPerfLogs, logger: this.log },
           )
-          opts.onProven(provenTxForCaller)
-        }
+          // Pre-attach a guarded rejection handler on the bare promise so a
+          // background failure after a discard cannot surface as
+          // `unhandledrejection`. The actual await below (or the parked-slot's
+          // own identity-guarded handler from `suspendCurrentProve`) is the
+          // primary consumer; this is just the safety net for the orphan case.
+          provePromise.catch(() => {})
 
-        // Final abort seam. After this point, `requestLocalCancel`
-        // returns 'too-late' — we are committed to submitting.
-        throwIfCancelled()
-
-        // flag submit-started BEFORE `aztecNode.sendTx` so a tap during
-        // submit + persist lands as `requestLocalCancel → 'too-late'` rather
-        // than `'aborted-local'`. The flag is read by `requestLocalCancel`
-        // and `suspendCurrentProve` to gate the late-window guard. The
-        // wallet's submit code below has no `throwIfCancelled` between
-        // `sendTx` and `persistPendingRecord`; the abort signal would be
-        // ignored if fired here, so we make the cancel call return without
-        // firing it at all.
-        ctx.submitStarted = true
-
-        // pass op id so the new
-        // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
-        // event to the synth row's queueId and flip `detailedStatus = MINING`
-        // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
-        // router a clean pre-/post-submit boundary on the in-memory tracker.
-        //
-        // Also pass the real `txHash` (computed client-side from the proven
-        // tx, available here BEFORE submit). The bridge writes it onto the
-        // synth row so the post-submit cancel router can use the real hash
-        // immediately — without waiting for `usePaymentFlow.then` to call
-        // `patchTxHashForQueue` after `sendToken` returns (which only fires
-        // post-mining via ServiceBase.sendAndWait, by which point on-chain
-        // RBF is already too late).
-        provingProgress.emitStageStart(
-          ProvingStage.Mining,
-          opId,
-          txHash.toString(),
-        )
-        this.log.debug(`Sending transaction ${txHash}`)
-
-        await this.aztecNode.sendTx(tx).catch((err) => {
-          throw this.contextualizeError(err, inspect(tx))
-        })
-        this.log.info(`Sent transaction ${txHash}`)
-
-        // Submit-then-write: persist the record adjacent to a successful
-        // submit. Wrap the persist failure in a typed error so the caller
-        // can discriminate "submitted but tracking failed" from generic
-        // non-AbortErrors. The tx is on-chain regardless; UX should reflect
-        // that rather than mis-classifying it as a generic send failure.
-        // `opts.from` is narrowed to `AztecAddress` by the NO_FROM
-        // early-return at the top of `sendTx`; closure scope loses that
-        // narrowing, so cast inline.
-        try {
-          await this.persistPendingRecord({
-            txHash: txHash.toString(),
-            txNonce,
-            from: opts.from as AztecAddress,
-            executionPayload,
-            feeOptions,
-            kind: flowKind,
-            kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+          // Suspend coordination uses a deferred resolution: the pending-suspend
+          // marker lets `suspendCurrentProve` (called from outside the scope)
+          // (a) grab `provePromise` for the parked slot, AND (b) settle this
+          // deferred so the scope returns a `ParkSentinel` immediately, without
+          // waiting for the prove to finish. Without this, the scope would
+          // block until the prove resolved before observing the suspend.
+          let onSuspend!: (key: string) => void
+          const suspendDeferred = new Promise<ParkSentinel>((resolve) => {
+            onSuspend = (key: string) => resolve(new ParkSentinel(key))
           })
-        } catch (persistErr) {
-          throw new SubmittedPendingRecordPersistError(
-            txHash.toString(),
-            persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
-          )
-        }
+          this._pendingSuspendMarker = {
+            operationId: ctx.operationId,
+            promise: provePromise,
+            payload: executionPayload,
+            feeOptions,
+            txNonce,
+            canonicalKey,
+            alreadySubmitted: false,
+            onSuspend,
+          }
 
-        return { txHash, offchainOutput }
-      }, flowKind, {
-        operationId: opId,
-        onScopeEntered: () => {
-          provingScopeEntered = true
+          let provenTx: TxProvingResult
+          try {
+            // Race: whichever happens first wins.
+            //   - prove resolves → continue to submit + persist below
+            //   - prove rejects  → throw (caught by outer catch)
+            //   - suspend fires  → return ParkSentinel (and prove keeps running)
+            const winner = await Promise.race([provePromise, suspendDeferred])
+
+            if (winner instanceof ParkSentinel) {
+              return winner
+            }
+
+            // Belt-and-suspenders against a microtask race: the user's
+            // `suspendCurrentProve` may have set `this.parkedProve` after
+            // `Promise.race` already locked in `provenTx`. If a parked slot
+            // for OUR operationId now exists, honor it — return ParkSentinel
+            // and let the parked slot own the eventual submit on retap.
+            const slot = this.parkedProve
+            if (slot && slot.operationId === ctx.operationId) {
+              return new ParkSentinel(slot.key)
+            }
+
+            provenTx = winner
+          } finally {
+            // Clear the marker; the prove outcome is decided. Submit + persist
+            // below run after the marker is cleared so suspendCurrentProve sees
+            // the post-prove ctx.submitStarted flag instead.
+            if (this._pendingSuspendMarker?.operationId === ctx.operationId) {
+              this._pendingSuspendMarker = undefined
+            }
+          }
+
+          // ─── Post-prove submit + persist (now inside the scope) ───
+          // Moving submit + persist INSIDE the proving scope means `ctx` is
+          // still registered with `provingProgress` while the wallet talks
+          // to the node and writes the pending record. That keeps the
+          // `submitStarted` flag-flip below reachable to `requestLocalCancel`
+          // for the in-flow modal-mounted Cancel UX — without this shape,
+          // the scope's finally would have already cleared the context and
+          // a tap during submit would land as `'no-active-prove'` instead of
+          // the correct `'too-late'`.
+
+          const offchainOutput = extractOffchainOutput(
+            provenTx.getOffchainEffects(),
+            provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+          )
+          const tx = await provenTx.toTx()
+          const txHash = tx.getTxHash()
+          if (await this.aztecNode.getTxEffect(txHash)) {
+            throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+          }
+
+          // Final abort seam. After this point, `requestLocalCancel`
+          // returns 'too-late' — we are committed to submitting.
+          throwIfCancelled()
+
+          // flag submit-started BEFORE `aztecNode.sendTx` so a tap during
+          // submit + persist lands as `requestLocalCancel → 'too-late'` rather
+          // than `'aborted-local'`. The flag is read by `requestLocalCancel`
+          // and `suspendCurrentProve` to gate the late-window guard. The
+          // wallet's submit code below has no `throwIfCancelled` between
+          // `sendTx` and `persistPendingRecord`; the abort signal would be
+          // ignored if fired here, so we make the cancel call return without
+          // firing it at all.
+          ctx.submitStarted = true
+
+          // pass op id so the new
+          // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
+          // event to the synth row's queueId and flip `detailedStatus = MINING`
+          // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
+          // router a clean pre-/post-submit boundary on the in-memory tracker.
+          //
+          // Also pass the real `txHash` (computed client-side from the proven
+          // tx, available here BEFORE submit). The bridge writes it onto the
+          // synth row so the post-submit cancel router can use the real hash
+          // immediately — without waiting for `usePaymentFlow.then` to call
+          // `patchTxHashForQueue` after `sendToken` returns (which only fires
+          // post-mining via ServiceBase.sendAndWait, by which point on-chain
+          // RBF is already too late).
+          provingProgress.emitStageStart(ProvingStage.Mining, opId, txHash.toString())
+          this.log.debug(`Sending transaction ${txHash}`)
+
+          await this.aztecNode.sendTx(tx).catch((err) => {
+            throw this.contextualizeError(err, inspect(tx))
+          })
+          this.log.info(`Sent transaction ${txHash}`)
+
+          // Submit-then-write: persist the record adjacent to a successful
+          // submit. Wrap the persist failure in a typed error so the caller
+          // can discriminate "submitted but tracking failed" from generic
+          // non-AbortErrors. The tx is on-chain regardless; UX should reflect
+          // that rather than mis-classifying it as a generic send failure.
+          // `opts.from` is narrowed to `AztecAddress` by the NO_FROM
+          // early-return at the top of `sendTx`; closure scope loses that
+          // narrowing, so cast inline.
+          try {
+            await this.persistPendingRecord({
+              txHash: txHash.toString(),
+              txNonce,
+              from: opts.from as AztecAddress,
+              executionPayload,
+              feeOptions,
+              kind: flowKind,
+              kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
+            })
+          } catch (persistErr) {
+            throw new SubmittedPendingRecordPersistError(
+              txHash.toString(),
+              persistErr instanceof Error ? persistErr : new Error(String(persistErr)),
+            )
+          }
+
+          return { txHash, offchainOutput }
         },
-      })
+        flowKind,
+        {
+          operationId: opId,
+          onScopeEntered: () => {
+            provingScopeEntered = true
+          },
+        },
+      )
 
       // If the scope returned a park sentinel, return the parked branch.
       if (scopeResult instanceof ParkSentinel) {
-        return { status: "parked", parkedProveKey: scopeResult.parkedProveKey } as unknown as SendReturn<W>
+        return {
+          status: "parked",
+          parkedProveKey: scopeResult.parkedProveKey,
+        } as unknown as SendReturn<W>
       }
 
       const { txHash, offchainOutput } = scopeResult
@@ -1093,10 +1298,7 @@ export class ObsidionWallet extends BaseWallet {
    */
   public async proveCancel(
     originalTxHash: string,
-  ): Promise<
-    | { skipped: "already-mined" }
-    | { provenCancelTx: ProvenTx; cancelTxHash: string }
-  > {
+  ): Promise<{ skipped: "already-mined" } | { provenCancelTx: ProvenTx; cancelTxHash: string }> {
     // (1) Read the persisted record. The store's `get` returns `undefined`
     // for both "never stored" and "TTL-expired" — both are user-visible as
     // "too old to cancel".
@@ -1171,14 +1373,10 @@ export class ObsidionWallet extends BaseWallet {
     // (6) Prove inside a fresh kind:'cancel' scope. This is where
     // `LocalProvingInFlight` surfaces if a regular send is mid-prove.
     const txProvingResult = await this.withProvingScope(async () => {
-      return await proveTxWithProgress(
-        this.pxe,
-        txRequest,
-        {
-          scopes: this.scopesFrom(record.from),
-          senderForTags: this.senderForTagsFrom(record.from),
-        },
-      )
+      return await proveTxWithProgress(this.pxe, txRequest, {
+        scopes: this.scopesFrom(record.from),
+        senderForTags: this.senderForTagsFrom(record.from),
+      })
     }, "cancel")
 
     // (7) Wrap into a ProvenTx and return. The caller (TxLifecycleService /
@@ -1234,10 +1432,7 @@ export class ObsidionWallet extends BaseWallet {
   public async proveSpeedUp(
     originalTxHash: string,
     multiplier: 1.5 | 2 | 3,
-  ): Promise<
-    | { skipped: "already-mined" }
-    | { provenSpeedUpTx: ProvenTx; speedUpTxHash: string }
-  > {
+  ): Promise<{ skipped: "already-mined" } | { provenSpeedUpTx: ProvenTx; speedUpTxHash: string }> {
     // Runtime multiplier validation — TS narrowing is not load-bearing at
     // runtime since callers may pass through `as any`.
     if (multiplier !== 1.5 && multiplier !== 2 && multiplier !== 3) {
@@ -1300,14 +1495,10 @@ export class ObsidionWallet extends BaseWallet {
     // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
     // surfaces if any other local prove is mid-flight.
     const txProvingResult = await this.withProvingScope(async () => {
-      return await proveTxWithProgress(
-        this.pxe,
-        txRequest,
-        {
-          scopes: this.scopesFrom(record.from),
-          senderForTags: this.senderForTagsFrom(record.from),
-        },
-      )
+      return await proveTxWithProgress(this.pxe, txRequest, {
+        scopes: this.scopesFrom(record.from),
+        senderForTags: this.senderForTagsFrom(record.from),
+      })
     }, "speedup")
 
     // (6) Wrap into a ProvenTx and return.
@@ -1383,11 +1574,7 @@ export class ObsidionWallet extends BaseWallet {
 
     let feeExecutionPayload: ExecutionPayload | undefined =
       await bumpedFeeOptions.walletFeePaymentMethod?.getExecutionPayload()
-    if (
-      !feeExecutionPayload &&
-      persistedFeeSetupCall &&
-      !persistedAlreadyHasFeeCall
-    ) {
+    if (!feeExecutionPayload && persistedFeeSetupCall && !persistedAlreadyHasFeeCall) {
       // Legacy path: persisted payload is user-only (no fee call merged
       // in). Reconstruct a synthetic fee payload, inheriting the FPC
       // address from the original payload's feePayer when present so the
@@ -1410,8 +1597,7 @@ export class ObsidionWallet extends BaseWallet {
       txNonce: originalTxNonce,
       cancellable: true,
       feePaymentMethodOptions:
-        bumpedFeeOptions.accountFeePaymentMethodOptions ??
-        AccountFeePaymentMethodOptions.EXTERNAL,
+        bumpedFeeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
     return await fromAccount.createTxExecutionRequest(
       finalExecutionPayload,
@@ -1602,7 +1788,9 @@ export class ObsidionWallet extends BaseWallet {
    */
   public matchesParkedProve(currentInputs: ParkedProveInputs): boolean {
     if (this.parkedProve === undefined) return false
-    return ObsidionWallet.computeInputFingerprint(currentInputs) === this.parkedProve.inputFingerprint
+    return (
+      ObsidionWallet.computeInputFingerprint(currentInputs) === this.parkedProve.inputFingerprint
+    )
   }
 
   /**
@@ -1714,15 +1902,13 @@ export class ObsidionWallet extends BaseWallet {
   private async tryParkedFastPath<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
     feeOptions: FeeOptions,
-    // Accept the extended sendTx opts type so we can
-    // re-fire `opts.onProven` against the resumed call. The bare
-    // `SendOptions<W>` from upstream doesn't include the obsidion-specific
-    // `onProven` / `kind` / `operationId` extensions; tighten the param
-    // type to match the public `sendTx` signature.
+    // Accept the extended sendTx opts type: the bare `SendOptions<W>` from
+    // upstream doesn't include the obsidion-specific `kind` / `operationId`
+    // extensions; tighten the param type to match the public `sendTx`
+    // signature.
     opts: SendOptions<W> & {
       operationId?: string
       kind?: OriginalFlowKind
-      onProven?: (provenTx: ProvenTx) => void
     },
   ): Promise<SendReturn<W> | undefined> {
     if (this.parkedProve === undefined) return undefined
@@ -1771,33 +1957,6 @@ export class ObsidionWallet extends BaseWallet {
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
-      // fire `opts.onProven` against the RESUMED-call's opts (not
-      // the original suspended call's). The
-      // parked slot only stores the TxProvingResult; the original
-      // `onProven` closure was discarded when the prove was suspended.
-      // The resumed call's `opts.onProven` is the right closure to
-      // invoke — for paylink-create resume, it's the ciphertext
-      // extractor on the new `createPaylinkContract` invocation. Without
-      // this, paylink-create park-and-resume submits the parked
-      // tx but `extractedCiphertext` stays undefined and
-      // `createPaylinkContract` throws after submit.
-      //
-      // Fire BEFORE `emitStageStart(Mining)` and `submitStarted = true`.
-      // The public contract (line ~661) says an
-      // `onProven` throw must abort the rest of the pipeline — no Mining
-      // emit, no node.sendTx, no persist. Emitting Mining first leaves
-      // the activity row showing "Mining" with a tx hash for a tx that
-      // never submits when onProven throws.
-      if (opts.onProven !== undefined) {
-        const provenTxForCaller = new ProvenTx(
-          this.aztecNode,
-          tx,
-          provenTx.getOffchainEffects(),
-          provenTx.stats,
-        )
-        opts.onProven(provenTxForCaller)
-      }
-
       // Parked-prove resume: carry the original scope's op id forward so the
       // synth row's bridge keeps tracking the same lifecycle through the
       // park → resume → submit transition. Also pass the real `txHash`
@@ -1806,11 +1965,7 @@ export class ObsidionWallet extends BaseWallet {
       // as the normal-path emit at line ~739: the post-submit cancel
       // router needs the real hash before `usePaymentFlow.then`'s late
       // `patchTxHashForQueue` can land.
-      provingProgress.emitStageStart(
-        ProvingStage.Mining,
-        submitCtx?.operationId,
-        txHash.toString(),
-      )
+      provingProgress.emitStageStart(ProvingStage.Mining, submitCtx?.operationId, txHash.toString())
       if (submitCtx) submitCtx.submitStarted = true
       try {
         try {
@@ -1941,9 +2096,9 @@ export class ObsidionWallet extends BaseWallet {
       feeOptions,
       txNonce: txNonce.toString(),
     }
-    const canonicalKey = sha256(
-      Buffer.from(jsonStringify(canonicalEnvelope), "utf8"),
-    ).toString("hex")
+    const canonicalKey = sha256(Buffer.from(jsonStringify(canonicalEnvelope), "utf8")).toString(
+      "hex",
+    )
 
     return { txRequest, canonicalKey }
   }
@@ -2022,21 +2177,189 @@ export class ObsidionWallet extends BaseWallet {
     await this.pendingTxStore.create(record)
   }
 
-  private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
-  private _nodeInfoPromise: Promise<{ info: any; blockHeader: any }> | null = null
-  private _nodeInfoCacheExpiry = 0
+  // ────────────────────────────────────────────────────────────────────────
+  // Kernelless-simulation stub infrastructure
+  //
+  // For each registered account, the wallet replaces its contract class
+  // with a stub class in `SimulationOverrides` so PXE dispatches the
+  // entrypoint selector against a stripped-validation stub. Combined with
+  // the PXE default `skipKernels: true`, this lets us simulate without
+  // running the signature verification circuit -- saving the bulk of
+  // pre-prove work and producing accurate gas estimates.
+  //
+  // Three stub artifacts are registered up front (lazily on first
+  // simulation request):
+  //   - `'alpha'` -- our `ObsidionAccountAlphaSimulated` (mirrors alpha
+  //     production's private side-effects modulo WebAuthn / master-key
+  //     verification).
+  //   - `'schnorr'` -- upstream's `StubSchnorrAccountContract` from
+  //     `@aztec/accounts/stub/schnorr`.
+  //   - `'ecdsasecp256k1'` / `'ecdsasecp256r1'` -- upstream's
+  //     `StubEcdsaAccountContract`, shared across both curves.
+  //
+  // `buildAccountOverrides` looks up each address's tagged type from
+  // `accountTypes` and chooses the matching stub artifact + class id.
+  // `createStubAccount` returns a `BaseAccount`-shaped object with the
+  // appropriate stub entrypoint baked in.
+  //
+  // See `packages/contracts/contracts/alpha/alpha_account_simulated/` for
+  // the Noir source of the alpha stub.
+  // ────────────────────────────────────────────────────────────────────────
 
-  private async _getCachedNodeInfo(): Promise<{ info: any; blockHeader: any }> {
-    const now = Date.now()
-    if (this._nodeInfoPromise && now < this._nodeInfoCacheExpiry) {
-      return this._nodeInfoPromise
-    }
-    this._nodeInfoPromise = (async () => {
-      const info = await this.node.getNodeInfo()
-      const blockHeader = (await this.node.getBlockHeader())!
-      return { info, blockHeader }
+  /**
+   * Cached stub class ids, keyed by `AlphaAccountType`. Populated by
+   * `initStubClasses`; empty until the first simulation request.
+   */
+  private stubClassIds: Map<AlphaAccountType, Fr> = new Map()
+
+  /**
+   * Cached stub artifacts, keyed by `AlphaAccountType`. Populated by
+   * `initStubClasses` alongside the class ids; both lookups share the
+   * same lifecycle so we keep them as parallel maps.
+   */
+  private stubArtifacts: Map<AlphaAccountType, ContractArtifact> = new Map()
+
+  /**
+   * Single-flight init promise. Without this, concurrent first
+   * simulations would each call `pxe.registerContractClass` for all four
+   * types -- PXE dedupes by class hash but the round-trips are wasted.
+   */
+  private stubClassesInitPromise: Promise<void> | undefined
+
+  /**
+   * Registers the three stub artifacts (alpha, schnorr, ecdsa) with PXE
+   * and caches their class ids. Idempotent: subsequent calls short-circuit
+   * via `stubClassesInitPromise`. Safe to call concurrently.
+   *
+   * Called lazily from `buildAccountOverrides` so the constructors /
+   * `create*` paths don't need to become async, and tests that never
+   * exercise simulation skip the registration entirely.
+   */
+  protected async initStubClasses(): Promise<void> {
+    if (this.stubClassIds.size > 0) return
+    if (this.stubClassesInitPromise) return this.stubClassesInitPromise
+
+    this.stubClassesInitPromise = (async () => {
+      // Alpha (and alpha-test) share the same simulated artifact -- the
+      // test variant only differs from production in signature scheme
+      // (K256 vs WebAuthn), which the stub strips out anyway.
+      const alphaArtifact = getSimulatedAlphaAccountArtifact()
+      await this.pxe.registerContractClass(alphaArtifact)
+      const { id: alphaId } = await getContractClassFromArtifact(alphaArtifact)
+      this.stubArtifacts.set("alpha", alphaArtifact)
+      this.stubClassIds.set("alpha", alphaId)
+
+      // Schnorr stub (upstream).
+      const schnorrArtifact = await getStubSchnorrAccountContractArtifact()
+      await this.pxe.registerContractClass(schnorrArtifact)
+      const { id: schnorrId } = await getContractClassFromArtifact(schnorrArtifact)
+      this.stubArtifacts.set("schnorr", schnorrArtifact)
+      this.stubClassIds.set("schnorr", schnorrId)
+
+      // ECDSA stub (upstream) -- one artifact covers both K and R curves
+      // because the stub's `is_valid` returns true unconditionally and
+      // doesn't care about the curve.
+      const ecdsaArtifact = await getStubEcdsaAccountContractArtifact()
+      await this.pxe.registerContractClass(ecdsaArtifact)
+      const { id: ecdsaId } = await getContractClassFromArtifact(ecdsaArtifact)
+      this.stubArtifacts.set("ecdsasecp256k1", ecdsaArtifact)
+      this.stubArtifacts.set("ecdsasecp256r1", ecdsaArtifact)
+      this.stubClassIds.set("ecdsasecp256k1", ecdsaId)
+      this.stubClassIds.set("ecdsasecp256r1", ecdsaId)
     })()
-    this._nodeInfoCacheExpiry = now + ObsidionWallet.NODE_INFO_CACHE_TTL_MS
-    return this._nodeInfoPromise
+
+    try {
+      await this.stubClassesInitPromise
+    } catch (err) {
+      // Clear the promise so the next caller retries; otherwise a
+      // transient PXE failure poisons the cache forever.
+      this.stubClassesInitPromise = undefined
+      throw err
+    }
+  }
+
+  /**
+   * Builds a `SimulationOverrides` whose `contracts` map re-points each
+   * given account address to its type-matching stub class. PXE dispatches
+   * the entrypoint selector against the stub's ABI for these addresses;
+   * everything else (the contracts the entrypoint invokes downstream --
+   * tokens, FPCs, paylink, etc.) runs against its real class.
+   *
+   * Only addresses we've explicitly tagged via `addAccount` get an
+   * override. The `scopes` array passed in here also includes
+   * non-account addresses (e.g. paylink contracts pulled in via
+   * `additionalScopes` for authwit flows); installing an account-stub
+   * override on a contract whose class lacks the alpha entrypoint
+   * selectors would surface as "Function with selector ... not found in
+   * stub artifact" mid-simulation. Skipping unknown addresses keeps the
+   * override scoped to the accounts that actually need it.
+   *
+   * Addresses not yet known to PXE (no `getContractInstance` record) are
+   * also skipped silently -- in the first-tx setup flow the wallet kicks
+   * off a simulation before the production class has been registered for
+   * the user's instance, and the simulation should still proceed.
+   */
+  protected async buildAccountOverrides(addresses: AztecAddress[]): Promise<SimulationOverrides> {
+    if (addresses.length === 0) {
+      return new SimulationOverrides({})
+    }
+
+    await this.initStubClasses()
+    const contracts: ContractOverrides = {}
+
+    for (const address of addresses) {
+      const type = this.accountTypes.get(address.toString())
+      if (!type) continue
+      const instance = await this.pxe.getContractInstance(address)
+      if (!instance) continue
+      const stubClassId = this.stubClassIds.get(type)
+      const stubArtifact = this.stubArtifacts.get(type)
+      if (!stubClassId || !stubArtifact) continue
+      contracts[address.toString()] = {
+        instance: {
+          ...instance,
+          currentContractClassId: stubClassId,
+        },
+        artifact: stubArtifact,
+      }
+    }
+
+    return new SimulationOverrides(contracts)
+  }
+
+  /**
+   * Constructs the right stub `Account` for the given address, based on
+   * its tagged type. For `'alpha'`, wraps an `ObsidionAccountEntrypoint`
+   * plugged into a no-op `StubAlphaAuthProvider` as a `BaseAccount`. For
+   * `'schnorr'` and `'ecdsa*'`, defers to the upstream
+   * `@aztec/accounts/stub/*` factories which return ready-made
+   * `BaseAccount`s with `DefaultAccountEntrypoint` + `StubAuthWitnessProvider`.
+   *
+   * Returning a uniform `BaseAccount` keeps the caller in `simulateViaStubEntrypoint`
+   * agnostic -- it just calls `stub.createTxExecutionRequest(...)`.
+   */
+  protected async createStubAccount(from: AztecAddress): Promise<BaseAccount> {
+    const realAccount = await this.getAccountFromAddress(from)
+    const completeAddress = realAccount.getCompleteAddress()
+    const type = this.accountTypes.get(from.toString()) ?? "alpha"
+
+    if (type === "alpha") {
+      // `ObsidionAccountEntrypoint`'s constructor takes raw chainId/version
+      // numbers (matching the canonical call site in `ObsidionAccount.ts`).
+      const nodeInfo = await this.node.getNodeInfo()
+      const stubAuth = new StubAlphaAuthProvider()
+      const entrypoint = new ObsidionAccountEntrypoint(
+        from,
+        stubAuth,
+        nodeInfo.l1ChainId,
+        nodeInfo.rollupVersion,
+      )
+      return new BaseAccount(entrypoint, stubAuth, completeAddress)
+    }
+    if (type === "schnorr") {
+      return createStubSchnorrAccount(completeAddress)
+    }
+    // ecdsasecp256k1 / ecdsasecp256r1 share the same upstream stub
+    return createStubEcdsaAccount(completeAddress)
   }
 }

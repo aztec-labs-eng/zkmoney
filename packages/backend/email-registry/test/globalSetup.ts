@@ -38,9 +38,10 @@ export async function setup() {
     await createTables()
 
     process.env.DATABASE_URL = DATABASE_URL
-  } catch {
-    console.warn(
-      "[globalSetup] Docker not available — skipping Postgres setup. Tests requiring DB will fail.",
+  } catch (err) {
+    // Missing DB is a hard failure, not a silent skip.
+    throw new Error(
+      `[globalSetup] failed to bring up Postgres on port ${HOST_PORT}: ${err instanceof Error ? err.message : String(err)}`,
     )
   }
 }

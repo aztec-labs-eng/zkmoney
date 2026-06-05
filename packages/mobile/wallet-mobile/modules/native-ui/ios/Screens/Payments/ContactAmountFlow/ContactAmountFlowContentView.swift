@@ -70,6 +70,18 @@ struct ContactAmountFlowContentView: View {
         .opacity(viewModel.visible ? 1 : 0)
         .allowsHitTesting(viewModel.visible)
         .colorScheme(.dark)
+        // Disable UIScrollView's `delaysContentTouches` so the Send/Request
+        // CTA and the amount chips respond immediately. Without this the
+        // ScrollView behind the bottom bar catches the touch first and adds
+        // a ~150ms delay, which presents as "needs multiple taps".
+        .disableScrollViewTouchDelay()
+        // Tap-outside-to-dismiss. Applied at the body level. SwiftUI's
+        // gesture priority normally lets child `Button`s (e.g. the amount
+        // chips) consume their own taps before this fires, but in practice
+        // some SwiftUI configurations let both fire — the chip handler
+        // compensates by deferring its focus assignment via DispatchQueue.
+        .contentShape(Rectangle())
+        .onTapGesture { isAmountFocused = false }
         // Focus the amount field only when this surface actually becomes
         // visible. The view is permanently mounted underneath the Payments
         // tab, so onAppear fires once at tab-load time — focusing then would
@@ -158,9 +170,8 @@ struct ContactAmountFlowContentView: View {
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 24)
+                .padding(.top, 104)
             }
-            .padding(.top, 80)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomBar
             }
@@ -175,12 +186,26 @@ struct ContactAmountFlowContentView: View {
         TopNavBar(
             title: mode == .send ? "Send funds" : "Request funds",
             leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
+                    // Drop focus *before* navigating back so the decimal-pad
+                    // keyboard dismisses immediately. Otherwise — if React
+                    // doesn't flip `viewModel.visible` to false right away or
+                    // the navigation transition starts before the focus
+                    // change propagates — the keyboard can stay on screen
+                    // after the amount surface is no longer focused.
+                    isAmountFocused = false
+                    onBack()
+                })
             },
             trailing: {
                 EmptyView()
             }
         )
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     // MARK: - Cards
@@ -253,12 +278,27 @@ struct ContactAmountFlowContentView: View {
     private var negativeAmountField: some View {
         HStack(spacing: 0) {
             Text("-$")
-            TextField("0.00", text: $amountText)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .focused($isAmountFocused)
-                .fixedSize(horizontal: true, vertical: false)
-                .disabled(viewModel.step != "amount")
+            ZStack(alignment: .trailing) {
+                // Always-rendered display so the amount stays readable when
+                // the decimal-pad has been dismissed via tap-outside.
+                // SwiftUI's `TextField` with `.fixedSize(horizontal: true)` +
+                // `.multilineTextAlignment(.trailing)` at this display font
+                // size occasionally fails to paint its value when unfocused;
+                // pairing it with a Text overlay sidesteps that.
+                Text(amountText.isEmpty ? "0.00" : amountText)
+                    .foregroundColor(
+                        amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText
+                    )
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0.00", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .disabled(viewModel.step != "amount")
+            }
         }
         .font(.appDisplay)
         .foregroundColor(AppTheme.primaryText)
@@ -310,10 +350,24 @@ struct ContactAmountFlowContentView: View {
 
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
+                // Defer the focus assignment by one runloop tick so it
+                // survives the body-level tap-outside gesture, which may
+                // fire alongside the chip's `Button` tap in some SwiftUI
+                // configurations. Without this, both fire in the same frame
+                // and the focus state can end up `false`, leaving the user
+                // with a populated amount but no keyboard.
+                DispatchQueue.main.async {
+                    isAmountFocused = true
+                }
             }
         }
         .padding(.horizontal, 24)
-        .padding(.vertical, 12)
+        .padding(.top, 12)
+        // Push the chips/CTA well clear of the iPhone home-indicator gesture
+        // zone (~34pt safe-area inset that iOS extends into for ~10–15pt).
+        // With only 12pt below, the bottom half of the buttons and the entire
+        // chip row sit inside that interactive zone and feel unresponsive.
+        .padding(.bottom, 40)
         .background(AppTheme.surfaceDark.opacity(0.95))
     }
 
@@ -344,23 +398,32 @@ struct ContactAmountFlowContentView: View {
 
 /// `interactiveDismissDisabled` is set during sending so a swipe-down
 /// gesture can't tear the modal off the screen mid-prove. Without this
-/// gate, the sheet's `presentationDragIndicator(.visible)` lets the user
-/// swipe-dismiss during proving, violating the modal-stays-mounted contract.
+/// gate, iOS's interactive swipe-to-dismiss lets the user swipe the sheet
+/// away during proving, violating the modal-stays-mounted contract.
 private struct ConfirmSheetPresentationModifier: ViewModifier {
     let interactiveDismissDisabled: Bool
 
     func body(content: Content) -> some View {
+        // System drag indicator is hidden — `ContactConfirmationSheet`
+        // renders its own `SheetDragHandle` with explicit top padding so
+        // we control the distance from the sheet's top edge (the system
+        // indicator sits at a fixed ~8pt offset that we can't push down).
+        //
+        // 600pt detent fits the tallest variant (`.sending` / `.failed`,
+        // which add a spinner row + Cancel button or an error banner + Try
+        // again button) without iOS having to compress content. The
+        // previous 500pt detent overflowed in those states.
         if #available(iOS 16.4, *) {
             content
-                .presentationDetents([.height(500)])
-                .presentationDragIndicator(.visible)
+                .presentationDetents([.height(600)])
+                .presentationDragIndicator(.hidden)
                 .presentationCornerRadius(24)
                 .presentationBackground(AppTheme.background)
                 .interactiveDismissDisabled(interactiveDismissDisabled)
         } else if #available(iOS 16.0, *) {
             content
-                .presentationDetents([.height(500)])
-                .presentationDragIndicator(.visible)
+                .presentationDetents([.height(600)])
+                .presentationDragIndicator(.hidden)
                 .interactiveDismissDisabled(interactiveDismissDisabled)
         } else {
             content

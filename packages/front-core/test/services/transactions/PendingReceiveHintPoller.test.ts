@@ -44,6 +44,8 @@ interface Harness {
       | { kind: "sequence"; results: Array<"ok" | "false"> },
   ) => void
   setStoreFailure: (err: Error | null) => void
+  /** Fire the injected "pending hint added" wake signal. */
+  emitHintAdded: () => void
 }
 
 function makeHarness(overrides: {
@@ -129,6 +131,14 @@ function makeHarness(overrides: {
     },
   }
 
+  // Inject a per-harness wake source instead of the global emitter so tests
+  // stay isolated (the real store still emits globally on insert, but no
+  // global listener is wired here).
+  const hintAddedListeners = new Set<() => void>()
+  const emitHintAdded = () => {
+    for (const listener of hintAddedListeners) listener()
+  }
+
   const poller = new PendingReceiveHintPoller({
     store,
     node,
@@ -139,6 +149,10 @@ function makeHarness(overrides: {
     },
     scheduler: sched,
     now: sched.now,
+    subscribeHintAdded: (listener) => {
+      hintAddedListeners.add(listener)
+      return () => hintAddedListeners.delete(listener)
+    },
   })
 
   return {
@@ -161,6 +175,7 @@ function makeHarness(overrides: {
     setStoreFailure: (err) => {
       storeFailure = err
     },
+    emitHintAdded,
   }
 }
 
@@ -183,6 +198,47 @@ async function seedPending(
   })
   return result.record
 }
+
+/** Let an internally `void`-ed `tickNow()` (fired by the wake listener) run. */
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+// ---------------------------------------------------------------------------
+// Hint-added wake
+// ---------------------------------------------------------------------------
+
+describe("PendingReceiveHintPoller hint-added wake", () => {
+  it("processes a hint that arrives while the poller is idle, when woken", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
+    h.setVerifier({ kind: "ok", from: "0xsenderL2" })
+
+    // Start with NO pending hints → the poller ticks once and goes idle
+    // (it only reschedules while hints remain). Nothing promoted yet.
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+    expect(h.promoted).toEqual([])
+
+    // A deferred receive lands while idle. Without the wake this would sit
+    // unprocessed until the next foreground transition / restart.
+    await seedPending(h.store)
+    h.emitHintAdded()
+    await flush()
+
+    expect(h.promoted).toEqual([TX])
+  })
+
+  it("does not wake after stop() (listener unsubscribed)", async () => {
+    const h = makeHarness({ receipt: makeReceipt({ status: "checkpointed", blockNumber: 99 }) })
+    h.setVerifier({ kind: "ok", from: "0xsenderL2" })
+
+    await h.poller.start({ accountAddress: ACCT, networkId: NET })
+    h.poller.stop()
+
+    await seedPending(h.store)
+    h.emitHintAdded()
+    await flush()
+
+    expect(h.promoted).toEqual([])
+  })
+})
 
 // ---------------------------------------------------------------------------
 // Per-tick algorithm

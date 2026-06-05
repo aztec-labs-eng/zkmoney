@@ -8,9 +8,16 @@ import SwiftUI
 // MARK: - Header
 
 /// Centered title + trailing close (×) button, sized for confirmation sheets.
+/// Pass `onClose: nil` to hide the close button entirely (e.g. when the parent
+/// flow is in a locked state that disallows dismissal).
 struct ConfirmationSheetHeader: View {
     let title: String
-    var onClose: () -> Void = {}
+    var onClose: (() -> Void)?
+
+    init(title: String, onClose: (() -> Void)? = {}) {
+        self.title = title
+        self.onClose = onClose
+    }
 
     var body: some View {
         ZStack {
@@ -19,18 +26,20 @@ struct ConfirmationSheetHeader: View {
                 .tracking(0.3)
                 .foregroundColor(.white)
 
-            HStack {
-                Spacer()
-                Button(action: onClose) {
-                    Image(systemName: "xmark")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(.white)
-                        .frame(width: 32, height: 32)
-                        .background(Circle().fill(Color.white.opacity(0.05)))
-                        .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
+            if let onClose {
+                HStack {
+                    Spacer()
+                    Button(action: onClose) {
+                        Image(systemName: "xmark")
+                            .font(.appCaptionMedium)
+                            .foregroundColor(.white)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color.white.opacity(0.05)))
+                            .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Close")
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
             }
         }
     }

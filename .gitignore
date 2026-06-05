@@ -4,9 +4,15 @@ trash
 figma-exports
 output.json
 note.md
+temp.md
 dist
 dest
 .env
+# Local-only env files for compose stack (e.g. .env.dev, .env.local, .env.testnet).
+# Keep .env.example tracked (negation below).
+.env.*
+!.env.example
+!**/.env.example
 *storybook.log
 *storybook-static
 .tsbuildinfo
@@ -56,12 +62,16 @@ paylink-refunds.json
 *benchmark*.json
 CLAUDE.md
 .mcp.json
-
+.claude/settings.local.json
+res
 .context/
-
 
 # docs
 /docs/brainstorms/
 /docs/plans/
 /docs/reviews/
 /docs/futurework/
+/docs/feedback
+
+# obsidian
+docs/.obsidian/workspace.json

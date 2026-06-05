@@ -1,0 +1,170 @@
+# Staging-tier contracts deploy. Gated by the `staging` GH environment
+# (required reviewers). Same shape as deploy-contracts-dev.yml.
+
+name: Deploy contracts (staging)
+
+env:
+  AZTEC_VERSION: 4.3.0
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Contract version (e.g. 0.9.0)"
+        required: true
+        type: string
+      includes:
+        description: "Comma-separated contract names to deploy (empty = all)"
+        required: false
+        type: string
+      dry_run:
+        description: "Dry-run only (no L1/L2 txs, no S3 write)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-contracts-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to staging
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # @obsidion/contracts top-level imports gitignored Noir JSON artifacts.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/internal-bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+      # l1-bridge runtime reads out/*/*.json (deploy_l1=true).
+      - name: Cache forge build (l1-bridge)
+        id: cache-forge
+        uses: actions/cache@v4
+        with:
+          path: packages/l1-bridge/out
+          key:
+            l1-bridge-forge-${{ hashFiles('packages/l1-bridge/src/**/*.sol',
+            'packages/l1-bridge/foundry.toml') }}
+
+      - name: Forge build (l1-bridge)
+        if: steps.cache-forge.outputs.cache-hit != 'true'
+        working-directory: packages/l1-bridge
+        run: forge build
+
+      - name: Build workspace packages
+        run: pnpm --filter @obsidion/sdk build
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      - name: Fetch deploy parameters
+        run: |
+          set -euo pipefail
+          # 3rd arg: alias the value to a second env-var name (step-level
+          # `env: X: ${{ env.Y }}` drops masked secrets).
+          fetch() {
+            local path="$1"; local key="$2"; local alias="${3:-}"
+            v=$(aws ssm get-parameter \
+              --name "${path}${key}" \
+              --with-decryption \
+              --query Parameter.Value --output text)
+            if [ -z "$v" ]; then
+              echo "::error::Parameter ${path}${key} is empty"; exit 1
+            fi
+            echo "::add-mask::$v"
+            echo "$key=$v" >> "$GITHUB_ENV"
+            if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
+          }
+          fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
+          fetch /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+          fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
+          # packages/backend/src/deploy.ts:1573-1574 throws unless both
+          # GOOGLE_CLIENT_ID and emailRegistryUrl are non-empty when
+          # `emailRegistry` is in the deploy scope (default = all).
+          fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
+          fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
+
+      - name: Deploy
+        working-directory: packages/backend
+        env:
+          NETWORK: testnet
+          USE_HARDCODED_ARTIFACT: "true"
+        run: |
+          set -euo pipefail
+          args=(--network testnet --version "${{ inputs.version }}")
+          if [ -n "${{ inputs.includes }}" ]; then
+            args+=(--includes "${{ inputs.includes }}")
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            args+=(--dryRun)
+          fi
+          pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      - name: Upload registry to S3
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          version="${{ inputs.version }}"
+          src=packages/backend/address-registry/deployed-contracts.json
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${version}.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=31536000,immutable"
+          jq -n --arg v "$version" '{ version: $v }' > /tmp/latest.json
+          aws s3 cp /tmp/latest.json \
+            "s3://${S3_BUCKET}/addresses/latest.json" \
+            --content-type application/json \
+            --cache-control "public,max-age=60"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}

@@ -20,13 +20,14 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
   getChainTimestamp,
   waitForPaylinkDepositMined,
 } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   registerFixtureRegistryEntries,
@@ -35,8 +36,8 @@ import {
 } from "../../utils/zkJwtFixtureHelpers"
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -49,6 +50,7 @@ import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { PublicKeyRegistry } from "../../../src/email"
 import { shouldProfile } from "../../utils/testFlags.js"
 
 const profile = shouldProfile()
@@ -73,6 +75,8 @@ describe("PaylinkEmail: failure cases", () => {
   let emailRegistryArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
+  let resolveSpendMetadata: SpendMetadataResolver
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // The fixture's pre_email_hash corresponds to this email; any deposit that
   // commits to this hash is claimable with the fixture zkProof.
@@ -80,43 +84,31 @@ describe("PaylinkEmail: failure cases", () => {
   const wrongEmail = "wrong@evil.com"
 
   beforeAll(async () => {
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-    } = await setupTest()
-
-    wallet = _wallet
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    // Match happy-path-zk.test.ts index mapping: fixture caller is bound to
-    // accounts[SENDER_ACCOUNT_INDEX], so that account is the recipient.
-    senderAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
+    // Depositor is `accounts[RECEIVER_ACCOUNT_INDEX]` (= 2). Fund that account
+    // by aligning the sandbox's relayer/holder indices (mirror happy-path-zk).
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: RECEIVER_ACCOUNT_INDEX,
+      holderAccountIndex: RECEIVER_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
+    })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    teeSigner = sandbox.teeSigner
+    node = sandbox.node
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
 
     // Bind the fixture to this recipient; regenerates if the on-disk one is stale.
     fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
-
-    const bridge = await bridgeService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
@@ -137,6 +129,11 @@ describe("PaylinkEmail: failure cases", () => {
       emailRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
+    for (const key of publicKeys) {
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
+    }
 
     await registerFixtureRegistryEntries({
       emailRegistryServer,
@@ -172,12 +169,20 @@ describe("PaylinkEmail: failure cases", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      teeSigner,
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -194,12 +199,10 @@ describe("PaylinkEmail: failure cases", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
+      undefined,
+      teeSigner,
     )
 
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -228,7 +231,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -261,7 +264,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -294,7 +297,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -327,7 +330,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -382,7 +385,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -418,7 +421,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)
@@ -450,7 +453,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
+      { profile, resolveSpendMetadata },
     )
 
     await waitForPaylinkDepositMined(node, paylinkParams)

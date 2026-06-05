@@ -7,9 +7,11 @@ public class NativeTxDetailModule: Module {
         View(NativeTxDetailExpoView.self) {
             Events(
                 "onClose",
-                "onDelete",
                 "onRequestRowCancel",
-                "onOpenExplorer"
+                "onOpenExplorer",
+                "onCopyLink",
+                "onShareLink",
+                "onShowContact"
             )
 
             Prop("detail") { (view, json: String?) in

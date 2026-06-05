@@ -16,11 +16,14 @@ This package provides infrastructure for bridging ERC20 tokens from Ethereum L1 
 ### L1 Components
 
 - **BridgePolicy.sol** - EIP-7702 delegation contract that each user's deposit EOA delegates to
-- **ObsidionTokenPortal.sol** - L1 portal contract for bridging tokens to Aztec
+- **oxide TEEPortal** (`vendor/oxide/l1-contracts/src/oxide/TEEPortal.sol`) - L1 portal contract
+  for bridging tokens to Aztec; replaces the legacy `ObsidionTokenPortal.sol`
 
 ### L2 Components
 
-- **ObsidionTokenBridge** - L2 contract for claiming bridged tokens
+- **AssertedToken** (`vendor/oxide/noir-projects/asserted_token_contract/src/main.nr`) -
+  vendored oxide Noir contract that owns balance state and exposes `claim` / `withdraw`;
+  replaces the legacy `ObsidionTokenBridge`
 
 ### Key Features
 
@@ -89,18 +92,23 @@ const accounts = deriveL1Accounts(secretKey, 10);
 console.log(accounts[0].address); // 0x...
 ```
 
-### Recipient Hash Computation
+### Recipient Hash Computation (oxide-aligned)
 
 ```typescript
-import { computeRecipientHash } from "@obsidion/l1-bridge";
+import { computeStealthRecipientHash } from "@obsidion/l1-bridge";
+import { AztecAddress } from "@aztec/aztec.js/addresses";
 
-const recipientHash = computeRecipientHash(
-  portalAddress,      // L1 portal address
-  aztecRecipient,     // L2 recipient (bytes32)
-  derivationIndex,    // 0n, 1n, 2n, ...
-  chainId             // 1n for mainnet
+const recipientHash = computeStealthRecipientHash(
+  sharedSecret,                          // ECDH(ephemeralPriv, spendingPub).x
+  AztecAddress.fromString(aztecRecipient), // L2 recipient
+  portalAddress,                         // L1 portal address
+  chainId                                // 1n for mainnet
 );
 ```
+
+The legacy `computeRecipientHash(portal, recipient, derivationIndex, chainId)`
+helper is retained as a deprecated shim that maps `derivationIndex` onto
+`sharedSecret`; prefer the new helper in new code.
 
 ### Full Bridge Flow
 

@@ -92,6 +92,21 @@ run_in() {
   (cd "$dir" && "$@")
 }
 
+# Warn if a workspace's node_modules looks staler than its lockfile. pnpm
+# rewrites node_modules/.modules.yaml on every install, so a lockfile newer
+# than that marker means deps drifted (e.g. after a branch switch that changed
+# versions) and a plain build will fail three steps later with confusing
+# version-mismatch errors. Heuristic + non-fatal: we preserve deps by default
+# and just point at the fix.
+warn_if_deps_stale() {
+  local dir="$1" label="$2"
+  local lock="$dir/pnpm-lock.yaml" marker="$dir/node_modules/.modules.yaml"
+  if [[ -f "$lock" && -f "$marker" && "$lock" -nt "$marker" ]]; then
+    warn "$label: pnpm-lock.yaml is newer than installed node_modules — deps may be stale."
+    warn "  → run 'pnpm install' in $(rel "$dir"), or re-run with --reset-deps."
+  fi
+}
+
 # ── Pre-flight ───────────────────────────────────────────────────────────────
 [[ -f "$REPO_ROOT/CLAUDE.md" && -d "$REPO_ROOT/packages/mobile" ]] \
   || fail "Expected to find CLAUDE.md and packages/mobile/ — is REPO_ROOT correct? ($REPO_ROOT)"
@@ -253,6 +268,8 @@ if [[ $RESET_DEPS -eq 1 ]]; then
   run_in "$REPO_ROOT/packages/mobile" pnpm install
 else
   step "2/5  Skipping pnpm install (deps preserved; pass --reset-deps to refresh)"
+  warn_if_deps_stale "$REPO_ROOT" "root workspace"
+  warn_if_deps_stale "$REPO_ROOT/packages/mobile" "mobile workspace"
 fi
 
 # ── 3. Root build chain ──────────────────────────────────────────────────────

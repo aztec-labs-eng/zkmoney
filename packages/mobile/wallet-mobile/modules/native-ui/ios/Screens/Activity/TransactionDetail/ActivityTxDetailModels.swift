@@ -60,9 +60,9 @@ enum ActivityTxState {
 }
 
 /// What the bottom of the detail sheet renders. `none` keeps the sheet bare
-/// (used for confirmed receives where there's nothing to do).
+/// (used for confirmed receives and any other completed-state surface where
+/// there's nothing for the user to act on).
 enum ActivityTxBottomAction {
-    case delete            // "Delete transaction"
     case cancelRequest     // "Cancel request"
     case cancelReclaim     // "Cancel & reclaim funds" (paylink awaiting claim)
     case acceptDecline     // dual Decline / Accept buttons
@@ -119,6 +119,13 @@ struct ActivityTxDetail: Identifiable {
     var heroAvatar: ActivityTxAvatar? = nil
     /// Subtitle override for the hero (e.g. "Cypher Girl is requesting").
     var heroSubtitleOverride: String? = nil
+    /// Full contact identity attached to this row (when the counterparty
+    /// resolves to a saved contact). When set, the hero swaps from the
+    /// up/down-arrow icon to a tappable contact identity card (avatar +
+    /// caption). Tapping fires `onShowContact` up to React, which closes
+    /// the tx-detail sheet and navigates to the contact's chat in the
+    /// payments tab via the `?openContactId=<id>` handoff.
+    var contact: PaymentContact? = nil
     /// What the bottom of the sheet renders — defaults to `delete` for completed
     /// transfers, `cancelReclaim` for paylinks awaiting claim, `none` otherwise.
     var bottomAction: ActivityTxBottomAction? = nil

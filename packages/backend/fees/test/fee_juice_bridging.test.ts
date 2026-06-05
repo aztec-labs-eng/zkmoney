@@ -1,40 +1,20 @@
 // Test for FeeJuiceBridgeHandler - demonstrates bridging fee juice from L1 to L2
 
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  ContractService,
-  FPCPaymentType,
-  L1_CHAIN_ID,
-  getSponsoredFeePaymentMethod,
-  getSponsoredFPCInstance,
-  NodeContractServiceStorage,
-  CONTRACT_SERVICE_VERSION,
-  Network,
-} from "@obsidion/sdk"
+import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FPCPaymentType } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { FPCDeployer } from "../src/FPCDeployer.js"
-import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
+import type { FPCDeployer } from "../src/FPCDeployer.js"
+import type { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import { ObsidionWalletTest } from "@obsidion/sdk/test"
+import type { ObsidionWalletTest } from "@obsidion/sdk/test"
+import { setupFeesTestHarnessWithBridge } from "./utils.js"
 
 import dotenv from "dotenv"
 dotenv.config()
 
-import {
-  ANVIL_TEST_MNEMONIC,
-  AZTEC_NODE_URL,
-  L1_RPC_URL as CORE_L1_RPC_URL,
-} from "@obsidion/core/constants"
-
-const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
-const MNEMONIC = ANVIL_TEST_MNEMONIC
-const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 
 describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount
@@ -42,76 +22,16 @@ describe("FeeJuiceBridgeHandler", () => {
   let wallet: ObsidionWalletTest
   let bridgeHandler: FeeJuiceBridgeHandler
   let fpcDeployer: FPCDeployer
-  let feeJuiceContract: FeeJuiceContract
-  let contractService: ContractService
+  let sponsoredFeePaymentMethod: FeePaymentMethod
 
   beforeAll(async () => {
-    const node = createAztecNodeClient(SANDBOX_URL)
-    wallet = await ObsidionWalletTest.create(node)
-    wallet.enableSimulatedSimulations()
-
-    const accountsData = await getInitialTestAccountsData()
-    const accounts = await Promise.all(
-      accountsData.map(async (accountData) => {
-        const manager = await wallet.createSchnorrAccount(
-          accountData.secret,
-          accountData.salt,
-          accountData.signingKey,
-        )
-        const completeAddress = await manager.getCompleteAddress()
-        return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
-      }),
-    )
-
-    deployerAccount = accounts[0]
-    recipientAccount = accounts[1]
-
-    const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
-
-    ContractService.resetInstance()
-    contractService = ContractService.getInstance(
-      storage,
-      wallet.node,
-      wallet.pxe,
-      Network.SANDBOX,
-      {
-        useHardcodedArtifact: isLocalArtifact,
-        useLocalArtifactForToken: isLocalArtifact,
-      },
-    )
-
-    // Initialize FPC deployer (non-singleton)
-    fpcDeployer = new FPCDeployer(
-      //@ts-ignore
-      wallet,
-      contractService,
-    )
-
-    // Register SponsoredFPC — use override address if sandbox differs from deterministic
-    await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
-
-    // Create L1 client from mnemonic
-    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-      MNEMONIC,
-      0,
-      L1_RPC_URL,
-      L1_CHAIN_ID.LOCAL,
-    )
-
-    // Initialize bridge handler (non-singleton)
-    bridgeHandler = new FeeJuiceBridgeHandler(
-      //@ts-ignore
-      wallet,
-      l1Client,
-      L1_RPC_URL,
-      L1_CHAIN_ID.LOCAL,
-    )
-
-    // Get fee juice contract
-    feeJuiceContract = await bridgeHandler.getFeeJuiceContractL2()
-
-    console.log("Bridging service initialized")
+    const harness = await setupFeesTestHarnessWithBridge()
+    wallet = harness.wallet
+    deployerAccount = harness.deployerAccount
+    recipientAccount = harness.recipientAccount
+    fpcDeployer = harness.fpcDeployer
+    bridgeHandler = harness.bridgeHandler
+    sponsoredFeePaymentMethod = harness.sponsoredFeePaymentMethod
   })
 
   describe("L1 Balance checks", () => {
@@ -240,10 +160,9 @@ describe("FeeJuiceBridgeHandler", () => {
     let ourSponsoredFPCAddress: AztecAddress
 
     it("should deploy our own Sponsored FPC", async () => {
-      const sponsoredOptions = await getSponsoredFeePaymentMethod(wallet.pxe)
       const sendOptions = {
         from: deployerAccount.getAddress(),
-        fee: { paymentMethod: sponsoredOptions },
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
       }
 
       const ourFPC = await fpcDeployer.deploySponsoredFPC(deployerAccount.getAddress(), sendOptions)

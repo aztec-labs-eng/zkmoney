@@ -6,6 +6,7 @@ import path from "path"
 import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import type { AztecNode } from "@aztec/aztec.js/node"
 
 // ============ Constants ============
 
@@ -13,8 +14,8 @@ export const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 
-export const BACKEND_URL =
-  process.env.BACKEND_URL || `http://localhost:${SERVICE_PORTS.emailRegistry}/email`
+export const EMAIL_REGISTRY_URL =
+  process.env.EMAIL_REGISTRY_URL || `http://localhost:${SERVICE_PORTS.emailRegistry}/email`
 
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"
@@ -53,10 +54,11 @@ export interface JwtPayload {
  * reject test JWTs whose `iat` was set from `Date.now()`. Derive `iat` from
  * this helper instead to keep JWT timestamps inside the chain's window.
  */
-export const getChainTimestamp = async (node: {
-  getBlockHeader: (n: "latest" | number) => Promise<{ globalVariables: { timestamp: unknown } }>
-}): Promise<number> => {
+export const getChainTimestamp = async (node: AztecNode): Promise<number> => {
   const header = await node.getBlockHeader("latest")
+  if (!header) {
+    throw new Error("getChainTimestamp: getBlockHeader('latest') returned undefined")
+  }
   return Number(header.globalVariables.timestamp)
 }
 

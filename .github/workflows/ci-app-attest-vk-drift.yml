@@ -31,7 +31,7 @@ on:
       - ".github/workflows/ci-app-attest-vk-drift.yml"
 
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
 
 jobs:
   vk-drift:
@@ -52,6 +52,9 @@ jobs:
         with:
           node-version: "22"
 
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -62,6 +65,12 @@ jobs:
       - name: Install Foundry (needed by Aztec installer)
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Use the authenticated GitHub API rate limit (1000 req/h) instead
+          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
+          # release tag" curl returns HTTP 403 once the shared runner IP
+          # has spent its anonymous quota.
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'

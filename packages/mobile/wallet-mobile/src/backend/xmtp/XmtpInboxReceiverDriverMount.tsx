@@ -34,6 +34,7 @@ import {
 } from "@obsidion/front-core"
 
 import { ENS_GATEWAY_URL } from "../../config"
+import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
@@ -125,6 +126,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
     let active = true
     let driverStarted = false
     let appStateSub: { remove: () => void } | null = null
+    let unregisterCatchUp: (() => void) | null = null
 
     const ensureDriver = async (): Promise<void> => {
       if (!active) return
@@ -263,14 +265,28 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
           currentAccount,
           asyncStorage,
           hintStore,
-          // TODO(testing-only): drop debug:true once the receive flow is
-          // exercised end-to-end. Verbose per-cycle logs to diagnose why the
-          // bot's payment isn't lighting the bell.
-          debug: true,
+          // Verbose per-cycle logs (cycle start / listConversations /
+          // filterConsented) drown out tx logs during a send and aren't
+          // needed once the receive flow is exercised. Flip back to `true`
+          // when diagnosing why the bot's payment isn't lighting the bell.
+          debug: false,
         })
 
         await driver.start()
         console.log("[XmtpDriverMount] driver started")
+
+        // The effect may have torn down while we awaited `driver.start()`;
+        // bail before registering so a stopped driver's closure never leaks
+        // into the module-level registry (cleanup already ran / will run, and
+        // resetInstance() stops this instance).
+        if (!active) return
+
+        // Let pull-to-refresh force a fresh receiver cycle on demand (same
+        // effect as a foreground transition), so a just-received transfer is
+        // ingested without waiting for the 5s poll or an app restart. `pollNow`
+        // (not `pollOnce`) so a cycle already mid-flight doesn't make the
+        // gesture a no-op. order 0: runs before the hint poller in a pass.
+        unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
 
         // Pause polling while backgrounded; resume on foreground. Ignore
         // `inactive` (Control Center, call banners — transient).
@@ -299,6 +315,7 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       active = false
       unsubscribe()
       appStateSub?.remove()
+      unregisterCatchUp?.()
       XmtpInboxReceiverDriver.resetInstance()
     }
   }, [tokenService, obsidionAccount, rollupAddress, asyncStorage])

@@ -29,7 +29,7 @@ struct AccountPrivacyContentView: View {
 
     private var body_: some View {
         ZStack {
-            ProfileBackgroundView().ignoresSafeArea()
+            AuroraBackground()
 
             ScrollView(.vertical, showsIndicators: false) {
                 // Same pattern as Profile and Security screens:
@@ -59,15 +59,16 @@ struct AccountPrivacyContentView: View {
     // MARK: - Sections
 
     private var profileSection: some View {
-        TitledGlassRowCard(title: "Profile") {
+        TitledGlassRowCard(title: "Profile", horizontalPadding: 16, verticalPadding: 12) {
             SettingsRow(
                 label: "zkmoney tag",
+                labelSize: 14,
                 onTap: viewModel.tag != nil ? { onEditTag?() } : nil
             ) {
                 HStack(spacing: 8) {
                     if let tag = viewModel.tag {
                         Text("@\(tag)")
-                            .font(.sen(14, weight: .medium))
+                            .font(.inter(14, weight: .medium))
                             .foregroundColor(AppTheme.secondaryText)
                     }
                     PencilIcon()
@@ -75,19 +76,21 @@ struct AccountPrivacyContentView: View {
             }
             SettingsRow(
                 label: "Email",
+                labelSize: 14,
                 onTap: { onEditEmail?() }
             ) {
                 HStack(spacing: 8) {
                     if let email = viewModel.emailMasked, !email.isEmpty {
                         Text(email)
-                            .font(.sen(14, weight: .medium))
+                            .font(.inter(14, weight: .medium))
                             .foregroundColor(AppTheme.secondaryText)
                     }
                     PencilIcon()
                 }
             }
             SettingsRow(
-                label: "ZKPassport",
+                label: "ZKPassport Verification",
+                labelSize: 14,
                 onTap: { onZkPassportTap?() }
             ) {
                 HStack(spacing: 4) {
@@ -107,14 +110,12 @@ struct AccountPrivacyContentView: View {
     }
 
     private var privacySection: some View {
-        TitledGlassRowCard(title: "Privacy") {
+        TitledGlassRowCard(title: "Privacy", horizontalPadding: 12, verticalPadding: 12) {
             SettingsRow(label: "Allow profile discoverability", labelSize: 14) {
-                Toggle("", isOn: Binding(
+                GradientToggle(isOn: Binding(
                     get: { viewModel.discoverable },
                     set: { newValue in onDiscoverabilityToggle?(newValue) }
                 ))
-                .labelsHidden()
-                .tint(Color(hex: "#2E6DFE"))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Profile discoverability")
@@ -123,7 +124,7 @@ struct AccountPrivacyContentView: View {
     }
 
     private var socialsSection: some View {
-        TitledGlassRowCard(title: "Socials") {
+        TitledGlassRowCard(title: "Socials", horizontalPadding: 12, verticalPadding: 12) {
             SettingsRow(label: "X Account", labelSize: 14) {
                 if viewModel.xAccountState == "linked" {
                     Button(action: { onUnlinkXAccount?() }) {
@@ -143,7 +144,8 @@ struct AccountPrivacyContentView: View {
                             .font(.sen(12, weight: .semibold))
                             .foregroundColor(.white)
                             .padding(.horizontal, 12)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 1)
+                            .frame(height: 24)
                             .background(AppTheme.purpleCyanGradient)
                             .clipShape(Capsule())
                     }
@@ -154,22 +156,34 @@ struct AccountPrivacyContentView: View {
     }
 
     private var preferencesSection: some View {
-        TitledGlassRowCard(title: "Preferences") {
-            SettingsRow(label: "Language", labelSize: 14) {
-                Text("ENG").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 4) {
+                Text("Preferences")
+                    .font(.inter(12, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
+                MiniLockClosedIconShape()
+                    .fill(AppTheme.secondaryText)
+                    .frame(width: 10, height: 12)
             }
-            SettingsRow(label: "Currency", labelSize: 14) {
-                HStack(spacing: 8) {
-                    Image("flag-us", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 20, height: 20)
-                        .clipShape(Circle())
-                    Text("USD").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
+            .padding(.leading, 4)
+
+            GlassRowCard(horizontalPadding: 16, verticalPadding: 12) {
+                SettingsRow(label: "Language", labelSize: 14) {
+                    Text("ENG").font(.inter(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
                 }
-            }
-            SettingsRow(label: "Theme", labelSize: 14) {
-                Text("Dark").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
+                SettingsRow(label: "Currency", labelSize: 14) {
+                    HStack(spacing: 8) {
+                        Image("flag-us", bundle: NativeUIBundle.bundle)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 20, height: 20)
+                            .clipShape(Circle())
+                        Text("USD").font(.inter(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
+                    }
+                }
+                SettingsRow(label: "Theme", labelSize: 14) {
+                    Text("Dark").font(.inter(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
+                }
             }
         }
         .opacity(0.5)

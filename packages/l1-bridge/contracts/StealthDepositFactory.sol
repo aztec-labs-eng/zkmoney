@@ -33,7 +33,7 @@ contract StealthDepositFactory {
      * @param recipientHash The recipient hash for the L2 claim
      * @param refundAddress Address that can recover stuck tokens
      * @param token The ERC20 token being deposited
-     * @param portal The ObsidionTokenPortal address
+     * @param portal The oxide TEEPortal address
      * @return addr The deployed contract address
      */
     function deploy(
@@ -56,7 +56,7 @@ contract StealthDepositFactory {
      * @param recipientHash The recipient hash for the L2 claim
      * @param refundAddress Address that can recover stuck tokens
      * @param token The ERC20 token
-     * @param portal The ObsidionTokenPortal address
+     * @param portal The oxide TEEPortal address
      * @return The predicted deployment address
      */
     function computeAddress(

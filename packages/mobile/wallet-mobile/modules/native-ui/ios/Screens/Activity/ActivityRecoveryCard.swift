@@ -119,6 +119,13 @@ struct ActivityRecoveryCard: View {
                 .resizable()
                 .aspectRatio(contentMode: .fill)
                 .clipShape(Circle())
+
+        case .contact(let name, let colors):
+            // Match the row-list treatment in `ActivityListRow.avatarView`
+            // and the tx-details / contact-profile heroes — one
+            // gradient-initial avatar shared across every surface that
+            // renders a counterparty.
+            GradientInitialAvatar(name: name, colors: colors, size: 44)
         }
     }
 }

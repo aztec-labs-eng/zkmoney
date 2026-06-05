@@ -63,10 +63,15 @@ export async function regenerateZkJwtFixture(callerHex: string): Promise<ZkJwtFi
   const input = await buildJwtInputForCaller(callerHex)
   writeZkJwtProverToml(PROVER_TOML, input, callerHex)
 
+  // Use `aztec-nargo` (matches the project's contract-compile toolchain at
+  // `noir_version: 1.0.0-beta.21`). Plain `nargo` from ~/.nargo/bin/ may be a
+  // mismatched version (e.g. beta.12) and crashes with a Rust stack overflow
+  // on the zkJWT circuit.
   execSync(`node ${JSON.stringify(PROVE_SCRIPT)} --prove`, {
     cwd: SDK_ROOT,
     stdio: "inherit",
     timeout: 600_000,
+    env: { ...process.env, NARGO: process.env.NARGO ?? "aztec-nargo" },
   })
 
   const proofJson = JSON.parse(readFileSync(resolve(TARGET_PROOF_DIR, "proof.json"), "utf-8")) as {

@@ -191,7 +191,7 @@ describe("classifyClaimError", () => {
     })
 
     it(`classifies '${SDK_ERROR_STRINGS.TIMED_OUT}' as ClaimTimeoutError`, () => {
-      const raw = new Error(`claim_private attempt 1 ${SDK_ERROR_STRINGS.TIMED_OUT} after 300000ms`)
+      const raw = new Error(`claim attempt 1 ${SDK_ERROR_STRINGS.TIMED_OUT} after 300000ms`)
       const classified = classifyClaimError(raw, 1, 300000)
       expect(classified instanceof ClaimTimeoutError).toBe(true)
       expect((classified as ClaimTimeoutError).attempt).toBe(1)

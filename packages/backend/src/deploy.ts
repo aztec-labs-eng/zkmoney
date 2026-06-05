@@ -37,7 +37,6 @@ import {
   PublicKeyRegistry,
   IdentityRegistryService,
   TokenService,
-  TokenBridgeService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
@@ -65,6 +64,7 @@ import {
   DeploymentResult,
   DeploymentSummary,
 } from "./deploy.types.js"
+import { assertFpcPassword } from "./secrets/assertFpcPassword.js"
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -74,9 +74,7 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
-/**
- * Network-specific default configurations
- */
+// Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
   sandbox: {
     nodeUrl: AZTEC_NODE_URL,
@@ -750,10 +748,7 @@ async function patchAndCompilePaylinks(
           `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
       )
     }
-    const pascalName = contractDir
-      .split("_")
-      .map((s) => s[0].toUpperCase() + s.slice(1))
-      .join("")
+    const pascalName = contractName[0].toUpperCase() + contractName.slice(1)
     const artifactJsonPath = resolve(
       repoRoot,
       `packages/contracts/src/artifacts/target/${contractDir}/${contractDir}-${pascalName}.json`,
@@ -854,7 +849,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
-    "packages/contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json",
+    "packages/contracts/src/artifacts/target/asserted_token_contract/asserted_token_contract-AssertedToken.json",
   )
   const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
 
@@ -907,11 +902,11 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     const prior = extractTokenFromSection()
     if (!prior) {
       throw new Error(
-        `refreshPaylinkClassIdSnapshot: obsidion_token artifact not found at ${TOKEN_ARTIFACT} ` +
+        `refreshPaylinkClassIdSnapshot: asserted_token_contract artifact not found at ${TOKEN_ARTIFACT} ` +
           `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
       )
     }
-    console.log(`   obsidion_token: artifact missing, preserving prior snapshot value`)
+    console.log(`   asserted_token_contract: artifact missing, preserving prior snapshot value`)
     token = prior
   }
 
@@ -1057,6 +1052,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
+
+  if (!l1RpcUrl) {
+    throw new Error(
+      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
+        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+    )
+  }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
@@ -1068,12 +1070,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
-  const backendUrl =
-    options.backendUrl ??
+  const emailRegistryUrl =
+    options.emailRegistryUrl ??
     (network === Network.SANDBOX
-      ? process.env.BACKEND_URL_SANDBOX
-      : process.env.BACKEND_URL_TESTNET) ??
-    process.env.BACKEND_URL ??
+      ? process.env.EMAIL_REGISTRY_URL_SANDBOX
+      : process.env.EMAIL_REGISTRY_URL_TESTNET) ??
+    process.env.EMAIL_REGISTRY_URL ??
     EMAIL_REGISTRY_URL
 
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
@@ -1144,8 +1146,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1ChainId,
       )
     } else {
+      // Anvil mnemonic is sandbox-only.
+      const mnemonic =
+        options.l1Mnemonic ||
+        (network === Network.SANDBOX ? ANVIL_TEST_MNEMONIC : undefined)
+      if (!mnemonic) {
+        throw new Error(
+          `L1 signer not configured for network=${network}. Provide L1_PRIVATE_KEY or ` +
+            `--l1Mnemonic. The Anvil test mnemonic is only valid for sandbox.`,
+        )
+      }
       l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-        options.l1Mnemonic || ANVIL_TEST_MNEMONIC,
+        mnemonic,
         options.l1HdIndex || 0,
         l1RpcUrl,
         l1ChainId,
@@ -1161,14 +1173,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log("\n👤 Step C: Setting up admin account...")
 
   const adminSalt = options.adminSalt ?? Fr.ONE
-  const adminSecretKey =
-    options.adminSecretKey ??
-    (process.env.ADMIN_SECRET_KEY ? Fr.fromString(process.env.ADMIN_SECRET_KEY) : Fr.random())
 
+  // ADMIN_SECRET_KEY must come from env; we won't auto-generate (leaks to logs).
   if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
-    console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
-    console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
+    throw new Error(
+      "ADMIN_SECRET_KEY is required. Generate one out-of-band (e.g. `openssl rand -hex 32`) " +
+        "and provide it via env or the configured secret manager.",
+    )
   }
+
+  const adminSecretKey =
+    options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
 
   const { adminAccount, adminAddress } = await bootstrapAdminAccount(
     wallet,
@@ -1471,6 +1486,130 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
+  // ─────────────────────────────────────────────────────────────
+  // D3. PasswordFPC Deployment (testnet+ only — the relayer + JWK
+  // cron consumers are sandbox-exempt, and sandbox deploys don't
+  // carry FPC_PASSWORD)
+  // ─────────────────────────────────────────────────────────────
+
+  const shouldDeployPasswordFPC =
+    shouldDeploy(DEFAULT_CONTRACTS.passwordFPC, options) && network !== Network.SANDBOX
+
+  if (shouldDeployPasswordFPC) {
+    const existingPasswordFPC = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const passwordFPCArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.passwordFPC,
+    )
+    const currentPasswordFPCArtifactHash = (
+      await computeArtifactHash(passwordFPCArtifact)
+    ).toString()
+    const savedPasswordFPCArtifactHash = getSavedArtifactHash(
+      DEFAULT_CONTRACTS.passwordFPC,
+      options,
+    )
+    const passwordFPCArtifactMatches =
+      savedPasswordFPCArtifactHash === currentPasswordFPCArtifactHash
+
+    let passwordFpcExistsOnChain = false
+    if (existingPasswordFPC) {
+      try {
+        const instance = await node.getContract(existingPasswordFPC)
+        passwordFpcExistsOnChain = instance !== undefined
+      } catch {
+        passwordFpcExistsOnChain = false
+      }
+    }
+
+    if (
+      existingPasswordFPC &&
+      passwordFpcExistsOnChain &&
+      !options.forceRedeploy &&
+      passwordFPCArtifactMatches
+    ) {
+      console.log(
+        `\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`,
+      )
+      // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
+      // an immutable constructor arg, not part of the artifact). If the secret was rotated,
+      // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
+      results.push({
+        contractName: DEFAULT_CONTRACTS.passwordFPC,
+        address: existingPasswordFPC.toString(),
+        artifactHash: "",
+        skipped: true,
+        reason: "Already deployed",
+      })
+    } else {
+      if (existingPasswordFPC && passwordFpcExistsOnChain && !passwordFPCArtifactMatches) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC artifact changed for ${existingPasswordFPC}; deploying fresh instance...`,
+        )
+      } else if (existingPasswordFPC && !passwordFpcExistsOnChain) {
+        console.log(
+          `\n📦 Step D3: PasswordFPC in registry (${existingPasswordFPC}) not found on-chain`,
+        )
+        console.log(`   📝 Deploying fresh PasswordFPC...`)
+      } else {
+        console.log("\n📦 Step D3: Deploying PasswordFPC...")
+      }
+
+      try {
+        // Fail closed: never deploy against a missing / "REPLACE" / invalid password.
+        const password = assertFpcPassword()
+
+        if (!fpcManager) {
+          fpcManager = new FPCManager(
+            wallet,
+            fpcDeployer,
+            bridgeHandler,
+            adminAccount,
+            contractService,
+          )
+        }
+
+        // Pay the one-time deploy with our own funded SponsorFPC (feePaymentMethod was cleared
+        // after Step D) — reconstruct it from the wallet's own FPC address, as Step D2 does.
+        const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
+        let passwordFpcFeeMethod: FeePaymentMethod | undefined = feePaymentMethod
+        if (!passwordFpcFeeMethod && ownFpcAddress) {
+          passwordFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
+            ownFpcAddress,
+            GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+          )
+        }
+
+        const passwordFPC = await fpcManager.deployAndFundPasswordFPC(password, {
+          network,
+          existingSponsoredPaymentMethod: passwordFpcFeeMethod,
+          // Step D3 is testnet+ only (gated above), so the longer testnet bridge timeout applies.
+          bridgeTimeoutSeconds: 600,
+        })
+
+        saveDeploymentProgress(
+          DEFAULT_CONTRACTS.passwordFPC,
+          passwordFPC.address.toString(),
+          currentPasswordFPCArtifactHash,
+          options,
+        )
+
+        results.push({
+          contractName: DEFAULT_CONTRACTS.passwordFPC,
+          address: passwordFPC.address.toString(),
+          artifactHash: currentPasswordFPCArtifactHash,
+          skipped: false,
+        })
+
+        console.log(`   ✅ PasswordFPC deployed at: ${passwordFPC.address.toString()}`)
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : String(error)
+        console.error(`   ❌ Failed to deploy PasswordFPC: ${errorMsg}`)
+        errors.push({ contractName: DEFAULT_CONTRACTS.passwordFPC, error: errorMsg })
+      }
+    }
+  }
+
   // After Step D/D2, our FPC should be set on wallet (either from registry or newly deployed).
   // Clear feePaymentMethod - subsequent operations will use wallet.getDefaultSendOptions().
   if (wallet.getOwnSponsorFPCAddress()) {
@@ -1555,8 +1694,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   await deployIfNeeded(
     DEFAULT_CONTRACTS.emailRegistry,
     async () => {
-      if (!googleClientId || !backendUrl) {
-        throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
+      if (!googleClientId || !emailRegistryUrl) {
+        throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
       }
 
       const networkId =
@@ -1679,14 +1818,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       const nodeInfo = await node.getNodeInfo()
-      const registryAddress =
-        nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+      const l1Addrs = nodeInfo.l1ContractAddresses
 
-      const l1Deployment = await deployBridgeContracts(
-        l1Wallet as any,
-        l1Public as any,
-        registryAddress,
-      )
+      const l1Deployment = await deployBridgeContracts(l1Wallet as any, l1Public as any, {
+        registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+        rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+        inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+        outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+        rollupVersion: BigInt(nodeInfo.rollupVersion),
+      })
 
       l1PortalAddress = l1Deployment.tokenPortal
       l1TokenAddress = l1Deployment.testToken
@@ -1786,18 +1926,26 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // Remove stale addresses so TokenService.create doesn't try to register them.
       if (options.forceRedeploy) {
         await contractService.removeContract("USDC")
-        await contractService.removeContract("obsidionTokenBridge")
+        await contractService.removeContract("assertedToken")
       }
 
-      // Deploy token bridge (minter for USDC)
-      const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
-      const bridgeService = await TokenBridgeService.create(wallet, adminAccount, usdcService)
+      // Deploy token bridge (minter for USDC).
+      //
+      // Use a dedicated TokenService instance bound to `assertedToken` so the
+      // inherited `deployContract` writes the bridge address under the
+      // `assertedToken` registry key (U3 option (a)). A USDC-bound service is
+      // created separately below for `deployToken`.
+      const bridgeDeployService = await TokenService.create(
+        wallet,
+        adminAccount,
+        DEFAULT_CONTRACTS.assertedToken,
+      )
       const bridgeArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
+        DEFAULT_CONTRACTS.assertedToken,
       )
 
       const storedBridge = await contractService.getContractAddress(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
+        DEFAULT_CONTRACTS.assertedToken,
       )
       let bridgeAddress: AztecAddress | undefined
       if (!storedBridge || options.forceRedeploy) {
@@ -1805,23 +1953,23 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const portalEthAddress = l1PortalAddress
           ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
-        const bridgeL1ChainId = l1PortalAddress ? BigInt(l1ChainId) : 0n
-        const bridge = await bridgeService.deployBridge(
-          adminAccount.getAddress(),
+        const bridge = await bridgeDeployService.deployBridge(
           portalEthAddress,
-          bridgeL1ChainId,
+          "Bridge",
+          "BRIDGE",
+          0,
           { sendOptions: tokenSendOptions },
         )
         bridgeAddress = bridge.address
         const bridgeArtifactHash = (await computeArtifactHash(bridgeArtifact)).toString()
         saveDeploymentProgress(
-          "obsidionTokenBridge",
+          "assertedToken",
           bridge.address.toString(),
           bridgeArtifactHash,
           options,
         )
         results.push({
-          contractName: "obsidionTokenBridge" as DeployableContract,
+          contractName: "assertedToken" as DeployableContract,
           address: bridge.address.toString(),
           artifactHash: bridgeArtifactHash,
           skipped: false,
@@ -1839,10 +1987,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
       const existingUsdc = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
       if (shouldDeployUsdc && (!existingUsdc || options.forceRedeploy)) {
-        const deployed = await usdcService.deployToken("USDC", "USDC", 6, {
-          minter: bridgeAddress ?? adminAccount.getAddress(),
-          sendOptions: tokenSendOptions,
-        })
+        const { EthAddress } = await import("@aztec/aztec.js/addresses")
+        const portalEthAddress = l1PortalAddress
+          ? EthAddress.fromString(l1PortalAddress)
+          : EthAddress.ZERO
+        // USDC deploy uses its own TokenService instance so the deployed
+        // address is saved under the "USDC" registry key.
+        const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
+        const deployed = await usdcService.deployToken(
+          portalEthAddress,
+          "USDC",
+          "USDC",
+          6,
+          { sendOptions: tokenSendOptions },
+        )
         saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
         results.push({
           contractName: "USDC" as DeployableContract,
@@ -1851,12 +2009,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           skipped: false,
         })
         console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
-
-        // Set token on bridge so drip_to_private works
-        if (bridgeAddress) {
-          await bridgeService.setToken(deployed.address, { sendOptions: tokenSendOptions })
-          console.log(`   ✅ Bridge token set to USDC`)
-        }
       } else {
         console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }
@@ -1875,12 +2027,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     if (options.tokenAddresses.USDC) {
       saveDeploymentProgress("USDC", options.tokenAddresses.USDC, artifactHash, options)
     }
-    if (options.tokenAddresses.DAI) {
-      saveDeploymentProgress("DAI", options.tokenAddresses.DAI, artifactHash, options)
-    }
-    if (options.tokenAddresses.WETH) {
-      saveDeploymentProgress("WETH", options.tokenAddresses.WETH, artifactHash, options)
-    }
     console.log("   ✅ Token addresses registered")
   }
 
@@ -1894,7 +2040,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   try {
     const regPath = options.registryPath || DEFAULT_REGISTRY_PATH
     const regData = JSON.parse(readFileSync(regPath, "utf8"))
-    l2BridgeAddress = regData[options.version]?.obsidionTokenBridge?.address?.[network]
+    l2BridgeAddress = regData[options.version]?.assertedToken?.address?.[network]
   } catch {}
 
   if (!l1PortalAddress || !l2BridgeAddress || !l1TokenAddress) {
@@ -1930,38 +2076,35 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           address: l1PortalAddress as `0x${string}`,
           abi: [
             {
-              name: "initialized",
+              name: "$initialized",
               type: "function",
               inputs: [],
               outputs: [{ type: "bool" }],
               stateMutability: "view",
             },
           ],
-          functionName: "initialized",
+          functionName: "$initialized",
         })
 
         if (isInitialized) {
-          // Portal is initialized — but the stored l2Bridge can drift from the
-          // registry whenever the L2 bridge is redeployed (artifact hash change
-          // → new contract address). If we don't migrate the portal, every
-          // deposit ends up addressed to the OLD bridge and L2 claims never
-          // resolve (the L1-emitted message hash uses the portal's stored
-          // bridge as recipient, which won't match what the relayer or PXE
-          // derive from the registry). See project_bridge_l2bridge_drift_*.md.
+          // TEEPortal's `initialize` is one-shot — once bound to an L2 bridge,
+          // the binding cannot be moved. If the L2 bridge has been redeployed
+          // we must redeploy the portal too. Surface this loudly so an
+          // operator can react.
           const desiredBridge = AztecAddress.fromString(l2BridgeAddress).toString().toLowerCase()
           const portalBridge = (
             (await l1Public.readContract({
               address: l1PortalAddress as `0x${string}`,
               abi: [
                 {
-                  name: "l2Bridge",
+                  name: "$l2Bridge",
                   type: "function",
                   inputs: [],
                   outputs: [{ type: "bytes32" }],
                   stateMutability: "view",
                 },
               ],
-              functionName: "l2Bridge",
+              functionName: "$l2Bridge",
             })) as `0x${string}`
           ).toLowerCase()
 
@@ -1973,47 +2116,25 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               )}...), skipping`,
             )
           } else {
-            console.log(
+            console.error(
               `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
                 `   stored:  ${portalBridge}\n` +
                 `   desired: ${desiredBridge}\n` +
-                `   → calling unpauseAndConfigureNewRollupAddresses(${desiredBridge.slice(
-                  0,
-                  10,
-                )}...) to migrate`,
+                `   ⚠️ TEEPortal binding is immutable — redeploy the portal to bind to the new bridge.`,
             )
-            const migrateAbi = [
-              {
-                name: "unpauseAndConfigureNewRollupAddresses",
-                type: "function",
-                inputs: [{ name: "_newL2Bridge", type: "bytes32" }],
-                outputs: [],
-                stateMutability: "nonpayable",
-              },
-            ] as const
-            const migrateHash = await l1Wallet.writeContract({
-              address: l1PortalAddress as `0x${string}`,
-              abi: migrateAbi,
-              functionName: "unpauseAndConfigureNewRollupAddresses",
-              args: [desiredBridge as `0x${string}`],
-              account: relayerAccount,
-              chain: l1Chain,
-            })
-            await l1Public.waitForTransactionReceipt({ hash: migrateHash })
-            console.log(`   ✅ Portal migrated to new L2 bridge (tx ${migrateHash})`)
+            // TEEPortal has no migrate surface — exit cleanly so the
+            // operator can decide whether to redeploy.
+            throw new Error(
+              `TEEPortal at ${l1PortalAddress} is bound to a stale L2 bridge (${portalBridge}); redeploy the portal to bind to ${desiredBridge}.`,
+            )
           }
         } else {
           console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
-          const nodeInfo = await node.getNodeInfo()
-          const registryAddress =
-            nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
 
           await initializePortal(
             l1Wallet as any,
             l1Public as any,
             l1PortalAddress as `0x${string}`,
-            registryAddress,
-            l1TokenAddress as `0x${string}`,
             AztecAddress.fromString(l2BridgeAddress),
           )
           console.log(

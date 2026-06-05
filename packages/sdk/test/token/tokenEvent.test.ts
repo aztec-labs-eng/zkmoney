@@ -3,52 +3,43 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
-import { deployTestToken, setupTest, TIMEOUT } from "../utils"
-import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
+
 import { TokenService, type TokenTransferEventMessage } from "../../src/index.js"
+import { TIMEOUT } from "../utils/index.js"
+import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 
 describe("TokenService transfer events", () => {
-  let wallet: ObsidionWalletTest
   let node: AztecNode
   let alice: BaseAccount
   let bob: BaseAccount
-  let aliceTokenService: TokenService
-  let bobTokenService: TokenService
+  /**
+   * Same instance that called `deployToken` — keeps `tokenInfo.decimals` aligned with the chain
+   * (a fresh `TokenService.create(..., addr)` would fall back to static USDC decimals).
+   */
+  let tokenService: TokenService
+  let resolveSpendMetadata: SpendMetadataResolver
 
-  const initialBalance = 100n
-  const transferAmount = 25n
+  /** Human amount string sent each transfer (`parseAmount` uses deployed token decimals). */
+  const transferHuman = "25"
 
   beforeAll(async () => {
-    const setup = await setupTest(false)
-    wallet = setup.wallet
-    node = setup.node
-    alice = setup.accounts[0]
-    bob = setup.accounts[1]
-
-    const token = await deployTestToken(
-      wallet,
-      alice.getAddress(),
-      alice.getAddress(),
-      alice.getAddress(),
-      initialBalance,
-      undefined,
-      "Test Token",
-      "TT",
-      0n,
-    )
-
-    aliceTokenService = await TokenService.create(wallet, alice, "DAI", token.contract.address)
-    bobTokenService = await TokenService.create(wallet, bob, "DAI", token.contract.address)
+    const sandbox = await setupAssertedTokenSandbox({ initialFundHuman: "500" })
+    node = sandbox.node
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    alice = sandbox.accounts[0]!
+    bob = sandbox.accounts[1]!
   }, TIMEOUT)
 
   const verifyClaims = (
     message: TokenTransferEventMessage,
     overrides: Partial<Parameters<TokenService["consumeTransferEventAndVerifyClaims"]>[1]> = {},
   ) => {
-    return bobTokenService.consumeTransferEventAndVerifyClaims(message, {
+    return tokenService.consumeTransferEventAndVerifyClaims(message, {
       sender: alice.getAddress(),
       recipient: bob.getAddress(),
-      amount: transferAmount.toString(),
+      amount: transferHuman,
       blockNumber: message.blockNumber,
       recipientAccount: bob,
       ...overrides,
@@ -58,31 +49,32 @@ describe("TokenService transfer events", () => {
   it(
     "returns an offchain transfer event message and verifies matching claims",
     async () => {
-      const aliceBalanceBefore = await aliceTokenService.getBalance(alice)
-      const bobBalanceBefore = await bobTokenService.getBalance(bob)
+      const transferRaw = await tokenService.parseAmount(transferHuman)
 
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const aliceBalanceBefore = await tokenService.getBalance(alice)
+      const bobBalanceBefore = await tokenService.getBalance(bob)
+
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
 
       expect(result.transferEventMessage).toBeDefined()
       const message = result.transferEventMessage!
-      expect(message.ciphertext).toHaveLength(15)
+      expect(message.ciphertext.length).toBeGreaterThan(0)
       expect(message.recipient).toStrictEqual(bob.getAddress())
-      expect(message.contractAddress).toStrictEqual(aliceTokenService.tokenAddress)
+      expect(message.contractAddress).toStrictEqual(tokenService.tokenAddress)
       expect(message.anchorBlockTimestamp).toBeTypeOf("bigint")
       expect(message.blockNumber).toBeTypeOf("number")
 
       await expect(verifyClaims(message)).resolves.toBe(true)
 
-      const aliceBalanceAfter = await aliceTokenService.getBalance(alice)
-      const bobBalanceAfter = await bobTokenService.getBalance(bob)
+      const aliceBalanceAfter = await tokenService.getBalance(alice)
+      const bobBalanceAfter = await tokenService.getBalance(bob)
 
-      expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferAmount)
-      expect(bobBalanceAfter).toBe(bobBalanceBefore + transferAmount)
+      expect(aliceBalanceAfter).toBe(aliceBalanceBefore - transferRaw)
+      expect(bobBalanceAfter).toBe(bobBalanceBefore + transferRaw)
     },
     TIMEOUT,
   )
@@ -90,11 +82,10 @@ describe("TokenService transfer events", () => {
   it(
     "returns false when the message claims do not match the consumed event",
     async () => {
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
       const message = result.transferEventMessage!
 
@@ -108,11 +99,10 @@ describe("TokenService transfer events", () => {
   it(
     "treats the message blockNumber as a scan hint, not a strict claim",
     async () => {
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
       const message = {
         ...result.transferEventMessage!,
@@ -129,20 +119,16 @@ describe("TokenService transfer events", () => {
   it(
     "the offchain event commitment is anchored as an on-chain nullifier",
     async () => {
-      const transfer = await aliceTokenService.sendToken(
-        bob.getAddress(),
-        transferAmount.toString(),
-        { userAccount: alice },
-      )
+      const transfer = await tokenService.sendToken(bob.getAddress(), transferHuman, {
+        userAccount: alice,
+        resolveSpendMetadata,
+      })
       const result = await transfer.txPromise
       const message = result.transferEventMessage!
 
-      // (1) Independently fetch the on-chain effects for this tx.
       const txEffect = await node.getTxEffect(TxHash.fromString(result.txHash))
       expect(txEffect).toBeDefined()
       const nullifiers = txEffect!.data.nullifiers
-      console.log(`tx ${result.txHash} nullifiers (${nullifiers.length}):`)
-      nullifiers.forEach((n, i) => console.log(`  [${i}] ${n.toString()}`))
 
       // (2) Intercept PXE's `findIndex` lookup on `txEffect.data.nullifiers` so we can read
       //     out the *exact siloed event commitment* PXE computed internally.
@@ -179,28 +165,11 @@ describe("TokenService transfer events", () => {
         node.getTxEffect = originalGetTxEffect
       }
 
-      // PXE may run `findIndex` against this tx's nullifiers more than once (sync can
-      // re-process the inbox during the simulate call). Dedup the captured arguments —
-      // each unique value is a candidate "siloed nullifier-tree leaf PXE was looking for".
       const uniqueCaptured = Array.from(
         new Map(capturedComparisons.map((fr) => [fr.toString(), fr])).values(),
       )
-      console.log(
-        `PXE compared ${capturedComparisons.length} time(s), ${uniqueCaptured.length} unique value(s):`,
-      )
-      uniqueCaptured.forEach((fr) => console.log(`  ${fr.toString()}`))
-
-      // (3) Pass B finale: at least one of PXE's computed siloed commitments must match an
-      //     on-chain nullifier from step (1) — that's the slot the TransferEvent commitment
-      //     was pushed into by `emit_event_in_private` before the offchain delivery ran.
-      //     Use toBigInt() to dodge any leftover patched-equals on the captured Fr (the
-      //     originals are unpatched since we restored getTxEffect).
       const nullifierBigInts = new Set(nullifiers.map((n) => n.toBigInt()))
       const matches = uniqueCaptured.filter((fr) => nullifierBigInts.has(fr.toBigInt()))
-      matches.forEach((fr) => {
-        const slot = nullifiers.findIndex((n) => n.toBigInt() === fr.toBigInt())
-        console.log(`MATCH → nullifier slot [${slot}] = ${fr.toString()}`)
-      })
       expect(matches.length).toBeGreaterThanOrEqual(1)
     },
     TIMEOUT,

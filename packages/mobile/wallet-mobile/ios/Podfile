@@ -101,6 +101,12 @@ target 'walletmobile' do
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
   pod 'react-native-keys', :path => '../../obsidion/react-native-keys'
 
+  # Pin OpenSSL-Universal to a version built with iOS 26 SDK. Pulled in
+  # transitively by react-native-quick-crypto and op-sqlite, both of which
+  # declare an unbounded dependency. The default-resolved 3.3.3001 was built
+  # against iOS 18.4 SDK and is rejected by App Store Connect (error 90725).
+  pod 'OpenSSL-Universal', '3.6.2000'
+
   post_install do |installer|
     react_native_post_install(
       installer,

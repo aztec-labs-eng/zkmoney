@@ -7,17 +7,39 @@ struct NewPaymentContentView: View {
     var onBack: (() -> Void)?
     var onContactTap: ((ContactOption) -> Void)?
     /// Fires when the user taps "+ New Contact" or the "Add @&lt;tag&gt; as a new
-    /// contact" CTA. Carries the current `searchText` so the sheet can pre-fill
-    /// `initialTag`.
+    /// contact" CTA. Carries the current `searchText`. The parent uses the
+    /// cached `resolveTag` address (no re-RPC) to write through ContactStorage.
     var onAddContactTap: ((String) -> Void)?
+    /// Fires after a short debounce on `trimmedQuery` while the no-local-match
+    /// panel is showing — asks the parent to resolve the tag on-chain so the
+    /// panel can switch between "Looking up…", "Add @<tag>", and "No user
+    /// found for @<tag>".
+    var onResolveTagRequest: ((String) -> Void)?
     var onGoToContactsTap: (() -> Void)?
     var onPaymentMethodTap: ((String) -> Void)?
     var onDepositTap: (() -> Void)?
+    /// Preview-only seed for `searchText`. Production callers leave this at
+    /// the default empty string. Applied once via `.onAppear` so user edits
+    /// aren't clobbered.
+    var initialSearchText: String = ""
 
     @State private var searchText: String = ""
+    @State private var showingScanner: Bool = false
     @FocusState private var isSearchFocused: Bool
 
+    /// Tag the view has most recently dispatched `onResolveTagRequest` for.
+    /// Used to avoid re-firing the same request when SwiftUI re-runs the
+    /// debounce `.task` block (which it can for unrelated reasons).
+    @State private var resolveRequestedForTag: String = ""
+
     private var contacts: [ContactOption] { viewModel.contacts }
+
+    /// Most-recently-added contacts, newest first, capped at 5. Contacts are
+    /// appended on add (see `ContactStorage.addEntry`), so the tail of the
+    /// list is newest.
+    private var recentContacts: [ContactOption] {
+        Array(contacts.suffix(5).reversed())
+    }
 
     private var trimmedQuery: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -38,33 +60,82 @@ struct NewPaymentContentView: View {
     }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                ScreenNavBar(
-                    title: "New Payment",
-                    onLeading: viewModel.showBack
-                        ? {
-                            isSearchFocused = false
-                            animateOut()
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                onBack?()
-                            }
-                          }
-                        : nil
-                )
-                .padding(.horizontal, 16)
+        // Tab-root pattern (matches `ProfileTabContentView`,
+        // `ActivityView`, etc.): just gate the content on `viewModel.visible`
+        // with no `ModalContainerView` wrapper. The previous slide-in-from-
+        // the-right animation was a holdover from when this surface was
+        // pushed like a sub-screen — it's incongruous when entering the
+        // Payments tab from the tab bar, where every other tab simply
+        // appears in place.
+        if !viewModel.visible { return AnyView(EmptyView()) }
+        return AnyView(body_)
+    }
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 24) {
-                        searchBar
-                        contactsSection
-                        otherPaymentMethodsSection
-                        comingSoonSection
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.top, 24)
-                    .padding(.bottom, 48)
+    private var body_: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 24) {
+                    searchBar
+                    contactsSection
+                    otherPaymentMethodsSection
+                    comingSoonSection
                 }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+                .padding(.bottom, 140)
+            }
+            // Drop the keyboard as soon as the user starts scrolling so
+            // it doesn't sit on top of the list during browsing.
+            .scrollDismissesKeyboardCompat(.immediately)
+
+            ScreenNavBar(
+                title: "New payment",
+                onLeading: viewModel.showBack
+                    ? {
+                        isSearchFocused = false
+                        onBack?()
+                      }
+                    : nil
+            )
+            .padding(.horizontal, 16)
+            .background(alignment: .top) {
+                AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+            }
+        }
+        // Tap anywhere outside an interactive element (TextField, Button)
+        // to dismiss the search keyboard. SwiftUI's gesture priority means
+        // Button taps and the TextField's own focus tap are consumed by
+        // their respective views, so this only fires on truly empty area.
+        .contentShape(Rectangle())
+        .onTapGesture { isSearchFocused = false }
+        // When this surface becomes visible (tab switch or initial mount),
+        // resign whatever was the first responder before we appeared.
+        // Without this, a keyboard from a prior screen can be mid-dismiss
+        // when we render — visually a quick flash of the keyboard appearing
+        // and then collapsing — which makes the tab entry feel jittery.
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                isSearchFocused = false
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder),
+                    to: nil, from: nil, for: nil
+                )
+            }
+        }
+        .onAppear {
+            isSearchFocused = false
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+            // One-shot seed for previews. Production callers leave
+            // `initialSearchText` empty, so this is a no-op for them.
+            if searchText.isEmpty && !initialSearchText.isEmpty {
+                searchText = initialSearchText
             }
         }
     }
@@ -78,13 +149,20 @@ struct NewPaymentContentView: View {
                     .fill(AppTheme.secondaryText)
                     .frame(width: 18, height: 18)
 
-                TextField("Search tag or email", text: $searchText)
-                    .font(.appBodyMedium)
-                    .foregroundColor(.white)
-                    .focused($isSearchFocused)
-                    .submitLabel(.search)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
+                ZStack(alignment: .leading) {
+                    if searchText.isEmpty {
+                        Text("Search @tag, name or wallet")
+                            .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                    TextField("", text: $searchText)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .foregroundColor(.white)
+                        .focused($isSearchFocused)
+                        .submitLabel(.search)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
 
                 if !searchText.isEmpty {
                     Button(action: {
@@ -104,10 +182,13 @@ struct NewPaymentContentView: View {
                 shadowRadius: 5.5
             ))
 
-            Button(action: {}) {
+            Button(action: {
+                isSearchFocused = false
+                showingScanner = true
+            }) {
                 ScanIconShape()
                     .fill(AppTheme.secondaryText)
-                    .frame(width: 18, height: 18)
+                    .frame(width: 24, height: 24)
             }
             .frame(width: 40, height: 40)
             .modifier(LiquidGlassCircleModifier(
@@ -115,71 +196,245 @@ struct NewPaymentContentView: View {
                 shadowColor: .black.opacity(0.1),
                 shadowRadius: 5.5
             ))
+            .accessibilityLabel("Scan QR code")
+            .accessibilityIdentifier("new-payment-scan")
+            .fullScreenCover(isPresented: $showingScanner) {
+                QRScannerView(
+                    onClose: { showingScanner = false },
+                    onScanResult: { payload in
+                        searchText = payload
+                        showingScanner = false
+                    }
+                )
+            }
         }
     }
 
     // MARK: - Contacts (state-aware)
 
+    /// True if any existing L2 contact's bare tag (case-insensitive, with
+    /// both the leading `@` and the trailing `.zk.money` stripped) equals
+    /// the typed query. Substring matches don't count — `jo` doesn't
+    /// exactly match `joseph`, so the user is still allowed to add `@jo`.
+    /// L1 contacts are skipped: their "tag" is a truncated address, not a
+    /// registrable @tag.
+    private var hasExactTagMatch: Bool {
+        let needle = trimmedQuery.hasPrefix("@")
+            ? String(trimmedQuery.dropFirst())
+            : trimmedQuery
+        guard !needle.isEmpty else { return false }
+        return contacts.contains { contact in
+            if contact.addressKind == "ethereum-l1" { return false }
+            // Contact tags arrive from TS in the canonical `@<tag>.zk.money`
+            // form (see `useContactsDirectory.contactsToNativeJson`), so we
+            // strip both decorations before comparing.
+            let lowered = contact.tag.lowercased()
+            let noAt = lowered.hasPrefix("@") ? String(lowered.dropFirst()) : lowered
+            let bareTag = noAt.hasSuffix(".zk.money")
+                ? String(noAt.dropLast(".zk.money".count))
+                : noAt
+            return bareTag == needle
+        }
+    }
+
     @ViewBuilder
     private var contactsSection: some View {
         if trimmedQuery.isEmpty {
             recentContactsState
-        } else if !filteredContacts.isEmpty {
-            searchMatchesState
         } else {
-            noMatchesState
+            // Partial matches are still shown (so the user can tap an
+            // existing contact whose tag/name contains the typed string),
+            // but the Add panel is also rendered whenever there's no
+            // *exact* tag match — otherwise tags that are substrings of
+            // existing contacts (e.g. `@jo` vs an existing `@joseph`) have
+            // no way to be added from this screen.
+            VStack(alignment: .leading, spacing: 24) {
+                if !filteredContacts.isEmpty {
+                    searchMatchesState
+                }
+                if !hasExactTagMatch {
+                    noMatchesState
+                }
+            }
         }
     }
 
+    @ViewBuilder
     private var recentContactsState: some View {
+        if contacts.isEmpty {
+            emptyContactsState
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Recent contacts")
+                    .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                    .foregroundColor(AppTheme.secondaryText)
+
+                contactsCard(recentContacts)
+
+                Button(action: {
+                    isSearchFocused = false
+                    onGoToContactsTap?()
+                }) {
+                    Text("See all")
+                        .font(.appCaption)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                }
+                .buttonStyle(ScaleButtonStyle())
+            }
+        }
+    }
+
+    private var emptyContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Recent contacts")
-                .font(.appCaptionMedium)
+            Text("Contacts")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
-            contactsCard(contacts)
-
-            Button(action: {
-                isSearchFocused = false
-                onGoToContactsTap?()
-            }) {
-                Text("Go to contacts")
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-            }
-            .buttonStyle(ScaleButtonStyle())
-
-            addContactRow
+            Text("You have no contacts yet")
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 16)
+                .cardContainer()
         }
     }
 
     private var searchMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(filteredContacts.count == 1 ? "Contact" : "Contacts")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(filteredContacts)
         }
     }
 
+    /// Resolution status for the current `trimmedQuery`. We only trust the
+    /// VM's `resolveStatus` when its `resolvedTag` matches the on-screen
+    /// query — otherwise treat as "still resolving" (the debounced request
+    /// is in flight or the parent hasn't responded yet).
+    private enum ResolveUIState {
+        case resolving
+        case found
+        case notFound
+    }
+
+    private var resolveUIState: ResolveUIState {
+        guard
+            let resolvedTag = viewModel.resolvedTag,
+            resolvedTag == trimmedQuery,
+            let status = viewModel.resolveStatus
+        else {
+            return .resolving
+        }
+        switch status {
+        case "found": return .found
+        case "not_found": return .notFound
+        default: return .resolving
+        }
+    }
+
     private var noMatchesState: some View {
+        let uiState = resolveUIState
+        let isSaving = viewModel.isSavingContact
+        let saveError = viewModel.saveErrorMessage
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Group {
+                switch uiState {
+                case .resolving:
+                    resolveLookupCard
+                case .found:
+                    addContactCard(isSaving: isSaving)
+                case .notFound:
+                    noUserFoundCard
+                }
+            }
+
+            if let saveError, !saveError.isEmpty {
+                Text(saveError)
+                    .font(.appCaption)
+                    .foregroundColor(.red)
+                    .padding(.horizontal, 4)
+            }
+        }
+        // Debounce typing → ask the parent to resolve. SwiftUI re-runs the
+        // task whenever `id` changes; the inner sleep absorbs rapid keystrokes
+        // and `resolveRequestedForTag` guards against duplicate dispatches.
+        .task(id: trimmedQuery) {
+            let target = trimmedQuery
+            guard !target.isEmpty else { return }
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            guard target == trimmedQuery, resolveRequestedForTag != target else { return }
+            resolveRequestedForTag = target
+            onResolveTagRequest?(target)
+        }
+    }
+
+    /// "Looking up @<tag>…" — shown while the debounce window is open or the
+    /// parent's resolve RPC is in flight.
+    private var resolveLookupCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Looking up")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                .foregroundColor(AppTheme.secondaryText)
+
+            HStack(spacing: 12) {
+                ZStack {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                }
+                .frame(width: 44, height: 44)
+                .modifier(LiquidGlassCircleModifier(
+                    fallbackColor: Color.white.opacity(0.2),
+                    shadowColor: .black.opacity(0.1),
+                    shadowRadius: 8.6
+                ))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    TitleGradientText(
+                        text: "Looking up @\(trimmedQuery)…",
+                        font: .system(size: 16, weight: .medium)
+                    )
+                    Text("Checking if the tag is registered")
+                        .font(.appCaption)
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .padding(12)
+            .cardContainer()
+        }
+        .accessibilityLabel("Looking up @\(trimmedQuery)")
+    }
+
+    /// "Add @<tag> as a new contact" — shown after a successful resolve. Tap
+    /// goes straight to save (no re-resolve, address is cached by the parent).
+    private func addContactCard(isSaving: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Add")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             Button(action: {
+                guard !isSaving else { return }
                 isSearchFocused = false
                 onAddContactTap?(searchText)
             }) {
                 HStack(spacing: 12) {
                     ZStack {
-                        PlusIconShape()
-                            .fill(Color.white)
-                            .frame(width: 15, height: 15)
+                        if isSaving {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        } else {
+                            PlusIconShape()
+                                .fill(Color.white)
+                                .frame(width: 15, height: 15)
+                        }
                     }
                     .frame(width: 44, height: 44)
                     .modifier(LiquidGlassCircleModifier(
@@ -190,27 +445,75 @@ struct NewPaymentContentView: View {
 
                     VStack(alignment: .leading, spacing: 4) {
                         TitleGradientText(
-                            text: "Add @\(trimmedQuery) as a new contact",
+                            text: isSaving
+                                ? "Adding @\(trimmedQuery)…"
+                                : "Add @\(trimmedQuery) as a new contact",
                             font: .system(size: 16, weight: .medium)
                         )
-                        Text("We'll resolve the tag for you")
+                        Text(isSaving ? "Saving" : "Tag verified — tap to add")
                             .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
                     }
 
                     Spacer()
 
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
+                    if !isSaving {
+                        ChevronRightIconShape()
+                            .fill(Color.white.opacity(0.5))
+                            .frame(width: 5, height: 8.5)
+                    }
                 }
                 .padding(.vertical, 4)
                 .padding(12)
                 .cardContainer()
             }
             .buttonStyle(ScaleButtonStyle())
-            .accessibilityLabel("Add @\(trimmedQuery) as a new contact")
+            .disabled(isSaving)
+            .accessibilityLabel(
+                isSaving
+                    ? "Adding @\(trimmedQuery)"
+                    : "Add @\(trimmedQuery) as a new contact"
+            )
         }
+    }
+
+    /// "No user found for @<tag>" — terminal state when the resolve RPC
+    /// reports the tag is unregistered or retired.
+    private var noUserFoundCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("No result")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                .foregroundColor(AppTheme.secondaryText)
+
+            HStack(spacing: 12) {
+                ZStack {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.7))
+                }
+                .frame(width: 44, height: 44)
+                .modifier(LiquidGlassCircleModifier(
+                    fallbackColor: Color.white.opacity(0.06),
+                    shadowColor: .black.opacity(0.1),
+                    shadowRadius: 8.6
+                ))
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("No user found for @\(trimmedQuery)")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                    Text("Double-check the tag and try again")
+                        .font(.appCaption)
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+
+                Spacer()
+            }
+            .padding(.vertical, 4)
+            .padding(12)
+            .cardContainer()
+        }
+        .accessibilityLabel("No user found for @\(trimmedQuery)")
     }
 
     private func contactsCard(_ list: [ContactOption]) -> some View {
@@ -229,62 +532,21 @@ struct NewPaymentContentView: View {
         .cardContainer()
     }
 
-    // MARK: - Add Contact entry row (empty-search state)
-
-    private var addContactRow: some View {
-        Button(action: {
-            isSearchFocused = false
-            onAddContactTap?("")
-        }) {
-            HStack(spacing: 12) {
-                ZStack {
-                    PlusIconShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 15)
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
-
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "New Contact",
-                        font: .system(size: 16, weight: .medium)
-                    )
-
-                    Text("@tag, email")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-
-                Spacer()
-
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
-            }
-            .padding(.vertical, 4)
-            .padding(12)
-            .cardContainer()
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityLabel("Add new contact")
-    }
-
     // MARK: - Other Payment Methods
 
     private var otherPaymentMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Other payment methods")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
                 id: "payment-link",
-                systemIcon: "link",
+                customIcon: {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
                 title: "Payment link",
                 description: "Send or request a payment to anyone"
             )
@@ -304,9 +566,13 @@ struct NewPaymentContentView: View {
 
             paymentMethodCard(
                 id: "claim-paylink",
-                systemIcon: "arrow.down.circle",
+                customIcon: {
+                    DepositTrayIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
                 title: "Claim payment link",
-                description: "Paste a link to claim funds"
+                description: "Redeem a link someone sent you"
             )
         }
     }
@@ -316,30 +582,35 @@ struct NewPaymentContentView: View {
     private var comingSoonSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Coming soon")
-                .font(.appCaptionMedium)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             comingSoonMethodCard(
-                systemIcon: "building.columns",
-                iconSize: 18,
                 title: "Bank Transfer",
-                description: "Buy assets directly from your bank"
+                description: "Buy assets directly from your bank",
+                icon: {
+                    BankFillIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 18, height: 18)
+                }
             )
 
             comingSoonMethodCard(
-                systemIcon: "envelope",
-                iconSize: 20,
                 title: "Pay to email",
-                description: "Send or request link to someone's inbox"
+                description: "Send or request link to someone's inbox",
+                icon: {
+                    MailLineIconShape()
+                        .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                        .frame(width: 20, height: 18)
+                }
             )
         }
     }
 
-    private func comingSoonMethodCard(
-        systemIcon: String,
-        iconSize: CGFloat,
+    private func comingSoonMethodCard<Icon: View>(
         title: String,
-        description: String
+        description: String,
+        @ViewBuilder icon: @escaping () -> Icon
     ) -> some View {
         PaymentCard {
             ListRow(
@@ -347,7 +618,7 @@ struct NewPaymentContentView: View {
                 subtitle: description,
                 disabled: true,
                 leading: {
-                    DimMethodIcon(systemName: systemIcon, size: iconSize)
+                    DimMethodIconChrome(icon: icon)
                 },
                 trailing: {
                     ComingSoonPill()
@@ -356,24 +627,6 @@ struct NewPaymentContentView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(title), coming soon")
-    }
-
-    private func paymentMethodCard(
-        id: String,
-        systemIcon: String,
-        title: String,
-        description: String
-    ) -> some View {
-        paymentMethodCard(
-            id: id,
-            customIcon: {
-                Image(systemName: systemIcon)
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(.white)
-            },
-            title: title,
-            description: description
-        )
     }
 
     private func paymentMethodCard<Icon: View>(
@@ -409,9 +662,9 @@ struct NewPaymentContentView: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
-                    .font(.appCaptionMedium)
-                    .foregroundColor(Color.white.opacity(0.5))
+                ChevronRightIconShape()
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: 5, height: 8.5)
             }
             .padding(.vertical, 4)
             .padding(12)
@@ -424,30 +677,63 @@ struct NewPaymentContentView: View {
 
 // MARK: - Preview
 
-#Preview("Empty") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = []
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { _ in print("contact_tap") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
+private struct NewPaymentContentViewPreviewHost: View {
+    let contacts: [ContactOption]
+    var initialSearchText: String = ""
+    var resolvedTag: String? = nil
+    var resolveStatus: String? = nil
+    var isSavingContact: Bool = false
+    var saveErrorMessage: String? = nil
+
+    var body: some View {
+        let vm = NewPaymentViewModel()
+        vm.visible = true
+        vm.showBack = true
+        vm.contacts = contacts
+        vm.resolvedTag = resolvedTag
+        vm.resolveStatus = resolveStatus
+        vm.isSavingContact = isSavingContact
+        vm.saveErrorMessage = saveErrorMessage
+        return ZStack(alignment: .bottom) {
+            AppTheme.backgroundGradient.ignoresSafeArea()
+            NewPaymentContentView(
+                viewModel: vm,
+                onBack: { print("back") },
+                onContactTap: { c in print("contact_\(c.tag)") },
+                onAddContactTap: { q in print("add_contact_\(q)") },
+                onResolveTagRequest: { q in print("resolve_\(q)") },
+                onGoToContactsTap: { print("go_to_contacts") },
+                onPaymentMethodTap: { id in print("method_\(id)") },
+                onDepositTap: { print("deposit") },
+                initialSearchText: initialSearchText
+            )
+
+            TabBarShell(viewModel: Self.previewTabBarViewModel())
+                .frame(height: 100)
+        }
+    }
+
+    /// Standard 4-tab layout used in production. Lets the previews render
+    /// with the same `TabBarShell` overlay React adds at runtime.
+    private static func previewTabBarViewModel() -> TabBarViewModel {
+        let vm = TabBarViewModel()
+        vm.activeTab = "payments"
+        vm.tabs = [
+            TabConfig(name: "index", label: "Home", icon: "house.fill"),
+            TabConfig(name: "activity", label: "Activity", icon: "clock.fill"),
+            TabConfig(name: "payments", label: "Payments", icon: "arrow.up.arrow.down"),
+            TabConfig(name: "profile", label: "Profile", icon: "person.crop.circle.fill"),
+        ]
+        return vm
     }
 }
 
+#Preview("Empty") {
+    NewPaymentContentViewPreviewHost(contacts: [])
+}
+
 #Preview("With Contacts") {
-    let vm = NewPaymentViewModel()
-    vm.visible = true
-    vm.showBack = true
-    vm.contacts = [
+    NewPaymentContentViewPreviewHost(contacts: [
         ContactOption(
             id: "1",
             name: "Alice",
@@ -469,17 +755,38 @@ struct NewPaymentContentView: View {
             address: "0xfeedface",
             addressKind: "tag"
         ),
-    ]
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        NewPaymentContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onContactTap: { c in print("contact_\(c.tag)") },
-            onAddContactTap: { q in print("add_contact_\(q)") },
-            onGoToContactsTap: { print("go_to_contacts") },
-            onPaymentMethodTap: { id in print("method_\(id)") },
-            onDepositTap: { print("deposit") }
-        )
-    }
+    ])
+}
+
+// MARK: Resolve-flow previews
+//
+// All three seed `searchText = "alice"`. With no local match, the view
+// renders `noMatchesState` — whose UI then branches on `resolvedTag` /
+// `resolveStatus`.
+
+#Preview("Resolve — Looking up") {
+    NewPaymentContentViewPreviewHost(
+        contacts: [],
+        initialSearchText: "alice",
+        resolvedTag: nil,
+        resolveStatus: nil
+    )
+}
+
+#Preview("Resolve — Found (Add CTA)") {
+    NewPaymentContentViewPreviewHost(
+        contacts: [],
+        initialSearchText: "alice",
+        resolvedTag: "alice",
+        resolveStatus: "found"
+    )
+}
+
+#Preview("Resolve — Not found") {
+    NewPaymentContentViewPreviewHost(
+        contacts: [],
+        initialSearchText: "alice",
+        resolvedTag: "alice",
+        resolveStatus: "not_found"
+    )
 }

@@ -21,7 +21,7 @@ export function createHealthRouter({ bridgeService }: HealthRouterDeps): Router 
 
   /**
    * GET /relayer-address
-   * Returns the L2 account address used by the relayer for claim_private txs.
+   * Returns the L2 account address used by the relayer for `claim` txs.
    * The SDK's TokenBridgeService calls this to register the relayer as a PXE sender
    * so the user's PXE can discover incoming claim notes.
    */

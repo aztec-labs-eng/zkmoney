@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
 
 jobs:
   ens-gateway:
@@ -18,16 +18,32 @@ jobs:
       - name: Init l1-bridge submodules
         run: git submodule update --init --recursive packages/l1-bridge/lib
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Use the authenticated GitHub API rate limit (1000 req/h) instead
+          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
+          # release tag" curl returns HTTP 403 once the shared runner IP
+          # has spent its anonymous quota.
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Get pnpm store directory
         shell: bash
@@ -70,6 +86,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4

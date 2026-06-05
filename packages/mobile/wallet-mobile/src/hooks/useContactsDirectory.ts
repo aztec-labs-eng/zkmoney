@@ -12,24 +12,6 @@ export interface ContactRow {
   provenance?: "deposit-attested" | "saved-recipient"
 }
 
-const SEED_CONTACTS = [
-  {
-    name: "Maria Teixeira",
-    tag: "maria",
-    address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-  },
-  {
-    name: "Theo",
-    tag: "theo",
-    address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-  },
-  {
-    name: "Simply Jack",
-    tag: "simply-jack",
-    address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
-  },
-] as const
-
 export function isPaymentContactEntry(entry: Contact): boolean {
   const addressKind = entry.addressKind ?? "aztec-l2"
   if (!entry.address) return false
@@ -83,7 +65,6 @@ function truncateAddress(address: string): string {
  *   - `contactsJson` derivation in the `@${tag}.zk.money` shape the SwiftUI
  *     bridge expects
  *   - Tab-focus-driven refresh via `useFocusEffect`
- *   - Idempotent seeding of `SEED_CONTACTS` on mount (Maria / Theo / Simply Jack)
  *   - `lookup(tag)` accessor for resolving an address by bare tag
  */
 export function useContactsDirectory() {
@@ -95,28 +76,12 @@ export function useContactsDirectory() {
     setContacts(rows)
   }, [])
 
-  // Seed dev contacts into ContactStorage (idempotent). Critically the
-  // address fields are what makes the chat-history filter find a real contact.
   useEffect(() => {
-    const seedAndLoad = async () => {
-      const contactStorage = ContactStorage.get()
-      await contactStorage.initialize()
-      const entries = await contactStorage.getEntries()
-      for (const contact of SEED_CONTACTS) {
-        const existing = entries.find((entry) => entry.tag === contact.tag)
-        if (!existing) {
-          try {
-            await contactStorage.addEntry({
-              name: contact.name,
-              address: contact.address,
-              tag: contact.tag,
-            })
-          } catch {}
-        }
-      }
+    const loadOnMount = async () => {
+      await ContactStorage.get().initialize()
       await refresh()
     }
-    seedAndLoad().catch(console.warn)
+    loadOnMount().catch(console.warn)
   }, [refresh])
 
   useFocusEffect(

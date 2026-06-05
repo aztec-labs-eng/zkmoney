@@ -22,9 +22,14 @@ import {
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { useInFlowCancel } from "../hooks/useInFlowCancel"
 
-// "intro" → "amount" → "confirm" → "sending" → "success".
+// "amount" → "confirm" → "sending" → "success".
 // "share" is the legacy step (no longer entered on the happy path; the
-// underlying Swift case is kept as dead code for follow-up cleanup).
+// underlying Swift case is kept as dead code for follow-up cleanup per plan
+// docs/plans/2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
+// "intro" is preserved in the type union for backward compat with stored
+// state shapes; the intro step itself was lifted out into
+// `NativePaymentLinkIntroSheetView` (presented at the payments.tsx level)
+// so this full-screen flow now opens directly at `amount`.
 //
 // Immediate-dismiss: on cancel,
 // the hook's `onCleaningUp` synchronously returns the modal to `"amount"`
@@ -52,7 +57,11 @@ interface SendFundsLinkNativeProps {
 }
 
 export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNativeProps) {
-  const [linkStep, setLinkStep] = useState<SendLinkStep>("intro")
+  // First step shown is `amount`. The `intro` step previously hosted here
+  // moved out into its own `NativePaymentLinkIntroSheetView` overlay on
+  // the NewPayment page (presented at the payments.tsx level), so this
+  // full-screen modal now opens straight into amount entry.
+  const [linkStep, setLinkStep] = useState<SendLinkStep>("amount")
   const [linkAmount, setLinkAmount] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
@@ -65,8 +74,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
   const paylinkParamsRef = useRef<PaylinkParams | null>(null)
-  const linkStepRef = useRef<SendLinkStep>("intro")
-  // capture the queueId + operationId minted at the top
+  const linkStepRef = useRef<SendLinkStep>("amount")
+  // U3 cancel-refactor: capture the queueId + operationId minted at the top
   // of `handleSendTap` so a Back tap during "sending" can route the
   // `cancelPreSubmitByQueueId` writeback to the right synth row, and the
   // `cancelled-local` terminal-state emit carries the matching operationId.
@@ -124,7 +133,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   }, [assets])
 
   // Re-render on service/asset changes
-  useEffect(() => {}, [paylinkService, assets])
+  useEffect(() => { }, [paylinkService, assets])
 
   // Reset state when hidden. Preserve `paylinkParamsRef` while proving so the
   // cancel-reclaim handle survives a transient hide (e.g. backgrounding).
@@ -137,7 +146,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   // gate need.
   useEffect(() => {
     if (!visible) {
-      setLinkStep("intro")
+      setLinkStep("amount")
       setLinkAmount("")
       setProvingStage("")
       setProvingElapsed(0)
@@ -241,9 +250,23 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
       provingProgress.off("reset", handleReset)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+      // Intentionally NOT clearing `provingTimerRef.current` here — see
+      // mirror comment in `ClaimPaylinkNative.tsx`. Clearing on every
+      // listener-re-subscribe (which fires whenever `onDone` identity
+      // changes, i.e. every parent render) killed the elapsed counter
+      // between stage transitions. Final cleanup lives in the unmount-
+      // only effect below.
     }
   }, [onDone])
+
+  // Unmount-only interval cleanup. Decoupled from the listener-
+  // subscription effect above so a re-subscription on parent re-render
+  // doesn't kill the running proving timer.
+  useEffect(() => {
+    return () => {
+      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
+    }
+  }, [])
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. `onCleaningUp` synchronously returns the

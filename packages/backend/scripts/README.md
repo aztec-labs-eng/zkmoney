@@ -109,7 +109,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `GOOGLE_CLIENT_ID_SANDBOX`     | Google OAuth client ID (sandbox override)          | Optional                                     |
 | `GOOGLE_CLIENT_ID_TESTNET`     | Google OAuth client ID (testnet override)          | Optional                                     |
 | `APPLE_AUD`                    | Apple Sign-In audience                             | Default: xyz.obsidion.mobile                 |
-| `BACKEND_URL`                  | Backend URL for email registry                     | Default: https://registry.obsidion.xyz/email |
+| `EMAIL_REGISTRY_URL`           | Email-registry URL (embedded in deployed contracts) | Default: https://registry.obsidion.xyz/email |
 | `DEPOSITOR_ADDRESS`            | L1 address to receive test tokens on sandbox       | Optional                                     |
 | `USE_HARDCODED_ARTIFACT`       | Use hardcoded artifacts in ContractService         | Optional                                     |
 | `USE_LOCAL_ARTIFACT_FOR_TOKEN` | Use local artifact for token contracts             | Optional                                     |
@@ -241,13 +241,13 @@ export L1_PRIVATE_KEY="0x..."
 pnpm run:deploy -n testnet --version 0.9.0
 ```
 
-### "GOOGLE_CLIENT_ID or BACKEND_URL is not set"
+### "GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set"
 
 Email registry requires Google OAuth setup:
 
 ```bash
 export GOOGLE_CLIENT_ID="your-client-id"
-export BACKEND_URL="https://registry.obsidion.xyz/email"
+export EMAIL_REGISTRY_URL="https://registry.obsidion.xyz/email"
 ```
 
 ### "No USDC address found in registry"

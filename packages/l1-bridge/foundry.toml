@@ -7,10 +7,31 @@ solc = "0.8.27"
 evm_version = 'prague'
 optimizer = true
 optimizer_runs = 200
+bytecode_hash = "none"
+cbor_metadata = false
 
 remappings = [
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
   "forge-std/=lib/forge-std/src/",
+  # Vendored oxide sources.
+  "@oxide/=../../vendor/oxide/l1-contracts/src/oxide/",
+  # @aztec/* + @oz/* + @nitro-validator/* are reached transitively from
+  # oxide sources. Path matches oxide's own foundry.toml resolution, but
+  # routed through obsidion's pnpm-installed @aztec/l1-artifacts so we
+  # share one copy with the rest of the workspace.
+  "@aztec/=node_modules/@aztec/l1-artifacts/l1-contracts/src/",
+  "@oz/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/openzeppelin-contracts/contracts/",
+  "@aztec-blob-lib/=node_modules/@aztec/l1-artifacts/l1-contracts/src/mock/libraries/",
+  "@zkpassport/=node_modules/@aztec/l1-artifacts/l1-contracts/lib/circuits/src/solidity/src/",
+  "@nitro-validator/=../../vendor/oxide/l1-contracts/lib/nitro-validator/src/",
+  "@solarity/=../../vendor/oxide/l1-contracts/lib/nitro-validator/lib/solidity-lib/contracts/",
+]
+# @aztec/l1-artifacts is consumed via pnpm; Foundry needs explicit fs read
+# access to traverse out of the package source dir. `vendor/oxide/` is the
+# git submodule that ships TEEPortal + MockPredicate + dependencies.
+allow_paths = [
+  'node_modules/@aztec/l1-artifacts/l1-contracts',
+  '../../vendor/oxide',
 ]
 
 [fmt]

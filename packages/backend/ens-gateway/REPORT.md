@@ -393,7 +393,6 @@ L1_CHAIN_ID=31337
 RELAYER_URL=http://localhost:3457
 PORT=5030
 RESPONSE_TTL=300                    # Seconds before signed response expires
-SWEEP_POLL_INTERVAL=15000           # Milliseconds between balance checks
 ```
 
 ### Run Foundry Tests

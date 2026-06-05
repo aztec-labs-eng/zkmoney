@@ -12,7 +12,6 @@ import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
-  setupTest,
   setupObsidionFPC,
   registerObsidionFPCOnPXE,
   computeTpkMHash,
@@ -20,7 +19,10 @@ import {
   getChainDateInt,
   ObsidionFPCFixture,
   waitForPaylinkDepositMined,
+  getChainTimestamp,
 } from "../../utils"
+import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { inspectTransaction } from "../../utils/txInspector.js"
@@ -35,9 +37,8 @@ import {
   DEFAULT_CONTRACTS,
   sendEmptyTxs,
   TokenService,
-  TokenBridgeService,
 } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -74,6 +75,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  let resolveSpendMetadata: SpendMetadataResolver
+  let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   // ObsidionFPC fixture (populated in beforeAll)
   let fpcFixture: ObsidionFPCFixture
@@ -87,22 +90,22 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   const txIndexRef = { value: 0 }
 
   beforeAll(async () => {
-    // ── 1. Standard sandbox setup ──
-    const {
-      wallet: _wallet,
-      accounts: _accounts,
-      contractService: _contractService,
-      sponsoredFeePaymentMethod: _fpm,
-    } = await setupTest()
-
-    wallet = _wallet
-    // all the same accounts, not ideal, but need to as the proof is bound to them
-    deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    recipientAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    contractService = _contractService
-    node = _wallet.node
-    sponsoredFeePaymentMethod = _fpm
+    // ── 1. Asserted-token sandbox bring-up ──
+    const sandbox = await setupAssertedTokenSandbox({
+      relayerAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      holderAccountIndex: DEFAULT_ACCOUNT_INDEX,
+      initialFundHuman: "1000",
+    })
+    wallet = sandbox.wallet
+    contractService = sandbox.contractService
+    tokenService = sandbox.tokenService
+    resolveSpendMetadata = sandbox.resolveSpendMetadata
+    teeSigner = sandbox.teeSigner
+    node = sandbox.node
+    sponsoredFeePaymentMethod = sandbox.sponsoredFeePaymentMethod
+    deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
+    recipientAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
 
     // ── 2. Deploy + fund ObsidionFPC ──
     fpcFixture = await setupObsidionFPC(wallet, deployerAccount, sponsoredFeePaymentMethod)
@@ -112,26 +115,12 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
-    // ── 3. Deploy token, patch+compile paylink ──
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
-    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
-
-    const bridge = await bridgeService.deployBridge(
-      senderAccount.getAddress(),
-      EthAddress.ZERO,
-      0n,
-      { deployerAccount: senderAccount },
-    )
-
-    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: bridge.address,
-      deployerAccount: senderAccount,
-    })
+    // ── 3. Token from sandbox, patch+compile paylink ──
+    const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract("USDC")
-    tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     // Patch TOKEN_ADDRESS and compile PaylinkZKPName
     restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
@@ -156,6 +145,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       tokenService,
       contractService,
       undefined,
+      undefined,
+      teeSigner,
     )
 
     // ── 4. Setup receiver PXE ──
@@ -166,7 +157,13 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     // Compute tpkMHash for receiver
     receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      token,
+      teeSigner,
+    )
 
     // Register ObsidionFPC on receiver PXE
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
@@ -184,13 +181,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       receiverTokenService,
       contractService,
       undefined,
+      undefined,
+      teeSigner,
     )
 
-    // Mint tokens for the sender via bridge drip
-    const dripTx = await bridgeService.dripToken("1000", {
-      userAccount: senderAccount,
-    })
-    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -231,6 +225,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -244,7 +239,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           from_claimable: 0n,
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,
@@ -332,6 +327,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           fee: { paymentMethod: senderPaymentMethod },
         },
         profile,
+        resolveSpendMetadata,
       }
 
       const commitment = await paylinkService.computeCommitmentHash(
@@ -344,8 +340,8 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
           amount: 1000000n,
           hash: commitment,
           token: token,
-          from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
         DEFAULT_CONTRACTS.paylinkZKPName,
         feeOptions,

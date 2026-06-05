@@ -13,6 +13,7 @@
       "NativeContactAmountFlowModule",
       "NativeAccountCreationModule",
       "NativeActivityModule",
+      "NativeBootLoadingModule",
       "NativeOnboardingModule",
       "NativeOnboardingV2VerifyModule",
       "NativeOnboardingV2WelcomeModule",
@@ -20,6 +21,7 @@
       "NativeSecurityPrivacyModule",
       "NativeAccountPrivacyModule",
       "NativeEditTagSheetModule",
+      "NativePaymentLinkIntroSheetModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",
       "NativeConnectWalletModule",
@@ -31,6 +33,7 @@
       "NativeErrorScreenModule",
       "NativeNotificationsModule",
       "NativeQRModule",
+      "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
       "AppAttestModule"

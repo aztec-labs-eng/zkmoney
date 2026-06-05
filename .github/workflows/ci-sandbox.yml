@@ -5,7 +5,7 @@ on:
   pull_request:
 
 env:
-  AZTEC_VERSION: 4.3.0-nightly.20260513
+  AZTEC_VERSION: 4.3.0
   USE_LOCAL_ARTIFACT: "true"
 
 jobs:
@@ -16,10 +16,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -31,6 +41,12 @@ jobs:
       - name: Install Foundry (needed by Aztec installer)
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # Use the authenticated GitHub API rate limit (1000 req/h) instead
+          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
+          # release tag" curl returns HTTP 403 once the shared runner IP
+          # has spent its anonymous quota.
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
@@ -94,10 +110,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Restore contract artifacts
         # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
@@ -165,10 +191,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -196,6 +232,20 @@ jobs:
             'packages/contracts/circuits/**/Nargo.toml', 'scripts/build_contracts.sh',
             'packages/sdk/scripts/app-attest/generate-app-attest-vkey.mjs',
             'packages/sdk/package.json', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml') }}
+
+      - name: Init l1-bridge submodules
+        # `setupAssertedTokenSandbox` (used by every paylink + alpha-account
+        # spec) calls `deployBridgeContractsWithRealNitro`, which reads
+        # `packages/l1-bridge/out/StealthDeposit.t.sol/MockERC20.json` —
+        # produced by `forge build` further down. The Aztec installer
+        # ships a bundled `forge` under `~/.aztec/current/internal-bin`
+        # (first in PATH), so we deliberately do NOT add `foundry-toolchain`
+        # here — installing a newer `forge` to `~/.foundry/bin` would shadow
+        # the bundled one and break Aztec's `forge script` deploy (newer
+        # foundry requires `--batch`).
+        run:
+          git submodule update --init packages/l1-bridge/lib/forge-std
+          packages/l1-bridge/lib/openzeppelin-contracts
 
       - name: Start Aztec Sandbox
         run: |
@@ -232,6 +282,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build L1 Bridge Solidity (MockERC20.json + bridge artifacts)
+        run: cd packages/l1-bridge && forge build
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
@@ -294,10 +347,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -383,10 +446,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec
@@ -481,10 +554,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Cache Aztec installation
         id: cache-aztec

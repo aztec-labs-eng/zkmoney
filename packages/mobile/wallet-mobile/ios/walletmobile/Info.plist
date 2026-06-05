@@ -55,6 +55,26 @@
       <false/>
       <key>NSAllowsLocalNetworking</key>
       <true/>
+      <!--
+        Targeted exception for the oxide-published TEE enclave proxy
+        (http://54.235.34.228:8080/rpc). The proxy serves plain HTTP today,
+        so iOS ATS would block the wallet's `RemoteTeeSigner.connect` call
+        with `[TypeError: Network request failed]` before the request
+        leaves the device. Targeted exception (not `NSAllowsArbitraryLoads`)
+        keeps the rest of the app on ATS defaults.
+
+        Remove this when oxide fronts the enclave with TLS.
+      -->
+      <key>NSExceptionDomains</key>
+      <dict>
+        <key>54.235.34.228</key>
+        <dict>
+          <key>NSExceptionAllowsInsecureHTTPLoads</key>
+          <true/>
+          <key>NSIncludesSubdomains</key>
+          <false/>
+        </dict>
+      </dict>
     </dict>
     <key>NSCameraUsageDescription</key>
     <string>zkMoney uses your camera to scan QR codes for payments and contacts.</string>

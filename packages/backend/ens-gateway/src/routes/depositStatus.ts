@@ -112,7 +112,9 @@ export function createDepositStatusRouter(config: GatewayConfig, stealthStore: I
         // Proxy the relayer's job status and translate to user phases.
         let job: RelayerJob
         try {
-          const r = await fetch(`${config.relayerUrl}/sweep/${record.sweepJobId}`)
+          const r = await fetch(`${config.relayerUrl}/sweep/${record.sweepJobId}`, {
+            headers: config.relayerHeaders ?? {},
+          })
           if (r.status === 404) {
             // Relayer forgot the job (probably restarted). The reconcile loop
             // will reset this record back to pending and re-trigger shortly —

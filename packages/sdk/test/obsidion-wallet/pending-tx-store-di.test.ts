@@ -6,7 +6,9 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
 import {
   InMemoryPendingTxStore,
@@ -98,13 +100,15 @@ function makeStubWallet(opts?: {
     pendingTxStore: opts?.pendingTxStore,
   })
 
-  // The wallet's `sendTx` calls `this.completeFeeOptions` and
-  // `getAccountFromAddress` — stub them to bypass real entrypoint plumbing.
+  // The wallet's `sendTx` calls `this.completeFeeOptions`,
+  // `getAccountFromAddress`, and `simulateTx` (pre-prove) — stub them to
+  // bypass real entrypoint plumbing.
   ;(wallet as any).completeFeeOptions = vi.fn(async () => ({
-    gasSettings: {} as any,
+    gasSettings: GasSettings.empty(),
     walletFeePaymentMethod: undefined,
     accountFeePaymentMethodOptions: 0,
   }))
+  ;(wallet as any).simulateTx = stubSimulateTx
   ;(wallet as any).getAccountFromAddress = vi.fn(async () => ({
     createTxExecutionRequest: vi.fn(async () => ({
       // Minimal TxExecutionRequest stub — only used to feed pxe.proveTx.

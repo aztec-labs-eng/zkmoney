@@ -17,6 +17,9 @@ export const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
   // 4-byte selector for pending-tx-store encryption key derivation.
   // Stable, cryptographically-irrelevant value; only needs to be unique.
   "pending-store": 0x70535443, // ASCII "pSTC"
+  // 4-byte selector for the XMTP local-store encryption key derivation.
+  // Stable, cryptographically-irrelevant value; only needs to be unique.
+  "xmtp-store": 0x584d5453, // ASCII "XMTS"
 }
 
 /**

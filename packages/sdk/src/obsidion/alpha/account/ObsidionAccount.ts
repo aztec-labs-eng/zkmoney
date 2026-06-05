@@ -173,6 +173,10 @@ export class ObsidionAccount implements Account {
     return this.manager.getContractInstance()
   }
 
+  public makeSpendMetadataResolver() {
+    return this.manager.makeSpendMetadataResolver()
+  }
+
   public setAuthProvider(authProvider: AlphaAuthProvider): void {
     this.currentAuthProvider = authProvider
     this.entrypoint.setAuthProvider(authProvider)

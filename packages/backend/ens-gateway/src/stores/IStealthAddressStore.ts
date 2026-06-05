@@ -12,6 +12,28 @@ import type { Address } from "viem/accounts"
 
 export type StealthAddressStatus = "pending" | "sweeping" | "swept" | "failed"
 
+/**
+ * Outcome of an idempotent {@link IStealthAddressStore.addAddress}.
+ *
+ * `status` is the persisted row's status (the existing row's on a conflict, the
+ * new row's on a fresh insert) so the registration endpoint can answer both the
+ * fresh-insert and the already-registered cases with a 2xx. `inserted` is true
+ * only when this call created the row — lets callers distinguish a first
+ * registration from an idempotent replay (e.g. concurrent multi-device).
+ */
+export interface StealthAddressPersistResult {
+  status: StealthAddressStatus
+  inserted: boolean
+}
+
+/**
+ * Persisted record for a generated stealth deposit address.
+ *
+ * The L2 bridge `claim` recomputes the stealth tag internally from
+ * `(shared_secret, recipient)`, so `stealthTag` is not on the record.
+ * `nonce` stays so the gateway can keep deterministic ephemeral-key +
+ * refund-address derivation across restarts.
+ */
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */
   depositAddress: Address
@@ -25,9 +47,7 @@ export interface StealthAddressRecord {
   ephemeralPublicKey: Hex
   /** ECDH shared secret (needed for L2 claim) */
   sharedSecret: Hex
-  /** Stealth tag */
-  stealthTag: Hex
-  /** Deposit nonce */
+  /** Deposit nonce — kept internal for deterministic ephemeral-key derivation. */
   nonce: string
   /** L2 recipient address */
   recipient: `0x${string}`
@@ -52,9 +72,9 @@ export interface StealthAddressRecord {
   retries?: number
   /**
    * L1 tx hash that funded this stealth address (USDC Transfer to
-   * depositAddress). Captured by SweepPoller.captureFundingDetails on the
-   * tick that first observes balance > 0. Used by the mobile client as the
-   * authoritative source for "who sent the funds and when".
+   * depositAddress). Captured by TransferListener from the funding Transfer
+   * event log. Used by the mobile client as the authoritative source for
+   * "who sent the funds and when".
    */
   fundingTxHash?: Hex
   /** L1 sender address from the funding Transfer event. */
@@ -69,15 +89,28 @@ export interface IStealthAddressStore {
   // ── Nonce management ────────────────────────────────────────────────────
 
   /**
-   * Get and increment the nonce for a specific user. Persisted so nonces are
-   * never reused across restarts.
+   * Next gateway (EVEN) deposit nonce for a user: the smallest even nonce
+   * strictly greater than the user's current `MAX(nonce)`. The gateway owns the
+   * even partition (CCIP-read path); the client owns odd nonces (locally
+   * derived + registered). Drawing from one per-username `MAX(nonce)` keeps the
+   * two partitions advancing past each other so derived addresses never collide.
+   *
+   * Returns 0 for a user with no rows. Values are intentionally non-contiguous
+   * when client-odd rows exist in between — the allocator advances past the max,
+   * it does not fill gaps. Persisted, so nonces are never reused across restarts.
    */
   nextNonce(username: string): Promise<bigint>
 
   // ── Mutations ───────────────────────────────────────────────────────────
 
-  /** Persist a newly generated stealth address record. */
-  addAddress(record: StealthAddressRecord): Promise<void>
+  /**
+   * Persist a stealth address record, idempotent on `deposit_address` (PK). A
+   * duplicate registration is a no-op that returns the existing row's status —
+   * so concurrent multi-device registrations of the same derived address both
+   * succeed and reveal. Returns the persisted status and whether this call
+   * inserted the row.
+   */
+  addAddress(record: StealthAddressRecord): Promise<StealthAddressPersistResult>
 
   /**
    * Record the on-chain funding details for a stealth address. Idempotent —
@@ -101,8 +134,8 @@ export interface IStealthAddressStore {
   ): Promise<void>
 
   /**
-   * Reset a stuck sweeping record back to pending so SweepPoller re-triggers
-   * the sweep on its next tick. Clears the orphaned sweepJobId. After
+   * Reset a stuck sweeping record back to pending so the SweepPoller reconcile
+   * loop re-triggers the sweep. Clears the orphaned sweepJobId. After
    * MAX_RETRIES attempts the record transitions to terminal "failed" instead.
    *
    * Returns:

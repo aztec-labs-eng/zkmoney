@@ -9,9 +9,23 @@ struct IconCircle: View {
     var glyphSize: CGFloat = 18
 
     var body: some View {
-        Image(systemName: systemName)
-            .font(.system(size: glyphSize, weight: .semibold))
-            .foregroundColor(.white)
+        IconCircleChrome(size: size) {
+            Image(systemName: systemName)
+                .font(.system(size: glyphSize, weight: .semibold))
+                .foregroundColor(.white)
+        }
+    }
+}
+
+/// Same chrome as `IconCircle`, but hosting a custom SwiftUI icon view
+/// (e.g. a `Shape` traced from Figma) instead of an SF Symbol. Use when
+/// the design calls for a specific glyph that doesn't have a matching SF
+/// Symbol (the X/Twitter logo, Streamline Remix icons, etc.).
+struct IconCircleChrome<Icon: View>: View {
+    var size: CGFloat = 44
+    @ViewBuilder var icon: () -> Icon
+    var body: some View {
+        ZStack { icon() }
             .frame(width: size, height: size)
             .modifier(LiquidGlassCircleModifier(
                 fallbackColor: Color.white.opacity(0.20),
@@ -25,9 +39,9 @@ struct IconCircle: View {
 /// Figma `micro/chevron-right` glyph styling.
 struct RowChevron: View {
     var body: some View {
-        Image(systemName: "chevron.right")
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(.white.opacity(0.5))
+        ChevronRightIconShape()
+            .fill(Color.white.opacity(0.5))
+            .frame(width: 5, height: 8.5)
     }
 }
 

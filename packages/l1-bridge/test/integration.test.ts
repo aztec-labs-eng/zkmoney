@@ -31,7 +31,7 @@ import { fileURLToPath } from "url"
 import {
   mintTestTokens,
   loadArtifact,
-  computeRecipientHash,
+  computeStealthRecipientHash,
   computeClaimContentHash,
   computeSalt,
   computeDepositAddress,
@@ -45,6 +45,25 @@ import {
   StealthDepositFactoryAbi,
   StealthDepositAbi,
 } from "../src/index.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+
+// Helper: build a recipientHash from a per-test `derivationIndex` re-used as a
+// `sharedSecret`. The only purpose here is to produce a unique, deterministic
+// recipient hash per test case — integration tests don't care which API call
+// produces it.
+function recipientHashFor(
+  portal: `0x${string}`,
+  recipient: `0x${string}`,
+  derivationIndex: bigint,
+  chainId: bigint,
+): `0x${string}` {
+  return computeStealthRecipientHash(
+    derivationIndex,
+    AztecAddress.fromString(recipient),
+    portal,
+    chainId,
+  ) as `0x${string}`
+}
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -63,7 +82,7 @@ const L1_CHAIN_ID = 31337n
 const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 
 // Mock recipient (Aztec-style bytes32)
-const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
+const MOCK_RECIPIENT = ("0x" + "2a".repeat(32)) as `0x${string}`
 
 /**
  * Load a test contract artifact from Foundry test output
@@ -232,7 +251,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should compute deterministic deposit address off-chain", () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
     const addr1 = computeAddress(recipientHash)
     const addr2 = computeAddress(recipientHash)
 
@@ -243,7 +262,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should match off-chain address with on-chain computeAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
     const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
 
     // Off-chain
@@ -263,7 +282,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should sweep tokens to portal on deploy", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Fund the predicted address
@@ -303,7 +322,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should deploy with zero balance without reverting", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 2n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 2n, L1_CHAIN_ID)
 
     // Deploy without funding — should not revert
     await deployViaFactory(recipientHash)
@@ -315,7 +334,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should produce correct recipientHash and contentHash for L2 claim", () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
     const contentHash = computeClaimContentHash(recipientHash, DEPOSIT_AMOUNT)
 
     // Both should be field-compatible (top byte 0x00)
@@ -327,7 +346,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     if (!infraAvailable) return
 
     // Use a unique recipientHash so we get a fresh contract
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 10n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 10n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Deploy with no balance (just creates the contract)
@@ -387,7 +406,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should reject recover() from non-refundAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 11n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 11n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Deploy and send some tokens
@@ -410,7 +429,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should allow refundAddress to recoverETH", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 12n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 12n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     // Deploy the contract
@@ -460,7 +479,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should reject recoverETH from non-refundAddress", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 13n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 13n, L1_CHAIN_ID)
     const depositAddr = computeAddress(recipientHash)
 
     await deployViaFactory(recipientHash)
@@ -480,8 +499,8 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should produce different deposit addresses for different recipients", () => {
     if (!infraAvailable) return
 
-    const hash1 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
-    const hash2 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
+    const hash1 = recipientHashFor(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const hash2 = recipientHashFor(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
 
     const addr1 = computeAddress(hash1)
     const addr2 = computeAddress(hash2)
@@ -492,7 +511,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   it("should revert on duplicate deploy with same salt", async () => {
     if (!infraAvailable) return
 
-    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 20n, L1_CHAIN_ID)
+    const recipientHash = recipientHashFor(portalAddress, MOCK_RECIPIENT, 20n, L1_CHAIN_ID)
 
     // First deploy succeeds
     await deployViaFactory(recipientHash)

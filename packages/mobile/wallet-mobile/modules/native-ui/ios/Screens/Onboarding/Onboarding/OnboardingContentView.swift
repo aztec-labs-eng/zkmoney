@@ -53,10 +53,10 @@ struct OnboardingContentView: View {
 
     private var splashView: some View {
         ZStack {
-            SplashBeamsBackground()
+            AppTheme.launchBackgroundGradient.ignoresSafeArea()
 
             VStack(spacing: 10) {
-                Text("zkMoney")
+                Text("zk.money")
                     .font(.system(size: 72, weight: .regular))
                     .tracking(-1.8)
                     .foregroundStyle(titleGradient)
@@ -454,7 +454,12 @@ struct OnboardingContentView: View {
             Spacer()
 
             VStack(spacing: 24) {
-                Button(action: { onClaimTag?() }) {
+                Button(action: {
+                    // Drop focus before navigating away so the keyboard
+                    // dismisses with the screen transition.
+                    isTagFieldFocused = false
+                    onClaimTag?()
+                }) {
                     HStack(spacing: 8) {
                         if viewModel.isRegistering {
                             ProgressView()
@@ -473,7 +478,10 @@ struct OnboardingContentView: View {
                 .disabled(viewModel.tagInput.count < 3 || viewModel.isRegistering)
                 .opacity(viewModel.tagInput.count < 3 || viewModel.isRegistering ? 0.4 : 1.0)
 
-                Button(action: { onMaybeLater?() }) {
+                Button(action: {
+                    isTagFieldFocused = false
+                    onMaybeLater?()
+                }) {
                     Text("Maybe later")
                         .font(.appCardTitleMedium)
                         .foregroundColor(Color(hex: "#B3B3B3"))

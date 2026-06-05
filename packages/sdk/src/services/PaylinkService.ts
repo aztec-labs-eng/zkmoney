@@ -4,28 +4,26 @@
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { prepareDepositSubmit } from "./paylink/paylinkDepositSubmit.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
+  CompleteAddress,
   computeContractAddressFromInstance,
   ContractInstance,
+  ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, ContractFunctionInteraction, NO_WAIT } from "@aztec/aztec.js/contracts"
-import { AuthWitness } from "@aztec/aztec.js/authorization"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import { ProvenTx } from "../obsidion/ProvenTx.js"
-import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
+import { Contract, ContractBase, NO_WAIT } from "@aztec/aztec.js/contracts"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
-import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
+import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
@@ -34,11 +32,16 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
+import {
+  CommitmentInput,
+  ClaimInput,
+  type ClaimService,
+  type ClaimSubmitContext,
+} from "./paylink/types.js"
+import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
 
 import { hashAndTruncate } from "../utils/helper.js"
-import { Capsule } from "@aztec/stdlib/tx"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
@@ -46,7 +49,12 @@ import {
   PaylinkTwitterClaimService,
   PaylinkZKPNameClaimService,
 } from "./index.js"
-import { makePaylinkPreDispatchAbortError } from "../obsidion/cancel/abort.js"
+import { assertNotCancelled } from "../obsidion/cancel/abort.js"
+import type {
+  SpendMetadata,
+  SpendMetadataResolver,
+} from "@oxide/oxide-client/token_operations_collector.js"
+import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -105,13 +113,36 @@ export class PaylinkService extends ServiceBase {
     contractService: ContractService,
     registryAddress?: AztecAddress,
     paylinkStorageUrl?: string,
+    teeSigner?: TeeSigner,
   ) {
-    super(wallet)
+    super(wallet, teeSigner)
     this.sender = sender
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
     this.storageClient = new PaylinkStorageClient(paylinkStorageUrl)
+  }
+
+  /**
+   * Single source of truth for `ClaimSubmitContext` shape, used by both
+   * `claimPaylink` (claim path) and `refundPaylink` (refund path). Keeps
+   * the field set aligned between the two routers and the
+   * `preparePaylinkClaimSubmit` consumer.
+   */
+  private buildClaimSubmitContext(args: {
+    paylinkSecret: Fr
+    paylinkInstance: ContractInstanceWithAddress
+    depositTxHash: TxHash
+    feePaymentMethod?: FeePaymentMethod
+  }): ClaimSubmitContext {
+    return {
+      tokenService: this.tokenService,
+      teeSigner: this.getTeeSigner(),
+      paylinkSecret: args.paylinkSecret,
+      paylinkInstance: args.paylinkInstance,
+      depositTxHash: args.depositTxHash,
+      feePaymentMethod: args.feePaymentMethod,
+    }
   }
 
   /**
@@ -133,7 +164,7 @@ export class PaylinkService extends ServiceBase {
    */
   public async computeCommitmentHash(
     paylinkType: ContractName,
-    input: CommitmentInput,
+    input?: CommitmentInput,
   ): Promise<FieldLike> {
     const processor = PaylinkProcessorFactory.create(paylinkType)
     return await processor.computeCommitmentHash(input)
@@ -250,13 +281,14 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
-      paylinkType,
-      claimParams.secret,
-      claimParams.initHash,
-      claimParams.ciphertext,
-      new TxHash(Fr.fromString(claimParams.txHash)),
-    )
+    const { contract: contractInstance, instance } =
+      await this.reconstructPaylinkContractAndConsumeNote(
+        paylinkType,
+        claimParams.secret,
+        claimParams.initHash,
+        claimParams.ciphertext,
+        new TxHash(Fr.fromString(claimParams.txHash)),
+      )
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
@@ -265,9 +297,7 @@ export class PaylinkService extends ServiceBase {
     // gate the hook silent-no-ops while the leaf continues and submits.
     // Throws the MARKED variant so the hook catch can distinguish
     // hook-owned terminalize from orchestrator-owned terminalize.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
@@ -275,7 +305,26 @@ export class PaylinkService extends ServiceBase {
     // Get the appropriate service and call claimPayment
     const service = this.getClaimService(paylinkType)
 
-    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, options)
+    // Build the `submitContext` once and thread it through. Leaves do NOT
+    // construct any of these themselves — keeping ownership in the router
+    // avoids per-flavor drift and lets test fixtures stub the bag in one
+    // place. `preparePaylinkClaimSubmit` (called by each leaf) builds the
+    // paylink-flavoured spend-metadata resolver internally from the secret /
+    // instance / deposit-tx-hash carried here.
+    const submitContext = this.buildClaimSubmitContext({
+      paylinkSecret: claimParams.secret,
+      paylinkInstance: instance,
+      depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
+      feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
+    })
+
+    const result = await service.claimPayment(
+      contractInstance,
+      preparedProof,
+      this.sender,
+      submitContext,
+      options,
+    )
 
     return result
   }
@@ -286,32 +335,34 @@ export class PaylinkService extends ServiceBase {
     initHash: Fr,
     ciphertext: Fr[],
     txHash: TxHash,
-  ): Promise<ContractBase> {
-    const isUnifiedContract =
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
-    const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
-    const artifact = await this.contractService.getArtifactForContract(contractName)
+  ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
 
-    // Register the contract to get its address (constant for all types)
-    const contractAddress = await this.registerPaylinkContract(secret, initHash, artifact)
+    // Register the contract (constant for all types) — keep the instance so the
+    // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
+    const instance = await this.registerPaylinkContract(secret, initHash, artifact)
 
     // Create ContractBase instance for consuming the note
-    const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
+    const contract = Contract.at(instance.address, artifact, this.wallet)
 
     // Consume the note — required before claiming (OFFCHAIN delivery).
     if (ciphertext.length > 0) {
-      await this.consumeNote(contractInstance, ciphertext, txHash)
+      await this.consumeNote(contract, ciphertext, txHash)
     }
 
-    return contractInstance
+    return { contract, instance }
   }
 
   /**
-   * Refund a paylink during the grace period, before the claim window opens (now < from_claimable)
-   * Routes to the appropriate leaf service based on paylink type
+   * Refund a paylink — pre-claim (during the grace period) or post-claim
+   * (after the claim window closes). Both flavours mint a destination note
+   * back to the depositor via the asserted-token
+   * `transfer_private_to_private(paylink, depositor, amount)` invoked inside
+   * `execute_refund`.
+   *
+   * Dispatch shares the `outerCall` preparation pipeline with claim — the
+   * inner-amount asserts run on-chain via the consumed note's amount, so
+   * no `amount` parameter is needed at the TS layer.
    */
   public async refundPaylink(
     paylinkType: ContractName,
@@ -322,57 +373,46 @@ export class PaylinkService extends ServiceBase {
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
-    const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
-      paylinkType,
-      secret,
-      initHash,
-      ciphertext,
-      txHash,
-    )
+    const { contract: contractInstance, instance } =
+      await this.reconstructPaylinkContractAndConsumeNote(
+        paylinkType,
+        secret,
+        initHash,
+        ciphertext,
+        txHash,
+      )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
     // throw the MARKED AbortError so the hook catch routes the
     // terminalize through the hook-owned path.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    assertNotCancelled(options)
 
-    const initFn = async () => {
-      let interaction: ContractFunctionInteraction
-      if (gracePeriod) {
-        interaction = contractInstance.methods.refund_pre_claim!()
-      } else {
-        interaction = contractInstance.methods.refund_post_claim!()
-      }
+    const interaction = gracePeriod
+      ? contractInstance.methods.refund_pre_claim!()
+      : contractInstance.methods.refund_post_claim!()
 
-      return { interaction }
-    }
+    const submitContext = this.buildClaimSubmitContext({
+      paylinkSecret: secret,
+      paylinkInstance: instance,
+      depositTxHash: txHash,
+      feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
+    })
 
-    const sendOptionsBase = await this.getSendOptions(this.sender.getAddress(), options)
-
-    // Merge caller-supplied operationId / kind onto sendOptions so they reach
-    // `wallet.sendTx` via `interaction.send` (mirrors TokenBridgeService's
-    // pattern). Refund DOES forward `kind` — PaylinkService acts as both
-    // router and leaf for refund.
-    const sendOptions =
-      options?.operationId !== undefined || options?.kind !== undefined
-        ? {
-            ...sendOptionsBase,
-            ...(options?.operationId !== undefined ? { operationId: options.operationId } : {}),
-            ...(options?.kind !== undefined ? { kind: options.kind } : {}),
-          }
-        : sendOptionsBase
-
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+    const { initFn, buildResult, sendOptions } = await preparePaylinkClaimSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      interaction,
+      batchSender: this.sender.getAddress(),
+      submitContext,
+      options,
+    })
 
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions: {
-        ...sendOptions,
-        from: this.sender.getAddress(),
-        additionalScopes: [contractInstance.address],
-      },
+      sendOptions,
       profile: options?.profile,
+      operationId: options?.operationId,
+      kind: options?.kind,
     })
   }
 
@@ -380,32 +420,27 @@ export class PaylinkService extends ServiceBase {
   public async createPaylinkContract(
     args: PaylinkInitParams,
     paylinkType: ContractName,
-    options?: MethodOptions,
+    options?: MethodOptions<{ resolveSpendMetadata?: SpendMetadataResolver }>,
   ) {
-    // For unified contracts (paylinkEmail), use the type directly as the contract name
-    // and specify the initializer method name (deposit instead of constructor)
-    const isUnifiedContract =
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
-    const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
-    const initializerName = isUnifiedContract ? "deposit" : undefined
-
-    // Use the processor to get the correctly-ordered constructor args for this paylink type
+    // All paylink contracts share the `#[initializer] fn deposit(...)` shape
+    // — no separate constructor path. The contract name is the paylink type
+    // verbatim.
     const constructorArgs = this.getConstructorArgs(paylinkType, args)
 
-    // create the contract instance using the processor-derived constructor args
     const { instance, secret, artifact } = await this.getContractInstance(
-      escrowtype,
+      paylinkType,
       constructorArgs,
-      initializerName,
+      "deposit",
     )
 
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)
 
-    // create the auth witness for the token transfer inside deposit
+    // create the auth witness for the token transfer inside deposit. Paylink's
+    // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
+    // sender, paylink, amount)`. Inside the token, `_validate_from_private`
+    // sees `from = sender ≠ msg_sender = paylink`, so it falls through to the
+    // authwit branch — this witness is what satisfies it.
     const authwit = await this.tokenService.constructTransferCallAuthwit(
       args.amount,
       this.sender.getAddress(),
@@ -414,96 +449,70 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const interaction = isUnifiedContract
-      ? contract.methods.deposit!(...constructorArgs)
-      : contract.methods.constructor(...constructorArgs)
-
-    // Resolve fee payment method: use explicit option, or fall back to wallet's default
-    let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
-    if (!feePaymentMethod) {
-      const defaultOpts = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
-      feePaymentMethod = defaultOpts?.fee?.paymentMethod
-    }
-
-    if (options?.profile) {
-      await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {
-        from: this.sender.getAddress(),
-        additionalScopes: [instance.address],
-        ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
-      })
-    }
-
-    // route through `wallet.sendTx` with the onProven hook so the deposit
-    // tx becomes (a) cancellable both off-chain (via requestLocalCancel
-    // aborting the prove) and on-chain (via proveCancel which pushes the
-    // cancellation nullifier), AND (b) tagged with `kind: "paylink-create"`
-    // so proving-progress events, persistPendingRecord, and the
-    // cancelled-local emit route to this row's synth lifecycle. The
-    // ciphertext extraction that the legacy bypass-the-wallet path did
-    // inline now happens inside the synchronous onProven callback —
-    // the wallet's prove-then-submit-then-persist pipeline is unchanged
-    // except for this one read.
-    //
-    // Fee handling: `interaction.request({ fee: { paymentMethod } })` merges
-    // the FPC fee setup call into the executionPayload BEFORE handing it to
-    // `wallet.sendTx`. Upstream `BaseWallet.completeFeeOptions` does NOT
-    // synthesize a fee payment method on its own (`walletFeePaymentMethod`
-    // is always undefined there) — the caller is responsible for merging the
-    // FPC call into the payload. The send / withdraw paths do this implicitly
-    // through `ServiceBase.sendAndWait` → `interaction.send(sendOptions)`;
-    // here we do it explicitly because we bypass `sendAndWait` to use
-    // `wallet.sendTx`'s onProven hook. Without this, the tx submits with no
-    // fee setup call and the validator rejects with
-    // `Insufficient fee payer balance`.
-    const executionPayload = await interaction.request({
-      authWitnesses: [authwit],
-      ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
+    // Paylink deposit nullifies sender notes via the inner
+    // `transfer_private_to_private(sender, paylink, amount)` call inside the
+    // asserted token. `prepareDepositSubmit` wraps `buildTeeOperation` with a
+    // `kind: 'outerCall'` op so the seed / TEE notes / TEE metadata /
+    // strict-mode capsules are populated for the inner call — without this,
+    // the token contract's `capsules::load(...).unwrap()` reverts on
+    // `AssertedNote::create`. The outer call is the paylink's
+    // `deposit(...)` initializer; the token's `_validate_from_private` authwit
+    // branch is satisfied by `authwit`.
+    const depositInteraction = contract.methods.deposit!(...constructorArgs)
+    const { executionPayload, sendOpts } = await prepareDepositSubmit({
+      wallet: this.wallet,
+      node: this.wallet.node,
+      sender: this.sender.getAddress(),
+      teeSigner: this.getTeeSigner(),
+      tokenContract: await this.tokenService.getTokenContract(),
+      depositInteraction,
+      paylinkInstance: instance,
+      authwit,
+      options,
     })
 
-    // Pre-dispatch cancel gate (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`withProvingScope` window. Mirrors the gate
-    // in `PaylinkService.claimPaylink` / `refundPaylink` and in
-    // `TokenService.sendToken` / `TokenBridgeService.exitToL1Private`.
-    // Caller (`usePaylink.createDirectPaylink` /
-    // `usePaylinkEmail.createEmailPaylink`) discriminates the resulting
-    // AbortError via `isPaylinkPreDispatchAbortError` and owns the synth-row
-    // terminalize.
-    if (options?.isCancelled?.()) {
-      throw makePaylinkPreDispatchAbortError()
-    }
+    // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
+    // Closes the post-prep / pre-`wallet.sendTx` window. Mirrors the gate in
+    // every other TEE dispatch path. Gate #1 fires inside
+    // `prepareDepositSubmit` before sim + TEE sign.
+    //
+    // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
+    // between this gate and `wallet.sendTx`'s internal proving / submit work
+    // will not be honored. Every other dispatch path tolerates the same
+    // race — papering over it would require pushing the gate into
+    // `wallet.sendTx` itself, which is out of scope here.
+    assertNotCancelled(options)
 
-    let extractedCiphertext: Fr[] | undefined
     const sendResult = await this.wallet.sendTx(executionPayload, {
       from: this.sender.getAddress(),
       additionalScopes: [instance.address],
       operationId: options?.operationId,
       kind: "paylink-create",
       wait: NO_WAIT,
-      onProven: (provenTx) => {
-        // Synchronous read of the proven tx's offchain effects. A throw
-        // here aborts the rest of the wallet pipeline (no submit, no
-        // persist) — desired behavior, since a paylink without a valid
-        // ciphertext URL would be unrecoverable for the user (funds
-        // escrowed but link unsharable).
-        const offchain = provenTx.offchainEffects[0]
-        if (!offchain) {
-          throw new Error(
-            "PaylinkService.createPaylinkContract: paylink-deposit tx produced no offchain effects",
-          )
-        }
-        extractedCiphertext = offchain.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
-      },
     })
 
-    if (extractedCiphertext === undefined) {
-      // Defensive: onProven didn't fire (would only happen if the wallet
-      // skipped the callback site entirely, e.g. via the parked-fast-path
-      // before onProven is wired into that branch). Surface as a hard
-      // error so the paylink isn't silently broken.
+    // Extract the paylink ciphertext (for the shareable URL) from the send
+    // result. `wallet.sendTx` returns aztec.js's `OffchainOutput`
+    // (`{ offchainEffects, offchainMessages }`), populated on every branch
+    // including the parked-prove fast path. `extractOffchainOutput` (inside
+    // the wallet) already filtered on `OFFCHAIN_MESSAGE_IDENTIFIER` and parsed
+    // each message's `recipient` (data[1]) + `payload` (data[2..]) for us.
+    //
+    // The paylink note is the self-delivery: recipient == contractAddress ==
+    // the paylink instance. The asserted-token's inner
+    // `transfer_private_to_private` also emits a message, but to a different
+    // recipient — so this match is order-independent. A missing message is a
+    // hard error: a paylink without a ciphertext URL would be unrecoverable
+    // (funds escrowed but link unshareable).
+    const paylinkMessage = sendResult.offchainMessages.find(
+      (m) => m.contractAddress.equals(instance.address) && m.recipient.equals(instance.address),
+    )
+    if (!paylinkMessage) {
       throw new Error(
-        "PaylinkService.createPaylinkContract: ciphertext was not extracted from the proven tx",
+        "PaylinkService.createPaylinkContract: paylink-deposit tx produced no paylink offchain message",
       )
     }
+    const extractedCiphertext = paylinkMessage.payload.slice(0, PRIVATE_LOG_CIPHERTEXT_LEN)
 
     const txHash = sendResult.txHash.toString()
 
@@ -658,61 +667,6 @@ export class PaylinkService extends ServiceBase {
     ]).simulate({ from: recipient })
   }
 
-  public async proveAndExtractCiphertext(
-    interaction: ContractFunctionInteraction,
-    authWitness: AuthWitness,
-    capsules?: Capsule[],
-    contractAddress?: AztecAddress,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
-    const executionPayload = await interaction.request({
-      authWitnesses: [authWitness],
-      ...(capsules ? { capsules } : {}),
-    })
-
-    // TODO: thought we made this part of the wallet?
-    const gasSettings = GasSettings.fallback({
-      maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
-    })
-
-    // If a feePaymentMethod is provided, merge its payload and use EXTERNAL
-    let finalPayload = executionPayload
-    let feePaymentMethodOptions = AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE
-
-    if (feePaymentMethod) {
-      const feePayload = await feePaymentMethod.getExecutionPayload()
-      finalPayload = mergeExecutionPayloads([feePayload, executionPayload])
-      feePaymentMethodOptions = AccountFeePaymentMethodOptions.EXTERNAL
-    }
-
-    const chainInfo = await this.wallet.getChainInfo()
-    const txRequest = await this.sender.createTxExecutionRequest(
-      finalPayload,
-      gasSettings,
-      chainInfo,
-      {
-        txNonce: Fr.random(),
-        cancellable: false,
-        feePaymentMethodOptions,
-      },
-    )
-
-    const txProvingResult = await proveTxWithProgress(this.wallet.pxe, txRequest, {
-      scopes: [this.sender.getAddress(), contractAddress!],
-      senderForTags: this.sender.getAddress(),
-    })
-    const provenTx = new ProvenTx(
-      this.wallet.node,
-      await txProvingResult.toTx(),
-      txProvingResult.getOffchainEffects(),
-      txProvingResult.stats,
-    )
-
-    const ciphertext = provenTx.offchainEffects[0]!.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
-
-    return { provenTx, ciphertext }
-  }
-
   /**
    * Generate a payment link with encryption and backend storage
    * @param params - Paylink parameters to encode
@@ -860,7 +814,7 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     artifact: ContractArtifact,
-  ): Promise<AztecAddress> {
+  ): Promise<ContractInstanceWithAddress> {
     const publicKeys = (await deriveKeys(secret)).publicKeys
     const classID = (await getContractClassFromArtifact(artifact)).id
 
@@ -875,10 +829,10 @@ export class PaylinkService extends ServiceBase {
     }
     const address = await computeContractAddressFromInstance(preInstance)
 
-    const instance = { ...preInstance, address }
+    const instance: ContractInstanceWithAddress = { ...preInstance, address }
 
     await this.wallet.registerContract(instance, artifact, secret)
 
-    return instance.address
+    return instance
   }
 }
