@@ -233,8 +233,14 @@ module "fees" {
   cpu    = 512
   memory = 2048
 
-  image          = "${module.ecr.url}:fees-${var.fees_image_tag}"
-  container_port = 5040
+  image = "${module.ecr.url}:fees-${var.fees_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  container_port       = 5040
 
   env = {
     NETWORK                 = "testnet"
@@ -297,8 +303,14 @@ module "ens_gateway" {
   cpu    = 512
   memory = 2048
 
-  image          = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
-  container_port = 5030
+  image = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  container_port       = 5030
 
   env = {
     NETWORK                 = "testnet"
@@ -391,8 +403,14 @@ module "ens_gateway_poller" {
   cpu    = 512
   memory = 2048
 
-  image   = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
-  command = ["node", "--import", "tsx", "poller.ts"]
+  image = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  command              = ["node", "--import", "tsx", "poller.ts"]
 
   env = {
     NETWORK                 = "testnet"
@@ -532,8 +550,14 @@ module "bridge_relayer" {
   cpu    = 512
   memory = 2048
 
-  image          = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
-  container_port = 3457
+  image = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  container_port       = 3457
 
   env = {
     NETWORK                 = "testnet"
@@ -612,8 +636,14 @@ module "email_registry" {
   name        = "email-registry"
   name_prefix = local.name_prefix
 
-  image          = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
-  container_port = 5010
+  image = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  container_port       = 5010
 
   env = {
     NETWORK                 = "testnet"
@@ -666,8 +696,14 @@ module "email_registry_jwk_cron" {
   cpu    = 512
   memory = 2048
 
-  image   = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
-  command = ["node", "--import", "tsx", "jwk-cron.ts"]
+  image = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
+
+  # Post-bring-up: CI roll jobs own the image; the *_image_tag vars are
+
+  # bootstrap-only. Flip false only when recreating the tier from scratch.
+
+  track_deployed_image = true
+  command              = ["node", "--import", "tsx", "jwk-cron.ts"]
 
   # Hourly on the hour, UTC. Matches the prior in-container `cron.schedule("0 * * * *")`.
   schedule_expression = "cron(0 * * * ? *)"

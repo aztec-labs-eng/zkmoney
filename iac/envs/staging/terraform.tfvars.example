@@ -14,7 +14,11 @@ service_domain_zone   = "staging.zk.money"
 # us-east-1). The hosted zone for service_domain_zone must exist for
 # DNS validation to succeed.
 
-# Service image tags. CI overrides via -var or TF_VAR_<name> env once a real image is pushed.
+# Service image tags — BOOTSTRAP-ONLY. After the first deploy the service
+# modules run with track_deployed_image = true and reuse the image from the
+# live task definition, so these pins are read exactly once per fresh tier
+# (and on any service recreated with track_deployed_image flipped false).
+# Set to the bare 8-char SHA from the first deploy-backend-staging run.
 fees_image_tag           = "latest"
 ens_gateway_image_tag    = "latest"
 bridge_relayer_image_tag = "latest"

@@ -63,6 +63,26 @@ resource "aws_iam_role_policy" "task" {
 
 # ─── Task definition ─────────────────────────────────────────────────────────
 
+
+# Image source-of-truth split: CI roll jobs own the image (new revisions
+# registered outside Terraform); Terraform owns the rest of the task
+# definition. Reading the deployed image back means applies never regress
+# the service to a stale var.image pin.
+data "aws_ecs_task_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = local.full_name # family -> latest ACTIVE revision
+}
+
+data "aws_ecs_container_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = data.aws_ecs_task_definition.deployed[0].arn
+  container_name  = var.name
+}
+
+locals {
+  effective_image = var.track_deployed_image ? data.aws_ecs_container_definition.deployed[0].image : var.image
+}
+
 resource "aws_ecs_task_definition" "this" {
   family                   = local.full_name
   cpu                      = var.cpu
@@ -80,7 +100,7 @@ resource "aws_ecs_task_definition" "this" {
 
   container_definitions = jsonencode([{
     name      = var.name
-    image     = var.image
+    image     = local.effective_image
     essential = true
     command   = var.command
 
