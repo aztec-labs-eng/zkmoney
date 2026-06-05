@@ -4,6 +4,7 @@
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
@@ -68,12 +69,29 @@ async function main() {
 
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   const proverEnabled = NETWORK !== Network.SANDBOX
-  const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
-
-  const adminAccount = await wallet.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
-
-  const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
-  const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
+  // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
+  // the Aztec node — retry the whole boot sequence so a transient node
+  // outage at task startup doesn't crashloop. The cron is one-shot in
+  // staging (ONE_SHOT=true), so a 10x exponential-backoff retry that
+  // totals up to ~5 min still completes inside EventBridge's window.
+  const { wallet, adminAccount, networkId } = await retryWithBackoff(
+    async () => {
+      const w = await ObsidionWalletBackend.create(node, { proverEnabled })
+      const acc = await w.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
+      const blockHash = await (await w.node.getBlock(BlockNumber(1)))?.hash()
+      const id = blockHash ? BigInt(blockHash.toString()).toString() : ""
+      return { wallet: w, adminAccount: acc, networkId: id }
+    },
+    {
+      description: "ObsidionWalletBackend.create + getAdminAccount",
+      onRetry: (err, attempt, nextDelayMs) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        logger.warn(
+          `Aztec node boot attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+        )
+      },
+    },
+  )
 
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
   const contractService = ContractService.getInstance(
@@ -85,6 +103,10 @@ async function main() {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     },
+    // Tier registry URL. Without it ContractService falls back to the
+    // @obsidion/core constants default and silently syncs JWKs into the
+    // WRONG tier's EmailRegistry contract.
+    process.env.ADDRESS_REGISTRY_URL,
   )
 
   await contractService.fetchAddressesForRegistry()
