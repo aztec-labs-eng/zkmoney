@@ -1,3 +1,6 @@
+---
+title: Mobile Aztec Packages
+---
 # Mobile Aztec Packages
 
 This is the documentation hub for the mobile-adapted versions of Aztec protocol packages (located
@@ -107,14 +110,14 @@ Not all packages require forking. We use these criteria to decide:
 
 | Package          | Fork? | Reason                                         | Documentation                             |
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
-| `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](./FOUNDATION.md)     |
-| `bb.js`          | Yes   | Not injectable, uses WASM                      | [BBJS.md](./BBJS.md)                 |
+| `foundation`     | Yes   | JSI async crypto, mobile logging               | [foundation.md](foundation.md)     |
+| `bb.js`          | Yes   | Not injectable, uses WASM                      | [bb-rn-js.md](bb-rn-js.md)                 |
 | `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./PXE.md) |
-| `simulator`      | No    | Implements `CircuitSimulator` interface        | [SIMULATOR.md](./SIMULATOR.md)       |
-| `prover`         | No    | Implements `PrivateKernelProver` interface     | [PROVER.md](./PROVER.md)             |
-| `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [STORE.md](./STORE.md)               |
-| `noir-acvm_js`   | Yes   | Uses WASM                                      | [ACVM_RN.md](./ACVM_RN.md)           |
-| `noir-noirc_abi` | Yes   | Uses WASM                                      | [NOIRC_ABI_RN.md](./NOIRC_ABI_RN.md) |
+| `simulator`      | No    | Implements `CircuitSimulator` interface        | [circuit-simulator.md](circuit-simulator.md)       |
+| `prover`         | No    | Implements `PrivateKernelProver` interface     | [native-prover.md](native-prover.md)             |
+| `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [sqlite-store.md](sqlite-store.md)               |
+| `noir-acvm_js`   | Yes   | Uses WASM                                      | [acvm_rn_js.md](acvm_rn_js.md)           |
+| `noir-noirc_abi` | Yes   | Uses WASM                                      | [noirc_abi_rn.md](noirc_abi_rn.md) |
 
 ### Native JSI Modules
 
@@ -122,9 +125,9 @@ These packages replace upstream WASM with native Rust via JSI:
 
 | Package                               | Replaces                | Documentation                             |
 | ------------------------------------- | ----------------------- | ----------------------------------------- |
-| [`bb-rn.js`](../../packages/mobile/aztec/bb-rn.js)        | `@aztec/bb.js`          | [BBJS.md](./BBJS.md)                 |
-| [`acvm_rn_js`](../../packages/mobile/noir/acvm_rn_js)     | `@aztec/noir-acvm_js`   | [ACVM_RN.md](./ACVM_RN.md)           |
-| [`noirc_abi_rn`](../../packages/mobile/noir/noirc_abi_rn) | `@aztec/noir-noirc_abi` | [NOIRC_ABI_RN.md](./NOIRC_ABI_RN.md) |
+| [`bb-rn.js`](../../packages/mobile/aztec/bb-rn.js)        | `@aztec/bb.js`          | [bb-rn-js.md](bb-rn-js.md)                 |
+| [`acvm_rn_js`](../../packages/mobile/noir/acvm_rn_js)     | `@aztec/noir-acvm_js`   | [acvm_rn_js.md](acvm_rn_js.md)           |
+| [`noirc_abi_rn`](../../packages/mobile/noir/noirc_abi_rn) | `@aztec/noir-noirc_abi` | [noirc_abi_rn.md](noirc_abi_rn.md) |
 
 ### Standalone Packages
 
@@ -132,15 +135,15 @@ These implement upstream interfaces without forking—injected into PXE at runti
 
 | Package                                                                         | Implements            | Documentation                         |
 | ------------------------------------------------------------------------------- | --------------------- | ------------------------------------- |
-| [`aztec-react-native-prover`](../../packages/mobile/obsidion/aztec-react-native-prover)             | `PrivateKernelProver` | [PROVER.md](./PROVER.md)         |
-| [`aztec-react-native-simulator`](../../packages/mobile/obsidion/aztec-react-native-simulator)       | `CircuitSimulator`    | [SIMULATOR.md](./SIMULATOR.md)   |
-| [`aztec-sqlite-store`](../../packages/mobile/obsidion/aztec-sqlite-store)                           | `AztecAsyncKVStore`   | [STORE.md](./STORE.md)           |
+| [`aztec-react-native-prover`](../../packages/mobile/obsidion/aztec-react-native-prover)             | `PrivateKernelProver` | [native-prover.md](native-prover.md)         |
+| [`aztec-react-native-simulator`](../../packages/mobile/obsidion/aztec-react-native-simulator)       | `CircuitSimulator`    | [circuit-simulator.md](circuit-simulator.md)   |
+| [`aztec-sqlite-store`](../../packages/mobile/obsidion/aztec-sqlite-store)                           | `AztecAsyncKVStore`   | [sqlite-store.md](sqlite-store.md)           |
 
 ### Aztec Forks
 
 | Package                            | Upstream            | Documentation                         |
 | ---------------------------------- | ------------------- | ------------------------------------- |
-| [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](./FOUNDATION.md) |
+| [`foundation`](../../packages/mobile/aztec/foundation) | `@aztec/foundation` | [foundation.md](foundation.md) |
 
 `@aztec/pxe` is consumed straight from upstream npm; proving-progress emits live in
 `@obsidion/aztec-react-native-prover`, `ObsidionWallet.sendTx`, and `ProvenTx.send`. See
@@ -271,7 +274,7 @@ Key configuration files:
 - `wallet-mobile/mocks/` - Mock implementations for Node.js modules
 - `wallet-mobile/src/polyfills.ts` - Runtime global polyfills
 
-See [METRO_AND_POLYFILLS.md](./METRO_AND_POLYFILLS.md) for detailed documentation.
+See [metro-polyfills.md](metro-polyfills.md) for detailed documentation.
 
 ---
 
@@ -280,16 +283,16 @@ See [METRO_AND_POLYFILLS.md](./METRO_AND_POLYFILLS.md) for detailed documentatio
 | Document                                                | Description                                |
 | ------------------------------------------------------- | ------------------------------------------ |
 | [QUICK_START.md](./QUICK_START.md)                 | Build instructions and setup guide         |
-| [METRO_AND_POLYFILLS.md](./METRO_AND_POLYFILLS.md) | Metro config, resolvers, and Node.js mocks |
-| [BBJS.md](./BBJS.md)                               | bb-rn.js JSI module and upstream diff      |
-| [FOUNDATION.md](./FOUNDATION.md)                   | Foundation fork details                    |
-| [GOOGLE_SIGNIN_IOS.md](./GOOGLE_SIGNIN_IOS.md)     | Native Google Sign-In setup for iOS        |
-| [SIMULATOR.md](./SIMULATOR.md)                     | Simulator fork and ACVMRNSimulator         |
+| [metro-polyfills.md](metro-polyfills.md) | Metro config, resolvers, and Node.js mocks |
+| [bb-rn-js.md](bb-rn-js.md)                               | bb-rn.js JSI module and upstream diff      |
+| [foundation.md](foundation.md)                   | Foundation fork details                    |
+| [sign-in-with-google.md](sign-in-with-google.md)     | Native Google Sign-In setup for iOS        |
+| [circuit-simulator.md](circuit-simulator.md)                     | Simulator fork and ACVMRNSimulator         |
 | [PXE.md](./PXE.md)                                 | Upstream PXE consumption + externalized proving-progress |
-| [PROVER.md](./PROVER.md)                           | React Native prover implementation         |
-| [STORE.md](./STORE.md)                             | SQLite store implementation                |
-| [ACVM_RN.md](./ACVM_RN.md)                         | ACVM JSI native module                     |
-| [NOIRC_ABI_RN.md](./NOIRC_ABI_RN.md)               | Noir ABI JSI native module                 |
+| [native-prover.md](native-prover.md)                           | React Native prover implementation         |
+| [sqlite-store.md](sqlite-store.md)                             | SQLite store implementation                |
+| [acvm_rn_js.md](acvm_rn_js.md)                         | ACVM JSI native module                     |
+| [noirc_abi_rn.md](noirc_abi_rn.md)               | Noir ABI JSI native module                 |
 
 ---
 

@@ -1,3 +1,6 @@
+---
+title: Foundation
+---
 # Foundation
 
 Mobile fork of `@aztec/foundation` adapted for React Native.
