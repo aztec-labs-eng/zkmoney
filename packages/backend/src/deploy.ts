@@ -168,6 +168,50 @@ async function loadRegistryIntoContractService(
 }
 
 /**
+ * Checkpoint the registry file to S3 immediately. Gated on REGISTRY_S3_BUCKET
+ * (set by CI deploy workflows; unset locally). The local file alone is not
+ * crash-safe on CI — the runner's filesystem dies with the job, so a mid-run
+ * crash orphans every contract deployed since job start. Checkpointing after
+ * every save shrinks that window to "since the last contract".
+ *
+ * Writes the versioned key only (latest.json is flipped exclusively by the
+ * workflow's success path, so consumers never see a partial registry) with
+ * no-store so CloudFront can't cache a partial against the immutable final.
+ *
+ * Best-effort by design: the contract IS deployed and the local file has it;
+ * failing the run over an S3 blip would cause the very orphaning this
+ * prevents. The workflow's if:always() persist step is the end-of-job
+ * backstop for missed checkpoints.
+ */
+function checkpointRegistryToS3(registryPath: string, version: string): void {
+  const bucket = process.env.REGISTRY_S3_BUCKET
+  if (!bucket) return
+  try {
+    // Shell out to the AWS CLI (present on runners, same credential chain)
+    // rather than adding an SDK dependency for one call.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { execFileSync } = require("child_process") as typeof import("child_process")
+    execFileSync(
+      "aws",
+      [
+        "s3", "cp", registryPath,
+        `s3://${bucket}/addresses/${version}.json`,
+        "--content-type", "application/json",
+        "--cache-control", "no-store",
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    )
+    console.log(`   ☁️  Checkpointed registry to s3://${bucket}/addresses/${version}.json`)
+  } catch (err) {
+    console.warn(
+      `   ⚠️  S3 registry checkpoint failed (continuing; end-of-job persist is the backstop): ${
+        err instanceof Error ? err.message : err
+      }`,
+    )
+  }
+}
+
+/**
  * Save deployment progress to registry immediately after each deployment
  * This ensures crash recovery - if the script fails, we don't lose deployed contracts
  */
@@ -210,9 +254,11 @@ function saveDeploymentProgress(
     artifactHash,
   }
 
-  // Write immediately
+  // Write immediately, locally and (on CI) to S3 — each deployed contract
+  // must be durable the moment it exists, or a runner death orphans it.
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
 }
 
 function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
@@ -292,6 +338,7 @@ function savePaylinkClassIds(
 
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved paylink class ids (${network}) to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
 }
 
 /**

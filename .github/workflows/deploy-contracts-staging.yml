@@ -190,6 +190,12 @@ jobs:
         env:
           NETWORK: testnet
           USE_HARDCODED_ARTIFACT: "true"
+          # Enables deploy.ts's per-contract S3 checkpointing (unset locally =
+          # no S3 writes from laptop runs). Each deployed contract is durable
+          # in s3://<bucket>/addresses/<version>.json the moment it exists, so
+          # a runner death mid-run orphans at most the contract in flight; the
+          # restore step above resumes the next run from the checkpoint.
+          REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
         run: |
           set -euo pipefail
           args=(--network testnet --version "${{ inputs.version }}")
