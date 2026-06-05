@@ -84,7 +84,7 @@ beforeAll(async () => {
   userStore = new PgUserStore(getPool())
   stealthStore = new PgStealthAddressStore(getPool())
 
-  const built = createApp(config())
+  const built = await createApp(config())
   shutdown = built.shutdown
   await new Promise<void>((resolve) => {
     server = built.app.listen(0, () => {

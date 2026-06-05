@@ -4,20 +4,44 @@
  * Signs responses so the on-chain resolver can verify them.
  * Signature covers: keccak256(resolverAddress || extraData || depositAddress || expires)
  * with EIP-191 prefix ("\x19Ethereum Signed Message:\n32").
+ *
+ * Signer source is decided at construction time from GatewayConfig:
+ *   - `signerPrivateKey` set -> viem privateKeyToAccount (dev tier)
+ *   - `signerKmsKeyArn` set  -> AWS KMS via kmsAccount.ts (staging / prod)
+ *
+ * Either way, the resulting viem LocalAccount has the same signMessage
+ * shape; the on-chain resolver can't tell which signer produced the
+ * signature.
  */
 
 import { privateKeyToAccount } from "viem/accounts"
+import type { LocalAccount } from "viem"
 import { keccak256, encodePacked, hexToBytes } from "viem"
 
 import type { GatewayConfig } from "../utils/config.js"
+import { createKmsAccount } from "../utils/kmsAccount.js"
 
 export class SigningService {
-  private account: ReturnType<typeof privateKeyToAccount>
+  private account: LocalAccount
   private resolverAddress: `0x${string}`
 
-  constructor(config: GatewayConfig) {
-    this.account = privateKeyToAccount(config.signerPrivateKey)
-    this.resolverAddress = config.resolverAddress
+  private constructor(account: LocalAccount, resolverAddress: `0x${string}`) {
+    this.account = account
+    this.resolverAddress = resolverAddress
+  }
+
+  static async create(config: GatewayConfig): Promise<SigningService> {
+    let account: LocalAccount
+    if (config.signerKmsKeyArn) {
+      account = await createKmsAccount({ keyArn: config.signerKmsKeyArn })
+    } else if (config.signerPrivateKey) {
+      account = privateKeyToAccount(config.signerPrivateKey)
+    } else {
+      throw new Error(
+        "SigningService.create: neither signerKmsKeyArn nor signerPrivateKey set on config",
+      )
+    }
+    return new SigningService(account, config.resolverAddress)
   }
 
   /** The signer's address — must match what's set on the on-chain resolver */

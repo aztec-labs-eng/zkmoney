@@ -561,7 +561,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       TAG_RESOLVER_ONLY: false,
     }
 
-    const gatewayResult = createGatewayApp(gatewayConfig)
+    const gatewayResult = await createGatewayApp(gatewayConfig)
     sweepPoller = gatewayResult.sweepPoller
     stealthStore = gatewayResult.stealthStore
 
