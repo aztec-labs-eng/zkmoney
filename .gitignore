@@ -42,6 +42,9 @@ packages/contracts/src/artifacts/target/
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/email-registry/data/
 packages/backend/ens-gateway/data/
+# Per-run deploy output (uploaded as a workflow artifact; a committed copy
+# makes failed runs lie in the workflow summary)
+packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
 packages/backend/paylinkStorage/data/
 packages/wallet-web/public/*.wasm
 

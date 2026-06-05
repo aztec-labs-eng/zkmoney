@@ -9,6 +9,12 @@ azs                   = ["eu-west-2a", "eu-west-2b"]
 service_domain_suffix = "staging.zk.money"
 service_domain_zone   = "staging.zk.money"
 
+# ENS DNS-import anchor — staging deployer address for _ens.staging.zk.money TXT.
+# Derive (never expose the key itself):
+#   cast wallet address "$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)"
+# After apply, read ens_anchor_zone_ds_record output and set staging_subzone_ds_record in iac/dns tfvars.
+# ens_anchor_owner_address = "0x..."
+
 # ACM certificates are now provisioned in iac/envs/staging/main.tf
 # (aws_acm_certificate.alb in eu-west-2, aws_acm_certificate.edge in
 # us-east-1). The hosted zone for service_domain_zone must exist for

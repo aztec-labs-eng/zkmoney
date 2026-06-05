@@ -19,9 +19,17 @@ on:
   workflow_dispatch:
 
 env:
-  # Staging gets its own ENS name to avoid colliding with dev / mainnet.
-  ENS_LABEL: zkmon-staging
-  ENS_SUBDOMAIN: kz
+  # DNS-import mode: staging claims its own DNSSEC-signed DNS name through
+  # the Sepolia DNSRegistrar (proveAndClaimWithResolver) — v1 .eth
+  # registration is frozen on Sepolia, and this is the prod-endgame
+  # mechanism anyway (mainnet later claims zk.money the same way). The
+  # wildcard resolver sits directly on the claimed name: users resolve
+  # alice.staging.zk.money, no subdomain level.
+  # Prereqs (DNS infra lives on the dns-setup branch; spec in
+  # staging-zone-dnssec.md there):
+  #   - staging.zk.money zone signed, DS published at every parent cut
+  #   - _ens.staging.zk.money TXT = a=<staging deployer address>
+  ENS_NAME: staging.zk.money
   # MUST match the Route53 record for ens-gateway.<service_domain_suffix>.
   # Baked into the OffchainResolver constructor on-chain; a wrong domain
   # bricks every external CCIP-Read resolution.
@@ -46,7 +54,7 @@ jobs:
     name: Deploy L1 ENS resolver
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 30 # commit-reveal wait + a few txs
+    timeout-minutes: 30 # DoH proof fetch + claim tx + resolver deploy
     steps:
       - uses: actions/checkout@v4
 
@@ -230,8 +238,8 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "|---|---|"
-            echo "| Parent name | \`$parent\` |"
-            echo "| Resolver-bound subdomain | \`$domain\` |"
+            echo "| Claimed name | \`$parent\` |"
+            echo "| Resolver-bound name (wildcard \`*.\` under it) | \`$domain\` |"
             echo "| OffchainResolver | \`$resolver\` |"
             echo "| Gateway signer (KMS) | \`$signer\` |"
             echo "| Embedded gateway URL | \`$gw\` |"

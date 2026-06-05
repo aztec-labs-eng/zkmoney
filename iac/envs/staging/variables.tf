@@ -68,6 +68,17 @@ variable "service_domain_zone" {
   type        = string
 }
 
+variable "ens_anchor_owner_address" {
+  description = "Ethereum address for the `_ens.<service_domain_zone>` TXT record (`a=<address>`). The ENS DNSRegistrar assigns ENS ownership of the claimed name to this address, and deploy-ens-staging must send the claim tx FROM it — so it must be the staging deployer EOA. Derive: cast wallet address \"$(aws ssm get-parameter --name /obsidion/staging/deploy/DEPLOYER_PRIVATE_KEY --with-decryption --query Parameter.Value --output text)\". Empty (default) skips the record so plans stay green pre-derivation."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.ens_anchor_owner_address == "" || can(regex("^0x[0-9a-fA-F]{40}$", var.ens_anchor_owner_address))
+    error_message = "Must be a 0x-prefixed 20-byte hex Ethereum address, or empty to skip the TXT record."
+  }
+}
+
 # cloudfront_certificate_arn_us_east_1 is no longer an input — main.tf
 # provisions the cert in us-east-1 via aws_acm_certificate.edge + DNS
 # validation against service_domain_zone (same SAN as the ALB cert).

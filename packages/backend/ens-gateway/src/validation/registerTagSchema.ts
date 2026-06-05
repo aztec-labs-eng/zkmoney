@@ -1,5 +1,11 @@
 import { z } from "zod"
-import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, TAG_REGEX, ETH_ADDRESS_REGEX } from "./shared.js"
+import {
+  L2_ADDRESS_REGEX,
+  HEX_PREFIX_REGEX,
+  TAG_REGEX,
+  ETH_ADDRESS_REGEX,
+  RESERVED_TAGS,
+} from "./shared.js"
 
 export const registerTagSchema = z.object({
   // Required fields
@@ -18,7 +24,8 @@ export const registerTagSchema = z.object({
         .min(3, "Tag must be at least 3 characters")
         .max(32, "Tag must be at most 32 characters")
         .regex(TAG_REGEX, "Tag must be alphanumeric with hyphens, no leading/trailing hyphens"),
-    ),
+    )
+    .refine((tag) => !RESERVED_TAGS.has(tag), "This tag is reserved"),
   l2Address: z
     .string()
     .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),
