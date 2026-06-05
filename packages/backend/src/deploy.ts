@@ -258,6 +258,43 @@ function saveL1Addresses(
 }
 
 /**
+ * Save paylink class ids to the registry under the version section, keyed by
+ * network. Class ids are deploy outputs — tier-specific USDC/emailRegistry
+ * addresses are baked into the paylink bytecode, so each tier's registry is
+ * the only place they can live coherently. The core/constants snapshot
+ * remains as a sandbox/local fallback until consumers migrate to reading
+ * these from the registry.
+ *
+ * Safe alongside contract entries: loadRegistryIntoContractService only
+ * consumes entries with an `address` field and skips this one.
+ */
+function savePaylinkClassIds(
+  network: string,
+  classIds: Record<string, string>,
+  options: DeployOptions,
+): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+
+  let registry: Record<string, any> = {}
+  try {
+    if (existsSync(registryPath)) {
+      registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    }
+  } catch {
+    console.warn(`Could not read existing registry, creating new one`)
+  }
+
+  if (!registry[options.version]) {
+    registry[options.version] = {}
+  }
+  const section = (registry[options.version].paylinkClassIds ??= {})
+  section[network] = { ...section[network], ...classIds }
+
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved paylink class ids (${network}) to registry`)
+}
+
+/**
  * Setup fee payment method for deployments
  *
  * Priority:
@@ -996,6 +1033,7 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+  savePaylinkClassIds(network, classIds, options)
   await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
@@ -2198,6 +2236,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           skipped: false,
         })
       }
+
+      // Persist class ids where the deploy's other outputs live. The
+      // constants snapshot rewrite below is useless on CI (the runner's
+      // file edit is discarded); the registry upload is what survives.
+      savePaylinkClassIds(network, classIds, options)
 
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
       // that compile paylinks but don't trigger the USDC/emailRegistry

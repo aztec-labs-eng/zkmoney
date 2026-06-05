@@ -165,6 +165,26 @@ jobs:
           fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
           fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
 
+      # Crash recovery, part 1: deploy.ts checkpoints every deployed contract
+      # into the local registry file, but the runner's filesystem dies with
+      # the job — a mid-run crash used to orphan everything deployed so far
+      # (and re-runs redeployed + re-bridged fee juice from scratch). Restore
+      # the previous attempt's checkpoint for this version, if one exists, so
+      # deploy.ts's idempotency picks up where it left off.
+      - name: Restore registry progress from S3
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+          if aws s3 cp "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" "$dst"; then
+            echo "Restored prior progress for ${{ inputs.version }}"
+            jq -r --arg v "${{ inputs.version }}" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
+          else
+            echo "No prior object for ${{ inputs.version }} — starting from the committed registry"
+          fi
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
       - name: Deploy
         working-directory: packages/backend
         env:
@@ -180,6 +200,34 @@ jobs:
             args+=(--dryRun)
           fi
           pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      # The OIDC session from the start of the job can outlive its 1h token
+      # on long deploys; refresh so the persist/upload steps can't fail auth.
+      - name: Refresh AWS credentials
+        if: ${{ always() && inputs.dry_run != true }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      # Crash recovery, part 2: persist the checkpoint EVEN WHEN the deploy
+      # fails, to the versioned key only. latest.json (the pointer consumers
+      # follow) is still flipped exclusively by the success-only step below,
+      # so a partial checkpoint is never served to consumers. no-store keeps
+      # CloudFront from caching a partial file against the versioned key
+      # before the immutable final upload lands.
+      - name: Persist registry progress to S3
+        if: ${{ always() && inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          src=packages/backend/address-registry/deployed-contracts.json
+          [ -f "$src" ] || { echo "no registry file produced — nothing to persist"; exit 0; }
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" \
+            --content-type application/json \
+            --cache-control "no-store"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}
