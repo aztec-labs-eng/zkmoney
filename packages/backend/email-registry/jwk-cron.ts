@@ -39,9 +39,13 @@ async function main() {
   // Pull ADMIN_SECRET_KEY from AWS Secrets Manager when running as a deployed
   // worker. No-op when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev).
   if (process.env.OBSIDION_TIER) {
+    // Load the email-registry bundle (not a separate jwk one): the cron
+    // shares the EmailRegistry Postgres DB with the HTTP service, so it
+    // needs the same DATABASE_URL. Without it, db/index.ts falls back to
+    // localhost:5433 and the JWK read fails with ECONNREFUSED.
     await loadSecretsIntoEnv({
       environment: process.env.OBSIDION_TIER as SecretsEnvironment,
-      service: "email-registry-jwk",
+      service: "email-registry",
     })
   }
 

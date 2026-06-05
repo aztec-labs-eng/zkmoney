@@ -603,7 +603,8 @@ module "email_registry_jwk_cron" {
     ONE_SHOT = "true"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry-jwk"].arn_pattern, module.secrets["email-registry-jwk"].path_arn]
+  # Reads the email-registry bundle for DATABASE_URL (shared EmailRegistry DB).
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
 
   vpc_id                      = module.core.vpc_id
   subnet_ids                  = module.core.private_subnet_ids
@@ -1083,7 +1084,8 @@ data "aws_iam_policy_document" "staging_deploy" {
   }
 
   # Deploy workflow builds zips and pushes via update-function-code directly;
-  # TF drifts until tfvars are updated. Operationally acceptable.
+  # the lambda modules ignore_changes on the zip attrs so applies never
+  # regress the code (CI owns code, TF owns structure).
   statement {
     actions = [
       "lambda:UpdateFunctionCode",
