@@ -164,6 +164,10 @@ jobs:
             if [ -n "$alias" ]; then echo "$alias=$v" >> "$GITHUB_ENV"; fi
           }
           fetch /obsidion/dev/common/ ADMIN_SECRET_KEY
+          # PasswordFPC (Step D3) bakes this into the contract immutably and
+          # fail-closes (assertFpcPassword) if it's missing — so the contracts
+          # deploy must load it, not just the backend-services deploy.
+          fetch /obsidion/dev/common/ FPC_PASSWORD
           fetch /obsidion/dev/common/ L1_RPC_URL L1_RPC_URL_TESTNET
           fetch /obsidion/dev/deploy/ L1_PRIVATE_KEY
           fetch /obsidion/dev/deploy/ DEPLOYER_PRIVATE_KEY
@@ -207,10 +211,18 @@ jobs:
           USE_HARDCODED_ARTIFACT: "true"
         run: |
           set -euo pipefail
-          # --tokens USDC is required: deploy.ts skips USDC + bridge otherwise.
-          args=(--network testnet --version "${{ inputs.version }}" --tokens USDC)
-          if [ -n "${{ inputs.includes }}" ]; then
-            args+=(--includes "${{ inputs.includes }}")
+          args=(--network testnet --version "${{ inputs.version }}")
+          # --tokens USDC drives Step F (USDC + bridge). It is gated ONLY on
+          # --tokens (not on --includes), so a scoped --includes run that omits
+          # USDC must NOT pass it — otherwise Step F runs against the existing
+          # USDC/assertedToken. Add it only on a full deploy or when USDC is
+          # explicitly included.
+          includes="${{ inputs.includes }}"
+          if [ -z "$includes" ] || [[ ",$includes," == *",USDC,"* ]]; then
+            args+=(--tokens USDC)
+          fi
+          if [ -n "$includes" ]; then
+            args+=(--includes "$includes")
           fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             args+=(--dryrun)
