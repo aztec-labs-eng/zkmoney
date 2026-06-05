@@ -302,7 +302,12 @@ export async function createRelayerBackend(
 
   const networkType: Network = config.network ?? Network.SANDBOX
 
-  // Initialize ContractService singleton
+  // Initialize ContractService singleton. Pass the address-registry URL (6th
+  // arg) and fetch it, exactly like the JWK cron — without this the instance
+  // only knows the two manual overrides below, so resolvePasswordFpc can't find
+  // the PasswordFPC (or any other registry contract) and fails closed. Only
+  // reachable on testnet+ (sandbox skips the PasswordFPC block), which is why
+  // it didn't surface until the staging bring-up.
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
   const contractService = ContractService.getInstance(
     storage,
@@ -313,7 +318,9 @@ export async function createRelayerBackend(
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     },
+    process.env.ADDRESS_REGISTRY_URL,
   )
+  await contractService.fetchAddressesForRegistry()
 
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
