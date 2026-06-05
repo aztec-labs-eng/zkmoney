@@ -213,7 +213,7 @@ jobs:
             args+=(--includes "${{ inputs.includes }}")
           fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then
-            args+=(--dryrun)
+            args+=(--dryRun)
           fi
           if [ "${{ inputs.deploy_l1 }}" = "true" ]; then
             args+=(--deployL1)

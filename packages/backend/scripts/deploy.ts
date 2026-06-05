@@ -75,6 +75,7 @@ const { values } = parseArgs({
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
     allowStalePaylinkClassIds: { type: "boolean", default: false },
+    dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -108,6 +109,9 @@ Options:
   --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
                               normally fires when USDC or emailRegistry is redeployed.
                               Operator override only — leaves @obsidion/core/constants stale.
+  --dryRun                    Print the resolved deploy params and exit before any
+                              network calls or contract deployments. Use to verify
+                              workflow inputs before a real apply.
   -h, --help                  Show this help message
 
 Available Contracts:
@@ -165,6 +169,36 @@ const deployTokens = values.tokens?.flatMap((v) => String(v).split(","))
 
 // Run deployment
 async function main() {
+  if (values.dryRun) {
+    console.log("=".repeat(60))
+    console.log("DRY RUN — no contracts will be deployed.")
+    console.log("=".repeat(60))
+    console.log(JSON.stringify(
+      {
+        network,
+        version: values.version,
+        includes,
+        excludes,
+        forceRedeploy: Boolean(values.force),
+        deployL1: Boolean(values.deployL1),
+        deployLocalTokens: Boolean(values.deployTokens),
+        deployTokens,
+        nodeUrl: values.nodeUrl,
+        l1RpcUrl: values.l1RpcUrl,
+        l1ChainId: values.l1ChainId,
+        registryPath: values.registryPath,
+        recompilePaylinks: Boolean(values.recompilePaylinks),
+        allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
+        // Secrets intentionally redacted.
+        adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
+        adminSalt: values.adminSalt ? "<set>" : undefined,
+      },
+      null,
+      2,
+    ))
+    process.exit(0)
+  }
+
   try {
     const summary = await deployContracts({
       network,
