@@ -103,6 +103,10 @@ async function main() {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     },
+    // Tier registry URL. Without it ContractService falls back to the
+    // @obsidion/core constants default and silently syncs JWKs into the
+    // WRONG tier's EmailRegistry contract.
+    process.env.ADDRESS_REGISTRY_URL,
   )
 
   await contractService.fetchAddressesForRegistry()
