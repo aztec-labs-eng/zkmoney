@@ -138,6 +138,16 @@ COPY vendor vendor
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm --filter @obsidion/sdk build
 
+# l1-bridge's own forge artifacts are a RUNTIME dependency (ens-gateway +
+# bridge-relayer read out/StealthDeposit.sol/StealthDeposit.json's CREATE2
+# init bytecode at boot via l1-bridge/src/create2.ts). The sdk chain never
+# builds them (build-oxide-tee only covers vendor/oxide). Artifact-aware,
+# same as the rest of this stage: skip when the context already carries a
+# runner-built out/ (staging), build in-container otherwise (dev).
+RUN if [ ! -f packages/l1-bridge/out/StealthDeposit.sol/StealthDeposit.json ]; then \
+      cd packages/l1-bridge && forge build; \
+    fi
+
 # ── Stage 3: runtime ─────────────────────────────────────────────────────────
 # Minimal final image. Same node base + tsx (already in node_modules); no
 # additional toolchain.

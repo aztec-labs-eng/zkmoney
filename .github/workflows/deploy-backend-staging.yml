@@ -166,6 +166,17 @@ jobs:
       - name: Build workspace dists
         run: pnpm --filter @obsidion/sdk build
 
+      # l1-bridge's own forge artifacts (out/) are a RUNTIME dependency:
+      # ens-gateway + bridge-relayer load StealthDeposit.json's CREATE2 init
+      # bytecode at boot (l1-bridge/src/create2.ts). Nothing in the sdk build
+      # chain produces them (build-oxide-tee only forge-builds vendor/oxide),
+      # so build here — the artifacts ride the docker context into the image.
+      - name: Init l1-bridge forge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
+      - name: Build l1-bridge forge artifacts
+        run: pnpm --filter @obsidion/l1-bridge build:contracts
+
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
