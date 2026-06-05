@@ -1,4 +1,4 @@
-
+# Obsidion Wallet — Technical Design
 
 Aztec-based privacy wallet. Mobile-first (full PXE on-device with native ZK proving), backed by a small fleet of Express services and a Solidity L1 bridge.
 
