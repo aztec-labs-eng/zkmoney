@@ -247,7 +247,7 @@ module "fees" {
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["fees"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["fees"].arn_pattern, module.secrets["fees"].path_arn]
 
   listener_rule = {
     host_headers = ["fees.${var.service_domain_suffix}"]
@@ -321,7 +321,7 @@ module "ens_gateway" {
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["ens-gateway"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["ens-gateway"].arn_pattern, module.secrets["ens-gateway"].path_arn]
 
   listener_rule = {
     # CloudFront fronts this; the ALB host is internal-only, but we still
@@ -411,7 +411,7 @@ module "ens_gateway_poller" {
   # Same secret bundle as the HTTP service — both processes read DATABASE_URL,
   # RELAYER_URL, L1_RPC_URL, and the KMS key ARN. The poller ignores any
   # HTTP-only keys.
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["ens-gateway"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["ens-gateway"].arn_pattern, module.secrets["ens-gateway"].path_arn]
 
   vpc_id                      = module.core.vpc_id
   subnet_ids                  = module.core.private_subnet_ids
@@ -555,7 +555,7 @@ module "bridge_relayer" {
     SWEEP_CONCURRENCY = "1"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["bridge-relayer"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["bridge-relayer"].arn_pattern, module.secrets["bridge-relayer"].path_arn]
 
   vpc_id                      = module.core.vpc_id
   subnet_ids                  = module.core.private_subnet_ids
@@ -629,7 +629,7 @@ module "email_registry" {
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry"].arn_pattern, module.secrets["email-registry"].path_arn]
 
   listener_rule = {
     host_headers = ["email-registry.${var.service_domain_suffix}"]
@@ -684,7 +684,7 @@ module "email_registry_jwk_cron" {
     ONE_SHOT = "true"
   }
 
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["email-registry-jwk"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["email-registry-jwk"].arn_pattern, module.secrets["email-registry-jwk"].path_arn]
 
   vpc_id                      = module.core.vpc_id
   subnet_ids                  = module.core.private_subnet_ids
@@ -728,7 +728,7 @@ module "mailgun_consumer" {
   runtime         = "nodejs22.x"
 
   queue_arn           = module.mailgun_queue.arn
-  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["mailgun-deliver"].arn_pattern]
+  runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["mailgun-deliver"].arn_pattern, module.secrets["mailgun-deliver"].path_arn]
 
   env = {
     OBSIDION_SECRETS_SOURCE = "aws"

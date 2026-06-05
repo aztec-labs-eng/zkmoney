@@ -55,6 +55,7 @@ data "aws_iam_policy_document" "task" {
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
+      "ssm:GetParametersByPath",
       "ssm:DescribeParameters",
     ]
     resources = var.runtime_secret_arns
