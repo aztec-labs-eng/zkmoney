@@ -14,6 +14,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
+import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
@@ -189,8 +190,6 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
   try {
     // Shell out to the AWS CLI (present on runners, same credential chain)
     // rather than adding an SDK dependency for one call.
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const { execFileSync } = require("child_process") as typeof import("child_process")
     execFileSync(
       "aws",
       [
