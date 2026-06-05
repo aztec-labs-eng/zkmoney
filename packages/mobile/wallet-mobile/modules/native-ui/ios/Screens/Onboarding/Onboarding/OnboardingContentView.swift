@@ -407,7 +407,7 @@ struct OnboardingContentView: View {
                             if !viewModel.tagError.isEmpty {
                                 Text(viewModel.tagError)
                                     .font(.appBodySmall)
-                                    .foregroundColor(.red)
+                                    .foregroundColor(AppTheme.accentPink)
                                     .multilineTextAlignment(.leading)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -471,18 +471,21 @@ struct OnboardingContentView: View {
     }
 
     private var tagInputField: some View {
-        HStack(spacing: 0) {
+        let hasError = !viewModel.tagError.isEmpty
+        let tagColor = hasError ? AppTheme.accentPink : AppTheme.primaryText
+
+        return HStack(spacing: 0) {
             HStack(spacing: 4) {
                 Text("@")
                     .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
+                    .foregroundColor(tagColor)
 
                 TextField("", text: Binding(
                     get: { viewModel.tagInput },
                     set: { newValue in onTagInputChanged?(newValue.lowercased()) }
                 ))
                 .font(.appCardTitleMedium)
-                .foregroundColor(AppTheme.primaryText)
+                .foregroundColor(tagColor)
                 .tint(AppTheme.cardGradientStart)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
@@ -498,10 +501,10 @@ struct OnboardingContentView: View {
         }
         .padding(.vertical, 4)
         .padding(12)
-        .background(Color.white.opacity(0.05))
+        .background(hasError ? AppTheme.accentPink.opacity(0.1) : Color.white.opacity(0.05))
         .overlay(
             RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(viewModel.tagError.isEmpty ? Color.clear : Color.red, lineWidth: 1)
+                .strokeBorder(hasError ? AppTheme.accentPink : Color.clear, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -702,6 +705,22 @@ private struct ClaimTagAtShape: Shape {
     let vm = OnboardingViewModel()
     vm.step = "claimTag"
     vm.tagInput = "honktheg00se"
+    return OnboardingContentView(
+        viewModel: vm,
+        onNext: { print("next") },
+        onSkip: { print("skip") },
+        onCreateAccount: { print("create_account") },
+        onClaimTag: { print("claim_tag") },
+        onTagInputChanged: { v in print("tag_\(v)") },
+        onMaybeLater: { print("maybe_later") }
+    )
+}
+
+#Preview("Claim Tag — Error") {
+    let vm = OnboardingViewModel()
+    vm.step = "claimTag"
+    vm.tagInput = "mary"
+    vm.tagError = "Tag already taken, choose another"
     return OnboardingContentView(
         viewModel: vm,
         onNext: { print("next") },
