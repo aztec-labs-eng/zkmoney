@@ -226,6 +226,13 @@ module "fees" {
   name        = "fees"
   name_prefix = local.name_prefix
 
+  # SDK-loading service: boots @obsidion/sdk + contract artifacts through
+  # tsx. The 256/512 module defaults OOM-kill tsx's esbuild child at boot
+  # (EPIPE from the transform service). 2 GiB has headroom; do not shrink
+  # without watching CloudWatch container memory after a clean boot.
+  cpu    = 512
+  memory = 2048
+
   image          = "${module.ecr.url}:fees-${var.fees_image_tag}"
   container_port = 5040
 
@@ -282,6 +289,13 @@ module "ens_gateway" {
 
   name        = "ens-gateway"
   name_prefix = local.name_prefix
+
+  # SDK-loading service: boots @obsidion/sdk + contract artifacts through
+  # tsx. The 256/512 module defaults OOM-kill tsx's esbuild child at boot
+  # (EPIPE from the transform service). 2 GiB has headroom; do not shrink
+  # without watching CloudWatch container memory after a clean boot.
+  cpu    = 512
+  memory = 2048
 
   image          = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
   container_port = 5030
@@ -369,6 +383,13 @@ module "ens_gateway_poller" {
 
   name        = "ens-gateway-poller"
   name_prefix = local.name_prefix
+
+  # SDK-loading service: boots @obsidion/sdk + contract artifacts through
+  # tsx. The 256/512 module defaults OOM-kill tsx's esbuild child at boot
+  # (EPIPE from the transform service). 2 GiB has headroom; do not shrink
+  # without watching CloudWatch container memory after a clean boot.
+  cpu    = 512
+  memory = 2048
 
   image   = "${module.ecr.url}:ens-gateway-${var.ens_gateway_image_tag}"
   command = ["node", "--import", "tsx", "poller.ts"]
@@ -504,6 +525,13 @@ module "bridge_relayer" {
   name        = "bridge-relayer"
   name_prefix = local.name_prefix
 
+  # SDK-loading service: boots @obsidion/sdk + contract artifacts through
+  # tsx. The 256/512 module defaults OOM-kill tsx's esbuild child at boot
+  # (EPIPE from the transform service). 2 GiB has headroom; do not shrink
+  # without watching CloudWatch container memory after a clean boot.
+  cpu    = 512
+  memory = 2048
+
   image          = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
   container_port = 3457
 
@@ -630,6 +658,13 @@ module "email_registry_jwk_cron" {
 
   name        = "email-registry-jwk-cron"
   name_prefix = local.name_prefix
+
+  # SDK-loading service: boots @obsidion/sdk + contract artifacts through
+  # tsx. The 256/512 module defaults OOM-kill tsx's esbuild child at boot
+  # (EPIPE from the transform service). 2 GiB has headroom; do not shrink
+  # without watching CloudWatch container memory after a clean boot.
+  cpu    = 512
+  memory = 2048
 
   image   = "${module.ecr.url}:email-registry-${var.email_registry_image_tag}"
   command = ["node", "--import", "tsx", "jwk-cron.ts"]
