@@ -17,8 +17,3 @@ output "dnssec_kms_key_arn" {
   description = "us-east-1 KMS key backing the KSK. Never delete while the DS record is published."
   value       = aws_kms_key.dnssec.arn
 }
-
-output "staging_ds_record" {
-  description = "DS record published in zk.money for the staging.zk.money KSK — for verification after apply. Use `dig staging.zk.money DS +short` to confirm it matches what the zone serves."
-  value       = aws_route53_key_signing_key.staging.ds_record
-}
