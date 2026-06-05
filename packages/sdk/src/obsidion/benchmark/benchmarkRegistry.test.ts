@@ -7,7 +7,7 @@
  * surfaces a single-leg orphan as incomplete, no false finalize / no leak).
  */
 import { describe, it, expect, beforeEach } from "vitest"
-import type { BenchmarkSample } from "@obsidion/core/types"
+import type { BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
 import {
   benchmarkRegistry,
   type ProveLegContribution,
@@ -112,5 +112,81 @@ describe("benchmarkRegistry", () => {
     expect(out).toHaveLength(1)
     benchmarkRegistry.abandon("done")
     expect(out).toHaveLength(1) // no spurious second sample
+  })
+})
+
+const SF_TEE: SimFunctionTiming[] = [
+  { name: "AssertedToken:transfer_private_to_private", witgenMs: 100, oracleMs: 10 },
+]
+const SF_PRE: SimFunctionTiming[] = [
+  { name: "ObsidionAccountAlphaSimulated:entrypoint", witgenMs: 50, oracleMs: 5 },
+]
+
+describe("benchmarkRegistry simFunctions passthrough (U3)", () => {
+  beforeEach(() => {
+    benchmarkRegistry.setSampleSink(undefined)
+  })
+
+  it("carries both legs' simFunctions onto the finalized sample", () => {
+    const out = collect()
+    benchmarkRegistry.contributeTee("both", { ...TEE, simFunctions: SF_TEE })
+    benchmarkRegistry.contributeProve("both", { ...PROVE, simFunctions: SF_PRE })
+    expect(out[0]!.simFunctions).toEqual({ tee: SF_TEE, preProve: SF_PRE })
+  })
+
+  it("omits the key for a leg whose simFunctions is undefined", () => {
+    const out = collect()
+    benchmarkRegistry.contributeTee("teeOnly", { ...TEE, simFunctions: SF_TEE })
+    benchmarkRegistry.contributeProve("teeOnly", PROVE) // no simFunctions
+    expect(out[0]!.simFunctions).toEqual({ tee: SF_TEE })
+    expect("preProve" in out[0]!.simFunctions!).toBe(false)
+  })
+
+  it("preserves a present-but-empty array (distinct from omitted)", () => {
+    const out = collect()
+    benchmarkRegistry.contributeTee("empty", { ...TEE, simFunctions: [] })
+    benchmarkRegistry.contributeProve("empty", { ...PROVE, simFunctions: SF_PRE })
+    expect(out[0]!.simFunctions).toEqual({ tee: [], preProve: SF_PRE })
+  })
+
+  it("omits simFunctions entirely when neither leg reports it (no {})", () => {
+    const out = collect()
+    benchmarkRegistry.contributeTee("none", TEE)
+    benchmarkRegistry.contributeProve("none", PROVE)
+    expect("simFunctions" in out[0]!).toBe(false)
+  })
+
+  it("orphan: TEE-only abandon carries the tee simFunctions, stays incomplete", () => {
+    const out = collect()
+    benchmarkRegistry.contributeTee("orphTee", { ...TEE, simFunctions: SF_TEE })
+    benchmarkRegistry.abandon("orphTee")
+    expect(out[0]!.status).toBe("incomplete")
+    expect(out[0]!.simFunctions).toEqual({ tee: SF_TEE })
+  })
+
+  it("orphan: prove-only abandon carries the preProve simFunctions", () => {
+    const out = collect()
+    benchmarkRegistry.contributeProve("orphPre", { ...PROVE, simFunctions: SF_PRE })
+    benchmarkRegistry.abandon("orphPre")
+    expect(out[0]!.status).toBe("incomplete")
+    expect(out[0]!.simFunctions).toEqual({ preProve: SF_PRE })
+  })
+
+  it("cap-eviction surfaces single-leg orphans carrying their simFunctions", () => {
+    const out = collect()
+    // MAX_PARTIALS is 32; pushing well past it with distinct single-leg ops
+    // evicts the oldest as incomplete orphans, each carrying its simFunctions.
+    // (Asserted on the orphans that carry simFunctions rather than an exact
+    // count — the registry is a process-wide singleton, so an unrelated prior
+    // test may leave its own simFunctions-less partial that also evicts here.)
+    for (let i = 0; i < 40; i++) {
+      benchmarkRegistry.contributeTee(`cap${i}`, { ...TEE, simFunctions: SF_TEE })
+    }
+    const evictedWithSf = out.filter((s) => s.simFunctions !== undefined)
+    expect(evictedWithSf.length).toBeGreaterThan(0)
+    for (const s of evictedWithSf) {
+      expect(s.status).toBe("incomplete")
+      expect(s.simFunctions).toEqual({ tee: SF_TEE })
+    }
   })
 })

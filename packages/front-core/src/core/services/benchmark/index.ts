@@ -2,3 +2,4 @@
 // the accumulator/serializer (U1) and the single-flight run driver (U6).
 export * from "./TxTimingBenchmark"
 export * from "./runTimingBenchmark"
+export * from "./BenchmarkRecorder"

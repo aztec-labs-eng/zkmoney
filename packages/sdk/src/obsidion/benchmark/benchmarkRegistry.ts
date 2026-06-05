@@ -10,13 +10,15 @@
 // Emits core DTOs only; never imports front-core. All public methods are
 // defensively wrapped — a benchmark bug must NEVER throw into the real send.
 
-import type { BenchmarkFlow, BenchmarkSample } from "@obsidion/core/types"
+import type { BenchmarkFlow, BenchmarkSample, SimFunctionTiming } from "@obsidion/core/types"
 
 /** TEE-leg contribution (phases 1a + 2), from `buildTeeOperation`. */
 export interface TeeLegContribution {
   flow: BenchmarkFlow
   simTee: number
   enclave: number
+  /** Per-function breakdown of the simTee sim; `undefined` when stats absent. */
+  simFunctions?: SimFunctionTiming[]
 }
 
 /** Prove-leg contribution (phases 1b + 3/4/5/6), from `sendTx` post-submit. */
@@ -30,6 +32,25 @@ export interface ProveLegContribution {
   unaccounted: number
   /** true when prove-side stats were missing — finalizes as `incomplete`. */
   incomplete: boolean
+  /** Per-function breakdown of the simPreProve sim; `undefined` when stats absent. */
+  simFunctions?: SimFunctionTiming[]
+}
+
+/**
+ * Assemble the optional `simFunctions` field from the two legs' per-function
+ * arrays. Returns `undefined` (→ omitted key, "no sim stats") when neither leg
+ * reported; otherwise an object with only the defined legs' keys (never `{}`,
+ * never a key set to `undefined`). A present-but-empty array is preserved.
+ */
+function buildSimFunctions(
+  tee: SimFunctionTiming[] | undefined,
+  preProve: SimFunctionTiming[] | undefined,
+): BenchmarkSample["simFunctions"] {
+  if (tee === undefined && preProve === undefined) return undefined
+  const out: NonNullable<BenchmarkSample["simFunctions"]> = {}
+  if (tee !== undefined) out.tee = tee
+  if (preProve !== undefined) out.preProve = preProve
+  return out
 }
 
 export type BenchmarkSampleSink = (sample: BenchmarkSample) => void
@@ -48,7 +69,7 @@ function finalize(tee: TeeLegContribution, prove: ProveLegContribution): Benchma
   const simulation = tee.simTee + prove.simPreProve
   const total =
     simulation + tee.enclave + prove.sync + prove.userWitgen + prove.kernelWitgen + prove.proving
-  return {
+  const sample: BenchmarkSample = {
     flow: prove.flow,
     phases: {
       simTee: tee.simTee,
@@ -65,6 +86,9 @@ function finalize(tee: TeeLegContribution, prove: ProveLegContribution): Benchma
     cold: false,
     status: prove.incomplete ? "incomplete" : "ok",
   }
+  const simFunctions = buildSimFunctions(tee.simFunctions, prove.simFunctions)
+  if (simFunctions) sample.simFunctions = simFunctions
+  return sample
 }
 
 /** Surface a single-leg orphan (abandoned / TTL-evicted) as `incomplete`. */
@@ -72,7 +96,7 @@ function finalizeOrphan(entry: PartialEntry): BenchmarkSample {
   const { tee, prove } = entry
   const simTee = tee?.simTee ?? 0
   const simPreProve = prove?.simPreProve ?? 0
-  return {
+  const sample: BenchmarkSample = {
     flow: prove?.flow ?? tee?.flow ?? "send",
     phases: {
       simTee,
@@ -90,6 +114,9 @@ function finalizeOrphan(entry: PartialEntry): BenchmarkSample {
     status: "incomplete",
     note: `orphan: missing ${tee ? "prove" : "tee"} leg`,
   }
+  const simFunctions = buildSimFunctions(tee?.simFunctions, prove?.simFunctions)
+  if (simFunctions) sample.simFunctions = simFunctions
+  return sample
 }
 
 class BenchmarkRegistry {

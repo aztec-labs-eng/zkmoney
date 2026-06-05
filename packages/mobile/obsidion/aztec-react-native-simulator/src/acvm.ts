@@ -20,6 +20,12 @@ import { provingProgress } from "@obsidion/proving-progress"
 let __protocolExecCount = 0
 let __protocolExecTotalMs = 0
 
+// TEMP investigation (reset_note_index ~5.5s "compute" anomaly): decompose the
+// executeUserCircuit witgen window into begin / resume(native) / oracle-resolve /
+// respPrep / deser so we can localize where the time actually goes. Flip to
+// false (or delete) once the anomaly is understood. One concise line per circuit.
+const ACVM_PERF_LOG = true
+
 /**
  * Locally-defined `AbortError` factory + `checkAbort()` helper for the
  * cancel/speed-up plan. Mirrors `makeAbortError()` from
@@ -190,6 +196,15 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     let oracleCallCount = 0
     let totalOracleTime = 0
+    let resumeTotal = 0 // Σ native resumeExecuteUserCircuit JSI time
+    let respPrepTotal = 0 // Σ oracle-response prep windows (incl. oracle resolution)
+    // Per-oracle-name resolution durations (ms), keyed by request name. Upstream
+    // `executePrivateFunction` reads this off the result as `acirExecutionResult.oracles`
+    // (private_execution.ts ~:113) and folds it into `FunctionTiming.oracles`, which
+    // the tx-timing benchmark sums into per-function `oracleMs`. We already measure
+    // each call below; without returning it the benchmark sees oracleMs=0 and
+    // attributes node-RPC wait to witgen. Shape: Record<name, { times: number[] }>.
+    const oracles: Record<string, { times: number[] }> = {}
 
     // TIME: Oracle loop
     while (!res.done) {
@@ -221,11 +236,16 @@ export class ACVMRNSimulator implements CircuitSimulator {
           throw new Error(`Oracle ${request.name} failed in ${funcName}: ${msg}`)
         }
         const t_oracle_call_end = performance.now()
+        // Record the per-call resolution time (includes node-RPC wait for
+        // getNotes / discovery / etc.) under its oracle name for the benchmark.
+        if (!oracles[request.name]) oracles[request.name] = { times: [] }
+        oracles[request.name].times.push(t_oracle_call_end - t_oracle_call_start)
         // console.log(
         //   `[Perf][Native][${funcName}] Oracle ${request.name}: ${(t_oracle_call_end - t_oracle_call_start).toFixed(1)}ms`,
         // );
       }
       const t_resp_prep_end = performance.now()
+      respPrepTotal += t_resp_prep_end - t_resp_prep_start
       // console.log(
       //   `[Perf][Native][${funcName}] Oracle responses prep (round ${oracleCallCount}): ${(t_resp_prep_end - t_resp_prep_start).toFixed(1)}ms`,
       // );
@@ -246,6 +266,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
         throw wrappedErr
       }
       const t_resume_end = performance.now()
+      resumeTotal += t_resume_end - t_resume_start
       // console.log(
       //   `[Perf][Native][${funcName}] resumeExecuteUserCircuit (round ${oracleCallCount}): ${(t_resume_end - t_resume_start).toFixed(1)}ms`,
       // );
@@ -286,9 +307,32 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     const t_total = performance.now() - t0
 
+    if (ACVM_PERF_LOG) {
+      const beginMs = t_begin_end - t_begin_start
+      const bytecodeMs = t_bytecode_end - t_bytecode_start
+      const deserMs = t_deser_end - t_deser_start
+      // Per-oracle-name resolution totals (the actual awaited oracle callback time).
+      let oracleResolveTotal = 0
+      const byName: string[] = []
+      for (const [name, { times }] of Object.entries(oracles)) {
+        const sum = times.reduce((a, b) => a + b, 0)
+        oracleResolveTotal += sum
+        byName.push(`${name}×${times.length}=${sum.toFixed(0)}`)
+      }
+      // gap = witgen window not in begin / resume / oracle-resolve / deser / bytecode.
+      const gap = t_total - beginMs - resumeTotal - oracleResolveTotal - deserMs - bytecodeMs
+      console.log(
+        `[ACVMPerf] ${funcName} total=${t_total.toFixed(0)} begin=${beginMs.toFixed(0)} ` +
+          `resume(native)=${resumeTotal.toFixed(0)} oracleResolve=${oracleResolveTotal.toFixed(0)} ` +
+          `respPrep=${respPrepTotal.toFixed(0)} deser=${deserMs.toFixed(0)} bytecode=${bytecodeMs.toFixed(0)} ` +
+          `gap=${gap.toFixed(0)} rounds=${oracleCallCount} | oracles: ${byName.join(" ") || "none"}`,
+      )
+    }
+
     return {
       partialWitness: partialWitnessMap,
       returnWitness: returnWitnessMap,
+      oracles,
     }
   }
 }

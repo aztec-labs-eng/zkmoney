@@ -1,12 +1,20 @@
 // On-device time-performance benchmark DTOs — pure data, zero runtime logic,
 // zero workspace deps (consistent with the @obsidion/core leaf invariant).
 //
-// Schema for the wallet tx-cycle time benchmark (docs/plans/2026-06-03-001).
+// Schema for the wallet tx-cycle time benchmark (docs/plans/2026-06-03-001;
+// per-function sim breakdown: docs/plans/2026-06-04-001).
 // Produced by @obsidion/sdk (extractor + per-op registry emit `BenchmarkSample`),
 // aggregated by @obsidion/front-core (`TxTimingBenchmark` accumulator +
 // serializer), and stamped + exported by wallet-mobile. Carries ONLY timing
 // scalars + sample/run metadata — never tx payload, address, recipient/amount,
 // txHash, oracle names, or RPC method names.
+//
+// One deliberate, bounded exception: `BenchmarkSample.simFunctions[].name`
+// carries a private function/circuit symbol — but ONLY a first-party
+// allowlisted one (else the redaction placeholder `"<non-allowlisted>"`). The
+// allowlist gate lives in the sdk extractor (`extractSimFunctions`), not here;
+// core stays a logic-free leaf. Oracle names and RPC method names remain
+// excluded; `oracleMs` is a nameless aggregate.
 
 /**
  * iOS `ProcessInfo.ThermalState` names — the only platform we capture today.
@@ -58,12 +66,35 @@ export interface PhaseDurations {
 }
 
 /**
+ * Per-function timing of one private function executed during a simulation
+ * sub-span. `name` is a first-party allowlisted symbol (e.g.
+ * `AssertedToken:transfer_private_to_private`) or `"<non-allowlisted>"` — the
+ * allowlist gate is enforced by the sdk extractor, never here. `witgenMs` is the
+ * upstream per-function witgen time; `oracleMs` is the aggregate oracle-resolution
+ * time (no oracle names). `oracleMs` is NOT a guaranteed subset of `witgenMs`
+ * (upstream may report witgen exclusive of nested calls), so consumers must not
+ * assume `oracleMs <= witgenMs`.
+ */
+export interface SimFunctionTiming {
+  name: string
+  witgenMs: number
+  oracleMs: number
+}
+
+/**
  * One benchmarked tx. `total` = the sum of the six headline phases
  * (`simulation + enclave + sync + userWitgen + kernelWitgen + proving`).
  * `unaccounted` is the prove-side `stats.unaccounted` passthrough (prove-leg
  * only). `cold` is **accumulator-assigned** (the first `ok` sample per flow
  * carries first-run CRS-init overhead and is dropped from the stats); emitters
  * leave it `false`. Carries no tx-identifying data.
+ *
+ * `simFunctions` is an OPTIONAL additive drill-down of the simulation phase: per
+ * private function, its witgen + aggregate oracle ms, split by sub-span (`tee` =
+ * `buildTeeOperation` sim, `preProve` = `sendTx` step-0 sim). A leg's key is
+ * present only when that simulation reported stats — an **omitted** key means
+ * "no sim stats available" while a **present empty array** means "stats observed,
+ * no rows". Its presence/absence never affects `status`.
  */
 export interface BenchmarkSample {
   flow: BenchmarkFlow
@@ -74,6 +105,7 @@ export interface BenchmarkSample {
   cold: boolean
   status: BenchmarkSampleStatus
   note?: string
+  simFunctions?: { tee?: SimFunctionTiming[]; preProve?: SimFunctionTiming[] }
 }
 
 /**

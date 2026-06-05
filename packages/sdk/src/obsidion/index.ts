@@ -25,6 +25,11 @@ export {
   type ProveLegContribution,
 } from "./benchmark/benchmarkRegistry.js"
 export { extractProveTimings, type ProveTimingScalars } from "./benchmark/proveTimingExtract.js"
+export {
+  extractSimFunctions,
+  normalizeFunctionName,
+  NON_ALLOWLISTED,
+} from "./benchmark/simFunctionExtract.js"
 // Cancel + Speed Up race types — re-exported from proving-progress
 // where the emit boundary owns them. See packages/proving-progress/src/race.ts.
 export type {

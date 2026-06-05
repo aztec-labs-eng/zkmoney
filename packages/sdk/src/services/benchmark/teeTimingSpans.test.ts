@@ -67,6 +67,39 @@ describe("TEE+prove leg correlation per flow (U3 acceptance)", () => {
     expect(new Set(out.map((s) => s.flow))).toEqual(new Set(FLOWS))
   })
 
+  it("threads each leg's simFunctions into the finalized sample's tee/preProve", () => {
+    const out: BenchmarkSample[] = []
+    benchmarkRegistry.setSampleSink((s) => out.push(s))
+
+    benchmarkRegistry.contributeTee("sf-op", {
+      flow: "send",
+      simTee: 3,
+      enclave: 8,
+      simFunctions: [
+        { name: "AssertedToken:transfer_private_to_private", witgenMs: 100, oracleMs: 9 },
+      ],
+    })
+    benchmarkRegistry.contributeProve("sf-op", {
+      flow: "send",
+      simPreProve: 5,
+      sync: 0,
+      userWitgen: 0,
+      kernelWitgen: 0,
+      proving: 0,
+      unaccounted: 0,
+      incomplete: false,
+      simFunctions: [{ name: "AssertedToken:publish_da", witgenMs: 30, oracleMs: 1 }],
+    })
+
+    expect(out).toHaveLength(1)
+    expect(out[0]!.simFunctions).toEqual({
+      tee: [{ name: "AssertedToken:transfer_private_to_private", witgenMs: 100, oracleMs: 9 }],
+      preProve: [{ name: "AssertedToken:publish_da", witgenMs: 30, oracleMs: 1 }],
+    })
+    // Absence is tolerated — a sample without the field is unaffected.
+    expect(out[0]!.status).toBe("ok")
+  })
+
   it("keeps two interleaved flows separate (no cross-contamination)", () => {
     const out: BenchmarkSample[] = []
     benchmarkRegistry.setSampleSink((s) => out.push(s))

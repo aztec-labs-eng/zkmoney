@@ -370,6 +370,7 @@ export type {
   BenchmarkFlow,
   BenchmarkSampleStatus,
   PhaseDurations,
+  SimFunctionTiming,
   BenchmarkSample,
   BenchmarkProvenance,
   PhaseStat,

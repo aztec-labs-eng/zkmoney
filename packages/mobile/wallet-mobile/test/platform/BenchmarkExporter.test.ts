@@ -8,11 +8,15 @@
  * (their modules are mocked here).
  */
 import { describe, it, expect, vi, beforeEach } from "vitest"
-import type { BenchmarkReport } from "@obsidion/core/types"
+import type { BenchmarkReport, BenchmarkSample } from "@obsidion/core/types"
 import { Share } from "react-native"
 
 vi.mock("react-native-fs", () => ({
-  default: { DocumentDirectoryPath: "/docs", writeFile: vi.fn().mockResolvedValue(undefined) },
+  default: {
+    DocumentDirectoryPath: "/docs",
+    writeFile: vi.fn().mockResolvedValue(undefined),
+    mkdir: vi.fn().mockResolvedValue(undefined),
+  },
 }))
 vi.mock("expo-device", () => ({ modelName: "iPhone17,1", osVersion: "26.4" }))
 vi.mock("expo-constants", () => ({
@@ -21,6 +25,7 @@ vi.mock("expo-constants", () => ({
 vi.mock("expo-clipboard", () => ({ setStringAsync: vi.fn().mockResolvedValue(true) }))
 vi.mock("@obsidion/front-core", () => ({
   serializeBenchmarkReport: vi.fn(() => ({ md: "# md-content", json: '{"sample":1}' })),
+  serializeBenchmarkSample: vi.fn(() => ({ md: "# tx-md", json: '{"tx":1}' })),
 }))
 vi.mock("@/config", () => ({ IS_TEST_ACCOUNT: false }))
 
@@ -30,7 +35,23 @@ import {
   buildBenchmarkProvenance,
   writeAndExportBenchmarkReport,
   copyBenchmarkReportToClipboard,
+  writeBenchmarkSampleFile,
+  postBenchmarkSample,
 } from "@/platform/benchmark/BenchmarkExporter"
+
+const ZERO_PHASES = {
+  simTee: 0,
+  simPreProve: 0,
+  simulation: 0,
+  enclave: 0,
+  sync: 0,
+  userWitgen: 0,
+  kernelWitgen: 0,
+  proving: 0,
+}
+function sampleFor(flow: BenchmarkSample["flow"], cold: boolean): BenchmarkSample {
+  return { flow, phases: ZERO_PHASES, total: 0, unaccounted: 0, cold, status: "ok" }
+}
 
 const report: BenchmarkReport = {
   provenance: {
@@ -95,5 +116,62 @@ describe("BenchmarkExporter", () => {
   it("copies the JSON report to the clipboard", async () => {
     await copyBenchmarkReportToClipboard(report)
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith('{"sample":1}')
+  })
+
+  it("writes a per-tx file under benchmark/<flow>/ for a non-cold sample", async () => {
+    const { mdPath, jsonPath } = await writeBenchmarkSampleFile(
+      sampleFor("send", false),
+      report.provenance,
+      1780000111111,
+    )
+    expect(RNFS.mkdir).toHaveBeenCalledWith("/docs/benchmark/send")
+    expect(mdPath).toBe("/docs/benchmark/send/tx-1780000111111.md")
+    expect(jsonPath).toBe("/docs/benchmark/send/tx-1780000111111.json")
+    expect(RNFS.writeFile).toHaveBeenCalledWith(mdPath, "# tx-md", "utf8")
+    expect(RNFS.writeFile).toHaveBeenCalledWith(jsonPath, '{"tx":1}', "utf8")
+  })
+
+  it("folders a cold sample under benchmark/cold-<flow>/", async () => {
+    const { mdPath } = await writeBenchmarkSampleFile(
+      sampleFor("paylink-create", true),
+      report.provenance,
+      1780000222222,
+    )
+    expect(RNFS.mkdir).toHaveBeenCalledWith("/docs/benchmark/cold-paylink-create")
+    expect(mdPath).toBe("/docs/benchmark/cold-paylink-create/tx-1780000222222.md")
+  })
+
+  it("postBenchmarkSample POSTs flow/cold/ts/md/json to the receiver URL", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
+    vi.stubGlobal("fetch", fetchMock)
+    try {
+      await postBenchmarkSample(
+        sampleFor("withdraw", false),
+        report.provenance,
+        "http://10.0.0.5:7331",
+        1780000333333,
+      )
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      const [url, init] = fetchMock.mock.calls[0]!
+      expect(url).toBe("http://10.0.0.5:7331")
+      expect(init.method).toBe("POST")
+      const sent = JSON.parse(init.body)
+      expect(sent).toMatchObject({ flow: "withdraw", cold: false, ts: 1780000333333 })
+      expect(sent.md).toBe("# tx-md")
+      expect(sent.json).toBe('{"tx":1}')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("postBenchmarkSample throws on a non-ok response (so caller can fall back)", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 500 }))
+    try {
+      await expect(
+        postBenchmarkSample(sampleFor("send", false), report.provenance, "http://x", 1),
+      ).rejects.toThrow(/HTTP 500/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -11,8 +11,8 @@ import * as Device from "expo-device"
 import Constants from "expo-constants"
 import * as Clipboard from "expo-clipboard"
 import { Share } from "react-native"
-import { serializeBenchmarkReport } from "@obsidion/front-core"
-import type { BenchmarkProvenance, BenchmarkReport } from "@obsidion/core/types"
+import { serializeBenchmarkReport, serializeBenchmarkSample } from "@obsidion/front-core"
+import type { BenchmarkProvenance, BenchmarkReport, BenchmarkSample } from "@obsidion/core/types"
 import { IS_TEST_ACCOUNT } from "@/config"
 
 /**
@@ -79,4 +79,52 @@ export async function writeAndExportBenchmarkReport(
 export async function copyBenchmarkReportToClipboard(report: BenchmarkReport): Promise<void> {
   const { json } = serializeBenchmarkReport(report)
   await Clipboard.setStringAsync(json)
+}
+
+/**
+ * Write ONE finalized tx to its own md+JSON file under
+ * `<Documents>/benchmark/<cold-?flow>/tx-<ts>.{md,json}` — foldered by tx type
+ * (cold runs in their own `cold-<flow>` subfolder), a new file per tx. Pull the
+ * whole `benchmark/` tree off-device via Xcode's container download. Local-only.
+ */
+export async function writeBenchmarkSampleFile(
+  sample: BenchmarkSample,
+  provenance: BenchmarkProvenance,
+  nowMs: number,
+): Promise<BenchmarkExportPaths> {
+  const { md, json } = serializeBenchmarkSample(sample, provenance)
+  const subfolder = `${sample.cold ? "cold-" : ""}${sample.flow}`
+  const dir = `${RNFS.DocumentDirectoryPath}/benchmark/${subfolder}`
+  // RNFS.mkdir creates intermediate dirs and is a no-op if the dir exists.
+  await RNFS.mkdir(dir)
+
+  const base = `${dir}/tx-${nowMs}`
+  const mdPath = `${base}.md`
+  const jsonPath = `${base}.json`
+  await RNFS.writeFile(mdPath, md, "utf8")
+  await RNFS.writeFile(jsonPath, json, "utf8")
+  return { mdPath, jsonPath }
+}
+
+/**
+ * POST one finalized tx to a LOCAL dev receiver on the Mac
+ * (`scripts/benchmark-receiver.mjs`), which writes it straight into the repo's
+ * `benchmark/<cold-?flow>/` folder — no container extraction. Local dev only
+ * (LAN URL from env, behind the benchmark flag); the payload is scalar-only, so
+ * this is a dev convenience, NOT telemetry. Throws on network/HTTP failure so
+ * the caller can fall back to an on-device file write.
+ */
+export async function postBenchmarkSample(
+  sample: BenchmarkSample,
+  provenance: BenchmarkProvenance,
+  url: string,
+  nowMs: number,
+): Promise<void> {
+  const { md, json } = serializeBenchmarkSample(sample, provenance)
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ flow: sample.flow, cold: sample.cold, ts: nowMs, md, json }),
+  })
+  if (!res.ok) throw new Error(`benchmark POST failed: HTTP ${res.status}`)
 }

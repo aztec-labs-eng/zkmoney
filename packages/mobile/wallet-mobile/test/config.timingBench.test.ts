@@ -1,11 +1,12 @@
 /**
- * U6 — the timing-benchmark release guard in `config.ts`.
+ * U6 — the timing-benchmark release WARNING in `config.ts`.
  *
- * The guard throws when `EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true` AND
- * `__DEV__=false` AND the build is NOT a benchmark build
- * (`expoConfig.extra.BENCHMARK_BUILD !== "true"`). Re-imports `config.ts` per
- * case via `vi.resetModules()`. `IS_TEST_ACCOUNT` is forced false so the
- * unrelated test-account guard stays inert.
+ * The guard `console.warn`s (it does NOT throw — the flag is benign, scalar-only)
+ * when `EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true` AND `__DEV__=false` AND the
+ * build is NOT marked a benchmark build (`expoConfig.extra.BENCHMARK_BUILD` or
+ * `EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD`). Re-imports `config.ts` per case via
+ * `vi.resetModules()`; `IS_TEST_ACCOUNT` is forced false so the unrelated
+ * test-account guard stays inert.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -46,11 +47,14 @@ function importConfig(): Promise<typeof import("../src/config")> {
   return import("../src/config")
 }
 
-describe("config.ts timing-benchmark release guard", () => {
+describe("config.ts timing-benchmark release warning", () => {
+  let warnSpy: ReturnType<typeof vi.spyOn>
+
   beforeEach(() => {
     vi.resetModules()
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false" // keep the test-account guard inert
     hoisted.benchmarkBuild = "false"
+    warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
   })
 
   afterEach(() => {
@@ -58,32 +62,53 @@ describe("config.ts timing-benchmark release guard", () => {
     else process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = ORIGINAL_TEST_ACCT
     if (ORIGINAL_BENCH === undefined) delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
     else process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = ORIGINAL_BENCH
+    delete process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD
     delete (globalThis as Record<string, unknown>).__DEV__
+    vi.restoreAllMocks()
   })
 
-  it("does NOT throw: flag on, __DEV__=true (dev benchmark)", async () => {
+  // The guard never throws — it must not block a (legitimate) local Release
+  // benchmark. It only warns when the flag is active in an unmarked Release.
+
+  it("no warn: flag on, __DEV__=true (dev benchmark)", async () => {
     process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
     setDev(true)
     await expect(importConfig()).resolves.toBeDefined()
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
-  it("does NOT throw: flag off, __DEV__=false (normal release)", async () => {
+  it("no warn: flag off, __DEV__=false (normal release)", async () => {
     process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "false"
     setDev(false)
     await expect(importConfig()).resolves.toBeDefined()
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
-  it("does NOT throw: flag on, release, BENCHMARK_BUILD=true (dedicated benchmark build)", async () => {
+  it("no warn: flag on, release, BENCHMARK_BUILD=true (dedicated benchmark build)", async () => {
     process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
     hoisted.benchmarkBuild = "true"
     setDev(false)
     await expect(importConfig()).resolves.toBeDefined()
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
-  it("THROWS: flag on, release, BENCHMARK_BUILD=false (prod with bench flag)", async () => {
+  it("no warn: flag on, release, EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD=true (local Release benchmark)", async () => {
+    process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
+    process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD = "true" // env opt-in, no EAS profile
+    hoisted.benchmarkBuild = "false"
+    setDev(false)
+    await expect(importConfig()).resolves.toBeDefined()
+    expect(warnSpy).not.toHaveBeenCalled()
+  })
+
+  it("WARNS (does not throw): flag on, release, no benchmark marker", async () => {
     process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
     hoisted.benchmarkBuild = "false"
     setDev(false)
-    await expect(importConfig()).rejects.toThrow(/must not ship in a non-benchmark release build/)
+    await expect(importConfig()).resolves.toBeDefined() // never throws → app still boots
+    expect(warnSpy).toHaveBeenCalledTimes(1)
+    expect(String(warnSpy.mock.calls[0]![0])).toMatch(
+      /TxTimingBenchmark.*active in a Release build/,
+    )
   })
 })

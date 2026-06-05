@@ -32,19 +32,24 @@ if (IS_TEST_ACCOUNT && !__DEV__) {
   )
 }
 
-// Hard guard for the time-perf benchmark (docs/plans/2026-06-03-001, U6).
-// The benchmark instrumentation is meant to run in a Release build (Debug
-// proving is unrepresentatively slow), so `__DEV__` alone can't gate it — it's
-// false in every Release, including the benchmark one. Instead, a dedicated
-// BENCHMARK build sets `expoConfig.extra.BENCHMARK_BUILD === "true"`. Crash
-// loudly only when the timing flag is active in a Release build that is NOT a
-// benchmark build, so the flag can never silently ship in production (it
-// emits no PII, but the spans add overhead and the export writes files).
-const IS_BENCHMARK_BUILD = Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true"
+// Production-safety WARNING for the time-perf benchmark (docs/plans/2026-06-03-001).
+// The benchmark must run in a Release build (Debug proving is unrepresentative),
+// so `__DEV__` can't gate it. Unlike the IS_TEST_ACCOUNT guard above — which
+// HARD-crashes because test mode weakens crypto (a security risk) — the timing
+// flag is benign: the artifact is scalar-only (no PII), the only cost is span
+// overhead + a file write. So this is a loud WARN, not a crash: it never blocks
+// a local Release benchmark, but flags the case where the flag is active in a
+// Release build that didn't mark itself a benchmark build (EAS
+// `extra.BENCHMARK_BUILD=true`, or `EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD=true`).
+// Real prod-safety is the flag never being in committed `.env`.
+const IS_BENCHMARK_BUILD =
+  Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true" ||
+  process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD === "true"
 if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
-  throw new Error(
-    "EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true must not ship in a non-benchmark release build. " +
-      "Use the dedicated benchmark EAS profile (sets extra.BENCHMARK_BUILD=true), or unset the flag. " +
+  console.warn(
+    "[TxTimingBenchmark] EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true is active in a Release build " +
+      "that is not marked a benchmark build. The benchmark will run (per-tx overhead + report " +
+      "files). This must NOT be a production/store build — unset the flag before shipping. " +
       "See docs/plans/2026-06-03-001-feat-ondevice-time-benchmark-plan.md.",
   )
 }
@@ -106,6 +111,17 @@ export const FAUCET_URL =
  */
 export const TEE_ENCLAVE_HTTP_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? "",
+)
+
+// Mac receiver for the on-device tx-timing benchmark
+// (scripts/benchmark-receiver.mjs). Set
+// EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL=http://localhost:7331 and it resolves
+// to the dev machine's LAN IP on a physical device via the same DEV_MACHINE_IP
+// rewrite as the backend URLs above — one source of truth, no second IP to
+// keep in sync. Empty (the default) → the recorder falls back to an on-device
+// file. See docs/plans/2026-06-03-001-feat-ondevice-time-benchmark-plan.md.
+export const BENCHMARK_POST_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
 )
 
 // XMTP identity is served from ens-gateway after the consolidation.

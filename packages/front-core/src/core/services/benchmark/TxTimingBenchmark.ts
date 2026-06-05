@@ -14,7 +14,9 @@ import type {
   FlowSummary,
   PhaseDurations,
   PhaseStat,
+  SimFunctionTiming,
 } from "@obsidion/core/types"
+import { normalizeFunctionName, NON_ALLOWLISTED } from "@obsidion/sdk"
 
 /** Phase fields in display order (matches the 6-phase model + the two sims). */
 const PHASE_KEYS: readonly (keyof PhaseDurations)[] = [
@@ -59,6 +61,33 @@ function sanitizePhases(p: PhaseDurations): PhaseDurations {
   }
 }
 
+/**
+ * Reconstruct the optional per-function sim breakdown from declared keys only
+ * (privacy gate by construction — drops any stray key, incl. a leaked `oracles`
+ * record). The `name` is ALSO re-gated through the sdk first-party allowlist
+ * (`normalizeFunctionName`), so even a raw/polluted sample handed straight to a
+ * public serializer (bypassing the sdk extractor) can never emit a
+ * non-allowlisted function name — the serializer is itself the gate, matching
+ * the provenance/sample posture. Idempotent on already-normalized names. A
+ * defined-but-empty leg array is preserved; an undefined leg key is omitted.
+ */
+function sanitizeSimFunctions(
+  sf: NonNullable<BenchmarkSample["simFunctions"]>,
+): NonNullable<BenchmarkSample["simFunctions"]> {
+  // Defensively total: a raw/polluted public-serializer input (non-array leg,
+  // non-string name, non-numeric ms) is coerced rather than throwing — the
+  // serializer gate must not crash on garbage. Typed callers are unaffected.
+  const one = (f: SimFunctionTiming): SimFunctionTiming => ({
+    name: typeof f?.name === "string" ? normalizeFunctionName(f.name) : NON_ALLOWLISTED,
+    witgenMs: typeof f?.witgenMs === "number" ? f.witgenMs : 0,
+    oracleMs: typeof f?.oracleMs === "number" ? f.oracleMs : 0,
+  })
+  const out: NonNullable<BenchmarkSample["simFunctions"]> = {}
+  if (Array.isArray(sf.tee)) out.tee = sf.tee.map(one)
+  if (Array.isArray(sf.preProve)) out.preProve = sf.preProve.map(one)
+  return out
+}
+
 /** Reconstruct a sample from declared keys only (privacy gate by construction). */
 function sanitizeSample(s: BenchmarkSample): BenchmarkSample {
   const out: BenchmarkSample = {
@@ -71,6 +100,7 @@ function sanitizeSample(s: BenchmarkSample): BenchmarkSample {
   }
   if (s.thermalState !== undefined) out.thermalState = s.thermalState
   if (s.note !== undefined) out.note = s.note
+  if (s.simFunctions !== undefined) out.simFunctions = sanitizeSimFunctions(s.simFunctions)
   return out
 }
 
@@ -116,11 +146,17 @@ export class TxTimingBenchmark {
   private readonly samples: BenchmarkSample[] = []
   private readonly firstOkSeen = new Set<BenchmarkFlow>()
 
-  /** Record a sample (the first `ok` per flow is auto-marked `cold`). */
-  add(sample: BenchmarkSample): void {
+  /**
+   * Record a sample (the first `ok` per flow is auto-marked `cold`). Returns
+   * the stored sample with its assigned `cold` flag, so callers can persist the
+   * single tx (e.g. to a per-tx, cold-aware file) without re-deriving cold.
+   */
+  add(sample: BenchmarkSample): BenchmarkSample {
     const isFirstOk = sample.status === "ok" && !this.firstOkSeen.has(sample.flow)
     if (isFirstOk) this.firstOkSeen.add(sample.flow)
-    this.samples.push({ ...sample, cold: isFirstOk })
+    const stored = { ...sample, cold: isFirstOk }
+    this.samples.push(stored)
+    return stored
   }
 
   /** All recorded samples in insertion order (cold flags assigned). */
@@ -176,6 +212,31 @@ function fmt(n: number): string {
 }
 
 /**
+ * Render a per-function sim sub-table (md) for one sub-span, in **execution
+ * order** (the order upstream emits the per-function steps; the extractor
+ * preserves it as first-seen order). `compute ms = max(witgenMs − oracleMs, 0)`
+ * — a defensive clamp, since upstream may report witgen exclusive of nested
+ * calls (oracleMs is NOT a guaranteed subset of witgenMs). No-op for an
+ * absent/empty array.
+ */
+function renderSimFnTable(
+  lines: string[],
+  title: string,
+  fns: SimFunctionTiming[] | undefined,
+): void {
+  if (!fns || fns.length === 0) return
+  lines.push(`**${title}**`, "")
+  lines.push("| # | fn | witgen ms | compute ms | oracle ms |", "|--:|----|---:|---:|---:|")
+  fns.forEach((f, i) => {
+    const compute = Math.max(f.witgenMs - f.oracleMs, 0)
+    lines.push(
+      `| ${i + 1} | ${f.name} | ${fmt(f.witgenMs)} | ${fmt(compute)} | ${fmt(f.oracleMs)} |`,
+    )
+  })
+  lines.push("")
+}
+
+/**
  * Serialize a report to md + JSON. This is the privacy gate: it re-sanitizes
  * its input to declared schema keys ONLY (provenance + each sample), so even a
  * caller that hands in a raw/polluted `BenchmarkReport` to this public entry
@@ -207,9 +268,39 @@ export function serializeBenchmarkReport(report: BenchmarkReport): {
   if (p.commitSha) lines.push(`- Commit: ${p.commitSha}`)
   lines.push(`- Captured: ${new Date(p.timestampMs).toISOString()}`, "")
 
+  // Per-tx table — one row per recorded tx with each phase's wall-clock. This
+  // is the "what each phase took, every tx" view (the rolling p50/p90 summaries
+  // below aggregate it). `cold` rows are the dropped first-run-per-flow samples.
+  if (safe.samples.length > 0) {
+    lines.push("## Transactions (per-tx, ms)", "")
+    lines.push(
+      "| # | flow | sim | enclave | sync | userWitgen | kernelWitgen | proving | total | status |",
+    )
+    lines.push(
+      "|--:|------|----:|--------:|-----:|-----------:|-------------:|--------:|------:|--------|",
+    )
+    safe.samples.forEach((s, i) => {
+      const ph = s.phases
+      const status = `${s.status}${s.cold ? " (cold)" : ""}${
+        s.thermalState && s.thermalState !== "nominal" ? ` ⚠${s.thermalState}` : ""
+      }`
+      lines.push(
+        `| ${i + 1} | ${s.flow} | ${fmt(ph.simulation)} | ${fmt(ph.enclave)} | ${fmt(
+          ph.sync,
+        )} | ${fmt(ph.userWitgen)} | ${fmt(ph.kernelWitgen)} | ${fmt(ph.proving)} | ${fmt(
+          s.total,
+        )} | ${status} |`,
+      )
+    })
+    lines.push("")
+  }
+
+  // Rolling p50/p90 summary per flow (over ok, non-cold, nominal-thermal).
   for (const s of safe.summaries) {
     lines.push(
-      `## ${s.flow} (n=${s.n})${s.thermalWarning ? " ⚠ thermal-throttled samples excluded" : ""}`,
+      `## ${s.flow} — p50/p90 (n=${s.n})${
+        s.thermalWarning ? " ⚠ thermal-throttled samples excluded" : ""
+      }`,
     )
     lines.push("")
     lines.push("| Phase | p50 (ms) | p90 (ms) | min | max |")
@@ -222,4 +313,53 @@ export function serializeBenchmarkReport(report: BenchmarkReport): {
   }
 
   return { md: lines.join("\n"), json: JSON.stringify(safe, null, 2) }
+}
+
+/**
+ * Serialize a SINGLE tx to md + JSON — the per-tx report written one-file-per-tx
+ * by the ambient recorder. Same privacy gate as the full serializer: the sample
+ * and provenance are reconstructed from declared keys only.
+ */
+export function serializeBenchmarkSample(
+  sample: BenchmarkSample,
+  provenance: BenchmarkProvenance,
+): { md: string; json: string } {
+  const s = sanitizeSample(sample)
+  const p = sanitizeProvenance(provenance)
+  const ph = s.phases
+  const thermal = s.thermalState && s.thermalState !== "nominal" ? ` ⚠${s.thermalState}` : ""
+
+  const lines: string[] = []
+  lines.push(`# Tx Timing — ${s.flow}${s.cold ? " (cold)" : ""}`, "")
+  const device = [p.deviceModel, p.soc && `(${p.soc})`, p.iosVersion && `iOS ${p.iosVersion}`]
+    .filter(Boolean)
+    .join(" ")
+  if (device) lines.push(`- Device: ${device}`)
+  lines.push(
+    `- Build: ${p.buildMode}, Aztec ${p.aztecVersion}, Oxide ${
+      p.oxideEnabled ? "on" : "off"
+    }, account ${p.accountMode}`,
+  )
+  if (p.commitSha) lines.push(`- Commit: ${p.commitSha}`)
+  lines.push(`- Status: ${s.status}${thermal}`, "")
+  lines.push("| Phase | ms |", "|-------|---:|")
+  lines.push(`| simulation | ${fmt(ph.simulation)} |`)
+  lines.push(`| · simTee | ${fmt(ph.simTee)} |`)
+  lines.push(`| · simPreProve | ${fmt(ph.simPreProve)} |`)
+  lines.push(`| enclave | ${fmt(ph.enclave)} |`)
+  lines.push(`| sync | ${fmt(ph.sync)} |`)
+  lines.push(`| userWitgen | ${fmt(ph.userWitgen)} |`)
+  lines.push(`| kernelWitgen | ${fmt(ph.kernelWitgen)} |`)
+  lines.push(`| proving | ${fmt(ph.proving)} |`)
+  lines.push(`| **total** | ${fmt(s.total)} |`)
+  lines.push(`| (unaccounted) | ${fmt(s.unaccounted)} |`, "")
+
+  // Optional per-function drill-down of the two simulation sub-spans
+  // (docs/plans/2026-06-04-001). Each table omitted when its leg is absent/empty.
+  if (s.simFunctions) {
+    renderSimFnTable(lines, "simTee functions", s.simFunctions.tee)
+    renderSimFnTable(lines, "simPreProve functions", s.simFunctions.preProve)
+  }
+
+  return { md: lines.join("\n"), json: JSON.stringify({ provenance: p, sample: s }, null, 2) }
 }

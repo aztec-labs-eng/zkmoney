@@ -41,6 +41,8 @@ import {
 } from "@oxide/oxide-lib/types.js"
 import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
 import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
+import { extractSimFunctions } from "../obsidion/benchmark/simFunctionExtract.js"
+import type { SimFunctionTiming } from "@obsidion/core/types"
 import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
 // Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
@@ -285,6 +287,7 @@ export async function buildTeeOperation(
   const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
   let simTeeMs = 0
   let enclaveMs = 0
+  let simTeeFunctions: SimFunctionTiming[] | undefined
 
   // Union `args.additionalScopes` with the per-op `additionalScopes` carried
   // by `outerCall` operations. Both feed the sim's key-validation oracle and
@@ -313,7 +316,16 @@ export async function buildTeeOperation(
     simPayload,
     toSimulateOptions({ from: batchSender, fee, additionalScopes }),
   )
-  if (timingBench) simTeeMs = benchNow() - t_simTee
+  if (timingBench) {
+    simTeeMs = benchNow() - t_simTee
+    // Per-function sim breakdown (U3, docs/plans/2026-06-04-001). Defensive:
+    // a malformed/unexpected stats shape must never throw into the send path.
+    try {
+      simTeeFunctions = extractSimFunctions(simResult.stats?.timings)
+    } catch {
+      simTeeFunctions = undefined
+    }
+  }
   const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
   const anchorBlockHash = await anchorBlockHeader.hash()
 
@@ -494,6 +506,7 @@ export async function buildTeeOperation(
       flow: ctx.benchmarkFlow ?? "send",
       simTee: simTeeMs,
       enclave: enclaveMs,
+      simFunctions: simTeeFunctions,
     })
   }
 

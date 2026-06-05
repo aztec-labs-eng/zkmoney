@@ -88,6 +88,7 @@ import {
 } from "./proving-progress-helpers.js"
 import { benchmarkRegistry } from "./benchmark/benchmarkRegistry.js"
 import { benchNow, extractProveTimings } from "./benchmark/proveTimingExtract.js"
+import { extractSimFunctions } from "./benchmark/simFunctionExtract.js"
 import {
   type InteractionWaitOptions,
   NO_WAIT,
@@ -870,6 +871,7 @@ export class ObsidionWallet extends BaseWallet {
     // Phase 1b (kernelless pre-simulation) wall-clock, spanned at step 0 below
     // and handed to the registry's prove-leg contribution after submit.
     let simPreProveMs = 0
+    let simPreProveFunctions: ReturnType<typeof extractSimFunctions>
     provingProgress.emitReset()
 
     const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
@@ -940,7 +942,16 @@ export class ObsidionWallet extends BaseWallet {
         skipFeeEnforcement: true,
         fee: { estimateGas: true },
       })
-      if (timingBench) simPreProveMs = benchNow() - t_simPreProve
+      if (timingBench) {
+        simPreProveMs = benchNow() - t_simPreProve
+        // Per-function sim breakdown (U3, docs/plans/2026-06-04-001). Defensive:
+        // benchmark capture must never throw into the send path.
+        try {
+          simPreProveFunctions = extractSimFunctions(simResult.stats?.timings)
+        } catch {
+          simPreProveFunctions = undefined
+        }
+      }
 
       const offchainEffects = collectOffchainEffects(simResult.privateExecutionResult)
       const capturedWitnesses = await Promise.all(
@@ -1162,6 +1173,7 @@ export class ObsidionWallet extends BaseWallet {
               proving: benchProveScalars?.proving ?? 0,
               unaccounted: benchProveScalars?.unaccounted ?? 0,
               incomplete: benchProveScalars === null,
+              simFunctions: simPreProveFunctions,
             })
           }
 
