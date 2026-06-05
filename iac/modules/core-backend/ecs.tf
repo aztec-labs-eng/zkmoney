@@ -85,7 +85,7 @@ data "aws_iam_policy_document" "task_execution_secrets" {
   statement {
     actions = ["ssm:GetParameters"]
     resources = [
-      "arn:aws:ssm:${data.aws_region.current.name}:*:parameter/obsidion/*",
+      "arn:aws:ssm:${data.aws_region.current.region}:*:parameter/obsidion/*",
     ]
   }
 
@@ -95,7 +95,7 @@ data "aws_iam_policy_document" "task_execution_secrets" {
     condition {
       test     = "StringEquals"
       variable = "kms:ViaService"
-      values   = ["ssm.${data.aws_region.current.name}.amazonaws.com"]
+      values   = ["ssm.${data.aws_region.current.region}.amazonaws.com"]
     }
   }
 }

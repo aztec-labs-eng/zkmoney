@@ -1,22 +1,22 @@
 aws_region   = "eu-west-2"
-github_repo  = "obsidion-labs/obsidion-wallet"
+github_repo  = "aztec-labs-eng/obsidion-wallet"
 
 # Address registry
 address_registry_bucket_name = "obsidion-address-registry-staging"
-# address_registry_aliases             = ["registry.staging.obsidion.xyz"]
-# address_registry_acm_certificate_arn = "arn:aws:acm:us-east-1:123456789012:certificate/abc-..."
 
 # core-backend
 azs                   = ["eu-west-2a", "eu-west-2b"]
-alb_certificate_arn   = "arn:aws:acm:eu-west-2:123456789012:certificate/def-..."
-service_domain_suffix = "staging.obsidion.xyz"
-service_domain_zone   = "staging.obsidion.xyz"
+service_domain_suffix = "staging.zk.money"
+service_domain_zone   = "staging.zk.money"
 
-# CloudFront fronts ens-gateway (and any other public-cacheable services).
-# CloudFront *only* consumes us-east-1 ACM certs, regardless of the ALB region.
-cloudfront_certificate_arn_us_east_1 = "arn:aws:acm:us-east-1:123456789012:certificate/ghi-..."
+# ACM certificates are now provisioned in iac/envs/staging/main.tf
+# (aws_acm_certificate.alb in eu-west-2, aws_acm_certificate.edge in
+# us-east-1). The hosted zone for service_domain_zone must exist for
+# DNS validation to succeed.
 
-# Service image tags. CI overrides via -var or TF_VAR_<name> env once a real image is pushed.
+# Bootstrap-only: with track_deployed_image=true the modules reuse the live
+# task-def image, so these pins are read once per fresh tier (or a tier
+# recreated with the flag false). Set to the 8-char SHA from the first deploy.
 fees_image_tag           = "latest"
 ens_gateway_image_tag    = "latest"
 bridge_relayer_image_tag = "latest"

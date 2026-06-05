@@ -72,6 +72,14 @@ variable "cache_ttl" {
 variable "allowed_methods" {
   type    = list(string)
   default = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "DELETE", "PATCH"]
+
+  # CloudFront accepts EXACTLY three sets — anything else (e.g. adding just
+  # POST to [GET,HEAD,OPTIONS]) is rejected at CreateDistribution, deep into
+  # a long partial apply. Catch it at plan time instead.
+  validation {
+    condition     = contains([2, 3, 7], length(var.allowed_methods))
+    error_message = "CloudFront allows exactly [GET,HEAD], [GET,HEAD,OPTIONS], or all seven methods - no other subset (got ${length(var.allowed_methods)} methods)."
+  }
 }
 
 variable "cached_methods" {

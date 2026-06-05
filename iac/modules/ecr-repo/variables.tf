@@ -22,3 +22,14 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "image_tag_mutability" {
+  description = "IMMUTABLE (default) for image repos — every deploy pushes a unique <service>-<sha> tag. MUTABLE only for buildx registry-cache repos, where the cache manifest tag (e.g. `staging-backend`) must be overwritten on every build."
+  type        = string
+  default     = "IMMUTABLE"
+
+  validation {
+    condition     = contains(["IMMUTABLE", "MUTABLE"], var.image_tag_mutability)
+    error_message = "image_tag_mutability must be IMMUTABLE or MUTABLE."
+  }
+}
