@@ -92,10 +92,12 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # iac/scripts/build-lambdas.sh writes to iac/dist/lambdas/<name>.zip
-      # and uses `pnpm dlx esbuild` so we don't need a workspace install
-      # before bundling. It builds all three; we upload only the matrix
-      # entry's zip as an artifact for the roll job.
+      # esbuild --bundle resolves runtime imports from node_modules; `pnpm dlx
+      # esbuild` only fetches the bundler. --ignore-scripts keeps the install
+      # cheap (no workspace builds needed).
+      - name: Install deps (no scripts)
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
       - name: Build zip
         run: bash iac/scripts/build-lambdas.sh
 

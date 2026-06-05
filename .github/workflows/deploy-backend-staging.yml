@@ -57,6 +57,13 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
 
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
       - id: short
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
@@ -67,9 +74,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # Split restore + save: a prefix-matched restore that returns a bad
-      # tree is the failure mode the dev workflow hit; probing aztec-up
-      # before re-installing recovers from that without thrashing the cache.
+      - name: Enable Corepack
+        run: corepack enable
+
       - name: Restore Aztec installation
         id: cache-aztec
         uses: actions/cache/restore@v4
@@ -79,8 +86,16 @@ jobs:
           restore-keys: |
             aztec-installation-${{ env.AZTEC_VERSION }}-
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
 
       - name: Install Aztec
         id: install-aztec
@@ -133,13 +148,17 @@ jobs:
       - name: Codegen TS artifacts
         run: pnpm codegen
 
-      # Backend services import @obsidion/sdk, which depends on
-      # @obsidion/contracts and @obsidion/l1-bridge. The Dockerfile uses
-      # --ignore-scripts internally, so dist/ must be populated on the
-      # host before docker build copies packages in. Sdk's build script
-      # walks the dep chain (core → contracts → l1-bridge → sdk).
       - name: Build workspace dists
         run: pnpm --filter @obsidion/sdk build
+
+      # l1-bridge forge out/ is a runtime dep: ens-gateway + bridge-relayer load
+      # StealthDeposit.json CREATE2 bytecode at boot (l1-bridge/src/create2.ts).
+      # The sdk build chain doesn't produce it; build here so it rides the docker context.
+      - name: Init l1-bridge forge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
+      - name: Build l1-bridge forge artifacts
+        run: pnpm --filter @obsidion/l1-bridge build:contracts
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -159,9 +178,9 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
-      # Sequential image builds share the deps-stage layer cache, so the
-      # second and third builds reuse most of the work from the first.
-      # GHA cache backs the layers across workflow runs.
+      # Within-run builds reuse runner-local buildkit; cross-run cache export
+      # disabled (deps stage too large to export). cache-from retained for
+      # future use.
       - name: Build + push (fees)
         uses: docker/build-push-action@v6
         with:
@@ -172,8 +191,7 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:fees-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
       - name: Build + push (ens-gateway)
         uses: docker/build-push-action@v6
@@ -185,8 +203,7 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:ens-gateway-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
       - name: Build + push (email-registry)
         uses: docker/build-push-action@v6
@@ -198,8 +215,7 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:email-registry-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
       - name: Build + push (bridge-relayer)
         uses: docker/build-push-action@v6
@@ -211,8 +227,7 @@ jobs:
             ENTRY=app.ts
           tags: ${{ steps.ecr.outputs.registry }}/${{ env.NAME_PREFIX }}:bridge-relayer-${{ steps.short.outputs.sha }}
           push: true
-          cache-from: type=gha,scope=staging-backend
-          cache-to: type=gha,mode=max,scope=staging-backend
+          cache-from: type=registry,ref=${{ steps.ecr.outputs.registry }}/obsidion-staging-buildcache:staging-backend
 
       - name: Summary
         run: |
@@ -337,10 +352,17 @@ jobs:
               )
           ')
 
-          NEW_ARN=$(echo "$NEW_DEF" | aws ecs register-task-definition \
-            --cli-input-json file:///dev/stdin \
+          # A real temp file, NOT file:///dev/stdin — current AWS CLI v2
+          # rejects piped stdin via the file:// URI with "Invalid JSON
+          # received" even for valid JSON (reproduced on v2.34; failed all
+          # six rolls on the first staging deploy).
+          TD_FILE=$(mktemp)
+          echo "$NEW_DEF" | jq -e . > "$TD_FILE"
+          NEW_ARN=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TD_FILE" \
             --query 'taskDefinition.taskDefinitionArn' \
             --output text)
+          rm -f "$TD_FILE"
           echo "Registered: $NEW_ARN"
 
           if [ "$KIND" = "scheduled" ]; then
