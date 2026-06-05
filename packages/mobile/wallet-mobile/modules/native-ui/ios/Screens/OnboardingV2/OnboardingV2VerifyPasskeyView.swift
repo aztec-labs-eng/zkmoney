@@ -30,7 +30,7 @@ struct OnboardingV2VerifyPasskeyView: View {
 
                     VStack(spacing: 12) {
                         Text("Verify your\nwaitlist spot")
-                            .font(.system(size: 38, weight: .semibold))
+                            .font(.scaledSen(38, weight: .semibold, relativeTo: .largeTitle))
                             .tracking(0.3)
                             .foregroundStyle(titleGradient)
                             .multilineTextAlignment(.center)
@@ -39,7 +39,7 @@ struct OnboardingV2VerifyPasskeyView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text("Use the passkey you saved when you claimed your @tag confirm it's you and create an account.")
-                            .font(.appSectionHead)
+                            .font(.scaledSen(18, weight: .regular, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                             .lineLimit(nil)
@@ -105,7 +105,7 @@ private struct BulletPanel: View {
                         .frame(width: 24, height: 24)
 
                     Text(bullet.copy)
-                        .font(.appCaptionMedium)
+                        .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                         .foregroundColor(AppTheme.primaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)

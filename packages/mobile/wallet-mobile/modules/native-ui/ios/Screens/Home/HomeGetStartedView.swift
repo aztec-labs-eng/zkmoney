@@ -167,8 +167,8 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
 #Preview("Empty") {
     ZStack(alignment: .bottom) {
         HomeGetStartedView(
-            userName: "Honk",
-            userHandle: "@honktheg00se",
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
             balanceAmount: "$0.00",
             transactions: [],
             pendingTransactions: [],
@@ -199,8 +199,8 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
 #Preview("Funded") {
     ZStack(alignment: .bottom) {
         HomeGetStartedView(
-            userName: "Honk",
-            userHandle: "@honktheg00se",
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
             balanceAmount: "$1,234.56",
             transactions: [
                 HomeTransaction(
@@ -243,8 +243,8 @@ private func previewTabBarViewModel(activeTab: String) -> TabBarViewModel {
 #Preview("Cold start") {
     ZStack(alignment: .bottom) {
         HomeGetStartedView(
-            userName: "Honk",
-            userHandle: "@honktheg00se",
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
             balanceAmount: "$0.00",
             transactions: [],
             pendingTransactions: [],

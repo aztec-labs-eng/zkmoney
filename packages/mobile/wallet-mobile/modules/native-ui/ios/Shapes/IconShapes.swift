@@ -133,6 +133,61 @@ struct ScanIconShape: Shape {
     }
 }
 
+/// Eye-Fill (Streamline Remix) — almond eye outline with a hollow iris ring
+/// and a solid pupil (24x24 viewBox). Three subpaths whose winding directions
+/// (almond CW, iris-ring CCW → hole, pupil CW → solid) produce the ring+pupil
+/// look under the default non-zero fill rule. Used by the balance visibility
+/// toggle. The glyph spans x 1.181–22.819, y 3–21 — matching the Figma node's
+/// 4.92%×12.5% inset.
+struct EyeFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x*sx, y: y*sy) }
+        var p = Path()
+
+        // Outer almond (clockwise).
+        p.move(to: pt(12, 3))
+        p.addCurve(to: pt(22.819, 12), control1: pt(17.392, 3), control2: pt(21.878, 6.88))
+        p.addCurve(to: pt(12, 21), control1: pt(21.879, 17.12), control2: pt(17.392, 21))
+        p.addCurve(to: pt(1.181, 12), control1: pt(6.608, 21), control2: pt(2.122, 17.12))
+        p.addCurve(to: pt(12, 3), control1: pt(2.121, 6.88), control2: pt(6.608, 3))
+        p.closeSubpath()
+
+        // Iris ring, radius 5 (counter-clockwise → punches a hole).
+        p.move(to: pt(12, 17))
+        p.addCurve(to: pt(17, 12), control1: pt(14.761, 17), control2: pt(17, 14.761))
+        p.addCurve(to: pt(12, 7), control1: pt(17, 9.239), control2: pt(14.761, 7))
+        p.addCurve(to: pt(7, 12), control1: pt(9.239, 7), control2: pt(7, 9.239))
+        p.addCurve(to: pt(12, 17), control1: pt(7, 14.761), control2: pt(9.239, 17))
+        p.closeSubpath()
+
+        // Pupil, radius 3 (clockwise → fills back in).
+        p.move(to: pt(12, 15))
+        p.addCurve(to: pt(9, 12), control1: pt(10.343, 15), control2: pt(9, 13.657))
+        p.addCurve(to: pt(12, 9), control1: pt(9, 10.343), control2: pt(10.343, 9))
+        p.addCurve(to: pt(15, 12), control1: pt(13.657, 9), control2: pt(15, 10.343))
+        p.addCurve(to: pt(12, 15), control1: pt(15, 13.657), control2: pt(13.657, 15))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Diagonal strike-through line (top-left → bottom-right) in a 24x24 viewBox,
+/// matching the slash direction of Remix `eye-off`. Stroked by the consumer —
+/// the balance toggle pairs it with `EyeFillIconShape` for the hidden state.
+struct EyeSlashLineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+        p.move(to: CGPoint(x: 3.5*sx, y: 3.5*sy))
+        p.addLine(to: CGPoint(x: 20.5*sx, y: 20.5*sy))
+        return p
+    }
+}
+
 // MARK: - Tab Bar Icons
 
 /// Home icon — matches Figma tab-bar home asset (viewBox 22 x 19.6486).
