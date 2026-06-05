@@ -135,23 +135,12 @@ resource "aws_route53_record" "ns" {
 }
 
 ######### DS records (subzone DNSSEC delegation) ###############
-# Each DS record chains validation from this zone into a signed subzone.
-# The value comes from the subzone's ens_anchor_zone_ds_record output
-# (iac/envs/staging after applying DNSSEC signing there).
-#
-# Publish ONLY after:
-#   1. The subzone is signing (apply iac/envs/staging).
-#   2. The NS delegation above is serving the subzone's live nameservers.
-# Publishing a DS before those two conditions takes the subzone offline
-# for validating resolvers.
 
 resource "aws_route53_record" "staging_ds" {
-  count = var.staging_subzone_ds_record != "" ? 1 : 0
-
   zone_id = aws_route53_zone.zk_money.zone_id
   name    = "staging"
   type    = "DS"
   ttl     = 300
-  records = [var.staging_subzone_ds_record]
+  records = ["52356 13 2 1CFA1E56321CDC7D84D7BBE38F6D996372ADF8D155AEFFA7A13B23A587DFA036"]
 }
 
