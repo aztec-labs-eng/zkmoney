@@ -179,6 +179,11 @@ async function main() {
   const rpcUrl = process.env.SEPOLIA_RPC_URL
   const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
   const signerKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}` | undefined
+  // KMS mode: the gateway signer key never leaves the HSM, so callers pass
+  // the derived ADDRESS instead of a private key. The script only ever needs
+  // the address — it goes into the OffchainResolver constructor; nothing
+  // here signs with the gateway key. Takes precedence over the raw key.
+  const signerAddressEnv = process.env.GATEWAY_SIGNER_ADDRESS as Address | undefined
   const gatewayUrl = process.env.GATEWAY_URL
   const maxResponseAge = BigInt(process.env.MAX_RESPONSE_AGE ?? "300")
   const ensLabel = process.env.ENS_LABEL
@@ -194,8 +199,14 @@ async function main() {
     console.error("  ERROR: DEPLOYER_PRIVATE_KEY not set in .env")
     process.exit(1)
   }
-  if (!signerKey) {
-    console.error("  ERROR: GATEWAY_SIGNER_PRIVATE_KEY not set in .env")
+  if (signerAddressEnv && !/^0x[0-9a-fA-F]{40}$/.test(signerAddressEnv)) {
+    console.error(`  ERROR: GATEWAY_SIGNER_ADDRESS is not a valid address: ${signerAddressEnv}`)
+    process.exit(1)
+  }
+  if (!signerAddressEnv && !signerKey) {
+    console.error(
+      "  ERROR: set GATEWAY_SIGNER_ADDRESS (KMS-backed signer) or GATEWAY_SIGNER_PRIVATE_KEY (raw key)",
+    )
     process.exit(1)
   }
   if (!gatewayUrl) {
@@ -231,7 +242,10 @@ async function main() {
   header("Phase 1: Connect to Sepolia")
 
   const deployerAccount = privateKeyToAccount(deployerKey)
-  const signerAccount = privateKeyToAccount(signerKey)
+  const signerAddress: Address = signerAddressEnv ?? privateKeyToAccount(signerKey!).address
+  console.log(
+    `  Signer source: ${signerAddressEnv ? "GATEWAY_SIGNER_ADDRESS (KMS)" : "GATEWAY_SIGNER_PRIVATE_KEY"}`,
+  )
 
   const publicClient = createPublicClient({
     chain: sepolia,
@@ -252,7 +266,7 @@ async function main() {
   }
   console.log(`  Chain ID:  ${chainId} (Sepolia)`)
   console.log(`  Deployer:  ${deployerAccount.address}`)
-  console.log(`  Signer:    ${signerAccount.address}`)
+  console.log(`  Signer:    ${signerAddress}`)
 
   // ── Phase 2: Check balance ────────────────────────────────────────────────
 
@@ -283,7 +297,7 @@ async function main() {
     const resolverHash = await walletClient.deployContract({
       abi: resolverArtifact.abi,
       bytecode: resolverArtifact.bytecode,
-      args: [signerAccount.address, [gatewayUrl], maxResponseAge],
+      args: [signerAddress, [gatewayUrl], maxResponseAge],
     })
     console.log(`  Deploy tx: ${resolverHash}`)
     console.log("  Waiting for confirmation...")
@@ -574,7 +588,7 @@ async function main() {
       resolverAddress,
     },
     gateway: {
-      signerAddress: signerAccount.address,
+      signerAddress: signerAddress,
       url: gatewayUrl,
     },
   }
@@ -599,7 +613,7 @@ async function main() {
   console.log(`  Wildcard:  *.${resolverDomain} resolved via CCIP-Read`)
   console.log("")
   console.log("Gateway:")
-  console.log(`  Signer:    ${signerAccount.address}`)
+  console.log(`  Signer:    ${signerAddress}`)
   console.log(`  URL:       ${gatewayUrl}`)
   console.log("")
   console.log("L1 Bridge:")
