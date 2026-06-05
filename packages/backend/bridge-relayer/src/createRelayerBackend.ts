@@ -322,6 +322,13 @@ export async function createRelayerBackend(
   )
   await contractService.fetchAddressesForRegistry()
 
+  // app.ts fetches the registry then resetInstance()s the singleton, so this
+  // fresh instance starts EMPTY. Load the full registry now — resolvePasswordFpc
+  // below needs passwordFPC, which (unlike assertedToken/USDC) is not handed in
+  // via config. The config overrides below still win for assertedToken/USDC
+  // because they run after this fetch.
+  await contractService.fetchAddressesForRegistry()
+
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
     await storage.setContractAddress("assertedToken", config.l2BridgeAddress)
