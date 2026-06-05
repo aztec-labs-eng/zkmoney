@@ -220,9 +220,14 @@ This step is independent of contracts/ENS — it can run any time after Step 5.
 
 ## Step 8 — Deploy L1 ENS resolver (`deploy-ens-staging`)
 
-**One-shot per tier, zero inputs.** Run only on the very first staging deploy —
-re-running after `zkmon-staging.eth` is registered tries to re-register and
-reverts.
+**One name registration per tier, zero inputs.** `deploy-sepolia.ts` checks
+on-chain ownership before registering: a re-run with the **same**
+`DEPLOYER_PRIVATE_KEY` skips registration ("Already own ... skipping") and
+safely redeploys the resolver + re-points the subname — so partial-failure
+recovery is just re-running. The real hazard is **rotating the deployer key
+after registration**: the new key isn't the owner, the name isn't available,
+and the script hard-errors. Recovery then requires the old key (from the
+seed-script backup file) to transfer the ENS name to the new deployer.
 
 ### 8a — Preconditions
 
@@ -396,8 +401,12 @@ address with `kms-eoa-address.mjs` against `bridge_relayer_l1_eoa_key_arn`.
 - **No host SSH, no `docker compose`.** Staging is ECS/Fargate; the only "box"
   is the bastion, reached via SSM Session Manager solely for `rds-bootstrap.sh`
   and ad-hoc `psql`.
-- **No re-running `deploy-ens-staging`** after the first deploy — it re-registers
-  `zkmon-staging.eth` and reverts.
+- **No rotating `DEPLOYER_PRIVATE_KEY` after the ENS registration** — the
+  deploy-ens ownership check keys on the deployer address; a new key can
+  neither register (name taken) nor manage the name. Re-running
+  `deploy-ens-staging` itself is safe with the same key (registration is
+  skipped; resolver redeploys). To rotate anyway: transfer `zkmon-staging.eth`
+  to the new deployer with the old key first.
 - **No re-tagging `latest` in ECR** — the repo is IMMUTABLE; every deploy pushes
   a new `<service>-<sha>` tag and pins it in `terraform.tfvars`.
 - **No BYOK key-material import.** Both KMS signing keys use AWS-generated
