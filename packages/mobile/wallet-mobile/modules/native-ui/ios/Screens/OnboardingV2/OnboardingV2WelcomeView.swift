@@ -16,9 +16,12 @@ struct OnboardingV2WelcomeView: View {
 
     var body: some View {
         ZStack(alignment: .top) {
-            AppTheme.launchBackgroundGradient.ignoresSafeArea()
+            PurpleBlueGradientBackground()
+                .ignoresSafeArea()
 
             VStack(spacing: 32) {
+                Spacer(minLength: 0)
+
                 VStack(spacing: 40) {
                     VStack(spacing: 10) {
                         Text("Waitlist · Early Access")
@@ -36,13 +39,17 @@ struct OnboardingV2WelcomeView: View {
                     VStack(spacing: 12) {
                         avatar
 
-                        VStack(spacing: 8) {
-                            Text(viewModel.displayName)
+                        VStack(spacing: 2) {
+                            Text("@\(viewModel.handle)")
                                 .font(.appDisplay)
                                 .tracking(0.3)
                                 .foregroundStyle(AppTheme.titleTextGradient)
+                                .multilineTextAlignment(.center)
 
-                            handlePill
+                            Text(".zk.money")
+                                .font(.appSectionHeadMedium)
+                                .tracking(-0.198)
+                                .foregroundColor(AppTheme.secondaryText)
                         }
                     }
                 }
@@ -52,7 +59,6 @@ struct OnboardingV2WelcomeView: View {
 
                 PrimaryGradientButton(
                     title: "Let's go",
-                    style: .dark,
                     trailingIcon: "arrow.right"
                 ) { onContinue?() }
                     .frame(width: 354)
@@ -80,7 +86,14 @@ struct OnboardingV2WelcomeView: View {
     private var avatar: some View {
         ZStack {
             Circle()
-                .strokeBorder(AppTheme.accentGold, lineWidth: 4)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [AppTheme.cardGradientStart, AppTheme.cardGradientEnd],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 4
+                )
                 .frame(width: 180, height: 180)
 
             Image(systemName: "person.crop.circle.fill")
@@ -96,26 +109,6 @@ struct OnboardingV2WelcomeView: View {
                 .frame(width: 166, height: 166)
                 .clipShape(Circle())
         }
-    }
-
-    // MARK: - Handle pill
-
-    private var handlePill: some View {
-        Text("@\(viewModel.handle)")
-            .font(.appSectionHeadMedium)
-            .tracking(-0.198)
-            .foregroundColor(.white)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(
-                Capsule()
-                    .fill(Color.white.opacity(0.06))
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
-                    )
-            )
-            .shadow(color: .black.opacity(0.25), radius: 14, x: 0, y: 0)
     }
 }
 
