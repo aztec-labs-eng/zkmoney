@@ -62,8 +62,8 @@ paylink-refunds.json
 *benchmark*.json
 CLAUDE.md
 .mcp.json
-.claude
-
+.claude/settings.local.json
+res
 .context/
 
 
@@ -73,3 +73,6 @@ CLAUDE.md
 /docs/reviews/
 /docs/futurework/
 /docs/feedback
+
+# obsidian
+docs/.obsidian/workspace.json

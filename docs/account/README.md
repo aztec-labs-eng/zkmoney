@@ -1,4 +1,7 @@
-# The Obsidion Account
+---
+title: Obsidion Account
+---
+# Obsidion Account
 
 The authoritative internal reference for the Obsidion account — what it is, and how it works
 **both as a smart contract and as a wallet** (the secret-key model behind it).
