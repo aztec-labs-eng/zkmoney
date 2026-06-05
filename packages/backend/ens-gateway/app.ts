@@ -46,8 +46,6 @@ import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createAttestKeyRouter } from "./src/routes/attestKey.js"
 import { createPool } from "./src/db/pool.js"
 import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.js"
-import { assertTestModeAllowed } from "./src/utils/testModeGuard.js"
-import { Network } from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
@@ -61,10 +59,6 @@ export async function createApp(config: GatewayConfig): Promise<{
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
 }> {
-  // R-SEC5: fail fast if the signature-bypass test mode is set on a networked
-  // tier. Must run before any route is mounted.
-  assertTestModeAllowed(config.IS_TEST_MODE, process.env.NETWORK ?? Network.SANDBOX)
-
   const app: Express = express()
   // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the
   // real client IP from X-Forwarded-For instead of the CF edge address. Value
@@ -224,19 +218,6 @@ async function main() {
   }
 
   const config = await loadConfig()
-
-  // R-SEC5 (defense in depth): createApp() rejects IS_TEST_MODE on a known
-  // non-sandbox NETWORK, but an UNSET NETWORK falls back to sandbox — which would
-  // let the signature bypass boot silently on a misconfigured tier. At the real
-  // server entrypoint, require NETWORK to be set explicitly whenever test mode is
-  // on, so a deploy that forgets it fails fast instead of running unauthenticated.
-  if (config.IS_TEST_MODE && !process.env.NETWORK) {
-    throw new Error(
-      "[security] IS_TEST_MODE is enabled but NETWORK is unset. Set NETWORK explicitly " +
-        "(NETWORK=sandbox for local dev) — refusing to boot the signature bypass on an " +
-        "unspecified network.",
-    )
-  }
 
   const { app, signingService, shutdown } = await createApp(config)
 
