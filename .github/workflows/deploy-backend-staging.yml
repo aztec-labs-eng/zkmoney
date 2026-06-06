@@ -14,11 +14,11 @@ name: Deploy backend (staging)
 on:
   workflow_dispatch:
     inputs:
-      ref:
-        description: "Branch/tag/SHA to build"
-        required: false
-        type: string
-        default: alpha
+      # No `ref` input: the build always checks out the branch the workflow
+      # was dispatched on (gh workflow run --ref X / the UI branch picker).
+      # A separate ref input defaulted to alpha once silently built alpha
+      # while dispatched from a feature branch — the run even reports the
+      # dispatching branch as headBranch, hiding the mismatch.
       services:
         description: "Comma-separated services to roll (empty = all six)"
         required: false
@@ -54,8 +54,6 @@ jobs:
       registry: ${{ steps.ecr.outputs.registry }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.ref }}
 
       - name: Init oxide submodule
         env:
