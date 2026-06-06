@@ -201,6 +201,24 @@ resource "aws_lb_listener_rule" "this" {
 
 # ─── ECS service ─────────────────────────────────────────────────────────────
 
+# Optional Cloud Map registration (mirrors ecs-internal-service) so a
+# public ALB-fronted service can ALSO be reachable at <name>.<namespace>
+# by VPC-internal consumers, without hopping through CloudFront + the edge.
+resource "aws_service_discovery_service" "this" {
+  count = var.cloudmap_namespace_id == null ? 0 : 1
+  name  = var.name
+
+  dns_config {
+    namespace_id   = var.cloudmap_namespace_id
+    routing_policy = "MULTIVALUE"
+
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+}
+
 resource "aws_ecs_service" "this" {
   name            = local.full_name
   cluster         = var.ecs_cluster_arn
@@ -217,6 +235,13 @@ resource "aws_ecs_service" "this" {
     target_group_arn = aws_lb_target_group.this.arn
     container_name   = var.name
     container_port   = var.container_port
+  }
+
+  dynamic "service_registries" {
+    for_each = aws_service_discovery_service.this
+    content {
+      registry_arn = service_registries.value.arn
+    }
   }
 
   dynamic "capacity_provider_strategy" {

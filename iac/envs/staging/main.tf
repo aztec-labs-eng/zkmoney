@@ -10,19 +10,23 @@ locals {
   # per-key version history, walked via GetParametersByPath at startup.
   secrets = {
     common = {
-      L1_RPC_URL       = "L1 RPC URL — same endpoint for every service in this tier"
-      ADMIN_SECRET_KEY = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
+      L1_RPC_URL           = "L1 RPC URL — same endpoint for every service in this tier"
+      ADMIN_SECRET_KEY     = "Aztec admin account secret key — used by deploy.ts, bridge-relayer fee sponsorship, and email-registry-jwk-cron"
       ADDRESS_REGISTRY_URL = "Address-registry CloudFront URL ending in /addresses/latest.json"
       FPC_PASSWORD         = "PasswordFPC fee secret (str<31>) — used by deploy.ts to deploy/fund the PasswordFPC, and by the bridge-relayer (follow-up) to pay fees. High-entropy CSPRNG, ≤31 printable-ASCII chars, e.g. openssl rand -base64 24 | tr -d '=+/' | head -c 31"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key (also used for ens-gateway sepolia setup scripts)"
-      GOOGLE_CLIENT_ID = "Google OAuth client ID — wired into the deployed email-registry contract"
+      GOOGLE_CLIENT_ID     = "Google OAuth client ID — wired into the deployed email-registry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
     }
     bridge-relayer = {
       AZTEC_NODE_URL = "Aztec node URL the relayer connects to"
+      # Enforced at the CloudFront edge (aws_cloudfront_function.relayer_auth),
+      # not by the relayer service. Same shape as dev — the mobile build ships
+      # the value as X-Obsidion-Client, so it's abuse filtering, not auth.
+      RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge, not by the relayer service"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       # TEE signer config: both tiers point at the same enclave (testnet).
@@ -120,7 +124,7 @@ module "core" {
 module "address_registry" {
   source = "../../modules/address-registry"
 
-  bucket_name = var.address_registry_bucket_name
+  bucket_name         = var.address_registry_bucket_name
   aliases             = ["addresses.${var.service_domain_zone}"]
   acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
 }
@@ -232,7 +236,7 @@ module "ens_gateway_signing_key" {
 
   name        = "${local.name_prefix}-ens-gateway-signer"
   description = "ens-gateway CCIP-Read response signer (EIP-191 / secp256k1)"
-  byok = false
+  byok        = false
   # Sign access is granted via aws_iam_role_policy.ens_gateway_kms_sign below
   # (attached after the task role exists).
 }
@@ -268,7 +272,7 @@ module "ens_gateway" {
     # turn off the embedded one so only one process advances the cursor.
     SWEEP_POLLER_ENABLED = "false"
     # bridge-relayer is internal — Cloud Map private DNS, no ALB hop.
-    RELAYER_URL = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+    RELAYER_URL          = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
@@ -348,12 +352,12 @@ module "ens_gateway_poller" {
   command              = ["node", "--import", "tsx", "poller.ts"]
 
   env = {
-    NETWORK                 = "testnet"
-    OBSIDION_SECRETS_SOURCE = "aws"
-    OBSIDION_TIER           = local.env
-    AWS_REGION              = var.aws_region
-    RELAYER_URL             = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
-    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    NETWORK                    = "testnet"
+    OBSIDION_SECRETS_SOURCE    = "aws"
+    OBSIDION_TIER              = local.env
+    AWS_REGION                 = var.aws_region
+    RELAYER_URL                = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
+    ADDRESS_REGISTRY_URL       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
   }
 
@@ -445,13 +449,20 @@ module "bridge_relayer_l1_eoa" {
 
   name        = "${local.name_prefix}-bridge-relayer-l1-eoa"
   description = "bridge-relayer L1 EOA signer (secp256k1). Signs sweeps, withdraws, deposits."
-  byok = false
+  byok        = false
   # Sign access is granted via aws_iam_role_policy.bridge_relayer_kms_sign
   # below (attached after the task role exists).
 }
 
+# Public + internal: the ALB/CloudFront path serves the mobile app's withdraw
+# flow (relayer.<suffix>, shared-secret-gated at the edge — see
+# aws_cloudfront_function.relayer_auth); the Cloud Map registration keeps
+# ens-gateway + the poller on private DNS with no edge hop. Switched from
+# ecs-internal-service 2026-06-06; the ECS service is replaced on apply
+# (brief relayer downtime — jobs are DB-backed and recovered at boot via
+# recoverIncompleteJobs).
 module "bridge_relayer" {
-  source = "../../modules/ecs-internal-service"
+  source = "../../modules/ecs-service"
 
   name        = "bridge-relayer"
   name_prefix = local.name_prefix
@@ -468,6 +479,18 @@ module "bridge_relayer" {
   track_deployed_image = true
   container_port       = 3457
 
+  # SINGLETON — all sweeps share one L1 EOA (SWEEP_CONCURRENCY=1, no nonce
+  # allocator). min == max == 1 disables autoscaling; never raise without
+  # the in-process nonce allocator (see app.ts:251-266).
+  desired_count = 1
+  autoscale = {
+    min        = 1
+    max        = 1
+    target_cpu = 60
+  }
+  # Pin to on-demand FARGATE (no Spot) — mid-flight L1 txs deserve stability.
+  is_critical = true
+
   env = {
     NETWORK                 = "testnet"
     PORT                    = "3457"
@@ -476,7 +499,7 @@ module "bridge_relayer" {
     AWS_REGION              = var.aws_region
     # KMS-backed L1 signer via createKmsAccount; no raw PK in process
     # memory or env.
-    L1_EOA_KMS_KEY_ARN = module.bridge_relayer_l1_eoa.key_arn
+    L1_EOA_KMS_KEY_ARN   = module.bridge_relayer_l1_eoa.key_arn
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     # JobQueue concurrency for sweep handling. Default 1 because all sweeps
     # share one L1 EOA; >1 needs the in-process nonce allocator (not yet
@@ -486,11 +509,19 @@ module "bridge_relayer" {
 
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["bridge-relayer"].arn_pattern, module.secrets["bridge-relayer"].path_arn]
 
+  listener_rule = {
+    # CloudFront-fronted like the other public services; the edge function
+    # (relayer_auth) is what actually gates access.
+    host_headers = ["relayer.${var.service_domain_suffix}"]
+    priority     = 130
+  }
+
   vpc_id                      = module.core.vpc_id
   subnet_ids                  = module.core.private_subnet_ids
   ecs_cluster_arn             = module.core.ecs_cluster_arn
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+  alb_https_listener_arn      = module.core.alb_https_listener_arn
   cloudmap_namespace_id       = module.cloudmap.id
 }
 
@@ -507,6 +538,67 @@ resource "aws_iam_role_policy" "bridge_relayer_kms_sign" {
   policy = data.aws_iam_policy_document.bridge_relayer_kms_sign.json
 }
 
+# Live read of the relayer's shared-secret header value. Baked into the
+# `relayer_auth` CF Function source on every apply (same pattern as dev) —
+# manual rotations of the SSM value require a re-apply to take effect.
+data "aws_ssm_parameter" "relayer_client_secret" {
+  name       = "/obsidion/${local.env}/bridge-relayer/RELAYER_CLIENT_SECRET"
+  depends_on = [module.secrets]
+}
+
+# Relayer edge auth gate. GET /health is allowlisted so blackbox probes work
+# without the secret; everything else requires X-Obsidion-Client. The token
+# ships in the mobile bundle — this is abuse filtering, not authentication;
+# the relayer's safety property is the non-custodial CREATE2 design.
+resource "aws_cloudfront_function" "relayer_auth" {
+  name    = "${local.name_prefix}-relayer-auth"
+  runtime = "cloudfront-js-2.0"
+  comment = "Gate relayer.${var.service_domain_suffix} on X-Obsidion-Client shared secret"
+  publish = true
+  code    = <<-EOT
+    var RELAYER_CLIENT_SECRET = ${jsonencode(nonsensitive(data.aws_ssm_parameter.relayer_client_secret.value))}
+
+    function handler(event) {
+      var req = event.request
+      if (req.method === 'GET' && req.uri === '/health') {
+        return req
+      }
+      var hdr = req.headers['x-obsidion-client']
+      if (!hdr || hdr.value !== RELAYER_CLIENT_SECRET) {
+        return { statusCode: 401, statusDescription: 'Unauthorized' }
+      }
+      return req
+    }
+  EOT
+}
+
+module "bridge_relayer_cloudfront" {
+  source = "../../modules/cloudfront-origin"
+
+  name               = "${local.name_prefix}-bridge-relayer"
+  comment            = "bridge-relayer edge (shared-secret gated)"
+  origin_domain_name = module.core.alb_dns_name
+
+  aliases             = ["relayer.${var.service_domain_suffix}"]
+  acm_certificate_arn = aws_acm_certificate_validation.edge.certificate_arn
+
+  web_acl_arn = module.waf_cloudfront.web_acl_arn
+
+  viewer_request_function_arn = aws_cloudfront_function.relayer_auth.arn
+
+  # Host forwarded for the ALB listener rule's host_headers match (same
+  # rationale as ens_gateway_cloudfront above). X-Obsidion-Client is consumed
+  # at the edge and not needed by the origin.
+  forward_headers = ["Host", "Authorization", "Origin"]
+
+  # Relayer responses are job state — always dynamic, never cache.
+  cache_ttl = {
+    min     = 0
+    default = 0
+    max     = 0
+  }
+}
+
 # ─── WAF ─────────────────────────────────────────────────────────────────────
 # Single CloudFront WAF covers all public services. ALB SG restricts ingress
 # to the CloudFront prefix list; direct ALB hits get RST. The regional
@@ -518,7 +610,7 @@ module "waf_cloudfront" {
     aws = aws.us_east_1
   }
 
-  name = "${local.name_prefix}-cloudfront"
+  name        = "${local.name_prefix}-cloudfront"
   description = "CloudFront WAF - ens-gateway distribution today, future cacheable HTTP services"
   scope       = "CLOUDFRONT"
 
@@ -551,7 +643,7 @@ module "email_registry" {
     AWS_REGION              = var.aws_region
     # Mailgun delivery is async via SQS — handler enqueues, Lambda calls Mailgun.
     # Removes synchronous Mailgun-HTTP-from-the-request-handler.
-    MAILGUN_QUEUE_URL = module.mailgun_queue.url
+    MAILGUN_QUEUE_URL    = module.mailgun_queue.url
     ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
   }
 
@@ -599,8 +691,8 @@ module "email_registry_jwk_cron" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    ADDRESS_REGISTRY_URL = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
-    ONE_SHOT = "true"
+    ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
+    ONE_SHOT                = "true"
   }
 
   # Reads the email-registry bundle for DATABASE_URL (shared EmailRegistry DB).
@@ -653,7 +745,7 @@ module "mailgun_consumer" {
   env = {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
-    MAILGUN_PARAMETER_PATH = module.secrets["mailgun-deliver"].path_prefix
+    MAILGUN_PARAMETER_PATH  = module.secrets["mailgun-deliver"].path_prefix
   }
 
   # Mailgun has per-account rate limits. Cap concurrency so a queue burst
@@ -1001,6 +1093,18 @@ resource "aws_route53_record" "paylink" {
   alias {
     name                   = module.paylink_cloudfront.distribution_domain
     zone_id                = module.paylink_cloudfront.hosted_zone_id
+    evaluate_target_health = false
+  }
+}
+
+resource "aws_route53_record" "bridge_relayer" {
+  zone_id = data.aws_route53_zone.service.zone_id
+  name    = "relayer.${var.service_domain_suffix}"
+  type    = "A"
+
+  alias {
+    name                   = module.bridge_relayer_cloudfront.distribution_domain
+    zone_id                = module.bridge_relayer_cloudfront.hosted_zone_id
     evaluate_target_health = false
   }
 }

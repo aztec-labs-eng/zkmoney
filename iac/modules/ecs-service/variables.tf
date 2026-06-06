@@ -117,6 +117,12 @@ variable "ecs_task_execution_role_arn" { type = string }
 variable "ecs_tasks_security_group_id" { type = string }
 variable "alb_https_listener_arn" { type = string }
 
+variable "cloudmap_namespace_id" {
+  description = "Optional Cloud Map private-DNS namespace id. When set, the service additionally registers as <name>.<namespace> for VPC-internal consumers (mirrors ecs-internal-service), alongside the ALB attachment."
+  type        = string
+  default     = null
+}
+
 variable "log_retention_days" {
   type    = number
   default = 30
