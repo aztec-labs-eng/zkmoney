@@ -86,83 +86,89 @@ export class SweepPoller {
       if (sweeping.length === 0) return
 
       for (const record of sweeping) {
-        // No jobId means the dispatch never landed — that's the detector's
-        // problem to retry, not ours.
-        if (!record.sweepJobId) continue
-
         const ageMs = Date.now() - (record.statusUpdatedAt ?? record.createdAt)
         let lost = false
         let jobStatus: string | undefined
 
-        try {
-          const r = await fetch(`${this.config.relayerUrl}/sweep/${record.sweepJobId}`, {
-            headers: this.config.relayerHeaders ?? {},
-          })
-          if (r.status === 404) {
-            // Relayer process restarted and forgot the job. Definitive
-            // signal that we need to re-dispatch.
-            lost = true
-          } else if (r.ok) {
-            const body = (await r.json().catch(() => null)) as {
-              status?: string
-              error?: string
-            } | null
-            jobStatus = body?.status
+        // No jobId: the dispatch died between the status flip and the
+        // relayer's ack, so nothing is in flight — and no fresh Transfer
+        // will re-fire (the detector skips non-pending rows). Skip the job
+        // poll and let the stale check below re-dispatch; the age gate
+        // avoids racing a dispatch that is mid-POST right now.
+        // (Previously `continue`d here, orphaning these rows forever.)
+        if (record.sweepJobId) {
+          try {
+            const r = await fetch(`${this.config.relayerUrl}/sweep/${record.sweepJobId}`, {
+              headers: this.config.relayerHeaders ?? {},
+            })
+            if (r.status === 404) {
+              // Relayer process restarted and forgot the job. Definitive
+              // signal that we need to re-dispatch.
+              lost = true
+            } else if (r.ok) {
+              const body = (await r.json().catch(() => null)) as {
+                status?: string
+                error?: string
+              } | null
+              jobStatus = body?.status
 
-            if (jobStatus === "done") {
-              // Relayer has the job and it completed cleanly. The gateway
-              // record is the source of truth for `swept`, and nothing else
-              // updates it — without this branch, the reconcile loop falls
-              // through to the stale check and incorrectly retries a
-              // successfully-completed deposit (the bug we just hit:
-              // 0x720E4B21... was reset 10min after a successful sweep+claim).
-              await this.store.updateStatus(record.depositAddress, "swept")
-              console.log(
-                `[SweepPoller] ${record.depositAddress} marked swept (job ${record.sweepJobId} done)`,
-              )
-              continue
-            }
+              if (jobStatus === "done") {
+                // Relayer has the job and it completed cleanly. The gateway
+                // record is the source of truth for `swept`, and nothing else
+                // updates it — without this branch, the reconcile loop falls
+                // through to the stale check and incorrectly retries a
+                // successfully-completed deposit (the bug we just hit:
+                // 0x720E4B21... was reset 10min after a successful sweep+claim).
+                await this.store.updateStatus(record.depositAddress, "swept")
+                console.log(
+                  `[SweepPoller] ${record.depositAddress} marked swept (job ${record.sweepJobId} done)`,
+                )
+                continue
+              }
 
-            if (jobStatus === "failed") {
-              // Relayer surfaced a real failure. Drop into the retry path
-              // immediately rather than waiting for the stale timer.
-              console.warn(
-                `[SweepPoller] Job ${record.sweepJobId} for ${
-                  record.depositAddress
-                } failed on relayer: ${body?.error ?? "(no message)"} — resetting for retry`,
-              )
-              const result = await this.store.resetForRetry(record.depositAddress)
-              if (result === "retried") {
-                const refreshed = await this.store.getAddress(record.depositAddress)
-                if (refreshed) {
-                  try {
-                    await this.triggerSweep(refreshed)
-                  } catch (err) {
-                    console.error(
-                      `[SweepPoller] Failed to re-dispatch sweep for ${record.depositAddress}:`,
-                      err,
-                    )
+              if (jobStatus === "failed") {
+                // Relayer surfaced a real failure. Drop into the retry path
+                // immediately rather than waiting for the stale timer.
+                console.warn(
+                  `[SweepPoller] Job ${record.sweepJobId} for ${
+                    record.depositAddress
+                  } failed on relayer: ${body?.error ?? "(no message)"} — resetting for retry`,
+                )
+                const result = await this.store.resetForRetry(record.depositAddress)
+                if (result === "retried") {
+                  const refreshed = await this.store.getAddress(record.depositAddress)
+                  if (refreshed) {
+                    try {
+                      await this.triggerSweep(refreshed)
+                    } catch (err) {
+                      console.error(
+                        `[SweepPoller] Failed to re-dispatch sweep for ${record.depositAddress}:`,
+                        err,
+                      )
+                    }
                   }
                 }
+                continue
               }
+
+              // status === "pending" / "running" / unknown → still in flight,
+              // leave alone (no stale-fall-through). The age cap exists only
+              // to handle relayer outages, not still-progressing jobs.
               continue
             }
-
-            // status === "pending" / "running" / unknown → still in flight,
-            // leave alone (no stale-fall-through). The age cap exists only
-            // to handle relayer outages, not still-progressing jobs.
-            continue
+            // Other non-2xx (5xx / unreachable) → fall through to stale check
+          } catch {
+            // Network error — fall through to stale check
           }
-          // Other non-2xx (5xx / unreachable) → fall through to stale check
-        } catch {
-          // Network error — fall through to stale check
         }
 
         const stale = ageMs > this.config.sweepStaleAfterMs
 
         if (!lost && !stale) continue
 
-        const reason = lost ? `relayer 404 (job ${record.sweepJobId})` : `stale after ${ageMs}ms`
+        const reason = lost
+          ? `relayer 404 (job ${record.sweepJobId})`
+          : `${record.sweepJobId ? "stale" : "dispatch never acked; stale"} after ${ageMs}ms`
         console.warn(`[SweepPoller] Resetting ${record.depositAddress} — ${reason}`)
 
         const result = await this.store.resetForRetry(record.depositAddress)
