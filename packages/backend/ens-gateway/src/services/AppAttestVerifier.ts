@@ -234,12 +234,15 @@ export class AppAttestVerifier {
       const nonce = createHash("sha256").update(nonceInput).digest()
 
       // 6. Verify P256 signature over nonce
-      // Apple uses DER-encoded ECDSA signatures
+      // Apple uses DER-encoded ECDSA signatures. The Secure Enclave signs
+      // ECDSA-P256-SHA256 over the nonce — the digest actually signed is
+      // SHA256(nonce), so noble must prehash (its default treats the second
+      // arg as the final digest, which rejects every genuine assertion).
       const publicKeyHex = record.publicKey.startsWith("0x")
         ? record.publicKey.slice(2)
         : record.publicKey
       const publicKeyBytes = Buffer.from(publicKeyHex, "hex")
-      const valid = p256.verify(signature, nonce, publicKeyBytes)
+      const valid = p256.verify(signature, nonce, publicKeyBytes, { prehash: true })
 
       if (!valid) {
         console.error("[AppAttestVerifier] Signature verification failed")
