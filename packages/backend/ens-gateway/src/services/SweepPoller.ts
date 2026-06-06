@@ -90,12 +90,10 @@ export class SweepPoller {
         let lost = false
         let jobStatus: string | undefined
 
-        // No jobId: the dispatch died between the status flip and the
-        // relayer's ack, so nothing is in flight — and no fresh Transfer
-        // will re-fire (the detector skips non-pending rows). Skip the job
-        // poll and let the stale check below re-dispatch; the age gate
-        // avoids racing a dispatch that is mid-POST right now.
-        // (Previously `continue`d here, orphaning these rows forever.)
+        // No jobId: the dispatch died before the relayer's ack, so nothing
+        // is in flight and no fresh Transfer will re-fire (the detector
+        // skips non-pending rows). Fall through to the stale check to
+        // re-dispatch; the age gate avoids racing a mid-POST dispatch.
         if (record.sweepJobId) {
           try {
             const r = await fetch(`${this.config.relayerUrl}/sweep/${record.sweepJobId}`, {

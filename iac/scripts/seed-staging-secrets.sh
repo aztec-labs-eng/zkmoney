@@ -10,13 +10,10 @@
 #      - DEPLOYER_PRIVATE_KEY  (secp256k1; separate Sepolia ENS owner)
 #      - FPC_PASSWORD          (PasswordFPC fee secret; per-tier — gates
 #                              fee payment on this tier's own PasswordFPC)
-#      - RELAYER_CLIENT_SECRET (X-Obsidion-Client edge token; per-tier —
-#                              sharing dev's value would let dev app builds
-#                              through staging's relayer CloudFront gate.
-#                              NOTE: terraform bakes this into the
-#                              relayer_auth CF function at apply time — run
-#                              `terraform apply` in iac/envs/staging after
-#                              seeding/rotating it)
+#      - RELAYER_CLIENT_SECRET (X-Obsidion-Client edge token; per-tier so
+#                              dev app builds can't cross tiers. Terraform
+#                              bakes it into the relayer_auth CF function —
+#                              re-apply after seeding/rotating)
 #
 #   2. COPY from /obsidion/dev/* for values that are safe to share on
 #      testnet (per the secret-sharing audit):
@@ -282,9 +279,8 @@ if relayer_secret_current=$(staging_aws ssm get-parameter --with-decryption \
                    --name "$full_relayer_secret_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
 
 if [ -z "$relayer_secret_current" ] || [ "$relayer_secret_current" = "REPLACE" ] || [ "$FORCE" = "true" ]; then
-  # X-Obsidion-Client shared token, enforced by the relayer_auth CloudFront
-  # Function (iac/envs/staging/main.tf). Ships inside the mobile bundle —
-  # abuse filtering, not auth — but per-tier so dev builds can't cross tiers.
+  # Enforced by the relayer_auth CF Function. Ships in the app bundle —
+  # abuse filtering, not auth; per-tier so dev builds can't cross tiers.
   relayer_secret=$(openssl rand -base64 24 | tr -d '=+/\n')
   seed_param "$relayer_secret_path" "$relayer_secret" "Relayer X-Obsidion-Client edge token"
   echo "RELAYER_CLIENT_SECRET=$relayer_secret" >> "$BACKUP_FILE"

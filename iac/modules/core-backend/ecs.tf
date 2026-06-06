@@ -53,7 +53,7 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_ingress_from_alb" {
 # Task-to-task traffic — the Cloud Map private-DNS calls (ens-gateway and
 # its poller → bridge-relayer:3457). Without this self-reference those
 # connections time out at the ENI; the ALB rule above only covers
-# ALB-originated traffic. 
+# ALB-originated traffic.
 resource "aws_vpc_security_group_ingress_rule" "tasks_ingress_self" {
   security_group_id            = aws_security_group.ecs_tasks.id
   referenced_security_group_id = aws_security_group.ecs_tasks.id

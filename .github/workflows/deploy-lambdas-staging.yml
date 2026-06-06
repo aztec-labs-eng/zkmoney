@@ -18,9 +18,7 @@ name: Deploy Lambdas (staging)
 on:
   workflow_dispatch:
     inputs:
-      # No `ref` input: builds the branch the workflow was dispatched on
-      # (see deploy-backend-staging.yml for the alpha-default footgun this
-      # removes).
+      # No `ref` input: builds the branch the workflow was dispatched on.
       lambdas:
         description: "Comma-separated lambda names to roll (empty = all). Valid: paylink-get, paylink-store, mailgun-deliver"
         required: false

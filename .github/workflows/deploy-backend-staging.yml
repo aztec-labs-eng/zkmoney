@@ -14,11 +14,8 @@ name: Deploy backend (staging)
 on:
   workflow_dispatch:
     inputs:
-      # No `ref` input: the build always checks out the branch the workflow
-      # was dispatched on (gh workflow run --ref X / the UI branch picker).
-      # A separate ref input defaulted to alpha once silently built alpha
-      # while dispatched from a feature branch — the run even reports the
-      # dispatching branch as headBranch, hiding the mismatch.
+      # No `ref` input: the build checks out the branch the workflow was
+      # dispatched on (gh workflow run --ref X / the UI branch picker).
       services:
         description: "Comma-separated services to roll (empty = all six)"
         required: false
@@ -65,11 +62,8 @@ jobs:
       - id: short
         run: echo "sha=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
 
-      # Map inputs.services → which of the four images to build. Empty input
-      # = all four. Mirrors the service→image sharing in plan-roll
-      # (ens-gateway-poller rides ens-gateway; email-registry-jwk-cron rides
-      # email-registry). Fails fast on unknown service names so a typo
-      # doesn't burn a full build before plan-roll rejects it.
+      # Map inputs.services → images to build (empty = all four). Mirrors the
+      # service→image sharing in plan-roll; fails fast on unknown names.
       - id: images
         env:
           REQUESTED: ${{ inputs.services }}

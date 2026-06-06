@@ -23,10 +23,8 @@ locals {
     }
     bridge-relayer = {
       AZTEC_NODE_URL = "Aztec node URL the relayer connects to"
-      # Enforced at the CloudFront edge (aws_cloudfront_function.relayer_auth),
-      # not by the relayer service. Same shape as dev — the mobile build ships
-      # the value as X-Obsidion-Client, so it's abuse filtering, not auth.
-      RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge, not by the relayer service"
+      # Ships in the app bundle — abuse filtering, not auth.
+      RELAYER_CLIENT_SECRET = "Shared bearer token for X-Obsidion-Client — enforced at the CloudFront edge (relayer_auth), not by the relayer service"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # DATABASE_URL is patched in by iac/scripts/rds-bootstrap.sh post-bootstrap.
       # TEE signer config: both tiers point at the same enclave (testnet).
@@ -265,9 +263,8 @@ module "ens_gateway" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # Sepolia. Unset, loadConfig defaults to LOCAL (31337) — wrong logs AND
-    # the poller's event_cursor row key. Changing this resets that cursor
-    # (re-initialises at head), so apply only with no pending deposits.
+    # Sepolia. Also keys the poller's event_cursor row — changing it
+    # resets the cursor (re-initialises at L1 head).
     L1_CHAIN_ID = "11155111"
     # KMS-backed CCIP-Read signer (never leaves HSM). Shared with the
     # poller worker below.
@@ -360,7 +357,7 @@ module "ens_gateway_poller" {
     OBSIDION_SECRETS_SOURCE    = "aws"
     OBSIDION_TIER              = local.env
     AWS_REGION                 = var.aws_region
-    # Sepolia — see the ens_gateway env comment (cursor-key caveat).
+    # Sepolia — see ens_gateway env (cursor-key caveat).
     L1_CHAIN_ID                = "11155111"
     RELAYER_URL                = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
     ADDRESS_REGISTRY_URL       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
@@ -460,23 +457,17 @@ module "bridge_relayer_l1_eoa" {
   # below (attached after the task role exists).
 }
 
-# Public + internal: the ALB/CloudFront path serves the mobile app's withdraw
-# flow (relayer.<suffix>, shared-secret-gated at the edge — see
-# aws_cloudfront_function.relayer_auth); the Cloud Map registration keeps
-# ens-gateway + the poller on private DNS with no edge hop. Switched from
-# ecs-internal-service 2026-06-06; the ECS service is replaced on apply
-# (brief relayer downtime — jobs are DB-backed and recovered at boot via
-# recoverIncompleteJobs).
+# Public + internal: the ALB/CloudFront path serves the app's withdraw flow
+# (edge-gated via aws_cloudfront_function.relayer_auth); the Cloud Map
+# registration keeps ens-gateway + the poller on private DNS, no edge hop.
 module "bridge_relayer" {
   source = "../../modules/ecs-service"
 
   name        = "bridge-relayer"
   name_prefix = local.name_prefix
 
-  # Proving workload, not just boot: the relayer proves L2 claim txs
-  # in-process (ClientIVC via native bb), which parallelizes across cores
-  # and peaks at multi-GB. At 512/2048 a claim proof took ~4 min and
-  # flirted with OOM (2026-06-06); 4 vCPU brings it to tens of seconds.
+  # Sized for in-process ClientIVC claim proving (multi-core, multi-GB
+  # peak), not just SDK boot — 512/2048 stretches one proof to minutes.
   cpu    = 4096
   memory = 8192
 
@@ -505,16 +496,12 @@ module "bridge_relayer" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
-    # Sepolia. Unset, app.ts defaults to 31337/foundry and every L1 write
-    # fails "invalid chain ID" (first sweep attempt, 2026-06-06).
+    # Sepolia. Unset, app.ts defaults to 31337/foundry and L1 writes fail
+    # with "invalid chain ID".
     L1_CHAIN_ID = "11155111"
-    # Historical Deposit-event recovery scan bound. The 100000-block default
-    # at chunk=10 is ~10k getLogs calls (~21 min) per attempt — one doomed
-    # recovery monopolized the SWEEP_CONCURRENCY=1 slot and starved all
-    # deposits (2026-06-06). 2000 blocks ≈ 6.5h of Sepolia; recovery only
-    # ever targets a minutes-old deploy. Task env beats the SSM-loaded copy
-    # (loadSecretsIntoEnv doesn't override existing env) — this is the
-    # authoritative value.
+    # Deposit-event recovery scan bound. Code default is 100000 blocks at
+    # chunk=10 (~10k getLogs/attempt) — enough to monopolize the single
+    # sweep slot. Task env beats the SSM copy (loader won't override env).
     LOG_SCAN_LOOKBACK_BLOCKS = "2000"
     # KMS-backed L1 signer via createKmsAccount; no raw PK in process
     # memory or env.
@@ -529,8 +516,6 @@ module "bridge_relayer" {
   runtime_secret_arns = [module.secrets["common"].arn_pattern, module.secrets["common"].path_arn, module.secrets["bridge-relayer"].arn_pattern, module.secrets["bridge-relayer"].path_arn]
 
   listener_rule = {
-    # CloudFront-fronted like the other public services; the edge function
-    # (relayer_auth) is what actually gates access.
     host_headers = ["relayer.${var.service_domain_suffix}"]
     priority     = 130
   }
@@ -557,18 +542,15 @@ resource "aws_iam_role_policy" "bridge_relayer_kms_sign" {
   policy = data.aws_iam_policy_document.bridge_relayer_kms_sign.json
 }
 
-# Live read of the relayer's shared-secret header value. Baked into the
-# `relayer_auth` CF Function source on every apply (same pattern as dev) —
-# manual rotations of the SSM value require a re-apply to take effect.
+# Baked into the relayer_auth CF Function source at apply time (CF Functions
+# can't reach SSM at runtime) — rotating the SSM value requires a re-apply.
 data "aws_ssm_parameter" "relayer_client_secret" {
   name       = "/obsidion/${local.env}/bridge-relayer/RELAYER_CLIENT_SECRET"
   depends_on = [module.secrets]
 }
 
-# Relayer edge auth gate. GET /health is allowlisted so blackbox probes work
-# without the secret; everything else requires X-Obsidion-Client. The token
-# ships in the mobile bundle — this is abuse filtering, not authentication;
-# the relayer's safety property is the non-custodial CREATE2 design.
+# Relayer edge gate: GET /health allowlisted, everything else requires
+# X-Obsidion-Client. Token ships in the app bundle — abuse filtering, not auth.
 resource "aws_cloudfront_function" "relayer_auth" {
   name    = "${local.name_prefix}-relayer-auth"
   runtime = "cloudfront-js-2.0"

@@ -109,7 +109,7 @@ function pickResolverAddress(
 
 // Any truthy L1_WS_URL takes the ws branch in TransferListener, so an
 // https:// value (or the SSM "REPLACE" sentinel) silently kills live
-// Transfer detection (staging outage, 2026-06-06). Fail the boot instead.
+// Transfer detection. Fail the boot instead.
 function validateWsUrl(url: string | undefined): string | undefined {
   if (!url) return undefined
   if (!/^wss?:\/\//.test(url)) {

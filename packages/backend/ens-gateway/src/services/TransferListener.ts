@@ -158,11 +158,10 @@ export class TransferListener {
 
     this.wsClient = createPublicClient({ transport }) as PublicClient
 
-    // Probe the socket before trusting it: a live-but-wrong-network ws
-    // endpoint fails silently (backfill works over HTTP while the watcher
-    // waits on a chain where our token never moves. Cross-checking against the HTTP
-    // endpoint needs no chain config; reconnect loop backfills each retry,
-    // so a rejected socket degrades to ~30s polling instead of silence.
+    // Probe before trusting the socket: a live-but-wrong-network ws
+    // endpoint fails silently (backfill still works over HTTP). Cross-check
+    // chain ids against the HTTP endpoint; rejection feeds the reconnect
+    // loop, which backfills each retry — degraded polling, not silence.
     if (this.config.l1WsUrl) {
       try {
         const [wsChain, httpChain] = await Promise.all([
