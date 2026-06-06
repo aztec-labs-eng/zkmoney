@@ -473,10 +473,12 @@ module "bridge_relayer" {
   name        = "bridge-relayer"
   name_prefix = local.name_prefix
 
-  # SDK-loading service: tsx + @obsidion/sdk + artifacts need ~2GiB at boot;
-  # the 256/512 module defaults OOM-kill esbuild. Don't shrink below 2048.
-  cpu    = 512
-  memory = 2048
+  # Proving workload, not just boot: the relayer proves L2 claim txs
+  # in-process (ClientIVC via native bb), which parallelizes across cores
+  # and peaks at multi-GB. At 512/2048 a claim proof took ~4 min and
+  # flirted with OOM (2026-06-06); 4 vCPU brings it to tens of seconds.
+  cpu    = 4096
+  memory = 8192
 
   image = "${module.ecr.url}:bridge-relayer-${var.bridge_relayer_image_tag}"
 
@@ -506,6 +508,14 @@ module "bridge_relayer" {
     # Sepolia. Unset, app.ts defaults to 31337/foundry and every L1 write
     # fails "invalid chain ID" (first sweep attempt, 2026-06-06).
     L1_CHAIN_ID = "11155111"
+    # Historical Deposit-event recovery scan bound. The 100000-block default
+    # at chunk=10 is ~10k getLogs calls (~21 min) per attempt — one doomed
+    # recovery monopolized the SWEEP_CONCURRENCY=1 slot and starved all
+    # deposits (2026-06-06). 2000 blocks ≈ 6.5h of Sepolia; recovery only
+    # ever targets a minutes-old deploy. Task env beats the SSM-loaded copy
+    # (loadSecretsIntoEnv doesn't override existing env) — this is the
+    # authoritative value.
+    LOG_SCAN_LOOKBACK_BLOCKS = "2000"
     # KMS-backed L1 signer via createKmsAccount; no raw PK in process
     # memory or env.
     L1_EOA_KMS_KEY_ARN   = module.bridge_relayer_l1_eoa.key_arn
