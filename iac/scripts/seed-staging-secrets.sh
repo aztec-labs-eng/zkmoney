@@ -10,6 +10,13 @@
 #      - DEPLOYER_PRIVATE_KEY  (secp256k1; separate Sepolia ENS owner)
 #      - FPC_PASSWORD          (PasswordFPC fee secret; per-tier — gates
 #                              fee payment on this tier's own PasswordFPC)
+#      - RELAYER_CLIENT_SECRET (X-Obsidion-Client edge token; per-tier —
+#                              sharing dev's value would let dev app builds
+#                              through staging's relayer CloudFront gate.
+#                              NOTE: terraform bakes this into the
+#                              relayer_auth CF function at apply time — run
+#                              `terraform apply` in iac/envs/staging after
+#                              seeding/rotating it)
 #
 #   2. COPY from /obsidion/dev/* for values that are safe to share on
 #      testnet (per the secret-sharing audit):
@@ -264,6 +271,27 @@ if [ -z "$fpc_current" ] || [ "$fpc_current" = "REPLACE" ] || [ "$FORCE" = "true
   echo "FPC_PASSWORD=$fpc_password" >> "$BACKUP_FILE"
 else
   echo "  ⏭  skipping (already set): $full_fpc_path"
+fi
+
+echo
+echo "==> /bridge-relayer/ — relayer edge token (fresh; per-tier)"
+relayer_secret_path="bridge-relayer/RELAYER_CLIENT_SECRET"
+full_relayer_secret_path="/obsidion/staging/$relayer_secret_path"
+relayer_secret_current=""
+if relayer_secret_current=$(staging_aws ssm get-parameter --with-decryption \
+                   --name "$full_relayer_secret_path" --query Parameter.Value --output text 2>/dev/null); then :; fi
+
+if [ -z "$relayer_secret_current" ] || [ "$relayer_secret_current" = "REPLACE" ] || [ "$FORCE" = "true" ]; then
+  # X-Obsidion-Client shared token, enforced by the relayer_auth CloudFront
+  # Function (iac/envs/staging/main.tf). Ships inside the mobile bundle —
+  # abuse filtering, not auth — but per-tier so dev builds can't cross tiers.
+  relayer_secret=$(openssl rand -base64 24 | tr -d '=+/\n')
+  seed_param "$relayer_secret_path" "$relayer_secret" "Relayer X-Obsidion-Client edge token"
+  echo "RELAYER_CLIENT_SECRET=$relayer_secret" >> "$BACKUP_FILE"
+  echo "  ⚠  terraform bakes this into the relayer_auth CF function —"
+  echo "     run \`terraform apply\` in iac/envs/staging to take effect at the edge."
+else
+  echo "  ⏭  skipping (already set): $full_relayer_secret_path"
 fi
 
 # ── 2. secp256k1 EOAs ─────────────────────────────────────────────────────────
