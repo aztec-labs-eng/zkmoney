@@ -107,6 +107,17 @@ function pickResolverAddress(
   return DUMMY_HEX
 }
 
+// Any truthy L1_WS_URL takes the ws branch in TransferListener, so an
+// https:// value (or the SSM "REPLACE" sentinel) silently kills live
+// Transfer detection (staging outage, 2026-06-06). Fail the boot instead.
+function validateWsUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  if (!/^wss?:\/\//.test(url)) {
+    throw new Error(`L1_WS_URL must start with ws:// or wss:// (got "${url}")`)
+  }
+  return url
+}
+
 export async function loadConfig(): Promise<GatewayConfig> {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
 
@@ -199,7 +210,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
         ? process.env.L1_RPC_URL_SANDBOX
         : process.env.L1_RPC_URL_TESTNET) ??
       L1_RPC_URL.LOCAL,
-    l1WsUrl: process.env.L1_WS_URL || undefined,
+    l1WsUrl: validateWsUrl(process.env.L1_WS_URL),
     l1ChainId: process.env.L1_CHAIN_ID
       ? BigInt(process.env.L1_CHAIN_ID)
       : BigInt(L1_CHAIN_ID.LOCAL),

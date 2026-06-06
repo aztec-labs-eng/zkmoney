@@ -158,6 +158,27 @@ export class TransferListener {
 
     this.wsClient = createPublicClient({ transport }) as PublicClient
 
+    // Probe the socket before trusting it: a live-but-wrong-network ws
+    // endpoint fails silently (backfill works over HTTP while the watcher
+    // waits on a chain where our token never moves. Cross-checking against the HTTP
+    // endpoint needs no chain config; reconnect loop backfills each retry,
+    // so a rejected socket degrades to ~30s polling instead of silence.
+    if (this.config.l1WsUrl) {
+      try {
+        const [wsChain, httpChain] = await Promise.all([
+          this.wsClient.getChainId(),
+          this.rpcClient.getChainId(),
+        ])
+        if (wsChain !== httpChain) {
+          throw new Error(`ws endpoint is chain ${wsChain}, http endpoint is chain ${httpChain}`)
+        }
+      } catch (err) {
+        console.error("[TransferListener] WS endpoint rejected:", err)
+        this.scheduleReconnect()
+        return
+      }
+    }
+
     const watchArgs = {
       address: this.config.tokenAddress,
       event: TRANSFER_EVENT,
