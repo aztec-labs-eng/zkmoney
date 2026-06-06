@@ -265,6 +265,10 @@ module "ens_gateway" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # Sepolia. Unset, loadConfig defaults to LOCAL (31337) — wrong logs AND
+    # the poller's event_cursor row key. Changing this resets that cursor
+    # (re-initialises at head), so apply only with no pending deposits.
+    L1_CHAIN_ID = "11155111"
     # KMS-backed CCIP-Read signer (never leaves HSM). Shared with the
     # poller worker below.
     GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
@@ -356,6 +360,8 @@ module "ens_gateway_poller" {
     OBSIDION_SECRETS_SOURCE    = "aws"
     OBSIDION_TIER              = local.env
     AWS_REGION                 = var.aws_region
+    # Sepolia — see the ens_gateway env comment (cursor-key caveat).
+    L1_CHAIN_ID                = "11155111"
     RELAYER_URL                = "http://bridge-relayer.${module.cloudmap.namespace}:3457"
     ADDRESS_REGISTRY_URL       = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     GATEWAY_SIGNER_KMS_KEY_ARN = module.ens_gateway_signing_key.key_arn
@@ -497,6 +503,9 @@ module "bridge_relayer" {
     OBSIDION_SECRETS_SOURCE = "aws"
     OBSIDION_TIER           = local.env
     AWS_REGION              = var.aws_region
+    # Sepolia. Unset, app.ts defaults to 31337/foundry and every L1 write
+    # fails "invalid chain ID" (first sweep attempt, 2026-06-06).
+    L1_CHAIN_ID = "11155111"
     # KMS-backed L1 signer via createKmsAccount; no raw PK in process
     # memory or env.
     L1_EOA_KMS_KEY_ARN   = module.bridge_relayer_l1_eoa.key_arn

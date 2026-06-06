@@ -50,6 +50,19 @@ resource "aws_vpc_security_group_ingress_rule" "tasks_ingress_from_alb" {
   description                  = "Any TCP from ALB"
 }
 
+# Task-to-task traffic — the Cloud Map private-DNS calls (ens-gateway and
+# its poller → bridge-relayer:3457). Without this self-reference those
+# connections time out at the ENI; the ALB rule above only covers
+# ALB-originated traffic. 
+resource "aws_vpc_security_group_ingress_rule" "tasks_ingress_self" {
+  security_group_id            = aws_security_group.ecs_tasks.id
+  referenced_security_group_id = aws_security_group.ecs_tasks.id
+  ip_protocol                  = "tcp"
+  from_port                    = 0
+  to_port                      = 65535
+  description                  = "Any TCP between ECS tasks (Cloud Map internal calls)"
+}
+
 # ─── Task execution role ─────────────────────────────────────────────────────
 # Used by the ECS agent to pull images, write logs, and resolve secret
 # references in the task definition. Per-task IAM (the *task role*, used by
