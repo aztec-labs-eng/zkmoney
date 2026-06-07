@@ -52,12 +52,13 @@ export class SweepPoller {
     console.log("[SweepPoller] Stopped")
   }
 
-  // TODO: the relayer history is going to need to be persisted to the database
   /**
    * Reconcile loop — scans every record currently in the sweeping state and
-   * decides whether the relayer is still working on it. The relayer's job
-   * queue is in-memory only, so a relayer restart silently drops every
-   * historical jobId. This loop is what unsticks deposits in that case.
+   * decides whether the relayer is still working on it. This
+   * loop handles what relayer won't: jobs the relayer marked failed,
+   * rows whose dispatch died before the ack (no jobId), a stalled or
+   * unreachable relayer, and the residual 404 case (relayer DB wiped or
+   * reset — e.g. tier recreation).
    *
    * Resets a record back to pending (via store.resetForRetry)
    * when EITHER:
@@ -100,8 +101,9 @@ export class SweepPoller {
               headers: this.config.relayerHeaders ?? {},
             })
             if (r.status === 404) {
-              // Relayer process restarted and forgot the job. Definitive
-              // signal that we need to re-dispatch.
+              // The relayer's store (Postgres, restart-surviving) has no row
+              // for this jobId — a wiped/reset relayer DB or a never-persisted
+              // job. Definitive signal that we need to re-dispatch.
               lost = true
             } else if (r.ok) {
               const body = (await r.json().catch(() => null)) as {
