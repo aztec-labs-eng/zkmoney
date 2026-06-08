@@ -162,7 +162,6 @@ struct AddFundsSheetContentView: View {
                     }
 
                     bankDepositRow
-                        .opacity(0.4)
                 }
             }
             .padding(.horizontal, 24)
@@ -243,19 +242,15 @@ struct AddFundsSheetContentView: View {
     // MARK: - Bank Deposit Row (disabled)
 
     private var bankDepositRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                Image(systemName: "creditcard")
-                    .font(.appTitleSmall)
-                    .foregroundStyle(AppTheme.iconGradient)
+        HStack(spacing: 12) {
+            DimMethodIconChrome {
+                BankFillIconShape()
+                    .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                    .frame(width: 18, height: 18)
             }
-            .frame(width: 44, height: 44)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: AppTheme.sendFundsButtonBackground
-            ))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Bank transfer")
+                Text("Bank Transfer")
                     .font(.appCardTitleMedium)
                     .foregroundColor(Color(hex: "#565656"))
 
@@ -264,15 +259,13 @@ struct AddFundsSheetContentView: View {
                     .foregroundColor(Color(hex: "#565656"))
             }
 
-            Spacer()
-
-            Text("Coming soon")
-                .font(.appCaptionMedium)
-                .foregroundColor(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(AppTheme.purpleCyanGradient)
-                .clipShape(Capsule())
+            Spacer(minLength: 8)
+        }
+        // "Coming soon" floats at the top-right corner so the title/subtitle
+        // use the full row width (matches Figma 2778:11741 and the New Payment
+        // + Payment Link sheets) instead of the badge squeezing the text.
+        .overlay(alignment: .topTrailing) {
+            ComingSoonPill()
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)

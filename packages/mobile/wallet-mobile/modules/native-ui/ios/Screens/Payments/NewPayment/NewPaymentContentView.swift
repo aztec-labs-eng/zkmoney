@@ -653,6 +653,7 @@ struct NewPaymentContentView: View {
                 title: title,
                 subtitle: description,
                 disabled: true,
+                floatingTrailing: true,
                 leading: {
                     DimMethodIconChrome(icon: icon)
                 },
