@@ -25,10 +25,14 @@ export const addContactSchema = z
   .object({
     name: z.string().min(1, "Name cannot be empty"),
     address: z.string(),
-    addressKind: z.enum(["aztec-l2", "ethereum-l1"]).optional(),
+    addressKind: z.enum(["aztec-l2", "ethereum-l1", "xmtp-handle"]).optional(),
     email: z.string().email("Invalid email format").optional(),
     verified: z.boolean().optional(),
     tag: z.string().optional(),
+    // Root-level L2 provenance (distinct from l1Wallet.provenance). Parity with
+    // ContactStorage.ContactProvenance; the QR-handshake write path uses
+    // addOrMergeContact directly, but keep the schema in sync.
+    provenance: z.enum(["qr-scan"]).optional(),
     avatar: z
       .object({
         type: z.enum(["image", "gradient", "initials"]),
@@ -63,6 +67,19 @@ export const addContactSchema = z
           code: z.ZodIssueCode.custom,
           path: ["l1Wallet"],
           message: "L1 wallet metadata is required",
+        })
+      }
+      return
+    }
+
+    // Provisional XMTP/Ethereum-format handle (tag-less QR-handshake scanner):
+    // a 20-byte Ethereum-format address, not a 32-byte Aztec L2 address.
+    if (addressKind === "xmtp-handle") {
+      if (!validateEthereumAddress(data.address)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["address"],
+          message: "Invalid XMTP handle address",
         })
       }
       return

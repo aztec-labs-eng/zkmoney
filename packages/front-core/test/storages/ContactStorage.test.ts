@@ -149,6 +149,136 @@ describe("ContactStorage (flat single-network shape)", () => {
     })
   })
 
+  describe("L2 provenance (qr-scan)", () => {
+    it("addEntry with provenance=qr-scan persists and reloads with the field intact", async () => {
+      const { adapter, contactStorage } = setup()
+      await contactStorage.addEntry({
+        name: "Alice",
+        address: ADDR_A,
+        tag: "alice",
+        provenance: "qr-scan",
+      })
+
+      // Reload from disk through a fresh instance to prove it survives round-trip.
+      resetSingletons()
+      const reloaded = ContactStorage.get(adapter)
+      const entries = await reloaded.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.provenance).toBe("qr-scan")
+    })
+
+    it("an entry without provenance is still valid", async () => {
+      const { adapter, contactStorage } = setup()
+      adapter.seed(CONTACT_STORAGE_KEY, JSON.stringify([{ name: "Alice", address: ADDR_A }]))
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.provenance).toBeUndefined()
+    })
+
+    it("doLoad drops an entry with an unknown provenance value", async () => {
+      const { adapter, contactStorage } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          { name: "Bad", address: ADDR_A, provenance: "made-up" },
+          { name: "Alice", address: ADDR_B, provenance: "qr-scan" },
+        ]),
+      )
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Alice")
+    })
+  })
+
+  describe("addOrMergeContact (no-op-on-duplicate L2 add)", () => {
+    it("adds a new L2 contact and persists provenance", async () => {
+      const { contactStorage } = setup()
+      const result = await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: ADDR_A,
+        tag: "alice",
+        provenance: "qr-scan",
+      })
+      expect(result.provenance).toBe("qr-scan")
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.provenance).toBe("qr-scan")
+    })
+
+    it("re-adding the same address is a no-op (no throw) and keeps a single row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addOrMergeContact({ name: "Alice", address: ADDR_A, provenance: "qr-scan" })
+      // Re-add the same address (different name/tag) — must not throw, must not duplicate.
+      const result = await contactStorage.addOrMergeContact({
+        name: "Alice2",
+        address: ADDR_A,
+        tag: "alice2",
+      })
+      // Returns the existing row unchanged.
+      expect(result.name).toBe("Alice")
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Alice")
+    })
+
+    it("re-adding via addOrMergeContact after a plain addEntry of the same address is a no-op", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ADDR_A })
+      await expect(
+        contactStorage.addOrMergeContact({ name: "Bob", address: ADDR_A, provenance: "qr-scan" }),
+      ).resolves.toMatchObject({ name: "Alice" })
+      expect(await contactStorage.getEntries()).toHaveLength(1)
+    })
+
+    it("NEW address but colliding tag → no throw, returns existing, no dup row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ADDR_A, tag: "shared" })
+      // Different (new) L2 address, but the tag collides — must NOT throw.
+      const result = await contactStorage.addOrMergeContact({
+        name: "Bob",
+        address: ADDR_B,
+        tag: "shared",
+        provenance: "qr-scan",
+      })
+      expect(result.name).toBe("Alice")
+      expect(result.address).toBe(ADDR_A)
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+    })
+
+    it("NEW address but colliding normalized name → no throw, returns existing, no dup row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ADDR_A })
+      // Different (new) L2 address, name collides case/whitespace-insensitively.
+      const result = await contactStorage.addOrMergeContact({
+        name: "  alice  ",
+        address: ADDR_B,
+        provenance: "qr-scan",
+      })
+      expect(result.address).toBe(ADDR_A)
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Alice")
+    })
+
+    it("persists a provisional xmtp-handle contact (tag-less scanner)", async () => {
+      const { contactStorage } = setup()
+      const handle = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+      const result = await contactStorage.addOrMergeContact({
+        name: handle,
+        address: handle,
+        addressKind: "xmtp-handle",
+        provenance: "qr-scan",
+      })
+      expect(result.addressKind).toBe("xmtp-handle")
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.addressKind).toBe("xmtp-handle")
+    })
+  })
+
   describe("clear", () => {
     it("removes CONTACT_STORAGE_KEY", async () => {
       const { adapter, contactStorage } = setup()
