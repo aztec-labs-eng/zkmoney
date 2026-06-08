@@ -22,8 +22,8 @@ final class ShakeDetectingWindow: UIWindow {
   }
 }
 
-@UIApplicationMain
-public class AppDelegate: ExpoAppDelegate, RNAppAuthAuthorizationFlowManager {
+@main
+class AppDelegate: ExpoAppDelegate {
   public weak var authorizationFlowManagerDelegate: RNAppAuthAuthorizationFlowManagerDelegate?
 
   var window: UIWindow?
