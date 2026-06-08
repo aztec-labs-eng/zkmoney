@@ -20,23 +20,29 @@ import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
+  ConnectBackReceiver,
   ContactStorage,
+  IssuedBlobStorage,
   TagService,
   TransactionStorage,
   TransferReceiver,
   useAccountContext,
   useAssetContext,
   useAztecContext,
+  type Contact,
   type IStorageAdapter,
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
   type TransactionStoreWrites,
+  type XmtpReverseResolver,
 } from "@obsidion/front-core"
+import { HandshakeBlobService } from "@obsidion/sdk"
 
-import { ENS_GATEWAY_URL } from "../../config"
+import { ENS_GATEWAY_URL, PAYLINK_STORAGE_URL, ROLLUP_ID } from "../../config"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
+import { EnsGatewayXmtpClient } from "./EnsGatewayXmtpClient"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
@@ -144,19 +150,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // address-keyed lookup, so we filter the entries list. L2 contacts
       // (addressKind unset or "aztec-l2") are the only ones with a `tag`.
       //
-      // ⚠️⚠️⚠️ TESTING-ONLY ⚠️⚠️⚠️
-      //   `registerL2` below is enabled here purely so `xmtp-bot
-      //   send-payment` end-to-end tests produce tag-attributed rows /
-      //   notifications instead of raw "0x… → truncated address" ones.
-      //   See the big block in
-      //   `packages/front-core/src/xmtp/TransferReceiver.ts` step 10 and
-      //   the TODO note on `ContactsByL2.registerL2` in
-      //   `packages/front-core/src/xmtp/receiverTypes.ts`.
-      //
-      // TODO(testing-only — replace with proper sender-recognition flow):
-      //   Remove the `registerL2` field from this adapter and let
-      //   `ContactsByL2` go back to a pure read-only lookup once the real
-      //   unknown-sender UX ships (accept/reject bucket, naming, etc.).
+      // Read-only by design. The former testing-only `registerL2` auto-add
+      // (which silently wrote a contact for every verified incoming transfer)
+      // was removed (plan Unit 9 / R13). The deliberate add path is now the QR
+      // / link contact handshake via `ConnectBackReceiver` below.
       const contacts = {
         findByL2Address: async (addr: string): Promise<{ tag: string } | null> => {
           try {
@@ -171,25 +168,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
             return match?.tag ? { tag: match.tag } : null
           } catch {
             return null
-          }
-        },
-        registerL2: async (args: { tag: string; l2Address: string }): Promise<void> => {
-          // Best-effort. Re-check via getEntries first because the
-          // receiver already did a findByL2Address miss; a race or a
-          // duplicate-by-tag/name throw should be swallowed (the receiver
-          // logs + falls back to the raw L2 address).
-          try {
-            await contactStorage.addEntry({
-              name: args.tag,
-              address: args.l2Address,
-              addressKind: "aztec-l2",
-              tag: args.tag,
-              verified: true,
-            })
-          } catch {
-            // Duplicate (address, tag, or name) — fine, contact already
-            // exists in some form; the next receive will pick it up via
-            // findByL2Address.
           }
         },
       }
@@ -244,6 +222,48 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         receiverLogger,
       )
 
+      // ── Connect-back (QR / link handshake) receiver ───────────────────────
+      // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
+      // We look it up in the local issued-blob ledger, reverse-resolve the
+      // sender for display, add them as a `qr-scan` contact, then revoke the
+      // blob (single-use). All collaborators injected so front-core stays free
+      // of the mobile gateway client.
+      const issuedBlobStorage = IssuedBlobStorage.get(asyncStorage)
+      const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
+      const ownXmtpAddress = manager.getState().xmtpAddress ?? null
+      const handshakeBlobService = new HandshakeBlobService(
+        ownXmtpAddress ?? "receiver",
+        undefined,
+        PAYLINK_STORAGE_URL || undefined,
+      )
+
+      // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, ROLLUP_ID)`
+      // onto the front-core `XmtpReverseResolver` port. Returns null on 404
+      // (tag-less scanner), throws on 5xx/network (the receiver defers).
+      const reverseResolver: XmtpReverseResolver = {
+        resolveByXmtp: async (addr: string) => {
+          const record = await ensXmtpClient.resolveByXmtpAddress(addr, ROLLUP_ID)
+          if (!record) return null
+          return { tag: record.tag, l2: record.l2Address }
+        },
+      }
+
+      // Contacts adapter for the connect-back add path — the no-op-on-dup
+      // `addOrMergeContact`. (No `allowConsent` hook: the driver only processes
+      // already-consented conversations, so the sender's DM is consented by the
+      // time the connect-back is dispatched.)
+      const connectBackContacts = {
+        addOrMergeContact: (entry: Contact) => contactStorage.addOrMergeContact(entry),
+      }
+
+      const connectBackReceiver = new ConnectBackReceiver(
+        issuedBlobStorage,
+        reverseResolver,
+        connectBackContacts,
+        handshakeBlobService,
+        receiverLogger,
+      )
+
       const currentAccount = async (): Promise<CurrentAccountInfo | null> => {
         const account = obsidionAccountRef.current
         const rollupId = rollupAddressRef.current
@@ -262,6 +282,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
           receiver,
+          connectBackReceiver,
+          ownXmtpAddress,
           currentAccount,
           asyncStorage,
           hintStore,

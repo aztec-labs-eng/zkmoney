@@ -2,10 +2,12 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 
 import {
   XmtpInboxReceiverDriver,
+  type ConnectBackReceiverLike,
   type CurrentAccountInfo,
   type TransferReceiverLike,
   type XmtpClientManagerLike,
 } from "../../../src/backend/xmtp/XmtpInboxReceiverDriver"
+import type { ConnectBackStatus } from "@obsidion/front-core"
 import type {
   IStorageAdapter,
   PendingReceiveHintStore,
@@ -16,6 +18,7 @@ import { PENDING_HINT_TTL_MS } from "@obsidion/front-core"
 
 const AZTEC_TYPE = "obsidion.xyz/aztec-send-transfer:1.1"
 const TEXT_TYPE = "xmtp.org/text:1.0"
+const CONNECT_BACK_TYPE = "obsidion.xyz/connect-back:1.0"
 
 class InMemoryStorage implements IStorageAdapter {
   store = new Map<string, string>()
@@ -44,6 +47,8 @@ interface FakeConversation {
   id: string
   messages: FakeMessage[]
   consent?: "allowed" | "unknown" | "denied"
+  /** Authenticated DM peer address returned by getDmPeerAddress. */
+  peerAddress?: string | null
 }
 
 function buildFakeXmtp(opts: {
@@ -69,6 +74,11 @@ function buildFakeXmtp(opts: {
       const fake = conversations.find((c) => c.id === cid)
       if (!fake) return []
       return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
+    },
+    getDmPeerAddress: async (conv) => {
+      const cid = (conv as any).id as string
+      const fake = conversations.find((c) => c.id === cid)
+      return fake?.peerAddress ?? "0xpeer"
     },
   }
 }
@@ -125,20 +135,26 @@ class FakeHintStore {
 function buildDriver(opts: {
   xmtp: XmtpClientManagerLike
   receiver: TransferReceiverLike
+  connectBackReceiver?: ConnectBackReceiverLike
+  ownXmtpAddress?: string | null
   currentAccount?: () => Promise<CurrentAccountInfo | null>
   storage?: IStorageAdapter
   hintStore?: FakeHintStore
   verifierBudgetPerCycle?: number
+  connectBackBudgetPerCycle?: number
   pollIntervalMs?: number
 }) {
   const hintStore = opts.hintStore ?? new FakeHintStore()
   return new XmtpInboxReceiverDriver({
     xmtp: opts.xmtp,
     receiver: opts.receiver,
+    connectBackReceiver: opts.connectBackReceiver,
+    ownXmtpAddress: opts.ownXmtpAddress,
     currentAccount: opts.currentAccount ?? (async () => SAMPLE_ACCOUNT),
     asyncStorage: opts.storage ?? new InMemoryStorage(),
     hintStore: hintStore as unknown as PendingReceiveHintStore,
     verifierBudgetPerCycle: opts.verifierBudgetPerCycle,
+    connectBackBudgetPerCycle: opts.connectBackBudgetPerCycle,
     pollIntervalMs: opts.pollIntervalMs,
     logger: { log: () => {}, warn: () => {} },
   })
@@ -150,6 +166,30 @@ function transferMsg(id: string, sentNs: number, content: any = { token: "0xtoke
 
 function textMsg(id: string, sentNs: number): FakeMessage {
   return { id, sentNs, contentTypeId: TEXT_TYPE, contentValue: "hello" }
+}
+
+function connectBackMsg(id: string, sentNs: number, uuid = "uuid-1"): FakeMessage {
+  return { id, sentNs, contentTypeId: CONNECT_BACK_TYPE, contentValue: { version: 1, uuid } }
+}
+
+/** Records `process` calls and returns a per-test stubbed status. */
+class FakeConnectBackReceiver implements ConnectBackReceiverLike {
+  calls: Array<{ uuid: string; senderXmtpAddress: string | null; ownXmtpAddress?: string | null }> =
+    []
+  impl?: (input: {
+    uuid: string
+    senderXmtpAddress: string | null
+  }) => Promise<ConnectBackStatus>
+
+  async process(input: {
+    uuid: string
+    senderXmtpAddress: string | null
+    ownXmtpAddress?: string | null
+  }): Promise<ConnectBackStatus> {
+    this.calls.push(input)
+    if (this.impl) return this.impl(input)
+    return { status: "accepted", added: true }
+  }
 }
 
 describe("XmtpInboxReceiverDriver", () => {
@@ -178,6 +218,7 @@ describe("XmtpInboxReceiverDriver", () => {
         },
         messagesAfter: async (c, sentNs) =>
           conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
+        getDmPeerAddress: async () => "0xpeer",
       }
       const receiver: TransferReceiverLike = {
         processMessage: async () => {
@@ -344,12 +385,51 @@ describe("XmtpInboxReceiverDriver", () => {
   })
 
   describe("content type filtering", () => {
-    it("advances cursor for non-transfer content without calling receiver", async () => {
+    it("advances cursor for non-transfer content without calling the transfer receiver, but DOES dispatch connect-backs", async () => {
+      // text (skip) → connect-back (dispatch to connectBackReceiver, NOT the
+      // transfer receiver) → text (skip) → transfer (dispatch to transfer
+      // receiver). Connect-backs must be routed before the non-transfer skip.
       const xmtp = buildFakeXmtp({
         conversations: [
           {
             id: "convA",
-            messages: [textMsg("t1", 100), textMsg("t2", 200), transferMsg("m3", 300)],
+            messages: [
+              textMsg("t1", 100),
+              connectBackMsg("cb1", 150, "uuid-1"),
+              textMsg("t2", 200),
+              transferMsg("m3", 300),
+            ],
+          },
+        ],
+      })
+      const receiver: TransferReceiverLike = {
+        processMessage: vi.fn(async () => ({
+          status: "accepted" as const,
+          txHash: "x",
+          transaction: {} as any,
+        })),
+      }
+      const connectBackReceiver = new FakeConnectBackReceiver()
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({ xmtp, receiver, connectBackReceiver, storage })
+
+      await driver.pollOnce()
+
+      // Transfer receiver only saw the single transfer message.
+      expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+      // Connect-back receiver saw the connect-back (not skipped as "non-transfer").
+      expect(connectBackReceiver.calls).toHaveLength(1)
+      expect(connectBackReceiver.calls[0].uuid).toBe("uuid-1")
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(300)
+    })
+
+    it("connect-back with no connectBackReceiver wired is skipped like other non-transfer content", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [connectBackMsg("cb1", 100), transferMsg("m2", 200)],
           },
         ],
       })
@@ -361,12 +441,137 @@ describe("XmtpInboxReceiverDriver", () => {
         })),
       }
       const storage = new InMemoryStorage()
+      // No connectBackReceiver supplied.
       const driver = buildDriver({ xmtp, receiver, storage })
 
       await driver.pollOnce()
 
       expect(receiver.processMessage).toHaveBeenCalledTimes(1)
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      // Cursor advanced past both messages (connect-back skipped, transfer accepted).
+      expect(stored.cursors.convA).toBe(200)
+    })
+  })
+
+  describe("connect-back dispatch", () => {
+    it("routes connect-back to the receiver, advances cursor on accepted, and does NOT consume verifier budget", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [connectBackMsg("cb1", 100, "uuid-1"), transferMsg("m2", 200)],
+            peerAddress: "0xsender",
+          },
+        ],
+      })
+      const transferReceiver: TransferReceiverLike = {
+        processMessage: vi.fn(async () => ({
+          status: "accepted" as const,
+          txHash: "x",
+          transaction: {} as any,
+        })),
+      }
+      const connectBackReceiver = new FakeConnectBackReceiver()
+      const storage = new InMemoryStorage()
+      // Verifier budget of exactly 1 — only the transfer may consume it. If the
+      // connect-back wrongly drew from it, the transfer would be starved.
+      const driver = buildDriver({
+        xmtp,
+        receiver: transferReceiver,
+        connectBackReceiver,
+        ownXmtpAddress: "0xself",
+        storage,
+        verifierBudgetPerCycle: 1,
+      })
+
+      await driver.pollOnce()
+
+      expect(connectBackReceiver.calls).toHaveLength(1)
+      expect(connectBackReceiver.calls[0].uuid).toBe("uuid-1")
+      // Authenticated sender resolved from getDmPeerAddress; own address passed.
+      expect(connectBackReceiver.calls[0].senderXmtpAddress).toBe("0xsender")
+      expect(connectBackReceiver.calls[0].ownXmtpAddress).toBe("0xself")
+      // Transfer still processed — connect-back didn't consume the verifier budget.
+      expect(transferReceiver.processMessage).toHaveBeenCalledTimes(1)
+      const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(200)
+    })
+
+    it("holds the cursor on a deferred connect-back and re-feeds it next cycle", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [connectBackMsg("cb1", 100, "uuid-1"), transferMsg("m2", 200)],
+          },
+        ],
+      })
+      const transferReceiver: TransferReceiverLike = {
+        processMessage: vi.fn(async () => ({
+          status: "accepted" as const,
+          txHash: "x",
+          transaction: {} as any,
+        })),
+      }
+      const connectBackReceiver = new FakeConnectBackReceiver()
+      let attempts = 0
+      connectBackReceiver.impl = async () => {
+        attempts += 1
+        if (attempts === 1) return { status: "deferred", reason: "reverse-resolver-unavailable" }
+        return { status: "accepted", added: true }
+      }
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({ xmtp, receiver: transferReceiver, connectBackReceiver, storage })
+
+      await driver.pollOnce()
+      // Cursor held at 0 (connect-back deferred); transfer m2 never reached.
+      const after1 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(after1.cursors.convA ?? 0).toBe(0)
+      expect(transferReceiver.processMessage).not.toHaveBeenCalled()
+
+      await driver.pollOnce()
+      // Re-fed; second attempt accepted → both messages now processed.
+      expect(connectBackReceiver.calls.length).toBe(2)
+      const after2 = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(after2.cursors.convA).toBe(200)
+      expect(transferReceiver.processMessage).toHaveBeenCalledTimes(1)
+    })
+
+    it("honors a separate per-cycle connect-back budget (exhaustion holds + resumes)", async () => {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          {
+            id: "convA",
+            messages: [
+              connectBackMsg("cb1", 100, "u1"),
+              connectBackMsg("cb2", 200, "u2"),
+              connectBackMsg("cb3", 300, "u3"),
+            ],
+          },
+        ],
+      })
+      const transferReceiver: TransferReceiverLike = { processMessage: vi.fn() }
+      const connectBackReceiver = new FakeConnectBackReceiver()
+      const storage = new InMemoryStorage()
+      const driver = buildDriver({
+        xmtp,
+        receiver: transferReceiver,
+        connectBackReceiver,
+        storage,
+        connectBackBudgetPerCycle: 2,
+      })
+
+      await driver.pollOnce()
+      // Two processed, budget exhausted before the third; cursor at cb2.
+      expect(connectBackReceiver.calls.length).toBe(2)
+      let stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
+      expect(stored.cursors.convA).toBe(200)
+      expect(stored.resumeConversationId).toBe("convA")
+
+      await driver.pollOnce()
+      // Third processed on the next cycle.
+      expect(connectBackReceiver.calls.length).toBe(3)
+      stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA).toBe(300)
     })
   })
@@ -409,6 +614,7 @@ describe("XmtpInboxReceiverDriver", () => {
           } as any,
         ],
         messagesAfter: async () => [toSdkMessage(transferMsg("m1", 100))],
+        getDmPeerAddress: async () => "0xpeer",
       }
       const receiver: TransferReceiverLike = {
         processMessage: vi.fn(async () => ({

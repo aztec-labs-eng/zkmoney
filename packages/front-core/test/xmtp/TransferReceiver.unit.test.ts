@@ -229,6 +229,30 @@ describe("TransferReceiver", () => {
       expect(result.transaction.from).toBe(SENDER_L2)
     })
 
+    it("regression (R13): a verified transfer with an unknown sender does NOT auto-add a contact", async () => {
+      // Pre-Unit-9 the receiver would silently write the sender into the
+      // address book via a testing-only `registerL2` hook. That hook is gone.
+      // A contacts adapter that happens to carry a stray mutator must never be
+      // invoked — the receiver is read-only on contacts now.
+      const contacts = new FakeContacts()
+      // Unknown sender: findByL2Address returns null.
+      contacts.impl = async () => null
+      // Attach a spy that the OLD code would have called; it must stay untouched.
+      let autoAddCalls = 0
+      ;(contacts as unknown as { registerL2: () => Promise<void> }).registerL2 = async () => {
+        autoAddCalls += 1
+      }
+
+      const { receiver } = buildReceiver({ contacts })
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      // No auto-add fired; row is attributed to the raw L2 address.
+      expect(autoAddCalls).toBe(0)
+      expect(result.transaction.from).toBe(SENDER_L2)
+    })
+
     it("short-circuits to duplicate when txHash is already in the store", async () => {
       const store = new FakeStore()
       const existing: TokenTransaction = {
