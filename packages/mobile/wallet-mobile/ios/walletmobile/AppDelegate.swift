@@ -1,4 +1,4 @@
-import Expo
+internal import Expo
 import React
 import ReactAppDependencyProvider
 import UIKit
@@ -41,7 +41,6 @@ public class AppDelegate: ExpoAppDelegate, RNAppAuthAuthorizationFlowManager {
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
-    bindReactNativeFactory(factory)
 
     window = ShakeDetectingWindow(frame: UIScreen.main.bounds)
     factory.startReactNative(

@@ -50,14 +50,14 @@ PODS:
   - CryptoSwift (1.8.3)
   - CSecp256k1 (0.2.0)
   - DoubleConversion (1.1.6)
-  - EASClient (1.0.8):
+  - EASClient (55.0.5):
     - ExpoModulesCore
-  - EXConstants (18.0.13):
+  - EXConstants (55.0.16):
     - ExpoModulesCore
-  - EXJSONUtils (0.15.0)
-  - EXManifests (1.0.11):
+  - EXJSONUtils (55.0.2)
+  - EXManifests (55.0.17):
     - ExpoModulesCore
-  - Expo (54.0.35):
+  - Expo (55.0.26):
     - boost
     - DoubleConversion
     - ExpoModulesCore
@@ -88,17 +88,17 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-client (6.0.21):
+  - expo-dev-client (55.0.35):
     - EXManifests
     - expo-dev-launcher
     - expo-dev-menu
     - expo-dev-menu-interface
     - EXUpdatesInterface
-  - expo-dev-launcher (6.0.21):
+  - expo-dev-launcher (55.0.36):
     - boost
     - DoubleConversion
     - EXManifests
-    - expo-dev-launcher/Main (= 6.0.21)
+    - expo-dev-launcher/Main (= 55.0.36)
     - expo-dev-menu
     - expo-dev-menu-interface
     - ExpoModulesCore
@@ -131,7 +131,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-launcher/Main (6.0.21):
+  - expo-dev-launcher/Main (55.0.36):
     - boost
     - DoubleConversion
     - EXManifests
@@ -168,7 +168,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-launcher/Unsafe (6.0.21):
+  - expo-dev-launcher/Unsafe (55.0.36):
     - boost
     - DoubleConversion
     - EXManifests
@@ -204,11 +204,10 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-menu (7.0.19):
+  - expo-dev-menu (55.0.30):
     - boost
     - DoubleConversion
-    - expo-dev-menu/Main (= 7.0.19)
-    - expo-dev-menu/ReactNativeCompatibles (= 7.0.19)
+    - expo-dev-menu/Main (= 55.0.30)
     - fast_float
     - fmt
     - glog
@@ -234,8 +233,8 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-menu-interface (2.0.0)
-  - expo-dev-menu/Main (7.0.19):
+  - expo-dev-menu-interface (55.0.2)
+  - expo-dev-menu/Main (55.0.30):
     - boost
     - DoubleConversion
     - EXManifests
@@ -267,58 +266,41 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - expo-dev-menu/ReactNativeCompatibles (7.0.19):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-ImageManager
-    - React-jsi
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-renderercss
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/bridging
-    - ReactCommon/turbomodule/core
-    - SocketRocket
-    - Yoga
   - ExpoAppleAuthentication (55.0.13):
     - ExpoModulesCore
-  - ExpoAsset (12.0.13):
+  - ExpoAsset (55.0.17):
     - ExpoModulesCore
-  - ExpoClipboard (8.0.8):
+  - ExpoClipboard (55.0.13):
     - ExpoModulesCore
   - ExpoDevice (55.0.17):
     - ExpoModulesCore
-  - ExpoFileSystem (19.0.23):
+  - ExpoDomWebView (55.0.6):
     - ExpoModulesCore
-  - ExpoFont (14.0.12):
+  - ExpoFileSystem (55.0.22):
     - ExpoModulesCore
-  - ExpoHead (6.0.24):
+  - ExpoFont (55.0.8):
     - ExpoModulesCore
-    - RNScreens
-  - ExpoKeepAwake (15.0.8):
+  - ExpoGlassEffect (55.0.11):
     - ExpoModulesCore
-  - ExpoLinearGradient (15.0.8):
+  - ExpoImage (55.0.11):
     - ExpoModulesCore
-  - ExpoLinking (8.0.12):
+    - libavif/libdav1d
+    - SDWebImage (~> 5.21.0)
+    - SDWebImageAVIFCoder (~> 0.11.0)
+    - SDWebImageSVGCoder (~> 1.7.0)
+    - SDWebImageWebPCoder (~> 0.14.6)
+  - ExpoKeepAwake (55.0.8):
     - ExpoModulesCore
-  - ExpoModulesCore (3.0.30):
+  - ExpoLinearGradient (55.0.14):
+    - ExpoModulesCore
+  - ExpoLinking (55.0.15):
+    - ExpoModulesCore
+  - ExpoLogBox (55.0.12):
+    - React-Core
+  - ExpoModulesCore (55.0.25):
     - boost
     - DoubleConversion
+    - ExpoModulesJSI
     - fast_float
     - fmt
     - glog
@@ -343,14 +325,25 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
+    - RNWorklets
     - SocketRocket
     - Yoga
-  - ExpoSplashScreen (31.0.13):
+  - ExpoModulesJSI (55.0.25):
+    - hermes-engine
+    - React-Core
+    - React-runtimescheduler
+    - ReactCommon
+  - ExpoRouter (55.0.16):
     - ExpoModulesCore
-  - ExpoWebBrowser (15.0.11):
+    - RNScreens
+  - ExpoSplashScreen (55.0.21):
     - ExpoModulesCore
-  - EXStructuredHeaders (5.0.0)
-  - EXUpdates (29.0.18):
+  - ExpoSymbols (55.0.9):
+    - ExpoModulesCore
+  - ExpoWebBrowser (55.0.16):
+    - ExpoModulesCore
+  - EXStructuredHeaders (55.0.2)
+  - EXUpdates (55.0.24):
     - boost
     - DoubleConversion
     - EASClient
@@ -384,15 +377,32 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - EXUpdatesInterface (2.0.0):
+  - EXUpdatesInterface (55.1.6):
     - ExpoModulesCore
   - fast_float (8.0.0)
-  - FBLazyVector (0.81.5)
-  - fmt (11.0.2)
+  - FBLazyVector (0.83.6)
+  - fmt (12.1.0)
   - glog (0.3.5)
-  - hermes-engine (0.81.5):
-    - hermes-engine/Pre-built (= 0.81.5)
-  - hermes-engine/Pre-built (0.81.5)
+  - hermes-engine (0.14.1):
+    - hermes-engine/Pre-built (= 0.14.1)
+  - hermes-engine/Pre-built (0.14.1)
+  - libavif/core (1.0.0)
+  - libavif/libdav1d (1.0.0):
+    - libavif/core
+    - libdav1d (>= 0.6.0)
+  - libdav1d (1.2.0)
+  - libwebp (1.5.0):
+    - libwebp/demux (= 1.5.0)
+    - libwebp/mux (= 1.5.0)
+    - libwebp/sharpyuv (= 1.5.0)
+    - libwebp/webp (= 1.5.0)
+  - libwebp/demux (1.5.0):
+    - libwebp/webp
+  - libwebp/mux (1.5.0):
+    - libwebp/demux
+  - libwebp/sharpyuv (1.5.0)
+  - libwebp/webp (1.5.0):
+    - libwebp/sharpyuv
   - MessagePacker (0.4.7)
   - MMKVCore (2.4.0)
   - NativeUI (1.0.0):
@@ -522,43 +532,46 @@ PODS:
     - boost
     - DoubleConversion
     - fast_float (= 8.0.0)
-    - fmt (= 11.0.2)
+    - fmt (= 12.1.0)
     - glog
     - RCT-Folly/Default (= 2024.11.18.00)
   - RCT-Folly/Default (2024.11.18.00):
     - boost
     - DoubleConversion
     - fast_float (= 8.0.0)
-    - fmt (= 11.0.2)
+    - fmt (= 12.1.0)
     - glog
   - RCT-Folly/Fabric (2024.11.18.00):
     - boost
     - DoubleConversion
     - fast_float (= 8.0.0)
-    - fmt (= 11.0.2)
+    - fmt (= 12.1.0)
     - glog
-  - RCTDeprecation (0.81.5)
-  - RCTRequired (0.81.5)
-  - RCTTypeSafety (0.81.5):
-    - FBLazyVector (= 0.81.5)
-    - RCTRequired (= 0.81.5)
-    - React-Core (= 0.81.5)
+  - RCTDeprecation (0.83.6)
+  - RCTRequired (0.83.6)
+  - RCTSwiftUI (0.83.6)
+  - RCTSwiftUIWrapper (0.83.6):
+    - RCTSwiftUI
+  - RCTTypeSafety (0.83.6):
+    - FBLazyVector (= 0.83.6)
+    - RCTRequired (= 0.83.6)
+    - React-Core (= 0.83.6)
   - ReachabilitySwift (5.2.4)
-  - React (0.81.5):
-    - React-Core (= 0.81.5)
-    - React-Core/DevSupport (= 0.81.5)
-    - React-Core/RCTWebSocket (= 0.81.5)
-    - React-RCTActionSheet (= 0.81.5)
-    - React-RCTAnimation (= 0.81.5)
-    - React-RCTBlob (= 0.81.5)
-    - React-RCTImage (= 0.81.5)
-    - React-RCTLinking (= 0.81.5)
-    - React-RCTNetwork (= 0.81.5)
-    - React-RCTSettings (= 0.81.5)
-    - React-RCTText (= 0.81.5)
-    - React-RCTVibration (= 0.81.5)
-  - React-callinvoker (0.81.5)
-  - React-Core (0.81.5):
+  - React (0.83.6):
+    - React-Core (= 0.83.6)
+    - React-Core/DevSupport (= 0.83.6)
+    - React-Core/RCTWebSocket (= 0.83.6)
+    - React-RCTActionSheet (= 0.83.6)
+    - React-RCTAnimation (= 0.83.6)
+    - React-RCTBlob (= 0.83.6)
+    - React-RCTImage (= 0.83.6)
+    - React-RCTLinking (= 0.83.6)
+    - React-RCTNetwork (= 0.83.6)
+    - React-RCTSettings (= 0.83.6)
+    - React-RCTText (= 0.83.6)
+    - React-RCTVibration (= 0.83.6)
+  - React-callinvoker (0.83.6)
+  - React-Core (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -568,7 +581,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - RCTDeprecation
-    - React-Core/Default (= 0.81.5)
+    - React-Core/Default (= 0.83.6)
     - React-cxxreact
     - React-featureflags
     - React-hermes
@@ -583,82 +596,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/CoreModulesHeaders (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTDeprecation
-    - React-Core/Default
-    - React-cxxreact
-    - React-featureflags
-    - React-hermes
-    - React-jsi
-    - React-jsiexecutor
-    - React-jsinspector
-    - React-jsinspectorcdp
-    - React-jsitooling
-    - React-perflogger
-    - React-runtimeexecutor
-    - React-runtimescheduler
-    - React-utils
-    - SocketRocket
-    - Yoga
-  - React-Core/Default (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTDeprecation
-    - React-cxxreact
-    - React-featureflags
-    - React-hermes
-    - React-jsi
-    - React-jsiexecutor
-    - React-jsinspector
-    - React-jsinspectorcdp
-    - React-jsitooling
-    - React-perflogger
-    - React-runtimeexecutor
-    - React-runtimescheduler
-    - React-utils
-    - SocketRocket
-    - Yoga
-  - React-Core/DevSupport (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTDeprecation
-    - React-Core/Default (= 0.81.5)
-    - React-Core/RCTWebSocket (= 0.81.5)
-    - React-cxxreact
-    - React-featureflags
-    - React-hermes
-    - React-jsi
-    - React-jsiexecutor
-    - React-jsinspector
-    - React-jsinspectorcdp
-    - React-jsitooling
-    - React-perflogger
-    - React-runtimeexecutor
-    - React-runtimescheduler
-    - React-utils
-    - SocketRocket
-    - Yoga
-  - React-Core/RCTActionSheetHeaders (0.81.5):
+  - React-Core/CoreModulesHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -683,7 +621,57 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTAnimationHeaders (0.81.5):
+  - React-Core/Default (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTDeprecation
+    - React-cxxreact
+    - React-featureflags
+    - React-hermes
+    - React-jsi
+    - React-jsiexecutor
+    - React-jsinspector
+    - React-jsinspectorcdp
+    - React-jsitooling
+    - React-perflogger
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - SocketRocket
+    - Yoga
+  - React-Core/DevSupport (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTDeprecation
+    - React-Core/Default (= 0.83.6)
+    - React-Core/RCTWebSocket (= 0.83.6)
+    - React-cxxreact
+    - React-featureflags
+    - React-hermes
+    - React-jsi
+    - React-jsiexecutor
+    - React-jsinspector
+    - React-jsinspectorcdp
+    - React-jsitooling
+    - React-perflogger
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - SocketRocket
+    - Yoga
+  - React-Core/RCTActionSheetHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -708,7 +696,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTBlobHeaders (0.81.5):
+  - React-Core/RCTAnimationHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -733,7 +721,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTImageHeaders (0.81.5):
+  - React-Core/RCTBlobHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -758,7 +746,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTLinkingHeaders (0.81.5):
+  - React-Core/RCTImageHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -783,7 +771,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTNetworkHeaders (0.81.5):
+  - React-Core/RCTLinkingHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -808,7 +796,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTSettingsHeaders (0.81.5):
+  - React-Core/RCTNetworkHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -833,7 +821,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTTextHeaders (0.81.5):
+  - React-Core/RCTSettingsHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -858,7 +846,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTVibrationHeaders (0.81.5):
+  - React-Core/RCTTextHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -883,7 +871,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-Core/RCTWebSocket (0.81.5):
+  - React-Core/RCTVibrationHeaders (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -893,7 +881,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - RCTDeprecation
-    - React-Core/Default (= 0.81.5)
+    - React-Core/Default
     - React-cxxreact
     - React-featureflags
     - React-hermes
@@ -908,7 +896,32 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-CoreModules (0.81.5):
+  - React-Core/RCTWebSocket (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTDeprecation
+    - React-Core/Default (= 0.83.6)
+    - React-cxxreact
+    - React-featureflags
+    - React-hermes
+    - React-jsi
+    - React-jsiexecutor
+    - React-jsinspector
+    - React-jsinspectorcdp
+    - React-jsitooling
+    - React-perflogger
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - SocketRocket
+    - Yoga
+  - React-CoreModules (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -916,20 +929,22 @@ PODS:
     - glog
     - RCT-Folly
     - RCT-Folly/Fabric
-    - RCTTypeSafety (= 0.81.5)
-    - React-Core/CoreModulesHeaders (= 0.81.5)
-    - React-jsi (= 0.81.5)
+    - RCTTypeSafety (= 0.83.6)
+    - React-Core/CoreModulesHeaders (= 0.83.6)
+    - React-debug
+    - React-jsi (= 0.83.6)
     - React-jsinspector
     - React-jsinspectorcdp
     - React-jsinspectortracing
     - React-NativeModulesApple
     - React-RCTBlob
     - React-RCTFBReactNativeSpec
-    - React-RCTImage (= 0.81.5)
+    - React-RCTImage (= 0.83.6)
     - React-runtimeexecutor
+    - React-utils
     - ReactCommon
     - SocketRocket
-  - React-cxxreact (0.81.5):
+  - React-cxxreact (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -938,19 +953,20 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-callinvoker (= 0.81.5)
-    - React-debug (= 0.81.5)
-    - React-jsi (= 0.81.5)
+    - React-callinvoker (= 0.83.6)
+    - React-debug (= 0.83.6)
+    - React-jsi (= 0.83.6)
     - React-jsinspector
     - React-jsinspectorcdp
     - React-jsinspectortracing
-    - React-logger (= 0.81.5)
-    - React-perflogger (= 0.81.5)
+    - React-logger (= 0.83.6)
+    - React-perflogger (= 0.83.6)
     - React-runtimeexecutor
-    - React-timing (= 0.81.5)
+    - React-timing (= 0.83.6)
+    - React-utils
     - SocketRocket
-  - React-debug (0.81.5)
-  - React-defaultsnativemodule (0.81.5):
+  - React-debug (0.83.6)
+  - React-defaultsnativemodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -960,14 +976,18 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - React-domnativemodule
+    - React-featureflags
     - React-featureflagsnativemodule
     - React-idlecallbacksnativemodule
+    - React-intersectionobservernativemodule
     - React-jsi
     - React-jsiexecutor
     - React-microtasksnativemodule
     - React-RCTFBReactNativeSpec
+    - React-webperformancenativemodule
     - SocketRocket
-  - React-domnativemodule (0.81.5):
+    - Yoga
+  - React-domnativemodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -987,7 +1007,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-Fabric (0.81.5):
+  - React-Fabric (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1001,23 +1021,25 @@ PODS:
     - React-Core
     - React-cxxreact
     - React-debug
-    - React-Fabric/animations (= 0.81.5)
-    - React-Fabric/attributedstring (= 0.81.5)
-    - React-Fabric/bridging (= 0.81.5)
-    - React-Fabric/componentregistry (= 0.81.5)
-    - React-Fabric/componentregistrynative (= 0.81.5)
-    - React-Fabric/components (= 0.81.5)
-    - React-Fabric/consistency (= 0.81.5)
-    - React-Fabric/core (= 0.81.5)
-    - React-Fabric/dom (= 0.81.5)
-    - React-Fabric/imagemanager (= 0.81.5)
-    - React-Fabric/leakchecker (= 0.81.5)
-    - React-Fabric/mounting (= 0.81.5)
-    - React-Fabric/observers (= 0.81.5)
-    - React-Fabric/scheduler (= 0.81.5)
-    - React-Fabric/telemetry (= 0.81.5)
-    - React-Fabric/templateprocessor (= 0.81.5)
-    - React-Fabric/uimanager (= 0.81.5)
+    - React-Fabric/animated (= 0.83.6)
+    - React-Fabric/animationbackend (= 0.83.6)
+    - React-Fabric/animations (= 0.83.6)
+    - React-Fabric/attributedstring (= 0.83.6)
+    - React-Fabric/bridging (= 0.83.6)
+    - React-Fabric/componentregistry (= 0.83.6)
+    - React-Fabric/componentregistrynative (= 0.83.6)
+    - React-Fabric/components (= 0.83.6)
+    - React-Fabric/consistency (= 0.83.6)
+    - React-Fabric/core (= 0.83.6)
+    - React-Fabric/dom (= 0.83.6)
+    - React-Fabric/imagemanager (= 0.83.6)
+    - React-Fabric/leakchecker (= 0.83.6)
+    - React-Fabric/mounting (= 0.83.6)
+    - React-Fabric/observers (= 0.83.6)
+    - React-Fabric/scheduler (= 0.83.6)
+    - React-Fabric/telemetry (= 0.83.6)
+    - React-Fabric/templateprocessor (= 0.83.6)
+    - React-Fabric/uimanager (= 0.83.6)
     - React-featureflags
     - React-graphics
     - React-jsi
@@ -1029,32 +1051,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/animations (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-cxxreact
-    - React-debug
-    - React-featureflags
-    - React-graphics
-    - React-jsi
-    - React-jsiexecutor
-    - React-logger
-    - React-rendererdebug
-    - React-runtimeexecutor
-    - React-runtimescheduler
-    - React-utils
-    - ReactCommon/turbomodule/core
-    - SocketRocket
-  - React-Fabric/attributedstring (0.81.5):
+  - React-Fabric/animated (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1079,7 +1076,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/bridging (0.81.5):
+  - React-Fabric/animationbackend (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1104,7 +1101,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/componentregistry (0.81.5):
+  - React-Fabric/animations (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1129,7 +1126,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/componentregistrynative (0.81.5):
+  - React-Fabric/attributedstring (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1154,36 +1151,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/components (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-cxxreact
-    - React-debug
-    - React-Fabric/components/legacyviewmanagerinterop (= 0.81.5)
-    - React-Fabric/components/root (= 0.81.5)
-    - React-Fabric/components/scrollview (= 0.81.5)
-    - React-Fabric/components/view (= 0.81.5)
-    - React-featureflags
-    - React-graphics
-    - React-jsi
-    - React-jsiexecutor
-    - React-logger
-    - React-rendererdebug
-    - React-runtimeexecutor
-    - React-runtimescheduler
-    - React-utils
-    - ReactCommon/turbomodule/core
-    - SocketRocket
-  - React-Fabric/components/legacyviewmanagerinterop (0.81.5):
+  - React-Fabric/bridging (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1208,7 +1176,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/components/root (0.81.5):
+  - React-Fabric/componentregistry (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1233,7 +1201,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/components/scrollview (0.81.5):
+  - React-Fabric/componentregistrynative (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1258,7 +1226,111 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/components/view (0.81.5):
+  - React-Fabric/components (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-Fabric/components/legacyviewmanagerinterop (= 0.83.6)
+    - React-Fabric/components/root (= 0.83.6)
+    - React-Fabric/components/scrollview (= 0.83.6)
+    - React-Fabric/components/view (= 0.83.6)
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-rendererdebug
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - React-Fabric/components/legacyviewmanagerinterop (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-rendererdebug
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - React-Fabric/components/root (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-rendererdebug
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - React-Fabric/components/scrollview (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-rendererdebug
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - React-Fabric/components/view (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1285,7 +1357,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-Fabric/consistency (0.81.5):
+  - React-Fabric/consistency (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1310,7 +1382,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/core (0.81.5):
+  - React-Fabric/core (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1335,7 +1407,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/dom (0.81.5):
+  - React-Fabric/dom (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1360,7 +1432,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/imagemanager (0.81.5):
+  - React-Fabric/imagemanager (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1385,7 +1457,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/leakchecker (0.81.5):
+  - React-Fabric/leakchecker (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1410,7 +1482,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/mounting (0.81.5):
+  - React-Fabric/mounting (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1435,7 +1507,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/observers (0.81.5):
+  - React-Fabric/observers (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1449,7 +1521,8 @@ PODS:
     - React-Core
     - React-cxxreact
     - React-debug
-    - React-Fabric/observers/events (= 0.81.5)
+    - React-Fabric/observers/events (= 0.83.6)
+    - React-Fabric/observers/intersection (= 0.83.6)
     - React-featureflags
     - React-graphics
     - React-jsi
@@ -1461,7 +1534,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/observers/events (0.81.5):
+  - React-Fabric/observers/events (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1486,7 +1559,32 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/scheduler (0.81.5):
+  - React-Fabric/observers/intersection (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-rendererdebug
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - React-Fabric/scheduler (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1506,6 +1604,7 @@ PODS:
     - React-jsi
     - React-jsiexecutor
     - React-logger
+    - React-performancecdpmetrics
     - React-performancetimeline
     - React-rendererdebug
     - React-runtimeexecutor
@@ -1513,7 +1612,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/telemetry (0.81.5):
+  - React-Fabric/telemetry (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1538,7 +1637,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/templateprocessor (0.81.5):
+  - React-Fabric/templateprocessor (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1563,7 +1662,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/uimanager (0.81.5):
+  - React-Fabric/uimanager (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1577,7 +1676,7 @@ PODS:
     - React-Core
     - React-cxxreact
     - React-debug
-    - React-Fabric/uimanager/consistency (= 0.81.5)
+    - React-Fabric/uimanager/consistency (= 0.83.6)
     - React-featureflags
     - React-graphics
     - React-jsi
@@ -1590,7 +1689,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-Fabric/uimanager/consistency (0.81.5):
+  - React-Fabric/uimanager/consistency (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1616,7 +1715,7 @@ PODS:
     - React-utils
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-FabricComponents (0.81.5):
+  - React-FabricComponents (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1631,8 +1730,8 @@ PODS:
     - React-cxxreact
     - React-debug
     - React-Fabric
-    - React-FabricComponents/components (= 0.81.5)
-    - React-FabricComponents/textlayoutmanager (= 0.81.5)
+    - React-FabricComponents/components (= 0.83.6)
+    - React-FabricComponents/textlayoutmanager (= 0.83.6)
     - React-featureflags
     - React-graphics
     - React-jsi
@@ -1645,7 +1744,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components (0.81.5):
+  - React-FabricComponents/components (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1660,17 +1759,18 @@ PODS:
     - React-cxxreact
     - React-debug
     - React-Fabric
-    - React-FabricComponents/components/inputaccessory (= 0.81.5)
-    - React-FabricComponents/components/iostextinput (= 0.81.5)
-    - React-FabricComponents/components/modal (= 0.81.5)
-    - React-FabricComponents/components/rncore (= 0.81.5)
-    - React-FabricComponents/components/safeareaview (= 0.81.5)
-    - React-FabricComponents/components/scrollview (= 0.81.5)
-    - React-FabricComponents/components/switch (= 0.81.5)
-    - React-FabricComponents/components/text (= 0.81.5)
-    - React-FabricComponents/components/textinput (= 0.81.5)
-    - React-FabricComponents/components/unimplementedview (= 0.81.5)
-    - React-FabricComponents/components/virtualview (= 0.81.5)
+    - React-FabricComponents/components/inputaccessory (= 0.83.6)
+    - React-FabricComponents/components/iostextinput (= 0.83.6)
+    - React-FabricComponents/components/modal (= 0.83.6)
+    - React-FabricComponents/components/rncore (= 0.83.6)
+    - React-FabricComponents/components/safeareaview (= 0.83.6)
+    - React-FabricComponents/components/scrollview (= 0.83.6)
+    - React-FabricComponents/components/switch (= 0.83.6)
+    - React-FabricComponents/components/text (= 0.83.6)
+    - React-FabricComponents/components/textinput (= 0.83.6)
+    - React-FabricComponents/components/unimplementedview (= 0.83.6)
+    - React-FabricComponents/components/virtualview (= 0.83.6)
+    - React-FabricComponents/components/virtualviewexperimental (= 0.83.6)
     - React-featureflags
     - React-graphics
     - React-jsi
@@ -1683,34 +1783,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/inputaccessory (0.81.5):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-cxxreact
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-jsi
-    - React-jsiexecutor
-    - React-logger
-    - React-RCTFBReactNativeSpec
-    - React-rendererdebug
-    - React-runtimescheduler
-    - React-utils
-    - ReactCommon/turbomodule/core
-    - SocketRocket
-    - Yoga
-  - React-FabricComponents/components/iostextinput (0.81.5):
+  - React-FabricComponents/components/inputaccessory (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1737,7 +1810,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/modal (0.81.5):
+  - React-FabricComponents/components/iostextinput (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1764,7 +1837,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/rncore (0.81.5):
+  - React-FabricComponents/components/modal (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1791,7 +1864,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/safeareaview (0.81.5):
+  - React-FabricComponents/components/rncore (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1818,7 +1891,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/scrollview (0.81.5):
+  - React-FabricComponents/components/safeareaview (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1845,7 +1918,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/switch (0.81.5):
+  - React-FabricComponents/components/scrollview (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1872,7 +1945,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/text (0.81.5):
+  - React-FabricComponents/components/switch (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1899,7 +1972,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/textinput (0.81.5):
+  - React-FabricComponents/components/text (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1926,7 +1999,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/unimplementedview (0.81.5):
+  - React-FabricComponents/components/textinput (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1953,7 +2026,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/components/virtualview (0.81.5):
+  - React-FabricComponents/components/unimplementedview (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -1980,7 +2053,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricComponents/textlayoutmanager (0.81.5):
+  - React-FabricComponents/components/virtualview (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2007,7 +2080,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-FabricImage (0.81.5):
+  - React-FabricComponents/components/virtualviewexperimental (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2016,21 +2089,75 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - RCTRequired (= 0.81.5)
-    - RCTTypeSafety (= 0.81.5)
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-RCTFBReactNativeSpec
+    - React-rendererdebug
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - React-FabricComponents/textlayoutmanager (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-cxxreact
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-logger
+    - React-RCTFBReactNativeSpec
+    - React-rendererdebug
+    - React-runtimescheduler
+    - React-utils
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - React-FabricImage (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired (= 0.83.6)
+    - RCTTypeSafety (= 0.83.6)
     - React-Fabric
     - React-featureflags
     - React-graphics
     - React-ImageManager
     - React-jsi
-    - React-jsiexecutor (= 0.81.5)
+    - React-jsiexecutor (= 0.83.6)
     - React-logger
     - React-rendererdebug
     - React-utils
     - ReactCommon
     - SocketRocket
     - Yoga
-  - React-featureflags (0.81.5):
+  - React-featureflags (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2039,7 +2166,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - SocketRocket
-  - React-featureflagsnativemodule (0.81.5):
+  - React-featureflagsnativemodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2054,7 +2181,7 @@ PODS:
     - React-RCTFBReactNativeSpec
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-graphics (0.81.5):
+  - React-graphics (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2067,7 +2194,7 @@ PODS:
     - React-jsiexecutor
     - React-utils
     - SocketRocket
-  - React-hermes (0.81.5):
+  - React-hermes (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2076,16 +2203,17 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-cxxreact (= 0.81.5)
+    - React-cxxreact (= 0.83.6)
     - React-jsi
-    - React-jsiexecutor (= 0.81.5)
+    - React-jsiexecutor (= 0.83.6)
     - React-jsinspector
     - React-jsinspectorcdp
     - React-jsinspectortracing
-    - React-perflogger (= 0.81.5)
+    - React-oscompat
+    - React-perflogger (= 0.83.6)
     - React-runtimeexecutor
     - SocketRocket
-  - React-idlecallbacksnativemodule (0.81.5):
+  - React-idlecallbacksnativemodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2101,7 +2229,7 @@ PODS:
     - React-runtimescheduler
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-ImageManager (0.81.5):
+  - React-ImageManager (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2116,7 +2244,28 @@ PODS:
     - React-rendererdebug
     - React-utils
     - SocketRocket
-  - React-jserrorhandler (0.81.5):
+  - React-intersectionobservernativemodule (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - React-cxxreact
+    - React-Fabric
+    - React-Fabric/bridging
+    - React-graphics
+    - React-jsi
+    - React-jsiexecutor
+    - React-RCTFBReactNativeSpec
+    - React-runtimeexecutor
+    - React-runtimescheduler
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
+  - React-jserrorhandler (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2131,7 +2280,7 @@ PODS:
     - React-jsi
     - ReactCommon/turbomodule/bridging
     - SocketRocket
-  - React-jsi (0.81.5):
+  - React-jsi (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2141,7 +2290,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - SocketRocket
-  - React-jsiexecutor (0.81.5):
+  - React-jsiexecutor (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2150,15 +2299,17 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-cxxreact (= 0.81.5)
-    - React-jsi (= 0.81.5)
+    - React-cxxreact
+    - React-debug
+    - React-jsi
     - React-jsinspector
     - React-jsinspectorcdp
     - React-jsinspectortracing
-    - React-perflogger (= 0.81.5)
+    - React-perflogger
     - React-runtimeexecutor
+    - React-utils
     - SocketRocket
-  - React-jsinspector (0.81.5):
+  - React-jsinspector (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2173,10 +2324,11 @@ PODS:
     - React-jsinspectornetwork
     - React-jsinspectortracing
     - React-oscompat
-    - React-perflogger (= 0.81.5)
+    - React-perflogger (= 0.83.6)
     - React-runtimeexecutor
+    - React-utils
     - SocketRocket
-  - React-jsinspectorcdp (0.81.5):
+  - React-jsinspectorcdp (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2185,7 +2337,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - SocketRocket
-  - React-jsinspectornetwork (0.81.5):
+  - React-jsinspectornetwork (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2193,23 +2345,24 @@ PODS:
     - glog
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-featureflags
     - React-jsinspectorcdp
-    - React-performancetimeline
-    - React-timing
     - SocketRocket
-  - React-jsinspectortracing (0.81.5):
+  - React-jsinspectortracing (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
     - fmt
     - glog
+    - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
+    - React-jsi
+    - React-jsinspectornetwork
     - React-oscompat
     - React-timing
+    - React-utils
     - SocketRocket
-  - React-jsitooling (0.81.5):
+  - React-jsitooling (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2217,16 +2370,18 @@ PODS:
     - glog
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-cxxreact (= 0.81.5)
-    - React-jsi (= 0.81.5)
+    - React-cxxreact (= 0.83.6)
+    - React-debug
+    - React-jsi (= 0.83.6)
     - React-jsinspector
     - React-jsinspectorcdp
     - React-jsinspectortracing
     - React-runtimeexecutor
+    - React-utils
     - SocketRocket
-  - React-jsitracing (0.81.5):
+  - React-jsitracing (0.83.6):
     - React-jsi
-  - React-logger (0.81.5):
+  - React-logger (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2235,7 +2390,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - SocketRocket
-  - React-Mapbuffer (0.81.5):
+  - React-Mapbuffer (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2245,7 +2400,7 @@ PODS:
     - RCT-Folly/Fabric
     - React-debug
     - SocketRocket
-  - React-microtasksnativemodule (0.81.5):
+  - React-microtasksnativemodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2322,8 +2477,34 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - react-native-netinfo (11.4.1):
+  - react-native-netinfo (11.5.2):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
     - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
   - react-native-passkey (3.4.0):
     - boost
     - DoubleConversion
@@ -2497,7 +2678,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - React-NativeModulesApple (0.81.5):
+  - React-NativeModulesApple (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2509,6 +2690,7 @@ PODS:
     - React-callinvoker
     - React-Core
     - React-cxxreact
+    - React-debug
     - React-featureflags
     - React-jsi
     - React-jsinspector
@@ -2517,8 +2699,22 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - React-oscompat (0.81.5)
-  - React-perflogger (0.81.5):
+  - React-networking (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - React-featureflags
+    - React-jsinspectornetwork
+    - React-jsinspectortracing
+    - React-performancetimeline
+    - React-timing
+    - SocketRocket
+  - React-oscompat (0.83.6)
+  - React-perflogger (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2527,7 +2723,21 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - SocketRocket
-  - React-performancetimeline (0.81.5):
+  - React-performancecdpmetrics (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - React-jsi
+    - React-performancetimeline
+    - React-runtimeexecutor
+    - React-timing
+    - SocketRocket
+  - React-performancetimeline (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2540,9 +2750,9 @@ PODS:
     - React-perflogger
     - React-timing
     - SocketRocket
-  - React-RCTActionSheet (0.81.5):
-    - React-Core/RCTActionSheetHeaders (= 0.81.5)
-  - React-RCTAnimation (0.81.5):
+  - React-RCTActionSheet (0.83.6):
+    - React-Core/RCTActionSheetHeaders (= 0.83.6)
+  - React-RCTAnimation (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2558,7 +2768,7 @@ PODS:
     - React-RCTFBReactNativeSpec
     - ReactCommon
     - SocketRocket
-  - React-RCTAppDelegate (0.81.5):
+  - React-RCTAppDelegate (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2592,7 +2802,7 @@ PODS:
     - React-utils
     - ReactCommon
     - SocketRocket
-  - React-RCTBlob (0.81.5):
+  - React-RCTBlob (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2611,7 +2821,7 @@ PODS:
     - React-RCTNetwork
     - ReactCommon
     - SocketRocket
-  - React-RCTFabric (0.81.5):
+  - React-RCTFabric (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2620,6 +2830,7 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
+    - RCTSwiftUIWrapper
     - React-Core
     - React-debug
     - React-Fabric
@@ -2631,8 +2842,9 @@ PODS:
     - React-jsi
     - React-jsinspector
     - React-jsinspectorcdp
-    - React-jsinspectornetwork
     - React-jsinspectortracing
+    - React-networking
+    - React-performancecdpmetrics
     - React-performancetimeline
     - React-RCTAnimation
     - React-RCTFBReactNativeSpec
@@ -2646,7 +2858,7 @@ PODS:
     - React-utils
     - SocketRocket
     - Yoga
-  - React-RCTFBReactNativeSpec (0.81.5):
+  - React-RCTFBReactNativeSpec (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2660,10 +2872,10 @@ PODS:
     - React-Core
     - React-jsi
     - React-NativeModulesApple
-    - React-RCTFBReactNativeSpec/components (= 0.81.5)
+    - React-RCTFBReactNativeSpec/components (= 0.83.6)
     - ReactCommon
     - SocketRocket
-  - React-RCTFBReactNativeSpec/components (0.81.5):
+  - React-RCTFBReactNativeSpec/components (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2686,7 +2898,7 @@ PODS:
     - ReactCommon
     - SocketRocket
     - Yoga
-  - React-RCTImage (0.81.5):
+  - React-RCTImage (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2702,14 +2914,14 @@ PODS:
     - React-RCTNetwork
     - ReactCommon
     - SocketRocket
-  - React-RCTLinking (0.81.5):
-    - React-Core/RCTLinkingHeaders (= 0.81.5)
-    - React-jsi (= 0.81.5)
+  - React-RCTLinking (0.83.6):
+    - React-Core/RCTLinkingHeaders (= 0.83.6)
+    - React-jsi (= 0.83.6)
     - React-NativeModulesApple
     - React-RCTFBReactNativeSpec
     - ReactCommon
-    - ReactCommon/turbomodule/core (= 0.81.5)
-  - React-RCTNetwork (0.81.5):
+    - ReactCommon/turbomodule/core (= 0.83.6)
+  - React-RCTNetwork (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2719,15 +2931,17 @@ PODS:
     - RCT-Folly/Fabric
     - RCTTypeSafety
     - React-Core/RCTNetworkHeaders
+    - React-debug
     - React-featureflags
     - React-jsi
     - React-jsinspectorcdp
     - React-jsinspectornetwork
     - React-NativeModulesApple
+    - React-networking
     - React-RCTFBReactNativeSpec
     - ReactCommon
     - SocketRocket
-  - React-RCTRuntime (0.81.5):
+  - React-RCTRuntime (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2737,6 +2951,7 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - React-Core
+    - React-debug
     - React-jsi
     - React-jsinspector
     - React-jsinspectorcdp
@@ -2746,8 +2961,9 @@ PODS:
     - React-RuntimeCore
     - React-runtimeexecutor
     - React-RuntimeHermes
+    - React-utils
     - SocketRocket
-  - React-RCTSettings (0.81.5):
+  - React-RCTSettings (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2762,10 +2978,10 @@ PODS:
     - React-RCTFBReactNativeSpec
     - ReactCommon
     - SocketRocket
-  - React-RCTText (0.81.5):
-    - React-Core/RCTTextHeaders (= 0.81.5)
+  - React-RCTText (0.83.6):
+    - React-Core/RCTTextHeaders (= 0.83.6)
     - Yoga
-  - React-RCTVibration (0.81.5):
+  - React-RCTVibration (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2779,11 +2995,11 @@ PODS:
     - React-RCTFBReactNativeSpec
     - ReactCommon
     - SocketRocket
-  - React-rendererconsistency (0.81.5)
-  - React-renderercss (0.81.5):
+  - React-rendererconsistency (0.83.6)
+  - React-renderercss (0.83.6):
     - React-debug
     - React-utils
-  - React-rendererdebug (0.81.5):
+  - React-rendererdebug (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2793,7 +3009,7 @@ PODS:
     - RCT-Folly/Fabric
     - React-debug
     - SocketRocket
-  - React-RuntimeApple (0.81.5):
+  - React-RuntimeApple (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2822,7 +3038,7 @@ PODS:
     - React-runtimescheduler
     - React-utils
     - SocketRocket
-  - React-RuntimeCore (0.81.5):
+  - React-RuntimeCore (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2844,7 +3060,7 @@ PODS:
     - React-runtimescheduler
     - React-utils
     - SocketRocket
-  - React-runtimeexecutor (0.81.5):
+  - React-runtimeexecutor (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2854,10 +3070,10 @@ PODS:
     - RCT-Folly/Fabric
     - React-debug
     - React-featureflags
-    - React-jsi (= 0.81.5)
+    - React-jsi (= 0.83.6)
     - React-utils
     - SocketRocket
-  - React-RuntimeHermes (0.81.5):
+  - React-RuntimeHermes (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2878,7 +3094,7 @@ PODS:
     - React-runtimeexecutor
     - React-utils
     - SocketRocket
-  - React-runtimescheduler (0.81.5):
+  - React-runtimescheduler (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2900,9 +3116,9 @@ PODS:
     - React-timing
     - React-utils
     - SocketRocket
-  - React-timing (0.81.5):
+  - React-timing (0.83.6):
     - React-debug
-  - React-utils (0.81.5):
+  - React-utils (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2912,11 +3128,28 @@ PODS:
     - RCT-Folly
     - RCT-Folly/Fabric
     - React-debug
-    - React-jsi (= 0.81.5)
+    - React-jsi (= 0.83.6)
     - SocketRocket
-  - ReactAppDependencyProvider (0.81.5):
+  - React-webperformancenativemodule (0.83.6):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - React-cxxreact
+    - React-jsi
+    - React-jsiexecutor
+    - React-performancetimeline
+    - React-RCTFBReactNativeSpec
+    - React-runtimeexecutor
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+  - ReactAppDependencyProvider (0.83.6):
     - ReactCodegen
-  - ReactCodegen (0.81.5):
+  - ReactCodegen (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2942,7 +3175,7 @@ PODS:
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
     - SocketRocket
-  - ReactCommon (0.81.5):
+  - ReactCommon (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2950,9 +3183,9 @@ PODS:
     - glog
     - RCT-Folly
     - RCT-Folly/Fabric
-    - ReactCommon/turbomodule (= 0.81.5)
+    - ReactCommon/turbomodule (= 0.83.6)
     - SocketRocket
-  - ReactCommon/turbomodule (0.81.5):
+  - ReactCommon/turbomodule (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2961,15 +3194,15 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-callinvoker (= 0.81.5)
-    - React-cxxreact (= 0.81.5)
-    - React-jsi (= 0.81.5)
-    - React-logger (= 0.81.5)
-    - React-perflogger (= 0.81.5)
-    - ReactCommon/turbomodule/bridging (= 0.81.5)
-    - ReactCommon/turbomodule/core (= 0.81.5)
+    - React-callinvoker (= 0.83.6)
+    - React-cxxreact (= 0.83.6)
+    - React-jsi (= 0.83.6)
+    - React-logger (= 0.83.6)
+    - React-perflogger (= 0.83.6)
+    - ReactCommon/turbomodule/bridging (= 0.83.6)
+    - ReactCommon/turbomodule/core (= 0.83.6)
     - SocketRocket
-  - ReactCommon/turbomodule/bridging (0.81.5):
+  - ReactCommon/turbomodule/bridging (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2978,13 +3211,13 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-callinvoker (= 0.81.5)
-    - React-cxxreact (= 0.81.5)
-    - React-jsi (= 0.81.5)
-    - React-logger (= 0.81.5)
-    - React-perflogger (= 0.81.5)
+    - React-callinvoker (= 0.83.6)
+    - React-cxxreact (= 0.83.6)
+    - React-jsi (= 0.83.6)
+    - React-logger (= 0.83.6)
+    - React-perflogger (= 0.83.6)
     - SocketRocket
-  - ReactCommon/turbomodule/core (0.81.5):
+  - ReactCommon/turbomodule/core (0.83.6):
     - boost
     - DoubleConversion
     - fast_float
@@ -2993,14 +3226,14 @@ PODS:
     - hermes-engine
     - RCT-Folly
     - RCT-Folly/Fabric
-    - React-callinvoker (= 0.81.5)
-    - React-cxxreact (= 0.81.5)
-    - React-debug (= 0.81.5)
-    - React-featureflags (= 0.81.5)
-    - React-jsi (= 0.81.5)
-    - React-logger (= 0.81.5)
-    - React-perflogger (= 0.81.5)
-    - React-utils (= 0.81.5)
+    - React-callinvoker (= 0.83.6)
+    - React-cxxreact (= 0.83.6)
+    - React-debug (= 0.83.6)
+    - React-featureflags (= 0.83.6)
+    - React-jsi (= 0.83.6)
+    - React-logger (= 0.83.6)
+    - React-perflogger (= 0.83.6)
+    - React-utils (= 0.83.6)
     - SocketRocket
   - RNCAsyncStorage (2.2.0):
     - boost
@@ -3032,7 +3265,7 @@ PODS:
     - Yoga
   - RNFS (2.20.0):
     - React-Core
-  - RNGestureHandler (2.28.0):
+  - RNGestureHandler (2.30.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -3060,38 +3293,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - RNReanimated (4.1.7):
-    - boost
-    - DoubleConversion
-    - fast_float
-    - fmt
-    - glog
-    - hermes-engine
-    - RCT-Folly
-    - RCT-Folly/Fabric
-    - RCTRequired
-    - RCTTypeSafety
-    - React-Core
-    - React-debug
-    - React-Fabric
-    - React-featureflags
-    - React-graphics
-    - React-hermes
-    - React-ImageManager
-    - React-jsi
-    - React-NativeModulesApple
-    - React-RCTFabric
-    - React-renderercss
-    - React-rendererdebug
-    - React-utils
-    - ReactCodegen
-    - ReactCommon/turbomodule/bridging
-    - ReactCommon/turbomodule/core
-    - RNReanimated/reanimated (= 4.1.7)
-    - RNWorklets
-    - SocketRocket
-    - Yoga
-  - RNReanimated/reanimated (4.1.7):
+  - RNReanimated (4.2.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -3118,11 +3320,42 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNReanimated/reanimated/apple (= 4.1.7)
+    - RNReanimated/reanimated (= 4.2.1)
     - RNWorklets
     - SocketRocket
     - Yoga
-  - RNReanimated/reanimated/apple (4.1.7):
+  - RNReanimated/reanimated (4.2.1):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-hermes
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - RNReanimated/reanimated/apple (= 4.2.1)
+    - RNWorklets
+    - SocketRocket
+    - Yoga
+  - RNReanimated/reanimated/apple (4.2.1):
     - boost
     - DoubleConversion
     - fast_float
@@ -3152,7 +3385,7 @@ PODS:
     - RNWorklets
     - SocketRocket
     - Yoga
-  - RNScreens (4.16.0):
+  - RNScreens (4.23.0):
     - boost
     - DoubleConversion
     - fast_float
@@ -3179,10 +3412,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNScreens/common (= 4.16.0)
+    - RNScreens/common (= 4.23.0)
     - SocketRocket
     - Yoga
-  - RNScreens/common (4.16.0):
+  - RNScreens/common (4.23.0):
     - boost
     - DoubleConversion
     - fast_float
@@ -3211,7 +3444,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - RNSVG (15.12.1):
+  - RNSVG (15.15.3):
     - boost
     - DoubleConversion
     - fast_float
@@ -3237,10 +3470,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNSVG/common (= 15.12.1)
+    - RNSVG/common (= 15.15.3)
     - SocketRocket
     - Yoga
-  - RNSVG/common (15.12.1):
+  - RNSVG/common (15.15.3):
     - boost
     - DoubleConversion
     - fast_float
@@ -3296,7 +3529,7 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - RNWorklets (0.5.1):
+  - RNWorklets (0.7.4):
     - boost
     - DoubleConversion
     - fast_float
@@ -3323,10 +3556,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNWorklets/worklets (= 0.5.1)
+    - RNWorklets/worklets (= 0.7.4)
     - SocketRocket
     - Yoga
-  - RNWorklets/worklets (0.5.1):
+  - RNWorklets/worklets (0.7.4):
     - boost
     - DoubleConversion
     - fast_float
@@ -3353,10 +3586,10 @@ PODS:
     - ReactCodegen
     - ReactCommon/turbomodule/bridging
     - ReactCommon/turbomodule/core
-    - RNWorklets/worklets/apple (= 0.5.1)
+    - RNWorklets/worklets/apple (= 0.7.4)
     - SocketRocket
     - Yoga
-  - RNWorklets/worklets/apple (0.5.1):
+  - RNWorklets/worklets/apple (0.7.4):
     - boost
     - DoubleConversion
     - fast_float
@@ -3385,6 +3618,17 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
+  - SDWebImage (5.21.7):
+    - SDWebImage/Core (= 5.21.7)
+  - SDWebImage/Core (5.21.7)
+  - SDWebImageAVIFCoder (0.11.1):
+    - libavif/core (>= 0.11.0)
+    - SDWebImage (~> 5.10)
+  - SDWebImageSVGCoder (1.7.0):
+    - SDWebImage/Core (~> 5.6)
+  - SDWebImageWebPCoder (0.14.6):
+    - libwebp (~> 1.0)
+    - SDWebImage/Core (~> 5.17)
   - SocketRocket (0.7.1)
   - SQLCipher (4.5.7):
     - SQLCipher/standard (= 4.5.7)
@@ -3408,129 +3652,141 @@ PODS:
 DEPENDENCIES:
   - acvm-rn (from `../../noir/acvm_rn_js`)
   - bb-rn (from `../../aztec/bb-rn.js`)
-  - "boost (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/boost.podspec`)"
-  - "CoinbaseWalletSDKExpo (from `../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-_3krxpbjlh4nn57w53oyqwliaq4/node_modules/@coinbase/wallet-mobile-sdk/ios`)"
-  - "DoubleConversion (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)"
-  - "EASClient (from `../../node_modules/.pnpm/expo-eas-client@1.0.8/node_modules/expo-eas-client/ios`)"
-  - "EXConstants (from `../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-comm_72mscg74yxkdaauq4xvoghnerm/node_modules/expo-constants/ios`)"
-  - "EXJSONUtils (from `../../node_modules/.pnpm/expo-json-utils@0.15.0/node_modules/expo-json-utils/ios`)"
-  - "EXManifests (from `../../node_modules/.pnpm/expo-manifests@1.0.11_expo@54.0.35/node_modules/expo-manifests/ios`)"
-  - "Expo (from `../../node_modules/.pnpm/expo@54.0.35_@babel+core@7.29.7_@expo+metro-runtime@6.1.2_expo-router@6.0.24_react-native@0.8_gz2ld2ht53ovjah3mskajcltoe/node_modules/expo`)"
-  - "expo-dev-client (from `../../node_modules/.pnpm/expo-dev-client@6.0.21_expo@54.0.35/node_modules/expo-dev-client/ios`)"
-  - "expo-dev-launcher (from `../../node_modules/.pnpm/expo-dev-launcher@6.0.21_expo@54.0.35/node_modules/expo-dev-launcher`)"
-  - "expo-dev-menu (from `../../node_modules/.pnpm/expo-dev-menu@7.0.19_expo@54.0.35/node_modules/expo-dev-menu`)"
-  - "expo-dev-menu-interface (from `../../node_modules/.pnpm/expo-dev-menu-interface@2.0.0_expo@54.0.35/node_modules/expo-dev-menu-interface/ios`)"
-  - "ExpoAppleAuthentication (from `../../node_modules/.pnpm/expo-apple-authentication@55.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-_a2wjcvpni5shmm27wroc6nykge/node_modules/expo-apple-authentication/ios`)"
-  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-communit_kbnsseglkq22mfqyecwhflhcp4/node_modules/expo-asset/ios`)"
-  - "ExpoClipboard (from `../../node_modules/.pnpm/expo-clipboard@8.0.8_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_6gk7gowliorvc6hgppv5lw7pke/node_modules/expo-clipboard/ios`)"
-  - "ExpoDevice (from `../../node_modules/.pnpm/expo-device@55.0.17_expo@54.0.35/node_modules/expo-device/ios`)"
-  - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@19.0.23_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_wf62owyqxkxn36pu6parivastm/node_modules/expo-file-system/ios`)"
-  - "ExpoFont (from `../../node_modules/.pnpm/expo-font@14.0.12_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-community_m4dvpzohvg5jwpnznyzm627s7y/node_modules/expo-font/ios`)"
-  - "ExpoHead (from `../../node_modules/.pnpm/expo-router@6.0.24_plpuykbohqca2n73va4egsqghq/node_modules/expo-router/ios`)"
-  - "ExpoKeepAwake (from `../../node_modules/.pnpm/expo-keep-awake@15.0.8_expo@54.0.35_react@19.1.0/node_modules/expo-keep-awake/ios`)"
-  - "ExpoLinearGradient (from `../../node_modules/.pnpm/expo-linear-gradient@15.0.8_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native_2u6guochkqvgavnxvfenhbg6mm/node_modules/expo-linear-gradient/ios`)"
-  - "ExpoLinking (from `../../node_modules/.pnpm/expo-linking@8.0.12_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_jr2lt57g4e7zv4rwzwkoolawwm/node_modules/expo-linking/ios`)"
-  - "ExpoModulesCore (from `../../node_modules/.pnpm/expo-modules-core@3.0.30_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@2_gp73upmvmxfoo4c7zzvzqwyzxa/node_modules/expo-modules-core`)"
-  - "ExpoSplashScreen (from `../../node_modules/.pnpm/expo-splash-screen@31.0.13_expo@54.0.35_typescript@5.7.3/node_modules/expo-splash-screen/ios`)"
-  - "ExpoWebBrowser (from `../../node_modules/.pnpm/expo-web-browser@15.0.11_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_aeu4vyzqmr3nth4dnhwsufjtvm/node_modules/expo-web-browser/ios`)"
-  - "EXStructuredHeaders (from `../../node_modules/.pnpm/expo-structured-headers@5.0.0/node_modules/expo-structured-headers/ios`)"
-  - "EXUpdates (from `../../node_modules/.pnpm/expo-updates@29.0.18_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_k7sz4iq65sjabnnvqwtv4z73re/node_modules/expo-updates/ios`)"
-  - "EXUpdatesInterface (from `../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@54.0.35/node_modules/expo-updates-interface/ios`)"
-  - "fast_float (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/fast_float.podspec`)"
-  - "FBLazyVector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/FBLazyVector`)"
-  - "fmt (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/fmt.podspec`)"
-  - "glog (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/glog.podspec`)"
-  - "hermes-engine (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
+  - "boost (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/boost.podspec`)"
+  - "CoinbaseWalletSDKExpo (from `../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-_lbtg442h2t6og3o4ptjqmoderi/node_modules/@coinbase/wallet-mobile-sdk/ios`)"
+  - "DoubleConversion (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)"
+  - "EASClient (from `../../node_modules/.pnpm/expo-eas-client@55.0.5/node_modules/expo-eas-client/ios`)"
+  - "EXConstants (from `../../node_modules/.pnpm/expo-constants@55.0.16_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_esqauxzzpzuvc6kpcst3xfr7ym/node_modules/expo-constants/ios`)"
+  - "EXJSONUtils (from `../../node_modules/.pnpm/expo-json-utils@55.0.2/node_modules/expo-json-utils/ios`)"
+  - "EXManifests (from `../../node_modules/.pnpm/expo-manifests@55.0.17_expo@55.0.26/node_modules/expo-manifests/ios`)"
+  - "Expo (from `../../node_modules/.pnpm/expo@55.0.26_@babel+core@7.29.7_@expo+dom-webview@55.0.6_@expo+metro-runtime@55.0.11_expo-rou_3ijvcm6ytrmzrcnzyp3ubbw4pi/node_modules/expo`)"
+  - "expo-dev-client (from `../../node_modules/.pnpm/expo-dev-client@55.0.35_expo@55.0.26/node_modules/expo-dev-client/ios`)"
+  - "expo-dev-launcher (from `../../node_modules/.pnpm/expo-dev-launcher@55.0.36_expo@55.0.26/node_modules/expo-dev-launcher`)"
+  - "expo-dev-menu (from `../../node_modules/.pnpm/expo-dev-menu@55.0.30_expo@55.0.26/node_modules/expo-dev-menu`)"
+  - "expo-dev-menu-interface (from `../../node_modules/.pnpm/expo-dev-menu-interface@55.0.2_expo@55.0.26/node_modules/expo-dev-menu-interface/ios`)"
+  - "ExpoAppleAuthentication (from `../../node_modules/.pnpm/expo-apple-authentication@55.0.13_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-_vdax54edusm6thxjjweylmwpx4/node_modules/expo-apple-authentication/ios`)"
+  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@55.0.17_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_fiikvihkl4crjsfrbz7hjgox4e/node_modules/expo-asset/ios`)"
+  - "ExpoClipboard (from `../../node_modules/.pnpm/expo-clipboard@55.0.13_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_jvsgidmyizlwg77hgal7tw4qn4/node_modules/expo-clipboard/ios`)"
+  - "ExpoDevice (from `../../node_modules/.pnpm/expo-device@55.0.17_expo@55.0.26/node_modules/expo-device/ios`)"
+  - "ExpoDomWebView (from `../../node_modules/.pnpm/@expo+dom-webview@55.0.6_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_mljq4jiz7abaicmu7mr24mdhyy/node_modules/@expo/dom-webview/ios`)"
+  - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@55.0.22_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_jdwerhonbzjuebsiy3xoyzfzoa/node_modules/expo-file-system/ios`)"
+  - "ExpoFont (from `../../node_modules/.pnpm/expo-font@55.0.8_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+_3h3slyvm5spjvwbbaykcsx6sim/node_modules/expo-font/ios`)"
+  - "ExpoGlassEffect (from `../../node_modules/.pnpm/expo-glass-effect@55.0.11_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-c_yvhivg5gj4vygqpqaa3lmuudxe/node_modules/expo-glass-effect/ios`)"
+  - "ExpoImage (from `../../node_modules/.pnpm/expo-image@55.0.11_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_3mzomq35mhbpxyxnaigbqvjxqe/node_modules/expo-image/ios`)"
+  - "ExpoKeepAwake (from `../../node_modules/.pnpm/expo-keep-awake@55.0.8_expo@55.0.26_react@19.2.0/node_modules/expo-keep-awake/ios`)"
+  - "ExpoLinearGradient (from `../../node_modules/.pnpm/expo-linear-gradient@55.0.14_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-nativ_tfpjv7qzdyfpqaxfxvanh5k3si/node_modules/expo-linear-gradient/ios`)"
+  - "ExpoLinking (from `../../node_modules/.pnpm/expo-linking@55.0.15_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6oo24fesx5flfdj7xpxlbz3ga/node_modules/expo-linking/ios`)"
+  - "ExpoLogBox (from `../../node_modules/.pnpm/@expo+log-box@55.0.12_@expo+dom-webview@55.0.6_expo@55.0.26_react-native@0.83.6_@babel+core@7_tt7xvouwqy5tt63f2aewj2xfva/node_modules/@expo/log-box`)"
+  - "ExpoModulesCore (from `../../node_modules/.pnpm/expo-modules-core@55.0.25_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6__npwm5ezt4imlof6f3fs3lqngby/node_modules/expo-modules-core`)"
+  - "ExpoModulesJSI (from `../../node_modules/.pnpm/expo-modules-core@55.0.25_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6__npwm5ezt4imlof6f3fs3lqngby/node_modules/expo-modules-core`)"
+  - "ExpoRouter (from `../../node_modules/.pnpm/expo-router@55.0.16_xxt5kgyjr3bszqiop43j475dsi/node_modules/expo-router/ios`)"
+  - "ExpoSplashScreen (from `../../node_modules/.pnpm/expo-splash-screen@55.0.21_expo@55.0.26_typescript@5.9.3/node_modules/expo-splash-screen/ios`)"
+  - "ExpoSymbols (from `../../node_modules/.pnpm/expo-symbols@55.0.9_expo-font@55.0.8_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@rea_3k2qlyrm2nludd7xav3q25foju/node_modules/expo-symbols/ios`)"
+  - "ExpoWebBrowser (from `../../node_modules/.pnpm/expo-web-browser@55.0.16_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_ovrosmp2pch7wo6yxql5kdp35y/node_modules/expo-web-browser/ios`)"
+  - "EXStructuredHeaders (from `../../node_modules/.pnpm/expo-structured-headers@55.0.2/node_modules/expo-structured-headers/ios`)"
+  - "EXUpdates (from `../../node_modules/.pnpm/expo-updates@55.0.24_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_3pc5q63z7rv6aqm3qxknq5n2du/node_modules/expo-updates/ios`)"
+  - "EXUpdatesInterface (from `../../node_modules/.pnpm/expo-updates-interface@55.1.6_expo@55.0.26/node_modules/expo-updates-interface/ios`)"
+  - "fast_float (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/fast_float.podspec`)"
+  - "FBLazyVector (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/FBLazyVector`)"
+  - "fmt (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/fmt.podspec`)"
+  - "glog (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/glog.podspec`)"
+  - "hermes-engine (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
   - NativeUI (from `../modules/native-ui/ios`)
-  - "NitroMmkv (from `../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.2_pc7ps6afcz5i5w655ow6tb6psa/node_modules/react-native-mmkv`)"
-  - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_3ydieg4yboemmpkfgjfwcbb44i/node_modules/react-native-nitro-modules`)"
+  - "NitroMmkv (from `../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.2_isrjfmaj4zlaacdeetjo4kfgse/node_modules/react-native-mmkv`)"
+  - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6kdszfbcytrcx3wmzg4ask5z4/node_modules/react-native-nitro-modules`)"
   - noirc-abi-rn (from `../../noir/noirc_abi_rn`)
-  - "op-sqlite (from `../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_akgg7riaeak7mlzi7wbeudxi7a/node_modules/@op-engineering/op-sqlite`)"
+  - "op-sqlite (from `../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_ios7ftzlazmboa2yq3lvnx2l3y/node_modules/@op-engineering/op-sqlite`)"
   - OpenSSL-Universal (= 3.6.2000)
-  - "RCT-Folly (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)"
-  - "RCTDeprecation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)"
-  - "RCTRequired (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Required`)"
-  - "RCTTypeSafety (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/TypeSafety`)"
-  - "React (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/`)"
-  - "React-callinvoker (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/callinvoker`)"
-  - "React-Core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/`)"
-  - "React-Core/RCTWebSocket (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/`)"
-  - "React-CoreModules (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React/CoreModules`)"
-  - "React-cxxreact (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/cxxreact`)"
-  - "React-debug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/debug`)"
-  - "React-defaultsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/defaults`)"
-  - "React-domnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/dom`)"
-  - "React-Fabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon`)"
-  - "React-FabricComponents (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon`)"
-  - "React-FabricImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon`)"
-  - "React-featureflags (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/featureflags`)"
-  - "React-featureflagsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/featureflags`)"
-  - "React-graphics (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/graphics`)"
-  - "React-hermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/hermes`)"
-  - "React-idlecallbacksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks`)"
-  - "React-ImageManager (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios`)"
-  - "React-jserrorhandler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jserrorhandler`)"
-  - "React-jsi (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsi`)"
-  - "React-jsiexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsiexecutor`)"
-  - "React-jsinspector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern`)"
-  - "React-jsinspectorcdp (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/cdp`)"
-  - "React-jsinspectornetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/network`)"
-  - "React-jsinspectortracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/tracing`)"
-  - "React-jsitooling (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsitooling`)"
-  - "React-jsitracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/hermes/executor/`)"
-  - "React-logger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/logger`)"
-  - "React-Mapbuffer (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon`)"
-  - "React-microtasksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
-  - "react-native-app-auth (from `../../node_modules/.pnpm/react-native-app-auth@8.4.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cl_keipaeuwxyi24jkgup6t2vi6fi/node_modules/react-native-app-auth`)"
-  - "react-native-compat (from `../../node_modules/.pnpm/@walletconnect+react-native-compat@2.23.9_@react-native-async-storage+async-storage@2.2.0_rea_kn3fzdnndmz5h3pnluz6t2r6rq/node_modules/@walletconnect/react-native-compat`)"
-  - "react-native-get-random-values (from `../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_i2nr3nwkbwniag25fed5fwnvlm/node_modules/react-native-get-random-values`)"
+  - "RCT-Folly (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec`)"
+  - "RCTDeprecation (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)"
+  - "RCTRequired (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Required`)"
+  - "RCTSwiftUI (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/RCTSwiftUI`)"
+  - "RCTSwiftUIWrapper (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/RCTSwiftUIWrapper`)"
+  - "RCTTypeSafety (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/TypeSafety`)"
+  - "React (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/`)"
+  - "React-callinvoker (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/callinvoker`)"
+  - "React-Core (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/`)"
+  - "React-Core/RCTWebSocket (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/`)"
+  - "React-CoreModules (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React/CoreModules`)"
+  - "React-cxxreact (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/cxxreact`)"
+  - "React-debug (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/debug`)"
+  - "React-defaultsnativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/defaults`)"
+  - "React-domnativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/dom`)"
+  - "React-Fabric (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon`)"
+  - "React-FabricComponents (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon`)"
+  - "React-FabricImage (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon`)"
+  - "React-featureflags (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/featureflags`)"
+  - "React-featureflagsnativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/featureflags`)"
+  - "React-graphics (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/graphics`)"
+  - "React-hermes (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/hermes`)"
+  - "React-idlecallbacksnativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks`)"
+  - "React-ImageManager (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios`)"
+  - "React-intersectionobservernativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/intersectionobserver`)"
+  - "React-jserrorhandler (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jserrorhandler`)"
+  - "React-jsi (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsi`)"
+  - "React-jsiexecutor (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsiexecutor`)"
+  - "React-jsinspector (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern`)"
+  - "React-jsinspectorcdp (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/cdp`)"
+  - "React-jsinspectornetwork (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/network`)"
+  - "React-jsinspectortracing (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/tracing`)"
+  - "React-jsitooling (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsitooling`)"
+  - "React-jsitracing (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/hermes/executor/`)"
+  - "React-logger (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/logger`)"
+  - "React-Mapbuffer (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon`)"
+  - "React-microtasksnativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
+  - "react-native-app-auth (from `../../node_modules/.pnpm/react-native-app-auth@8.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cl_abedgflu7h7qkpc4tsj7sd33ya/node_modules/react-native-app-auth`)"
+  - "react-native-compat (from `../../node_modules/.pnpm/@walletconnect+react-native-compat@2.23.9_@react-native-async-storage+async-storage@2.2.0_rea_radde7rgvpq5pkhjpv3djlhjfu/node_modules/@walletconnect/react-native-compat`)"
+  - "react-native-get-random-values (from `../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_63zhsf6a6utxfhfplkt4nt2zu4/node_modules/react-native-get-random-values`)"
   - react-native-keys (from `../../obsidion/react-native-keys`)
-  - "react-native-netinfo (from `../../node_modules/.pnpm/@react-native-community+netinfo@11.4.1_react-native@0.81.5_@babel+core@7.29.7_@react-native-c_ldjl4bn6vxtneuu2ow623tqaty/node_modules/@react-native-community/netinfo`)"
-  - "react-native-passkey (from `../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli_4lvspt365a7riaxfofhkp6mkca/node_modules/react-native-passkey`)"
-  - "react-native-quick-base64 (from `../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-communit_vansi4u4eojsedrrt5pkqjrsri/node_modules/react-native-quick-base64`)"
-  - "react-native-quick-crypto (from `../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_a66cwd5cgir7wcwq4swpnvrpga/node_modules/react-native-quick-crypto`)"
-  - "react-native-safe-area-context (from `../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.29.7_@react-native-com_mpmoaklyq2esbjcqzibtjdvy2y/node_modules/react-native-safe-area-context`)"
-  - "React-NativeModulesApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
-  - "React-oscompat (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/oscompat`)"
-  - "React-perflogger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/reactperflogger`)"
-  - "React-performancetimeline (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/performance/timeline`)"
-  - "React-RCTActionSheet (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/ActionSheetIOS`)"
-  - "React-RCTAnimation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/NativeAnimation`)"
-  - "React-RCTAppDelegate (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/AppDelegate`)"
-  - "React-RCTBlob (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Blob`)"
-  - "React-RCTFabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React`)"
-  - "React-RCTFBReactNativeSpec (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React`)"
-  - "React-RCTImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Image`)"
-  - "React-RCTLinking (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/LinkingIOS`)"
-  - "React-RCTNetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Network`)"
-  - "React-RCTRuntime (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React/Runtime`)"
-  - "React-RCTSettings (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Settings`)"
-  - "React-RCTText (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Text`)"
-  - "React-RCTVibration (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Vibration`)"
-  - "React-rendererconsistency (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/consistency`)"
-  - "React-renderercss (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/css`)"
-  - "React-rendererdebug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/debug`)"
-  - "React-RuntimeApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime/platform/ios`)"
-  - "React-RuntimeCore (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime`)"
-  - "React-runtimeexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/runtimeexecutor`)"
-  - "React-RuntimeHermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime`)"
-  - "React-runtimescheduler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler`)"
-  - "React-timing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/timing`)"
-  - "React-utils (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/utils`)"
-  - ReactAppDependencyProvider (from `build/generated/ios`)
-  - ReactCodegen (from `build/generated/ios`)
-  - "ReactCommon/turbomodule/core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon`)"
-  - "RNCAsyncStorage (from `../../node_modules/.pnpm/@react-native-async-storage+async-storage@2.2.0_react-native@0.81.5_@babel+core@7.29.7_@react_xeenuv5rjsesykqitijipykmyy/node_modules/@react-native-async-storage/async-storage`)"
-  - "RNFS (from `../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20._4syk73ls5zbfcvlgboekumlt4e/node_modules/react-native-fs`)"
-  - "RNGestureHandler (from `../../node_modules/.pnpm/react-native-gesture-handler@2.28.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-comm_bex5dsgyyzukrzi365gmirt3v4/node_modules/react-native-gesture-handler`)"
-  - "RNReanimated (from `../../node_modules/.pnpm/react-native-reanimated@4.1.7_react-native-worklets@0.5.1_@babel+core@7.29.7_react-native@0.8_x2nerixris7urhiimxi45ozaqy/node_modules/react-native-reanimated`)"
-  - "RNScreens (from `../../node_modules/.pnpm/react-native-screens@4.16.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cl_f4zspnxwubkwdszmopkim5fvnq/node_modules/react-native-screens`)"
-  - "RNSVG (from `../../node_modules/.pnpm/react-native-svg@15.12.1_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@2_ydldy5us35e42suxkt3tgamcdm/node_modules/react-native-svg`)"
+  - "react-native-netinfo (from `../../node_modules/.pnpm/@react-native-community+netinfo@11.5.2_react-native@0.83.6_@babel+core@7.29.7_@react-native-c_fryrur7beep2srosmw2c6cqqma/node_modules/@react-native-community/netinfo`)"
+  - "react-native-passkey (from `../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli_ym25m6hx4doskod55t3usu6yaq/node_modules/react-native-passkey`)"
+  - "react-native-quick-base64 (from `../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_dtfykoiedkvdzqxm74ynrsldby/node_modules/react-native-quick-base64`)"
+  - "react-native-quick-crypto (from `../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_klaz4xvcuzfaq2hfh7grdzll6i/node_modules/react-native-quick-crypto`)"
+  - "react-native-safe-area-context (from `../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.83.6_@babel+core@7.29.7_@react-native-com_yf7y6v4vpkldofwmipswlnimcm/node_modules/react-native-safe-area-context`)"
+  - "React-NativeModulesApple (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
+  - "React-networking (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/networking`)"
+  - "React-oscompat (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/oscompat`)"
+  - "React-perflogger (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/reactperflogger`)"
+  - "React-performancecdpmetrics (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/performance/cdpmetrics`)"
+  - "React-performancetimeline (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/performance/timeline`)"
+  - "React-RCTActionSheet (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/ActionSheetIOS`)"
+  - "React-RCTAnimation (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/NativeAnimation`)"
+  - "React-RCTAppDelegate (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/AppDelegate`)"
+  - "React-RCTBlob (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Blob`)"
+  - "React-RCTFabric (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React`)"
+  - "React-RCTFBReactNativeSpec (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React`)"
+  - "React-RCTImage (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Image`)"
+  - "React-RCTLinking (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/LinkingIOS`)"
+  - "React-RCTNetwork (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Network`)"
+  - "React-RCTRuntime (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React/Runtime`)"
+  - "React-RCTSettings (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Settings`)"
+  - "React-RCTText (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Text`)"
+  - "React-RCTVibration (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Vibration`)"
+  - "React-rendererconsistency (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/consistency`)"
+  - "React-renderercss (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/css`)"
+  - "React-rendererdebug (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/debug`)"
+  - "React-RuntimeApple (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime/platform/ios`)"
+  - "React-RuntimeCore (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime`)"
+  - "React-runtimeexecutor (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/runtimeexecutor`)"
+  - "React-RuntimeHermes (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime`)"
+  - "React-runtimescheduler (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler`)"
+  - "React-timing (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/timing`)"
+  - "React-utils (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/utils`)"
+  - "React-webperformancenativemodule (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/webperformance`)"
+  - ReactAppDependencyProvider (from `build/generated/ios/ReactAppDependencyProvider`)
+  - ReactCodegen (from `build/generated/ios/ReactCodegen`)
+  - "ReactCommon/turbomodule/core (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon`)"
+  - "RNCAsyncStorage (from `../../node_modules/.pnpm/@react-native-async-storage+async-storage@2.2.0_react-native@0.83.6_@babel+core@7.29.7_@react_puok2kop7vo26m776sgrk4sox4/node_modules/@react-native-async-storage/async-storage`)"
+  - "RNFS (from `../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20._xkk4dlsf3fi3r3soxefbzqcv3a/node_modules/react-native-fs`)"
+  - "RNGestureHandler (from `../../node_modules/.pnpm/react-native-gesture-handler@2.30.1_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_vteesctiadshh5fku4imxu56zq/node_modules/react-native-gesture-handler`)"
+  - "RNReanimated (from `../../node_modules/.pnpm/react-native-reanimated@4.2.1_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.8_tzbzyfrgtr5m7tka34t5wwxezq/node_modules/react-native-reanimated`)"
+  - "RNScreens (from `../../node_modules/.pnpm/react-native-screens@4.23.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cl_s6p46hkcduzf4fegu25uavvsbu/node_modules/react-native-screens`)"
+  - "RNSVG (from `../../node_modules/.pnpm/react-native-svg@15.15.3_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@2_ce576zdkvri7qjc3yxee3av2pa/node_modules/react-native-svg`)"
   - "RNVectorIcons (from `../../node_modules/.pnpm/react-native-vector-icons@10.3.0/node_modules/react-native-vector-icons`)"
-  - "RNWorklets (from `../../node_modules/.pnpm/react-native-worklets@0.5.1_@babel+core@7.29.7_react-native@0.81.5_@babel+core@7.29.7_@react-_6amyemnftlnoceranmvveddune/node_modules/react-native-worklets`)"
+  - "RNWorklets (from `../../node_modules/.pnpm/react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6_@babel+core@7.29.7_@react-_mvztqmlktbx3o2ueo7vm4vcroa/node_modules/react-native-worklets`)"
   - SocketRocket (~> 0.7.1)
-  - "XMTPReactNative (from `../../node_modules/.pnpm/@xmtp+react-native-sdk@5.7.0_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-nativ_r6npj3cznihqg4g46ds7byutke/node_modules/@xmtp/react-native-sdk/ios`)"
-  - "Yoga (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/yoga`)"
+  - "XMTPReactNative (from `../../node_modules/.pnpm/@xmtp+react-native-sdk@5.7.0_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-nativ_b4pq7r73zmwfyuj5olrdosqi6i/node_modules/@xmtp/react-native-sdk/ios`)"
+  - "Yoga (from `../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/yoga`)"
 
 SPEC REPOS:
   trunk:
@@ -3539,10 +3795,17 @@ SPEC REPOS:
     - Connect-Swift
     - CryptoSwift
     - CSecp256k1
+    - libavif
+    - libdav1d
+    - libwebp
     - MessagePacker
     - MMKVCore
     - OpenSSL-Universal
     - ReachabilitySwift
+    - SDWebImage
+    - SDWebImageAVIFCoder
+    - SDWebImageSVGCoder
+    - SDWebImageWebPCoder
     - SocketRocket
     - SQLCipher
     - SwiftProtobuf
@@ -3555,246 +3818,270 @@ EXTERNAL SOURCES:
   bb-rn:
     :path: "../../aztec/bb-rn.js"
   boost:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/boost.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/boost.podspec"
   CoinbaseWalletSDKExpo:
-    :path: "../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-_3krxpbjlh4nn57w53oyqwliaq4/node_modules/@coinbase/wallet-mobile-sdk/ios"
+    :path: "../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-_lbtg442h2t6og3o4ptjqmoderi/node_modules/@coinbase/wallet-mobile-sdk/ios"
   DoubleConversion:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
   EASClient:
-    :path: "../../node_modules/.pnpm/expo-eas-client@1.0.8/node_modules/expo-eas-client/ios"
+    :path: "../../node_modules/.pnpm/expo-eas-client@55.0.5/node_modules/expo-eas-client/ios"
   EXConstants:
-    :path: "../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-comm_72mscg74yxkdaauq4xvoghnerm/node_modules/expo-constants/ios"
+    :path: "../../node_modules/.pnpm/expo-constants@55.0.16_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_esqauxzzpzuvc6kpcst3xfr7ym/node_modules/expo-constants/ios"
   EXJSONUtils:
-    :path: "../../node_modules/.pnpm/expo-json-utils@0.15.0/node_modules/expo-json-utils/ios"
+    :path: "../../node_modules/.pnpm/expo-json-utils@55.0.2/node_modules/expo-json-utils/ios"
   EXManifests:
-    :path: "../../node_modules/.pnpm/expo-manifests@1.0.11_expo@54.0.35/node_modules/expo-manifests/ios"
+    :path: "../../node_modules/.pnpm/expo-manifests@55.0.17_expo@55.0.26/node_modules/expo-manifests/ios"
   Expo:
-    :path: "../../node_modules/.pnpm/expo@54.0.35_@babel+core@7.29.7_@expo+metro-runtime@6.1.2_expo-router@6.0.24_react-native@0.8_gz2ld2ht53ovjah3mskajcltoe/node_modules/expo"
+    :path: "../../node_modules/.pnpm/expo@55.0.26_@babel+core@7.29.7_@expo+dom-webview@55.0.6_@expo+metro-runtime@55.0.11_expo-rou_3ijvcm6ytrmzrcnzyp3ubbw4pi/node_modules/expo"
   expo-dev-client:
-    :path: "../../node_modules/.pnpm/expo-dev-client@6.0.21_expo@54.0.35/node_modules/expo-dev-client/ios"
+    :path: "../../node_modules/.pnpm/expo-dev-client@55.0.35_expo@55.0.26/node_modules/expo-dev-client/ios"
   expo-dev-launcher:
-    :path: "../../node_modules/.pnpm/expo-dev-launcher@6.0.21_expo@54.0.35/node_modules/expo-dev-launcher"
+    :path: "../../node_modules/.pnpm/expo-dev-launcher@55.0.36_expo@55.0.26/node_modules/expo-dev-launcher"
   expo-dev-menu:
-    :path: "../../node_modules/.pnpm/expo-dev-menu@7.0.19_expo@54.0.35/node_modules/expo-dev-menu"
+    :path: "../../node_modules/.pnpm/expo-dev-menu@55.0.30_expo@55.0.26/node_modules/expo-dev-menu"
   expo-dev-menu-interface:
-    :path: "../../node_modules/.pnpm/expo-dev-menu-interface@2.0.0_expo@54.0.35/node_modules/expo-dev-menu-interface/ios"
+    :path: "../../node_modules/.pnpm/expo-dev-menu-interface@55.0.2_expo@55.0.26/node_modules/expo-dev-menu-interface/ios"
   ExpoAppleAuthentication:
-    :path: "../../node_modules/.pnpm/expo-apple-authentication@55.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-_a2wjcvpni5shmm27wroc6nykge/node_modules/expo-apple-authentication/ios"
+    :path: "../../node_modules/.pnpm/expo-apple-authentication@55.0.13_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-_vdax54edusm6thxjjweylmwpx4/node_modules/expo-apple-authentication/ios"
   ExpoAsset:
-    :path: "../../node_modules/.pnpm/expo-asset@12.0.13_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-communit_kbnsseglkq22mfqyecwhflhcp4/node_modules/expo-asset/ios"
+    :path: "../../node_modules/.pnpm/expo-asset@55.0.17_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_fiikvihkl4crjsfrbz7hjgox4e/node_modules/expo-asset/ios"
   ExpoClipboard:
-    :path: "../../node_modules/.pnpm/expo-clipboard@8.0.8_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_6gk7gowliorvc6hgppv5lw7pke/node_modules/expo-clipboard/ios"
+    :path: "../../node_modules/.pnpm/expo-clipboard@55.0.13_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_jvsgidmyizlwg77hgal7tw4qn4/node_modules/expo-clipboard/ios"
   ExpoDevice:
-    :path: "../../node_modules/.pnpm/expo-device@55.0.17_expo@54.0.35/node_modules/expo-device/ios"
+    :path: "../../node_modules/.pnpm/expo-device@55.0.17_expo@55.0.26/node_modules/expo-device/ios"
+  ExpoDomWebView:
+    :path: "../../node_modules/.pnpm/@expo+dom-webview@55.0.6_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_mljq4jiz7abaicmu7mr24mdhyy/node_modules/@expo/dom-webview/ios"
   ExpoFileSystem:
-    :path: "../../node_modules/.pnpm/expo-file-system@19.0.23_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_wf62owyqxkxn36pu6parivastm/node_modules/expo-file-system/ios"
+    :path: "../../node_modules/.pnpm/expo-file-system@55.0.22_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_jdwerhonbzjuebsiy3xoyzfzoa/node_modules/expo-file-system/ios"
   ExpoFont:
-    :path: "../../node_modules/.pnpm/expo-font@14.0.12_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-community_m4dvpzohvg5jwpnznyzm627s7y/node_modules/expo-font/ios"
-  ExpoHead:
-    :path: "../../node_modules/.pnpm/expo-router@6.0.24_plpuykbohqca2n73va4egsqghq/node_modules/expo-router/ios"
+    :path: "../../node_modules/.pnpm/expo-font@55.0.8_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+_3h3slyvm5spjvwbbaykcsx6sim/node_modules/expo-font/ios"
+  ExpoGlassEffect:
+    :path: "../../node_modules/.pnpm/expo-glass-effect@55.0.11_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-c_yvhivg5gj4vygqpqaa3lmuudxe/node_modules/expo-glass-effect/ios"
+  ExpoImage:
+    :path: "../../node_modules/.pnpm/expo-image@55.0.11_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_3mzomq35mhbpxyxnaigbqvjxqe/node_modules/expo-image/ios"
   ExpoKeepAwake:
-    :path: "../../node_modules/.pnpm/expo-keep-awake@15.0.8_expo@54.0.35_react@19.1.0/node_modules/expo-keep-awake/ios"
+    :path: "../../node_modules/.pnpm/expo-keep-awake@55.0.8_expo@55.0.26_react@19.2.0/node_modules/expo-keep-awake/ios"
   ExpoLinearGradient:
-    :path: "../../node_modules/.pnpm/expo-linear-gradient@15.0.8_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native_2u6guochkqvgavnxvfenhbg6mm/node_modules/expo-linear-gradient/ios"
+    :path: "../../node_modules/.pnpm/expo-linear-gradient@55.0.14_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-nativ_tfpjv7qzdyfpqaxfxvanh5k3si/node_modules/expo-linear-gradient/ios"
   ExpoLinking:
-    :path: "../../node_modules/.pnpm/expo-linking@8.0.12_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_jr2lt57g4e7zv4rwzwkoolawwm/node_modules/expo-linking/ios"
+    :path: "../../node_modules/.pnpm/expo-linking@55.0.15_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6oo24fesx5flfdj7xpxlbz3ga/node_modules/expo-linking/ios"
+  ExpoLogBox:
+    :path: "../../node_modules/.pnpm/@expo+log-box@55.0.12_@expo+dom-webview@55.0.6_expo@55.0.26_react-native@0.83.6_@babel+core@7_tt7xvouwqy5tt63f2aewj2xfva/node_modules/@expo/log-box"
   ExpoModulesCore:
-    :path: "../../node_modules/.pnpm/expo-modules-core@3.0.30_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@2_gp73upmvmxfoo4c7zzvzqwyzxa/node_modules/expo-modules-core"
+    :path: "../../node_modules/.pnpm/expo-modules-core@55.0.25_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6__npwm5ezt4imlof6f3fs3lqngby/node_modules/expo-modules-core"
+  ExpoModulesJSI:
+    :path: "../../node_modules/.pnpm/expo-modules-core@55.0.25_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6__npwm5ezt4imlof6f3fs3lqngby/node_modules/expo-modules-core"
+  ExpoRouter:
+    :path: "../../node_modules/.pnpm/expo-router@55.0.16_xxt5kgyjr3bszqiop43j475dsi/node_modules/expo-router/ios"
   ExpoSplashScreen:
-    :path: "../../node_modules/.pnpm/expo-splash-screen@31.0.13_expo@54.0.35_typescript@5.7.3/node_modules/expo-splash-screen/ios"
+    :path: "../../node_modules/.pnpm/expo-splash-screen@55.0.21_expo@55.0.26_typescript@5.9.3/node_modules/expo-splash-screen/ios"
+  ExpoSymbols:
+    :path: "../../node_modules/.pnpm/expo-symbols@55.0.9_expo-font@55.0.8_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@rea_3k2qlyrm2nludd7xav3q25foju/node_modules/expo-symbols/ios"
   ExpoWebBrowser:
-    :path: "../../node_modules/.pnpm/expo-web-browser@15.0.11_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_aeu4vyzqmr3nth4dnhwsufjtvm/node_modules/expo-web-browser/ios"
+    :path: "../../node_modules/.pnpm/expo-web-browser@55.0.16_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_ovrosmp2pch7wo6yxql5kdp35y/node_modules/expo-web-browser/ios"
   EXStructuredHeaders:
-    :path: "../../node_modules/.pnpm/expo-structured-headers@5.0.0/node_modules/expo-structured-headers/ios"
+    :path: "../../node_modules/.pnpm/expo-structured-headers@55.0.2/node_modules/expo-structured-headers/ios"
   EXUpdates:
-    :path: "../../node_modules/.pnpm/expo-updates@29.0.18_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_k7sz4iq65sjabnnvqwtv4z73re/node_modules/expo-updates/ios"
+    :path: "../../node_modules/.pnpm/expo-updates@55.0.24_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_3pc5q63z7rv6aqm3qxknq5n2du/node_modules/expo-updates/ios"
   EXUpdatesInterface:
-    :path: "../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@54.0.35/node_modules/expo-updates-interface/ios"
+    :path: "../../node_modules/.pnpm/expo-updates-interface@55.1.6_expo@55.0.26/node_modules/expo-updates-interface/ios"
   fast_float:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/fast_float.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/fast_float.podspec"
   FBLazyVector:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/FBLazyVector"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/FBLazyVector"
   fmt:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/fmt.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/fmt.podspec"
   glog:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/glog.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/glog.podspec"
   hermes-engine:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
-    :tag: hermes-2025-07-07-RNv0.81.0-e0fc67142ec0763c6b6153ca2bf96df815539782
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
+    :tag: hermes-v0.14.1
   NativeUI:
     :path: "../modules/native-ui/ios"
   NitroMmkv:
-    :path: "../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.2_pc7ps6afcz5i5w655ow6tb6psa/node_modules/react-native-mmkv"
+    :path: "../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.2_isrjfmaj4zlaacdeetjo4kfgse/node_modules/react-native-mmkv"
   NitroModules:
-    :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.29.7_@react-native-commun_3ydieg4yboemmpkfgjfwcbb44i/node_modules/react-native-nitro-modules"
+    :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.83.6_@babel+core@7.29.7_@react-native-commun_u6kdszfbcytrcx3wmzg4ask5z4/node_modules/react-native-nitro-modules"
   noirc-abi-rn:
     :path: "../../noir/noirc_abi_rn"
   op-sqlite:
-    :path: "../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_akgg7riaeak7mlzi7wbeudxi7a/node_modules/@op-engineering/op-sqlite"
+    :path: "../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_ios7ftzlazmboa2yq3lvnx2l3y/node_modules/@op-engineering/op-sqlite"
   RCT-Folly:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/third-party-podspecs/RCT-Folly.podspec"
   RCTDeprecation:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
   RCTRequired:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Required"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Required"
+  RCTSwiftUI:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/RCTSwiftUI"
+  RCTSwiftUIWrapper:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactApple/RCTSwiftUIWrapper"
   RCTTypeSafety:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/TypeSafety"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/TypeSafety"
   React:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/"
   React-callinvoker:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/callinvoker"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/callinvoker"
   React-Core:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/"
   React-CoreModules:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React/CoreModules"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React/CoreModules"
   React-cxxreact:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/cxxreact"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/cxxreact"
   React-debug:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/debug"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/debug"
   React-defaultsnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/defaults"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/defaults"
   React-domnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/dom"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/dom"
   React-Fabric:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon"
   React-FabricComponents:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon"
   React-FabricImage:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon"
   React-featureflags:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/featureflags"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/featureflags"
   React-featureflagsnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/featureflags"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/featureflags"
   React-graphics:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/graphics"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/graphics"
   React-hermes:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/hermes"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/hermes"
   React-idlecallbacksnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks"
   React-ImageManager:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios"
+  React-intersectionobservernativemodule:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/intersectionobserver"
   React-jserrorhandler:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jserrorhandler"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jserrorhandler"
   React-jsi:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsi"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsi"
   React-jsiexecutor:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsiexecutor"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsiexecutor"
   React-jsinspector:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern"
   React-jsinspectorcdp:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/cdp"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/cdp"
   React-jsinspectornetwork:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/network"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/network"
   React-jsinspectortracing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsinspector-modern/tracing"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsinspector-modern/tracing"
   React-jsitooling:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/jsitooling"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/jsitooling"
   React-jsitracing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/hermes/executor/"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/hermes/executor/"
   React-logger:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/logger"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/logger"
   React-Mapbuffer:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon"
   React-microtasksnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/microtasks"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/microtasks"
   react-native-app-auth:
-    :path: "../../node_modules/.pnpm/react-native-app-auth@8.4.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cl_keipaeuwxyi24jkgup6t2vi6fi/node_modules/react-native-app-auth"
+    :path: "../../node_modules/.pnpm/react-native-app-auth@8.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cl_abedgflu7h7qkpc4tsj7sd33ya/node_modules/react-native-app-auth"
   react-native-compat:
-    :path: "../../node_modules/.pnpm/@walletconnect+react-native-compat@2.23.9_@react-native-async-storage+async-storage@2.2.0_rea_kn3fzdnndmz5h3pnluz6t2r6rq/node_modules/@walletconnect/react-native-compat"
+    :path: "../../node_modules/.pnpm/@walletconnect+react-native-compat@2.23.9_@react-native-async-storage+async-storage@2.2.0_rea_radde7rgvpq5pkhjpv3djlhjfu/node_modules/@walletconnect/react-native-compat"
   react-native-get-random-values:
-    :path: "../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-co_i2nr3nwkbwniag25fed5fwnvlm/node_modules/react-native-get-random-values"
+    :path: "../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-co_63zhsf6a6utxfhfplkt4nt2zu4/node_modules/react-native-get-random-values"
   react-native-keys:
     :path: "../../obsidion/react-native-keys"
   react-native-netinfo:
-    :path: "../../node_modules/.pnpm/@react-native-community+netinfo@11.4.1_react-native@0.81.5_@babel+core@7.29.7_@react-native-c_ldjl4bn6vxtneuu2ow623tqaty/node_modules/@react-native-community/netinfo"
+    :path: "../../node_modules/.pnpm/@react-native-community+netinfo@11.5.2_react-native@0.83.6_@babel+core@7.29.7_@react-native-c_fryrur7beep2srosmw2c6cqqma/node_modules/@react-native-community/netinfo"
   react-native-passkey:
-    :path: "../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli_4lvspt365a7riaxfofhkp6mkca/node_modules/react-native-passkey"
+    :path: "../../node_modules/.pnpm/react-native-passkey@3.4.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli_ym25m6hx4doskod55t3usu6yaq/node_modules/react-native-passkey"
   react-native-quick-base64:
-    :path: "../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-communit_vansi4u4eojsedrrt5pkqjrsri/node_modules/react-native-quick-base64"
+    :path: "../../node_modules/.pnpm/react-native-quick-base64@3.0.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-communit_dtfykoiedkvdzqxm74ynrsldby/node_modules/react-native-quick-base64"
   react-native-quick-crypto:
-    :path: "../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.29.7_@react-native-communi_a66cwd5cgir7wcwq4swpnvrpga/node_modules/react-native-quick-crypto"
+    :path: "../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.83.6_@babel+core@7.29.7_@react-native-communi_klaz4xvcuzfaq2hfh7grdzll6i/node_modules/react-native-quick-crypto"
   react-native-safe-area-context:
-    :path: "../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.29.7_@react-native-com_mpmoaklyq2esbjcqzibtjdvy2y/node_modules/react-native-safe-area-context"
+    :path: "../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.83.6_@babel+core@7.29.7_@react-native-com_yf7y6v4vpkldofwmipswlnimcm/node_modules/react-native-safe-area-context"
   React-NativeModulesApple:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios"
+  React-networking:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/networking"
   React-oscompat:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/oscompat"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/oscompat"
   React-perflogger:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/reactperflogger"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/reactperflogger"
+  React-performancecdpmetrics:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/performance/cdpmetrics"
   React-performancetimeline:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/performance/timeline"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/performance/timeline"
   React-RCTActionSheet:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/ActionSheetIOS"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/ActionSheetIOS"
   React-RCTAnimation:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/NativeAnimation"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/NativeAnimation"
   React-RCTAppDelegate:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/AppDelegate"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/AppDelegate"
   React-RCTBlob:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Blob"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Blob"
   React-RCTFabric:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React"
   React-RCTFBReactNativeSpec:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React"
   React-RCTImage:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Image"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Image"
   React-RCTLinking:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/LinkingIOS"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/LinkingIOS"
   React-RCTNetwork:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Network"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Network"
   React-RCTRuntime:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/React/Runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/React/Runtime"
   React-RCTSettings:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Settings"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Settings"
   React-RCTText:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Text"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Text"
   React-RCTVibration:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/Libraries/Vibration"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/Libraries/Vibration"
   React-rendererconsistency:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/consistency"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/consistency"
   React-renderercss:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/css"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/css"
   React-rendererdebug:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/debug"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/debug"
   React-RuntimeApple:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime/platform/ios"
   React-RuntimeCore:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime"
   React-runtimeexecutor:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/runtimeexecutor"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/runtimeexecutor"
   React-RuntimeHermes:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/runtime"
   React-runtimescheduler:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler"
   React-timing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/timing"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/timing"
   React-utils:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/react/utils"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/utils"
+  React-webperformancenativemodule:
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/react/nativemodule/webperformance"
   ReactAppDependencyProvider:
-    :path: build/generated/ios
+    :path: build/generated/ios/ReactAppDependencyProvider
   ReactCodegen:
-    :path: build/generated/ios
+    :path: build/generated/ios/ReactCodegen
   ReactCommon:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon"
   RNCAsyncStorage:
-    :path: "../../node_modules/.pnpm/@react-native-async-storage+async-storage@2.2.0_react-native@0.81.5_@babel+core@7.29.7_@react_xeenuv5rjsesykqitijipykmyy/node_modules/@react-native-async-storage/async-storage"
+    :path: "../../node_modules/.pnpm/@react-native-async-storage+async-storage@2.2.0_react-native@0.83.6_@babel+core@7.29.7_@react_puok2kop7vo26m776sgrk4sox4/node_modules/@react-native-async-storage/async-storage"
   RNFS:
-    :path: "../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20._4syk73ls5zbfcvlgboekumlt4e/node_modules/react-native-fs"
+    :path: "../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20._xkk4dlsf3fi3r3soxefbzqcv3a/node_modules/react-native-fs"
   RNGestureHandler:
-    :path: "../../node_modules/.pnpm/react-native-gesture-handler@2.28.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-comm_bex5dsgyyzukrzi365gmirt3v4/node_modules/react-native-gesture-handler"
+    :path: "../../node_modules/.pnpm/react-native-gesture-handler@2.30.1_react-native@0.83.6_@babel+core@7.29.7_@react-native-comm_vteesctiadshh5fku4imxu56zq/node_modules/react-native-gesture-handler"
   RNReanimated:
-    :path: "../../node_modules/.pnpm/react-native-reanimated@4.1.7_react-native-worklets@0.5.1_@babel+core@7.29.7_react-native@0.8_x2nerixris7urhiimxi45ozaqy/node_modules/react-native-reanimated"
+    :path: "../../node_modules/.pnpm/react-native-reanimated@4.2.1_react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.8_tzbzyfrgtr5m7tka34t5wwxezq/node_modules/react-native-reanimated"
   RNScreens:
-    :path: "../../node_modules/.pnpm/react-native-screens@4.16.0_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cl_f4zspnxwubkwdszmopkim5fvnq/node_modules/react-native-screens"
+    :path: "../../node_modules/.pnpm/react-native-screens@4.23.0_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cl_s6p46hkcduzf4fegu25uavvsbu/node_modules/react-native-screens"
   RNSVG:
-    :path: "../../node_modules/.pnpm/react-native-svg@15.12.1_react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@2_ydldy5us35e42suxkt3tgamcdm/node_modules/react-native-svg"
+    :path: "../../node_modules/.pnpm/react-native-svg@15.15.3_react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@2_ce576zdkvri7qjc3yxee3av2pa/node_modules/react-native-svg"
   RNVectorIcons:
     :path: "../../node_modules/.pnpm/react-native-vector-icons@10.3.0/node_modules/react-native-vector-icons"
   RNWorklets:
-    :path: "../../node_modules/.pnpm/react-native-worklets@0.5.1_@babel+core@7.29.7_react-native@0.81.5_@babel+core@7.29.7_@react-_6amyemnftlnoceranmvveddune/node_modules/react-native-worklets"
+    :path: "../../node_modules/.pnpm/react-native-worklets@0.7.4_@babel+core@7.29.7_react-native@0.83.6_@babel+core@7.29.7_@react-_mvztqmlktbx3o2ueo7vm4vcroa/node_modules/react-native-worklets"
   XMTPReactNative:
-    :path: "../../node_modules/.pnpm/@xmtp+react-native-sdk@5.7.0_expo@54.0.35_react-native@0.81.5_@babel+core@7.29.7_@react-nativ_r6npj3cznihqg4g46ds7byutke/node_modules/@xmtp/react-native-sdk/ios"
+    :path: "../../node_modules/.pnpm/@xmtp+react-native-sdk@5.7.0_expo@55.0.26_react-native@0.83.6_@babel+core@7.29.7_@react-nativ_b4pq7r73zmwfyuj5olrdosqi6i/node_modules/@xmtp/react-native-sdk/ios"
   Yoga:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.7.3__@_7wnix2oqenydrga5mswqnf3ida/node_modules/react-native/ReactCommon/yoga"
+    :path: "../../node_modules/.pnpm/react-native@0.83.6_@babel+core@7.29.7_@react-native-community+cli@20.1.3_typescript@5.9.3__@_kjczwxk6eaw3sweeadlgi6jq5a/node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
   acvm-rn: 5616ebb1745fb93019f5390cb54c66347aa98e6d
@@ -3807,36 +4094,45 @@ SPEC CHECKSUMS:
   CryptoSwift: 967f37cea5a3294d9cce358f78861652155be483
   CSecp256k1: 2a59c03e52637ded98896a33be4b2649392cb843
   DoubleConversion: cb417026b2400c8f53ae97020b2be961b59470cb
-  EASClient: ed58524bf0bb6375fbf106e1877ab9ac4ce24623
-  EXConstants: 3feb66fd1d94202fc1f0946d74e029d8b224b60e
-  EXJSONUtils: 1d3e4590438c3ee593684186007028a14b3686cd
-  EXManifests: 4eb6d80e7f6e07b4db68d2e1a5da58a915825b68
-  Expo: bd42dee163de28c9715b2cd0b9e6390727a514c4
-  expo-dev-client: 11d439b492da4debb14d8c1d1ac5c725ecc71a37
-  expo-dev-launcher: af41dcd83e7ab00925027cb4155ce91b91a426a3
-  expo-dev-menu: 354b72afe50cf25ea5a42d4e715775b2ed532f8c
-  expo-dev-menu-interface: 600df12ea01efecdd822daaf13cc0ac091775533
+  EASClient: 414b26bae592cf8db64aa60461aff9d84ebbd944
+  EXConstants: 255fd9f72f94bfccaed1d161edac04a552baa8d9
+  EXJSONUtils: 04bc3807d351331a5fe154ce1da596ec15d99169
+  EXManifests: 76895246689cf0e6eec1dcfc729a91b719d065e5
+  Expo: 69bd54ccd2b563760d64e46cacfd962fe74e45eb
+  expo-dev-client: bf9d0038fe9677508db5fefa8dbdadca489e975c
+  expo-dev-launcher: d7a4a662348cd76d15a8d7b7279313f21d73d85d
+  expo-dev-menu: 804745e38ef97e2992634c7ed82a5411c1a91432
+  expo-dev-menu-interface: 833795f4c98a674d36cbc12b11b21756c38e01e8
   ExpoAppleAuthentication: 9e3a40e8f9d95d23d980956f6dbf0b6c0302940b
-  ExpoAsset: cc98e16f65a64e58079d9ccad3b5eec2b57b9263
-  ExpoClipboard: 50fa3332136758be7ca2ea912bae585f74bb93c3
+  ExpoAsset: 9d035bcc19d8688e9ddb2c579c50c8f83824188e
+  ExpoClipboard: 56f5dac55e9e19bb6f084ada68bfc634a36e9533
   ExpoDevice: 4222df617805ab621af774ab53f279d5db1b4325
-  ExpoFileSystem: 72c7bedb30b6c8565322f9c6377663a1476d7703
-  ExpoFont: cc2be150f9c107bc8cd072eb0cd15388d6081479
-  ExpoHead: f9362a2c2b1ae9ad47f1347bf7515d17900c4bfb
-  ExpoKeepAwake: 44bf6715bc1d2ddb17afe19d927cd039cda123f0
-  ExpoLinearGradient: 814a21fc4056c3cf606e4f19e31e47074c5b5a86
-  ExpoLinking: 4f1fc07ec4b3c10d60ec91617db973575104ec7e
-  ExpoModulesCore: 63ece3c20df6fd18197b13864fa6a32367d6ccaa
-  ExpoSplashScreen: 72fbc6dd9d6404dd9d0725a56c9ac1383bc0b14f
-  ExpoWebBrowser: 93acaae9a851370332e0c1310cbcd1437c0b4377
-  EXStructuredHeaders: c951e77f2d936f88637421e9588c976da5827368
-  EXUpdates: 85d37d4cd97477df5793c4019339fc0e5535540b
-  EXUpdatesInterface: 1436757deb0d574b84bba063bd024c315e0ec08b
+  ExpoDomWebView: 317a0d188cfdb850fc6fd2a43a2fc132dfd171ee
+  ExpoFileSystem: ce9db64ae67e6dcc8db42365e499f9fcc4fbe8ec
+  ExpoFont: 21550be2946ea5bbf50f1a20b31facd19ba4150c
+  ExpoGlassEffect: af1a6b9990c5ab3f99daf5d2aa4f9ef0f054d776
+  ExpoImage: eeba1f2a1c6f89ba079e832dfef2b29a5ed1d8ca
+  ExpoKeepAwake: 45e456e29335bbd400554646a2f29e628c24072e
+  ExpoLinearGradient: da0d67f61eb31e561ac66388b3180dae5d739983
+  ExpoLinking: 3f7bc30ae456e03e272f6b4ee74f89a58bee63fc
+  ExpoLogBox: 81d123959f6f1fc9926e4298bbc439c31b1b07ad
+  ExpoModulesCore: c762c92a2034927578943ead805e9d2066ed08df
+  ExpoModulesJSI: 52db434b6c7f626a4613974b2bd05f9816c07224
+  ExpoRouter: e0a5af7189bd15f1343612393b0dea6e43777722
+  ExpoSplashScreen: 506ede2502df2b6c21d92e2337ad77efbc9f4126
+  ExpoSymbols: cba65054b7ebee6c2ee8dc51e7c37718ba28323d
+  ExpoWebBrowser: 3159d7ac0906b972675cdcb7b755036d6a87e426
+  EXStructuredHeaders: 93ad4f31a2eec124428675e28aca11de243ee1e4
+  EXUpdates: a968af2938cf5c5014216bb5796ebe9919c7bcc7
+  EXUpdatesInterface: 33cfb4116f9ddd0ee1732484248495d4fece9744
   fast_float: b32c788ed9c6a8c584d114d0047beda9664e7cc6
-  FBLazyVector: 5beb8028d5a2e75dd9634917f23e23d3a061d2aa
-  fmt: a40bb5bd0294ea969aaaba240a927bd33d878cdd
+  FBLazyVector: 06b1c8278e6e1b31ef68e9e14c296b7872e79e48
+  fmt: 530618a01105dae0fa3a2f27c81ae11fa8f67eac
   glog: 5683914934d5b6e4240e497e0f4a3b42d1854183
-  hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
+  hermes-engine: 12289876b42f02e888a4eb2c3512384b2e023734
+  libavif: 5f8e715bea24debec477006f21ef9e95432e254d
+  libdav1d: 23581a4d8ec811ff171ed5e2e05cd27bad64c39f
+  libwebp: 02b23773aedb6ff1fd38cec7a77b81414c6842a8
   MessagePacker: ab2fe250e86ea7aedd1a9ee47a37083edd41fd02
   MMKVCore: 3d16ce9f7d411e135020915fde98a056859a1efa
   NativeUI: 524749cd4c0a410ae5740b078530d91a3e3fba99
@@ -3845,93 +4141,103 @@ SPEC CHECKSUMS:
   noirc-abi-rn: d7734f04a48107a4764c4e1685e23f508ab6f5aa
   op-sqlite: 99400dcd8ce65526c5d81488cc077597c606800d
   OpenSSL-Universal: ecee7b138fa75a74ecf00d7ffd248fb584739b9e
-  RCT-Folly: 59ec0ac1f2f39672a0c6e6cecdd39383b764646f
-  RCTDeprecation: 5eb1d2eeff5fb91151e8a8eef45b6c7658b6c897
-  RCTRequired: cebcf9442fc296c9b89ac791dfd463021d9f6f23
-  RCTTypeSafety: b99aa872829ee18f6e777e0ef55852521c5a6788
+  RCT-Folly: 121436bcc4611f6bde5c09bf35f0a7a82cef1969
+  RCTDeprecation: c5e70bcdbc24b9edbca24b96f3997319f01ba8fb
+  RCTRequired: 7fbf6c9b97de59aab5c6a1ca5a5d91555d5ba403
+  RCTSwiftUI: cff211c5e4d94e491dda240d663b8effd25296d7
+  RCTSwiftUIWrapper: 1f3611e0714470be04cdb9d0875d23fead6b1dd8
+  RCTTypeSafety: 5937ceaab149032168467c48f06598e6aa99add2
   ReachabilitySwift: 32793e867593cfc1177f5d16491e3a197d2fccda
-  React: 914f8695f9bf38e6418228c2ffb70021e559f92f
-  React-callinvoker: 23cd4e33928608bd0cc35357597568b8b9a5f068
-  React-Core: 895a479e2e0331f48af3ad919bece917926a0b7d
-  React-CoreModules: dfa38212cf3a91f2eb84ccd43d747d006d33449e
-  React-cxxreact: 7a4e2c77e564792252131e63270f6184d93343b3
-  React-debug: 039d3dbd3078613e02e3960439bbf52f6d321bc4
-  React-defaultsnativemodule: 5a0be86b20106d88b74caf44a47eccde0e432fff
-  React-domnativemodule: 649751b93cdc1055324bf5b198af24606af5c5d1
-  React-Fabric: 6bd2136a08e7bbc6da0c534f484b690716d830d0
-  React-FabricComponents: 6e381a13ae24b7aeae93d44b9be4fd7de91b75dc
-  React-FabricImage: 504705cc4d9c7f5c4e5f920e46106a09b049f8d8
-  React-featureflags: ee5101f16301d9755bbff04f26d37237b4513128
-  React-featureflagsnativemodule: a3900a86f965b56726fab61747e0328953079630
-  React-graphics: 9bf91919e2c831e5648e5d827dcab1f9c5c25c50
-  React-hermes: 36704d7354fff9c9e3fbb2490e8eeb2ac027f6f0
-  React-idlecallbacksnativemodule: fe463aa9682bdaaf120e8caef26e102d1f8a986a
-  React-ImageManager: fcb6d2e70e55607d110f0c17d74a18def55de1ed
-  React-jserrorhandler: 037516af23c031487c505fe26814a9c7e18433b8
-  React-jsi: 3a8c6f94a52033b0cca53c38d9bb568306aa9dc1
-  React-jsiexecutor: d7cf79b1c2771c6b21c46691a96dd2e32d4454c7
-  React-jsinspector: 93457561b8311646dc84145c1a415fac3ea97433
-  React-jsinspectorcdp: 653feecbd8a480805cf3c49a5c67678ec61e25ad
-  React-jsinspectornetwork: b278d3458b2e4dde5364b7e5ba60a0f6beacb3f1
-  React-jsinspectortracing: 8250b7d7f7fa0bcd0ca6344877803458642d7543
-  React-jsitooling: 26ae3609a7516f9e9586a893a332aae0d88800e1
-  React-jsitracing: 6b887cbe1e7db4062645ad12ecc8a385518ef203
-  React-logger: 8bcfaf06f8c536fb9e9760526cf3d17ccd53e4ce
-  React-Mapbuffer: b586f547cd5631696243760d9591b975596a5990
-  React-microtasksnativemodule: 55f4c45b6319f7af1955a5dc7621eaf31bd114ce
+  React: 9b033c7a99e1c8eec40960b6b2e6844e011e8bd1
+  React-callinvoker: a860be36304d1f9fcd3b9fe6180daddd912bd2d2
+  React-Core: 7e6b6ba89afeabd0d1374d80ba8ed0ed6eb96d38
+  React-CoreModules: 5b227f1ec70f90ce9dbd0948024f25ebc7e75ecb
+  React-cxxreact: 5ebf6586d92481c24fafec295c363f9c91eb45e3
+  React-debug: f68de18a43b52725e5a78cc4ee6db713bb0b7301
+  React-defaultsnativemodule: 355b75d30357700572695980924b2f481bb0e8e0
+  React-domnativemodule: dca67db67143e1383434075829bd4d0ce4dfd529
+  React-Fabric: 657e28037fd3b42d533599d09d271b350c5181b5
+  React-FabricComponents: ba2082f8ecd1c2a3d5b0891b145aabbacadd0520
+  React-FabricImage: 5408fa874edc356d88bcd135cf29e285103fb39f
+  React-featureflags: ce4e040ff31a7438995a863080b63691226050f1
+  React-featureflagsnativemodule: 5a293a9e096f2678d8ae3d8ebd19eab8f0db17e9
+  React-graphics: 2f87f0e92bca35e0ed149517be0e82b3691c5a75
+  React-hermes: 0303d64e2f8673c37a4994d33a71f2e7597681c8
+  React-idlecallbacksnativemodule: 6cb909cd445cadf9b78f044bed8bb2b7630c2d1e
+  React-ImageManager: 0eb715be806edf32e243a3a8a483e12106ee14c8
+  React-intersectionobservernativemodule: 74996cf4c6a7adf35d736912aba7e90a91e631e6
+  React-jserrorhandler: 96ae5269853208e74bcf4acb0a04dabd7f73dcbd
+  React-jsi: 5643e06ee996c248fe0bbc471a69cefc85d03fd3
+  React-jsiexecutor: f3d76f0bb3590a2afbe483587d26cd958e68dbfb
+  React-jsinspector: 7b8965aae042a88d1760fa6a52850fa27e48d96a
+  React-jsinspectorcdp: d3e966a5364fdc1eb29a331aeec595cf7549fcf4
+  React-jsinspectornetwork: be959d3d7084a17a23250fc3dbfe6fa3982e18dd
+  React-jsinspectortracing: 1d3a0409c85e74ca38c2bde19f0e2adcaa06439a
+  React-jsitooling: 5bc437e907168380c2b984e73c75253fcba1ccd7
+  React-jsitracing: efef7e20dbffcaedb631983af4bbeb7513f77eb3
+  React-logger: 661474994dc65509b4ffd9fc92742abf8a50d7b7
+  React-Mapbuffer: 96385b2d23e67dfb64ca419a8451587a89c6e1c8
+  React-microtasksnativemodule: bc78ef82277ef5cb67102d4b804275313bdd2b80
   react-native-app-auth: 5da55e8eb6ab424ad7b1fb720004ed125ea58118
   react-native-compat: df706632d25eb79e70c988cefaaaf54f90e6b914
   react-native-get-random-values: 21325b2244dfa6b58878f51f9aa42821e7ba3d06
   react-native-keys: 60923188813ecc525f493ad5b60452534e492d17
-  react-native-netinfo: f0a9899081c185db1de5bb2fdc1c88c202a059ac
+  react-native-netinfo: 5e036f49ab00a53569bcc0cbc2954b608b6532c3
   react-native-passkey: f0f064779c128773d5e135601c3098e5fe759bcd
   react-native-quick-base64: 761ae4e7b7fe42f3aa45d16f86042ad31f01387e
   react-native-quick-crypto: 96d796b74a7b1d266950d0f631b57818659e138e
   react-native-safe-area-context: 54d812805f3c4e08a4580ad086cbde1d8780c2e4
-  React-NativeModulesApple: 5497ff3f4ab94454a3aee13e94f3f5f07cc5f70a
-  React-oscompat: eb0626e8ba1a2c61673c991bf9dc21834898475d
-  React-perflogger: d0d0d1b884120fa0a13bd38ac5e9c3c8e8bfe82a
-  React-performancetimeline: ddc2165e56997a85164974c8926d615cf6f76815
-  React-RCTActionSheet: 30fe8f9f8d86db4a25ff34595a658ecd837485fc
-  React-RCTAnimation: e86dacf8a982f42341a44ec87ea8a30964a15f9f
-  React-RCTAppDelegate: d7214067e796732b5d22960270593945f1ab8a14
-  React-RCTBlob: af1fc227a5aa55564afbe84530a8bd28834fda15
-  React-RCTFabric: 25ec30357464a73d53ab60f88c0885a6dcc43cae
-  React-RCTFBReactNativeSpec: f99b9351645ee5fed9dea683155e7562b1a64db0
-  React-RCTImage: 70a10a5b957ca124b8d0b0fdeec369f11194782c
-  React-RCTLinking: 67f8a024192b4844c40ace955c54bb34f40d47f0
-  React-RCTNetwork: a7679ee67e7d34797a00cefaa879a3f9ea8cee9c
-  React-RCTRuntime: fbf7df5203c6fe789f58f3bc312f68e008d4504d
-  React-RCTSettings: 18d8674195383c4fd51b9fc98ee815b329fba7e4
-  React-RCTText: 125574af8e29d0ceb430cbe2a03381d62ba45a47
-  React-RCTVibration: e96d43017757197d46834c50a0acfb78429c9b30
-  React-rendererconsistency: 6f0622076d7b26eda57a582db5ffd8b05fe94652
-  React-renderercss: aed4d144182c88235f9c2c0962167e0dba2abfb8
-  React-rendererdebug: 4df56a23cc396bb7677f86a5430354dc16595e55
-  React-RuntimeApple: f1f5f57bcad96eadfb8a4d6a929d9ad14c811ea8
-  React-RuntimeCore: 5690cfbd2b0942b35a830409f6db499cccdea046
-  React-runtimeexecutor: a3ae16daea2a09459031d06c7d91e213e2c99356
-  React-RuntimeHermes: 329506983547e1375fd3370f68cc5278ec94a2a6
-  React-runtimescheduler: 577fd69821f01170e69781d31f001b5691f79cfe
-  React-timing: 0f784d34f0fc34f35c3cd436175be1e7f6866aac
-  React-utils: 48caab3b6104f69dcda7190bdf217c98cbf1c7c1
-  ReactAppDependencyProvider: c277c5b231881ad4f00cd59e3aa0671b99d7ebee
-  ReactCodegen: d6accc0225e9d744be470026cb7dfa7bc0af169e
-  ReactCommon: 8df6e27c060970b9fb77a86e69a1cf9b934ea458
+  React-NativeModulesApple: 02327668367032d5a1c3e23ebf5d63a48b82490c
+  React-networking: a7b13942142999c0617c9ce6b563d083f17d7c97
+  React-oscompat: f518cb4925e21c3ae08051c060dd054273613a4f
+  React-perflogger: e4eae455a10dcd9ff3fc40248d15effa490e4c8a
+  React-performancecdpmetrics: 44bf2447d9fe43b74e9ed16782aa7f96f049828c
+  React-performancetimeline: 3e12dd6e5e349824f7647f30e4b62d660a8ee890
+  React-RCTActionSheet: 46f6d7a9001ed24897e6388c88c65e8d22f2dac5
+  React-RCTAnimation: 32db081fa99e579415615fb052d34d74599bc811
+  React-RCTAppDelegate: fbaba55902584175342356a6fc327fd85d01c9fb
+  React-RCTBlob: a35fec46855f611eb4d3951264d86bab555a334b
+  React-RCTFabric: 78899229f5f81fb89fb45bf3896b3e5801cc9593
+  React-RCTFBReactNativeSpec: 5cfb58af9a51b30d3e401e45465c1e72916a53b5
+  React-RCTImage: e754f8293d5210d1d8f76e77c77e39dc7afe7d51
+  React-RCTLinking: 8fe351eff042bcb3b4bcf133d44cbf1c105da81b
+  React-RCTNetwork: bbf9f9800808b4f05b2cec0fd6ea5c95f6d91084
+  React-RCTRuntime: 769aa995ddf7002733d0fb4bdfbb8dbb46b2c1fa
+  React-RCTSettings: a3e8953de587e3e1df5c8b96599e244151efa221
+  React-RCTText: 112d27ce4df361eae1a401c8d659f8b3acb3af8d
+  React-RCTVibration: bd5f379e875984e27fb1869b92d5028c783d1c29
+  React-rendererconsistency: defe8835560e6654c627eae9e7b0e1f33ae5be60
+  React-renderercss: 62c7f56ab3df922e98870b566df7c639f2663911
+  React-rendererdebug: d7a7bb3b8849ad1ab3c7b830d91d1a6b3e929c0e
+  React-RuntimeApple: b8529dea41f406b69db41b87679937605d8eb620
+  React-RuntimeCore: 41e9a049f30ddb6057021a73f4bff9665a2e603d
+  React-runtimeexecutor: 8f0cde610bec6def64ea411e1279ef9ddcac2c6a
+  React-RuntimeHermes: 692ff9a501a95f1e8c9409736caa5f911d159532
+  React-runtimescheduler: 3e150c0406e3dc0bfa7cb9a2c2e9078f52b10c6e
+  React-timing: 0f2e61f4de0d20e6cbbabaafa8f1eb78ce703856
+  React-utils: d8a7fbf7048271d917020ad68c6346c39dc3b49b
+  React-webperformancenativemodule: 58ab281dc2031c108b681e40a2410ee914261bba
+  ReactAppDependencyProvider: 8c8beef1d44fe57dfd1fb42a20ba57efba1dcaee
+  ReactCodegen: 5ab8a315edb54527579cb84b604511519c32cad0
+  ReactCommon: 85c78460ef9908e841048793e0af9ae5968b8cc9
   RNCAsyncStorage: 302f2fac014fd450046c120567ca364632da682b
   RNFS: 4ac0f0ea233904cb798630b3c077808c06931688
-  RNGestureHandler: 4f7cc97a71d4fe0fcba38c94acdd969f5f17c91c
-  RNReanimated: c71b07628d7c84a2d6b7f8e6e2db8204b3de8250
-  RNScreens: 74985ca8e102294a60cec7513fa84c936fa0b20b
-  RNSVG: 8d87cff016edf1b6ca409ed39804101836d75e90
+  RNGestureHandler: 0cf8485be75d3b363a6cba4aeab9cc4394057616
+  RNReanimated: 9a0b760d0e82d16e6d154866e939530d9a121164
+  RNScreens: ec8bdc9f024d5828e5adf4f5e8870d5260cff616
+  RNSVG: 8744ec9d5c0ca0f51cdd7a577c30ce01cd3d76b0
   RNVectorIcons: 6acc19c833be864e9c70894e101a587fe491150a
-  RNWorklets: 0cced129012aaa11ec74d4b326e660f160bdaeae
+  RNWorklets: d4c557b54eb974b95dcb13a247109d034e0f2f7f
+  SDWebImage: e9fc87c1aab89a8ab1bbd74eba378c6f53be8abf
+  SDWebImageAVIFCoder: afe194a084e851f70228e4be35ef651df0fc5c57
+  SDWebImageSVGCoder: 15a300a97ec1c8ac958f009c02220ac0402e936c
+  SDWebImageWebPCoder: e38c0a70396191361d60c092933e22c20d5b1380
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   SQLCipher: 5e6bfb47323635c8b657b1b27d25c5f1baf63bf5
   SwiftProtobuf: 3697407f0d5b23bedeba9c2eaaf3ec6fdff69349
   XMTP: 40a323abd37322a4d0c323a1fd97e9a67ce9c16f
   XMTPReactNative: 5f002b5e180c31a89beb0dbe3ebde895e1d60f22
-  Yoga: d7064c22f7ba5890471d32dd95e72c77ec911f26
+  Yoga: 4dd0433f3d9834c293a902bc630518110a7b50c8
   YttriumWrapper: d7f63336830536f1da41b745ed8bacedb04228c4
 
 PODFILE CHECKSUM: beb0245148520b0a4f6e15c09b029b23103009af
