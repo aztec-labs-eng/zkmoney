@@ -4,8 +4,15 @@ import {
   encryptedDataSchema,
   storePaylinkSchema,
   getPaylinkParamsSchema,
+  handleSchema,
+  commitmentSchema,
+  deletionKeySchema,
+  deviceIdSchema,
+  storeBlobSchema,
+  deleteBlobBodySchema,
 } from "../validation/schemas.js"
 import { ZodError } from "zod"
+import * as crypto from "crypto"
 
 describe("Validation Schemas", () => {
   describe("hashSchema", () => {
@@ -187,6 +194,124 @@ describe("Validation Schemas", () => {
 
     it("should reject missing hash", () => {
       expect(() => getPaylinkParamsSchema.parse({})).toThrow(ZodError)
+    })
+  })
+
+  /* ---------------------------------------------------------------------- */
+  /*  Handshake-blob schemas (Unit 1)                                       */
+  /* ---------------------------------------------------------------------- */
+
+  const randomHex = (bytes: number) => crypto.randomBytes(bytes).toString("hex")
+
+  describe("handleSchema", () => {
+    it("accepts a 128-bit (32 hex) handle", () => {
+      const h = randomHex(16)
+      expect(handleSchema.parse(h)).toBe(h)
+    })
+
+    it("normalizes to lowercase", () => {
+      const h = randomHex(16).toUpperCase()
+      expect(handleSchema.parse(h)).toBe(h.toLowerCase())
+    })
+
+    it("rejects a handle below 128 bits", () => {
+      expect(() => handleSchema.parse(randomHex(8))).toThrow(ZodError)
+    })
+
+    it("rejects a non-hex handle", () => {
+      expect(() => handleSchema.parse("z".repeat(32))).toThrow(ZodError)
+    })
+  })
+
+  describe("commitmentSchema", () => {
+    it("accepts a 64-hex SHA-256 commitment", () => {
+      const c = randomHex(32)
+      expect(commitmentSchema.parse(c)).toBe(c)
+    })
+
+    it("rejects a wrong-length commitment", () => {
+      expect(() => commitmentSchema.parse(randomHex(16))).toThrow(ZodError)
+    })
+
+    it("rejects a non-hex commitment", () => {
+      expect(() => commitmentSchema.parse("z".repeat(64))).toThrow(ZodError)
+    })
+  })
+
+  describe("deletionKeySchema", () => {
+    it("accepts a 128-bit deletion key", () => {
+      const k = randomHex(16)
+      expect(deletionKeySchema.parse(k)).toBe(k)
+    })
+
+    it("rejects a too-short deletion key", () => {
+      expect(() => deletionKeySchema.parse(randomHex(8))).toThrow(ZodError)
+    })
+  })
+
+  describe("deviceIdSchema", () => {
+    it("accepts a sane device id", () => {
+      expect(deviceIdSchema.parse("device-1234abcd")).toBe("device-1234abcd")
+    })
+
+    it("rejects a too-short device id", () => {
+      expect(() => deviceIdSchema.parse("short")).toThrow(ZodError)
+    })
+
+    it("rejects illegal characters", () => {
+      expect(() => deviceIdSchema.parse("device with spaces")).toThrow(ZodError)
+    })
+  })
+
+  describe("storeBlobSchema", () => {
+    const valid = () => {
+      const handle = randomHex(16)
+      const deletionKey = randomHex(16)
+      const commitment = crypto
+        .createHash("sha256")
+        .update(Buffer.from(deletionKey, "hex"))
+        .update(Buffer.from(handle, "hex"))
+        .digest("hex")
+      return {
+        handle,
+        encryptedData: Buffer.from("A".repeat(50)).toString("base64"),
+        commitment,
+        deviceId: "device-aaaaaaaa",
+      }
+    }
+
+    it("accepts a valid store-blob body", () => {
+      expect(() => storeBlobSchema.parse(valid())).not.toThrow()
+    })
+
+    it("accepts an optional ttlMs", () => {
+      expect(() => storeBlobSchema.parse({ ...valid(), ttlMs: 60_000 })).not.toThrow()
+    })
+
+    it("rejects a negative ttlMs", () => {
+      expect(() => storeBlobSchema.parse({ ...valid(), ttlMs: -1 })).toThrow(ZodError)
+    })
+
+    it("rejects ciphertext exceeding the 1MB schema cap", () => {
+      expect(() =>
+        storeBlobSchema.parse({ ...valid(), encryptedData: "A".repeat(1000001) }),
+      ).toThrow(/maximum size/)
+    })
+
+    it("rejects a missing commitment", () => {
+      const body = valid() as Record<string, unknown>
+      delete body.commitment
+      expect(() => storeBlobSchema.parse(body)).toThrow(ZodError)
+    })
+  })
+
+  describe("deleteBlobBodySchema", () => {
+    it("accepts a valid deletion key", () => {
+      expect(() => deleteBlobBodySchema.parse({ deletionKey: randomHex(16) })).not.toThrow()
+    })
+
+    it("rejects a missing deletion key", () => {
+      expect(() => deleteBlobBodySchema.parse({})).toThrow(ZodError)
     })
   })
 })
