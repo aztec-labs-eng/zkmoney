@@ -1,89 +1,96 @@
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs"
-import { Tabs } from "expo-router"
-import React, { useCallback } from "react"
-import { StyleSheet, View } from "react-native"
+import { Icon, Label, NativeTabs } from "expo-router/unstable-native-tabs"
+import React from "react"
 
 import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
-import { BottomSheetProvider, useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { NativeTabBarView, type TabConfig } from "../../modules/native-ui"
+import { BottomSheetProvider } from "../../src/contexts/BottomSheetContext"
 import { UserProfileProvider } from "../../src/profile/useUserProfile"
 
-const TABS: TabConfig[] = [
-  { name: "index", label: "Home", icon: "house.fill" },
-  { name: "activity", label: "Activity", icon: "clock.fill" },
-  { name: "payments", label: "Payments", icon: "arrow.up.arrow.down" },
-  { name: "profile", label: "Profile", icon: "person.crop.circle.fill" },
-]
-
-function NativeTabBar({ state, navigation }: BottomTabBarProps) {
-  const activeTab = state.routes[state.index]?.name ?? "index"
-  const { tabBarHidden } = useBottomSheet()
-
-  const handleTabPress = useCallback(
-    (event: { nativeEvent: { tab: string } }) => {
-      const tabName = event.nativeEvent.tab
-      navigation.navigate(tabName)
-    },
-    [navigation],
-  )
-
-  // Positioning + hide/show animation live on the SwiftUI side
-  // (`TabBarShell`). The React wrapper just provides the slot the native
-  // view fills; `pointerEvents="box-none"` lets touches in the empty area
-  // above the pill fall through to the screen content.
-  //
-  // When the bar is hidden we *also* set `pointerEvents="none"` on the
-  // native view itself. SwiftUI's `allowsHitTesting(false)` inside
-  // `TabBarShell` makes the SwiftUI subtree non-responsive, but the Expo
-  // Module's hosting `UIView` underneath can still claim touches at the
-  // bottom of the screen — which surfaces as Send/Request buttons and
-  // amount chips feeling unresponsive on the overlay screens.
-  return (
-    <View style={styles.tabBarWrapper} pointerEvents="box-none">
-      <NativeTabBarView
-        style={styles.tabBar}
-        pointerEvents={tabBarHidden ? "none" : "auto"}
-        activeTab={activeTab}
-        tabs={TABS}
-        isHidden={tabBarHidden}
-        onTabPress={handleTabPress}
-      />
-    </View>
-  )
-}
-
+// The bottom bar is the real iOS system tab bar, rendered by `expo-router`'s
+// `NativeTabs` (a `UITabBarController` under the hood). The OS owns selection,
+// the Liquid Glass appearance on iOS 26, and the minimize-on-scroll behavior —
+// there is no custom SwiftUI pill any more (the `NativeTabBar` Expo view /
+// `TabBarShell` / `TabBarContentView` in `modules/native-ui` are now unused).
+//
+// SDK 54 note: `NativeTabs` (and `Icon`/`Label`) are imported as standalone
+// components. The dynamic `hidden`-tab-bar prop and the `NativeTabs.Trigger.*`
+// namespaced sub-components only land in SDK 55.
+//
+// KNOWN TRADE-OFF: the app hides the tab bar during full-screen overlays
+// (payment confirm, withdraw, profile sheets) via
+// `useBottomSheet().setTabBarHidden`. On SDK 54 `NativeTabs` has no dynamic
+// `hidden` prop, so those calls no-op against this native bar and it stays
+// visible over the overlays. The genuinely-native fix is to present those
+// flows as modal routes (`presentation: "modal" | "fullScreenModal"`) so they
+// cover the tab bar — a follow-up. `BottomSheetProvider` is kept mounted so the
+// existing `setTabBarHidden` calls remain valid no-ops.
 export default function TabLayout() {
   return (
     <UserProfileProvider>
       <BottomSheetProvider>
-        <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <NativeTabBar {...props} />}>
-          <Tabs.Screen name="index" />
-          <Tabs.Screen name="activity" />
-          <Tabs.Screen name="payments" />
-          <Tabs.Screen name="profile" />
-          {/* Settings retained as a route file for direct dev navigation (`/settings`),
-              but no longer surfaced in the bottom bar. */}
-          <Tabs.Screen name="settings" options={{ href: null }} />
-        </Tabs>
+        <NativeTabs
+          minimizeBehavior="onScrollDown"
+          // Figma (node 3405-18437): active icon + label at full opacity,
+          // inactive at 0.8. `NativeTabs` has no per-state opacity prop, so:
+          //  - Icons bake the opacity into the asset — a 0.8-opacity
+          //    `*-inactive.png` for `default`, the full-opacity PNG for
+          //    `selected` (see each `<Icon src={{ default, selected }}>`).
+          //    `iconColor` is pinned full white so iOS keeps them white (not
+          //    the system gray) whether it renders the image as template or
+          //    original — the faintness comes from the asset's own alpha.
+          //  - Labels expose only `color`, so the inactive 0.8 is the
+          //    equivalent rgba(...) white (no opacity prop exists for labels).
+          iconColor={{ default: "#FDFDFD", selected: "#FDFDFD" }}
+          labelStyle={{
+            default: { color: "rgba(253, 253, 253, 0.8)" },
+            selected: { color: "#FDFDFD" },
+          }}
+        >
+          <NativeTabs.Trigger name="index">
+            <Icon
+              src={{
+                default: require("../../assets/tabs/home-inactive.png"),
+                selected: require("../../assets/tabs/home.png"),
+              }}
+            />
+            <Label>Home</Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="activity">
+            <Icon
+              src={{
+                default: require("../../assets/tabs/activity-inactive.png"),
+                selected: require("../../assets/tabs/activity.png"),
+              }}
+            />
+            <Label>Activity</Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="payments">
+            <Icon
+              src={{
+                default: require("../../assets/tabs/payments-inactive.png"),
+                selected: require("../../assets/tabs/payments.png"),
+              }}
+            />
+            <Label>Payments</Label>
+          </NativeTabs.Trigger>
+          <NativeTabs.Trigger name="profile">
+            <Icon
+              src={{
+                default: require("../../assets/tabs/profile-inactive.png"),
+                selected: require("../../assets/tabs/profile.png"),
+              }}
+            />
+            <Label>Profile</Label>
+          </NativeTabs.Trigger>
+          {/* Settings stays a route for direct dev navigation (`/settings`)
+              but is kept out of the bar. `hidden` removes the trigger from the
+              bar; note hidden native tabs can't be navigated to, so dev
+              `/settings` deep-nav is disabled. */}
+          <NativeTabs.Trigger name="settings" hidden>
+            <Label>Settings</Label>
+          </NativeTabs.Trigger>
+        </NativeTabs>
         <AddFundsSheetNative />
       </BottomSheetProvider>
     </UserProfileProvider>
   )
 }
-
-const styles = StyleSheet.create({
-  // Full-width slot at the bottom of the screen with enough vertical
-  // height for the pill bar plus its 10pt safe-edge padding. SwiftUI
-  // positions the pill within this slot — height of 100 gives the shell
-  // enough room to slide the bar off-screen for the hide animation.
-  tabBarWrapper: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    height: 100,
-  },
-  tabBar: {
-    flex: 1,
-  },
-})

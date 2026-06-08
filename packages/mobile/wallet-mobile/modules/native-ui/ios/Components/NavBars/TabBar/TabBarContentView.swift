@@ -14,14 +14,6 @@ private struct TabFramePreferenceKey: PreferenceKey {
     }
 }
 
-private struct TabContentWidthPreferenceKey: PreferenceKey {
-    static var defaultValue: [Int: CGFloat] = [:]
-
-    static func reduce(value: inout [Int: CGFloat], nextValue: () -> [Int: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { $1 })
-    }
-}
-
 /// Bottom tab bar with a single liquid-glass "slider" that animates between
 /// tab positions. Tap a tab to switch (snappy spring), or drag the slider
 /// horizontally to scrub between tabs (snaps to the nearest on release).
@@ -34,11 +26,14 @@ struct TabBarContentView: View {
     @State private var isDragging: Bool = false
     @State private var selectedIndex: Int = 0
     @State private var tabFrames: [Int: CGRect] = [:]
-    @State private var contentWidths: [Int: CGFloat] = [:]
+
+    /// Honors the system "Reduce Motion" accessibility setting (HIG: respect
+    /// the user's motion preference). When on, the indicator's bounce/scale
+    /// flourishes are suppressed in favor of a plain position change.
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let interTabSpacing: CGFloat = 16
     private let innerPadding: CGFloat = 4
-    private let indicatorHorizontalPadding: CGFloat = 18
     private let tabHeight: CGFloat = 55
     private let barHeight: CGFloat = 63
     private let tabBarCoordinateSpace = "TabBarContentView"
@@ -68,21 +63,32 @@ struct TabBarContentView: View {
     @ViewBuilder
     private func content(geo: GeometryProxy) -> some View {
         let metrics = layoutMetrics(width: geo.size.width)
-        let indicatorCenter = calculateIndicatorCenter(metrics: metrics)
-        let visualActiveIndex = metrics.nearestIndex(toCenter: indicatorCenter)
+        let dragScale: CGFloat = (isDragging && !reduceMotion) ? 1.3 : 1.0
+        let rawCenter = calculateIndicatorCenter(metrics: metrics)
+        let visualActiveIndex = metrics.nearestIndex(toCenter: rawCenter)
         let indicatorIndex = isDragging ? selectedIndex : visualActiveIndex
         let indicatorWidth = metrics.indicatorWidth(forTabAt: indicatorIndex)
+        // Keep the *scaled* indicator inside the bar's inner bounds — the
+        // pill now fills the whole tab cell, so on the edge tabs the drag
+        // scale-up would otherwise spill past the bar (and off-screen). The
+        // scale grows around the center, so reserve half the scaled width on
+        // each side. At rest (scale 1) this collapses to the tab centers, so
+        // it's a no-op for taps.
+        let scaledHalf = indicatorWidth * dragScale / 2
+        let lowerCenter = innerPadding + scaledHalf
+        let upperCenter = max(lowerCenter, geo.size.width - innerPadding - scaledHalf)
+        let indicatorCenter = min(max(rawCenter, lowerCenter), upperCenter)
         let indicatorLeading = indicatorCenter - indicatorWidth / 2
 
         ZStack(alignment: .topLeading) {
             // Layer 0: sliding liquid-glass indicator.
             if #available(iOS 26, *) {
                 GlassEffectContainer(spacing: 0) {
-                    indicatorLayer(width: indicatorWidth, leading: indicatorLeading)
+                    indicatorLayer(width: indicatorWidth, leading: indicatorLeading, scale: dragScale)
                 }
                 .zIndex(0)
             } else {
-                indicatorLayer(width: indicatorWidth, leading: indicatorLeading)
+                indicatorLayer(width: indicatorWidth, leading: indicatorLeading, scale: dragScale)
                     .zIndex(0)
             }
 
@@ -96,11 +102,15 @@ struct TabBarContentView: View {
             .zIndex(1)
 
             // Layer 2: dedicated drag target for the indicator, separate from taps.
+            // Hidden from assistive tech — the tab buttons (Layer 1) are the
+            // real accessible controls; this transparent scrub target would
+            // otherwise show up as a stray VoiceOver element.
             Color.clear
                 .frame(width: indicatorWidth, height: tabHeight)
                 .contentShape(Capsule())
                 .offset(x: indicatorLeading, y: innerPadding)
                 .gesture(dragGesture(metrics: metrics))
+                .accessibilityHidden(true)
                 .zIndex(2)
         }
         .contentShape(Rectangle())
@@ -108,28 +118,38 @@ struct TabBarContentView: View {
         .onPreferenceChange(TabFramePreferenceKey.self) { frames in
             tabFrames = frames
         }
-        .onPreferenceChange(TabContentWidthPreferenceKey.self) { widths in
-            contentWidths = widths
-        }
     }
 
     // MARK: - Slider + tab button
 
+    @ViewBuilder
     private func slidingIndicator(width: CGFloat) -> some View {
-        Color.clear
-            .frame(width: width, height: tabHeight)
-            .modifier(LiquidGlassCapsuleModifier(
-                fallbackColor: AppTheme.tabBarActiveBackground,
-                tintColor: .white,
-                tintOpacity: 0.25
-            ))
-            .allowsHitTesting(false)
+        if #available(iOS 26, *) {
+            Color.clear
+                .frame(width: width, height: tabHeight)
+                .glassEffect(.regular.tint(Color.white.opacity(0.3)), in: .capsule)
+                .environment(\.colorScheme, .light)
+                .allowsHitTesting(false)
+        } else {
+            // Pre-iOS-26 fallback: a real frosted-glass capsule. The shared
+            // `LiquidGlassCapsuleModifier` fallback is a flat fill (no blur),
+            // which reads as a plain grey pill — so the active tab is built
+            // here from `.ultraThinMaterial` (iOS 15+) plus a subtle white
+            // tint and hairline rim to match the iOS-26 glass.
+            Capsule()
+                .fill(.ultraThinMaterial)
+                .frame(width: width, height: tabHeight)
+                .overlay(Capsule().fill(Color.white.opacity(0.12)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 1))
+                .environment(\.colorScheme, .light)
+                .allowsHitTesting(false)
+        }
     }
 
-    private func indicatorLayer(width: CGFloat, leading: CGFloat) -> some View {
+    private func indicatorLayer(width: CGFloat, leading: CGFloat, scale: CGFloat) -> some View {
         slidingIndicator(width: width)
             .offset(x: leading, y: innerPadding)
-            .scaleEffect(isDragging ? CGSize(width: 1.3, height: 1.3) : CGSize(width: 1, height: 1))
+            .scaleEffect(CGSize(width: scale, height: scale))
             .animation(.spring(response: 0.35, dampingFraction: 0.85), value: viewModel.activeTab)
             .animation(.interactiveSpring(response: 0.18, dampingFraction: 0.9), value: dragOffset)
             .animation(.spring(response: 0.22, dampingFraction: 0.78), value: isDragging)
@@ -150,20 +170,22 @@ struct TabBarContentView: View {
                 Text(tab.label)
                     .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                     .foregroundColor(isFocused ? .white : AppTheme.inactiveTabText)
+                    // Keep the label on one line as Dynamic Type scales up,
+                    // shrinking slightly rather than wrapping inside the pill.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: TabContentWidthPreferenceKey.self,
-                        value: [index: proxy.size.width]
-                    )
-                }
-            )
             .frame(maxWidth: .infinity)
             .frame(height: tabHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Expose each tab as a single, clearly-labeled control to VoiceOver,
+        // and mark the active one `.isSelected` so it's announced as
+        // "selected" — the decorative icon shapes carry no label of their own.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tab.label)
+        .accessibilityAddTraits(isFocused ? [.isButton, .isSelected] : .isButton)
         .background(
             GeometryReader { proxy in
                 Color.clear.preference(
@@ -214,14 +236,13 @@ struct TabBarContentView: View {
         let unitWidth: CGFloat
         let leadingOffset: CGFloat
         let tabFrames: [Int: CGRect]
-        let contentWidths: [Int: CGFloat]
-        let indicatorHorizontalPadding: CGFloat
 
         func indicatorWidth(forTabAt index: Int) -> CGFloat {
-            let fallbackWidth = max(0, fallbackTabWidth - 10)
-            let contentWidth = contentWidths[index].map { $0 + indicatorHorizontalPadding * 2 } ?? fallbackWidth
-            let tabWidth = tabFrames[index]?.width ?? fallbackTabWidth
-            return min(max(0, contentWidth), tabWidth)
+            // Figma fills the entire tab cell (`w-[80px] h-[55px]
+            // rounded-[999px] bg-white/0.2`) for the active state, giving
+            // generous padding around the icon + label. So the glass pill
+            // spans the full tab width rather than hugging the content.
+            return tabFrames[index]?.width ?? fallbackTabWidth
         }
 
         func center(forTabAt index: Int) -> CGFloat {
@@ -259,9 +280,7 @@ struct TabBarContentView: View {
             fallbackTabWidth: tabWidth,
             unitWidth: tabWidth + interTabSpacing,
             leadingOffset: innerPadding,
-            tabFrames: tabFrames,
-            contentWidths: contentWidths,
-            indicatorHorizontalPadding: indicatorHorizontalPadding
+            tabFrames: tabFrames
         )
     }
 
