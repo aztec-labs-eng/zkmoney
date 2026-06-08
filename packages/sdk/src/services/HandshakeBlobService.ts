@@ -1,6 +1,5 @@
 // HandshakeBlobService — the client half of the QR / link contact handshake's
-// encrypted-blob mechanism (plan: docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md,
-// Unit 4).
+// encrypted-blob mechanism.
 //
 // The sharer mints a fresh encrypted blob per share, uploading ONLY ciphertext
 // (+ a deletion-key commitment) to the extended `paylinkStorage`. The QR / link
@@ -12,113 +11,70 @@
 // *fragment-key plumbing* (base64url key in the URL fragment) but deliberately
 // does NOT reuse its cipher mode — see the AEAD note below.
 
-import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { gcm } from "@noble/ciphers/aes"
+import { hkdf } from "@noble/hashes/hkdf"
+import { sha256 as nobleSha256 } from "@noble/hashes/sha2"
 import { Buffer } from "buffer"
 import { z } from "zod"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
+import { isAddress } from "viem"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+
+const evmAddressSchema = z.string().refine(isAddress, {
+  message: "Expected an Ethereum address",
+})
+const aztecAddressSchema = z.string().refine(AztecAddress.isAddress, {
+  message: "Expected an Aztec address",
+})
 
 /* -------------------------------------------------------------------------- */
-/*  AEAD scheme (P0 — authenticated encryption, fails closed)                 */
+/*  AEAD scheme — AES-256-GCM via @noble/ciphers                              */
 /* -------------------------------------------------------------------------- */
 //
 // PaylinkService uses bare AES-128-CBC, which has NO integrity tag: a tampered
 // ciphertext decrypts to attacker-influenced plaintext, which here would
-// silently redirect the XMTP handle / address a scanner adds. That is
-// unacceptable for the handshake, so we build an authenticated scheme:
+// silently redirect the XMTP handle / address a scanner adds. The handshake
+// therefore needs authenticated encryption, so we use a single audited AEAD:
 //
-//   ENCRYPT-THEN-MAC = AES-128-CBC ⊕ HMAC-SHA256
+//   AES-256-GCM (@noble/ciphers/aes)
 //
 //   1. The URL-fragment key `K` is 16 random bytes (the only secret in the
-//      link). From it we derive two independent sub-keys via HKDF-SHA256
-//      (RFC 5869, extract+expand) so the encryption key and the MAC key never
-//      coincide:
-//        encKey = HKDF(K, info="handshake-blob:enc")[0..16]   (AES-128 key)
-//        macKey = HKDF(K, info="handshake-blob:mac")[0..32]   (HMAC-SHA256 key)
-//   2. iv = 16 random bytes; ct = AES-128-CBC(encKey, iv, plaintext)
-//   3. tag = HMAC-SHA256(macKey, iv ‖ ct)        (encrypt-then-MAC)
-//   4. blob = iv ‖ ct ‖ tag                       (uploaded, base64)
+//      link). HKDF-SHA256 (@noble/hashes/hkdf, RFC 5869) expands it into a
+//      32-byte AES-256-GCM key, domain-separated by a fixed `info` string.
+//   2. nonce = 12 random bytes; sealed = AES-256-GCM(key, nonce, plaintext) —
+//      `sealed` is the ciphertext with GCM's 16-byte auth tag appended.
+//   3. blob = nonce ‖ sealed                       (uploaded, base64)
 //
-// On resolve we recompute the tag over the received `iv ‖ ct` and compare it
-// CONSTANT-TIME against the trailing 32 bytes BEFORE decrypting. Any single
-// flipped bit anywhere in the blob fails the MAC check and the whole operation
-// rejects with NO partial plaintext — the integrity guarantee CBC alone does
-// not give.
+// On resolve, GCM verifies the auth tag and THROWS on any mismatch before
+// returning plaintext, so a tampered blob, forged blob, or wrong key all fail
+// closed with no partial payload. A fresh random key per blob means the nonce
+// never repeats under a given key.
 //
-// HMAC and HKDF are built on `@aztec/foundation`'s `sha256(Buffer): Buffer`
-// because foundation ships no HMAC primitive, and Node `crypto` / WebCrypto is
-// mocked out under React Native's Metro bundler. `sha256` here is the standard
-// (untruncated) SHA-256, matching the server's commitment hash byte-for-byte.
+// We use @noble (already a direct sdk dependency) instead of hand-rolling
+// HMAC/HKDF: noble is audited, pure-JS, and resolves under React Native's Metro
+// bundler where Node `crypto` / WebCrypto is mocked out. `computeCommitment`
+// keeps foundation's `sha256` so it matches the server's commitment hash
+// byte-for-byte.
 
-const SHA256_BLOCK_SIZE = 64 // bytes — SHA-256 internal block size (HMAC pad width)
-const SHA256_OUTPUT_SIZE = 32 // bytes
-const AES_KEY_SIZE = 16 // bytes — AES-128
-const AES_BLOCK_SIZE = 16 // bytes — CBC operates on 16-byte blocks
-const IV_SIZE = 16 // bytes
-const MAC_SIZE = SHA256_OUTPUT_SIZE // bytes — HMAC-SHA256 tag
+const GCM_KEY_SIZE = 32 // bytes — AES-256-GCM key (HKDF-expanded from the fragment key)
+const GCM_NONCE_SIZE = 12 // bytes — standard GCM nonce
+const GCM_TAG_SIZE = 16 // bytes — GCM auth tag (noble appends it to the ciphertext)
 
 const FRAGMENT_KEY_SIZE = 16 // bytes — the secret carried in the URL fragment
 const HANDLE_SIZE = 16 // bytes = 128 bits — server requires >=128-bit random handle
 const DELETION_KEY_SIZE = 16 // bytes = 128 bits
 
-const HKDF_INFO_ENC = "handshake-blob:enc"
-const HKDF_INFO_MAC = "handshake-blob:mac"
-
-/** HMAC-SHA256 over `message` keyed by `key`, built from foundation's `sha256`. */
-function hmacSha256(key: Buffer, message: Buffer): Buffer {
-  // RFC 2104: if key longer than block, hash it first; then zero-pad to block.
-  let blockKey = key
-  if (blockKey.length > SHA256_BLOCK_SIZE) {
-    blockKey = sha256(blockKey)
-  }
-  const paddedKey = Buffer.alloc(SHA256_BLOCK_SIZE) // zero-padded
-  blockKey.copy(paddedKey)
-
-  const oKeyPad = Buffer.alloc(SHA256_BLOCK_SIZE)
-  const iKeyPad = Buffer.alloc(SHA256_BLOCK_SIZE)
-  for (let i = 0; i < SHA256_BLOCK_SIZE; i++) {
-    oKeyPad[i] = paddedKey[i]! ^ 0x5c
-    iKeyPad[i] = paddedKey[i]! ^ 0x36
-  }
-
-  const inner = sha256(Buffer.concat([iKeyPad, message]))
-  return sha256(Buffer.concat([oKeyPad, inner]))
-}
+const HKDF_INFO_AEAD = "handshake-blob:gcm" // domain separation for the AEAD key
 
 /**
- * HKDF-SHA256 (RFC 5869) extract+expand → `length` bytes of output keying
- * material. We use a fixed empty salt (the input key is already uniformly
- * random) and a per-purpose `info` string for domain separation.
+ * Derive the 32-byte AES-256-GCM key from the 16-byte URL-fragment key via
+ * HKDF-SHA256 (RFC 5869), domain-separated by a fixed `info` string. Pure-JS
+ * noble HKDF — works under RN/Metro where Node crypto is mocked out.
  */
-function hkdfSha256(ikm: Buffer, info: string, length: number): Buffer {
-  // Extract: PRK = HMAC(salt=0x00*32, IKM)
-  const salt = Buffer.alloc(SHA256_OUTPUT_SIZE)
-  const prk = hmacSha256(salt, ikm)
-
-  // Expand: T(1) = HMAC(PRK, info ‖ 0x01), ...
-  const infoBuf = Buffer.from(info, "utf8")
-  const blocks: Buffer[] = []
-  let prev = Buffer.alloc(0)
-  let generated = 0
-  let counter = 1
-  while (generated < length) {
-    prev = hmacSha256(prk, Buffer.concat([prev, infoBuf, Buffer.from([counter])]))
-    blocks.push(prev)
-    generated += prev.length
-    counter++
-  }
-  return Buffer.concat(blocks).subarray(0, length)
-}
-
-/** Constant-time equality for two equal-length buffers (length-leaking only). */
-function constantTimeEqual(a: Buffer, b: Buffer): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) {
-    diff |= a[i]! ^ b[i]!
-  }
-  return diff === 0
+function deriveAeadKey(fragmentKey: Buffer): Uint8Array {
+  return hkdf(nobleSha256, fragmentKey, undefined, HKDF_INFO_AEAD, GCM_KEY_SIZE)
 }
 
 /* -------------------------------------------------------------------------- */
@@ -138,13 +94,13 @@ export const handshakeBlobPayloadSchema = z.object({
   /** `{format}:{chain}`, e.g. "1.0:testnet". Unknown version → reject. */
   version: z.string().min(1),
   /** The sharer's XMTP handle (inbox id / address) — the connect-back target. */
-  xmtpHandle: z.string().min(1),
+  xmtpHandle: evmAddressSchema,
   /** Per-share UUID the connect-back echoes back for local matching. */
   uuid: z.string().min(1),
   /** Optional L1 stealth address (web-fallback deposit target — v5). */
-  stealthAddress: z.string().optional(),
+  stealthAddress: evmAddressSchema.optional(),
   /** Optional L2 (Aztec) address for direct display / payment. */
-  l2Address: z.string().optional(),
+  l2Address: aztecAddressSchema.optional(),
   /** Optional mint time (epoch ms) for staleness display. */
   time: z.number().optional(),
 })
@@ -199,7 +155,7 @@ export class HandshakeBlobService {
 
   /**
    * Mint a fresh blob for one share: generate a fragment key + handle +
-   * deletion key, encrypt the payload (encrypt-then-MAC), compute the
+   * deletion key, encrypt the payload (AES-256-GCM), compute the
    * deletion-key commitment, and upload ciphertext + commitment.
    *
    * @returns `{ handle, key, deletionKey }` — `handle` + `key` build the link;
@@ -261,60 +217,46 @@ export class HandshakeBlobService {
     return sha256(preimage).toString("hex")
   }
 
-  /** Encrypt-then-MAC. Output layout: `iv ‖ ciphertext ‖ tag`. */
+  /** AES-256-GCM seal. Output layout: `nonce ‖ ciphertext ‖ tag`. */
   static async encrypt(payload: HandshakeBlobPayload, fragmentKey: Buffer): Promise<Buffer> {
-    const encKey = hkdfSha256(fragmentKey, HKDF_INFO_ENC, AES_KEY_SIZE)
-    const macKey = hkdfSha256(fragmentKey, HKDF_INFO_MAC, SHA256_OUTPUT_SIZE)
-
-    const aes = new Aes128()
-    const iv = randomBytes(IV_SIZE)
+    const aeadKey = deriveAeadKey(fragmentKey)
+    const nonce = randomBytes(GCM_NONCE_SIZE)
     const plaintext = Buffer.from(JSON.stringify(payload), "utf8")
-    const ciphertext = await aes.encryptBufferCBC(plaintext, iv, encKey)
-
-    const macInput = Buffer.concat([iv, ciphertext])
-    const tag = hmacSha256(macKey, macInput)
-
-    return Buffer.concat([iv, ciphertext, tag])
+    // noble GCM returns `ciphertext ‖ tag`.
+    const sealed = gcm(aeadKey, nonce).encrypt(plaintext)
+    return Buffer.concat([nonce, Buffer.from(sealed)])
   }
 
   /**
-   * Verify-then-decrypt. Recomputes the MAC over `iv ‖ ciphertext` and compares
-   * constant-time against the trailing tag BEFORE decrypting. Fails closed: a
-   * tampered blob, forged blob, or wrong key all throw with no partial payload.
+   * Verify-then-decrypt via AES-256-GCM. GCM checks the auth tag and throws on
+   * any mismatch before returning plaintext. Fails closed: a tampered blob,
+   * forged blob, or wrong key all throw with no partial payload.
    */
   static async decrypt(blob: Buffer, fragmentKey: Buffer): Promise<HandshakeBlobPayload> {
-    // Require at least one full AES block of ciphertext between the IV and the
-    // MAC tag so a zero-length ciphertext region can never reach the CBC
-    // primitive (a MAC-valid IV+tag with no body would otherwise slip through).
-    if (blob.length < IV_SIZE + AES_BLOCK_SIZE + MAC_SIZE) {
+    // Must hold at least the nonce + the GCM auth tag.
+    if (blob.length < GCM_NONCE_SIZE + GCM_TAG_SIZE) {
       throw new Error("Handshake blob too short")
     }
 
-    const encKey = hkdfSha256(fragmentKey, HKDF_INFO_ENC, AES_KEY_SIZE)
-    const macKey = hkdfSha256(fragmentKey, HKDF_INFO_MAC, SHA256_OUTPUT_SIZE)
+    const aeadKey = deriveAeadKey(fragmentKey)
+    const nonce = blob.subarray(0, GCM_NONCE_SIZE)
+    const sealed = blob.subarray(GCM_NONCE_SIZE)
 
-    // Wrap with Buffer.from() — Hermes subarray returns Uint8Array which
-    // bb-rn.js's AES rejects (mirrors PaylinkService's decrypt).
-    const iv = Buffer.from(blob.subarray(0, IV_SIZE))
-    const ciphertext = Buffer.from(blob.subarray(IV_SIZE, blob.length - MAC_SIZE))
-    const tag = Buffer.from(blob.subarray(blob.length - MAC_SIZE))
-
-    const expectedTag = hmacSha256(macKey, Buffer.concat([iv, ciphertext]))
-    if (!constantTimeEqual(tag, expectedTag)) {
-      // Integrity check FAILED — tampered, forged, or wrong key. Reject before
-      // touching the cipher so no attacker-influenced plaintext is produced.
+    let decrypted: Uint8Array
+    try {
+      decrypted = gcm(aeadKey, nonce).decrypt(sealed)
+    } catch {
+      // GCM auth failed — tampered, forged, or wrong key. Reject before
+      // producing any plaintext (fail closed).
       throw new Error("Handshake blob authentication failed")
     }
 
-    const aes = new Aes128()
-    const decrypted = await aes.decryptBufferCBC(ciphertext, iv, encKey)
     const json = Buffer.from(decrypted).toString("utf8")
 
-    // The MAC proves the bytes weren't tampered in transit, but NOT that the
-    // plaintext is a well-formed payload. Validate the decrypted JSON through
-    // the schema and fail closed on any violation (empty required fields,
-    // missing keys, malformed JSON) with the SAME opaque reject as a MAC
-    // failure — no partial payload escapes.
+    // GCM proves the bytes weren't tampered, but NOT that the plaintext is a
+    // well-formed payload. Validate the decrypted JSON through the schema and
+    // fail closed on any violation (empty required fields, missing keys,
+    // malformed JSON) with the SAME opaque reject — no partial payload escapes.
     let parsed: unknown
     try {
       parsed = JSON.parse(json)

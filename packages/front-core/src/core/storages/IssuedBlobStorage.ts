@@ -3,20 +3,19 @@ import type { IStorageAdapter } from "./adapter.js"
 
 /**
  * IssuedBlobStorage — the sharer-side local ledger of handshake blobs this
- * device has minted (plan: docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md,
- * Unit 4).
+ * device has minted.
  *
  * When the sharer mints a blob (`HandshakeBlobService.create`), the per-share
  * UUID goes inside the encrypted blob, and the device keeps the
  * `uuid → { handle, deletionKey }` mapping here. Later, a scanner's XMTP
- * connect-back echoes the UUID back; the receiver (Unit 9) looks it up here to
+ * connect-back echoes the UUID back; the receiver looks it up here to
  * (a) confirm the connect-back corresponds to a blob *this* device issued and
  * (b) recover the `deletionKey` needed to revoke the blob on the server.
  *
  * The `deletionKey` is the sensitive value — it lets the holder revoke the
  * blob. It lives device-only and never leaves except as a delete proof to the
  * server. A reinstall loses this store; the orphaned blob is then reclaimed by
- * the server TTL (accepted v4 behaviour — see the plan's "Decided" notes).
+ * the server TTL.
  *
  * Entries carry `createdAt`; on every load we prune anything older than the
  * client-side max age so a stale device store doesn't grow unbounded. The prune
@@ -32,6 +31,7 @@ export interface IssuedBlobRecord {
   createdAt: number
 }
 
+// TODO: ask others about this, may not be ideal.
 /** Default local prune horizon (7 days) — matches the server TTL ceiling. */
 const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 

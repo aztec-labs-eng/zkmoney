@@ -60,7 +60,7 @@ class FakeStorageClient extends PaylinkStorageClient {
 function samplePayload(overrides: Partial<HandshakeBlobPayload> = {}): HandshakeBlobPayload {
   return {
     version: "1.0:testnet",
-    xmtpHandle: "0xabc1234567890abcdef1234567890abcdef123456",
+    xmtpHandle: "0x" + "1".repeat(40),
     uuid: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
     l2Address: "0x" + "1".repeat(64),
     time: 1_700_000_000_000,
@@ -154,7 +154,7 @@ describe("HandshakeBlobService integrity (AEAD fails closed)", () => {
     service = new HandshakeBlobService({ storageClient: fake })
   })
 
-  it("tampered ciphertext → MAC verification fails, no partial payload", async () => {
+  it("tampered ciphertext → GCM auth fails, no partial payload", async () => {
     const { handle, key } = await service.create(samplePayload())
 
     // Flip one bit in the middle of the stored ciphertext region.
@@ -167,54 +167,58 @@ describe("HandshakeBlobService integrity (AEAD fails closed)", () => {
     await expect(service.resolve(handle, key)).rejects.toThrow(/authentication failed/i)
   })
 
-  it("tampered IV → MAC verification fails", async () => {
+  it("tampered nonce → GCM auth fails", async () => {
     const { handle, key } = await service.create(samplePayload())
     const stored = fake.blobs.get(handle)!
     const raw = Buffer.from(stored.encryptedData, "base64")
-    raw[0] ^= 0x01 // first byte is in the IV
+    raw[0] ^= 0x01 // first byte is in the nonce
     fake.blobs.set(handle, { ...stored, encryptedData: raw.toString("base64") })
 
     await expect(service.resolve(handle, key)).rejects.toThrow(/authentication failed/i)
   })
 
-  it("tampered MAC tag → verification fails", async () => {
+  it("tampered GCM tag → auth fails", async () => {
     const { handle, key } = await service.create(samplePayload())
     const stored = fake.blobs.get(handle)!
     const raw = Buffer.from(stored.encryptedData, "base64")
-    raw[raw.length - 1] ^= 0x01 // last byte is in the MAC tag
+    raw[raw.length - 1] ^= 0x01 // last byte is in the GCM auth tag
     fake.blobs.set(handle, { ...stored, encryptedData: raw.toString("base64") })
 
     await expect(service.resolve(handle, key)).rejects.toThrow(/authentication failed/i)
   })
 
-  it("wrong fragment key → decrypt fails cleanly (MAC mismatch)", async () => {
+  it("wrong fragment key → decrypt fails cleanly (GCM auth mismatch)", async () => {
     const { handle } = await service.create(samplePayload())
-    // A different base64url key. Deriving different enc/mac sub-keys means the
-    // MAC check fails before any cipher work — fail closed.
+    // A different base64url key derives a different AEAD key, so GCM's auth tag
+    // check fails and no plaintext is produced — fail closed.
     const wrongKey = Buffer.alloc(16, 0x07).toString("base64").replace(/=+$/, "")
     await expect(service.resolve(handle, wrongKey)).rejects.toThrow(/authentication failed/i)
   })
 
-  it("blob shorter than IV+MAC → rejected", async () => {
-    await expect(
-      HandshakeBlobService.decrypt(Buffer.alloc(8), Buffer.alloc(16)),
-    ).rejects.toThrow(/too short/i)
-  })
-
-  it("blob with IV+MAC but no ciphertext block (48..63 bytes) → rejected (CBC min-size guard)", async () => {
-    // 48 = IV(16)+MAC(32) was the OLD lower bound; a full AES block must sit
-    // between them, so anything < 64 is rejected before the cipher runs.
-    for (const len of [48, 60, 63]) {
+  it("blob shorter than nonce+tag → rejected as too short", async () => {
+    // Anything that can't even hold the 12-byte nonce + 16-byte GCM tag (28 B).
+    for (const len of [0, 8, 27]) {
       await expect(
         HandshakeBlobService.decrypt(Buffer.alloc(len), Buffer.alloc(16)),
       ).rejects.toThrow(/too short/i)
     }
   })
 
-  it("MAC-valid blob with empty required fields → rejected, no partial payload", async () => {
+  it("blob >= nonce+tag but not a valid seal → GCM auth fails (no partial payload)", async () => {
+    // >=28 bytes is structurally large enough to attempt decryption; an
+    // all-zero (or otherwise forged) seal fails GCM's auth tag, not the
+    // length guard.
+    for (const len of [28, 48, 63]) {
+      await expect(
+        HandshakeBlobService.decrypt(Buffer.alloc(len), Buffer.alloc(16)),
+      ).rejects.toThrow(/authentication failed/i)
+    }
+  })
+
+  it("GCM-valid blob with empty required fields → rejected, no partial payload", async () => {
     // Encrypt a structurally-JSON-but-invalid payload (empty required strings)
-    // with a real fragment key so the MAC verifies — only the schema check
-    // should reject it, proving we don't trust JSON.parse after the MAC.
+    // with a real fragment key so the AEAD verifies — only the schema check
+    // should reject it, proving we don't trust JSON.parse after the GCM auth.
     const fragmentKey = Buffer.alloc(16, 0x11)
     const badPayload = { version: "1.0:testnet", xmtpHandle: "", uuid: "" }
     const blob = await HandshakeBlobService.encrypt(
@@ -226,9 +230,9 @@ describe("HandshakeBlobService integrity (AEAD fails closed)", () => {
     ).rejects.toThrow(/authentication failed/i)
   })
 
-  it("MAC-valid blob missing a required field → rejected, no partial payload", async () => {
+  it("GCM-valid blob missing a required field → rejected, no partial payload", async () => {
     const fragmentKey = Buffer.alloc(16, 0x22)
-    const badPayload = { version: "1.0:testnet", xmtpHandle: "0xabc" } // no uuid
+    const badPayload = { version: "1.0:testnet", xmtpHandle: "0x" + "1".repeat(40) } // no uuid
     const blob = await HandshakeBlobService.encrypt(
       badPayload as unknown as HandshakeBlobPayload,
       fragmentKey,
