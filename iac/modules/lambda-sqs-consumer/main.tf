@@ -70,6 +70,7 @@ data "aws_iam_policy_document" "secrets" {
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
+      "ssm:GetParametersByPath",
       "ssm:DescribeParameters",
     ]
     resources = var.runtime_secret_arns
@@ -127,6 +128,15 @@ resource "aws_lambda_function" "this" {
 
   tracing_config {
     mode = "Active"
+  }
+
+  # Code source-of-truth split: CI roll jobs own the code (pushed via
+  # `aws lambda update-function-code` outside Terraform); Terraform owns the
+  # rest of the function. Ignoring the zip attrs means applies never regress
+  # the code to a stale tfvars-pointed zip (e.g. the bring-up stub). Create
+  # is unaffected — first apply still ships var.zip_path.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
   }
 
   depends_on = [

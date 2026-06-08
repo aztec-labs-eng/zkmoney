@@ -215,7 +215,7 @@ async function main() {
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, signingService, shutdown } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = await createApp(gatewayConfig)
 
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {

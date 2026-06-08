@@ -31,7 +31,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { getContract, type Address, type Chain, type Hex } from "viem"
+import { getContract, type Address, type Chain, type Hex, type LocalAccount } from "viem"
 import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -63,8 +63,15 @@ export interface L1WithdrawerConfig {
   rollupAddress: Address
   /** L1 RPC URL */
   l1RpcUrl: string
-  /** Relayer private key for signing L1 transactions */
-  relayerPrivateKey: Hex
+  /**
+   * Relayer signer for L1 transactions. Exactly one of `relayerPrivateKey`
+   * (dev tier — raw key) or `relayerAccount` (staging/prod — KMS-backed
+   * viem LocalAccount) must be set. createExtendedL1Client accepts either
+   * shape natively.
+   */
+  relayerPrivateKey?: Hex
+  /** Pre-built viem LocalAccount (e.g., createKmsAccount) for KMS-backed signing. */
+  relayerAccount?: LocalAccount
   /** L1 chain */
   l1Chain: Chain
   /** Timeout for waiting operations (in seconds) */
@@ -410,9 +417,17 @@ export class L1Withdrawer {
     await this.waitForProvenBlock(params.blockNumber)
 
     // Step 2: Create L1 client for portal operations.
+    // createExtendedL1Client accepts string | LocalAccount | PrivateKeyAccount
+    // | HDAccount; pass whichever signer source we got (KMS or raw PK).
+    const signer = this.config.relayerAccount ?? this.config.relayerPrivateKey
+    if (!signer) {
+      throw new Error(
+        "L1Withdrawer: neither relayerAccount nor relayerPrivateKey set on config",
+      )
+    }
     const extendedClient = createExtendedL1Client(
       [this.config.l1RpcUrl],
-      this.config.relayerPrivateKey,
+      signer,
       this.config.l1Chain,
     )
 

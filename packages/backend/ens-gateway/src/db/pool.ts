@@ -13,9 +13,14 @@ export function createPool(): pg.Pool {
   const connectionString = process.env.DATABASE_URL
 
   if (connectionString) {
+    // RDS cert is Amazon-CA-signed (rejected by Node's default trust store);
+    // private subnet, so encrypt without verifying. Local: ssl off.
     return new Pool({
       connectionString,
       max: 10,
+      ssl: /@(localhost|127\.0\.0\.1)/.test(connectionString)
+        ? false
+        : { rejectUnauthorized: false },
     })
   }
 

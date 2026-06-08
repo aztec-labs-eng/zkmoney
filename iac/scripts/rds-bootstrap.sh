@@ -93,6 +93,27 @@ grant_role_on_database() {
     -v ON_ERROR_STOP=1 -c "GRANT ALL ON SCHEMA public TO \"${role}\""
 }
 
+# Create the extensions a service's migrations need, AS MASTER. The per-service
+# LOGIN role deliberately lacks CREATE-on-database, so it can't create
+# extensions itself (ens-gateway migration 001 does `CREATE EXTENSION pgcrypto`
+# → 42501 permission denied). Pre-creating here is idempotent, and once the
+# extension exists the migration's own `IF NOT EXISTS` short-circuits before the
+# privilege check. Runs unconditionally (not gated on a fresh password), so a
+# re-run on an already-bootstrapped DB still backfills a missing extension.
+ensure_extensions() {
+  local db="$1"
+  local exts=""
+  case "$db" in
+    ens_gateway) exts="pgcrypto" ;;
+  esac
+  for ext in $exts; do
+    log "ensuring extension ${ext} in ${db}"
+    PGPASSWORD="$MASTER_PASS" psql \
+      "postgresql://${MASTER_USER}:${MASTER_PASS}@${RDS_ENDPOINT}:${RDS_PORT}/${db}?sslmode=require" \
+      -v ON_ERROR_STOP=1 -c "CREATE EXTENSION IF NOT EXISTS \"${ext}\""
+  done
+}
+
 # Write DATABASE_URL as its own SecureString parameter under the service's
 # path. Per-key model: one parameter per env var, no JSON blob to patch.
 put_database_url_parameter() {
@@ -126,9 +147,15 @@ for entry in "${SERVICES[@]}"; do
   fi
 
   grant_role_on_database "$pg_name" "$pg_name"
+  ensure_extensions "$pg_name"
 
   if [ -n "$new_pass" ]; then
-    db_url="postgresql://${pg_name}:${new_pass}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=require"
+    # no-verify (not require): node-postgres' pg-connection-string maps
+    # sslmode=require → verify-full, which rejects RDS's Amazon-CA cert
+    # (SELF_SIGNED_CERT_IN_CHAIN). no-verify = encrypt without verifying,
+    # which is what we want on a private-subnet DB. (libpq/psql above uses
+    # require, where require already means encrypt-without-verify.)
+    db_url="postgresql://${pg_name}:${new_pass}@${RDS_ENDPOINT}:${RDS_PORT}/${pg_name}?sslmode=no-verify"
     put_database_url_parameter "$service_dashed" "$db_url"
   fi
 done

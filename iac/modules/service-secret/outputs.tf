@@ -17,3 +17,8 @@ output "parameter_names" {
   description = "Map of key to parameter name (e.g. `/obsidion/dev/bridge-relayer/RELAYER_PRIVATE_KEY`)."
   value       = { for k, p in aws_ssm_parameter.this : k => p.name }
 }
+
+output "path_arn" {
+  description = "Bare path ARN (no trailing /*). REQUIRED alongside arn_pattern for ssm:GetParametersByPath: ByPath authorizes against the path itself (no trailing slash), which the /* wildcard does not match."
+  value       = "arn:aws:ssm:${data.aws_region.current.region}:*:parameter/obsidion/${var.env}/${var.service}"
+}
