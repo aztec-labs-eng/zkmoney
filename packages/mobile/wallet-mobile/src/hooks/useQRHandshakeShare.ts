@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { HandshakeBlobService } from "@obsidion/sdk"
+import type { Address } from "viem"
 import { IssuedBlobStorage } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
 import { NETWORK, PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { freshUuid, mintHandshakeQr } from "./useHandshakeQr.core"
+import { freshUuid, mintQRHandshakeShare } from "./useQRHandshakeShare.core"
 
 export {
   BLOB_FORMAT_VERSION,
   freshUuid,
-  mintHandshakeQr,
-  type MintHandshakeQrDeps,
-} from "./useHandshakeQr.core"
+  mintQRHandshakeShare,
+  type MintQRHandshakeShareDeps,
+} from "./useQRHandshakeShare.core"
 
 /**
- * useHandshakeQr — the generate-side of the QR / link contact handshake
- * (plan: docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 7).
+ * useQRHandshakeShare — the generate-side of the QR / link contact.
  *
  * "Show my QR" mints a FRESH encrypted blob per display, uploads only the
  * ciphertext (+ a deletion-key commitment) to the extended `paylinkStorage`,
@@ -39,10 +39,10 @@ export {
  * first show (and on explicit `retry`), not on every render.
  */
 
-export type HandshakeQrStatus = "idle" | "minting" | "ready" | "error"
+export type QRHandshakeShareStatus = "idle" | "minting" | "ready" | "error"
 
-export interface HandshakeQrState {
-  status: HandshakeQrStatus
+export interface QRHandshakeShareState {
+  status: QRHandshakeShareStatus
   /** The QR payload (blob link) — set only in `"ready"`. */
   payload: string | null
   /** User-facing error copy — set only in `"error"`. */
@@ -51,7 +51,7 @@ export interface HandshakeQrState {
   retry: () => void
 }
 
-export interface UseHandshakeQrArgs {
+export interface UseQRHandshakeShareArgs {
   /** Whether the QR sheet is presented — minting starts when this flips true. */
   visible: boolean
   /** The owner's tag (link `name`); `undefined`/empty → name-less link. */
@@ -66,8 +66,8 @@ export interface UseHandshakeQrArgs {
  * + own-XMTP handle. Resets to `idle` when the sheet closes so the next show
  * mints a new single-use code.
  */
-export function useHandshakeQr({ visible, name, l2Address }: UseHandshakeQrArgs): HandshakeQrState {
-  const [status, setStatus] = useState<HandshakeQrStatus>("idle")
+export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshakeShareArgs): QRHandshakeShareState {
+  const [status, setStatus] = useState<QRHandshakeShareStatus>("idle")
   const [payload, setPayload] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -104,9 +104,9 @@ export function useHandshakeQr({ visible, name, l2Address }: UseHandshakeQrArgs)
           paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
         })
         const store = IssuedBlobStorage.get(asyncStorageAdapter)
-        const link = await mintHandshakeQr({
+        const link = await mintQRHandshakeShare({
           name: name || undefined,
-          ownXmtpHandle,
+          ownXmtpHandle: ownXmtpHandle as Address,
           chain: NETWORK,
           l2Address,
           uuid: freshUuid,
@@ -119,7 +119,7 @@ export function useHandshakeQr({ visible, name, l2Address }: UseHandshakeQrArgs)
         setStatus("ready")
       } catch (err) {
         if (runIdRef.current !== runId) return
-        console.warn("[useHandshakeQr] mint failed", err)
+        console.warn("[useQRHandshakeShare] mint failed", err)
         setError("Couldn't generate code — check your connection")
         setStatus("error")
       }

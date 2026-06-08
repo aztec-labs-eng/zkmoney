@@ -60,7 +60,7 @@ class FakeStorageClient extends PaylinkStorageClient {
 function samplePayload(overrides: Partial<HandshakeBlobPayload> = {}): HandshakeBlobPayload {
   return {
     version: "1.0:testnet",
-    xmtpHandle: "0x" + "1".repeat(40),
+    xmtpHandle: "0x1111111111111111111111111111111111111111",
     uuid: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
     l2Address: "0x" + "1".repeat(64),
     time: 1_700_000_000_000,

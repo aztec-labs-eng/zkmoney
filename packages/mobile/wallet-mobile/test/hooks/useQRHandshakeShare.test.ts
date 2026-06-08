@@ -1,15 +1,16 @@
 import { describe, expect, it, vi } from "vitest"
 import type { CreatedBlob, HandshakeBlobPayload } from "@obsidion/sdk"
+import type { Address } from "viem"
 import {
   freshUuid,
-  mintHandshakeQr,
-  type MintHandshakeQrDeps,
-} from "../../src/hooks/useHandshakeQr.core"
+  mintQRHandshakeShare,
+  type MintQRHandshakeShareDeps,
+} from "../../src/hooks/useQRHandshakeShare.core"
 
 /**
  * Unit 7 generate-flow test (plan:
  * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md). The pure
- * `mintHandshakeQr` core is the natural seam: it composes the injected
+ * `mintQRHandshakeShare` core is the natural seam: it composes the injected
  * blob-create + local-record collaborators and emits the QR payload.
  */
 
@@ -22,8 +23,8 @@ const CREATED: CreatedBlob = {
   deletionKey: "fedcba9876543210fedcba9876543210",
 }
 
-function makeDeps(overrides: Partial<MintHandshakeQrDeps> = {}): {
-  deps: MintHandshakeQrDeps
+function makeDeps(overrides: Partial<MintQRHandshakeShareDeps> = {}): {
+  deps: MintQRHandshakeShareDeps
   create: ReturnType<typeof vi.fn>
   record: ReturnType<typeof vi.fn>
   capturedPayload: { value: HandshakeBlobPayload | null }
@@ -35,25 +36,25 @@ function makeDeps(overrides: Partial<MintHandshakeQrDeps> = {}): {
   })
   const record = vi.fn(async () => {})
 
-  const deps: MintHandshakeQrDeps = {
+  const deps: MintQRHandshakeShareDeps = {
     name: "alice",
-    ownXmtpHandle: "0xabc0000000000000000000000000000000000001",
+    ownXmtpHandle: "0xabc0000000000000000000000000000000000001" as Address,
     chain: "testnet",
     l2Address: "0xL2ADDRESS",
     uuid: () => FIXED_UUID,
     now: () => FIXED_NOW,
-    create: create as unknown as MintHandshakeQrDeps["create"],
-    record: record as unknown as MintHandshakeQrDeps["record"],
+    create: create as unknown as MintQRHandshakeShareDeps["create"],
+    record: record as unknown as MintQRHandshakeShareDeps["record"],
     ...overrides,
   }
   return { deps, create, record, capturedPayload }
 }
 
-describe("mintHandshakeQr (Unit 7 generate flow)", () => {
+describe("mintQRHandshakeShare (Unit 7 generate flow)", () => {
   it("happy: uploads a blob, records uuid→{handle,deletionKey}, returns {name}.zk.money/blob#handle.key with time", async () => {
     const { deps, create, record, capturedPayload } = makeDeps()
 
-    const link = await mintHandshakeQr(deps)
+    const link = await mintQRHandshakeShare(deps)
 
     // Payload carries version (format:chain), own handle, fresh uuid, time, l2.
     expect(capturedPayload.value).toMatchObject({
@@ -80,11 +81,11 @@ describe("mintHandshakeQr (Unit 7 generate flow)", () => {
     })
     const record = vi.fn(async () => {})
     const { deps } = makeDeps({
-      create: create as unknown as MintHandshakeQrDeps["create"],
-      record: record as unknown as MintHandshakeQrDeps["record"],
+      create: create as unknown as MintQRHandshakeShareDeps["create"],
+      record: record as unknown as MintQRHandshakeShareDeps["record"],
     })
 
-    await expect(mintHandshakeQr(deps)).rejects.toThrow("network down")
+    await expect(mintQRHandshakeShare(deps)).rejects.toThrow("network down")
 
     // No local record written when the upload fails — no orphaned live entry.
     expect(record).not.toHaveBeenCalled()
@@ -92,13 +93,13 @@ describe("mintHandshakeQr (Unit 7 generate flow)", () => {
 
   it("edge: name-less owner → blob link collapses host to zk.money", async () => {
     const { deps } = makeDeps({ name: undefined })
-    const link = await mintHandshakeQr(deps)
+    const link = await mintQRHandshakeShare(deps)
     expect(link).toBe(`zk.money/blob#${CREATED.handle}.${CREATED.key}`)
   })
 
   it("edge: omits optional address fields when not provided", async () => {
     const { deps, capturedPayload } = makeDeps({ l2Address: undefined })
-    await mintHandshakeQr(deps)
+    await mintQRHandshakeShare(deps)
     expect(capturedPayload.value).not.toHaveProperty("l2Address")
     expect(capturedPayload.value).not.toHaveProperty("stealthAddress")
   })

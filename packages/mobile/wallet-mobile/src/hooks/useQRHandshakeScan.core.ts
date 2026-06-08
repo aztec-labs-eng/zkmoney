@@ -1,13 +1,12 @@
 import type { Contact } from "@obsidion/front-core"
 import type { HandshakeBlobPayload } from "@obsidion/sdk"
 import { parseBlobLink, parseUserTagFromQRPayload } from "../utils/qrPayload"
-import { BLOB_FORMAT_VERSION } from "./useHandshakeQr.core"
+import { BLOB_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 
 /**
- * Pure scanner-side core for the QR / link contact handshake (plan:
- * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 8).
+ * Pure scanner-side core for the QR / link contact handshake.
  *
- * Split out from the React `useQrHandshake` hook so the
+ * Split out from the React `useQRHandshakeScan` hook so the
  * parse→resolve→add→connect-back orchestration is unit-testable without the
  * native crypto / storage / XMTP / expo-router import chain. This module
  * imports only TYPES from the workspace packages plus the two leaf qrPayload
@@ -55,14 +54,14 @@ export const ERR_INVALID = "Invalid QR code"
  *   • `error`        — clean failure (404/expired/decrypt/unknown-version);
  *                       NO partial contact was added and NO connect-back fired.
  */
-export type QrHandshakeResult =
+export type QRHandshakeScanResult =
   | { kind: "not-a-blob"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "handshake"; contact: Contact; navigateId: string }
   | { kind: "error"; message: string }
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
-export interface QrHandshakeDeps {
+export interface QRHandshakeScanDeps {
   /** Fetch + decrypt the blob. Throws cleanly on 404/expired/tampered/wrong-key. */
   resolve: (handle: string, key: string) => Promise<HandshakeBlobPayload>
   /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
@@ -106,7 +105,7 @@ export function isSupportedBlobVersion(version: string): boolean {
 /*  Self-scan detection                                                       */
 /* -------------------------------------------------------------------------- */
 
-function isSelfScan(payload: HandshakeBlobPayload, deps: QrHandshakeDeps): boolean {
+function isSelfScan(payload: HandshakeBlobPayload, deps: QRHandshakeScanDeps): boolean {
   const handle = payload.xmtpHandle?.toLowerCase()
   const l2 = payload.l2Address?.toLowerCase()
   if (deps.ownXmtpHandle && handle && deps.ownXmtpHandle.toLowerCase() === handle) return true
@@ -171,10 +170,10 @@ export function navigateIdFor(contact: Contact): string {
  *      caller navigates; the contact isn't added otherwise).
  *   3. connect-back is kicked off fire-and-forget and does NOT gate the result.
  */
-export async function runQrHandshake(
+export async function runQRHandshakeScan(
   payload: string,
-  deps: QrHandshakeDeps,
-): Promise<QrHandshakeResult> {
+  deps: QRHandshakeScanDeps,
+): Promise<QRHandshakeScanResult> {
   const log = deps.log ?? (() => {})
 
   const blob = parseBlobLink(payload)
@@ -192,13 +191,13 @@ export async function runQrHandshake(
 
   // Reject an unknown wire format (R2/R11) — no add, no connect-back.
   if (!isSupportedBlobVersion(resolved.version)) {
-    log("[useQrHandshake] rejecting unknown blob version", resolved.version)
+    log("[useQRHandshakeScan] rejecting unknown blob version", resolved.version)
     return { kind: "error", message: ERR_INVALID }
   }
 
   // Self-scan: scanning your own code adds nothing and connects back to nobody.
   if (isSelfScan(resolved, deps)) {
-    log("[useQrHandshake] ignoring self-scan")
+    log("[useQRHandshakeScan] ignoring self-scan")
     return { kind: "self-scan" }
   }
 
@@ -209,7 +208,7 @@ export async function runQrHandshake(
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
-    log("[useQrHandshake] addOrMergeContact failed", err)
+    log("[useQRHandshakeScan] addOrMergeContact failed", err)
     return { kind: "error", message: ERR_INVALID }
   }
 
@@ -220,7 +219,7 @@ export async function runQrHandshake(
       version: deps.connectBackVersion,
       uuid: resolved.uuid,
     })
-    .catch((err) => log("[useQrHandshake] sendConnectBack failed (ignored)", err))
+    .catch((err) => log("[useQRHandshakeScan] sendConnectBack failed (ignored)", err))
 
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
 }
@@ -251,8 +250,8 @@ export const ERR_SCAN_IN_FLIGHT = "Already processing a scan"
  */
 export async function withReentrancyGuard(
   guard: ReentrancyGuard,
-  body: () => Promise<QrHandshakeResult>,
-): Promise<QrHandshakeResult> {
+  body: () => Promise<QRHandshakeScanResult>,
+): Promise<QRHandshakeScanResult> {
   if (guard.inFlight) {
     return { kind: "error", message: ERR_SCAN_IN_FLIGHT }
   }

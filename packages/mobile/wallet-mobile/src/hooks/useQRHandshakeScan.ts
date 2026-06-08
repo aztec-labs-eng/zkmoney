@@ -6,14 +6,14 @@ import { PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import {
   ERR_SCAN_IN_FLIGHT,
-  runQrHandshake,
+  runQRHandshakeScan,
   withReentrancyGuard,
-  type QrHandshakeResult,
+  type QRHandshakeScanResult,
   type ReentrancyGuard,
-} from "./useQrHandshake.core"
+} from "./useQRHandshakeScan.core"
 
 export {
-  runQrHandshake,
+  runQRHandshakeScan,
   buildScannedContact,
   navigateIdFor,
   isSupportedBlobVersion,
@@ -21,15 +21,15 @@ export {
   ERR_CODE_USED,
   ERR_CODE_EXPIRED,
   ERR_INVALID,
-  type QrHandshakeResult,
-  type QrHandshakeDeps,
-} from "./useQrHandshake.core"
+  type QRHandshakeScanResult,
+  type QRHandshakeScanDeps,
+} from "./useQRHandshakeScan.core"
 
 /**
- * useQrHandshake — the scanner-side of the QR / link contact handshake (plan:
+ * useQRHandshakeScan — the scanner-side of the QR / link contact handshake (plan:
  * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 8).
  *
- * On scan we try `parseBlobLink` FIRST (inside `runQrHandshake`); only a
+ * On scan we try `parseBlobLink` FIRST (inside `runQRHandshakeScan`); only a
  * non-blob payload falls back to the legacy bare-tag `openTag` add path. For a
  * handshake link we fetch + decrypt the blob, validate its version, ignore
  * self-scans, add the sharer to contacts (provenance `"qr-scan"`), kick off a
@@ -51,7 +51,7 @@ export {
  * result also lets a caller short-circuit its own behaviour.
  */
 
-export interface UseQrHandshakeArgs {
+export interface UseQRHandshakeScanArgs {
   /** Own tag (used only for the legacy bare-tag self-scan guard). */
   ownTag?: string
   /** Own L2 address (self-scan guard for the blob path). */
@@ -66,19 +66,19 @@ export interface UseQrHandshakeArgs {
   onError?: (message: string) => void
 }
 
-export interface UseQrHandshakeState {
+export interface UseQRHandshakeScanState {
   /** True while the blob fetch + decrypt + add is in flight — drive a loader. */
   busy: boolean
   /** Process one scanned payload. Resolves with the terminal result. */
-  scan: (payload: string) => Promise<QrHandshakeResult>
+  scan: (payload: string) => Promise<QRHandshakeScanResult>
 }
 
-export function useQrHandshake({
+export function useQRHandshakeScan({
   ownTag,
   ownL2Address,
   onBareTag,
   onError,
-}: UseQrHandshakeArgs): UseQrHandshakeState {
+}: UseQRHandshakeScanArgs): UseQRHandshakeScanState {
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   // SYNCHRONOUS re-entrancy guard (a mutable ref cell). A native camera can
@@ -88,7 +88,7 @@ export function useQrHandshake({
   const guardRef = useRef<ReentrancyGuard>({ inFlight: false })
 
   const scan = useCallback(
-    async (payload: string): Promise<QrHandshakeResult> => {
+    async (payload: string): Promise<QRHandshakeScanResult> => {
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
         const service = new HandshakeBlobService({
@@ -98,7 +98,7 @@ export function useQrHandshake({
 
         setBusy(true)
         try {
-          return await runQrHandshake(payload, {
+          return await runQRHandshakeScan(payload, {
             resolve: (handle, key) => service.resolve(handle, key),
             addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
             sendConnectBack: (peer, content) =>
@@ -147,7 +147,7 @@ export function useQrHandshake({
           // circuited is a silent no-op — never surface it to the user.
           if (result.message === ERR_SCAN_IN_FLIGHT) break
           if (onError) onError(result.message)
-          else console.warn("[useQrHandshake]", result.message)
+          else console.warn("[useQRHandshakeScan]", result.message)
           break
       }
 

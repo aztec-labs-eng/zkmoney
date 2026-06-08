@@ -22,10 +22,10 @@ import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
 import { isAddress } from "viem"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-const evmAddressSchema = z.string().refine(isAddress, {
+export const evmAddressSchema = z.string().refine(isAddress, {
   message: "Expected an Ethereum address",
 })
-const aztecAddressSchema = z.string().refine(AztecAddress.isAddress, {
+export const aztecAddressSchema = z.string().refine(AztecAddress.isAddress, {
   message: "Expected an Aztec address",
 })
 

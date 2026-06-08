@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import type { HandshakeBlobPayload } from "@obsidion/sdk"
 import {
-  runQrHandshake,
+  runQRHandshakeScan,
   withReentrancyGuard,
   buildScannedContact,
   navigateIdFor,
@@ -10,14 +10,14 @@ import {
   ERR_CODE_USED,
   ERR_INVALID,
   ERR_SCAN_IN_FLIGHT,
-  type QrHandshakeDeps,
+  type QRHandshakeScanDeps,
   type ReentrancyGuard,
-} from "../../src/hooks/useQrHandshake.core"
+} from "../../src/hooks/useQRHandshakeScan.core"
 
 /**
  * Unit 8 scanner-flow test (plan:
  * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md). The pure
- * `runQrHandshake` core is the natural seam: it composes the injected
+ * `runQRHandshakeScan` core is the natural seam: it composes the injected
  * resolve + add + connect-back collaborators and emits a discriminated
  * result the React layer navigates on.
  */
@@ -44,8 +44,8 @@ function payload(overrides: Partial<HandshakeBlobPayload> = {}): HandshakeBlobPa
   }
 }
 
-function makeDeps(overrides: Partial<QrHandshakeDeps> = {}): {
-  deps: QrHandshakeDeps
+function makeDeps(overrides: Partial<QRHandshakeScanDeps> = {}): {
+  deps: QRHandshakeScanDeps
   resolve: ReturnType<typeof vi.fn>
   addOrMergeContact: ReturnType<typeof vi.fn>
   sendConnectBack: ReturnType<typeof vi.fn>
@@ -54,10 +54,10 @@ function makeDeps(overrides: Partial<QrHandshakeDeps> = {}): {
   const addOrMergeContact = vi.fn(async (entry) => entry)
   const sendConnectBack = vi.fn(async () => ({ ok: true, messageId: "m1" }))
 
-  const deps: QrHandshakeDeps = {
-    resolve: resolve as unknown as QrHandshakeDeps["resolve"],
-    addOrMergeContact: addOrMergeContact as unknown as QrHandshakeDeps["addOrMergeContact"],
-    sendConnectBack: sendConnectBack as unknown as QrHandshakeDeps["sendConnectBack"],
+  const deps: QRHandshakeScanDeps = {
+    resolve: resolve as unknown as QRHandshakeScanDeps["resolve"],
+    addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
+    sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
     connectBackVersion: CONNECT_BACK_VERSION,
     ownXmtpHandle: "0xME0000000000000000000000000000000000aaaa",
     ownL2Address: "0xL2ME",
@@ -71,11 +71,11 @@ function makeDeps(overrides: Partial<QrHandshakeDeps> = {}): {
 // core), so a microtask flush lets its mock settle before we assert on it.
 const flush = () => new Promise((r) => setTimeout(r, 0))
 
-describe("runQrHandshake (Unit 8 scanner flow)", () => {
+describe("runQRHandshakeScan (Unit 8 scanner flow)", () => {
   it("happy: scan → resolve blob → add sharer → exactly one connect-back with the UUID → navigate", async () => {
     const { deps, resolve, addOrMergeContact, sendConnectBack } = makeDeps()
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(resolve).toHaveBeenCalledTimes(1)
@@ -113,10 +113,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
     const existing = buildScannedContact(payload(), "alice")
     const addOrMergeContact = vi.fn(async () => existing)
     const { deps, sendConnectBack } = makeDeps({
-      addOrMergeContact: addOrMergeContact as unknown as QrHandshakeDeps["addOrMergeContact"],
+      addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(addOrMergeContact).toHaveBeenCalledTimes(1)
@@ -132,10 +132,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
     const existing = buildScannedContact(payload(), "alice")
     const addOrMergeContact = vi.fn(async () => existing)
     const { deps, sendConnectBack } = makeDeps({
-      addOrMergeContact: addOrMergeContact as unknown as QrHandshakeDeps["addOrMergeContact"],
+      addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(addOrMergeContact).toHaveBeenCalledTimes(1)
@@ -150,10 +150,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("edge: self-scan (own xmtp handle) → ignored (no add, no connect-back)", async () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       resolve: (async () =>
-        payload({ xmtpHandle: "0xME0000000000000000000000000000000000AAAA" })) as unknown as QrHandshakeDeps["resolve"],
+        payload({ xmtpHandle: "0xME0000000000000000000000000000000000AAAA" })) as unknown as QRHandshakeScanDeps["resolve"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result.kind).toBe("self-scan")
@@ -164,10 +164,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("edge: self-scan (own L2 address) → ignored", async () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       resolve: (async () =>
-        payload({ xmtpHandle: SHARER_XMTP, l2Address: "0xL2ME" })) as unknown as QrHandshakeDeps["resolve"],
+        payload({ xmtpHandle: SHARER_XMTP, l2Address: "0xL2ME" })) as unknown as QRHandshakeScanDeps["resolve"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result.kind).toBe("self-scan")
@@ -180,10 +180,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
       throw new Error("Failed to fetch blob: 404 Not Found")
     })
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
-      resolve: resolve as unknown as QrHandshakeDeps["resolve"],
+      resolve: resolve as unknown as QRHandshakeScanDeps["resolve"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result).toEqual({ kind: "error", message: ERR_CODE_USED })
@@ -196,10 +196,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
       throw new Error("Handshake blob authentication failed")
     })
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
-      resolve: resolve as unknown as QrHandshakeDeps["resolve"],
+      resolve: resolve as unknown as QRHandshakeScanDeps["resolve"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result).toEqual({ kind: "error", message: ERR_INVALID })
@@ -210,10 +210,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("error: unknown blob version → rejected as Invalid QR, no add, no connect-back (R2/R11)", async () => {
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
       resolve: (async () =>
-        payload({ version: "9.9:testnet" })) as unknown as QrHandshakeDeps["resolve"],
+        payload({ version: "9.9:testnet" })) as unknown as QRHandshakeScanDeps["resolve"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result).toEqual({ kind: "error", message: ERR_INVALID })
@@ -224,7 +224,7 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("integration: a /blob# scan does NOT trigger the bare-tag path (exactly one resolve/add, no double-fire)", async () => {
     const { deps, resolve, addOrMergeContact } = makeDeps()
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     // The blob path ran exactly once...
@@ -239,7 +239,7 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("fallback: a bare-tag link is NOT a blob → falls back to the legacy openTag path (no resolve)", async () => {
     const { deps, resolve, addOrMergeContact, sendConnectBack } = makeDeps()
 
-    const result = await runQrHandshake(BARE_TAG_LINK, deps)
+    const result = await runQRHandshakeScan(BARE_TAG_LINK, deps)
     await flush()
 
     expect(resolve).not.toHaveBeenCalled()
@@ -254,10 +254,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
       reason: "recipient-not-reachable",
     }))
     const { deps } = makeDeps({
-      sendConnectBack: sendConnectBack as unknown as QrHandshakeDeps["sendConnectBack"],
+      sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(sendConnectBack).toHaveBeenCalledTimes(1)
@@ -269,10 +269,10 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
       throw new Error("network blip mid-send")
     })
     const { deps } = makeDeps({
-      sendConnectBack: sendConnectBack as unknown as QrHandshakeDeps["sendConnectBack"],
+      sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
     })
 
-    const result = await runQrHandshake(BLOB_LINK, deps)
+    const result = await runQRHandshakeScan(BLOB_LINK, deps)
     await flush()
 
     expect(result.kind).toBe("handshake")
@@ -281,11 +281,11 @@ describe("runQrHandshake (Unit 8 scanner flow)", () => {
   it("name-less link: display name + address fall back to the xmtp handle, no tag", async () => {
     const { deps, addOrMergeContact } = makeDeps({
       resolve: (async () =>
-        payload({ l2Address: undefined })) as unknown as QrHandshakeDeps["resolve"],
+        payload({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["resolve"],
     })
 
     // A name-less /blob link (v5 forward-compat shape).
-    const result = await runQrHandshake(`zk.money/blob#${HANDLE}.${KEY}`, deps)
+    const result = await runQRHandshakeScan(`zk.money/blob#${HANDLE}.${KEY}`, deps)
     await flush()
 
     expect(addOrMergeContact).toHaveBeenCalledWith(
@@ -310,7 +310,7 @@ describe("withReentrancyGuard (Fix 5 — synchronous same-tick double-fire guard
     const { deps, resolve, addOrMergeContact, sendConnectBack } = makeDeps()
     const guard: ReentrancyGuard = { inFlight: false }
 
-    const body = () => runQrHandshake(BLOB_LINK, deps)
+    const body = () => runQRHandshakeScan(BLOB_LINK, deps)
 
     const [a, b] = await Promise.all([
       withReentrancyGuard(guard, body),
@@ -336,7 +336,7 @@ describe("withReentrancyGuard (Fix 5 — synchronous same-tick double-fire guard
   it("sequential scans (guard reset between) both run", async () => {
     const { deps, resolve } = makeDeps()
     const guard: ReentrancyGuard = { inFlight: false }
-    const body = () => runQrHandshake(BLOB_LINK, deps)
+    const body = () => runQRHandshakeScan(BLOB_LINK, deps)
 
     await withReentrancyGuard(guard, body)
     await withReentrancyGuard(guard, body)
