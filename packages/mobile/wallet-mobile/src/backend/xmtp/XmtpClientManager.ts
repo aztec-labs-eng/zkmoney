@@ -35,7 +35,12 @@ import {
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 
-import { AztecSendTransferContentTypeId, type AztecSendTransferContent } from "@obsidion/sdk"
+import {
+  AztecSendTransferContentTypeId,
+  type AztecSendTransferContent,
+  ConnectBackContentTypeId,
+  buildConnectBack,
+} from "@obsidion/sdk"
 import { deriveKeyFromSecret, type KnownDerivedKeyDomain } from "@obsidion/front-core"
 
 import { xmtpCodecs } from "./codecs"
@@ -78,6 +83,15 @@ export interface ManagerState {
 }
 
 type Listener = (state: ManagerState) => void
+
+/**
+ * Result of `sendConnectBack`. Discriminated so the caller can tell a
+ * delivered connect-back (`ok: true`) apart from a peer that has no XMTP
+ * inbox (`ok: false`, `recipient-not-reachable`) without a try/catch.
+ */
+export type SendConnectBackResult =
+  | { ok: true; messageId: string }
+  | { ok: false; reason: "recipient-not-reachable" }
 
 // ────────────────────────────────────────────────────────────────────────────
 // Manager
@@ -227,6 +241,38 @@ export class XmtpClientManager {
     return dm.send(content, { contentType: AztecSendTransferContentTypeId })
   }
 
+  /**
+   * Send a handshake connect-back to `peerXmtp` as a DM, carrying the redeemed
+   * UUID back to the sharer.
+   *
+   * Unlike `sendTransfer`, this checks `canMessage` first and returns a
+   * discriminated result rather than throwing when the peer is unreachable —
+   * the scanner-side flow (Unit 8) treats an unreachable sharer as a benign,
+   * fire-and-forget miss, not an error to surface. A successful send returns
+   * `{ ok: true, messageId }`; an unreachable peer returns
+   * `{ ok: false, reason: "recipient-not-reachable" }`. Errors from a ready
+   * client mid-send (network etc.) still throw.
+   */
+  async sendConnectBack(
+    peerXmtp: string,
+    content: { version: number; uuid: string },
+  ): Promise<SendConnectBackResult> {
+    const reachability = await this.canMessage([peerXmtp])
+    if (!isReachable(reachability, peerXmtp)) {
+      return { ok: false, reason: "recipient-not-reachable" }
+    }
+
+    const payload = buildConnectBack({ version: content.version, uuid: content.uuid })
+    const dm = await this.findOrCreateDm(peerXmtp)
+    console.log("[XmtpClientManager] sendConnectBack", {
+      peerXmtp,
+      dmId: (dm as any).id,
+      clientInboxId: this.state.inboxId,
+    })
+    const messageId = await dm.send(payload, { contentType: ConnectBackContentTypeId })
+    return { ok: true, messageId }
+  }
+
   // ── Inbox / consent ─────────────────────────────────────────────────────
 
   /**
@@ -374,6 +420,16 @@ export class XmtpClientManager {
     this.state = { ...this.state, ...next }
     for (const l of this.listeners) l(this.state)
   }
+}
+
+/**
+ * Look up reachability for an address in a `canMessage` result map. The XMTP
+ * RN SDK keys the map by lowercased address; we also check the exact key the
+ * caller passed so a non-lowercased handle still resolves. Mirrors
+ * `TransferBroadcaster.isReachable` in front-core.
+ */
+function isReachable(map: Record<string, boolean>, address: string): boolean {
+  return map[address.toLowerCase()] === true || map[address] === true
 }
 
 // ────────────────────────────────────────────────────────────────────────────
