@@ -1,0 +1,213 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest"
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync, readdirSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
+import {
+  extractOxideAddresses,
+  applyOxideAddresses,
+  syncFromOxide,
+  TARGET_NETWORK,
+  type OxideAddresses,
+} from "../sync-from-oxide.js"
+
+const L1_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
+const L1_PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
+const L2_TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+
+function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    schemaVersion: "2",
+    versions: {
+      v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN } },
+    },
+    ...overrides,
+  }
+}
+
+// Mirrors the served file's shape: a CONTRACT_SERVICE_VERSION ("0.0.1") block
+// plus the separate l1Addresses block, with the full set of non-oxide entries
+// that must survive untouched.
+function deployedFixture(): Record<string, unknown> {
+  return {
+    "0.0.1": {
+      adminAccount: { address: { testnet: "0xadmin", mainnet: "", sandbox: "" }, artifactHash: "0xaaa" },
+      sponsorFPC: { address: { testnet: "0xsponsor", mainnet: "", sandbox: "" }, artifactHash: "0xsss" },
+      obsidionFPC: { address: { testnet: "0xobsidion", mainnet: "", sandbox: "" }, artifactHash: "0xooo" },
+      emailRegistry: { address: { testnet: "0xemail", mainnet: "", sandbox: "" }, artifactHash: "0xeee" },
+      assertedToken: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
+      USDC: { address: { testnet: "0xstale", mainnet: "", sandbox: "" }, artifactHash: "" },
+      passwordFPC: { address: { testnet: "0xfpc", mainnet: "", sandbox: "" }, artifactHash: "0xbbb" },
+    },
+    l1Addresses: {
+      testnet: { token: "0xoldtoken", portal: "0xoldportal", factory: "0xfactory" },
+    },
+  }
+}
+
+describe("extractOxideAddresses", () => {
+  it("lifts the oxide-owned addresses for the pinned version", () => {
+    expect(extractOxideAddresses(manifest(), "v4")).toEqual<OxideAddresses>({
+      token: L1_TOKEN,
+      portal: L1_PORTAL,
+      l2Token: L2_TOKEN,
+    })
+  })
+
+  it("rejects a non-object manifest", () => {
+    expect(() => extractOxideAddresses(null, "v4")).toThrow(/not an object/)
+    expect(() => extractOxideAddresses("nope", "v4")).toThrow(/not an object/)
+  })
+
+  it("rejects an unsupported schema version", () => {
+    expect(() => extractOxideAddresses(manifest({ schemaVersion: "1" }), "v4")).toThrow(/schemaVersion/)
+    expect(() => extractOxideAddresses(manifest({ schemaVersion: 2 }), "v4")).toThrow(/schemaVersion/)
+  })
+
+  it("rejects a missing version entry (never auto-follows to another version)", () => {
+    expect(() => extractOxideAddresses(manifest(), "v5")).toThrow(/no entry for version/)
+  })
+
+  it("rejects a missing current block", () => {
+    const m = manifest({ versions: { v4: {} } })
+    expect(() => extractOxideAddresses(m, "v4")).toThrow(/current is missing/)
+  })
+
+  it("rejects malformed or missing addresses", () => {
+    const bad = (field: string, value: unknown) => {
+      const m = manifest({
+        versions: { v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, [field]: value } } },
+      })
+      return () => extractOxideAddresses(m, "v4")
+    }
+    expect(bad("token", "0x123")).toThrow(/token/)
+    expect(bad("token", undefined)).toThrow(/token/)
+    expect(bad("portal", "not-hex")).toThrow(/portal/)
+    expect(bad("l2Token", L1_TOKEN)).toThrow(/l2Token/) // 20-byte value in a 32-byte slot
+    expect(bad("token", L2_TOKEN)).toThrow(/token/) // 32-byte value in a 20-byte slot
+  })
+})
+
+describe("applyOxideAddresses", () => {
+  const oxide: OxideAddresses = { token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN }
+
+  it("patches exactly the four oxide-owned fields", () => {
+    const out = applyOxideAddresses(deployedFixture(), oxide) as any
+    expect(out.l1Addresses.testnet.token).toBe(L1_TOKEN)
+    expect(out.l1Addresses.testnet.portal).toBe(L1_PORTAL)
+    expect(out["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
+    expect(out["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+  })
+
+  it("leaves every non-oxide field untouched", () => {
+    const out = applyOxideAddresses(deployedFixture(), oxide) as any
+    expect(out.l1Addresses.testnet.factory).toBe("0xfactory")
+    expect(out["0.0.1"].adminAccount.address.testnet).toBe("0xadmin")
+    expect(out["0.0.1"].adminAccount.artifactHash).toBe("0xaaa")
+    expect(out["0.0.1"].sponsorFPC.address.testnet).toBe("0xsponsor")
+    expect(out["0.0.1"].obsidionFPC.address.testnet).toBe("0xobsidion")
+    expect(out["0.0.1"].emailRegistry.address.testnet).toBe("0xemail")
+    expect(out["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
+    // assertedToken/USDC artifactHash (an oxide-adjacent field) is preserved; only .address.testnet changes.
+    expect(out["0.0.1"].assertedToken.artifactHash).toBe("")
+    // Exactly the same set of top-level + version-block keys, nothing dropped or added.
+    expect(Object.keys(out).sort()).toEqual(["0.0.1", "l1Addresses"])
+    expect(Object.keys(out["0.0.1"]).sort()).toEqual(
+      ["USDC", "adminAccount", "assertedToken", "emailRegistry", "obsidionFPC", "passwordFPC", "sponsorFPC"].sort(),
+    )
+  })
+
+  it("does not mutate the input", () => {
+    const input = deployedFixture()
+    const snapshot = JSON.stringify(input)
+    applyOxideAddresses(input, oxide)
+    expect(JSON.stringify(input)).toBe(snapshot)
+  })
+
+  it("fails closed when the contract-version block is absent", () => {
+    const broken = { l1Addresses: { testnet: { token: "", portal: "" } } }
+    expect(() => applyOxideAddresses(broken, oxide)).toThrow(/version block/)
+  })
+
+  it("fails closed when l1Addresses.testnet is absent", () => {
+    const broken = { "0.0.1": deployedFixture()["0.0.1"] }
+    expect(() => applyOxideAddresses(broken as Record<string, unknown>, oxide)).toThrow(/l1Addresses/)
+  })
+})
+
+describe("syncFromOxide", () => {
+  let dir: string
+  let registryPath: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "addr-registry-"))
+    registryPath = join(dir, "deployed-contracts.json")
+    writeFileSync(registryPath, JSON.stringify(deployedFixture(), null, 2))
+  })
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  const okFetch = (body: unknown): typeof fetch =>
+    (async () => ({ ok: true, status: 200, json: async () => body }) as Response) as unknown as typeof fetch
+
+  it("fetches, patches, and writes atomically", async () => {
+    const applied = await syncFromOxide({
+      registryUrl: "https://oxide.example/testnet.json",
+      version: "v4",
+      registryPath,
+      fetchImpl: okFetch(manifest()),
+    })
+    expect(applied).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN })
+
+    const written = JSON.parse(readFileSync(registryPath, "utf8"))
+    expect(written.l1Addresses.testnet.token).toBe(L1_TOKEN)
+    expect(written.l1Addresses.testnet.portal).toBe(L1_PORTAL)
+    expect(written["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
+    expect(written["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+    expect(written["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
+    // no temp file left behind
+    expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
+  })
+
+  it("leaves the last-good file untouched on a non-OK fetch", async () => {
+    const before = readFileSync(registryPath, "utf8")
+    const failFetch = (async () => ({ ok: false, status: 502, json: async () => ({}) }) as Response) as unknown as typeof fetch
+    await expect(
+      syncFromOxide({ registryUrl: "https://x/testnet.json", version: "v4", registryPath, fetchImpl: failFetch }),
+    ).rejects.toThrow(/HTTP 502/)
+    expect(readFileSync(registryPath, "utf8")).toBe(before)
+    expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
+  })
+
+  it("leaves the last-good file untouched when the fetch throws (e.g. timeout)", async () => {
+    const before = readFileSync(registryPath, "utf8")
+    const throwingFetch = (async () => {
+      throw new Error("The operation was aborted due to timeout")
+    }) as unknown as typeof fetch
+    await expect(
+      syncFromOxide({ registryUrl: "https://x/testnet.json", version: "v4", registryPath, fetchImpl: throwingFetch }),
+    ).rejects.toThrow(/timeout/)
+    expect(readFileSync(registryPath, "utf8")).toBe(before)
+    expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
+  })
+
+  it("leaves the last-good file untouched on a malformed manifest", async () => {
+    const before = readFileSync(registryPath, "utf8")
+    await expect(
+      syncFromOxide({
+        registryUrl: "https://x/testnet.json",
+        version: "v4",
+        registryPath,
+        fetchImpl: okFetch(manifest({ versions: { v4: { current: { portal: L1_PORTAL, token: "0xbad", l2Token: L2_TOKEN } } } })),
+      }),
+    ).rejects.toThrow(/token/)
+    expect(readFileSync(registryPath, "utf8")).toBe(before)
+    expect(existsSync(registryPath)).toBe(true)
+    expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
+  })
+
+  it("targets the testnet slot", () => {
+    expect(TARGET_NETWORK).toBe("testnet")
+  })
+})
