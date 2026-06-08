@@ -2857,3 +2857,93 @@ struct ContactsPersonShape: Shape {
         return p
     }
 }
+
+// MARK: - Contact chat "No transactions yet" illustration (node 3717:19045)
+
+/// Invoice/document body with rounded corners and a notched top-right corner,
+/// traced from Figma node 3811:2526 (89.3564x107.512 viewBox). Fill with white
+/// at 10% opacity; the corner fold is drawn separately by `InvoiceDocFoldShape`.
+struct InvoiceDocBodyShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 89.3564
+        let sy = rect.height / 107.512
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        p.move(to: pt(62.3411, 0))
+        p.addLine(to: pt(4.64917, 0))
+        p.addCurve(to: pt(0, 3.94989), control1: pt(2.07804, 0), control2: pt(0, 1.75871))
+        p.addLine(to: pt(0, 103.562))
+        p.addCurve(to: pt(4.64917, 107.512), control1: pt(0, 105.753), control2: pt(2.07804, 107.512))
+        p.addLine(to: pt(84.7065, 107.512))
+        p.addCurve(to: pt(89.3556, 103.562), control1: pt(87.2776, 107.512), control2: pt(89.3556, 105.753))
+        p.addLine(to: pt(89.3556, 22.1136))
+        p.addLine(to: pt(62.3411, 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The folded top-right corner of the invoice document (Figma 3811:2526,
+/// 89.3564x107.512 viewBox). Fill with the zk.money purple→blue gradient.
+struct InvoiceDocFoldShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 89.3564
+        let sy = rect.height / 107.512
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        p.move(to: pt(62.3418, 0))
+        p.addLine(to: pt(62.3418, 19.144))
+        p.addCurve(to: pt(65.9696, 22.1136), control1: pt(62.3418, 20.7873), control2: pt(63.962, 22.1136))
+        p.addLine(to: pt(89.3563, 22.1136))
+        p.addLine(to: pt(62.3418, 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The three "text lines" on the invoice document (Figma 3811:2529,
+/// 71.9797x21.1809 viewBox). Meant to be `.stroke()`d in white with round caps.
+struct InvoiceLinesShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 71.9797
+        let sy = rect.height / 21.1809
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        for y in [20.7462, 10.5906, 0.434693] as [CGFloat] {
+            p.move(to: pt(71.545, y))
+            p.addLine(to: pt(0.434693, y))
+        }
+        return p
+    }
+}
+
+/// The "$" glyph inside the coin badge (Figma 3811:2520, 40.7818x40.7818
+/// viewBox) — an S-curve plus top/bottom ticks. Meant to be `.stroke()`d in
+/// white with round caps/joins over the gradient circle.
+struct DollarSignShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 40.7818
+        let sy = rect.height / 40.7818
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // S-curve (open path)
+        p.move(to: pt(15.0814, 25.6573))
+        p.addCurve(to: pt(20.264, 29.0802), control1: pt(15.9251, 27.6821), control2: pt(17.9258, 29.0802))
+        p.addCurve(to: pt(25.8805, 24.669), control1: pt(23.3736, 29.0802), control2: pt(25.8805, 27.7785))
+        p.addCurve(to: pt(19.9747, 20.6193), control1: pt(25.8805, 24.669), control2: pt(26.0251, 20.6193))
+        p.addCurve(to: pt(14.6475, 16.2081), control1: pt(14.3342, 20.6193), control2: pt(14.6475, 16.2081))
+        p.addCurve(to: pt(20.264, 11.7005), control1: pt(14.6475, 13.0986), control2: pt(17.1545, 11.7005))
+        p.addCurve(to: pt(25.4466, 15.1234), control1: pt(22.6022, 11.7005), control2: pt(24.6029, 13.1227))
+
+        // Bottom tick
+        p.move(to: pt(20.2644, 29.0812))
+        p.addLine(to: pt(20.2644, 31.3712))
+
+        // Top tick
+        p.move(to: pt(20.2644, 9.41243))
+        p.addLine(to: pt(20.2644, 11.7024))
+
+        return p
+    }
+}
