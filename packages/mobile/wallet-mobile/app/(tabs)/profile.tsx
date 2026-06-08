@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { Alert, AppState, AppStateStatus, Linking, Share, StyleSheet, View } from "react-native"
+import {
+  ActivityIndicator,
+  Alert,
+  AppState,
+  AppStateStatus,
+  Linking,
+  Share,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from "react-native"
 import { useRouter } from "expo-router"
 import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
@@ -16,11 +27,9 @@ import {
   NativeEditTagSheetView,
   NativeQRView,
 } from "../../modules/native-ui"
-import {
-  buildUserQRPayload,
-  parseUserTagFromQRPayload,
-  qrPayloadDisplayLabel,
-} from "../../src/utils/qrPayload"
+import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
+import { useHandshakeQr } from "../../src/hooks/useHandshakeQr"
+import { useQrHandshake } from "../../src/hooks/useQrHandshake"
 import type {
   ProfileOpenExternalUrlKind,
   SecurityItemKey,
@@ -104,19 +113,29 @@ function ProfileTabContent() {
   )
 
   // ─── QR sheet ────────────────────────────────────────────────────────────
-  // The QR encodes a full `https://<tag>.zk.money` URL (see
-  // `src/utils/qrPayload.ts`). Scanning another user's QR from inside this
-  // sheet performs the same parse + handoff to the payments tab that the
-  // home tab does — so the user lands in the new contact's chat regardless
-  // of where they opened the scanner.
+  // Showing the QR mints a FRESH single-use encrypted-blob handshake link
+  // (`{tag}.zk.money/blob#<handle>.<key>`) via `useHandshakeQr`: it uploads
+  // ciphertext to paylinkStorage, records the deletion key locally, and
+  // returns the link once the upload completes. Until then we show a spinner
+  // (the QR can't render without the server-assigned handle); on failure we
+  // show retry copy. Scanning another user's QR from inside this sheet does
+  // the same parse + handoff to the payments tab the home tab does.
   const userTag = currentWalletIdentity.tag
-  const qrPayload = useMemo(() => buildUserQRPayload(userTag || ""), [userTag])
-  const qrDisplayLabel = useMemo(() => qrPayloadDisplayLabel(qrPayload), [qrPayload])
   const qrUserHandle = useMemo(
     () => (userTag ? `@${userTag}.zk.money` : "@"),
     [userTag],
   )
   const qrUserName = useMemo(() => (userTag || "you"), [userTag])
+
+  const handshakeQr = useHandshakeQr({
+    visible: qrVisible,
+    name: userTag || undefined,
+    l2Address: obsidionAccount?.getAddress().toString(),
+  })
+  const qrDisplayLabel = useMemo(
+    () => (handshakeQr.payload ? qrPayloadDisplayLabel(handshakeQr.payload) : ""),
+    [handshakeQr.payload],
+  )
 
   const handleShowTagQR = useCallback(() => {
     setQrVisible(true)
@@ -127,25 +146,33 @@ function ProfileTabContent() {
   }, [])
 
   const handleQrShare = useCallback(async () => {
+    if (!handshakeQr.payload) return
     try {
-      await Share.share({ message: qrPayload })
+      await Share.share({ message: handshakeQr.payload })
     } catch (error) {
       console.warn("[Profile] qr-share failed", error)
     }
-  }, [qrPayload])
+  }, [handshakeQr.payload])
+
+  // Single owner of the scan: `useQrHandshake` tries the encrypted-blob
+  // handshake (`/blob#…`) FIRST and only falls back to the legacy bare-tag
+  // `openTag` path when the payload isn't a handshake link — so a `/blob#…`
+  // scan never also fires the bare-tag add. The blob fetch + decrypt + add
+  // block before navigation; only the XMTP connect-back is fire-and-forget.
+  const qrHandshake = useQrHandshake({
+    ownTag: userTag || undefined,
+    ownL2Address: obsidionAccount?.getAddress().toString(),
+    onError: (message) => Alert.alert("Couldn't add contact", message),
+  })
 
   const handleQrScanResult = useCallback(
     (payload: string) => {
       setQrVisible(false)
-      const scannedTag = parseUserTagFromQRPayload(payload)
-      if (!scannedTag) {
-        console.warn("[Profile] qr-scan: unrecognised payload", payload)
-        return
-      }
-      if (userTag && scannedTag === userTag.toLowerCase()) return
-      router.push({ pathname: "/(tabs)/payments", params: { openTag: scannedTag } })
+      void qrHandshake.scan(payload).catch((err) => {
+        console.warn("[Profile] qr-scan failed", err)
+      })
     },
-    [router, userTag],
+    [qrHandshake],
   )
 
   const handleReferralTap = useCallback(() => {
@@ -435,13 +462,13 @@ function ProfileTabContent() {
         onSubmit={handleEditTagSubmit}
       />
 
-      {qrVisible && (
+      {qrVisible && handshakeQr.status === "ready" && handshakeQr.payload && (
         <NativeQRView
           style={[styles.layer, { zIndex: 99 }]}
           visible
           userName={qrUserName}
           userHandle={qrUserHandle}
-          payload={qrPayload}
+          payload={handshakeQr.payload}
           displayLabel={qrDisplayLabel}
           onBack={handleCloseQR}
           onHelp={() => Alert.alert("Coming soon", "QR help isn't available yet")}
@@ -449,6 +476,34 @@ function ProfileTabContent() {
           onScan={() => {}}
           onScanResult={(e) => handleQrScanResult(e.nativeEvent.payload)}
         />
+      )}
+
+      {/* Upload-pending / failure overlay. The native QR view needs a
+          server-assigned handle to render, so until the blob upload
+          completes we show a spinner here; on failure we show retry copy.
+          The sheet stays dismissable mid-upload (tap Back). */}
+      {qrVisible && handshakeQr.status !== "ready" && (
+        <View style={[styles.layer, styles.qrPlaceholder, { zIndex: 99 }]}>
+          <TouchableOpacity
+            style={styles.qrPlaceholderBack}
+            onPress={handleCloseQR}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.qrPlaceholderBackText}>Back</Text>
+          </TouchableOpacity>
+          {handshakeQr.status === "error" ? (
+            <>
+              <Text style={styles.qrPlaceholderError}>
+                {handshakeQr.error ?? "Couldn't generate code — check your connection"}
+              </Text>
+              <TouchableOpacity style={styles.qrRetryButton} onPress={handshakeQr.retry}>
+                <Text style={styles.qrRetryText}>Try again</Text>
+              </TouchableOpacity>
+            </>
+          ) : (
+            <ActivityIndicator size="large" color="#FFFFFF" />
+          )}
+        </View>
       )}
 
       {/* `loading` state is reserved — visual loading treatment lands in Unit 3. */}
@@ -464,6 +519,38 @@ const styles = StyleSheet.create({
   },
   layer: {
     ...StyleSheet.absoluteFillObject,
+  },
+  qrPlaceholder: {
+    backgroundColor: "#070707",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 32,
+  },
+  qrPlaceholderBack: {
+    position: "absolute",
+    top: 60,
+    left: 20,
+  },
+  qrPlaceholderBackText: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 16,
+  },
+  qrPlaceholderError: {
+    color: "rgba(255,255,255,0.85)",
+    fontSize: 15,
+    textAlign: "center",
+    marginBottom: 20,
+  },
+  qrRetryButton: {
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  qrRetryText: {
+    color: "#FFFFFF",
+    fontSize: 16,
+    fontWeight: "600",
   },
 })
 
