@@ -45,8 +45,8 @@ import {
 } from "../../modules/native-ui"
 import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
-import { useHandshakeQr } from "../../src/hooks/useHandshakeQr"
-import { useQrHandshake } from "../../src/hooks/useQrHandshake"
+import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -755,12 +755,12 @@ function HomeWithAccount() {
   // ─── QR props ────────────────────────────────────────────────────────────
 
   // Showing the receive QR mints a FRESH single-use encrypted-blob handshake
-  // link (`{tag}.zk.money/blob#<handle>.<key>`) via `useHandshakeQr`: it
+  // link (`{tag}.zk.money/blob#<handle>.<key>`) via `useQRHandshakeShare`: it
   // uploads ciphertext to paylinkStorage, records the deletion key locally,
   // and returns the link once the upload completes. Until then we show a
   // spinner (the native QR view needs the server-assigned handle to render);
-  // on failure we show retry copy. See `src/hooks/useHandshakeQr.ts`.
-  const handshakeQr = useHandshakeQr({
+  // on failure we show retry copy. See `src/hooks/useQRHandshakeShare.ts`.
+  const handshakeQr = useQRHandshakeShare({
     visible: topOverlay.active === "qr",
     name: userTag || undefined,
     l2Address: obsidionAccount?.getAddress().toString(),
@@ -781,7 +781,7 @@ function HomeWithAccount() {
 
   /**
    * Handle a payload from either the QR display's scan button or the
-   * standalone scanner. `useQrHandshake` is the single owner of the scan: it
+   * standalone scanner. `useQRHandshakeScan` is the single owner of the scan: it
    * tries the encrypted-blob handshake (`/blob#…`) FIRST and only falls back
    * to the legacy bare-tag `openTag` handoff (add-contact + open-chat on the
    * payments tab) when the payload isn't a handshake link — so a `/blob#…`
@@ -794,7 +794,7 @@ function HomeWithAccount() {
    * Deep-link handling (opening these URLs from outside the app) is
    * intentionally not implemented yet.
    */
-  const qrHandshake = useQrHandshake({
+  const qrHandshake = useQRHandshakeScan({
     ownTag: userTag || undefined,
     ownL2Address: obsidionAccount?.getAddress().toString(),
     onError: (message) => Alert.alert("Couldn't add contact", message),

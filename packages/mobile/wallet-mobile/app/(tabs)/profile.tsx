@@ -28,8 +28,8 @@ import {
   NativeQRView,
 } from "../../modules/native-ui"
 import { qrPayloadDisplayLabel } from "../../src/utils/qrPayload"
-import { useHandshakeQr } from "../../src/hooks/useHandshakeQr"
-import { useQrHandshake } from "../../src/hooks/useQrHandshake"
+import { useQRHandshakeShare } from "../../src/hooks/useQRHandshakeShare"
+import { useQRHandshakeScan } from "../../src/hooks/useQRHandshakeScan"
 import type {
   ProfileOpenExternalUrlKind,
   SecurityItemKey,
@@ -114,7 +114,7 @@ function ProfileTabContent() {
 
   // ─── QR sheet ────────────────────────────────────────────────────────────
   // Showing the QR mints a FRESH single-use encrypted-blob handshake link
-  // (`{tag}.zk.money/blob#<handle>.<key>`) via `useHandshakeQr`: it uploads
+  // (`{tag}.zk.money/blob#<handle>.<key>`) via `useQRHandshakeShare`: it uploads
   // ciphertext to paylinkStorage, records the deletion key locally, and
   // returns the link once the upload completes. Until then we show a spinner
   // (the QR can't render without the server-assigned handle); on failure we
@@ -127,7 +127,7 @@ function ProfileTabContent() {
   )
   const qrUserName = useMemo(() => (userTag || "you"), [userTag])
 
-  const handshakeQr = useHandshakeQr({
+  const handshakeQr = useQRHandshakeShare({
     visible: qrVisible,
     name: userTag || undefined,
     l2Address: obsidionAccount?.getAddress().toString(),
@@ -154,12 +154,12 @@ function ProfileTabContent() {
     }
   }, [handshakeQr.payload])
 
-  // Single owner of the scan: `useQrHandshake` tries the encrypted-blob
+  // Single owner of the scan: `useQRHandshakeScan` tries the encrypted-blob
   // handshake (`/blob#…`) FIRST and only falls back to the legacy bare-tag
   // `openTag` path when the payload isn't a handshake link — so a `/blob#…`
   // scan never also fires the bare-tag add. The blob fetch + decrypt + add
   // block before navigation; only the XMTP connect-back is fire-and-forget.
-  const qrHandshake = useQrHandshake({
+  const qrHandshake = useQRHandshakeScan({
     ownTag: userTag || undefined,
     ownL2Address: obsidionAccount?.getAddress().toString(),
     onError: (message) => Alert.alert("Couldn't add contact", message),
