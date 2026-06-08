@@ -410,7 +410,6 @@ function HomeWithAccount() {
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
-  const [showInviteCard, setShowInviteCard] = useState(true)
 
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
@@ -799,7 +798,7 @@ function HomeWithAccount() {
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
         hasUnreadNotifications={hasUnreadNotifications}
-        showInviteCard={showInviteCard}
+        showInviteCard={false /* invite/referral cards hidden for this version */}
         transactions={homeTransactionsJson}
         pendingTransactions={pendingTransactionsJson}
         onScanTap={handleScanTap}
@@ -809,7 +808,6 @@ function HomeWithAccount() {
         onSendTap={handleSendFundsTap}
         onReceiveTap={handleReceiveTap}
         onInviteTap={() => handleStubbedTap("invite")}
-        onInviteDismiss={() => setShowInviteCard(false)}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}

@@ -77,7 +77,7 @@
       </dict>
     </dict>
     <key>NSCameraUsageDescription</key>
-    <string>zkMoney uses your camera to scan QR codes for payments and contacts.</string>
+    <string>zk.money uses your camera to scan QR codes for payments and contacts.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Authenticate to securely access your wallet keys</string>
     <key>RCTNewArchEnabled</key>
