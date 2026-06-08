@@ -63,3 +63,74 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
 
   return null
 }
+
+/**
+ * Encrypted-blob handshake link (QR / contact handshake, v4).
+ *
+ * Shape: `{name}.zk.money/blob#<handle>.<key>`
+ *
+ *   • `<handle>` — the ≥128-bit-random blob locator the server stores the
+ *     ciphertext under. base64url / hex; never contains a `.`.
+ *   • `<key>` — the AEAD decryption key, base64url-encoded. Lives ONLY in
+ *     the hash fragment so it never reaches the server (the fragment is
+ *     not sent on an HTTP request). Never contains a `.`.
+ *
+ * The fragment carries `<handle>.<key>` joined by a single `.`. Because
+ * both halves draw from the base64url/hex alphabet (`A-Za-z0-9_-`) which
+ * excludes `.`, the dot is an unambiguous delimiter — first-`.` and
+ * last-`.` coincide since neither side can contain one. We split on the
+ * first (== only) `.` and treat everything after it as the key, so the
+ * decryption key is never truncated or dropped.
+ *
+ * `name` is optional for forward-compat with the v5 name-less /
+ * non-discoverable form; when absent the host collapses to a bare
+ * `zk.money` (the scanner reads identity from the blob, not the host).
+ */
+const BLOB_TOKEN = /^[A-Za-z0-9_-]+$/
+
+export function buildBlobLink(name: string | undefined, handle: string, key: string): string {
+  const host = name ? `${name}.zk.money` : "zk.money"
+  return `${host}/blob#${handle}.${key}`
+}
+
+/**
+ * Parse an encrypted-blob handshake link into its parts, or `null` for
+ * anything that is not a well-formed `/blob#<handle>.<key>` link.
+ *
+ * Strict on purpose: a plain `{tag}.zk.money` user link returns `null`
+ * here (it has no `/blob` path and no fragment), so the scan handler can
+ * try `parseBlobLink` first and only fall back to the legacy bare-tag
+ * parser — which otherwise greedily matches ANY `*.zk.money` URL — when
+ * this returns `null`. Foreign hosts, a missing fragment, a missing
+ * `.` delimiter, or out-of-charset tokens all yield `null`.
+ */
+export function parseBlobLink(
+  payload: string,
+): { name?: string; handle: string; key: string } | null {
+  if (!payload) return null
+
+  const cleaned = payload.trim().replace(/^@/, "")
+
+  // Require the `/blob#<fragment>` shape. The optional leading
+  // `https?://` and optional `<name>.` subdomain mirror the bare-tag
+  // parser's tolerance; the fragment is mandatory (the key lives there).
+  const match = cleaned.match(
+    /^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/blob#(.+)$/i,
+  )
+  if (!match) return null
+
+  const name = match[1] // undefined for the name-less form
+  const fragment = match[2]
+
+  // Split `<handle>.<key>` on the single `.` delimiter. Both tokens are
+  // dot-free base64url/hex, so the first dot is the only dot.
+  const dot = fragment.indexOf(".")
+  if (dot <= 0) return null
+
+  const handle = fragment.slice(0, dot)
+  const key = fragment.slice(dot + 1)
+  if (!handle || !key) return null
+  if (!BLOB_TOKEN.test(handle) || !BLOB_TOKEN.test(key)) return null
+
+  return name ? { name, handle, key } : { handle, key }
+}
