@@ -161,6 +161,10 @@ function ProfileTabContent() {
     dispatch({ type: "NAVIGATE", to: "security" })
   }, [])
 
+  const handleSecretKeyTap = useCallback(() => {
+    Alert.alert("Coming soon", "Account backup isn't available yet")
+  }, [])
+
   // Wipes all local data and reloads. `resetApp` shows its own confirmation
   // prompt before doing anything destructive. (Moved here from the Home tab.)
   const handleResetApp = useCallback(() => resetApp(), [])
@@ -386,6 +390,7 @@ function ProfileTabContent() {
         onReferralTap={handleReferralTap}
         onAccountPrivacyTap={handleAccountPrivacyTap}
         onSecurityPrivacyTap={handleSecurityPrivacyTap}
+        onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
         onResetTap={handleResetApp}

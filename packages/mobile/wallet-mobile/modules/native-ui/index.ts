@@ -667,6 +667,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onReferralTap?: () => void
   onAccountPrivacyTap?: () => void
   onSecurityPrivacyTap?: () => void
+  onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
   onResetTap?: () => void

@@ -9,6 +9,7 @@ public final class NativeProfileTabExpoView: ExpoView {
     let onReferralTap = EventDispatcher()
     let onAccountPrivacyTap = EventDispatcher()
     let onSecurityPrivacyTap = EventDispatcher()
+    let onSecretKeyTap = EventDispatcher()
     let onNotificationsToggle = EventDispatcher()
     let onOpenExternalUrl = EventDispatcher()
     let onResetTap = EventDispatcher()
@@ -22,6 +23,7 @@ public final class NativeProfileTabExpoView: ExpoView {
                 onReferralTap: { [weak self] in self?.onReferralTap() },
                 onAccountPrivacyTap: { [weak self] in self?.onAccountPrivacyTap() },
                 onSecurityPrivacyTap: { [weak self] in self?.onSecurityPrivacyTap() },
+                onSecretKeyTap: { [weak self] in self?.onSecretKeyTap() },
                 onNotificationsToggle: { [weak self] enabled in
                     self?.onNotificationsToggle(["enabled": enabled])
                 },

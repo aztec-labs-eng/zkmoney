@@ -10,6 +10,7 @@ public class NativeProfileTabModule: Module {
                 "onReferralTap",
                 "onAccountPrivacyTap",
                 "onSecurityPrivacyTap",
+                "onSecretKeyTap",
                 "onNotificationsToggle",
                 "onOpenExternalUrl",
                 "onResetTap"
