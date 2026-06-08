@@ -4,7 +4,6 @@ import { IssuedBlobStorage } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
 import { NETWORK, PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { getDeviceId } from "../utils/deviceId"
 import { freshUuid, mintHandshakeQr } from "./useHandshakeQr.core"
 
 export {
@@ -101,14 +100,9 @@ export function useHandshakeQr({ visible, name, l2Address }: UseHandshakeQrArgs)
         if (!ownXmtpHandle) {
           throw new Error("XMTP identity not ready")
         }
-        // Stable per-install id for the server's per-device spam cap — keying
-        // the cap on the rotating XMTP handle would let one install bypass it.
-        const deviceId = await getDeviceId()
-        const service = new HandshakeBlobService(
-          deviceId,
-          undefined,
-          PAYLINK_STORAGE_URL || undefined,
-        )
+        const service = new HandshakeBlobService({
+          paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
+        })
         const store = IssuedBlobStorage.get(asyncStorageAdapter)
         const link = await mintHandshakeQr({
           name: name || undefined,

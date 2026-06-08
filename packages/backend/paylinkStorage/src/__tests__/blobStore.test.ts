@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest"
 import * as crypto from "crypto"
+import * as fs from "fs"
+import * as path from "path"
 import PaylinkStore from "../paylinkStore.js"
 
 // Helpers ------------------------------------------------------------------
 
 const randomHex = (bytes: number) => crypto.randomBytes(bytes).toString("hex")
 
-const makeBlob = (overrides: Partial<{ deviceId: string; ttlMs: number }> = {}) => {
+const makeBlob = (overrides: Partial<{ ttlMs: number }> = {}) => {
   const handle = randomHex(16) // 128-bit
   const deletionKey = randomHex(16)
   const commitment = PaylinkStore.computeCommitment(deletionKey, handle)
@@ -16,7 +18,6 @@ const makeBlob = (overrides: Partial<{ deviceId: string; ttlMs: number }> = {}) 
     deletionKey,
     commitment,
     encryptedData,
-    deviceId: overrides.deviceId ?? "device-aaaaaaaa",
     ttlMs: overrides.ttlMs,
   }
 }
@@ -49,6 +50,31 @@ describe("PaylinkStore — handshake blobs", () => {
       const before = Date.now()
       const { expiresAt } = PaylinkStore.storeBlob(b)
       expect(expiresAt).toBeGreaterThan(before)
+    })
+
+    it("loads legacy disk blobs with deviceId and saves them back without it", () => {
+      const b = makeBlob()
+      const dataDir = path.join(process.cwd(), "data", process.env.NETWORK || "sandbox")
+      const blobFile = path.join(dataDir, "blobs.json")
+      fs.mkdirSync(dataDir, { recursive: true })
+      fs.writeFileSync(
+        blobFile,
+        JSON.stringify({
+          [b.handle]: {
+            encryptedData: b.encryptedData,
+            commitment: b.commitment,
+            createdAt: Date.now(),
+            expiresAt: Date.now() + 60 * 60 * 1000,
+            deviceId: "legacy-device",
+          },
+        }),
+      )
+
+      expect(PaylinkStore.getBlob(b.handle)).toBe(b.encryptedData)
+
+      PaylinkStore.storeBlob(makeBlob())
+      const saved = JSON.parse(fs.readFileSync(blobFile, "utf8"))
+      expect(saved[b.handle]).not.toHaveProperty("deviceId")
     })
   })
 
@@ -91,7 +117,6 @@ describe("PaylinkStore — handshake blobs", () => {
         deletionKey: newDeletionKey,
         commitment: PaylinkStore.computeCommitment(newDeletionKey, b1.handle),
         encryptedData: Buffer.from("B".repeat(50)).toString("base64"),
-        deviceId: "device-aaaaaaaa",
       }
       PaylinkStore.storeBlob(b2)
 
@@ -146,47 +171,6 @@ describe("PaylinkStore — handshake blobs", () => {
       const { expiresAt } = PaylinkStore.storeBlob(b)
       // Should be clamped to <= 7 days from now.
       expect(expiresAt - before).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000 + 5)
-    })
-  })
-
-  describe("per-device store cap", () => {
-    it("prunes the oldest blob beyond the per-device cap", () => {
-      vi.useFakeTimers()
-      const deviceId = "device-capcap1"
-      const CAP = 20
-      const handles: string[] = []
-
-      for (let i = 0; i < CAP; i++) {
-        const b = makeBlob({ deviceId })
-        handles.push(b.handle)
-        PaylinkStore.storeBlob(b)
-        vi.advanceTimersByTime(10) // ensure distinct createdAt ordering
-      }
-
-      // All CAP blobs present.
-      expect(handles.every((h) => PaylinkStore.hasBlob(h))).toBe(true)
-
-      // Storing one more should prune the OLDEST (first) blob.
-      const extra = makeBlob({ deviceId })
-      PaylinkStore.storeBlob(extra)
-
-      expect(PaylinkStore.hasBlob(handles[0])).toBe(false)
-      expect(PaylinkStore.hasBlob(extra.handle)).toBe(true)
-      // The rest survive.
-      expect(handles.slice(1).every((h) => PaylinkStore.hasBlob(h))).toBe(true)
-    })
-
-    it("caps are per-device: a different device is unaffected", () => {
-      const deviceA = "device-aaaaaaaa"
-      const deviceB = "device-bbbbbbbb"
-
-      const a1 = makeBlob({ deviceId: deviceA })
-      const b1 = makeBlob({ deviceId: deviceB })
-      PaylinkStore.storeBlob(a1)
-      PaylinkStore.storeBlob(b1)
-
-      expect(PaylinkStore.hasBlob(a1.handle)).toBe(true)
-      expect(PaylinkStore.hasBlob(b1.handle)).toBe(true)
     })
   })
 

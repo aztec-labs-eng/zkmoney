@@ -161,6 +161,13 @@ export interface CreatedBlob {
   deletionKey: string
 }
 
+export interface HandshakeBlobServiceOptions {
+  /** Injectable for tests; defaults to a fresh client. */
+  storageClient?: PaylinkStorageClient
+  /** Override base URL (only used to build a default client). */
+  paylinkStorageUrl?: string
+}
+
 /* -------------------------------------------------------------------------- */
 /*  base64url helpers (RN Buffer polyfill lacks "base64url" encoding)         */
 /* -------------------------------------------------------------------------- */
@@ -183,15 +190,10 @@ export class HandshakeBlobService {
   private storageClient: PaylinkStorageClient
 
   /**
-   * @param deviceId - Opaque per-device id used by the server's store-spam cap.
-   * @param storageClient - Injectable for tests; defaults to a fresh client.
-   * @param paylinkStorageUrl - Override base URL (only used to build a default client).
+   * @param options.storageClient - Injectable for tests; defaults to a fresh client.
+   * @param options.paylinkStorageUrl - Override base URL (only used to build a default client).
    */
-  constructor(
-    private deviceId: string,
-    storageClient?: PaylinkStorageClient,
-    paylinkStorageUrl?: string,
-  ) {
+  constructor({ storageClient, paylinkStorageUrl }: HandshakeBlobServiceOptions = {}) {
     this.storageClient = storageClient ?? new PaylinkStorageClient(paylinkStorageUrl)
   }
 
@@ -215,7 +217,6 @@ export class HandshakeBlobService {
       handle,
       encryptedData: blob.toString("base64"),
       commitment,
-      deviceId: this.deviceId,
       ttlMs,
     })
 

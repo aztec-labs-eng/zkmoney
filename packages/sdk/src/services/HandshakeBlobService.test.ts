@@ -28,7 +28,6 @@ class FakeStorageClient extends PaylinkStorageClient {
     handle: string
     encryptedData: string
     commitment: string
-    deviceId: string
     ttlMs?: number
   }): Promise<void> {
     this.blobs.set(params.handle, {
@@ -57,8 +56,6 @@ class FakeStorageClient extends PaylinkStorageClient {
     this.blobs.delete(handle)
   }
 }
-
-const DEVICE_ID = "test-device-0001"
 
 function samplePayload(overrides: Partial<HandshakeBlobPayload> = {}): HandshakeBlobPayload {
   return {
@@ -98,7 +95,7 @@ describe("HandshakeBlobService round-trip", () => {
 
   beforeEach(() => {
     fake = new FakeStorageClient()
-    service = new HandshakeBlobService(DEVICE_ID, fake)
+    service = new HandshakeBlobService({ storageClient: fake })
   })
 
   it("create → resolve round-trips the payload", async () => {
@@ -154,7 +151,7 @@ describe("HandshakeBlobService integrity (AEAD fails closed)", () => {
 
   beforeEach(() => {
     fake = new FakeStorageClient()
-    service = new HandshakeBlobService(DEVICE_ID, fake)
+    service = new HandshakeBlobService({ storageClient: fake })
   })
 
   it("tampered ciphertext → MAC verification fails, no partial payload", async () => {

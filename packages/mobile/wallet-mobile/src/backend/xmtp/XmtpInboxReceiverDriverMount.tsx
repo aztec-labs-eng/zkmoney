@@ -231,11 +231,9 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       const issuedBlobStorage = IssuedBlobStorage.get(asyncStorage)
       const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
-      const handshakeBlobService = new HandshakeBlobService(
-        ownXmtpAddress ?? "receiver",
-        undefined,
-        PAYLINK_STORAGE_URL || undefined,
-      )
+      const handshakeBlobService = new HandshakeBlobService({
+        paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
+      })
 
       // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, ROLLUP_ID)`
       // onto the front-core `XmtpReverseResolver` port. Returns null on 404

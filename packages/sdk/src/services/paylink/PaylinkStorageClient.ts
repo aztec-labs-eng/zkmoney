@@ -71,11 +71,10 @@ export class PaylinkStorageClient {
   /*  Handshake-blob surface (QR / link contact handshake — Unit 1/4)         */
   /*                                                                          */
   /*  These mirror the legacy store/fetch methods above but target the        */
-  /*  `/paylink/blob` routes, which carry a deletion-key commitment and a     */
-  /*  per-device cap. The server stores only ciphertext + handle +            */
-  /*  commitment; the decryption key (URL fragment) and the raw deletion key  */
-  /*  never reach it (the latter only on DELETE, where it is verified, not    */
-  /*  persisted).                                                             */
+  /*  `/paylink/blob` routes, which carry a deletion-key commitment. The      */
+  /*  server stores only ciphertext + handle + commitment; the decryption key */
+  /*  (URL fragment) and the raw deletion key never reach it (the latter only */
+  /*  on DELETE, where it is verified, not persisted).                        */
   /* ------------------------------------------------------------------------ */
 
   /**
@@ -83,7 +82,6 @@ export class PaylinkStorageClient {
    * @param params.handle - >=128-bit random hex handle (NOT a content hash)
    * @param params.encryptedData - Base64 ciphertext (IV ‖ ciphertext ‖ MAC)
    * @param params.commitment - SHA-256(deletionKey ‖ handle) as hex (64 chars)
-   * @param params.deviceId - Opaque per-device id (store-spam cap)
    * @param params.ttlMs - Optional TTL hint; the server clamps to [1min, 7d]
    * @throws Error if the upload fails
    */
@@ -91,7 +89,6 @@ export class PaylinkStorageClient {
     handle: string
     encryptedData: string
     commitment: string
-    deviceId: string
     ttlMs?: number
   }): Promise<void> {
     const response = await fetch(`${this.baseUrl}/paylink/blob`, {

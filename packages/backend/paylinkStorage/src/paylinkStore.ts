@@ -10,14 +10,13 @@ interface PaylinkData {
 /**
  * Handshake-blob record (QR / link contact handshake — Unit 1).
  *
- * The server stores ONLY ciphertext + the deletion-key commitment + TTL/cap
+ * The server stores ONLY ciphertext + the deletion-key commitment + TTL
  * bookkeeping. It never sees the decryption key (carried in the link fragment)
  * or the plaintext. `commitment = SHA-256(deletionKey || handle)`, hex.
  */
 interface BlobData {
   encryptedData: string
   commitment: string
-  deviceId: string
   createdAt: number
   expiresAt: number
 }
@@ -36,11 +35,6 @@ type DeleteBlobResult = "deleted" | "alreadyGone" | "forbidden"
 const DEFAULT_BLOB_TTL_MS = 3 * 24 * 60 * 60 * 1000 // 3 days
 const MIN_BLOB_TTL_MS = 60 * 1000 // 1 minute
 const MAX_BLOB_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
-
-// Per-device cap on outstanding (un-redeemed) blobs. The coarse IP rate-limit
-// (100/15min) is insufficient against a device parking many live blobs; beyond
-// this cap we prune the device's oldest blob(s).
-const MAX_BLOBS_PER_DEVICE = 20
 
 // This is simple MVP before we commit to a DB.
 //
@@ -88,10 +82,36 @@ class PaylinkStore {
 
     const blobData: Record<string, BlobData> = {}
     for (const [handle, data] of this.blobs.entries()) {
-      blobData[handle] = data
+      blobData[handle] = {
+        encryptedData: data.encryptedData,
+        commitment: data.commitment,
+        createdAt: data.createdAt,
+        expiresAt: data.expiresAt,
+      }
     }
 
     fs.writeFileSync(this.blobFile, JSON.stringify(blobData, null, 2))
+  }
+
+  private static normalizeBlobData(data: unknown): BlobData | null {
+    if (!data || typeof data !== "object") return null
+
+    const candidate = data as Partial<BlobData>
+    if (
+      typeof candidate.encryptedData !== "string" ||
+      typeof candidate.commitment !== "string" ||
+      typeof candidate.createdAt !== "number" ||
+      typeof candidate.expiresAt !== "number"
+    ) {
+      return null
+    }
+
+    return {
+      encryptedData: candidate.encryptedData,
+      commitment: candidate.commitment,
+      createdAt: candidate.createdAt,
+      expiresAt: candidate.expiresAt,
+    }
   }
 
   private static loadFromDisk() {
@@ -113,7 +133,10 @@ class PaylinkStore {
       if (fs.existsSync(this.blobFile)) {
         const blobData = JSON.parse(fs.readFileSync(this.blobFile, "utf8"))
         for (const [handle, data] of Object.entries(blobData)) {
-          this.blobs.set(handle, data as BlobData)
+          const normalized = this.normalizeBlobData(data)
+          if (normalized) {
+            this.blobs.set(handle, normalized)
+          }
         }
         console.log(`Loaded ${this.blobs.size} blobs from disk`)
       }
@@ -174,7 +197,7 @@ class PaylinkStore {
   }
 
   /* ------------------------------------------------------------------ */
-  /*  Handshake-blob store (delete-auth + TTL + per-device cap)         */
+  /*  Handshake-blob store (delete-auth + TTL)                          */
   /* ------------------------------------------------------------------ */
 
   /**
@@ -209,37 +232,18 @@ class PaylinkStore {
   }
 
   /**
-   * Enforce the per-device cap by pruning the device's oldest blobs until it is
-   * at most `MAX_BLOBS_PER_DEVICE - 1` (leaving room for the incoming one).
-   * Caller is responsible for the subsequent `saveBlobsToDisk()`.
-   */
-  private static pruneDeviceOverflow(deviceId: string): void {
-    const owned = [...this.blobs.entries()]
-      .filter(([, data]) => data.deviceId === deviceId)
-      .sort((a, b) => a[1].createdAt - b[1].createdAt) // oldest first
-
-    // Prune oldest beyond the cap, reserving one slot for the new blob.
-    while (owned.length >= MAX_BLOBS_PER_DEVICE) {
-      const [oldestHandle] = owned.shift()!
-      this.blobs.delete(oldestHandle)
-    }
-  }
-
-  /**
-   * Store a handshake blob. Sweeps expired blobs and enforces the per-device
-   * cap before inserting. The server never sees the decryption key/plaintext —
-   * only ciphertext + the deletion-key commitment + TTL metadata.
+   * Store a handshake blob. Sweeps expired blobs before inserting. The server
+   * never sees the decryption key/plaintext — only ciphertext + the
+   * deletion-key commitment + TTL metadata.
    */
   static storeBlob(params: {
     handle: string
     encryptedData: string
     commitment: string
-    deviceId: string
     ttlMs?: number
   }): { expiresAt: number } {
     this.ensureInitialized()
     this.sweepExpiredBlobs()
-    this.pruneDeviceOverflow(params.deviceId)
 
     const now = Date.now()
     const expiresAt = now + this.resolveTtlMs(params.ttlMs)
@@ -247,7 +251,6 @@ class PaylinkStore {
     this.blobs.set(params.handle, {
       encryptedData: params.encryptedData,
       commitment: params.commitment,
-      deviceId: params.deviceId,
       createdAt: now,
       expiresAt,
     })

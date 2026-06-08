@@ -7,7 +7,6 @@ import {
   handleSchema,
   commitmentSchema,
   deletionKeySchema,
-  deviceIdSchema,
   storeBlobSchema,
   deleteBlobBodySchema,
 } from "../validation/schemas.js"
@@ -249,20 +248,6 @@ describe("Validation Schemas", () => {
     })
   })
 
-  describe("deviceIdSchema", () => {
-    it("accepts a sane device id", () => {
-      expect(deviceIdSchema.parse("device-1234abcd")).toBe("device-1234abcd")
-    })
-
-    it("rejects a too-short device id", () => {
-      expect(() => deviceIdSchema.parse("short")).toThrow(ZodError)
-    })
-
-    it("rejects illegal characters", () => {
-      expect(() => deviceIdSchema.parse("device with spaces")).toThrow(ZodError)
-    })
-  })
-
   describe("storeBlobSchema", () => {
     const valid = () => {
       const handle = randomHex(16)
@@ -276,12 +261,19 @@ describe("Validation Schemas", () => {
         handle,
         encryptedData: Buffer.from("A".repeat(50)).toString("base64"),
         commitment,
-        deviceId: "device-aaaaaaaa",
       }
     }
 
-    it("accepts a valid store-blob body", () => {
+    it("accepts a valid store-blob body without a device id", () => {
       expect(() => storeBlobSchema.parse(valid())).not.toThrow()
+    })
+
+    it("strips a legacy extra device id field", () => {
+      const parsed = storeBlobSchema.parse({
+        ...valid(),
+        deviceId: "device-aaaaaaaa",
+      })
+      expect(parsed).not.toHaveProperty("deviceId")
     })
 
     it("accepts an optional ttlMs", () => {

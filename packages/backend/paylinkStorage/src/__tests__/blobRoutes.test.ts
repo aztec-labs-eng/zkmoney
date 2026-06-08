@@ -27,7 +27,6 @@ const makeBlobBody = (overrides: Record<string, unknown> = {}) => {
       handle,
       encryptedData: Buffer.from("A".repeat(50)).toString("base64"),
       commitment: computeCommitment(deletionKey, handle),
-      deviceId: "device-aaaaaaaa",
       ...overrides,
     },
   }
@@ -57,6 +56,17 @@ describe("Handshake-blob routes", () => {
       expect(getRes.body.encryptedData).toBe(body.encryptedData)
     })
 
+    it("accepts a legacy extra deviceId without storing it", async () => {
+      const { handle, body } = makeBlobBody({ deviceId: "device-aaaaaaaa" })
+
+      const storeRes = await request(app).post("/paylink/blob").send(body)
+      expect(storeRes.status).toBe(200)
+
+      const getRes = await request(app).get(`/paylink/blob/${handle}`)
+      expect(getRes.status).toBe(200)
+      expect(getRes.body.encryptedData).toBe(body.encryptedData)
+    })
+
     it("404s for an unknown handle", async () => {
       const res = await request(app).get(`/paylink/blob/${randomHex(16)}`)
       expect(res.status).toBe(404)
@@ -74,14 +84,6 @@ describe("Handshake-blob routes", () => {
       const res = await request(app).post("/paylink/blob").send(body)
       expect(res.status).toBe(400)
       expect(res.body.error).toBe("Validation failed")
-    })
-
-    it("rejects a missing deviceId", async () => {
-      const { body } = makeBlobBody()
-      delete (body as Record<string, unknown>).deviceId
-      const res = await request(app).post("/paylink/blob").send(body)
-      expect(res.status).toBe(400)
-      expect(res.body.details.some((d: any) => d.field === "deviceId")).toBe(true)
     })
 
     it("rejects oversized ciphertext", async () => {
@@ -162,7 +164,6 @@ describe("Handshake-blob routes", () => {
         handle: first.handle,
         encryptedData: Buffer.from("B".repeat(50)).toString("base64"),
         commitment: computeCommitment(newDeletionKey, first.handle),
-        deviceId: "device-aaaaaaaa",
       }
       await request(app).post("/paylink/blob").send(reuploaded)
 

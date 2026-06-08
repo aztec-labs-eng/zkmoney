@@ -74,14 +74,13 @@ const getPaylinkHandler: RequestHandler = async (req, res, next) => {
 
 // Store an encrypted handshake blob (ciphertext + deletion-key commitment).
 const storeBlobHandler: RequestHandler = async (req, res, next) => {
-  const { handle, encryptedData, commitment, deviceId, ttlMs } = req.body as StoreBlobRequest
+  const { handle, encryptedData, commitment, ttlMs } = req.body as StoreBlobRequest
 
   try {
     const { expiresAt } = PaylinkStore.storeBlob({
       handle,
       encryptedData,
       commitment,
-      deviceId,
       ttlMs,
     })
 

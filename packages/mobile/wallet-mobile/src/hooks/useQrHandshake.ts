@@ -2,9 +2,8 @@ import { useCallback, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import { HandshakeBlobService, CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import { ContactStorage } from "@obsidion/front-core"
-import { NETWORK, PAYLINK_STORAGE_URL } from "../config"
+import { PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { getDeviceId } from "../utils/deviceId"
 import {
   ERR_SCAN_IN_FLIGHT,
   runQrHandshake,
@@ -92,15 +91,9 @@ export function useQrHandshake({
     async (payload: string): Promise<QrHandshakeResult> => {
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
-        // Stable per-install id (≥8 chars, satisfies the server's
-        // deviceIdSchema). resolve() doesn't send a deviceId today, but a valid
-        // one keeps the latent <8-char `"scanner"` issue from biting if it does.
-        const deviceId = await getDeviceId()
-        const service = new HandshakeBlobService(
-          deviceId,
-          undefined,
-          PAYLINK_STORAGE_URL || undefined,
-        )
+        const service = new HandshakeBlobService({
+          paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
+        })
         const contacts = ContactStorage.get()
 
         setBusy(true)

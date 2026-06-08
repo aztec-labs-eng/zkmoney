@@ -133,19 +133,6 @@ export const deletionKeySchema = z
   .transform((val) => val.toLowerCase())
 
 /**
- * Device-id schema (per-device store-spam cap).
- *
- * An opaque client-supplied identifier used to cap outstanding blobs per
- * device (the coarse 100/15min IP limit is insufficient). Bounded, alphanumeric
- * + a few separators; never interpreted beyond cap bookkeeping.
- */
-export const deviceIdSchema = z
-  .string()
-  .min(8, "Device id must be at least 8 characters")
-  .max(128, "Device id must be at most 128 characters")
-  .regex(/^[A-Za-z0-9._-]+$/, "Device id must be alphanumeric (with . _ - allowed)")
-
-/**
  * Store handshake-blob request body schema.
  *
  * The server stores only ciphertext + handle + deletion-key commitment (+ TTL
@@ -156,7 +143,6 @@ export const storeBlobSchema = z.object({
   handle: handleSchema,
   encryptedData: encryptedDataSchema,
   commitment: commitmentSchema,
-  deviceId: deviceIdSchema,
   ttlMs: z.number().int().positive().optional(),
 })
 
