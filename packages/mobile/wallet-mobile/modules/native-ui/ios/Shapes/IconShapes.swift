@@ -2758,3 +2758,102 @@ struct WithdrawTrayIconShape: Shape {
         return p
     }
 }
+
+/// User-Search-Line (Streamline Remix) — a person silhouette with a
+/// magnifying glass (18.9497x21.9497 viewBox). Outline style: head ring,
+/// shoulder crescent, and magnifier ring. Render with `FillStyle(eoFill: true)`
+/// so the inner circles read as holes. Used on the New Payment empty-contacts
+/// CTA that routes to the Contacts page.
+struct UserSearchLineIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18.9497
+        let sy = rect.height / 21.9497
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // Shoulder crescent
+        p.move(to: pt(8, 13))
+        p.addLine(to: pt(8, 15))
+        p.addCurve(to: pt(2, 21), control1: pt(4.68629, 15), control2: pt(2, 17.6863))
+        p.addLine(to: pt(0, 21))
+        p.addCurve(to: pt(8, 13), control1: pt(0, 16.5817), control2: pt(3.58172, 13))
+        p.closeSubpath()
+
+        // Head — outer
+        p.move(to: pt(8, 12))
+        p.addCurve(to: pt(2, 6), control1: pt(4.685, 12), control2: pt(2, 9.315))
+        p.addCurve(to: pt(8, 0), control1: pt(2, 2.685), control2: pt(4.685, 0))
+        p.addCurve(to: pt(14, 6), control1: pt(11.315, 0), control2: pt(14, 2.685))
+        p.addCurve(to: pt(8, 12), control1: pt(14, 9.315), control2: pt(11.315, 12))
+        p.closeSubpath()
+
+        // Head — inner (hole)
+        p.move(to: pt(8, 10))
+        p.addCurve(to: pt(12, 6), control1: pt(10.21, 10), control2: pt(12, 8.21))
+        p.addCurve(to: pt(8, 2), control1: pt(12, 3.79), control2: pt(10.21, 2))
+        p.addCurve(to: pt(4, 6), control1: pt(5.79, 2), control2: pt(4, 3.79))
+        p.addCurve(to: pt(8, 10), control1: pt(4, 8.21), control2: pt(5.79, 10))
+        p.closeSubpath()
+
+        // Magnifier — outer + handle
+        p.move(to: pt(17.4462, 19.032))
+        p.addLine(to: pt(18.9497, 20.5355))
+        p.addLine(to: pt(17.5355, 21.9497))
+        p.addLine(to: pt(16.032, 20.4462))
+        p.addCurve(to: pt(14, 21), control1: pt(15.4365, 20.7981), control2: pt(14.7418, 21))
+        p.addCurve(to: pt(10, 17), control1: pt(11.7909, 21), control2: pt(10, 19.2091))
+        p.addCurve(to: pt(14, 13), control1: pt(10, 14.7909), control2: pt(11.7909, 13))
+        p.addCurve(to: pt(18, 17), control1: pt(16.2091, 13), control2: pt(18, 14.7909))
+        p.addCurve(to: pt(17.4462, 19.032), control1: pt(18, 17.7418), control2: pt(17.7981, 18.4365))
+        p.closeSubpath()
+
+        // Magnifier — inner (hole)
+        p.move(to: pt(14, 19))
+        p.addCurve(to: pt(16, 17), control1: pt(15.1046, 19), control2: pt(16, 18.1046))
+        p.addCurve(to: pt(14, 15), control1: pt(16, 15.8954), control2: pt(15.1046, 15))
+        p.addCurve(to: pt(12, 17), control1: pt(12.8954, 15), control2: pt(12, 15.8954))
+        p.addCurve(to: pt(14, 19), control1: pt(12, 18.1046), control2: pt(12.8954, 19))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Person bust silhouette (head ring + shoulders crescent) traced from the
+/// Figma contacts illustration (node 5895:4925, 80.41x80.41 viewBox). Meant to
+/// be `.stroke()`d in white over the gradient card — see `ContactsEmptyState`.
+/// The shoulders path is intentionally left open at the bottom (it runs off the
+/// card edge in Figma); the head is a closed circle subpath.
+struct ContactsPersonShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 80.41
+        let sy = rect.height / 80.41
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // Shoulders (open path, runs off the bottom edge)
+        p.move(to: pt(71.7309, 80.4099))
+        p.addLine(to: pt(71.7309, 69.1306))
+        p.addCurve(to: pt(69.9067, 62.5267), control1: pt(71.7309, 66.693), control2: pt(71.1295, 64.4944))
+        p.addCurve(to: pt(64.9199, 58.1175), control1: pt(68.6839, 60.5551), control2: pt(67.0269, 59.0934))
+        p.addCurve(to: pt(51.9949, 53.3339), control1: pt(60.1203, 55.9029), control2: pt(55.8146, 54.3097))
+        p.addCurve(to: pt(40.2528, 51.8721), control1: pt(48.2229, 52.366), control2: pt(44.3036, 51.8801))
+        p.addCurve(to: pt(40.205, 51.8721), control1: pt(40.2528, 51.8721), control2: pt(40.221, 51.8721))
+        p.addCurve(to: pt(40.1572, 51.8721), control1: pt(40.1891, 51.8721), control2: pt(40.1732, 51.8721))
+        p.addCurve(to: pt(28.4152, 53.3339), control1: pt(36.1065, 51.8801), control2: pt(32.1872, 52.366))
+        p.addCurve(to: pt(15.4902, 58.1175), control1: pt(24.5955, 54.3097), control2: pt(20.2858, 55.9029))
+        p.addCurve(to: pt(10.5034, 62.5267), control1: pt(13.3832, 59.0934), control2: pt(11.7262, 60.5551))
+        p.addCurve(to: pt(8.6792, 69.1306), control1: pt(9.28064, 64.4984), control2: pt(8.6792, 66.693))
+        p.addLine(to: pt(8.6792, 80.4099))
+
+        // Head (closed circle: cx 40.205, cy 30.1505, r 15.9322)
+        p.addEllipse(in: CGRect(
+            x: (40.205 - 15.9322) * sx,
+            y: (30.1505 - 15.9322) * sy,
+            width: 2 * 15.9322 * sx,
+            height: 2 * 15.9322 * sy
+        ))
+
+        return p
+    }
+}
