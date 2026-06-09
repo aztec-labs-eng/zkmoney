@@ -1,4 +1,4 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
@@ -19,25 +19,25 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL% %VITE_PAYLINK_STORAGE_URL%; base-uri 'self'; form-action 'none'"
     />
-    <title>Pay privately with Obsidion</title>
+    <title>Pay privately with zk.money</title>
     <!--
       Open Graph tags are GENERIC, not per-name: a single static index.html
       serves every {name}.zk.money subdomain, and the handle is only known to
       client-side JS. Per-name unfurls would require edge rendering (out of v1
       scope).
     -->
-    <meta property="og:title" content="Pay privately with Obsidion" />
+    <meta property="og:title" content="Pay privately with zk.money" />
     <meta
       property="og:description"
-      content="Send crypto to an Obsidion user from any Ethereum wallet."
+      content="Send crypto to a zk.money user from any Ethereum wallet."
     />
     <meta property="og:type" content="website" />
   </head>
   <body>
     <div id="root"></div>
     <noscript>
-      JavaScript is required to generate a fresh payment address. Get Obsidion on
-      the App Store to send and receive privately.
+      JavaScript is required to generate a fresh payment address. Get Obsidion on the App Store to
+      send and receive privately.
     </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
