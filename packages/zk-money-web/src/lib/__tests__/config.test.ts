@@ -10,6 +10,10 @@ describe("assertChainMatchesNetwork", () => {
     expect(() => assertChainMatchesNetwork("testnet", 1)).toThrow()
     expect(() => assertChainMatchesNetwork("mainnet", 11155111)).toThrow()
   })
+  it("accepts sandbox with any chainId (local dev)", () => {
+    expect(() => assertChainMatchesNetwork("sandbox", 31337)).not.toThrow()
+    expect(() => assertChainMatchesNetwork("sandbox", 11155111)).not.toThrow()
+  })
   it("throws on an unknown network", () => {
     expect(() => assertChainMatchesNetwork("staging", 1)).toThrow()
   })

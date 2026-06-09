@@ -12,9 +12,13 @@ export const NETWORK_CHAIN_IDS: Record<string, number> = {
 }
 
 export function assertChainMatchesNetwork(network: string, chainId: number): void {
+  // "sandbox" is local dev — its L1 chainId is environment-defined (anvil 31337,
+  // a Sepolia fork, etc.), so accept whatever chainId is configured. The strict
+  // match only guards the production-critical testnet/mainnet confusion.
+  if (network === "sandbox") return
   const expected = NETWORK_CHAIN_IDS[network]
   if (expected === undefined) {
-    throw new Error(`Unknown VITE_NETWORK "${network}" (expected "testnet" or "mainnet")`)
+    throw new Error(`Unknown VITE_NETWORK "${network}" (expected "sandbox", "testnet", or "mainnet")`)
   }
   if (expected !== chainId) {
     throw new Error(
