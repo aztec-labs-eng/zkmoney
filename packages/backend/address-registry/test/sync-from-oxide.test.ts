@@ -13,12 +13,13 @@ import {
 const L1_TOKEN = "0x163a94b604dfcee8fac53ea6d24db032e8f5cd6b"
 const L1_PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
 const L2_TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+const ENCLAVE_URL = "http://54.235.34.228:8080/rpc"
 
 function manifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     schemaVersion: "2",
     versions: {
-      v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN } },
+      v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL } },
     },
     ...overrides,
   }
@@ -45,11 +46,12 @@ function deployedFixture(): Record<string, unknown> {
 }
 
 describe("extractOxideAddresses", () => {
-  it("lifts the oxide-owned addresses for the pinned version", () => {
+  it("lifts the oxide-owned values for the pinned version", () => {
     expect(extractOxideAddresses(manifest(), "v4")).toEqual<OxideAddresses>({
       token: L1_TOKEN,
       portal: L1_PORTAL,
       l2Token: L2_TOKEN,
+      enclaveUrl: ENCLAVE_URL,
     })
   })
 
@@ -75,7 +77,9 @@ describe("extractOxideAddresses", () => {
   it("rejects malformed or missing addresses", () => {
     const bad = (field: string, value: unknown) => {
       const m = manifest({
-        versions: { v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, [field]: value } } },
+        versions: {
+          v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL, [field]: value } },
+        },
       })
       return () => extractOxideAddresses(m, "v4")
     }
@@ -85,17 +89,41 @@ describe("extractOxideAddresses", () => {
     expect(bad("l2Token", L1_TOKEN)).toThrow(/l2Token/) // 20-byte value in a 32-byte slot
     expect(bad("token", L2_TOKEN)).toThrow(/token/) // 32-byte value in a 20-byte slot
   })
+
+  it("rejects a missing or malformed enclaveUrl", () => {
+    const withEnclave = (value: unknown) =>
+      manifest({
+        versions: { v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, enclaveUrl: value } } },
+      })
+    expect(() => extractOxideAddresses(withEnclave(undefined), "v4")).toThrow(/enclaveUrl/)
+    expect(() => extractOxideAddresses(withEnclave(""), "v4")).toThrow(/enclaveUrl/)
+    expect(() => extractOxideAddresses(withEnclave("not-a-url"), "v4")).toThrow(/enclaveUrl/)
+    expect(() => extractOxideAddresses(withEnclave(" file:///etc/passwd"), "v4")).toThrow(/enclaveUrl/)
+  })
 })
 
 describe("applyOxideAddresses", () => {
-  const oxide: OxideAddresses = { token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN }
+  const oxide: OxideAddresses = { token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL }
 
-  it("patches exactly the four oxide-owned fields", () => {
+  it("patches exactly the oxide-owned fields", () => {
     const out = applyOxideAddresses(deployedFixture(), oxide) as any
     expect(out.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(out.l1Addresses.testnet.portal).toBe(L1_PORTAL)
     expect(out["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
     expect(out["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+    expect(out.enclave.testnet.url).toBe(ENCLAVE_URL)
+  })
+
+  it("creates the enclave section when the last-good file lacks one", () => {
+    const out = applyOxideAddresses(deployedFixture(), oxide) as any
+    expect(out.enclave).toEqual({ testnet: { url: ENCLAVE_URL } })
+  })
+
+  it("preserves other-network enclave entries when patching testnet", () => {
+    const withEnclave = { ...deployedFixture(), enclave: { mainnet: { url: "https://main/rpc" } } }
+    const out = applyOxideAddresses(withEnclave, oxide) as any
+    expect(out.enclave.mainnet.url).toBe("https://main/rpc")
+    expect(out.enclave.testnet.url).toBe(ENCLAVE_URL)
   })
 
   it("leaves every non-oxide field untouched", () => {
@@ -109,8 +137,8 @@ describe("applyOxideAddresses", () => {
     expect(out["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
     // assertedToken/USDC artifactHash (an oxide-adjacent field) is preserved; only .address.testnet changes.
     expect(out["0.0.1"].assertedToken.artifactHash).toBe("")
-    // Exactly the same set of top-level + version-block keys, nothing dropped or added.
-    expect(Object.keys(out).sort()).toEqual(["0.0.1", "l1Addresses"])
+    // Same top-level keys plus the new enclave section; nothing else dropped or added.
+    expect(Object.keys(out).sort()).toEqual(["0.0.1", "enclave", "l1Addresses"])
     expect(Object.keys(out["0.0.1"]).sort()).toEqual(
       ["USDC", "adminAccount", "assertedToken", "emailRegistry", "obsidionFPC", "passwordFPC", "sponsorFPC"].sort(),
     )
@@ -158,7 +186,7 @@ describe("syncFromOxide", () => {
       registryPath,
       fetchImpl: okFetch(manifest()),
     })
-    expect(applied).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN })
+    expect(applied).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL })
 
     const written = JSON.parse(readFileSync(registryPath, "utf8"))
     expect(written.l1Addresses.testnet.token).toBe(L1_TOKEN)
@@ -166,6 +194,7 @@ describe("syncFromOxide", () => {
     expect(written["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
     expect(written["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
     expect(written["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
+    expect(written.enclave.testnet.url).toBe(ENCLAVE_URL)
     // no temp file left behind
     expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
   })

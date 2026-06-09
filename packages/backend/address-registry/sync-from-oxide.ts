@@ -2,10 +2,13 @@ import { readFileSync, writeFileSync, renameSync, rmSync } from "fs"
 import { pathToFileURL } from "url"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
-// Pull oxide's per-version contract addresses into the served deployed-contracts.json.
+// Pull oxide's per-version contract addresses + enclave endpoint into the served
+// deployed-contracts.json.
 //
-// oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL:
-//   { "schemaVersion": "2", "versions": { "v4": { "current": { portal, token, l2Token } } } }
+// oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL.
+// `versions.<vN>.current` is the live tuple; the fields lifted here are:
+//   { "schemaVersion": "2",
+//     "versions": { "v4": { "current": { portal, token, l2Token, enclaveUrl } } } }
 //
 // This patches ONLY the oxide-owned fields of a pinned version into the testnet
 // slot. obsidion stays authoritative over its served file: factory, the FPCs,
@@ -16,10 +19,10 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // Run it before the registry box's rsync deploy, or on a cron on the box:
 //   OXIDE_ENV_REGISTRY_URL=https://.../testnet.json OXIDE_VERSION=v4 pnpm sync
 
-/** The network slot oxide addresses are mapped into. */
+/** The network slot oxide values are mapped into. */
 export const TARGET_NETWORK = "testnet"
 
-/** Oxide-owned addresses lifted from a single env-registry version. */
+/** Oxide-owned values lifted from a single env-registry version's `current` tuple. */
 export interface OxideAddresses {
   /** L1 ERC-20 token address (`l1Addresses.testnet.token`). */
   token: string
@@ -27,6 +30,8 @@ export interface OxideAddresses {
   portal: string
   /** L2 asserted-token address (`{assertedToken,USDC}.address.testnet`). */
   l2Token: string
+  /** Public TEE proxy /rpc endpoint for this version's enclave (`enclave.testnet.url`). */
+  enclaveUrl: string
 }
 
 export interface SyncOptions {
@@ -61,9 +66,25 @@ function requireAddress(value: unknown, pattern: RegExp, field: string): string 
   return value
 }
 
+function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value)
+    return protocol === "https:" || protocol === "http:"
+  } catch {
+    return false
+  }
+}
+
+function requireHttpUrlValue(value: unknown, field: string): string {
+  if (typeof value !== "string" || !isHttpUrl(value)) {
+    throw new Error(`oxide env registry: ${field} is missing or not a well-formed http(s) URL (got ${JSON.stringify(value)})`)
+  }
+  return value
+}
+
 /**
- * Validate an oxide env-registry manifest and lift the oxide-owned addresses for
- * a single pinned version. Throws on any structural or format problem so callers
+ * Validate an oxide env-registry manifest and lift the oxide-owned values for a
+ * single pinned version. Throws on any structural or format problem so callers
  * can fail closed.
  */
 export function extractOxideAddresses(manifest: unknown, version: string): OxideAddresses {
@@ -88,14 +109,17 @@ export function extractOxideAddresses(manifest: unknown, version: string): Oxide
     token: requireAddress(current.token, L1_ADDRESS, "token"),
     portal: requireAddress(current.portal, L1_ADDRESS, "portal"),
     l2Token: requireAddress(current.l2Token, L2_ADDRESS, "l2Token"),
+    enclaveUrl: requireHttpUrlValue(current.enclaveUrl, "enclaveUrl"),
   }
 }
 
 /**
- * Return a new deployed-contracts object with the four oxide-owned fields patched
- * into the target network slot. Pure — the input is never mutated. Throws if the
- * expected slots are absent so a malformed last-good file fails closed rather
- * than being silently restructured.
+ * Return a new deployed-contracts object with the oxide-owned fields patched into
+ * the target network slot: the four contract addresses plus the enclave endpoint
+ * (`enclave.<network>.url`). Pure — the input is never mutated. Throws if the
+ * contract-address slots are absent so a malformed last-good file fails closed
+ * rather than being silently restructured. The `enclave` section is created if
+ * absent, since it is new and may not exist in an older last-good file yet.
  */
 export function applyOxideAddresses(
   deployed: Record<string, unknown>,
@@ -123,6 +147,9 @@ export function applyOxideAddresses(
     }
   }
 
+  const enclave = isRecord(deployed.enclave) ? deployed.enclave : {}
+  const enclaveNetwork = isRecord(enclave[network]) ? (enclave[network] as Record<string, unknown>) : {}
+
   return {
     ...deployed,
     [contractVersion]: {
@@ -138,14 +165,18 @@ export function applyOxideAddresses(
         portal: oxide.portal,
       },
     },
+    enclave: {
+      ...enclave,
+      [network]: { ...enclaveNetwork, url: oxide.enclaveUrl },
+    },
   }
 }
 
 /**
- * Fetch oxide's env registry, patch the pinned version's oxide-owned addresses
- * into deployed-contracts.json, and write the result atomically (temp file +
- * rename). On any failure nothing is written and the error propagates, leaving
- * the last-good file in place. Returns the addresses that were applied.
+ * Fetch oxide's env registry, patch the pinned version's oxide-owned values into
+ * deployed-contracts.json, and write the result atomically (temp file + rename).
+ * On any failure nothing is written and the error propagates, leaving the
+ * last-good file in place. Returns the values that were applied.
  */
 export async function syncFromOxide(opts: SyncOptions): Promise<OxideAddresses> {
   const fetchImpl = opts.fetchImpl ?? fetch
@@ -187,14 +218,8 @@ function requireEnv(name: string): string {
 
 function requireHttpUrl(name: string): string {
   const value = requireEnv(name)
-  let parsed: URL
-  try {
-    parsed = new URL(value)
-  } catch {
-    throw new Error(`${name} is not a valid URL: ${JSON.stringify(value)}`)
-  }
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    throw new Error(`${name} must be an http(s) URL, got ${parsed.protocol}`)
+  if (!isHttpUrl(value)) {
+    throw new Error(`${name} must be an http(s) URL: ${JSON.stringify(value)}`)
   }
   return value
 }
@@ -212,9 +237,10 @@ async function main(): Promise<void> {
       registryPath,
     })
     console.log(`[sync-from-oxide] patched ${registryPath} (${TARGET_NETWORK})`)
-    console.log(`  l1 token:  ${oxide.token}`)
-    console.log(`  l1 portal: ${oxide.portal}`)
-    console.log(`  l2 token:  ${oxide.l2Token}`)
+    console.log(`  l1 token:    ${oxide.token}`)
+    console.log(`  l1 portal:   ${oxide.portal}`)
+    console.log(`  l2 token:    ${oxide.l2Token}`)
+    console.log(`  enclave url: ${oxide.enclaveUrl}`)
   } catch (error) {
     console.error(`[sync-from-oxide] aborted; ${registryPath} left unchanged: ${getErrorMessage(error)}`)
     process.exit(1)
