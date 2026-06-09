@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Authoritative security headers (HSTS, X-Frame-Options, frame-ancestors,
+      and the production CSP) are set at the CloudFront edge in IaC (Unit 7).
+      `frame-ancestors` / `X-Frame-Options` are header-only — browsers ignore
+      them in <meta>, so clickjacking protection lives at the edge, not here.
+      This meta CSP is the dev / defense-in-depth baseline; `connect-src` is
+      widened to the gateway + registry origins via Vite's %VITE_*% HTML env
+      replacement.
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL% %VITE_ADDRESS_REGISTRY_URL%; base-uri 'self'; form-action 'none'"
+    />
+    <title>Pay privately with Obsidion</title>
+    <!--
+      Open Graph tags are GENERIC, not per-name: a single static index.html
+      serves every {name}.zk.money subdomain, and the handle is only known to
+      client-side JS. Per-name unfurls would require edge rendering (out of v1
+      scope).
+    -->
+    <meta property="og:title" content="Pay privately with Obsidion" />
+    <meta
+      property="og:description"
+      content="Send crypto to an Obsidion user from any Ethereum wallet."
+    />
+    <meta property="og:type" content="website" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>
+      JavaScript is required to generate a fresh payment address. Get Obsidion on
+      the App Store to send and receive privately.
+    </noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
