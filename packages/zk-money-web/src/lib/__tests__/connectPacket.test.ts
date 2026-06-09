@@ -62,6 +62,7 @@ describe("isSupportedConnectVersion", () => {
     ["1.0:testnet", "testnet", true],
     ["1.0:mainnet", "testnet", false], // chain mismatch — cross-chain packet
     ["1.0", "testnet", false], // chain-less
+    ["1.0:testnet:extra", "testnet", false], // extra segments — outside the {format}:{chain} contract
     ["2.0:testnet", "testnet", false], // future format
     ["1.1:testnet", "testnet", false],
     ["", "testnet", false],
@@ -133,6 +134,7 @@ describe("parseConnectPayload (fail-closed)", () => {
     ["decimal amount", { version: "1.0:testnet", amount: "1.5" }],
     ["negative amount", { version: "1.0:testnet", amount: "-1" }],
     ["hex amount", { version: "1.0:testnet", amount: "0x1" }],
+    ["leading-zeros amount", { version: "1.0:testnet", amount: "007" }],
     ["numeric amount", { version: "1.0:testnet", amount: 5 }],
     ["79-digit amount", { version: "1.0:testnet", amount: "9".repeat(79) }],
     ["uint256 overflow amount", { version: "1.0:testnet", amount: (2n ** 256n).toString() }],

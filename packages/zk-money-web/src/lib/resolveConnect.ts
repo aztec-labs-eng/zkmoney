@@ -11,9 +11,12 @@ import { fetchConnectBlob as defaultFetchConnectBlob } from "./paylinkClient"
 import { decryptConnectBlob as defaultDecryptConnectBlob } from "./connectCrypto"
 import { parseConnectPayload, classifyConnectPayload } from "./connectPacket"
 
+// The fetch-layer `reason` (network / http_5xx / malformed) is deliberately
+// NOT threaded into the `error` arm: every name-less failure renders the same
+// retriable error view, and a named link never surfaces an error at all.
 export type ConnectResolution =
   | { kind: "embedded"; stealthAddress: `0x${string}`; amount?: string }
-  | { kind: "gateway" }
+  | { kind: "gateway" } // named links only — never produced when hasName is false
   | { kind: "download" }
   | { kind: "used" }
   | { kind: "error" }

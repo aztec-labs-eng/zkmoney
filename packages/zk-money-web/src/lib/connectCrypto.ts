@@ -20,6 +20,7 @@ import { sha256 } from "@noble/hashes/sha2"
 const GCM_KEY_SIZE = 32 // bytes — AES-256-GCM key (HKDF-expanded from the fragment key)
 const GCM_NONCE_SIZE = 12 // bytes — standard GCM nonce
 const GCM_TAG_SIZE = 16 // bytes — GCM auth tag (noble appends it to the ciphertext)
+const FRAGMENT_KEY_SIZE = 16 // bytes — the secret carried in the URL fragment
 const HKDF_INFO_AEAD = "handshake-connect:gcm" // domain separation for the AEAD key
 
 // One opaque error for every failure mode — no oracle distinguishing a bad
@@ -62,6 +63,9 @@ export function decryptConnectBlob(encryptedDataB64: string, keyB64url: string):
 
   // Must hold at least the nonce + the GCM auth tag.
   if (blob.length < GCM_NONCE_SIZE + GCM_TAG_SIZE) throw authError()
+  // A wrong-length key would fail GCM auth anyway (HKDF accepts any ikm
+  // length); reject it up front so the failure is cheap and unambiguous.
+  if (fragmentKey.length !== FRAGMENT_KEY_SIZE) throw authError()
 
   const aeadKey = hkdf(sha256, fragmentKey, undefined, HKDF_INFO_AEAD, GCM_KEY_SIZE)
   const nonce = blob.subarray(0, GCM_NONCE_SIZE)

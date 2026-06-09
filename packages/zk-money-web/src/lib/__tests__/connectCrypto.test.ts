@@ -44,6 +44,7 @@ describe("decryptConnectBlob", () => {
         "wrong fragment key",
         () => decryptConnectBlob(blobBase64, "AAAAAAAAAAAAAAAAAAAAAA"),
       ],
+      ["wrong-length fragment key (1 byte)", () => decryptConnectBlob(blobBase64, "AA")],
       ["blob shorter than nonce+tag", () => decryptConnectBlob(btoa("short"), fragmentKeyB64url)],
       ["empty blob", () => decryptConnectBlob("", fragmentKeyB64url)],
       ["non-base64 blob", () => decryptConnectBlob("!!!not-base64!!!", fragmentKeyB64url)],

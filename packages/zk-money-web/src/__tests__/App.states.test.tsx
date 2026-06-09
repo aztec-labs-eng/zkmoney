@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { render, screen, fireEvent, waitFor } from "@testing-library/react"
 import { App, type AppDeps } from "../App"
 
 const TOKEN = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
@@ -144,6 +144,81 @@ describe("App state machine (/connect packet path)", () => {
     await screen.findByTestId("stealth-qr")
     expect(replaceState).toHaveBeenCalled()
     replaceState.mockRestore()
+  })
+
+  it.each([
+    ["named /connect (gateway mode)", { ...connectLink, hostname: "alice.dev.zk.money" }],
+    ["/request (dormant)", { pathname: "/request", hash: "#h4ndle.k3y", hostname: "dev.zk.money" }],
+  ])("strips the fragment on %s — every link-bearing mode, not just embedded success", async (_name, over) => {
+    const replaceState = vi.spyOn(window.history, "replaceState")
+    render(
+      <App
+        deps={deps({
+          ...over,
+          resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }) as never,
+        })}
+      />,
+    )
+    await waitFor(() => expect(replaceState).toHaveBeenCalled())
+    replaceState.mockRestore()
+  })
+
+  it("strips the fragment on a name-less download/used/error outcome too", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState")
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: vi.fn().mockResolvedValue({ kind: "error" }) as never,
+        })}
+      />,
+    )
+    await screen.findByRole("button", { name: /try again/i })
+    expect(replaceState).toHaveBeenCalled()
+    replaceState.mockRestore()
+  })
+
+  it("an invalid (too-short) subdomain with a valid /connect link is treated name-less", async () => {
+    const resolve = vi.fn()
+    const resolveConnect = vi
+      .fn()
+      .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED })
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "ab.dev.zk.money",
+          resolve: resolve as never,
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    await screen.findByTestId("stealth-qr")
+    expect(resolve).not.toHaveBeenCalled()
+    expect(resolveConnect).toHaveBeenCalledWith(expect.objectContaining({ hasName: false }))
+  })
+
+  it("retry on a connect error re-invokes resolveConnect (the stripped fragment doesn't break it)", async () => {
+    const resolveConnect = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: "error" })
+      .mockResolvedValueOnce({ kind: "embedded", stealthAddress: EMBEDDED })
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    fireEvent.click(await screen.findByRole("button", { name: /try again/i }))
+    expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
+    expect(resolveConnect).toHaveBeenCalledTimes(2)
+    expect(resolveConnect).toHaveBeenLastCalledWith(
+      expect.objectContaining({ handle: "h4ndle", key: "k3y" }),
+    )
   })
 
   it("named /connect -> gateway for the name WITHOUT decrypting the packet (D2)", async () => {

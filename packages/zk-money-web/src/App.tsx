@@ -102,11 +102,21 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
       else if (link) mode = { kind: "connect", link }
       else mode = { kind: "none" }
 
-      return { ok: true as const, deps: d, mode }
+      // `link` is captured here, so the URL fragment is never needed again —
+      // the strip effect below can drop it for EVERY link-bearing mode.
+      return { ok: true as const, deps: d, mode, hadConnectLink: link !== null }
     } catch {
       return { ok: false as const }
     }
   }, [deps])
+
+  // Drop the decryption key from the URL/history as soon as the link is
+  // parsed — on every mode and outcome (named gateway, dormant /request,
+  // error, used), not just a successful decrypt. The handle+key live in
+  // `init`, so retry keeps working after the strip.
+  useEffect(() => {
+    if (init.ok && init.hadConnectLink) stripFragment()
+  }, [init])
 
   const [view, setView] = useState<View>(() => {
     if (!init.ok) return { kind: "error", handle: "", configError: true }
@@ -160,13 +170,15 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
         paylinkUrl: config.paylinkStorageUrl,
         handle: mode.link.handle,
         key: mode.link.key,
+        // Mode selection guarantees both of these for the connect arm (a
+        // request link became mode "request"; a valid tag became "gateway"),
+        // but derive them anyway so the invariants live in one place.
         hasName: false,
-        isRequest: false,
+        isRequest: mode.link.isRequest,
         network: config.network,
       }).then((r) => {
         if (cancelled) return
         if (r.kind === "embedded") {
-          stripFragment()
           setView({
             kind: "success",
             handle: null, // R6: never surface the paylink handle as an identity
@@ -182,9 +194,10 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
         } else if (r.kind === "error") {
           setView({ kind: "error", handle: null })
         } else {
-          // download — a valid packet with nothing payable on the web (and,
-          // defensively, the never-produced name-less `gateway` arm).
-          stripFragment()
+          // "download" — a valid packet with nothing payable on the web. The
+          // only other kind, "gateway", is unreachable with hasName: false
+          // (both the classifier and resolveConnect produce it only for named
+          // links) and degrades identically if that invariant ever breaks.
           setView({
             kind: "download",
             message: "This link opens in the Obsidion app. Get the app to connect privately.",

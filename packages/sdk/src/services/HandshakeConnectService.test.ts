@@ -259,10 +259,23 @@ describe("zk-money-web golden-vector parity (drift guard)", () => {
       "../../../zk-money-web/src/lib/__tests__/fixtures/connect-golden-vector.json",
       import.meta.url,
     )
-    const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as {
+    let raw: string
+    try {
+      raw = readFileSync(fixturePath, "utf8")
+    } catch {
+      throw new Error(
+        "zk-money-web golden-vector fixture not found — the drift guard needs the SPA " +
+          "package on disk. Regenerate via HandshakeConnectService.encrypt if it moved " +
+          "(see the LOCKSTEP comment in HandshakeConnectService.ts).",
+      )
+    }
+    const fixture = JSON.parse(raw) as {
       fragmentKeyB64url: string
       blobBase64: string
       expectedPayload: HandshakeConnectPayload
+    }
+    if (typeof fixture.fragmentKeyB64url !== "string" || typeof fixture.blobBase64 !== "string") {
+      throw new Error("Golden-vector fixture fields missing — regenerate connect-golden-vector.json")
     }
 
     // base64url -> base64 (mirror the service's fragment-key plumbing).

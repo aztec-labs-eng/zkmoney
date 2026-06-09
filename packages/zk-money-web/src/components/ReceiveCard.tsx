@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { QRCodeSVG } from "qrcode.react"
 import type { Address } from "viem"
 import { buildErc20TransferUriWithoutAmount } from "../lib/eip681"
@@ -30,12 +30,15 @@ export function ReceiveCard({
 }) {
   const uri = buildErc20TransferUriWithoutAmount({ token, chainId, to: depositAddress })
   const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle")
+  const copiedTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copiedTimer.current), [])
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(depositAddress)
       setCopied("ok")
-      window.setTimeout(() => setCopied("idle"), 2000)
+      window.clearTimeout(copiedTimer.current)
+      copiedTimer.current = window.setTimeout(() => setCopied("idle"), 2000)
     } catch {
       setCopied("fail")
     }

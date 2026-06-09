@@ -65,20 +65,21 @@ export function parseConnectLink(pathname: string, hash: string): ConnectLink | 
 
 // LOCKSTEP: duplicated from the mobile share/scan pair
 // (`packages/mobile/wallet-mobile/src/hooks/useQRHandshakeShare.core.ts`).
-export const CONNECT_FORMAT_VERSION = "1.0"
+const CONNECT_FORMAT_VERSION = "1.0"
 
 /**
- * A payload version `{format}:{chain}` is supported iff the format part equals
- * `CONNECT_FORMAT_VERSION` AND the chain part equals this page's configured
- * network. Unlike the mobile scanner (which gates only the format), the chain
- * IS gated here: this page renders an EIP-681 URI with its OWN config token +
- * chainId, so honoring a cross-chain packet would solicit payment on the wrong
- * chain. A chain-less or foreign version degrades (gateway / download), it
- * does not error — the packet is authentic, just uninterpretable here.
+ * A payload version `{format}:{chain}` is supported iff it is EXACTLY two
+ * colon-separated parts, the format part equals `CONNECT_FORMAT_VERSION`, and
+ * the chain part equals this page's configured network. Unlike the mobile
+ * scanner (which gates only the format), the chain IS gated here: this page
+ * renders an EIP-681 URI with its OWN config token + chainId, so honoring a
+ * cross-chain packet would solicit payment on the wrong chain. A chain-less,
+ * foreign, or extra-segmented version degrades (gateway / download), it does
+ * not error — the packet is authentic, just uninterpretable here.
  */
 export function isSupportedConnectVersion(version: string, network: string): boolean {
-  const [format, chain] = version.split(":")
-  return format === CONNECT_FORMAT_VERSION && chain !== undefined && chain === network
+  const parts = version.split(":")
+  return parts.length === 2 && parts[0] === CONNECT_FORMAT_VERSION && parts[1] === network
 }
 
 /* -------------------------------------------------------------------------- */
@@ -104,7 +105,9 @@ export interface ConnectPayload {
   memo?: string
 }
 
-const AMOUNT_REGEX = /^[0-9]+$/
+// Canonical base-unit integer: no leading zeros (a non-canonical "007" would
+// otherwise flow verbatim into an EIP-681 `uint256` when /request ships).
+const AMOUNT_REGEX = /^(0|[1-9][0-9]*)$/
 const UINT256_MAX = 2n ** 256n - 1n
 const MEMO_MAX_LENGTH = 500
 
@@ -173,15 +176,11 @@ export function classifyConnectPayload(
   opts: { hasName: boolean; isRequest: boolean; network: string },
 ): ConnectClassification {
   const { hasName, isRequest, network } = opts
+  const { stealthAddress } = payload
   const supported = isSupportedConnectVersion(payload.version, network)
-  const usableEmbedded =
-    supported && payload.stealthAddress !== undefined && (isRequest || !hasName)
 
-  if (usableEmbedded) {
-    const result: ConnectClassification = {
-      kind: "embedded",
-      stealthAddress: payload.stealthAddress!,
-    }
+  if (supported && stealthAddress !== undefined && (isRequest || !hasName)) {
+    const result: ConnectClassification = { kind: "embedded", stealthAddress }
     if (isRequest && payload.amount !== undefined) result.amount = payload.amount
     return result
   }
