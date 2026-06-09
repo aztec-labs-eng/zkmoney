@@ -128,12 +128,8 @@ button {
   gap: 0.35rem;
 }
 
-.cta {
-  color: var(--accent);
-  font-weight: 600;
-  text-decoration: none;
-}
-
-.cta:hover {
-  text-decoration: underline;
+.app-store-badge {
+  height: 44px;
+  width: auto;
+  display: inline-block;
 }
