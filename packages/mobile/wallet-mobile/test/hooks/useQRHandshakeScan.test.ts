@@ -7,8 +7,10 @@ import {
   navigateIdFor,
   isSupportedConnectVersion,
   mapResolveError,
+  matchesRegistry,
   ERR_CODE_USED,
   ERR_INVALID,
+  ERR_TAG_MISMATCH,
   ERR_SCAN_IN_FLIGHT,
   type QRHandshakeScanDeps,
   type ReentrancyGuard,
@@ -126,6 +128,103 @@ describe("runQRHandshakeScan (Unit 8 scanner flow)", () => {
         uuid: FIXED_UUID,
       }),
     )
+  })
+
+  it("registry: tag resolves and claims MATCH → contact verified:true, connect-back sent", async () => {
+    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(verifyTag).toHaveBeenCalledWith("alice")
+    expect(addOrMergeContact).toHaveBeenCalledWith(
+      expect.objectContaining({ tag: "alice", verified: true }),
+    )
+    expect(sendConnectBack).toHaveBeenCalledTimes(1)
+    expect(result.kind).toBe("handshake")
+  })
+
+  it("registry: tag resolves but L2 address MISMATCHES → reject, no add, no connect-back", async () => {
+    const verifyTag = vi.fn(async () => ({ l2Address: "0xNOTTHESHARER", xmtpAddress: SHARER_XMTP }))
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("registry: tag resolves but XMTP handle MISMATCHES → reject, no add, no connect-back", async () => {
+    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: "0ximposter" }))
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result).toEqual({ kind: "error", message: ERR_TAG_MISMATCH })
+    expect(addOrMergeContact).not.toHaveBeenCalled()
+    expect(sendConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("registry: tag NOT registered (null = non-discoverable) → add verified:false, connect-back sent", async () => {
+    const verifyTag = vi.fn(async () => null)
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(verifyTag).toHaveBeenCalledWith("alice")
+    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
+    expect(sendConnectBack).toHaveBeenCalledTimes(1)
+    expect(result.kind).toBe("handshake")
+  })
+
+  it("registry: transient failure (verifyTag throws) → FAIL OPEN, add verified:false, connect-back sent", async () => {
+    const verifyTag = vi.fn(async () => {
+      throw new Error("ens-gateway /resolve-l2 failed (503)")
+    })
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
+    expect(sendConnectBack).toHaveBeenCalledTimes(1)
+    expect(result.kind).toBe("handshake")
+  })
+
+  it("registry: name-less link → verify skipped (verifyTag not called), add verified:false", async () => {
+    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
+    const namelessLink = `zk.money/connect#${HANDLE}.${KEY}`
+
+    const result = await runQRHandshakeScan(namelessLink, deps)
+    await flush()
+
+    expect(verifyTag).not.toHaveBeenCalled()
+    expect(addOrMergeContact).toHaveBeenCalledWith(expect.objectContaining({ verified: false }))
+    expect(sendConnectBack).toHaveBeenCalledTimes(1)
+    expect(result.kind).toBe("handshake")
+  })
+
+  it("matchesRegistry: agreeing l2 + xmtp → match; either contradiction → mismatch; no overlap → indeterminate", () => {
+    expect(matchesRegistry(payload(), { l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP })).toBe(
+      "match",
+    )
+    // Case-insensitive agreement still matches.
+    expect(
+      matchesRegistry(payload(), {
+        l2Address: SHARER_L2.toUpperCase(),
+        xmtpAddress: SHARER_XMTP.toUpperCase(),
+      }),
+    ).toBe("match")
+    expect(matchesRegistry(payload(), { l2Address: "0xwrong" })).toBe("mismatch")
+    expect(matchesRegistry(payload(), { xmtpAddress: "0xwrong" })).toBe("mismatch")
+    // Record carries no comparable field → can't confirm, but nothing contradicted.
+    expect(matchesRegistry(payload(), {})).toBe("indeterminate")
   })
 
   it("edge: sharer already a contact → no-op add, connect-back still sent", async () => {

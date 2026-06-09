@@ -36,6 +36,13 @@ export const ERR_CODE_USED = "This code has already been used"
 export const ERR_CODE_EXPIRED = "This code has expired — ask for a new one"
 /** Decrypt / parse / MAC failure / unknown version → opaque "invalid". */
 export const ERR_INVALID = "Invalid QR code"
+/**
+ * The link's tag IS registered, but the connect's claimed address(es) don't
+ * match the registry (source of truth) — a spoof/forgery. We reject hard (no
+ * contact, no connect-back). A tag the registry doesn't know is NOT a mismatch
+ * (that's a non-discoverable user — allowed through unverified).
+ */
+export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
 
 /* -------------------------------------------------------------------------- */
 /*  Result types                                                              */
@@ -82,6 +89,16 @@ export interface QRHandshakeScanDeps {
   ownL2Address?: string
   /** Optional logger seam (defaults to console). */
   log?: (msg: string, ...args: unknown[]) => void
+  /**
+   * Authoritative registry forward-resolve for the link's tag. Resolves to the
+   * tag's registered identity, `null` when the tag isn't registered (404 /
+   * retired → the user is non-discoverable, which is fine), and THROWS on a
+   * transient failure (5xx / network) so the caller can fail open. MUST hit the
+   * registry directly (not a local-contact cache) so a previously-added
+   * malicious contact can't "confirm" itself. Optional: when absent the scan
+   * behaves as before (no cross-check).
+   */
+  verifyTag?: (tag: string) => Promise<{ l2Address?: string; xmtpAddress?: string } | null>
 }
 
 /* -------------------------------------------------------------------------- */
@@ -131,6 +148,7 @@ function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps)
 export function buildScannedContact(
   payload: HandshakeConnectPayload,
   linkName: string | undefined,
+  verified = false,
 ): Contact {
   const tag = linkName?.toLowerCase()
   const address = payload.l2Address ?? payload.xmtpHandle
@@ -139,9 +157,45 @@ export function buildScannedContact(
     address,
     addressKind: "aztec-l2",
     provenance: "qr-scan",
+    verified,
   }
   if (tag) contact.tag = tag
   return contact
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Registry cross-check (source-of-truth verification)                       */
+/* -------------------------------------------------------------------------- */
+
+export type RegistryMatch = "match" | "mismatch" | "indeterminate"
+
+/**
+ * Compare a decrypted connect payload against the registry's record for the
+ * link's tag:
+ *   • `mismatch`      — a claimed address contradicts the registry → a spoof.
+ *   • `match`         — at least one shared field agreed and none contradicted.
+ *   • `indeterminate` — no overlapping comparable field (can't confirm, but
+ *                       nothing was contradicted either).
+ *
+ * Both `l2Address` values are canonical (`AztecAddress.toString()`) and
+ * `xmtpHandle`/`xmtpAddress` are EVM addresses, so a lowercase compare is
+ * sufficient — no `@aztec/stdlib` runtime import needed here.
+ */
+export function matchesRegistry(
+  payload: HandshakeConnectPayload,
+  record: { l2Address?: string; xmtpAddress?: string },
+): RegistryMatch {
+  const lc = (s: string) => s.toLowerCase()
+  let compared = 0
+  if (payload.l2Address && record.l2Address) {
+    compared++
+    if (lc(payload.l2Address) !== lc(record.l2Address)) return "mismatch"
+  }
+  if (payload.xmtpHandle && record.xmtpAddress) {
+    compared++
+    if (lc(payload.xmtpHandle) !== lc(record.xmtpAddress)) return "mismatch"
+  }
+  return compared > 0 ? "match" : "indeterminate"
 }
 
 /**
@@ -201,10 +255,39 @@ export async function runQRHandshakeScan(
     return { kind: "self-scan" }
   }
 
+  // Cross-check the link's tag against the registry (source of truth). A
+  // discoverable tag whose claimed address(es) DON'T match is a spoof → reject.
+  // A tag the registry doesn't know (`null`) is non-discoverable → proceed
+  // unverified. A transient registry failure FAILS OPEN (proceed unverified) —
+  // the gateway is off the handshake critical path by design. Only runs when
+  // the link carries a tag AND a verifier is wired.
+  let verified = false
+  if (connect.name && deps.verifyTag) {
+    let record: { l2Address?: string; xmtpAddress?: string } | null = null
+    try {
+      record = await deps.verifyTag(connect.name)
+    } catch (err) {
+      log("[useQRHandshakeScan] tag verify unavailable — proceeding unverified", err)
+      record = null
+    }
+    if (record) {
+      const match = matchesRegistry(resolved, record)
+      if (match === "mismatch") {
+        log("[useQRHandshakeScan] registry mismatch — rejecting scan", {
+          tag: connect.name,
+          claimedXmtpHandle: resolved.xmtpHandle,
+          claimedL2Address: resolved.l2Address,
+        })
+        return { kind: "error", message: ERR_TAG_MISMATCH }
+      }
+      verified = match === "match"
+    }
+  }
+
   // Add the sharer (blocking — the contact must exist before we navigate).
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(buildScannedContact(resolved, connect.name))
+    contact = await deps.addOrMergeContact(buildScannedContact(resolved, connect.name, verified))
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
@@ -218,6 +301,7 @@ export async function runQRHandshakeScan(
     address: contact.address,
     addressKind: contact.addressKind,
     provenance: contact.provenance,
+    verified: contact.verified,
     sharerXmtpHandle: resolved.xmtpHandle,
     uuid: resolved.uuid,
   })
