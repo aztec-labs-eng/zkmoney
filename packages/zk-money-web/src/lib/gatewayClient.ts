@@ -1,56 +1,30 @@
-import { verifyMessage, keccak256, encodePacked, isAddress, getAddress } from "viem"
-
-export interface DepositResolution {
-  depositAddress: `0x${string}`
-  token: `0x${string}`
-  chainId: number
-}
+import { isAddress, getAddress } from "viem"
 
 export type ResolveResult =
-  | { kind: "ok"; data: DepositResolution }
+  | { kind: "ok"; depositAddress: `0x${string}` }
   | { kind: "not_found" }
   | { kind: "error"; reason: string }
 
 /**
- * Canonical signed tuple for the deposit-address response.
+ * Resolve a fresh stealth deposit address for `tag` from the gateway's
+ * mobile-friendly endpoint (the same `GET /deposit-address/:tag` the app's
+ * DepositAddressService uses). Never caches (plan R2 — every call mints a fresh
+ * address). Maps 200 -> ok, 404 -> not_found, everything else -> error.
  *
- * MUST match the gateway side byte-for-byte
- * (`packages/backend/ens-gateway/src/services/SigningService.ts`
- * `signDepositResponse`, Unit 6): the EIP-191 personal-sign of
- * `keccak256(abi.encodePacked(tag, depositAddress, token, chainId, expires))`.
+ * v1 trusts the gateway's response over HTTPS — the page only renders a payment
+ * address, and integrity is transport-level for now.
  *
- * `tag` is the normalized tag the client requested (the gateway normalizes
- * identically); any divergence makes verification fail closed.
- */
-export function depositDigest(
-  tag: string,
-  depositAddress: `0x${string}`,
-  token: `0x${string}`,
-  chainId: number,
-  expires: number,
-): `0x${string}` {
-  return keccak256(
-    encodePacked(
-      ["string", "address", "address", "uint256", "uint64"],
-      [tag, depositAddress, token, BigInt(chainId), BigInt(expires)],
-    ),
-  )
-}
-
-/**
- * Resolve a fresh stealth deposit address for `tag` from the gateway and verify
- * its signature before returning it. Never caches (plan R2 — every call mints a
- * fresh address). An unverifiable / expired / tampered response fails closed as
- * `error` so a substituted address is never rendered.
+ * FUTURE: resolve `{name}.zk.money` via viem's ENS CCIP-Read
+ * (`getEnsAddress` → the OffchainResolver + `/ccip`) so the stealth address is
+ * verified ON-CHAIN by the resolver contract rather than trusted from this HTTP
+ * response. That's the canonical ENS path and removes the need to trust the
+ * gateway here. See packages/backend/ens-gateway/src/routes/resolve.ts.
  */
 export async function resolveDepositAddress(opts: {
   gatewayUrl: string
   tag: string
-  signerAddress: `0x${string}`
-  nowSec?: number
 }): Promise<ResolveResult> {
-  const { gatewayUrl, tag, signerAddress } = opts
-  const now = opts.nowSec ?? Math.floor(Date.now() / 1000)
+  const { gatewayUrl, tag } = opts
 
   let res: Response
   try {
@@ -71,37 +45,10 @@ export async function resolveDepositAddress(opts: {
     return { kind: "error", reason: "malformed" }
   }
 
-  const b = (body ?? {}) as Record<string, unknown>
-  const { depositAddress, token, chainId, expires, signature } = b
-
-  if (
-    typeof depositAddress !== "string" ||
-    !isAddress(depositAddress) ||
-    typeof token !== "string" ||
-    !isAddress(token) ||
-    typeof chainId !== "number" ||
-    typeof expires !== "number" ||
-    typeof signature !== "string"
-  ) {
+  const depositAddress = (body as { depositAddress?: unknown })?.depositAddress
+  if (typeof depositAddress !== "string" || !isAddress(depositAddress)) {
     return { kind: "error", reason: "malformed" }
   }
 
-  if (expires <= now) return { kind: "error", reason: "expired" }
-
-  let valid = false
-  try {
-    valid = await verifyMessage({
-      address: signerAddress,
-      message: { raw: depositDigest(tag, depositAddress, token, chainId, expires) },
-      signature: signature as `0x${string}`,
-    })
-  } catch {
-    return { kind: "error", reason: "bad_signature" }
-  }
-  if (!valid) return { kind: "error", reason: "signer_mismatch" }
-
-  return {
-    kind: "ok",
-    data: { depositAddress: getAddress(depositAddress), token: getAddress(token), chainId },
-  }
+  return { kind: "ok", depositAddress: getAddress(depositAddress) }
 }

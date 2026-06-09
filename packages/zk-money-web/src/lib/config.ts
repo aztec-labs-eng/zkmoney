@@ -32,7 +32,7 @@ export interface AppConfig {
   baseDomain: string
   network: string
   chainId: number
-  signerAddress: `0x${string}`
+  tokenAddress: `0x${string}`
 }
 
 function required(value: string | undefined, name: string): string {
@@ -51,6 +51,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
     baseDomain: required(env.VITE_BASE_DOMAIN, "VITE_BASE_DOMAIN"),
     network,
     chainId,
-    signerAddress: required(env.VITE_SIGNER_ADDRESS, "VITE_SIGNER_ADDRESS") as `0x${string}`,
+    tokenAddress: required(env.VITE_TOKEN_ADDRESS, "VITE_TOKEN_ADDRESS") as `0x${string}`,
   }
 }

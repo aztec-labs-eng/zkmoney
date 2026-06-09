@@ -18,7 +18,6 @@ import { createDepositAddressRouter } from "../../../src/routes/depositAddress.j
 import type { IUserStore, TagResolution } from "../../../src/stores/IUserStore.js"
 import type { StealthAddressService } from "../../../src/services/StealthAddressService.js"
 import type { IStealthAddressStore } from "../../../src/stores/IStealthAddressStore.js"
-import type { SigningService } from "../../../src/services/SigningService.js"
 import type { GatewayConfig } from "../../../src/utils/config.js"
 
 // ── Test constants ──────────────────────────────────────────────────────────
@@ -61,16 +60,7 @@ const stealthService = { generate: mockGenerate } as unknown as StealthAddressSe
 const mockGetPending = vi.fn().mockResolvedValue([])
 const stealthStore = { getPendingAddresses: mockGetPending } as unknown as IStealthAddressStore
 
-const mockSign = vi.fn().mockResolvedValue(("0x" + "ab".repeat(65)) as `0x${string}`)
-const signingService = { signDepositResponse: mockSign } as unknown as SigningService
-
-const TEST_TOKEN = ("0x" + "11".repeat(20)) as `0x${string}`
-const TEST_CONFIG = {
-  rollupId: TEST_ROLLUP_ID,
-  tokenAddress: TEST_TOKEN,
-  l1ChainId: 11155111n,
-  responseTtl: 300,
-} as unknown as GatewayConfig
+const TEST_CONFIG = { rollupId: TEST_ROLLUP_ID } as unknown as GatewayConfig
 
 // ── Server ──────────────────────────────────────────────────────────────────
 
@@ -81,7 +71,7 @@ beforeAll(async () => {
   const app = express()
   app.use(
     "/",
-    createDepositAddressRouter(userStore, stealthService, stealthStore, signingService, TEST_CONFIG),
+    createDepositAddressRouter(userStore, stealthService, stealthStore, TEST_CONFIG),
   )
 
   await new Promise<void>((resolve) => {
@@ -360,23 +350,12 @@ describe("createDepositAddressRouter GET /:tag", () => {
       mockGenerate.mockReturnValue({ depositAddress: TEST_DEPOSIT_ADDRESS })
     })
 
-    it("returns a signed body (token, chainId, expires, signature) with no-store", async () => {
+    it("returns { depositAddress } with Cache-Control: no-store", async () => {
       const res = await get(TEST_TAG)
       expect(res.status).toBe(200)
       expect(res.headers.get("cache-control")).toBe("no-store")
       const body = await res.json()
       expect(body.depositAddress).toBe(TEST_DEPOSIT_ADDRESS)
-      expect(body.token).toBe(TEST_TOKEN)
-      expect(body.chainId).toBe(11155111)
-      expect(typeof body.expires).toBe("number")
-      expect(body.signature).toMatch(/^0x/)
-      expect(mockSign).toHaveBeenCalledWith(
-        TEST_TAG,
-        TEST_DEPOSIT_ADDRESS,
-        TEST_TOKEN,
-        11155111n,
-        expect.any(BigInt),
-      )
     })
   })
 

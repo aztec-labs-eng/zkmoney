@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react"
 import { loadConfig, type AppConfig } from "./lib/config"
 import { parseSubdomainTag } from "./lib/subdomain"
 import { validateTag } from "./lib/tag"
-import { resolveDepositAddress, type DepositResolution } from "./lib/gatewayClient"
+import { resolveDepositAddress } from "./lib/gatewayClient"
 import { ReceiveCard } from "./components/ReceiveCard"
 import { NotFound } from "./components/NotFound"
 import { ErrorState } from "./components/ErrorState"
@@ -26,9 +26,11 @@ function buildDefaultDeps(): AppDeps {
   }
 }
 
+type SuccessData = { depositAddress: `0x${string}`; token: `0x${string}`; chainId: number }
+
 type View =
   | { kind: "loading"; handle: string }
-  | { kind: "success"; handle: string; data: DepositResolution }
+  | { kind: "success"; handle: string; data: SuccessData }
   | { kind: "not_found"; handle: string | null }
   | { kind: "error"; handle: string; configError?: boolean }
 
@@ -60,23 +62,23 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
     let cancelled = false
     setView({ kind: "loading", handle: tag })
 
-    resolve({ gatewayUrl: config.gatewayUrl, tag, signerAddress: config.signerAddress }).then(
-      (r) => {
-        if (cancelled) return
-        if (r.kind === "ok") {
-          // The signed chainId must match the chain this page is built for.
-          if (r.data.chainId !== config.chainId) {
-            setView({ kind: "error", handle: tag })
-          } else {
-            setView({ kind: "success", handle: tag, data: r.data })
-          }
-        } else if (r.kind === "not_found") {
-          setView({ kind: "not_found", handle: tag })
-        } else {
-          setView({ kind: "error", handle: tag })
-        }
-      },
-    )
+    resolve({ gatewayUrl: config.gatewayUrl, tag }).then((r) => {
+      if (cancelled) return
+      if (r.kind === "ok") {
+        // Token + chainId for the EIP-681 QR come from config (the gateway
+        // returns only the address). FUTURE: both come from on-chain ENS
+        // CCIP-Read resolution — see lib/gatewayClient.ts.
+        setView({
+          kind: "success",
+          handle: tag,
+          data: { depositAddress: r.depositAddress, token: config.tokenAddress, chainId: config.chainId },
+        })
+      } else if (r.kind === "not_found") {
+        setView({ kind: "not_found", handle: tag })
+      } else {
+        setView({ kind: "error", handle: tag })
+      }
+    })
 
     return () => {
       cancelled = true

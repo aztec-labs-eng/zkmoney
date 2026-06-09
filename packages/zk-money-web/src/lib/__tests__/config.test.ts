@@ -21,11 +21,10 @@ describe("assertChainMatchesNetwork", () => {
 
 const ENV: Record<string, string | undefined> = {
   VITE_GATEWAY_URL: "https://ens.dev.zk.money",
-  VITE_ADDRESS_REGISTRY_URL: "https://addresses.dev.zk.money",
   VITE_BASE_DOMAIN: "dev.zk.money",
   VITE_NETWORK: "testnet",
   VITE_L1_CHAIN_ID: "11155111",
-  VITE_SIGNER_ADDRESS: "0x1111111111111111111111111111111111111111",
+  VITE_TOKEN_ADDRESS: "0x1111111111111111111111111111111111111111",
 }
 
 describe("loadConfig", () => {

@@ -2,18 +2,17 @@
  * Deposit Address Endpoint
  *
  * GET /deposit-address/:tag — generates a fresh stealth deposit address for a
- * registered user and returns it SIGNED so the zk.money web page can verify the
- * address before rendering it as a QR.
+ * registered user. The mobile client and the zk.money web page both poll this.
+ * Returns 404 if the tag isn't registered or has no stealth keys.
  *
- * Response: { depositAddress, token, chainId, expires, signature } where the
- * signature is the gateway signer's EIP-191 sign of
- * keccak256(abi.encodePacked(tag, depositAddress, token, chainId, expires)) —
- * the SPA recovers it and checks it equals the pinned signer (see
- * packages/zk-money-web/src/lib/gatewayClient.ts). Served `Cache-Control:
- * no-store` so no CDN/proxy returns one visitor's address to another (R2).
+ * v1 returns the bare `{ depositAddress }` (unsigned). The web page trusts it
+ * over HTTPS. FUTURE: the page resolves `{name}.zk.money` via on-chain ENS
+ * CCIP-Read (see ./resolve.ts) so the address is verified by the resolver
+ * contract rather than trusted from this response.
  *
- * Requires the user to have registered stealth keys; 404 otherwise. A per-tag
- * cap on outstanding pending rows backstops anonymous minting (429).
+ * Served `Cache-Control: no-store` so no CDN/proxy returns one visitor's address
+ * to another (R2). A per-tag cap on outstanding pending rows backstops the
+ * anonymous, public minting surface (429).
  */
 
 import { Router, type Request, type Response } from "express"
@@ -21,7 +20,6 @@ import { Router, type Request, type Response } from "express"
 import type { IUserStore } from "../stores/IUserStore.js"
 import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
-import type { SigningService } from "../services/SigningService.js"
 import type { GatewayConfig } from "../utils/config.js"
 import { validateRequest } from "../middleware/validation.js"
 import {
@@ -42,7 +40,6 @@ export function createDepositAddressRouter(
   userStore: IUserStore,
   stealthService: StealthAddressService,
   stealthStore: IStealthAddressStore,
-  signingService: SigningService,
   config: GatewayConfig,
 ): Router {
   const router = Router()
@@ -52,8 +49,6 @@ export function createDepositAddressRouter(
     validateRequest(depositAddressParamsSchema, "params"),
     async (req: Request<DepositAddressParams>, res: Response) => {
       try {
-        // Normalized by the validation middleware (strips @ / .zk.money,
-        // lowercases) — this is the exact string the signature is computed over.
         const { tag } = req.params
 
         const resolution = await userStore.resolveTag(tag, config.rollupId)
@@ -84,22 +79,8 @@ export function createDepositAddressRouter(
           resolution.refundBasePublicKey as `0x${string}`,
         )
 
-        // Sign the response so the SPA can verify the address before rendering.
-        // Wall-clock expiry (matches the SPA's Date.now() check), not the L1
-        // block timestamp the CCIP path uses.
-        const token = config.tokenAddress
-        const chainId = Number(config.l1ChainId)
-        const expires = Math.floor(Date.now() / 1000) + config.responseTtl
-        const signature = await signingService.signDepositResponse(
-          tag,
-          stealth.depositAddress,
-          token,
-          BigInt(chainId),
-          BigInt(expires),
-        )
-
         res.setHeader("Cache-Control", "no-store")
-        res.json({ depositAddress: stealth.depositAddress, token, chainId, expires, signature })
+        res.json({ depositAddress: stealth.depositAddress })
       } catch (err) {
         console.error("[GET /deposit-address/:tag] error:", err)
         res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
