@@ -8,13 +8,13 @@ interface PaylinkData {
 }
 
 /**
- * Handshake-blob record (QR / link contact handshake — Unit 1).
+ * Handshake-connect record (QR / link contact handshake — Unit 1).
  *
  * The server stores ONLY ciphertext + the deletion-key commitment + TTL
  * bookkeeping. It never sees the decryption key (carried in the link fragment)
  * or the plaintext. `commitment = SHA-256(deletionKey || handle)`, hex.
  */
-interface BlobData {
+interface ConnectData {
   encryptedData: string
   commitment: string
   createdAt: number
@@ -22,19 +22,19 @@ interface BlobData {
 }
 
 /**
- * Result of an authenticated blob delete. `deleted` means a live blob was
+ * Result of an authenticated connect delete. `deleted` means a live connect was
  * removed; `alreadyGone` means there was nothing to delete (idempotent
  * terminal — NOT an error). `forbidden` means the presented proof did not
- * match the stored commitment (or the blob is present but the key is wrong).
+ * match the stored commitment (or the connect is present but the key is wrong).
  */
-type DeleteBlobResult = "deleted" | "alreadyGone" | "forbidden"
+type DeleteConnectResult = "deleted" | "alreadyGone" | "forbidden"
 
-// Default + clamp bounds for blob TTL. The handshake connect-back must arrive
+// Default + clamp bounds for connect TTL. The handshake connect-back must arrive
 // within the TTL window, so the floor is generous; the ceiling stops a client
-// pinning a blob forever.
-const DEFAULT_BLOB_TTL_MS = 3 * 24 * 60 * 60 * 1000 // 3 days
-const MIN_BLOB_TTL_MS = 60 * 1000 // 1 minute
-const MAX_BLOB_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
+// pinning a connect forever.
+const DEFAULT_CONNECT_TTL_MS = 3 * 24 * 60 * 60 * 1000 // 3 days
+const MIN_CONNECT_TTL_MS = 60 * 1000 // 1 minute
+const MAX_CONNECT_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
 // This is simple MVP before we commit to a DB.
 //
@@ -53,11 +53,11 @@ const MAX_BLOB_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
 
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
-  private static blobs: Map<string, BlobData> = new Map()
+  private static connects: Map<string, ConnectData> = new Map()
   private static network = process.env.NETWORK || "sandbox"
   private static dataDir = path.join(process.cwd(), "data", PaylinkStore.network)
   private static dataFile = path.join(PaylinkStore.dataDir, "paylinks.json")
-  private static blobFile = path.join(PaylinkStore.dataDir, "blobs.json")
+  private static connectFile = path.join(PaylinkStore.dataDir, "connects.json")
   private static initialized = false
 
   private static saveToDisk() {
@@ -75,14 +75,14 @@ class PaylinkStore {
     console.log("Paylink data saved to disk")
   }
 
-  private static saveBlobsToDisk() {
+  private static saveConnectsToDisk() {
     if (!fs.existsSync(this.dataDir)) {
       fs.mkdirSync(this.dataDir, { recursive: true })
     }
 
-    const blobData: Record<string, BlobData> = {}
-    for (const [handle, data] of this.blobs.entries()) {
-      blobData[handle] = {
+    const connectData: Record<string, ConnectData> = {}
+    for (const [handle, data] of this.connects.entries()) {
+      connectData[handle] = {
         encryptedData: data.encryptedData,
         commitment: data.commitment,
         createdAt: data.createdAt,
@@ -90,13 +90,13 @@ class PaylinkStore {
       }
     }
 
-    fs.writeFileSync(this.blobFile, JSON.stringify(blobData, null, 2))
+    fs.writeFileSync(this.connectFile, JSON.stringify(connectData, null, 2))
   }
 
-  private static normalizeBlobData(data: unknown): BlobData | null {
+  private static normalizeConnectData(data: unknown): ConnectData | null {
     if (!data || typeof data !== "object") return null
 
-    const candidate = data as Partial<BlobData>
+    const candidate = data as Partial<ConnectData>
     if (
       typeof candidate.encryptedData !== "string" ||
       typeof candidate.commitment !== "string" ||
@@ -130,15 +130,15 @@ class PaylinkStore {
         console.log(`Loaded ${this.paylinks.size} paylinks from disk`)
       }
 
-      if (fs.existsSync(this.blobFile)) {
-        const blobData = JSON.parse(fs.readFileSync(this.blobFile, "utf8"))
-        for (const [handle, data] of Object.entries(blobData)) {
-          const normalized = this.normalizeBlobData(data)
+      if (fs.existsSync(this.connectFile)) {
+        const connectData = JSON.parse(fs.readFileSync(this.connectFile, "utf8"))
+        for (const [handle, data] of Object.entries(connectData)) {
+          const normalized = this.normalizeConnectData(data)
           if (normalized) {
-            this.blobs.set(handle, normalized)
+            this.connects.set(handle, normalized)
           }
         }
-        console.log(`Loaded ${this.blobs.size} blobs from disk`)
+        console.log(`Loaded ${this.connects.size} connects from disk`)
       }
 
       this.initialized = true
@@ -197,7 +197,7 @@ class PaylinkStore {
   }
 
   /* ------------------------------------------------------------------ */
-  /*  Handshake-blob store (delete-auth + TTL)                          */
+  /*  Handshake-connect store (delete-auth + TTL)                          */
   /* ------------------------------------------------------------------ */
 
   /**
@@ -205,106 +205,106 @@ class PaylinkStore {
    * absent.
    */
   private static resolveTtlMs(ttlMs?: number): number {
-    if (ttlMs === undefined) return DEFAULT_BLOB_TTL_MS
-    return Math.min(Math.max(ttlMs, MIN_BLOB_TTL_MS), MAX_BLOB_TTL_MS)
+    if (ttlMs === undefined) return DEFAULT_CONNECT_TTL_MS
+    return Math.min(Math.max(ttlMs, MIN_CONNECT_TTL_MS), MAX_CONNECT_TTL_MS)
   }
 
   /**
-   * Remove every blob whose TTL has elapsed. Returns the number swept. Called
+   * Remove every connect whose TTL has elapsed. Returns the number swept. Called
    * lazily on every read/write path (and exposed for an explicit sweep timer).
    */
-  static sweepExpiredBlobs(now: number = Date.now()): number {
+  static sweepExpiredConnects(now: number = Date.now()): number {
     this.ensureInitialized()
 
     let swept = 0
-    for (const [handle, data] of this.blobs.entries()) {
+    for (const [handle, data] of this.connects.entries()) {
       if (data.expiresAt <= now) {
-        this.blobs.delete(handle)
+        this.connects.delete(handle)
         swept++
       }
     }
 
     if (swept > 0) {
-      this.saveBlobsToDisk()
+      this.saveConnectsToDisk()
     }
 
     return swept
   }
 
   /**
-   * Store a handshake blob. Sweeps expired blobs before inserting. The server
+   * Store a handshake connect. Sweeps expired connects before inserting. The server
    * never sees the decryption key/plaintext — only ciphertext + the
    * deletion-key commitment + TTL metadata.
    */
-  static storeBlob(params: {
+  static storeConnect(params: {
     handle: string
     encryptedData: string
     commitment: string
     ttlMs?: number
   }): { expiresAt: number } {
     this.ensureInitialized()
-    this.sweepExpiredBlobs()
+    this.sweepExpiredConnects()
 
     const now = Date.now()
     const expiresAt = now + this.resolveTtlMs(params.ttlMs)
 
-    this.blobs.set(params.handle, {
+    this.connects.set(params.handle, {
       encryptedData: params.encryptedData,
       commitment: params.commitment,
       createdAt: now,
       expiresAt,
     })
 
-    this.saveBlobsToDisk()
+    this.saveConnectsToDisk()
 
     return { expiresAt }
   }
 
   /**
-   * Fetch a blob's ciphertext by handle. Returns null if absent or expired
-   * (an expired blob is swept and treated as gone).
+   * Fetch a connect's ciphertext by handle. Returns null if absent or expired
+   * (an expired connect is swept and treated as gone).
    */
-  static getBlob(handle: string): string | null {
+  static getConnect(handle: string): string | null {
     this.ensureInitialized()
 
-    const data = this.blobs.get(handle)
+    const data = this.connects.get(handle)
     if (!data) return null
 
     if (data.expiresAt <= Date.now()) {
-      this.blobs.delete(handle)
-      this.saveBlobsToDisk()
+      this.connects.delete(handle)
+      this.saveConnectsToDisk()
       return null
     }
 
     return data.encryptedData
   }
 
-  static hasBlob(handle: string): boolean {
-    return this.getBlob(handle) !== null
+  static hasConnect(handle: string): boolean {
+    return this.getConnect(handle) !== null
   }
 
   /**
-   * Authenticated, idempotent, replay-safe blob delete.
+   * Authenticated, idempotent, replay-safe connect delete.
    *
    * The caller presents `(deletionKey, handle)`. We recompute
    * `SHA-256(deletionKey || handle)` and compare it constant-time against the
    * stored commitment. Binding the commitment to the handle means a captured
-   * delete-proof cannot be replayed against a *different* blob later uploaded
+   * delete-proof cannot be replayed against a *different* connect later uploaded
    * under the same handle (its commitment will differ).
    *
-   * - blob absent / already expired  -> "alreadyGone" (idempotent terminal)
-   * - proof mismatches the commitment -> "forbidden" (blob left intact)
+   * - connect absent / already expired  -> "alreadyGone" (idempotent terminal)
+   * - proof mismatches the commitment -> "forbidden" (connect left intact)
    * - proof matches                   -> "deleted"
    */
-  static deleteBlob(handle: string, deletionKey: string): DeleteBlobResult {
+  static deleteConnect(handle: string, deletionKey: string): DeleteConnectResult {
     this.ensureInitialized()
 
-    const data = this.blobs.get(handle)
+    const data = this.connects.get(handle)
 
-    // Treat an expired blob as already gone (idempotent terminal).
+    // Treat an expired connect as already gone (idempotent terminal).
     if (data && data.expiresAt <= Date.now()) {
-      this.blobs.delete(handle)
-      this.saveBlobsToDisk()
+      this.connects.delete(handle)
+      this.saveConnectsToDisk()
       return "alreadyGone"
     }
 
@@ -323,14 +323,14 @@ class PaylinkStore {
       return "forbidden"
     }
 
-    this.blobs.delete(handle)
-    this.saveBlobsToDisk()
+    this.connects.delete(handle)
+    this.saveConnectsToDisk()
     return "deleted"
   }
 
-  static getBlobCount(): number {
+  static getConnectCount(): number {
     this.ensureInitialized()
-    return this.blobs.size
+    return this.connects.size
   }
 
   /**
@@ -349,7 +349,7 @@ class PaylinkStore {
   // For testing: clear all paylinks
   static clearAll(): void {
     this.paylinks.clear()
-    this.blobs.clear()
+    this.connects.clear()
     this.initialized = false
 
     // Also remove disk files if they exist. Use `force` so a concurrent
@@ -357,7 +357,7 @@ class PaylinkStore {
     // already removed the file doesn't trip a TOCTOU ENOENT race between the
     // existence check and the unlink.
     fs.rmSync(this.dataFile, { force: true })
-    fs.rmSync(this.blobFile, { force: true })
+    fs.rmSync(this.connectFile, { force: true })
   }
 }
 

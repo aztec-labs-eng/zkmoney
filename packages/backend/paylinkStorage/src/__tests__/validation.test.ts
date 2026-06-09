@@ -7,8 +7,8 @@ import {
   handleSchema,
   commitmentSchema,
   deletionKeySchema,
-  storeBlobSchema,
-  deleteBlobBodySchema,
+  storeConnectSchema,
+  deleteConnectBodySchema,
 } from "../validation/schemas.js"
 import { ZodError } from "zod"
 import * as crypto from "crypto"
@@ -197,7 +197,7 @@ describe("Validation Schemas", () => {
   })
 
   /* ---------------------------------------------------------------------- */
-  /*  Handshake-blob schemas (Unit 1)                                       */
+  /*  Handshake-connect schemas (Unit 1)                                       */
   /* ---------------------------------------------------------------------- */
 
   const randomHex = (bytes: number) => crypto.randomBytes(bytes).toString("hex")
@@ -248,7 +248,7 @@ describe("Validation Schemas", () => {
     })
   })
 
-  describe("storeBlobSchema", () => {
+  describe("storeConnectSchema", () => {
     const valid = () => {
       const handle = randomHex(16)
       const deletionKey = randomHex(16)
@@ -264,46 +264,56 @@ describe("Validation Schemas", () => {
       }
     }
 
-    it("accepts a valid store-blob body without a device id", () => {
-      expect(() => storeBlobSchema.parse(valid())).not.toThrow()
+    it("accepts a valid store-connect body", () => {
+      expect(() => storeConnectSchema.parse(valid())).not.toThrow()
     })
 
-    it("strips a legacy extra device id field", () => {
-      const parsed = storeBlobSchema.parse({
-        ...valid(),
-        deviceId: "device-aaaaaaaa",
-      })
-      expect(parsed).not.toHaveProperty("deviceId")
+    it("rejects a legacy extra device id field", () => {
+      expect(() =>
+        storeConnectSchema.parse({
+          ...valid(),
+          deviceId: "device-aaaaaaaa",
+        }),
+      ).toThrow(ZodError)
+    })
+
+    it("rejects unknown extra fields", () => {
+      expect(() =>
+        storeConnectSchema.parse({
+          ...valid(),
+          extra: "nope",
+        }),
+      ).toThrow(ZodError)
     })
 
     it("accepts an optional ttlMs", () => {
-      expect(() => storeBlobSchema.parse({ ...valid(), ttlMs: 60_000 })).not.toThrow()
+      expect(() => storeConnectSchema.parse({ ...valid(), ttlMs: 60_000 })).not.toThrow()
     })
 
     it("rejects a negative ttlMs", () => {
-      expect(() => storeBlobSchema.parse({ ...valid(), ttlMs: -1 })).toThrow(ZodError)
+      expect(() => storeConnectSchema.parse({ ...valid(), ttlMs: -1 })).toThrow(ZodError)
     })
 
     it("rejects ciphertext exceeding the 1MB schema cap", () => {
       expect(() =>
-        storeBlobSchema.parse({ ...valid(), encryptedData: "A".repeat(1000001) }),
+        storeConnectSchema.parse({ ...valid(), encryptedData: "A".repeat(1000001) }),
       ).toThrow(/maximum size/)
     })
 
     it("rejects a missing commitment", () => {
       const body = valid() as Record<string, unknown>
       delete body.commitment
-      expect(() => storeBlobSchema.parse(body)).toThrow(ZodError)
+      expect(() => storeConnectSchema.parse(body)).toThrow(ZodError)
     })
   })
 
-  describe("deleteBlobBodySchema", () => {
+  describe("deleteConnectBodySchema", () => {
     it("accepts a valid deletion key", () => {
-      expect(() => deleteBlobBodySchema.parse({ deletionKey: randomHex(16) })).not.toThrow()
+      expect(() => deleteConnectBodySchema.parse({ deletionKey: randomHex(16) })).not.toThrow()
     })
 
     it("rejects a missing deletion key", () => {
-      expect(() => deleteBlobBodySchema.parse({})).toThrow(ZodError)
+      expect(() => deleteConnectBodySchema.parse({})).toThrow(ZodError)
     })
   })
 })

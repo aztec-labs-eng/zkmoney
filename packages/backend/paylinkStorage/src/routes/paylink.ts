@@ -6,16 +6,16 @@ import { validateRequest } from "../middleware/validation.js"
 import {
   storePaylinkSchema,
   getPaylinkParamsSchema,
-  storeBlobSchema,
-  getBlobParamsSchema,
-  deleteBlobParamsSchema,
-  deleteBlobBodySchema,
+  storeConnectSchema,
+  getConnectParamsSchema,
+  deleteConnectParamsSchema,
+  deleteConnectBodySchema,
   type StorePaylinkRequest,
   type GetPaylinkParams,
-  type StoreBlobRequest,
-  type GetBlobParams,
-  type DeleteBlobParams,
-  type DeleteBlobBody,
+  type StoreConnectRequest,
+  type GetConnectParams,
+  type DeleteConnectParams,
+  type DeleteConnectBody,
 } from "../validation/schemas.js"
 
 const router: Router = express.Router()
@@ -69,15 +69,15 @@ const getPaylinkHandler: RequestHandler = async (req, res, next) => {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Handshake-blob handlers (delete-auth + TTL — Unit 1)                      */
+/*  Handshake-connect handlers (delete-auth + TTL — Unit 1)                   */
 /* -------------------------------------------------------------------------- */
 
-// Store an encrypted handshake blob (ciphertext + deletion-key commitment).
-const storeBlobHandler: RequestHandler = async (req, res, next) => {
-  const { handle, encryptedData, commitment, ttlMs } = req.body as StoreBlobRequest
+// Store an encrypted handshake connect (ciphertext + deletion-key commitment).
+const storeConnectHandler: RequestHandler = async (req, res, next) => {
+  const { handle, encryptedData, commitment, ttlMs } = req.body as StoreConnectRequest
 
   try {
-    const { expiresAt } = PaylinkStore.storeBlob({
+    const { expiresAt } = PaylinkStore.storeConnect({
       handle,
       encryptedData,
       commitment,
@@ -88,27 +88,27 @@ const storeBlobHandler: RequestHandler = async (req, res, next) => {
       success: true,
       handle,
       expiresAt,
-      message: "Blob stored successfully",
+      message: "Connect stored successfully",
     })
   } catch (error) {
     res.status(500).json({
-      error: "Failed to store blob",
+      error: "Failed to store connect",
       message: error instanceof Error ? error.message : "Unknown error occurred",
     })
   }
 }
 
-// Fetch a handshake blob's ciphertext by handle.
-const getBlobHandler: RequestHandler = async (req, res, next) => {
-  const { handle } = req.params as GetBlobParams
+// Fetch a handshake connect's ciphertext by handle.
+const getConnectHandler: RequestHandler = async (req, res, next) => {
+  const { handle } = req.params as GetConnectParams
 
   try {
-    const encryptedData = PaylinkStore.getBlob(handle)
+    const encryptedData = PaylinkStore.getConnect(handle)
 
     if (!encryptedData) {
       res.status(404).json({
-        error: "Blob not found",
-        message: "No blob exists with the provided handle (it may have been redeemed or expired)",
+        error: "Connect not found",
+        message: "No connect exists with the provided handle (it may have been redeemed or expired)",
       })
       return
     }
@@ -119,19 +119,19 @@ const getBlobHandler: RequestHandler = async (req, res, next) => {
     })
   } catch (error) {
     res.status(500).json({
-      error: "Failed to retrieve blob",
+      error: "Failed to retrieve connect",
       message: error instanceof Error ? error.message : "Unknown error occurred",
     })
   }
 }
 
-// Authenticated, idempotent delete of a handshake blob.
-const deleteBlobHandler: RequestHandler = async (req, res, next) => {
-  const { handle } = req.params as DeleteBlobParams
-  const { deletionKey } = req.body as DeleteBlobBody
+// Authenticated, idempotent delete of a handshake connect.
+const deleteConnectHandler: RequestHandler = async (req, res, next) => {
+  const { handle } = req.params as DeleteConnectParams
+  const { deletionKey } = req.body as DeleteConnectBody
 
   try {
-    const result = PaylinkStore.deleteBlob(handle, deletionKey)
+    const result = PaylinkStore.deleteConnect(handle, deletionKey)
 
     if (result === "forbidden") {
       res.status(403).json({
@@ -142,16 +142,16 @@ const deleteBlobHandler: RequestHandler = async (req, res, next) => {
     }
 
     // Both "deleted" and "alreadyGone" are terminal success states: delete is
-    // idempotent, so re-deleting an already-gone blob is NOT an error.
+    // idempotent, so re-deleting an already-gone connect is NOT an error.
     res.json({
       success: true,
       handle,
       deleted: result === "deleted",
-      message: result === "deleted" ? "Blob deleted successfully" : "Blob already gone",
+      message: result === "deleted" ? "Connect deleted successfully" : "Connect already gone",
     })
   } catch (error) {
     res.status(500).json({
-      error: "Failed to delete blob",
+      error: "Failed to delete connect",
       message: error instanceof Error ? error.message : "Unknown error occurred",
     })
   }
@@ -175,25 +175,30 @@ router.post(
   storePaylinkHandler,
 )
 
-// Handshake-blob routes. Registered BEFORE the catch-all `GET /:hash` so the
-// `/blob/...` paths aren't swallowed by the legacy param route. (The legacy
-// hash is 28 hex chars and the blob handle is >=32, so even the validators
+// Handshake-connect routes. Registered BEFORE the catch-all `GET /:hash` so the
+// `/connect/...` paths aren't swallowed by the legacy param route. (The legacy
+// hash is 28 hex chars and the connect handle is >=32, so even the validators
 // don't overlap — but route ordering makes the separation explicit.)
-router.post("/blob", paylinkRateLimit, validateRequest(storeBlobSchema, "body"), storeBlobHandler)
+router.post(
+  "/connect",
+  paylinkRateLimit,
+  validateRequest(storeConnectSchema, "body"),
+  storeConnectHandler,
+)
 
 router.get(
-  "/blob/:handle",
+  "/connect/:handle",
   paylinkRateLimit,
-  validateRequest(getBlobParamsSchema, "params"),
-  getBlobHandler,
+  validateRequest(getConnectParamsSchema, "params"),
+  getConnectHandler,
 )
 
 router.delete(
-  "/blob/:handle",
+  "/connect/:handle",
   paylinkRateLimit,
-  validateRequest(deleteBlobParamsSchema, "params"),
-  validateRequest(deleteBlobBodySchema, "body"),
-  deleteBlobHandler,
+  validateRequest(deleteConnectParamsSchema, "params"),
+  validateRequest(deleteConnectBodySchema, "body"),
+  deleteConnectHandler,
 )
 
 router.get(

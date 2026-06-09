@@ -70,15 +70,15 @@ export const getPaylinkParamsSchema = z.object({
 })
 
 /* -------------------------------------------------------------------------- */
-/*  Handshake blob schemas (QR / link contact handshake — Unit 1)             */
+/*  Handshake connect schemas (QR / link contact handshake — Unit 1)             */
 /* -------------------------------------------------------------------------- */
 
 /**
  * Handle validation schema.
  *
  * Unlike the legacy paylink `hash` (a 28-hex truncated content-hash, which is
- * predictable / enumerable), a handshake-blob handle must be a fresh,
- * >=128-bit cryptographically-random value so blobs can't be enumerated. We
+ * predictable / enumerable), a handshake-connect handle must be a fresh,
+ * >=128-bit cryptographically-random value so connects can't be enumerated. We
  * encode it as hex and require a generous range (16 bytes = 32 hex chars
  * minimum, up to 64 bytes = 128 hex) so the client can pick its own entropy
  * budget without the server pinning an exact length.
@@ -133,39 +133,41 @@ export const deletionKeySchema = z
   .transform((val) => val.toLowerCase())
 
 /**
- * Store handshake-blob request body schema.
+ * Store handshake-connect request body schema.
  *
  * The server stores only ciphertext + handle + deletion-key commitment (+ TTL
  * metadata it derives itself). It never sees the decryption key (URL fragment)
  * or the plaintext. `ttlMs` is an optional client hint, clamped server-side.
  */
-export const storeBlobSchema = z.object({
-  handle: handleSchema,
-  encryptedData: encryptedDataSchema,
-  commitment: commitmentSchema,
-  ttlMs: z.number().int().positive().optional(),
-})
+export const storeConnectSchema = z
+  .object({
+    handle: handleSchema,
+    encryptedData: encryptedDataSchema,
+    commitment: commitmentSchema,
+    ttlMs: z.number().int().positive().optional(),
+  })
+  .strict()
 
 /**
- * Get handshake-blob params schema.
+ * Get handshake-connect params schema.
  */
-export const getBlobParamsSchema = z.object({
+export const getConnectParamsSchema = z.object({
   handle: handleSchema,
 })
 
 /**
- * Delete handshake-blob request schema.
+ * Delete handshake-connect request schema.
  *
  * `handle` comes from the route param; `deletionKey` from the body. Binding the
  * commitment to the handle (`H(deletionKey || handle)`) means a captured
- * delete-proof can't be replayed against a different blob re-uploaded under the
+ * delete-proof can't be replayed against a different connect re-uploaded under the
  * same handle.
  */
-export const deleteBlobParamsSchema = z.object({
+export const deleteConnectParamsSchema = z.object({
   handle: handleSchema,
 })
 
-export const deleteBlobBodySchema = z.object({
+export const deleteConnectBodySchema = z.object({
   deletionKey: deletionKeySchema,
 })
 
@@ -174,7 +176,7 @@ export const deleteBlobBodySchema = z.object({
  */
 export type StorePaylinkRequest = z.infer<typeof storePaylinkSchema>
 export type GetPaylinkParams = z.infer<typeof getPaylinkParamsSchema>
-export type StoreBlobRequest = z.infer<typeof storeBlobSchema>
-export type GetBlobParams = z.infer<typeof getBlobParamsSchema>
-export type DeleteBlobParams = z.infer<typeof deleteBlobParamsSchema>
-export type DeleteBlobBody = z.infer<typeof deleteBlobBodySchema>
+export type StoreConnectRequest = z.infer<typeof storeConnectSchema>
+export type GetConnectParams = z.infer<typeof getConnectParamsSchema>
+export type DeleteConnectParams = z.infer<typeof deleteConnectParamsSchema>
+export type DeleteConnectBody = z.infer<typeof deleteConnectBodySchema>

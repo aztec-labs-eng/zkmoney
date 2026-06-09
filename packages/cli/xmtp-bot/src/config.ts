@@ -15,6 +15,10 @@ export interface ResolvedConfig {
   rollupId: string
   network: string
   home: string
+  /** Paylink-storage base URL for the QR handshake connect store. Empty string =
+   * fall through to the SDK client's own default (its `PAYLINK_STORAGE_URL` env
+   * / `@obsidion/core` constant). The bot and the app must agree on this. */
+  paylinkStorageUrl: string
 }
 
 export interface ConfigOverrides {
@@ -25,6 +29,7 @@ export interface ConfigOverrides {
   rollupId?: string
   network?: string
   home?: string
+  paylinkStorageUrl?: string
 }
 
 const DEFAULTS: ResolvedConfig = {
@@ -38,6 +43,7 @@ const DEFAULTS: ResolvedConfig = {
   rollupId: "",
   network: Network.SANDBOX,
   home: defaultHome(),
+  paylinkStorageUrl: "http://localhost:5020",
 }
 
 // Per-network node URL defaults. Backends (ens-gateway, address-registry,
@@ -91,9 +97,7 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
   const envCandidate = overrides.xmtpEnv ?? envFromVar ?? DEFAULTS.xmtpEnv
   const parsedEnv = xmtpEnvSchema.safeParse(envCandidate)
   if (!parsedEnv.success) {
-    throw new Error(
-      `Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`,
-    )
+    throw new Error(`Invalid XMTP env "${envCandidate}". Expected one of: ${XMTP_ENVS.join(", ")}`)
   }
 
   const networkCandidate = overrides.network ?? process.env.NETWORK ?? DEFAULTS.network
@@ -105,19 +109,18 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
   }
 
   return {
-    ensGatewayUrl:
-      overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
+    ensGatewayUrl: overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
     addressRegistryUrl:
       overrides.addressRegistryUrl ??
       process.env.ADDRESS_REGISTRY_URL ??
       DEFAULTS.addressRegistryUrl,
     aztecNodeUrl:
-      overrides.aztecNodeUrl ??
-      process.env.AZTEC_NODE_URL ??
-      NETWORK_NODE_URLS[parsedNetwork.data],
+      overrides.aztecNodeUrl ?? process.env.AZTEC_NODE_URL ?? NETWORK_NODE_URLS[parsedNetwork.data],
     xmtpEnv: parsedEnv.data,
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network: parsedNetwork.data,
     home: overrides.home ?? DEFAULTS.home,
+    paylinkStorageUrl:
+      overrides.paylinkStorageUrl ?? process.env.PAYLINK_STORAGE_URL ?? DEFAULTS.paylinkStorageUrl,
   }
 }
