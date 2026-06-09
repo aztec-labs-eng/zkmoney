@@ -21,6 +21,7 @@ describe("assertChainMatchesNetwork", () => {
 
 const ENV: Record<string, string | undefined> = {
   VITE_GATEWAY_URL: "https://ens.dev.zk.money",
+  VITE_PAYLINK_STORAGE_URL: "https://paylink.dev.zk.money",
   VITE_BASE_DOMAIN: "dev.zk.money",
   VITE_NETWORK: "testnet",
   VITE_L1_CHAIN_ID: "11155111",
@@ -33,10 +34,14 @@ describe("loadConfig", () => {
     expect(cfg.network).toBe("testnet")
     expect(cfg.chainId).toBe(11155111)
     expect(cfg.gatewayUrl).toBe("https://ens.dev.zk.money")
+    expect(cfg.paylinkStorageUrl).toBe("https://paylink.dev.zk.money")
     expect(cfg.baseDomain).toBe("dev.zk.money")
   })
   it("throws when a required var is missing", () => {
     expect(() => loadConfig({ ...ENV, VITE_GATEWAY_URL: undefined })).toThrow(/VITE_GATEWAY_URL/)
+    expect(() => loadConfig({ ...ENV, VITE_PAYLINK_STORAGE_URL: undefined })).toThrow(
+      /VITE_PAYLINK_STORAGE_URL/,
+    )
   })
   it("throws on a chain/network mismatch", () => {
     expect(() => loadConfig({ ...ENV, VITE_L1_CHAIN_ID: "1" })).toThrow()

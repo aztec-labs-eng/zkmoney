@@ -10,12 +10,14 @@
       them in <meta>, so clickjacking protection lives at the edge, not here.
       This meta CSP is the dev / defense-in-depth baseline; `connect-src` is
       widened to the gateway origin (the token + chainId now come from the
-      signed gateway response, so no separate registry fetch) via Vite's
-      %VITE_*% HTML env replacement.
+      signed gateway response, so no separate registry fetch) and the
+      paylinkStorage origin (the /connect#handle.key blob fetch) via Vite HTML
+      env replacement (see connect-src below). The edge CSP in
+      iac/modules/spa-site needs the same two origins.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL%; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL% %VITE_PAYLINK_STORAGE_URL%; base-uri 'self'; form-action 'none'"
     />
     <title>Pay privately with Obsidion</title>
     <!--
