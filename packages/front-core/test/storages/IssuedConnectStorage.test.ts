@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import {
-  IssuedBlobStorage,
-  ISSUED_BLOB_STORAGE_KEY,
+  IssuedConnectStorage,
+  ISSUED_CONNECT_STORAGE_KEY,
   type IStorageAdapter,
 } from "../../src/index.js"
 
@@ -37,19 +37,19 @@ const UUID_A = "f47ac10b-58cc-4372-a567-0e02b2c3d479"
 const UUID_B = "550e8400-e29b-41d4-a716-446655440000"
 
 const setup = (maxAgeMs?: number) => {
-  IssuedBlobStorage.resetForTests()
+  IssuedConnectStorage.resetForTests()
   const adapter = new InMemoryStorage()
-  const storage = IssuedBlobStorage.get(adapter, maxAgeMs)
+  const storage = IssuedConnectStorage.get(adapter, maxAgeMs)
   return { adapter, storage }
 }
 
-describe("IssuedBlobStorage", () => {
+describe("IssuedConnectStorage", () => {
   beforeEach(() => {
-    IssuedBlobStorage.resetForTests()
+    IssuedConnectStorage.resetForTests()
   })
 
-  it("ISSUED_BLOB_STORAGE_KEY pins to the literal string", () => {
-    expect(ISSUED_BLOB_STORAGE_KEY).toBe("obsidion_issued_blobs")
+  it("ISSUED_CONNECT_STORAGE_KEY pins to the literal string", () => {
+    expect(ISSUED_CONNECT_STORAGE_KEY).toBe("obsidion_issued_connects")
   })
 
   it("record → lookup round-trips the handle + deletionKey", async () => {
@@ -84,8 +84,8 @@ describe("IssuedBlobStorage", () => {
     await storage.record(UUID_A, "handle-a", "delkey-a", createdAt)
 
     // New instance over the same adapter — simulates a fresh app launch.
-    IssuedBlobStorage.resetForTests()
-    const reloaded = IssuedBlobStorage.get(adapter)
+    IssuedConnectStorage.resetForTests()
+    const reloaded = IssuedConnectStorage.get(adapter)
     expect(await reloaded.lookup(UUID_A)).toEqual({
       handle: "handle-a",
       deletionKey: "delkey-a",
@@ -100,45 +100,45 @@ describe("IssuedBlobStorage", () => {
 
     // Seed one fresh + one expired entry directly on disk.
     adapter.seed(
-      ISSUED_BLOB_STORAGE_KEY,
+      ISSUED_CONNECT_STORAGE_KEY,
       JSON.stringify({
         [UUID_A]: { handle: "fresh", deletionKey: "k1", createdAt: now - 100 },
         [UUID_B]: { handle: "stale", deletionKey: "k2", createdAt: now - 5000 },
       }),
     )
 
-    IssuedBlobStorage.resetForTests()
-    const storage = IssuedBlobStorage.get(adapter, maxAge)
+    IssuedConnectStorage.resetForTests()
+    const storage = IssuedConnectStorage.get(adapter, maxAge)
 
     expect(await storage.lookup(UUID_A)).not.toBeNull()
     expect(await storage.lookup(UUID_B)).toBeNull() // pruned
 
     // The pruned map was persisted (the stale entry is gone from disk too).
-    const onDisk = JSON.parse(adapter.raw(ISSUED_BLOB_STORAGE_KEY)!)
+    const onDisk = JSON.parse(adapter.raw(ISSUED_CONNECT_STORAGE_KEY)!)
     expect(Object.keys(onDisk)).toEqual([UUID_A])
   })
 
   it("drops malformed records on load", async () => {
     const adapter = new InMemoryStorage()
     adapter.seed(
-      ISSUED_BLOB_STORAGE_KEY,
+      ISSUED_CONNECT_STORAGE_KEY,
       JSON.stringify({
         [UUID_A]: { handle: "ok", deletionKey: "k", createdAt: Date.now() },
         [UUID_B]: { handle: 123, deletionKey: "k" }, // bad: handle not string, no createdAt
       }),
     )
 
-    IssuedBlobStorage.resetForTests()
-    const storage = IssuedBlobStorage.get(adapter)
+    IssuedConnectStorage.resetForTests()
+    const storage = IssuedConnectStorage.get(adapter)
     expect(await storage.lookup(UUID_A)).not.toBeNull()
     expect(await storage.lookup(UUID_B)).toBeNull()
   })
 
   it("treats corrupt JSON as an empty store (and clears it)", async () => {
     const adapter = new InMemoryStorage()
-    adapter.seed(ISSUED_BLOB_STORAGE_KEY, "{not json")
-    IssuedBlobStorage.resetForTests()
-    const storage = IssuedBlobStorage.get(adapter)
+    adapter.seed(ISSUED_CONNECT_STORAGE_KEY, "{not json")
+    IssuedConnectStorage.resetForTests()
+    const storage = IssuedConnectStorage.get(adapter)
     expect(await storage.lookup(UUID_A)).toBeNull()
   })
 })

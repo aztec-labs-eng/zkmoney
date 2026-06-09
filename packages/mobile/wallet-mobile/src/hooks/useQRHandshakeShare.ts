@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { HandshakeBlobService } from "@obsidion/sdk"
+import { HandshakeConnectService } from "@obsidion/sdk"
 import type { Address } from "viem"
-import { IssuedBlobStorage } from "@obsidion/front-core"
+import { IssuedConnectStorage } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
 import { NETWORK, PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { freshUuid, mintQRHandshakeShare } from "./useQRHandshakeShare.core"
 
 export {
-  BLOB_FORMAT_VERSION,
+  CONNECT_FORMAT_VERSION,
   freshUuid,
   mintQRHandshakeShare,
   type MintQRHandshakeShareDeps,
@@ -17,10 +17,10 @@ export {
 /**
  * useQRHandshakeShare — the generate-side of the QR / link contact.
  *
- * "Show my QR" mints a FRESH encrypted blob per display, uploads only the
+ * "Show my QR" mints a FRESH encrypted connect per display, uploads only the
  * ciphertext (+ a deletion-key commitment) to the extended `paylinkStorage`,
  * records the `uuid → { handle, deletionKey }` mapping locally, and renders
- * the `{name}.zk.money/blob#<handle>.<key>` link as the QR payload.
+ * the `{name}.zk.money/connect#<handle>.<key>` link as the QR payload.
  *
  * The QR cannot render until the upload completes (the link carries the
  * server-assigned handle), so the hook exposes a small state machine the
@@ -28,14 +28,14 @@ export {
  *
  *   • `"minting"` — upload in flight; the screen shows a spinner in place of
  *     the QR. The sheet stays dismissable: closing mid-upload simply abandons
- *     the (still-uploading or uploaded-but-unscanned) blob to the server TTL —
+ *     the (still-uploading or uploaded-but-unscanned) connect to the server TTL —
  *     no explicit cleanup, and `record()` only runs on a confirmed upload so a
  *     dismissed-mid-upload sheet never leaves a dangling local record.
- *   • `"ready"` — `payload` holds the blob link; render the QR.
+ *   • `"ready"` — `payload` holds the connect link; render the QR.
  *   • `"error"` — upload failed / offline; the screen shows retry copy and
  *     calls `retry()`.
  *
- * Single-use (decided): one fresh blob per display, redeemed once. We mint on
+ * Single-use (decided): one fresh connect per display, redeemed once. We mint on
  * first show (and on explicit `retry`), not on every render.
  */
 
@@ -43,7 +43,7 @@ export type QRHandshakeShareStatus = "idle" | "minting" | "ready" | "error"
 
 export interface QRHandshakeShareState {
   status: QRHandshakeShareStatus
-  /** The QR payload (blob link) — set only in `"ready"`. */
+  /** The QR payload (connect link) — set only in `"ready"`. */
   payload: string | null
   /** User-facing error copy — set only in `"error"`. */
   error: string | null
@@ -61,8 +61,8 @@ export interface UseQRHandshakeShareArgs {
 }
 
 /**
- * React wrapper: mints a fresh blob the first time the sheet becomes visible
- * (and on `retry`), wiring the real `HandshakeBlobService` + `IssuedBlobStorage`
+ * React wrapper: mints a fresh connect the first time the sheet becomes visible
+ * (and on `retry`), wiring the real `HandshakeConnectService` + `IssuedConnectStorage`
  * + own-XMTP handle. Resets to `idle` when the sheet closes so the next show
  * mints a new single-use code.
  */
@@ -80,7 +80,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
 
   useEffect(() => {
     if (!visible) {
-      // Sheet closed — abandon any in-flight/uploaded blob to the server TTL
+      // Sheet closed — abandon any in-flight/uploaded connect to the server TTL
       // and reset so the next open mints a fresh single-use code.
       runIdRef.current++
       setStatus("idle")
@@ -100,10 +100,10 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
         if (!ownXmtpHandle) {
           throw new Error("XMTP identity not ready")
         }
-        const service = new HandshakeBlobService({
+        const service = new HandshakeConnectService({
           paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
         })
-        const store = IssuedBlobStorage.get(asyncStorageAdapter)
+        const store = IssuedConnectStorage.get(asyncStorageAdapter)
         const link = await mintQRHandshakeShare({
           name: name || undefined,
           ownXmtpHandle: ownXmtpHandle as Address,

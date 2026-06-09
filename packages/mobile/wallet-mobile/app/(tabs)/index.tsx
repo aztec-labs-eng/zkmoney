@@ -754,8 +754,8 @@ function HomeWithAccount() {
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
-  // Showing the receive QR mints a FRESH single-use encrypted-blob handshake
-  // link (`{tag}.zk.money/blob#<handle>.<key>`) via `useQRHandshakeShare`: it
+  // Showing the receive QR mints a FRESH single-use encrypted-connect handshake
+  // link (`{tag}.zk.money/connect#<handle>.<key>`) via `useQRHandshakeShare`: it
   // uploads ciphertext to paylinkStorage, records the deletion key locally,
   // and returns the link once the upload completes. Until then we show a
   // spinner (the native QR view needs the server-assigned handle to render);
@@ -782,13 +782,13 @@ function HomeWithAccount() {
   /**
    * Handle a payload from either the QR display's scan button or the
    * standalone scanner. `useQRHandshakeScan` is the single owner of the scan: it
-   * tries the encrypted-blob handshake (`/blob#…`) FIRST and only falls back
+   * tries the encrypted-connect handshake (`/connect#…`) FIRST and only falls back
    * to the legacy bare-tag `openTag` handoff (add-contact + open-chat on the
-   * payments tab) when the payload isn't a handshake link — so a `/blob#…`
+   * payments tab) when the payload isn't a handshake link — so a `/connect#…`
    * scan never also fires the bare-tag add path.
    *
-   * For a handshake link we fetch + decrypt the blob, add the sharer, fire a
-   * connect-back, and navigate to their chat (`openContactId`). The blob
+   * For a handshake link we fetch + decrypt the connect, add the sharer, fire a
+   * connect-back, and navigate to their chat (`openContactId`). The connect
    * fetch + decrypt + add block before navigation; only the connect-back is
    * fire-and-forget. Self-scans and foreign / unparseable codes are ignored.
    * Deep-link handling (opening these URLs from outside the app) is
@@ -956,7 +956,7 @@ function HomeWithAccount() {
       )}
 
       {/* Upload-pending / failure overlay: the native QR view needs a
-          server-assigned handle to render, so until the blob upload
+          server-assigned handle to render, so until the connect upload
           completes we show a spinner; on failure, retry copy. Stays
           dismissable mid-upload (tap Back). */}
       {topOverlay.active === "qr" && handshakeQr.status !== "ready" && (

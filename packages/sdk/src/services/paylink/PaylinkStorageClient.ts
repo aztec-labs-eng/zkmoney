@@ -1,17 +1,17 @@
 import { PAYLINK_STORAGE_URL } from "@obsidion/core/constants"
 
 /**
- * Thrown by `deleteBlob` on an HTTP 403 — the server rejected the deletion-key
+ * Thrown by `deleteConnect` on an HTTP 403 — the server rejected the deletion-key
  * proof (corrupted / wrong key, commitment mismatch). This is a PERMANENT
  * failure: re-presenting the same (handle, deletionKey) will 403 again, so
- * callers must NOT retry/loop on it. The blob can't be revoked programmatically
+ * callers must NOT retry/loop on it. The connect can't be revoked programmatically
  * and is left to the server TTL. Distinct from a generic transient/network
  * throw (5xx, fetch error), which callers may retry.
  */
-export class BlobDeleteForbiddenError extends Error {
+export class ConnectDeleteForbiddenError extends Error {
   constructor(message: string) {
     super(message)
-    this.name = "BlobDeleteForbiddenError"
+    this.name = "ConnectDeleteForbiddenError"
   }
 }
 
@@ -68,30 +68,30 @@ export class PaylinkStorageClient {
   }
 
   /* ------------------------------------------------------------------------ */
-  /*  Handshake-blob surface (QR / link contact handshake — Unit 1/4)         */
+  /*  Handshake-connect surface (QR / link contact handshake — Unit 1/4)         */
   /*                                                                          */
   /*  These mirror the legacy store/fetch methods above but target the        */
-  /*  `/paylink/blob` routes, which carry a deletion-key commitment. The      */
+  /*  `/paylink/connect` routes, which carry a deletion-key commitment. The   */
   /*  server stores only ciphertext + handle + commitment; the decryption key */
   /*  (URL fragment) and the raw deletion key never reach it (the latter only */
   /*  on DELETE, where it is verified, not persisted).                        */
   /* ------------------------------------------------------------------------ */
 
   /**
-   * Upload an encrypted handshake blob.
+   * Upload an encrypted handshake connect.
    * @param params.handle - >=128-bit random hex handle (NOT a content hash)
    * @param params.encryptedData - Base64 ciphertext (IV ‖ ciphertext ‖ MAC)
    * @param params.commitment - SHA-256(deletionKey ‖ handle) as hex (64 chars)
    * @param params.ttlMs - Optional TTL hint; the server clamps to [1min, 7d]
    * @throws Error if the upload fails
    */
-  async storeBlob(params: {
+  async storeConnect(params: {
     handle: string
     encryptedData: string
     commitment: string
     ttlMs?: number
   }): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/paylink/blob`, {
+    const response = await fetch(`${this.baseUrl}/paylink/connect`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -101,21 +101,21 @@ export class PaylinkStorageClient {
 
     if (!response.ok) {
       const body = await response.text().catch(() => "")
-      throw new Error(`Failed to store blob: ${response.status} ${response.statusText} ${body}`)
+      throw new Error(`Failed to store connect: ${response.status} ${response.statusText} ${body}`)
     }
   }
 
   /**
-   * Fetch a handshake blob's ciphertext by handle.
-   * @param handle - The blob handle
+   * Fetch a handshake connect's ciphertext by handle.
+   * @param handle - The connect handle
    * @returns Base64 encoded ciphertext
    * @throws Error if the fetch fails (404 = redeemed/expired/never-existed)
    */
-  async fetchBlob(handle: string): Promise<string> {
-    const response = await fetch(`${this.baseUrl}/paylink/blob/${handle}`)
+  async fetchConnect(handle: string): Promise<string> {
+    const response = await fetch(`${this.baseUrl}/paylink/connect/${handle}`)
 
     if (!response.ok) {
-      throw new Error(`Failed to fetch blob: ${response.status} ${response.statusText}`)
+      throw new Error(`Failed to fetch connect: ${response.status} ${response.statusText}`)
     }
 
     const { encryptedData } = await response.json()
@@ -123,23 +123,23 @@ export class PaylinkStorageClient {
   }
 
   /**
-   * Authenticated, idempotent delete of a handshake blob. The server
+   * Authenticated, idempotent delete of a handshake connect. The server
    * recomputes `SHA-256(deletionKey ‖ handle)` and compares constant-time
    * against the stored commitment.
    *
-   * Idempotent by contract: an already-gone blob returns 200/404 success, not
+   * Idempotent by contract: an already-gone connect returns 200/404 success, not
    * an error. A wrong/absent proof returns 403 → this method throws a TYPED
-   * `BlobDeleteForbiddenError` so callers can distinguish a PERMANENT bad-proof
+   * `ConnectDeleteForbiddenError` so callers can distinguish a PERMANENT bad-proof
    * failure (don't retry) from a transient/network failure (retryable). Any
    * other non-2xx (5xx, network) throws a generic `Error`.
    *
-   * @param handle - The blob handle (binds the proof; replay-safe)
+   * @param handle - The connect handle (binds the proof; replay-safe)
    * @param deletionKey - The raw deletion key (hex) generated at mint time
-   * @throws BlobDeleteForbiddenError on 403 (permanent bad proof)
+   * @throws ConnectDeleteForbiddenError on 403 (permanent bad proof)
    * @throws Error on other non-2xx (transient/network)
    */
-  async deleteBlob(handle: string, deletionKey: string): Promise<void> {
-    const response = await fetch(`${this.baseUrl}/paylink/blob/${handle}`, {
+  async deleteConnect(handle: string, deletionKey: string): Promise<void> {
+    const response = await fetch(`${this.baseUrl}/paylink/connect/${handle}`, {
       method: "DELETE",
       headers: {
         "Content-Type": "application/json",
@@ -154,9 +154,9 @@ export class PaylinkStorageClient {
       const body = await response.text().catch(() => "")
       const detail = `${response.status} ${response.statusText} ${body}`
       if (response.status === 403) {
-        throw new BlobDeleteForbiddenError(`Failed to delete blob: ${detail}`)
+        throw new ConnectDeleteForbiddenError(`Failed to delete connect: ${detail}`)
       }
-      throw new Error(`Failed to delete blob: ${detail}`)
+      throw new Error(`Failed to delete connect: ${detail}`)
     }
   }
 

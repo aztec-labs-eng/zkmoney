@@ -1,6 +1,6 @@
 /**
  * Builder for the `ConnectBackContent` payload sent by the scanner's app
- * immediately after they resolve a handshake blob and add the sharer.
+ * immediately after they resolve a handshake connect and add the sharer.
  *
  * Pure function — no side effects, no I/O — so it can be unit-tested in
  * Node without a running XMTP client. The validated content is handed to the

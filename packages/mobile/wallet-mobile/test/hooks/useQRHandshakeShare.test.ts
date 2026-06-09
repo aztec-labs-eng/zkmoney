@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import type { CreatedBlob, HandshakeBlobPayload } from "@obsidion/sdk"
+import type { CreatedConnect, HandshakeConnectPayload } from "@obsidion/sdk"
 import type { Address } from "viem"
 import {
   freshUuid,
@@ -11,13 +11,13 @@ import {
  * Unit 7 generate-flow test (plan:
  * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md). The pure
  * `mintQRHandshakeShare` core is the natural seam: it composes the injected
- * blob-create + local-record collaborators and emits the QR payload.
+ * connect-create + local-record collaborators and emits the QR payload.
  */
 
 const FIXED_NOW = 1_717_000_000_000
 const FIXED_UUID = "deadbeefcafef00d0011223344556677"
 
-const CREATED: CreatedBlob = {
+const CREATED: CreatedConnect = {
   handle: "0123456789abcdef0123456789abcdef",
   key: "Zm9vYmFyYmF6cXV4", // base64url-shaped token (no `.`)
   deletionKey: "fedcba9876543210fedcba9876543210",
@@ -27,10 +27,10 @@ function makeDeps(overrides: Partial<MintQRHandshakeShareDeps> = {}): {
   deps: MintQRHandshakeShareDeps
   create: ReturnType<typeof vi.fn>
   record: ReturnType<typeof vi.fn>
-  capturedPayload: { value: HandshakeBlobPayload | null }
+  capturedPayload: { value: HandshakeConnectPayload | null }
 } {
-  const capturedPayload: { value: HandshakeBlobPayload | null } = { value: null }
-  const create = vi.fn(async (payload: HandshakeBlobPayload) => {
+  const capturedPayload: { value: HandshakeConnectPayload | null } = { value: null }
+  const create = vi.fn(async (payload: HandshakeConnectPayload) => {
     capturedPayload.value = payload
     return CREATED
   })
@@ -51,7 +51,7 @@ function makeDeps(overrides: Partial<MintQRHandshakeShareDeps> = {}): {
 }
 
 describe("mintQRHandshakeShare (Unit 7 generate flow)", () => {
-  it("happy: uploads a blob, records uuid→{handle,deletionKey}, returns {name}.zk.money/blob#handle.key with time", async () => {
+  it("happy: uploads a connect, records uuid→{handle,deletionKey}, returns {name}.zk.money/connect#handle.key with time", async () => {
     const { deps, create, record, capturedPayload } = makeDeps()
 
     const link = await mintQRHandshakeShare(deps)
@@ -71,8 +71,8 @@ describe("mintQRHandshakeShare (Unit 7 generate flow)", () => {
     expect(record).toHaveBeenCalledTimes(1)
     expect(record).toHaveBeenCalledWith(FIXED_UUID, CREATED.handle, CREATED.deletionKey)
 
-    // QR payload is the blob link.
-    expect(link).toBe(`alice.zk.money/blob#${CREATED.handle}.${CREATED.key}`)
+    // QR payload is the connect link.
+    expect(link).toBe(`alice.zk.money/connect#${CREATED.handle}.${CREATED.key}`)
   })
 
   it("error: upload failure → throws and never records a dangling local entry", async () => {
@@ -91,10 +91,10 @@ describe("mintQRHandshakeShare (Unit 7 generate flow)", () => {
     expect(record).not.toHaveBeenCalled()
   })
 
-  it("edge: name-less owner → blob link collapses host to zk.money", async () => {
+  it("edge: name-less owner → connect link collapses host to zk.money", async () => {
     const { deps } = makeDeps({ name: undefined })
     const link = await mintQRHandshakeShare(deps)
-    expect(link).toBe(`zk.money/blob#${CREATED.handle}.${CREATED.key}`)
+    expect(link).toBe(`zk.money/connect#${CREATED.handle}.${CREATED.key}`)
   })
 
   it("edge: omits optional address fields when not provided", async () => {

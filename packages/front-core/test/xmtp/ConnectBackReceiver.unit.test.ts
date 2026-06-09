@@ -1,15 +1,15 @@
 import { describe, expect, it } from "vitest"
-import { BlobDeleteForbiddenError } from "@obsidion/sdk"
+import { ConnectDeleteForbiddenError } from "@obsidion/sdk"
 
 import {
   ConnectBackReceiver,
   type ConnectBackContacts,
-  type HandshakeBlobDeleter,
-  type IssuedBlobLookup,
+  type HandshakeConnectDeleter,
+  type IssuedConnectLookup,
   type XmtpReverseResolver,
 } from "../../src/xmtp/ConnectBackReceiver"
 import type { Contact } from "../../src/core/storages/ContactStorage"
-import type { IssuedBlobRecord } from "../../src/core/storages/IssuedBlobStorage"
+import type { IssuedConnectRecord } from "../../src/core/storages/IssuedConnectStorage"
 
 // ---------------------------------------------------------------------------
 // Fixtures
@@ -22,7 +22,7 @@ const HANDLE = "deadbeefdeadbeefdeadbeefdeadbeef"
 const DELETION_KEY = "cafebabecafebabecafebabecafebabe"
 const RESOLVED = { tag: "scanner.zk.eth", l2: "0x" + "11".repeat(32) }
 
-const SAMPLE_RECORD: IssuedBlobRecord = {
+const SAMPLE_RECORD: IssuedConnectRecord = {
   handle: HANDLE,
   deletionKey: DELETION_KEY,
   createdAt: 1_700_000_000_000,
@@ -32,11 +32,11 @@ const SAMPLE_RECORD: IssuedBlobRecord = {
 // Hand-rolled fakes
 // ---------------------------------------------------------------------------
 
-class FakeIssued implements IssuedBlobLookup {
+class FakeIssued implements IssuedConnectLookup {
   lookupCalls: string[] = []
   removeCalls: string[] = []
-  record: IssuedBlobRecord | null
-  constructor(record: IssuedBlobRecord | null) {
+  record: IssuedConnectRecord | null
+  constructor(record: IssuedConnectRecord | null) {
     this.record = record
   }
   async lookup(uuid: string) {
@@ -85,7 +85,7 @@ class FakeContacts implements ConnectBackContacts {
   }
 }
 
-class FakeBlob implements HandshakeBlobDeleter {
+class FakeConnect implements HandshakeConnectDeleter {
   calls: Array<{ handle: string; deletionKey: string }> = []
   impl?: (handle: string, deletionKey: string) => Promise<void>
   async delete(handle: string, deletionKey: string) {
@@ -95,17 +95,17 @@ class FakeBlob implements HandshakeBlobDeleter {
 }
 
 function build(opts: {
-  record?: IssuedBlobRecord | null
+  record?: IssuedConnectRecord | null
   resolver?: (addr: string) => Promise<{ tag: string; l2: string } | null>
   contacts?: FakeContacts
-  blob?: FakeBlob
+  connect?: FakeConnect
 }) {
   const issued = new FakeIssued(opts.record === undefined ? SAMPLE_RECORD : opts.record)
   const resolver = new FakeResolver(opts.resolver ?? (async () => RESOLVED))
   const contacts = opts.contacts ?? new FakeContacts()
-  const blob = opts.blob ?? new FakeBlob()
-  const receiver = new ConnectBackReceiver(issued, resolver, contacts, blob)
-  return { receiver, issued, resolver, contacts, blob }
+  const connect = opts.connect ?? new FakeConnect()
+  const receiver = new ConnectBackReceiver(issued, resolver, contacts, connect)
+  return { receiver, issued, resolver, contacts, connect }
 }
 
 // ---------------------------------------------------------------------------
@@ -113,8 +113,8 @@ function build(opts: {
 // ---------------------------------------------------------------------------
 
 describe("ConnectBackReceiver", () => {
-  it("happy: matching UUID + sender resolves → adds B, deletes blob, removes entry, accepted", async () => {
-    const { receiver, issued, contacts, blob } = build({})
+  it("happy: matching UUID + sender resolves → adds B, deletes connect, removes entry, accepted", async () => {
+    const { receiver, issued, contacts, connect } = build({})
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
@@ -126,12 +126,12 @@ describe("ConnectBackReceiver", () => {
       provenance: "qr-scan",
       verified: true,
     })
-    expect(blob.calls).toEqual([{ handle: HANDLE, deletionKey: DELETION_KEY }])
+    expect(connect.calls).toEqual([{ handle: HANDLE, deletionKey: DELETION_KEY }])
     expect(issued.removeCalls).toEqual([UUID])
   })
 
   it("edge: reverse-resolve returns null (404, no tag) → add handle-only, delete+remove, accepted (NOT deferred)", async () => {
-    const { receiver, contacts, blob, issued } = build({ resolver: async () => null })
+    const { receiver, contacts, connect, issued } = build({ resolver: async () => null })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
@@ -143,13 +143,13 @@ describe("ConnectBackReceiver", () => {
       provenance: "qr-scan",
     })
     expect(contacts.added[0].tag).toBeUndefined()
-    expect(blob.calls).toHaveLength(1)
+    expect(connect.calls).toHaveLength(1)
     expect(issued.removeCalls).toEqual([UUID])
   })
 
-  it("error: reverse-resolve throws (5xx) → deferred, blob NOT deleted, entry kept; retry succeeds", async () => {
+  it("error: reverse-resolve throws (5xx) → deferred, connect NOT deleted, entry kept; retry succeeds", async () => {
     let shouldThrow = true
-    const { receiver, contacts, blob, issued } = build({
+    const { receiver, contacts, connect, issued } = build({
       resolver: async () => {
         if (shouldThrow) throw new Error("ens-gateway 503")
         return RESOLVED
@@ -159,7 +159,7 @@ describe("ConnectBackReceiver", () => {
     const first = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
     expect(first).toEqual({ status: "deferred", reason: "reverse-resolver-unavailable" })
     expect(contacts.added).toHaveLength(0)
-    expect(blob.calls).toHaveLength(0)
+    expect(connect.calls).toHaveLength(0)
     expect(issued.removeCalls).toHaveLength(0)
 
     // Retry once the gateway recovers.
@@ -167,18 +167,18 @@ describe("ConnectBackReceiver", () => {
     const second = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
     expect(second).toEqual({ status: "accepted", added: true })
     expect(contacts.added).toHaveLength(1)
-    expect(blob.calls).toHaveLength(1)
+    expect(connect.calls).toHaveLength(1)
     expect(issued.removeCalls).toEqual([UUID])
   })
 
   it("edge: add ok but delete 404s (already gone) → treated as success, remove + accepted (no re-loop)", async () => {
-    // The sdk HandshakeBlobService treats already-gone (404) as success — it
+    // The sdk HandshakeConnectService treats already-gone (404) as success — it
     // resolves rather than throwing. So a 404 delete is a clean resolve here.
-    const blob = new FakeBlob()
-    blob.impl = async () => {
+    const connect = new FakeConnect()
+    connect.impl = async () => {
       /* already gone — resolves (no throw) */
     }
-    const { receiver, contacts, issued } = build({ blob })
+    const { receiver, contacts, issued } = build({ connect })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
@@ -188,28 +188,28 @@ describe("ConnectBackReceiver", () => {
   })
 
   it("edge: delete transient error → deferred (entry kept, no remove)", async () => {
-    const blob = new FakeBlob()
-    blob.impl = async () => {
+    const connect = new FakeConnect()
+    connect.impl = async () => {
       throw new Error("network timeout")
     }
-    const { receiver, issued } = build({ blob })
+    const { receiver, issued } = build({ connect })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
-    expect(result).toEqual({ status: "deferred", reason: "blob-delete-failed" })
+    expect(result).toEqual({ status: "deferred", reason: "connect-delete-failed" })
     // Add already happened (idempotent on retry), but the local entry is kept
     // so the retry can re-attempt the revoke.
     expect(issued.removeCalls).toHaveLength(0)
   })
 
   it("edge: unknown UUID / lost local store (reinstall) → no add, accepted", async () => {
-    const { receiver, contacts, blob, issued } = build({ record: null })
+    const { receiver, contacts, connect, issued } = build({ record: null })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
     expect(result).toEqual({ status: "accepted", added: false })
     expect(contacts.added).toHaveLength(0)
-    expect(blob.calls).toHaveLength(0)
+    expect(connect.calls).toHaveLength(0)
     expect(issued.removeCalls).toHaveLength(0)
   })
 
@@ -237,18 +237,18 @@ describe("ConnectBackReceiver", () => {
     expect(contacts.added).toHaveLength(0)
   })
 
-  it("edge: B already a contact → no-op add, still deletes blob + accepted", async () => {
+  it("edge: B already a contact → no-op add, still deletes connect + accepted", async () => {
     const contacts = new FakeContacts()
     // Pre-seed an existing contact at the resolved L2 address.
     contacts.store.push({ name: "existing", address: RESOLVED.l2, addressKind: "aztec-l2" })
-    const { receiver, blob, issued } = build({ contacts })
+    const { receiver, connect, issued } = build({ contacts })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
     expect(result).toEqual({ status: "accepted", added: true })
-    // No NEW contact pushed (no-op merge), but blob still revoked + removed.
+    // No NEW contact pushed (no-op merge), but connect still revoked + removed.
     expect(contacts.added).toHaveLength(0)
-    expect(blob.calls).toHaveLength(1)
+    expect(connect.calls).toHaveLength(1)
     expect(issued.removeCalls).toEqual([UUID])
   })
 
@@ -262,8 +262,8 @@ describe("ConnectBackReceiver", () => {
     expect(contacts.consentCalls).toEqual([SENDER_XMTP])
   })
 
-  it("edge: resolver returns null → stores a provisional xmtp-handle contact (NOT aztec-l2), deletes blob, accepted", async () => {
-    const { receiver, contacts, blob, issued } = build({ resolver: async () => null })
+  it("edge: resolver returns null → stores a provisional xmtp-handle contact (NOT aztec-l2), deletes connect, accepted", async () => {
+    const { receiver, contacts, connect, issued } = build({ resolver: async () => null })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
@@ -276,23 +276,23 @@ describe("ConnectBackReceiver", () => {
       address: SENDER_XMTP,
       provenance: "qr-scan",
     })
-    expect(blob.calls).toHaveLength(1)
+    expect(connect.calls).toHaveLength(1)
     expect(issued.removeCalls).toEqual([UUID])
   })
 
-  it("permanent add conflict: addOrMergeContact throws → TERMINAL accepted(false), NOT deferred, blob NOT deleted", async () => {
+  it("permanent add conflict: addOrMergeContact throws → TERMINAL accepted(false), NOT deferred, connect NOT deleted", async () => {
     const throwingContacts: ConnectBackContacts = {
       addOrMergeContact: async () => {
         throw new Error("permanent storage conflict")
       },
     }
-    const blob = new FakeBlob()
+    const connect = new FakeConnect()
     const issued = new FakeIssued(SAMPLE_RECORD)
     const receiver = new ConnectBackReceiver(
       issued,
       new FakeResolver(async () => RESOLVED),
       throwingContacts,
-      blob,
+      connect,
     )
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
@@ -300,21 +300,21 @@ describe("ConnectBackReceiver", () => {
     // Terminal — a permanent add conflict must never re-loop.
     expect(result).toEqual({ status: "accepted", added: false })
     expect(result.status).not.toBe("deferred")
-    // No blob deletion attempted, no re-loop (delete/remove untouched).
-    expect(blob.calls).toHaveLength(0)
+    // No connect deletion attempted, no re-loop (delete/remove untouched).
+    expect(connect.calls).toHaveLength(0)
     expect(issued.removeCalls).toHaveLength(0)
   })
 
-  it("delete 403 (BlobDeleteForbiddenError) → terminal accepted, entry removed (NOT deferred)", async () => {
-    const blob = new FakeBlob()
-    blob.impl = async () => {
-      throw new BlobDeleteForbiddenError("Failed to delete blob: 403 Forbidden")
+  it("delete 403 (ConnectDeleteForbiddenError) → terminal accepted, entry removed (NOT deferred)", async () => {
+    const connect = new FakeConnect()
+    connect.impl = async () => {
+      throw new ConnectDeleteForbiddenError("Failed to delete connect: 403 Forbidden")
     }
-    const { receiver, contacts, issued } = build({ blob })
+    const { receiver, contacts, issued } = build({ connect })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
-    // Permanent bad-proof: contact was added, blob can't be revoked (TTL backstops).
+    // Permanent bad-proof: contact was added, connect can't be revoked (TTL backstops).
     expect(result).toEqual({ status: "accepted", added: true })
     expect(contacts.added).toHaveLength(1)
     // Local ledger entry dropped — the corrupt key mapping is useless.
@@ -322,20 +322,20 @@ describe("ConnectBackReceiver", () => {
   })
 
   it("delete generic Error → deferred, entry kept (no remove)", async () => {
-    const blob = new FakeBlob()
-    blob.impl = async () => {
+    const connect = new FakeConnect()
+    connect.impl = async () => {
       throw new Error("network timeout")
     }
-    const { receiver, issued } = build({ blob })
+    const { receiver, issued } = build({ connect })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
-    expect(result).toEqual({ status: "deferred", reason: "blob-delete-failed" })
+    expect(result).toEqual({ status: "deferred", reason: "connect-delete-failed" })
     expect(issued.removeCalls).toHaveLength(0)
   })
 
   it("never throws: a store lookup throw surfaces as deferred (unexpected-throw)", async () => {
-    const issued: IssuedBlobLookup = {
+    const issued: IssuedConnectLookup = {
       lookup: async () => {
         throw new Error("disk read error")
       },
@@ -345,7 +345,7 @@ describe("ConnectBackReceiver", () => {
       issued,
       new FakeResolver(async () => RESOLVED),
       new FakeContacts(),
-      new FakeBlob(),
+      new FakeConnect(),
     )
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })

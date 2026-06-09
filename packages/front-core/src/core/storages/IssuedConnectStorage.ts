@@ -1,20 +1,20 @@
-import { ISSUED_BLOB_STORAGE_KEY } from "./storage-constants.js"
+import { ISSUED_CONNECT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
 /**
- * IssuedBlobStorage — the sharer-side local ledger of handshake blobs this
+ * IssuedConnectStorage — the sharer-side local ledger of handshake connects this
  * device has minted.
  *
- * When the sharer mints a blob (`HandshakeBlobService.create`), the per-share
- * UUID goes inside the encrypted blob, and the device keeps the
+ * When the sharer mints a connect (`HandshakeConnectService.create`), the per-share
+ * UUID goes inside the encrypted connect, and the device keeps the
  * `uuid → { handle, deletionKey }` mapping here. Later, a scanner's XMTP
  * connect-back echoes the UUID back; the receiver looks it up here to
- * (a) confirm the connect-back corresponds to a blob *this* device issued and
- * (b) recover the `deletionKey` needed to revoke the blob on the server.
+ * (a) confirm the connect-back corresponds to a connect *this* device issued and
+ * (b) recover the `deletionKey` needed to revoke the connect on the server.
  *
  * The `deletionKey` is the sensitive value — it lets the holder revoke the
- * blob. It lives device-only and never leaves except as a delete proof to the
- * server. A reinstall loses this store; the orphaned blob is then reclaimed by
+ * connect. It lives device-only and never leaves except as a delete proof to the
+ * server. A reinstall loses this store; the orphaned connect is then reclaimed by
  * the server TTL.
  *
  * Entries carry `createdAt`; on every load we prune anything older than the
@@ -22,8 +22,8 @@ import type { IStorageAdapter } from "./adapter.js"
  * window is intentionally generous relative to the server TTL — the local entry
  * only needs to outlive the connect-back delivery window.
  */
-export interface IssuedBlobRecord {
-  /** The blob's public handle (server id). */
+export interface IssuedConnectRecord {
+  /** The connect's public handle (server id). */
   handle: string
   /** Raw deletion-key hex — the revoke proof. Device-only. */
   deletionKey: string
@@ -35,13 +35,13 @@ export interface IssuedBlobRecord {
 /** Default local prune horizon (7 days) — matches the server TTL ceiling. */
 const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
-type IssuedBlobMap = Record<string, IssuedBlobRecord>
+type IssuedConnectMap = Record<string, IssuedConnectRecord>
 
-export class IssuedBlobStorage {
-  private static instance: IssuedBlobStorage | null = null
+export class IssuedConnectStorage {
+  private static instance: IssuedConnectStorage | null = null
   private storage: IStorageAdapter
   private maxAgeMs: number
-  private entries: IssuedBlobMap = {}
+  private entries: IssuedConnectMap = {}
   private loadPromise: Promise<void> | null = null
 
   private constructor(storage: IStorageAdapter, maxAgeMs: number) {
@@ -49,19 +49,19 @@ export class IssuedBlobStorage {
     this.maxAgeMs = maxAgeMs
   }
 
-  static get(storage?: IStorageAdapter, maxAgeMs: number = DEFAULT_MAX_AGE_MS): IssuedBlobStorage {
-    if (!IssuedBlobStorage.instance) {
+  static get(storage?: IStorageAdapter, maxAgeMs: number = DEFAULT_MAX_AGE_MS): IssuedConnectStorage {
+    if (!IssuedConnectStorage.instance) {
       if (!storage) {
         throw new Error("First call to getInstance requires parameter")
       }
-      IssuedBlobStorage.instance = new IssuedBlobStorage(storage, maxAgeMs)
+      IssuedConnectStorage.instance = new IssuedConnectStorage(storage, maxAgeMs)
     }
-    return IssuedBlobStorage.instance
+    return IssuedConnectStorage.instance
   }
 
   /** Test seam — drops the singleton. Production code never calls this. */
   static resetForTests(): void {
-    IssuedBlobStorage.instance = null
+    IssuedConnectStorage.instance = null
   }
 
   /** Public initializer kept for caller compatibility (mobile calls this on mount). */
@@ -85,7 +85,7 @@ export class IssuedBlobStorage {
   }
 
   private async doLoad(): Promise<void> {
-    const raw = await this.storage.getItem(ISSUED_BLOB_STORAGE_KEY)
+    const raw = await this.storage.getItem(ISSUED_CONNECT_STORAGE_KEY)
     if (raw === null) {
       this.entries = {}
       return
@@ -95,19 +95,19 @@ export class IssuedBlobStorage {
     try {
       parsed = JSON.parse(raw)
     } catch {
-      await this.storage.removeItem(ISSUED_BLOB_STORAGE_KEY)
+      await this.storage.removeItem(ISSUED_CONNECT_STORAGE_KEY)
       this.entries = {}
       return
     }
 
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-      await this.storage.removeItem(ISSUED_BLOB_STORAGE_KEY)
+      await this.storage.removeItem(ISSUED_CONNECT_STORAGE_KEY)
       this.entries = {}
       return
     }
 
     const now = Date.now()
-    const cleaned: IssuedBlobMap = {}
+    const cleaned: IssuedConnectMap = {}
     let changed = false
     for (const [uuid, value] of Object.entries(parsed as Record<string, unknown>)) {
       if (!this.isValidRecord(value)) {
@@ -129,7 +129,7 @@ export class IssuedBlobStorage {
     }
   }
 
-  private isValidRecord(value: unknown): value is IssuedBlobRecord {
+  private isValidRecord(value: unknown): value is IssuedConnectRecord {
     if (typeof value !== "object" || value === null) return false
     const v = value as Record<string, unknown>
     return (
@@ -141,11 +141,11 @@ export class IssuedBlobStorage {
   }
 
   private async saveToStorage(): Promise<void> {
-    await this.storage.setItem(ISSUED_BLOB_STORAGE_KEY, JSON.stringify(this.entries))
+    await this.storage.setItem(ISSUED_CONNECT_STORAGE_KEY, JSON.stringify(this.entries))
   }
 
   /**
-   * Record a freshly-minted blob keyed by its per-share UUID. `createdAt`
+   * Record a freshly-minted connect keyed by its per-share UUID. `createdAt`
    * defaults to now; overridable for tests.
    */
   public async record(
@@ -164,7 +164,7 @@ export class IssuedBlobStorage {
    * `null` when this device never issued (or has pruned/removed) that UUID —
    * the receiver treats that as "no match", not an error.
    */
-  public async lookup(uuid: string): Promise<IssuedBlobRecord | null> {
+  public async lookup(uuid: string): Promise<IssuedConnectRecord | null> {
     await this.ensureLoaded()
     return this.entries[uuid] ?? null
   }

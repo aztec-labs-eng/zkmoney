@@ -113,8 +113,8 @@ function ProfileTabContent() {
   )
 
   // ─── QR sheet ────────────────────────────────────────────────────────────
-  // Showing the QR mints a FRESH single-use encrypted-blob handshake link
-  // (`{tag}.zk.money/blob#<handle>.<key>`) via `useQRHandshakeShare`: it uploads
+  // Showing the QR mints a FRESH single-use encrypted-connect handshake link
+  // (`{tag}.zk.money/connect#<handle>.<key>`) via `useQRHandshakeShare`: it uploads
   // ciphertext to paylinkStorage, records the deletion key locally, and
   // returns the link once the upload completes. Until then we show a spinner
   // (the QR can't render without the server-assigned handle); on failure we
@@ -154,10 +154,10 @@ function ProfileTabContent() {
     }
   }, [handshakeQr.payload])
 
-  // Single owner of the scan: `useQRHandshakeScan` tries the encrypted-blob
-  // handshake (`/blob#…`) FIRST and only falls back to the legacy bare-tag
-  // `openTag` path when the payload isn't a handshake link — so a `/blob#…`
-  // scan never also fires the bare-tag add. The blob fetch + decrypt + add
+  // Single owner of the scan: `useQRHandshakeScan` tries the encrypted-connect
+  // handshake (`/connect#…`) FIRST and only falls back to the legacy bare-tag
+  // `openTag` path when the payload isn't a handshake link — so a `/connect#…`
+  // scan never also fires the bare-tag add. The connect fetch + decrypt + add
   // block before navigation; only the XMTP connect-back is fire-and-forget.
   const qrHandshake = useQRHandshakeScan({
     ownTag: userTag || undefined,
@@ -479,7 +479,7 @@ function ProfileTabContent() {
       )}
 
       {/* Upload-pending / failure overlay. The native QR view needs a
-          server-assigned handle to render, so until the blob upload
+          server-assigned handle to render, so until the connect upload
           completes we show a spinner here; on failure we show retry copy.
           The sheet stays dismissable mid-upload (tap Back). */}
       {qrVisible && handshakeQr.status !== "ready" && (

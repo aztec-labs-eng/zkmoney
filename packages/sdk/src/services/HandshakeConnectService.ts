@@ -1,10 +1,10 @@
-// HandshakeBlobService — the client half of the QR / link contact handshake's
-// encrypted-blob mechanism.
+// HandshakeConnectService — the client half of the QR / link contact handshake's
+// encrypted-connect mechanism.
 //
-// The sharer mints a fresh encrypted blob per share, uploading ONLY ciphertext
+// The sharer mints a fresh encrypted connect per share, uploading ONLY ciphertext
 // (+ a deletion-key commitment) to the extended `paylinkStorage`. The QR / link
 // carries the decryption key in its URL fragment; the deletion key stays on the
-// device. A scanner fetches + decrypts the blob to learn the sharer's identity.
+// device. A scanner fetches + decrypts the connect to learn the sharer's identity.
 //
 // Lives in `@obsidion/sdk` (not front-core) because it uses `@aztec/foundation`
 // crypto primitives, an sdk-layer dependency. It reuses PaylinkService's
@@ -45,11 +45,11 @@ export const aztecAddressSchema = z.string().refine(AztecAddress.isAddress, {
 //      32-byte AES-256-GCM key, domain-separated by a fixed `info` string.
 //   2. nonce = 12 random bytes; sealed = AES-256-GCM(key, nonce, plaintext) —
 //      `sealed` is the ciphertext with GCM's 16-byte auth tag appended.
-//   3. blob = nonce ‖ sealed                       (uploaded, base64)
+//   3. connect = nonce ‖ sealed                       (uploaded, base64)
 //
 // On resolve, GCM verifies the auth tag and THROWS on any mismatch before
-// returning plaintext, so a tampered blob, forged blob, or wrong key all fail
-// closed with no partial payload. A fresh random key per blob means the nonce
+// returning plaintext, so a tampered connect, forged connect, or wrong key all fail
+// closed with no partial payload. A fresh random key per connect means the nonce
 // never repeats under a given key.
 //
 // We use @noble (already a direct sdk dependency) instead of hand-rolling
@@ -66,7 +66,7 @@ const FRAGMENT_KEY_SIZE = 16 // bytes — the secret carried in the URL fragment
 const HANDLE_SIZE = 16 // bytes = 128 bits — server requires >=128-bit random handle
 const DELETION_KEY_SIZE = 16 // bytes = 128 bits
 
-const HKDF_INFO_AEAD = "handshake-blob:gcm" // domain separation for the AEAD key
+const HKDF_INFO_AEAD = "handshake-connect:gcm" // domain separation for the AEAD key
 
 /**
  * Derive the 32-byte AES-256-GCM key from the 16-byte URL-fragment key via
@@ -78,19 +78,19 @@ function deriveAeadKey(fragmentKey: Buffer): Uint8Array {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Blob payload                                                              */
+/*  Connect payload                                                              */
 /* -------------------------------------------------------------------------- */
 
 /**
- * The decrypted handshake-blob payload. Self-contained identity: a scanner
+ * The decrypted handshake-connect payload. Self-contained identity: a scanner
  * learns everything it needs to add the sharer + connect back without the
  * gateway on the critical path.
  *
- * `version` couples the blob format version with the chain it targets so an
+ * `version` couples the connect format version with the chain it targets so an
  * unknown/foreign version can be rejected (R2/R11). Optional address fields
  * support the v5 non-discoverable / web-fallback flavors without a format bump.
  */
-export const handshakeBlobPayloadSchema = z.object({
+export const handshakeConnectPayloadSchema = z.object({
   /** `{format}:{chain}`, e.g. "1.0:testnet". Unknown version → reject. */
   version: z.string().min(1),
   /** The sharer's XMTP handle (inbox id / address) — the connect-back target. */
@@ -105,19 +105,19 @@ export const handshakeBlobPayloadSchema = z.object({
   time: z.number().optional(),
 })
 
-export type HandshakeBlobPayload = z.infer<typeof handshakeBlobPayloadSchema>
+export type HandshakeConnectPayload = z.infer<typeof handshakeConnectPayloadSchema>
 
 /** What `create()` returns: the link parts + the device-held secrets. */
-export interface CreatedBlob {
-  /** >=128-bit random handle — the blob's public id (goes in the link path). */
+export interface CreatedConnect {
+  /** >=128-bit random handle — the connect's public id (goes in the link path). */
   handle: string
   /** base64url-encoded fragment key — goes in the link `#` fragment. */
   key: string
-  /** Raw deletion-key hex — kept on the device, presented to revoke the blob. */
+  /** Raw deletion-key hex — kept on the device, presented to revoke the connect. */
   deletionKey: string
 }
 
-export interface HandshakeBlobServiceOptions {
+export interface HandshakeConnectServiceOptions {
   /** Injectable for tests; defaults to a fresh client. */
   storageClient?: PaylinkStorageClient
   /** Override base URL (only used to build a default client). */
@@ -142,36 +142,36 @@ function fromBase64Url(b64url: string): string {
 /*  Service                                                                   */
 /* -------------------------------------------------------------------------- */
 
-export class HandshakeBlobService {
+export class HandshakeConnectService {
   private storageClient: PaylinkStorageClient
 
   /**
    * @param options.storageClient - Injectable for tests; defaults to a fresh client.
    * @param options.paylinkStorageUrl - Override base URL (only used to build a default client).
    */
-  constructor({ storageClient, paylinkStorageUrl }: HandshakeBlobServiceOptions = {}) {
+  constructor({ storageClient, paylinkStorageUrl }: HandshakeConnectServiceOptions = {}) {
     this.storageClient = storageClient ?? new PaylinkStorageClient(paylinkStorageUrl)
   }
 
   /**
-   * Mint a fresh blob for one share: generate a fragment key + handle +
+   * Mint a fresh connect for one share: generate a fragment key + handle +
    * deletion key, encrypt the payload (AES-256-GCM), compute the
    * deletion-key commitment, and upload ciphertext + commitment.
    *
    * @returns `{ handle, key, deletionKey }` — `handle` + `key` build the link;
-   *   `deletionKey` is kept locally (see `IssuedBlobStorage`).
+   *   `deletionKey` is kept locally (see `IssuedConnectStorage`).
    */
-  async create(payload: HandshakeBlobPayload, ttlMs?: number): Promise<CreatedBlob> {
+  async create(payload: HandshakeConnectPayload, ttlMs?: number): Promise<CreatedConnect> {
     const fragmentKey = randomBytes(FRAGMENT_KEY_SIZE)
     const handle = randomBytes(HANDLE_SIZE).toString("hex")
     const deletionKey = randomBytes(DELETION_KEY_SIZE).toString("hex")
 
-    const blob = await HandshakeBlobService.encrypt(payload, fragmentKey)
-    const commitment = HandshakeBlobService.computeCommitment(deletionKey, handle)
+    const connect = await HandshakeConnectService.encrypt(payload, fragmentKey)
+    const commitment = HandshakeConnectService.computeCommitment(deletionKey, handle)
 
-    await this.storageClient.storeBlob({
+    await this.storageClient.storeConnect({
       handle,
-      encryptedData: blob.toString("base64"),
+      encryptedData: connect.toString("base64"),
       commitment,
       ttlMs,
     })
@@ -182,25 +182,25 @@ export class HandshakeBlobService {
   }
 
   /**
-   * Fetch + decrypt a blob. Throws (clean reject, no partial payload) on a
-   * missing blob, a tampered/forged blob (MAC failure), or a wrong key.
+   * Fetch + decrypt a connect. Throws (clean reject, no partial payload) on a
+   * missing connect, a tampered/forged connect (MAC failure), or a wrong key.
    *
-   * @param handle - The blob handle (from the link path).
+   * @param handle - The connect handle (from the link path).
    * @param key - The base64url fragment key (from the link `#` fragment).
    */
-  async resolve(handle: string, key: string): Promise<HandshakeBlobPayload> {
+  async resolve(handle: string, key: string): Promise<HandshakeConnectPayload> {
     const fragmentKey = Buffer.from(fromBase64Url(key), "base64")
-    const blobB64 = await this.storageClient.fetchBlob(handle)
-    const blob = Buffer.from(blobB64, "base64")
-    return HandshakeBlobService.decrypt(blob, fragmentKey)
+    const connectB64 = await this.storageClient.fetchConnect(handle)
+    const connect = Buffer.from(connectB64, "base64")
+    return HandshakeConnectService.decrypt(connect, fragmentKey)
   }
 
   /**
-   * Revoke a blob by presenting the deletion key. Idempotent on the server
+   * Revoke a connect by presenting the deletion key. Idempotent on the server
    * (already-gone → success); throws on a bad proof (403) or transient error.
    */
   async delete(handle: string, deletionKey: string): Promise<void> {
-    await this.storageClient.deleteBlob(handle, deletionKey)
+    await this.storageClient.deleteConnect(handle, deletionKey)
   }
 
   /**
@@ -218,7 +218,7 @@ export class HandshakeBlobService {
   }
 
   /** AES-256-GCM seal. Output layout: `nonce ‖ ciphertext ‖ tag`. */
-  static async encrypt(payload: HandshakeBlobPayload, fragmentKey: Buffer): Promise<Buffer> {
+  static async encrypt(payload: HandshakeConnectPayload, fragmentKey: Buffer): Promise<Buffer> {
     const aeadKey = deriveAeadKey(fragmentKey)
     const nonce = randomBytes(GCM_NONCE_SIZE)
     const plaintext = Buffer.from(JSON.stringify(payload), "utf8")
@@ -229,18 +229,18 @@ export class HandshakeBlobService {
 
   /**
    * Verify-then-decrypt via AES-256-GCM. GCM checks the auth tag and throws on
-   * any mismatch before returning plaintext. Fails closed: a tampered blob,
-   * forged blob, or wrong key all throw with no partial payload.
+   * any mismatch before returning plaintext. Fails closed: a tampered connect,
+   * forged connect, or wrong key all throw with no partial payload.
    */
-  static async decrypt(blob: Buffer, fragmentKey: Buffer): Promise<HandshakeBlobPayload> {
+  static async decrypt(connect: Buffer, fragmentKey: Buffer): Promise<HandshakeConnectPayload> {
     // Must hold at least the nonce + the GCM auth tag.
-    if (blob.length < GCM_NONCE_SIZE + GCM_TAG_SIZE) {
-      throw new Error("Handshake blob too short")
+    if (connect.length < GCM_NONCE_SIZE + GCM_TAG_SIZE) {
+      throw new Error("Handshake connect too short")
     }
 
     const aeadKey = deriveAeadKey(fragmentKey)
-    const nonce = blob.subarray(0, GCM_NONCE_SIZE)
-    const sealed = blob.subarray(GCM_NONCE_SIZE)
+    const nonce = connect.subarray(0, GCM_NONCE_SIZE)
+    const sealed = connect.subarray(GCM_NONCE_SIZE)
 
     let decrypted: Uint8Array
     try {
@@ -248,7 +248,7 @@ export class HandshakeBlobService {
     } catch {
       // GCM auth failed — tampered, forged, or wrong key. Reject before
       // producing any plaintext (fail closed).
-      throw new Error("Handshake blob authentication failed")
+      throw new Error("Handshake connect authentication failed")
     }
 
     const json = Buffer.from(decrypted).toString("utf8")
@@ -261,11 +261,11 @@ export class HandshakeBlobService {
     try {
       parsed = JSON.parse(json)
     } catch {
-      throw new Error("Handshake blob authentication failed")
+      throw new Error("Handshake connect authentication failed")
     }
-    const result = handshakeBlobPayloadSchema.safeParse(parsed)
+    const result = handshakeConnectPayloadSchema.safeParse(parsed)
     if (!result.success) {
-      throw new Error("Handshake blob authentication failed")
+      throw new Error("Handshake connect authentication failed")
     }
     return result.data
   }

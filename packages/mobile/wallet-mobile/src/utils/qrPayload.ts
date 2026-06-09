@@ -33,7 +33,7 @@ export function qrPayloadDisplayLabel(payload: string): string {
  * working:
  *
  *   • `https://<tag>.zk.money` / `http://<tag>.zk.money` — current form
- *     (with an optional trailing path, query, or fragment).
+ *     (with an optional trailing slash, query, or fragment).
  *   • `<tag>.zk.money` — bare host, no scheme. The pre-https build of
  *     the QR generator emitted handles in this shape.
  *   • `@<tag>.zk.money` — handle as displayed in chat / contacts.
@@ -53,8 +53,8 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
   const cleaned = payload.trim().replace(/^@/, "")
 
   // `<tag>.zk.money` with optional `https?://` prefix and trailing
-  // path / query / fragment.
-  const hostMatch = cleaned.match(/^(?:https?:\/\/)?([a-z0-9_-]+)\.zk\.money(?:[/?#].*)?$/i)
+  // slash / query / fragment. Unknown paths are not bare user tags.
+  const hostMatch = cleaned.match(/^(?:https?:\/\/)?([a-z0-9_-]+)\.zk\.money\/?(?:[?#].*)?$/i)
   if (hostMatch) return hostMatch[1].toLowerCase()
 
   // Legacy custom-scheme payload from earlier builds.
@@ -65,11 +65,11 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
 }
 
 /**
- * Encrypted-blob handshake link (QR / contact handshake, v4).
+ * Encrypted-connect handshake link (QR / contact handshake, v4).
  *
- * Shape: `{name}.zk.money/blob#<handle>.<key>`
+ * Shape: `{name}.zk.money/connect#<handle>.<key>`
  *
- *   • `<handle>` — the ≥128-bit-random blob locator the server stores the
+ *   • `<handle>` — the ≥128-bit-random connect locator the server stores the
  *     ciphertext under. base64url / hex; never contains a `.`.
  *   • `<key>` — the AEAD decryption key, base64url-encoded. Lives ONLY in
  *     the hash fragment so it never reaches the server (the fragment is
@@ -84,39 +84,38 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
  *
  * `name` is optional for forward-compat with the v5 name-less /
  * non-discoverable form; when absent the host collapses to a bare
- * `zk.money` (the scanner reads identity from the blob, not the host).
+ * `zk.money` (the scanner reads identity from the connect, not the host).
  */
-const BLOB_TOKEN = /^[A-Za-z0-9_-]+$/
+const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 
-export function buildBlobLink(name: string | undefined, handle: string, key: string): string {
+export function buildConnectLink(name: string | undefined, handle: string, key: string): string {
   const host = name ? `${name}.zk.money` : "zk.money"
-  return `${host}/blob#${handle}.${key}`
+  return `${host}/connect#${handle}.${key}`
 }
 
 /**
- * Parse an encrypted-blob handshake link into its parts, or `null` for
- * anything that is not a well-formed `/blob#<handle>.<key>` link.
+ * Parse an encrypted-connect handshake link into its parts, or `null` for
+ * anything that is not a well-formed `/connect#<handle>.<key>` link.
  *
  * Strict on purpose: a plain `{tag}.zk.money` user link returns `null`
- * here (it has no `/blob` path and no fragment), so the scan handler can
- * try `parseBlobLink` first and only fall back to the legacy bare-tag
+ * here (it has no `/connect` path and no fragment), so the scan handler can
+ * try `parseConnectLink` first and only fall back to the legacy bare-tag
  * parser — which otherwise greedily matches ANY `*.zk.money` URL — when
  * this returns `null`. Foreign hosts, a missing fragment, a missing
  * `.` delimiter, or out-of-charset tokens all yield `null`.
+ *
  */
-export function parseBlobLink(
+export function parseConnectLink(
   payload: string,
 ): { name?: string; handle: string; key: string } | null {
   if (!payload) return null
 
   const cleaned = payload.trim().replace(/^@/, "")
 
-  // Require the `/blob#<fragment>` shape. The optional leading
+  // Require the `/connect#<fragment>` shape. The optional leading
   // `https?://` and optional `<name>.` subdomain mirror the bare-tag
   // parser's tolerance; the fragment is mandatory (the key lives there).
-  const match = cleaned.match(
-    /^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/blob#(.+)$/i,
-  )
+  const match = cleaned.match(/^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/connect#(.+)$/i)
   if (!match) return null
 
   const name = match[1] // undefined for the name-less form
@@ -130,7 +129,7 @@ export function parseBlobLink(
   const handle = fragment.slice(0, dot)
   const key = fragment.slice(dot + 1)
   if (!handle || !key) return null
-  if (!BLOB_TOKEN.test(handle) || !BLOB_TOKEN.test(key)) return null
+  if (!CONNECT_TOKEN.test(handle) || !CONNECT_TOKEN.test(key)) return null
 
   return name ? { name, handle, key } : { handle, key }
 }

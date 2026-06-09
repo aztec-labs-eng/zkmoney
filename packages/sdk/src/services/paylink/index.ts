@@ -10,7 +10,7 @@ export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
-export { PaylinkStorageClient, BlobDeleteForbiddenError } from "./PaylinkStorageClient.js"
+export { PaylinkStorageClient, ConnectDeleteForbiddenError } from "./PaylinkStorageClient.js"
 export type {
   CommitmentInput,
   DirectClaimInput,

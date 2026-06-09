@@ -98,7 +98,7 @@ const VERIFIER_BUDGET_PER_CYCLE = 50
 // Separate, smaller per-cycle cap for connect-back handshakes so a burst of
 // them can never starve the transfer verifier budget (and vice versa).
 // Connect-backs are cheap (a local lookup + at most one gateway call + one
-// blob delete) and rare, so a small cap is plenty.
+// connect delete) and rare, so a small cap is plenty.
 const CONNECT_BACK_BUDGET_PER_CYCLE = 10
 const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 

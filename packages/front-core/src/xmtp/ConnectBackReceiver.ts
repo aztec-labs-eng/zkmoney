@@ -3,34 +3,34 @@
  * handshake (plan: docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md,
  * Unit 9).
  *
- * A scanner (B) who resolved the sharer's (A's) encrypted blob sends an XMTP
+ * A scanner (B) who resolved the sharer's (A's) encrypted connect sends an XMTP
  * **connect-back** carrying the redeemed `uuid`. This receiver runs on the
  * *sharer's* device. Given the redeemed `uuid` plus the authenticated sender's
  * XMTP address, it:
  *
- *   1. Looks the `uuid` up in `IssuedBlobStorage` — the local ledger of blobs
+ *   1. Looks the `uuid` up in `IssuedConnectStorage` — the local ledger of connects
  *      THIS device minted. No entry → the connect-back doesn't correspond to a
- *      blob we issued (unknown UUID, or a reinstall lost the store). Graceful
+ *      connect we issued (unknown UUID, or a reinstall lost the store). Graceful
  *      `accepted`, no add. (v5 routes unknown UUIDs to a message request.)
  *   2. Reverse-resolves the sender's XMTP address to a tag/L2 binding via the
- *      injected port (ens-gateway, off the handshake critical path — the blob
+ *      injected port (ens-gateway, off the handshake critical path — the connect
  *      is self-contained). A `null` here means the scanner simply has no gateway
  *      tag yet (404, COMMON) — NOT a failure; we still add them handle-only.
  *   3. Adds the scanner as a contact (provenance `"qr-scan"`), idempotent.
- *   4. Deletes the blob on the server (single-use) and removes the local entry.
+ *   4. Deletes the connect on the server (single-use) and removes the local entry.
  *
  * **Never throws.** Like `TransferReceiver`, every checked path returns a
  * discriminated status. Cursor semantics on the driver side:
  *   - `accepted` / `rejected` / `duplicate` → terminal, cursor advances.
- *   - `deferred` → transient failure (reverse-resolve 5xx, blob-delete network
+ *   - `deferred` → transient failure (reverse-resolve 5xx, connect-delete network
  *     error); cursor holds, the connect-back is re-presented next poll. The
- *     blob is NOT deleted and the local entry is NOT removed on a defer, so a
+ *     connect is NOT deleted and the local entry is NOT removed on a defer, so a
  *     retry re-attempts cleanly.
  *
- * A blob-delete 403 (`BlobDeleteForbiddenError` — corrupt/wrong deletion key)
+ * A connect-delete 403 (`ConnectDeleteForbiddenError` — corrupt/wrong deletion key)
  * is PERMANENT, not transient: the contact was already added, so we return a
  * terminal `accepted(true)`, drop the local ledger entry (the corrupt mapping
- * is useless), and rely on the server TTL to reclaim the un-revokable blob. A
+ * is useless), and rely on the server TTL to reclaim the un-revokable connect. A
  * permanent add conflict likewise returns a terminal `accepted(false)`. Neither
  * may re-loop.
  *
@@ -40,10 +40,10 @@
  * `XmtpReverseResolver`.
  */
 
-import { BlobDeleteForbiddenError } from "@obsidion/sdk"
+import { ConnectDeleteForbiddenError } from "@obsidion/sdk"
 
 import type { Contact } from "../core/storages/ContactStorage.js"
-import type { IssuedBlobRecord } from "../core/storages/IssuedBlobStorage.js"
+import type { IssuedConnectRecord } from "../core/storages/IssuedConnectStorage.js"
 
 /**
  * Reverse identity resolution port. The sharer maps the authenticated sender's
@@ -62,21 +62,21 @@ export interface XmtpReverseResolver {
 }
 
 /**
- * Local issued-blob ledger surface the receiver consumes. Structural subset of
- * `IssuedBlobStorage` so a hand-rolled fake satisfies it in tests, and the real
+ * Local issued-connect ledger surface the receiver consumes. Structural subset of
+ * `IssuedConnectStorage` so a hand-rolled fake satisfies it in tests, and the real
  * singleton satisfies it too.
  */
-export interface IssuedBlobLookup {
-  lookup(uuid: string): Promise<IssuedBlobRecord | null>
+export interface IssuedConnectLookup {
+  lookup(uuid: string): Promise<IssuedConnectRecord | null>
   remove(uuid: string): Promise<void>
 }
 
 /**
- * Server-side blob revoke surface. Structural subset of the sdk
- * `HandshakeBlobService`. `delete` is idempotent server-side (already-gone →
+ * Server-side connect revoke surface. Structural subset of the sdk
+ * `HandshakeConnectService`. `delete` is idempotent server-side (already-gone →
  * success); it throws only on a bad proof (403) or a transient/network error.
  */
-export interface HandshakeBlobDeleter {
+export interface HandshakeConnectDeleter {
   delete(handle: string, deletionKey: string): Promise<void>
 }
 
@@ -121,15 +121,15 @@ export type ConnectBackStatus =
 
 export type ConnectBackDeferReason =
   | "reverse-resolver-unavailable"
-  | "blob-delete-failed"
+  | "connect-delete-failed"
   | "unexpected-throw"
 
 export class ConnectBackReceiver {
   constructor(
-    private readonly issued: IssuedBlobLookup,
+    private readonly issued: IssuedConnectLookup,
     private readonly resolver: XmtpReverseResolver,
     private readonly contacts: ConnectBackContacts,
-    private readonly blob: HandshakeBlobDeleter,
+    private readonly connect: HandshakeConnectDeleter,
     private readonly logger: ConnectBackReceiverLogger = noopLogger,
   ) {}
 
@@ -170,7 +170,7 @@ export class ConnectBackReceiver {
 
     // 2. Reverse-resolve the sender for display. `null` (404) is the COMMON
     //    tag-less case — proceed handle-only. Only a THROW (5xx / network)
-    //    defers; deleting the blob before we've confirmed the add would orphan
+    //    defers; deleting the connect before we've confirmed the add would orphan
     //    state, so we hold the line and retry next poll.
     let resolved: { tag: string; l2: string } | null
     try {
@@ -204,23 +204,23 @@ export class ConnectBackReceiver {
       return accepted(false)
     }
 
-    // 4. Revoke the blob (single-use) and clear the local ledger entry. Delete
-    //    is idempotent server-side: an already-gone blob (404) is success — so a
+    // 4. Revoke the connect (single-use) and clear the local ledger entry. Delete
+    //    is idempotent server-side: an already-gone connect (404) is success — so a
     //    partial-failure replay (add-ok-then-remove-failed → re-poll → dup no-op
     //    add → delete 404 = success → remove) drains cleanly. Only a transient /
     //    network delete error defers; the local entry is kept so the retry can
     //    re-attempt the revoke.
     try {
-      await this.blob.delete(record.handle, record.deletionKey)
+      await this.connect.delete(record.handle, record.deletionKey)
     } catch (cause) {
-      // A 403 (BlobDeleteForbiddenError) is a PERMANENT bad-proof failure: the
+      // A 403 (ConnectDeleteForbiddenError) is a PERMANENT bad-proof failure: the
       // stored deletion key is corrupt/wrong, so re-presenting it will 403
       // forever. The contact WAS added (step 3), so this is terminal-success —
-      // we can't revoke the blob programmatically, but the server TTL backstops
+      // we can't revoke the connect programmatically, but the server TTL backstops
       // it. Drop the local ledger entry too: the mapping is useless if the key
       // is corrupt, and keeping it would only re-trigger the same doomed delete.
-      if (cause instanceof BlobDeleteForbiddenError) {
-        this.logger.warn("[ConnectBackReceiver] blob delete forbidden (403) — terminal, TTL backstop", {
+      if (cause instanceof ConnectDeleteForbiddenError) {
+        this.logger.warn("[ConnectBackReceiver] connect delete forbidden (403) — terminal, TTL backstop", {
           handle: record.handle,
           cause: describeCause(cause),
         })
@@ -229,11 +229,11 @@ export class ConnectBackReceiver {
       }
       // Transient / network error → defer. The local entry is kept so the retry
       // can re-attempt the revoke.
-      this.logger.warn("[ConnectBackReceiver] blob delete failed", {
+      this.logger.warn("[ConnectBackReceiver] connect delete failed", {
         handle: record.handle,
         cause: describeCause(cause),
       })
-      return { status: "deferred", reason: "blob-delete-failed" }
+      return { status: "deferred", reason: "connect-delete-failed" }
     }
 
     await this.issued.remove(uuid)

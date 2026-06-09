@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from "react"
 import { useRouter } from "expo-router"
-import { HandshakeBlobService, CONNECT_BACK_VERSION } from "@obsidion/sdk"
+import { HandshakeConnectService, CONNECT_BACK_VERSION } from "@obsidion/sdk"
 import { ContactStorage } from "@obsidion/front-core"
 import { PAYLINK_STORAGE_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
@@ -16,7 +16,7 @@ export {
   runQRHandshakeScan,
   buildScannedContact,
   navigateIdFor,
-  isSupportedBlobVersion,
+  isSupportedConnectVersion,
   mapResolveError,
   ERR_CODE_USED,
   ERR_CODE_EXPIRED,
@@ -29,14 +29,14 @@ export {
  * useQRHandshakeScan — the scanner-side of the QR / link contact handshake (plan:
  * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 8).
  *
- * On scan we try `parseBlobLink` FIRST (inside `runQRHandshakeScan`); only a
- * non-blob payload falls back to the legacy bare-tag `openTag` add path. For a
- * handshake link we fetch + decrypt the blob, validate its version, ignore
+ * On scan we try `parseConnectLink` FIRST (inside `runQRHandshakeScan`); only a
+ * non-connect payload falls back to the legacy bare-tag `openTag` add path. For a
+ * handshake link we fetch + decrypt the connect, validate its version, ignore
  * self-scans, add the sharer to contacts (provenance `"qr-scan"`), kick off a
  * fire-and-forget XMTP connect-back, and navigate to the new contact's chat.
  *
  * Blocking vs fire-and-forget:
- *   • The blob fetch + decrypt + add MUST complete before we navigate (the
+ *   • The connect fetch + decrypt + add MUST complete before we navigate (the
  *     contact isn't added otherwise) — `scan()` awaits them and exposes a
  *     `busy` flag the screen layers an inline loader over.
  *   • Only `sendConnectBack` is fire-and-forget; a `recipient-not-reachable`
@@ -54,7 +54,7 @@ export {
 export interface UseQRHandshakeScanArgs {
   /** Own tag (used only for the legacy bare-tag self-scan guard). */
   ownTag?: string
-  /** Own L2 address (self-scan guard for the blob path). */
+  /** Own L2 address (self-scan guard for the connect path). */
   ownL2Address?: string
   /**
    * Fallback for a non-handshake scan (a bare `{tag}.zk.money`). Receives the
@@ -67,7 +67,7 @@ export interface UseQRHandshakeScanArgs {
 }
 
 export interface UseQRHandshakeScanState {
-  /** True while the blob fetch + decrypt + add is in flight — drive a loader. */
+  /** True while the connect fetch + decrypt + add is in flight — drive a loader. */
   busy: boolean
   /** Process one scanned payload. Resolves with the terminal result. */
   scan: (payload: string) => Promise<QRHandshakeScanResult>
@@ -91,7 +91,7 @@ export function useQRHandshakeScan({
     async (payload: string): Promise<QRHandshakeScanResult> => {
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
-        const service = new HandshakeBlobService({
+        const service = new HandshakeConnectService({
           paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
         })
         const contacts = ContactStorage.get()
@@ -114,7 +114,7 @@ export function useQRHandshakeScan({
       })
 
       switch (result.kind) {
-        case "not-a-blob": {
+        case "not-a-connect": {
           // Legacy bare-tag handoff. Drop self-scans of the user's own tag.
           if (
             result.bareTag &&

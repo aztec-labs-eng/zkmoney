@@ -1,7 +1,7 @@
 import type { Contact } from "@obsidion/front-core"
-import type { HandshakeBlobPayload } from "@obsidion/sdk"
-import { parseBlobLink, parseUserTagFromQRPayload } from "../utils/qrPayload"
-import { BLOB_FORMAT_VERSION } from "./useQRHandshakeShare.core"
+import type { HandshakeConnectPayload } from "@obsidion/sdk"
+import { parseConnectLink, parseUserTagFromQRPayload } from "../utils/qrPayload"
+import { CONNECT_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 
 /**
  * Pure scanner-side core for the QR / link contact handshake.
@@ -12,9 +12,9 @@ import { BLOB_FORMAT_VERSION } from "./useQRHandshakeShare.core"
  * imports only TYPES from the workspace packages plus the two leaf qrPayload
  * parsers.
  *
- * The scanner is the SINGLE owner of a scan: it tries `parseBlobLink` FIRST
+ * The scanner is the SINGLE owner of a scan: it tries `parseConnectLink` FIRST
  * and only falls back to the legacy bare-tag `openTag` path when that returns
- * `null`. A `/blob#…` scan therefore never also fires the bare-tag add path
+ * `null`. A `/connect#…` scan therefore never also fires the bare-tag add path
  * (no double-add / double-fire).
  */
 
@@ -24,7 +24,7 @@ import { BLOB_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 
 /**
  * 404 / revoked (single-use code already redeemed). The U1 backend returns
- * `404` for BOTH a deleted (redeemed) blob and a TTL-expired one, so the
+ * `404` for BOTH a deleted (redeemed) connect and a TTL-expired one, so the
  * service can't tell them apart on the wire — the only signal is HTTP 404.
  * We therefore map a fetch 404 to the "already used" copy (the common case
  * for single-use codes); a genuine TTL-expiry surfaces the same message. This
@@ -45,7 +45,7 @@ export const ERR_INVALID = "Invalid QR code"
  * The outcome the React layer renders + navigates on. Discriminated so the
  * caller can branch without inspecting strings.
  *
- *   • `not-a-blob`   — not a handshake link; the caller falls back to the
+ *   • `not-a-connect`   — not a handshake link; the caller falls back to the
  *                       legacy bare-tag `openTag` path (or ignores it).
  *   • `self-scan`    — the scanned code is the user's own; ignored silently.
  *   • `handshake`    — resolved + sharer added; `navigateId` is the contact id
@@ -55,15 +55,15 @@ export const ERR_INVALID = "Invalid QR code"
  *                       NO partial contact was added and NO connect-back fired.
  */
 export type QRHandshakeScanResult =
-  | { kind: "not-a-blob"; bareTag: string | null }
+  | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "handshake"; contact: Contact; navigateId: string }
   | { kind: "error"; message: string }
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
 export interface QRHandshakeScanDeps {
-  /** Fetch + decrypt the blob. Throws cleanly on 404/expired/tampered/wrong-key. */
-  resolve: (handle: string, key: string) => Promise<HandshakeBlobPayload>
+  /** Fetch + decrypt the connect. Throws cleanly on 404/expired/tampered/wrong-key. */
+  resolve: (handle: string, key: string) => Promise<HandshakeConnectPayload>
   /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
   addOrMergeContact: (entry: Contact) => Promise<Contact>
   /**
@@ -89,23 +89,23 @@ export interface QRHandshakeScanDeps {
 /* -------------------------------------------------------------------------- */
 
 /**
- * The blob `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). We accept a
- * blob only when its FORMAT part matches the format this build mints
- * (`BLOB_FORMAT_VERSION`). The chain part is intentionally NOT gated here —
+ * The connect `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). We accept a
+ * connect only when its FORMAT part matches the format this build mints
+ * (`CONNECT_FORMAT_VERSION`). The chain part is intentionally NOT gated here —
  * cross-chain handling is a richer concern; an unknown FORMAT is the hard
  * reject the plan calls for (a foreign / future wire shape we can't parse).
  */
-export function isSupportedBlobVersion(version: string): boolean {
+export function isSupportedConnectVersion(version: string): boolean {
   if (typeof version !== "string" || version.length === 0) return false
   const format = version.split(":")[0]
-  return format === BLOB_FORMAT_VERSION
+  return format === CONNECT_FORMAT_VERSION
 }
 
 /* -------------------------------------------------------------------------- */
 /*  Self-scan detection                                                       */
 /* -------------------------------------------------------------------------- */
 
-function isSelfScan(payload: HandshakeBlobPayload, deps: QRHandshakeScanDeps): boolean {
+function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps): boolean {
   const handle = payload.xmtpHandle?.toLowerCase()
   const l2 = payload.l2Address?.toLowerCase()
   if (deps.ownXmtpHandle && handle && deps.ownXmtpHandle.toLowerCase() === handle) return true
@@ -119,17 +119,17 @@ function isSelfScan(payload: HandshakeBlobPayload, deps: QRHandshakeScanDeps): b
 
 /**
  * Build the `Contact` entry for a scanned sharer. The link `name` is the
- * sharer's tag (we mint `{name}.zk.money/blob#…` from the owner's tag in Unit
+ * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag in Unit
  * 7), so it doubles as the display name AND the L2 `tag` used to route
  * payments / open the chat. When the link is name-less (v5 forward-compat) we
  * fall back to the handle as the display name and leave `tag` unset.
  *
- * `address` prefers the blob's `l2Address`; absent that we fall back to the
+ * `address` prefers the connect's `l2Address`; absent that we fall back to the
  * `xmtpHandle` so the contact still persists (an address is required by the
  * `Contact` shape). `provenance: "qr-scan"` tags how it entered the book.
  */
 export function buildScannedContact(
-  payload: HandshakeBlobPayload,
+  payload: HandshakeConnectPayload,
   linkName: string | undefined,
 ): Contact {
   const tag = linkName?.toLowerCase()
@@ -163,8 +163,8 @@ export function navigateIdFor(contact: Contact): string {
  * mapped to a `{ kind: "error" }` result).
  *
  * Ordering is load-bearing:
- *   1. `parseBlobLink` FIRST — a non-blob payload returns `not-a-blob` and the
- *      caller falls back to the bare-tag path. A `/blob#…` link never reaches
+ *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
+ *      caller falls back to the bare-tag path. A `/connect#…` link never reaches
  *      the bare-tag parser, so the two paths can't both fire for one scan.
  *   2. resolve → version-check → self-scan → add (ALL must complete before the
  *      caller navigates; the contact isn't added otherwise).
@@ -176,22 +176,22 @@ export async function runQRHandshakeScan(
 ): Promise<QRHandshakeScanResult> {
   const log = deps.log ?? (() => {})
 
-  const blob = parseBlobLink(payload)
-  if (!blob) {
+  const connect = parseConnectLink(payload)
+  if (!connect) {
     // Not a handshake link — hand the scan to the legacy bare-tag path.
-    return { kind: "not-a-blob", bareTag: parseUserTagFromQRPayload(payload) }
+    return { kind: "not-a-connect", bareTag: parseUserTagFromQRPayload(payload) }
   }
 
-  let resolved: HandshakeBlobPayload
+  let resolved: HandshakeConnectPayload
   try {
-    resolved = await deps.resolve(blob.handle, blob.key)
+    resolved = await deps.resolve(connect.handle, connect.key)
   } catch (err) {
     return { kind: "error", message: mapResolveError(err) }
   }
 
   // Reject an unknown wire format (R2/R11) — no add, no connect-back.
-  if (!isSupportedBlobVersion(resolved.version)) {
-    log("[useQRHandshakeScan] rejecting unknown blob version", resolved.version)
+  if (!isSupportedConnectVersion(resolved.version)) {
+    log("[useQRHandshakeScan] rejecting unknown connect version", resolved.version)
     return { kind: "error", message: ERR_INVALID }
   }
 
@@ -204,13 +204,23 @@ export async function runQRHandshakeScan(
   // Add the sharer (blocking — the contact must exist before we navigate).
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(buildScannedContact(resolved, blob.name))
+    contact = await deps.addOrMergeContact(buildScannedContact(resolved, connect.name))
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
     log("[useQRHandshakeScan] addOrMergeContact failed", err)
     return { kind: "error", message: ERR_INVALID }
   }
+
+  log("[useQRHandshakeScan] added contact from QR scan", {
+    name: contact.name,
+    tag: contact.tag,
+    address: contact.address,
+    addressKind: contact.addressKind,
+    provenance: contact.provenance,
+    sharerXmtpHandle: resolved.xmtpHandle,
+    uuid: resolved.uuid,
+  })
 
   // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
   // rejection) must NOT error the flow or block navigation.
@@ -265,19 +275,19 @@ export async function withReentrancyGuard(
 
 /**
  * Map a thrown `resolve` error to user-facing copy. The U1 backend returns
- * `404` for both a redeemed (deleted) and a TTL-expired blob — they are
+ * `404` for both a redeemed (deleted) and a TTL-expired connect — they are
  * indistinguishable on the wire — so a fetch 404 maps to the "already used"
  * copy (the common single-use case). MAC / decrypt / wrong-key / parse
  * failures map to the opaque "Invalid QR code".
  */
 export function mapResolveError(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err)
-  // `PaylinkStorageClient.fetchBlob` throws with the HTTP status in the
-  // message on a non-2xx; a 404 means the blob is gone (redeemed or expired).
+  // `PaylinkStorageClient.fetchConnect` throws with the HTTP status in the
+  // message on a non-2xx; a 404 means the connect is gone (redeemed or expired).
   if (/\b404\b/.test(message) || /not found/i.test(message)) {
     return ERR_CODE_USED
   }
   // Everything else (MAC auth failure, wrong key, malformed JSON, too-short
-  // blob) is an integrity / parse failure — opaque to the user.
+  // connect) is an integrity / parse failure — opaque to the user.
   return ERR_INVALID
 }
