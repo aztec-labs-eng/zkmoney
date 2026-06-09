@@ -4,20 +4,29 @@ import type { Address } from "viem"
 import { buildErc20TransferUriWithoutAmount } from "../lib/eip681"
 
 /**
- * The success state: recipient handle, the fresh stealth-address QR (EIP-681,
- * amount-less), and a copy-address control. Receive-only — renders nothing about
- * the recipient's L2 address, XMTP handle, or app connection (plan R10).
+ * The success state: recipient handle (when there is one), the fresh
+ * stealth-address QR (EIP-681, amount-less), and a copy-address control.
+ * Receive-only — renders nothing about the recipient's L2 address, XMTP
+ * handle, or app connection (plan R10/R6).
+ *
+ * `handle` is absent for a name-less `/connect#…` link: the recipient has no
+ * subdomain, and the paylink handle must never be surfaced as an identity.
+ * `addressFromLink` marks an address read from the link's encrypted packet
+ * (rather than minted by the gateway) — the hint names that property honestly;
+ * the AEAD path is not weaker than the gateway path (plan D8).
  */
 export function ReceiveCard({
   handle,
   depositAddress,
   token,
   chainId,
+  addressFromLink,
 }: {
-  handle: string
+  handle?: string
   depositAddress: Address
   token: Address
   chainId: number
+  addressFromLink?: boolean
 }) {
   const uri = buildErc20TransferUriWithoutAmount({ token, chainId, to: depositAddress })
   const [copied, setCopied] = useState<"idle" | "ok" | "fail">("idle")
@@ -34,8 +43,14 @@ export function ReceiveCard({
 
   return (
     <section className="receive-card">
-      <p className="handle">@{handle}.zk.money</p>
+      {handle !== undefined && <p className="handle">@{handle}.zk.money</p>}
       <p className="tagline">private payments</p>
+
+      {addressFromLink && (
+        <p className="muted small" data-testid="from-link-hint">
+          Address provided by this link.
+        </p>
+      )}
 
       {/* aria-label doubles as the test hook for the encoded URI. */}
       <div className="qr" data-testid="stealth-qr" aria-label={uri}>

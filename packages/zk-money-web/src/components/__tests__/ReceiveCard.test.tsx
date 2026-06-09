@@ -47,4 +47,20 @@ describe("ReceiveCard", () => {
     fireEvent.click(screen.getByRole("button", { name: /copy address/i }))
     expect(await screen.findByRole("alert")).toHaveTextContent(/manually/i)
   })
+
+  it("omits the handle line entirely for a name-less (link-embedded) render", () => {
+    const { handle: _handle, ...handleless } = props
+    render(<ReceiveCard {...handleless} />)
+    expect(screen.queryByText(/\.zk\.money/)).toBeNull()
+    expect(screen.getByTestId("stealth-qr")).toBeInTheDocument()
+  })
+
+  it("shows the address-from-link hint only when addressFromLink is set (D8)", () => {
+    const { handle: _handle, ...handleless } = props
+    const { unmount } = render(<ReceiveCard {...handleless} addressFromLink />)
+    expect(screen.getByTestId("from-link-hint")).toHaveTextContent(/address provided by this link/i)
+    unmount()
+    render(<ReceiveCard {...props} />)
+    expect(screen.queryByTestId("from-link-hint")).toBeNull()
+  })
 })

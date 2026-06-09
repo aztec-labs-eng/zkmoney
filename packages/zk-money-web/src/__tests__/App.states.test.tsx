@@ -4,9 +4,11 @@ import { App, type AppDeps } from "../App"
 
 const TOKEN = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 const DEPOSIT = "0x2222222222222222222222222222222222222222"
+const EMBEDDED = "0x3333333333333333333333333333333333333333"
 
 const config: AppDeps["config"] = {
   gatewayUrl: "https://ens.dev.zk.money",
+  paylinkStorageUrl: "https://paylink.dev.zk.money",
   baseDomain: "dev.zk.money",
   network: "testnet",
   chainId: 11155111,
@@ -17,12 +19,15 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
   return {
     config,
     hostname: "alice.dev.zk.money",
+    pathname: "/",
+    hash: "",
     resolve: vi.fn().mockResolvedValue({ kind: "ok", depositAddress: DEPOSIT }),
+    resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }),
     ...over,
   }
 }
 
-describe("App state machine", () => {
+describe("App state machine (subdomain → gateway path)", () => {
   it("loading -> success renders the ReceiveCard; QR token+chainId come from config", async () => {
     render(<App deps={deps()} />)
     expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
@@ -31,6 +36,8 @@ describe("App state machine", () => {
       "aria-label",
       `ethereum:${TOKEN}@11155111/transfer?address=${DEPOSIT}`,
     )
+    // Gateway-resolved address: registry-verified, so no from-link hint.
+    expect(screen.queryByTestId("from-link-hint")).toBeNull()
   })
 
   it("shows the handle during loading, before resolve settles (R11a)", async () => {
@@ -74,5 +81,169 @@ describe("App state machine", () => {
     const { container } = render(<App deps={deps()} />)
     await screen.findByTestId("stealth-qr")
     expect(container.textContent ?? "").not.toMatch(/xmtp|app[- ]?connection|connect to/i)
+  })
+
+  it("regression: a plain subdomain visit never touches the connect resolver", async () => {
+    const resolveConnect = vi.fn()
+    render(<App deps={deps({ resolveConnect: resolveConnect as never })} />)
+    await screen.findByTestId("stealth-qr")
+    expect(resolveConnect).not.toHaveBeenCalled()
+  })
+})
+
+describe("App state machine (/connect packet path)", () => {
+  const connectLink = { pathname: "/connect", hash: "#h4ndle.k3y" }
+
+  it("name-less /connect -> embedded success: handle-free render with the from-link hint", async () => {
+    const resolveConnect = vi
+      .fn()
+      .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED })
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
+    expect(screen.getByTestId("stealth-address")).toHaveTextContent(EMBEDDED)
+    // Amount-less EIP-681 (the /request amount surface is deferred).
+    expect(screen.getByTestId("stealth-qr")).toHaveAttribute(
+      "aria-label",
+      `ethereum:${TOKEN}@11155111/transfer?address=${EMBEDDED}`,
+    )
+    expect(screen.getByTestId("from-link-hint")).toHaveTextContent(/provided by this link/i)
+    // R6: neither the paylink handle nor any zk.money identity is shown.
+    expect(screen.queryByText(/h4ndle/)).toBeNull()
+    expect(screen.queryByText(/@.*\.zk\.money/)).toBeNull()
+    expect(resolveConnect).toHaveBeenCalledWith({
+      paylinkUrl: config.paylinkStorageUrl,
+      handle: "h4ndle",
+      key: "k3y",
+      hasName: false,
+      isRequest: false,
+      network: "testnet",
+    })
+  })
+
+  it("strips the fragment (decryption key) from the URL after an embedded success", async () => {
+    const replaceState = vi.spyOn(window.history, "replaceState")
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: vi
+            .fn()
+            .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED }) as never,
+        })}
+      />,
+    )
+    await screen.findByTestId("stealth-qr")
+    expect(replaceState).toHaveBeenCalled()
+    replaceState.mockRestore()
+  })
+
+  it("named /connect -> gateway for the name WITHOUT decrypting the packet (D2)", async () => {
+    const resolve = vi.fn().mockResolvedValue({ kind: "ok", depositAddress: DEPOSIT })
+    const resolveConnect = vi.fn()
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "alice.dev.zk.money",
+          resolve: resolve as never,
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
+    expect(screen.getByTestId("stealth-address")).toHaveTextContent(DEPOSIT)
+    expect(resolve).toHaveBeenCalledWith({ gatewayUrl: config.gatewayUrl, tag: "alice" })
+    expect(resolveConnect).not.toHaveBeenCalled()
+    // Gateway-resolved: no from-link hint.
+    expect(screen.queryByTestId("from-link-hint")).toBeNull()
+  })
+
+  it("name-less /connect -> download: 'open in the app' state, gateway untouched", async () => {
+    const resolve = vi.fn()
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolve: resolve as never,
+          resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }) as never,
+        })}
+      />,
+    )
+    expect(await screen.findByText(/get the app to connect privately/i)).toBeInTheDocument()
+    expect(screen.queryByTestId("stealth-qr")).toBeNull()
+    expect(screen.getByRole("link", { name: /obsidion|app store/i })).toBeInTheDocument()
+    expect(resolve).not.toHaveBeenCalled()
+  })
+
+  it("name-less /connect -> used: non-retriable 'used or expired' state", async () => {
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: vi.fn().mockResolvedValue({ kind: "used" }) as never,
+        })}
+      />,
+    )
+    expect(await screen.findByText(/used or expired/i)).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull()
+  })
+
+  it("name-less /connect -> error: retriable error state", async () => {
+    render(
+      <App
+        deps={deps({
+          ...connectLink,
+          hostname: "dev.zk.money",
+          resolveConnect: vi.fn().mockResolvedValue({ kind: "error" }) as never,
+        })}
+      />,
+    )
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument()
+  })
+
+  it("/request -> graceful 'opens in the app' state without fetching or decrypting (D7 dormant)", async () => {
+    const resolve = vi.fn()
+    const resolveConnect = vi.fn()
+    render(
+      <App
+        deps={deps({
+          pathname: "/request",
+          hash: "#h4ndle.k3y",
+          hostname: "alice.dev.zk.money",
+          resolve: resolve as never,
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    expect(await screen.findByText(/payment request opens in the obsidion app/i)).toBeInTheDocument()
+    expect(resolve).not.toHaveBeenCalled()
+    expect(resolveConnect).not.toHaveBeenCalled()
+  })
+
+  it("a malformed connect fragment falls through to the subdomain path", async () => {
+    const resolveConnect = vi.fn()
+    render(
+      <App
+        deps={deps({
+          pathname: "/connect",
+          hash: "#no-dot-fragment",
+          hostname: "alice.dev.zk.money",
+          resolveConnect: resolveConnect as never,
+        })}
+      />,
+    )
+    expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
+    expect(resolveConnect).not.toHaveBeenCalled()
   })
 })
