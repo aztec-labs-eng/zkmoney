@@ -242,3 +242,38 @@ describe("HandshakeConnectService integrity (AEAD fails closed)", () => {
     ).rejects.toThrow(/authentication failed/i)
   })
 })
+
+// Cross-package drift guard for the zk-money-web decrypt port.
+//
+// `packages/zk-money-web/src/lib/connectCrypto.ts` reimplements this service's
+// decrypt half (the SPA is a standalone zero-`@obsidion`-dep bundle), pinned by
+// the committed golden vector below. The SPA-side test alone would stay green
+// if THIS service's scheme changed while the fixture lagged — so this test
+// asserts the CURRENT decrypt still opens the committed fixture. If you change
+// the AEAD scheme (HKDF info, sizes, wire layout), regenerate the fixture AND
+// update the SPA port in lockstep.
+describe("zk-money-web golden-vector parity (drift guard)", () => {
+  it("the current decrypt opens the committed SPA fixture", async () => {
+    const { readFileSync } = await import("fs")
+    const fixturePath = new URL(
+      "../../../zk-money-web/src/lib/__tests__/fixtures/connect-golden-vector.json",
+      import.meta.url,
+    )
+    const fixture = JSON.parse(readFileSync(fixturePath, "utf8")) as {
+      fragmentKeyB64url: string
+      blobBase64: string
+      expectedPayload: HandshakeConnectPayload
+    }
+
+    // base64url -> base64 (mirror the service's fragment-key plumbing).
+    let b64 = fixture.fragmentKeyB64url.replace(/-/g, "+").replace(/_/g, "/")
+    while (b64.length % 4) b64 += "="
+    const fragmentKey = Buffer.from(b64, "base64")
+
+    const payload = await HandshakeConnectService.decrypt(
+      Buffer.from(fixture.blobBase64, "base64"),
+      fragmentKey,
+    )
+    expect(payload).toEqual(fixture.expectedPayload)
+  })
+})

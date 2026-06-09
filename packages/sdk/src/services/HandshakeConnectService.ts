@@ -58,6 +58,12 @@ export const aztecAddressSchema = z.string().refine(AztecAddress.isAddress, {
 // keeps foundation's `sha256` so it matches the server's commitment hash
 // byte-for-byte.
 
+// LOCKSTEP: `packages/zk-money-web/src/lib/connectCrypto.ts` is a standalone
+// read-side port of this scheme (the SPA can't import the SDK). The constants
+// below + `HKDF_INFO_AEAD` + the `nonce ‖ ciphertext ‖ tag` layout must stay
+// identical there; the committed golden vector at
+// `packages/zk-money-web/src/lib/__tests__/fixtures/connect-golden-vector.json`
+// pins both sides (see the drift-guard test in HandshakeConnectService.test.ts).
 const GCM_KEY_SIZE = 32 // bytes — AES-256-GCM key (HKDF-expanded from the fragment key)
 const GCM_NONCE_SIZE = 12 // bytes — standard GCM nonce
 const GCM_TAG_SIZE = 16 // bytes — GCM auth tag (noble appends it to the ciphertext)
