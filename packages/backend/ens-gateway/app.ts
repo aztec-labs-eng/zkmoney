@@ -67,6 +67,11 @@ export function createApp(config: GatewayConfig): {
 
   const app: Express = express()
 
+  // Behind one CloudFront hop in deployed tiers — trust the first proxy so
+  // express-rate-limit keys on the real client IP (X-Forwarded-For), not the
+  // edge IP. Assumes the origin is only reachable via CloudFront.
+  app.set("trust proxy", 1)
+
   app.use(
     cors({
       credentials: true,
@@ -140,10 +145,16 @@ export function createApp(config: GatewayConfig): {
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
 
-    // Mobile-friendly stealth deposit address generator (alternative to CCIP-Read)
+    // Stealth deposit address generator — signed responses for the zk.money web
+    // page + the mobile client. Per-IP rate limited (resolverLimiter); the route
+    // adds a per-tag pending-row cap. NOTE: CORS stays the permissive global
+    // origin:true for v1 (public read endpoint); a per-route allowlist can't
+    // restrict it behind the global cors and a clean restriction needs a
+    // global-cors refactor — deferred hardening.
     app.use(
       "/deposit-address",
-      createDepositAddressRouter(userStore, stealthService, config.rollupId),
+      resolverLimiter(config.IS_TEST_MODE),
+      createDepositAddressRouter(userStore, stealthService, stealthStore, signingService, config),
     )
 
     // Client-derived odd-nonce stealth address registration. Per-IP rate limited

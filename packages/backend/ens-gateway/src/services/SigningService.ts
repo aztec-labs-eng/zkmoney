@@ -54,4 +54,30 @@ export class SigningService {
 
     return signature
   }
+
+  /**
+   * Sign the `/deposit-address` response for the zk.money web page. The SPA
+   * verifies this signature recovers to {@link signerAddress} before rendering
+   * the address (so a tampered/substituted address fails closed).
+   *
+   * MUST match the client's `depositDigest` byte-for-byte
+   * (`packages/zk-money-web/src/lib/gatewayClient.ts`): the EIP-191
+   * personal-sign of
+   * `keccak256(abi.encodePacked(tag, depositAddress, token, chainId, expires))`.
+   */
+  async signDepositResponse(
+    tag: string,
+    depositAddress: `0x${string}`,
+    token: `0x${string}`,
+    chainId: bigint,
+    expires: bigint,
+  ): Promise<`0x${string}`> {
+    const digest = keccak256(
+      encodePacked(
+        ["string", "address", "address", "uint256", "uint64"],
+        [tag, depositAddress, token, chainId, expires],
+      ),
+    )
+    return this.account.signMessage({ message: { raw: hexToBytes(digest) } })
+  }
 }
