@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "dev": "tsx --watch app.ts",
     "start": "rm -rf pxe-* && tsx app.ts",
+    "start:sweeper": "tsx sweeper.ts",
     "setup-local": "tsx scripts/setup-local.ts",
     "check-message": "tsx scripts/checkL1ToL2Message.ts",
     "test": "vitest run",
