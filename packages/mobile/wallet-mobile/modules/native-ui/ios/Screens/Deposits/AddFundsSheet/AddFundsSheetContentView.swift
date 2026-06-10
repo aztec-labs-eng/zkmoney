@@ -132,11 +132,14 @@ struct AddFundsSheetContentView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     TitleGradientText(
                         text: "Fund your account",
-                        font: .system(size: 32, weight: .semibold)
+                        font: .appDisplay
                     )
 
                     Text("Deposit USDC from your wallet to start sending privately")
-                        .font(.appBody)
+                        // Sen Regular per Figma 2778:11741 — this sheet renders
+                        // body copy in Sen, overriding the app-wide Inter body
+                        // token. Kept inline so the global vocabulary is unchanged.
+                        .font(.scaledSen(14, relativeTo: .body))
                         .foregroundColor(AppTheme.secondaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
@@ -186,10 +189,10 @@ struct AddFundsSheetContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 TitleGradientText(
                     text: "Onchain deposit",
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
                 Text("Transfer USDC from your wallet")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -221,10 +224,10 @@ struct AddFundsSheetContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 TitleGradientText(
                     text: "Dev faucet",
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
                 Text("Mint test USDC for testing on Sepolia")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -255,7 +258,7 @@ struct AddFundsSheetContentView: View {
                     .foregroundColor(Color(hex: "#565656"))
 
                 Text("Buy assets directly from your bank")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(Color(hex: "#565656"))
             }
 
