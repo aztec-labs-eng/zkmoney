@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import assert from "assert"
-import { TagService, useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { TagService, normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
   deriveStealthKeys,
   deriveRefundBaseKeys,
@@ -10,6 +10,7 @@ import {
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../config"
 import { XmtpIdentityService } from "../backend/xmtp/XmtpIdentityService"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { computeRegisterMessage, signTagRegistration } from "../utils/tagAuth"
 import { TagAttestService } from "../platform/TagAttestService"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
@@ -97,6 +98,7 @@ export function useOnboardingTagRegistration() {
         stealthKeys,
       )
       await recordCurrentWalletIdentityTag({ l2Address, tag })
+      await recordPasskeyIdentityMapping({ l2Address, usertag: normalizeTag(tag) })
 
       return { status: "registered", tag }
     },

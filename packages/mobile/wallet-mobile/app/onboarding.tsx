@@ -10,6 +10,7 @@ import {
 } from "../modules/native-ui"
 import { ENS_GATEWAY_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
+import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 
@@ -65,6 +66,7 @@ export default function OnboardingScreen() {
         } catch (err) {
           console.warn("[TagAttest] attestation failed:", err)
         }
+        await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
         goTo("claimTag")
       }
     } catch (err) {
