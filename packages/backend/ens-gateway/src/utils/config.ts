@@ -79,6 +79,16 @@ export interface GatewayConfig {
    * when the poller runs as its own ECS worker (see iac/modules/ecs-worker).
    */
   SWEEP_POLLER_ENABLED: boolean
+  /**
+   * Whether the gateway eagerly pushes sweeps to the single configured relayer:
+   * TransferListener `POST /sweep` on funding + SweepPoller reconcile of that
+   * relayer's job status. Default true (the alpha single-relayer path). Set
+   * false once the decentralized sweeper fleet is live — the fleet self-serves
+   * from `/pending-sweeps` and DeployListener marks rows swept from the chain
+   * `StealthDepositDeployed` event, so the eager push becomes redundant. Optional
+   * so only `=== false` disables; absent/anything-else keeps eager dispatch on.
+   */
+  GATEWAY_EAGER_SWEEP_ENABLED?: boolean
   /** Override the Apple App Attest Root CA PEM (for testing with mock CA) */
   APP_ATTEST_ROOT_CA_PEM?: string
   /** Override the App ID used for rpIdHash verification (for testing) */
@@ -231,5 +241,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
     IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
     TAG_RESOLVER_ONLY: false,
     SWEEP_POLLER_ENABLED: process.env.SWEEP_POLLER_ENABLED !== "false",
+    GATEWAY_EAGER_SWEEP_ENABLED: process.env.GATEWAY_EAGER_SWEEP_ENABLED !== "false",
   }
 }

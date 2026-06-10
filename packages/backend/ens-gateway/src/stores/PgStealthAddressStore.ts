@@ -175,6 +175,21 @@ export class PgStealthAddressStore implements IStealthAddressStore {
     return "retried"
   }
 
+  async markSwept(depositAddress: string): Promise<boolean> {
+    // Transition from any non-swept status; `status != 'swept'` makes backfill
+    // replays of an already-observed deploy a no-op (0 rows → false). The
+    // sweep_job_id is left untouched so an eager-path job id survives.
+    const result = await this.pool.query(
+      `UPDATE stealth_addresses
+       SET status = 'swept',
+           status_updated_at = now()
+       WHERE deposit_address = LOWER($1) AND status != 'swept'
+       RETURNING deposit_address`,
+      [depositAddress],
+    )
+    return (result.rowCount ?? 0) > 0
+  }
+
   // ── Queries ──────────────────────────────────────────────────────────────
 
   async getAddress(depositAddress: string): Promise<StealthAddressRecord | null> {

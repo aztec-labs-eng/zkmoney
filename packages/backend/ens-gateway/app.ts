@@ -26,6 +26,7 @@ import { loadConfig, type GatewayConfig } from "./src/utils/config.js"
 import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
 import { TransferListener } from "./src/services/TransferListener.js"
+import { DeployListener } from "./src/services/DeployListener.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
 import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
@@ -57,6 +58,7 @@ export async function createApp(config: GatewayConfig): Promise<{
   stealthService: StealthAddressService | null
   signingService: SigningService | null
   transferListener: TransferListener | null
+  deployListener: DeployListener | null
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
 }> {
@@ -130,6 +132,7 @@ export async function createApp(config: GatewayConfig): Promise<{
   let stealthService: StealthAddressService | null = null
   let signingService: SigningService | null = null
   let transferListener: TransferListener | null = null
+  let deployListener: DeployListener | null = null
   let sweepPoller: SweepPoller | null = null
 
   if (!config.TAG_RESOLVER_ONLY) {
@@ -174,10 +177,22 @@ export async function createApp(config: GatewayConfig): Promise<{
         console.error("[Gateway] TransferListener failed to start:", err)
       })
 
-      // SweepPoller now runs reconcile-only: it recovers sweeps the relayer
-      // dropped or failed.
-      sweepPoller = new SweepPoller(config, stealthStore)
-      sweepPoller.start()
+      // Chain-as-done-bus: mark rows swept from the on-chain StealthDepositDeployed
+      // event, regardless of which relayer swept. Keeps /pending-sweeps unswept-only
+      // once the eager single-relayer path is retired. Always on.
+      deployListener = new DeployListener(config, stealthStore, cursorStore)
+      deployListener.start().catch((err) => {
+        console.error("[Gateway] DeployListener failed to start:", err)
+      })
+
+      // SweepPoller reconciles the EAGER path (polls the single relayer's job
+      // status, re-dispatches drops/failures). Only meaningful while eager
+      // dispatch is on; once the fleet is live (GATEWAY_EAGER_SWEEP_ENABLED=false)
+      // DeployListener is the sole swept-marker and there are no eager jobs to poll.
+      if (config.GATEWAY_EAGER_SWEEP_ENABLED !== false) {
+        sweepPoller = new SweepPoller(config, stealthStore)
+        sweepPoller.start()
+      }
     }
   }
 
@@ -192,6 +207,7 @@ export async function createApp(config: GatewayConfig): Promise<{
 
   const shutdown = async () => {
     transferListener?.stop()
+    deployListener?.stop()
     sweepPoller?.stop()
     await pool.end()
   }
@@ -203,6 +219,7 @@ export async function createApp(config: GatewayConfig): Promise<{
     stealthService,
     signingService,
     transferListener,
+    deployListener,
     sweepPoller,
     shutdown,
   }

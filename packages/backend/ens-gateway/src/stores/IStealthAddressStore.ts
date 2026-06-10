@@ -134,6 +134,19 @@ export interface IStealthAddressStore {
   ): Promise<void>
 
   /**
+   * Mark a record swept on the authority of the on-chain `StealthDepositDeployed`
+   * event (observed by DeployListener). A deployed StealthDeposit is ground
+   * truth — the deposit is bridged regardless of which relayer did it or what
+   * the row's prior status was — so this transitions from ANY non-swept status
+   * (pending / sweeping / failed) to swept, preserving the existing sweep_job_id.
+   * Idempotent: a no-op on an already-swept row.
+   *
+   * @returns true if this call transitioned the row (so the caller can log only
+   *   real state changes, not the backfill replays that re-observe a known deploy).
+   */
+  markSwept(depositAddress: Address): Promise<boolean>
+
+  /**
    * Reset a stuck sweeping record back to pending so the SweepPoller reconcile
    * loop re-triggers the sweep. Clears the orphaned sweepJobId. After
    * MAX_RETRIES attempts the record transitions to terminal "failed" instead.

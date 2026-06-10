@@ -18,6 +18,7 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { loadConfig } from "./src/utils/config.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { TransferListener } from "./src/services/TransferListener.js"
+import { DeployListener } from "./src/services/DeployListener.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
 import { PgEventCursorStore } from "./src/stores/PgEventCursorStore.js"
 import { createPool } from "./src/db/pool.js"
@@ -50,7 +51,12 @@ async function main() {
   const stealthStore = new PgStealthAddressStore(pool)
   const cursorStore = new PgEventCursorStore(pool)
   const transferListener = new TransferListener(config, stealthStore, cursorStore)
-  const poller = new SweepPoller(config, stealthStore)
+  const deployListener = new DeployListener(config, stealthStore, cursorStore)
+  // SweepPoller reconciles the eager single-relayer path; skip it once the
+  // decentralized fleet is live (GATEWAY_EAGER_SWEEP_ENABLED=false) — DeployListener
+  // is then the sole swept-marker. See app.ts for the same gate.
+  const poller =
+    config.GATEWAY_EAGER_SWEEP_ENABLED !== false ? new SweepPoller(config, stealthStore) : null
 
   console.log(`  Token:    ${config.tokenAddress}`)
   console.log(`  Relayer:  ${config.relayerUrl}`)
@@ -64,12 +70,16 @@ async function main() {
   transferListener.start().catch((err) => {
     console.error("TransferListener failed to start:", err)
   })
-  poller.start()
+  deployListener.start().catch((err) => {
+    console.error("DeployListener failed to start:", err)
+  })
+  poller?.start()
 
   const shutdown = async () => {
     console.log("\nShutting down…")
     transferListener.stop()
-    poller.stop()
+    deployListener.stop()
+    poller?.stop()
     await pool.end()
     process.exit(0)
   }

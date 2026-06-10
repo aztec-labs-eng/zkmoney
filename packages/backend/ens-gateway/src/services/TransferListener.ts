@@ -287,7 +287,13 @@ export class TransferListener {
 
     try {
       await this.captureFunding(record, log, from as Address, value)
-      await this.triggerSweep(record)
+      // Eager dispatch is the alpha single-relayer path. When the decentralized
+      // sweeper fleet is live (GATEWAY_EAGER_SWEEP_ENABLED=false) we capture
+      // funding only and leave the row `pending` — the fleet self-serves it
+      // from /pending-sweeps and DeployListener marks it swept from the chain.
+      if (this.config.GATEWAY_EAGER_SWEEP_ENABLED !== false) {
+        await this.triggerSweep(record)
+      }
     } catch (err) {
       console.error(`[TransferListener] handleTransfer failed for ${record.depositAddress}:`, err)
       // Don't advance the cursor — replay on next reconnect / restart.
