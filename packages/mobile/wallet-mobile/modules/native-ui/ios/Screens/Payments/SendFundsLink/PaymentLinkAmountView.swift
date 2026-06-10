@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Amount-entry screen for the redesigned paylink-create flow. Composes the
 /// From card, Protect Payment toggle, Expiration picker, and Create link CTA.
@@ -21,9 +22,26 @@ struct PaymentLinkAmountView: View {
     @State private var expirationOption: PaymentLinkExpiration = .sevenDays
     @State private var isExpirationExpanded: Bool = false
     @FocusState private var isAmountFocused: Bool
+    @FocusState private var isBindingFocused: Bool
+
+    /// Anchors for the programmatic scrolls (`ScrollViewReader.scrollTo`).
+    private enum ScrollTarget {
+        static let protectPayment = "protect-payment-section"
+        static let expiration = "expiration-section"
+    }
 
     private var amountValue: Double {
         Double(amountText.replacingOccurrences(of: ",", with: ".")) ?? 0
+    }
+
+    /// Drop the numpad and broadcast a resign so any other active keyboard
+    /// (the Protect-Payment email field) dismisses too.
+    private func dismissKeyboard() {
+        isAmountFocused = false
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
     }
 
     private var canCreateLink: Bool {
@@ -34,18 +52,72 @@ struct PaymentLinkAmountView: View {
         ZStack(alignment: .top) {
             AuroraBackground()
 
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 24) {
-                    amountCard
-                    protectPaymentSection
-                    expirationSection
+            ScrollViewReader { proxy in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 24) {
+                        amountCard
+                        protectPaymentSection
+                            // Extend the anchored frame ~20pt below the
+                            // section's visual bottom (net-zero for layout:
+                            // the negative pad cancels the positive one) so
+                            // the `scrollTo(anchor: .bottom)` below leaves a
+                            // little breathing room between the email field
+                            // and the keyboard instead of butting against it.
+                            .padding(.bottom, 20)
+                            .id(ScrollTarget.protectPayment)
+                            .padding(.bottom, -20)
+                        expirationSection
+                            .id(ScrollTarget.expiration)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.top, 104)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 24)
-                .padding(.top, 104)
-                .padding(.bottom, 24)
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                bottomBar
+                // Dragging the form dismisses whichever keyboard is up (numpad
+                // or the Protect-Payment email field), matching every other
+                // text-entry screen in the app.
+                .scrollDismissesKeyboardCompat(.immediately)
+                // Tap-outside-to-dismiss, scoped to the FORM ONLY. Attached
+                // here — before `.safeAreaInset` — so the bottom bar is not a
+                // descendant of the gesture: SwiftUI can fire a parent tap
+                // gesture alongside a child Button's action, and when this
+                // gesture covered the whole body it raced the amount chips
+                // (`dismissKeyboard()` collapsed the row mid-touch, dropping
+                // taps). Clearing `isAmountFocused` drops the numpad; the
+                // `resignFirstResponder` broadcast additionally dismisses the
+                // Protect-Payment email field (which isn't bound to that
+                // FocusState).
+                .contentShape(Rectangle())
+                .onTapGesture { dismissKeyboard() }
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    bottomBar
+                }
+                // Focusing the email field: let the system keyboard-avoidance
+                // scroll settle, then pull the section the rest of the way so
+                // the field clears the keyboard with the extra ~20pt baked
+                // into the anchored frame above.
+                .onChange(of: isBindingFocused) { focused in
+                    guard focused else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        guard isBindingFocused else { return }
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo(ScrollTarget.protectPayment, anchor: .bottom)
+                        }
+                    }
+                }
+                // Expanding the expiration picker: wait a beat for the 0.2s
+                // expansion animation to lay out the option rows, then bring
+                // the whole list into view so the user doesn't have to scroll
+                // down manually.
+                .onChange(of: isExpirationExpanded) { expanded in
+                    guard expanded else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        guard isExpirationExpanded else { return }
+                        withAnimation(.easeOut(duration: 0.25)) {
+                            proxy.scrollTo(ScrollTarget.expiration, anchor: .bottom)
+                        }
+                    }
+                }
             }
 
             topBar
@@ -55,10 +127,6 @@ struct PaymentLinkAmountView: View {
         // CTA and the amount chips respond immediately (see equivalent
         // comment in `ContactAmountFlowContentView`).
         .disableScrollViewTouchDelay()
-        // Tap-outside-to-dismiss (see equivalent comment in
-        // `ContactAmountFlowContentView`).
-        .contentShape(Rectangle())
-        .onTapGesture { isAmountFocused = false }
         // Defer the auto-focus by one frame so a race-mount — where this
         // view appears for one frame during a parent transition (e.g.
         // sibling-flow Done dispatching `visible: false` + `step:
@@ -147,7 +215,8 @@ struct PaymentLinkAmountView: View {
         ProtectPaymentSection(
             isOn: $protectEnabled,
             bindingType: $bindingType,
-            bindingValue: $bindingValue
+            bindingValue: $bindingValue,
+            fieldFocus: $isBindingFocused
         )
     }
 
@@ -164,15 +233,23 @@ struct PaymentLinkAmountView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            PrimaryGradientButton(title: "Create link") {
+            // `isDisabled` renders the faint state opaquely — a translucent
+            // `.opacity` dim would let the form show through the capsule on
+            // this transparent bottom bar.
+            PrimaryGradientButton(title: "Create link", isDisabled: !canCreateLink) {
                 guard canCreateLink else { return }
                 isAmountFocused = false
                 onLinkCreated(currentDraft)
             }
-            .opacity(canCreateLink ? 1 : 0.3)
-            .disabled(!canCreateLink)
             .accessibilityIdentifier("paylink-create-cta")
 
+            // The quick-fill chips are a numpad companion — they only make
+            // sense while the user is typing an amount, so they show and
+            // collapse with the keyboard. IMPORTANT: hide via opacity/height,
+            // do NOT remove with an `if` — removing the row mid-touch cancels
+            // the chip Button before touch-up when the tap-outside gesture
+            // fires in the same frame (see equivalent comment in
+            // `ContactAmountFlowContentView`).
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
                 // Defer focus by one runloop tick so it survives the
@@ -183,13 +260,36 @@ struct PaymentLinkAmountView: View {
                     isAmountFocused = true
                 }
             }
+            .opacity(isAmountFocused ? 1 : 0)
+            .allowsHitTesting(isAmountFocused)
+            .frame(height: isAmountFocused ? nil : 0, alignment: .top)
+            .clipped()
         }
+        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
         .padding(.horizontal, 24)
         .padding(.top, 12)
         // Push the chips/CTA above the iPhone home-indicator gesture zone
         // (see equivalent comment in `ContactAmountFlowContentView`).
         .padding(.bottom, 40)
-        .background(AppTheme.surfaceDark.opacity(0.95))
+        // The bar is an action tray: swallow taps on its dead space (gaps
+        // between the chips, paddings) so a near-miss doesn't fall through to
+        // the ScrollView's tap-outside gesture and yank the keyboard (and the
+        // chips with it) out from under the user's thumb. The no-op gesture
+        // can fire alongside a chip Button's action; that's harmless.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        // No solid fill per Figma 3784:3042, but when the numpad lifts the
+        // bar mid-screen the form scrolls underneath it and visually collides
+        // with the Create-link CTA and the chips. The masked aurora backdrop
+        // fades from clear at the top into the screen background below (see
+        // equivalent comment in `ContactAmountFlowContentView`).
+        .background(alignment: .bottom) {
+            AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+                // `.container` only: extend under the home indicator, but
+                // never stretch down behind the raised keyboard.
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     private var currentDraft: PaymentLinkDraft {
@@ -212,6 +312,9 @@ struct ProtectPaymentSection: View {
     @Binding var isOn: Bool
     @Binding var bindingType: PaymentBindingType
     @Binding var bindingValue: String
+    /// Focus of the binding (email) field — owned by the parent screen so it
+    /// can drive the keyboard-clearance scroll when the field focuses.
+    var fieldFocus: FocusState<Bool>.Binding
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -270,7 +373,8 @@ struct ProtectPaymentSection: View {
             BindingField(
                 text: $bindingValue,
                 placeholder: bindingType.placeholder,
-                keyboardType: bindingType.keyboardType
+                keyboardType: bindingType.keyboardType,
+                focus: fieldFocus
             )
         }
     }
@@ -332,6 +436,7 @@ private struct BindingField: View {
     @Binding var text: String
     let placeholder: String
     var keyboardType: UIKeyboardType = .default
+    var focus: FocusState<Bool>.Binding
 
     var body: some View {
         ZStack(alignment: .leading) {
@@ -347,6 +452,7 @@ private struct BindingField: View {
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
                 .tint(AppTheme.purpleAccent)
+                .focused(focus)
                 .accessibilityIdentifier("validation-input")
         }
         .padding(.vertical, 4)
