@@ -6,7 +6,7 @@ title: Obsidion Account
 The authoritative internal reference for the Obsidion account — what it is, and how it works
 **both as a smart contract and as a wallet** (the secret-key model behind it).
 
-> **Naming.** The code says **Obsidion**; the product ships as **zkmoney**. They are the same
+> **Naming.** The code says **Obsidion**; the product ships as **zk.money**. They are the same
 > thing — this doc uses "Obsidion" because that's what the source uses.
 
 **Audience:** internal engineers who already know Aztec basics (PXE, private execution, notes,
@@ -582,7 +582,7 @@ The modular architecture may **return** in a later rollup phase. (Intent, per in
 > [`alpha_account.md`](./alpha_account.md) (e.g. a module call ≈ one `private_kernel_inner`
 > ≈ ~107k gates; ~57k net savings per tx) and `benchmark_new.txt` predate two changes:
 >
-> - **Oxide.** zkmoney actions now go through Oxide, which adds ~2 more kernel calls not reflected
+> - **Oxide.** zk.money actions now go through Oxide, which adds ~2 more kernel calls not reflected
 >   in those numbers.
 > - **Aztec v5 (expected ~July 2026).** Per Aztec Labs (Grego), v5 collapses the kernel-inner
 >   overhead to a **single** one regardless of how many kernel calls a circuit makes — which

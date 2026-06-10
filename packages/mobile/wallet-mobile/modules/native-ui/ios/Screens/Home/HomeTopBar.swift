@@ -6,7 +6,6 @@ struct HomeTopBar: View {
     var hasUnviewedStory: Bool = true
     var hasUnreadNotifications: Bool = false
     var onAvatarTap: () -> Void = {}
-    var onScanTap: () -> Void
     var onNotificationTap: () -> Void
 
     private let nameGradient = LinearGradient(
@@ -15,6 +14,20 @@ struct HomeTopBar: View {
         endPoint: .trailing
     )
 
+    /// `userHandle` is the full tag, e.g. `@honktheg00se.zk.money`. The top bar
+    /// shows the raw tag (`@honktheg00se`) on the first line and the domain
+    /// suffix (`.zk.money`) underneath. Split at the first dot so the suffix
+    /// isn't hardcoded — it stays correct if the network domain ever differs.
+    private var tagName: String {
+        guard let dotIndex = userHandle.firstIndex(of: ".") else { return userHandle }
+        return String(userHandle[..<dotIndex])
+    }
+
+    private var tagSuffix: String {
+        guard let dotIndex = userHandle.firstIndex(of: ".") else { return "" }
+        return String(userHandle[dotIndex...])
+    }
+
     var body: some View {
         HStack {
             HStack(spacing: 8) {
@@ -22,9 +35,10 @@ struct HomeTopBar: View {
                     StoryRingAvatar(
                         name: userName,
                         size: 48,
-                        hasUnviewedStory: false,
+                        hasUnviewedStory: hasUnviewedStory,
                         showNotificationDot: hasUnviewedStory,
-                        notificationDotColor: AppTheme.accentPink
+                        notificationDotColor: AppTheme.accentPink,
+                        unviewedRingColor: AppTheme.cardGradientStart
                     )
                 }
                 .buttonStyle(.plain)
@@ -33,11 +47,11 @@ struct HomeTopBar: View {
                 .accessibilityIdentifier("home-avatar")
 
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(userName)
+                    Text(tagName)
                         .font(.appTitleSmall)
                         .foregroundStyle(nameGradient)
-                    Text(userHandle)
-                        .font(.appBodyMedium)
+                    Text(tagSuffix)
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                         .foregroundColor(AppTheme.secondaryText)
                 }
             }
@@ -45,12 +59,6 @@ struct HomeTopBar: View {
             Spacer()
 
             HStack(spacing: 8) {
-                GlassCircleButton(action: onScanTap, accessibilityLabel: "Scan QR") {
-                    ScanIconShape()
-                        .fill(Color.white)
-                        .frame(width: 24, height: 24)
-                }
-                .accessibilityIdentifier("home-scan")
                 GlassCircleButton(action: onNotificationTap, accessibilityLabel: "Notifications") {
                     BellIconShape()
                         .fill(Color.white)
@@ -99,12 +107,11 @@ struct HomeTopBar: View {
         }
 
         HomeTopBar(
-            userName: "Honk",
-            userHandle: "@honktheg00se",
+            userName: "honktheg00se",
+            userHandle: "@honktheg00se.zk.money",
             hasUnviewedStory: true,
             hasUnreadNotifications: true,
             onAvatarTap: { print("avatar_tap") },
-            onScanTap: { print("scan_tap") },
             onNotificationTap: { print("notification_tap") }
         )
     }
