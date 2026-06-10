@@ -17,6 +17,8 @@
       "NativeOnboardingModule",
       "NativeOnboardingV2VerifyModule",
       "NativeOnboardingV2WelcomeModule",
+      "NativeOnboardingV3WelcomeModule",
+      "NativeOnboardingV3TutorialModule",
       "NativeProfileTabModule",
       "NativeSecurityPrivacyModule",
       "NativeAccountPrivacyModule",

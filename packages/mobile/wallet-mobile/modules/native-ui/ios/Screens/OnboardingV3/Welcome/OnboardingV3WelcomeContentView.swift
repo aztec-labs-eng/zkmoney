@@ -1,0 +1,266 @@
+import SwiftUI
+
+/// New-onboarding welcome screen (Figma 6987:10917 / 6987:11037 / 6986:10565).
+/// Shows the pre-generated random usertag and drives the passkey-creation flow:
+/// `phase != .idle` dims the screen and presents the dark progress bottom sheet
+/// (the iOS passkey system sheet renders on top of it during `creatingAccount`).
+struct OnboardingV3WelcomeContentView: View {
+    @ObservedObject var viewModel: OnboardingV3WelcomeViewModel
+    var onLetsGo: (() -> Void)?
+    var onLogin: (() -> Void)?
+
+    private let titleGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            PurpleBlueGradientBackground()
+
+            VStack(spacing: 32) {
+                Text("zk.money")
+                    .font(.scaledSen(24, weight: .regular, relativeTo: .title2))
+                    .tracking(-0.6)
+                    .foregroundStyle(titleGradient)
+                    .padding(.top, 13)
+
+                Spacer(minLength: 0)
+
+                VStack(spacing: 24) {
+                    VStack(spacing: 10) {
+                        Text("Private Beta")
+                            .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
+                            .foregroundColor(AppTheme.secondaryText)
+
+                        Text("YOU'RE ONE OF THE FIRST USERS!")
+                            .font(.scaledSen(48, weight: .bold, relativeTo: .largeTitle))
+                            .tracking(-1.2)
+                            .foregroundStyle(titleGradient)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    VStack(spacing: 12) {
+                        Image("onboarding-v3-lock", bundle: NativeUIBundle.bundle)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 268)
+
+                        VStack(spacing: 12) {
+                            Text("Start using private payments")
+                                .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
+                                .foregroundColor(AppTheme.secondaryText)
+
+                            tagPill
+                        }
+                    }
+                }
+
+                Spacer(minLength: 0)
+
+                VStack(spacing: 24) {
+                    PrimaryGradientButton(
+                        title: "Let's go",
+                        trailingIcon: "arrow.right",
+                        isLoading: viewModel.phase != .idle
+                    ) { onLetsGo?() }
+
+                    Button(action: { onLogin?() }) {
+                        HStack(spacing: 4) {
+                            Text("I already have an account")
+                                .font(.scaledSen(12, weight: .regular, relativeTo: .caption))
+                                .foregroundColor(AppTheme.secondaryText)
+                            Text("Log in")
+                                .font(.scaledSen(12, weight: .bold, relativeTo: .caption))
+                                .foregroundColor(Color(hex: "#FDFDFD"))
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                .frame(width: 354)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 32)
+
+            if viewModel.phase != .idle {
+                Color.black.opacity(0.75)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+
+                VStack {
+                    Spacer()
+                    OnboardingV3ProgressSheet(phase: viewModel.phase)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if !viewModel.errorMessage.isEmpty && viewModel.phase == .idle {
+                VStack {
+                    Spacer()
+                    Text(viewModel.errorMessage)
+                        .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
+                        .foregroundColor(Color(hex: "#FF8080"))
+                        .multilineTextAlignment(.center)
+                        .padding(12)
+                        .frame(maxWidth: .infinity)
+                        .background(Color(red: 1, green: 0.25, blue: 0.25).opacity(0.15))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 140)
+                }
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.phase)
+        .colorScheme(.dark)
+    }
+
+    private var tagPill: some View {
+        HStack(spacing: 0) {
+            Text("@\(viewModel.usertag)")
+                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                .tracking(0.3)
+                .foregroundStyle(titleGradient)
+            Text(".zk.money")
+                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                .tracking(0.3)
+                .foregroundColor(AppTheme.secondaryText)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .background(Color(hex: "#FDFDFD").opacity(0.03))
+        .clipShape(Capsule())
+        .shadow(color: Color.black.opacity(0.1), radius: 5.45, x: 0, y: 0)
+    }
+}
+
+// MARK: - Progress bottom sheet
+
+private struct OnboardingV3ProgressSheet: View {
+    let phase: OnboardingV3Phase
+
+    private enum RowState {
+        case pending
+        case active
+        case done
+    }
+
+    private var title: String {
+        phase == .creatingAccount ? "Claim your account" : "You're almost in"
+    }
+
+    private var rows: [(label: String, state: RowState)] {
+        switch phase {
+        case .creatingAccount:
+            return [("Create account", .active), ("Loading your profile", .pending)]
+        default:
+            return [("Account created", .done), ("Preparing your wallet", .active)]
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "key.fill")
+                        .font(.system(size: 26, weight: .medium))
+                        .rotationEffect(.degrees(-45))
+                        .foregroundColor(.white)
+                }
+
+                Text(title)
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(rows.indices, id: \.self) { i in
+                    row(label: rows[i].label, state: rows[i].state)
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+    }
+
+    private func row(label: String, state: RowState) -> some View {
+        HStack {
+            Text(label)
+                .font(.scaledSen(16, weight: .medium, relativeTo: .body))
+                .foregroundColor(
+                    state == .done
+                        ? Color(hex: "#56E79D")
+                        : Color.white.opacity(state == .pending ? 0.5 : 1)
+                )
+
+            Spacer(minLength: 0)
+
+            switch state {
+            case .done:
+                Image(systemName: "checkmark.seal.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundColor(Color(hex: "#56E79D"))
+            case .active:
+                ProgressView()
+                    .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    .scaleEffect(0.8)
+            case .pending:
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color.white.opacity(0.4))
+            }
+        }
+        .padding(12)
+        .frame(minHeight: 48)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+}
+
+// MARK: - Previews
+
+#Preview("Idle") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onLetsGo: { print("lets_go") },
+        onLogin: { print("login") }
+    )
+}
+
+#Preview("Creating account") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .creatingAccount
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Preparing wallet") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .preparingWallet
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Error") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.errorMessage = "Account creation failed"
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}

@@ -585,6 +585,26 @@ export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
   onExit?: () => void
 }
 
+// ─── NativeOnboardingV3WelcomeView ──────────────────────────────────────────
+
+export type OnboardingV3Phase = "idle" | "creatingAccount" | "preparingWallet"
+
+export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
+  /** Tag without leading `@`; rendered as `@<usertag>.zk.money`. */
+  usertag: string
+  phase: OnboardingV3Phase
+  errorMessage?: string
+  onLetsGo?: () => void
+  onLogin?: () => void
+}
+
+// ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
+
+export interface NativeOnboardingV3TutorialViewProps extends ViewProps {
+  /** Fired by "Get started!" on the last slide AND by "Skip". */
+  onComplete?: () => void
+}
+
 // ─── NativeEditTagSheetView ─────────────────────────────────────────────────
 
 export interface NativeEditTagSheetViewProps extends ViewProps {
@@ -1244,6 +1264,12 @@ function resolveViews() {
       onboardingV2Welcome: requireNativeViewManager<NativeOnboardingV2WelcomeViewProps>(
         "NativeOnboardingV2Welcome",
       ) as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
+      onboardingV3Welcome: requireNativeViewManager<NativeOnboardingV3WelcomeViewProps>(
+        "NativeOnboardingV3Welcome",
+      ) as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
+      onboardingV3Tutorial: requireNativeViewManager<NativeOnboardingV3TutorialViewProps>(
+        "NativeOnboardingV3Tutorial",
+      ) as React.ComponentType<NativeOnboardingV3TutorialViewProps>,
       profileTab: requireNativeViewManager<NativeProfileTabViewProps>(
         "NativeProfileTab",
       ) as React.ComponentType<NativeProfileTabViewProps>,
@@ -1312,6 +1338,8 @@ function resolveViews() {
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
     onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
+    onboardingV3Welcome: Fallback as React.ComponentType<NativeOnboardingV3WelcomeViewProps>,
+    onboardingV3Tutorial: Fallback as React.ComponentType<NativeOnboardingV3TutorialViewProps>,
     profileTab: Fallback as React.ComponentType<NativeProfileTabViewProps>,
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
@@ -1350,6 +1378,8 @@ export const NativeBootLoadingView = views.bootLoading
 export const NativeOnboardingView = views.onboarding
 export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
 export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
+export const NativeOnboardingV3WelcomeView = views.onboardingV3Welcome
+export const NativeOnboardingV3TutorialView = views.onboardingV3Tutorial
 export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy

@@ -19,12 +19,21 @@ export type OnboardingTagRegistrationResult =
   | { status: "registered"; tag: string }
   | { status: "taken" }
 
+/** Minimal account shape needed for registration — lets callers pass a freshly
+ * created account before the context state has propagated to this closure. */
+interface RegistrationAccount {
+  getAddress(): { toString(): string }
+}
+
 export function useOnboardingTagRegistration() {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { rollupAddress } = useAztecContext()
 
   return useCallback(
-    async (tag: string): Promise<OnboardingTagRegistrationResult> => {
+    async (
+      tag: string,
+      accountOverride?: RegistrationAccount,
+    ): Promise<OnboardingTagRegistrationResult> => {
       const tagService = new TagService(ENS_GATEWAY_URL)
       const lookup = await tagService.lookupTag(tag)
       if (lookup.exists) {
@@ -34,7 +43,8 @@ export function useOnboardingTagRegistration() {
       const secretKey = await getSecretKey()
       if (!secretKey) throw new Error("Secret key not available")
 
-      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+      const account: RegistrationAccount | undefined = accountOverride ?? obsidionAccount
+      const l2Address = account?.getAddress().toString() ?? ""
       if (!l2Address) throw new Error("Account address not available")
 
       const xmtpIdentityService = new XmtpIdentityService()

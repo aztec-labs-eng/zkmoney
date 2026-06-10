@@ -1,58 +1,53 @@
-import React, { useCallback, useState } from "react"
-import { View, StyleSheet, Text } from "react-native"
+import React, { useCallback, useRef, useState } from "react"
+import { View, StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
 import { useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
-  NativeOnboardingView,
-  NativeOnboardingV2VerifyView,
-  NativeOnboardingV2WelcomeView,
+  NativeOnboardingV3TutorialView,
+  NativeOnboardingV3WelcomeView,
+  OnboardingV3Phase,
 } from "../modules/native-ui"
 import { ENS_GATEWAY_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
+import { claimRandomTag } from "../src/onboarding/claimRandomTag"
 
-const STEPS = ["splash", "verify", "claimTag", "welcome"] as const
-type Step = (typeof STEPS)[number]
+type Step = "welcome" | "tutorial"
+
+function generateRandomTag(): string {
+  const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
+  return words.join("-")
+}
 
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount } = useAccountContext()
   const registerAvailableTag = useOnboardingTagRegistration()
-  const [stepIndex, setStepIndex] = useState(0)
-  const [isCreating, setIsCreating] = useState(false)
-  const [creationStatus, setCreationStatus] = useState("")
-  const [creationError, setCreationError] = useState("")
-  const [tagInput, setTagInput] = useState("")
-  const [tagError, setTagError] = useState("")
-  const [isRegistering, setIsRegistering] = useState(false)
-  const [claimedTag, setClaimedTag] = useState("")
+  const [step, setStep] = useState<Step>("welcome")
+  const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
+  const [errorMessage, setErrorMessage] = useState("")
+  const [usertag] = useState(generateRandomTag)
+  // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
+  const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
 
-  const currentStep: Step = STEPS[stepIndex]
-
-  const goTo = useCallback((step: Step) => {
-    setStepIndex(STEPS.indexOf(step))
-  }, [])
-
-  const handleNext = useCallback(() => {
-    setStepIndex((i) => Math.min(i + 1, STEPS.length - 1))
-  }, [])
-
-  const handleCreateAccount = useCallback(async () => {
-    if (isCreating) return
-    setIsCreating(true)
-    setCreationError("")
-    setCreationStatus("Creating account...")
+  const handleLetsGo = useCallback(async () => {
+    if (phase !== "idle") return
+    setErrorMessage("")
     try {
-      const account = await createAccount(
-        false,
-        AUTH_TYPE.WEB_AUTHN,
-        setCreationStatus,
-        "Mobile Account",
-      )
-      if (account) {
+      let account = accountRef.current
+      if (!account) {
+        setPhase("creatingAccount")
+        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "Mobile Account")
+        if (!account) {
+          setPhase("idle")
+          return
+        }
+        accountRef.current = account
+
+        setPhase("preparingWallet")
         try {
           const taggingPubKey = account
             .getCompleteAddress()
@@ -67,149 +62,60 @@ export default function OnboardingScreen() {
           console.warn("[TagAttest] attestation failed:", err)
         }
         await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
-        goTo("claimTag")
+      } else {
+        setPhase("preparingWallet")
       }
-    } catch (err) {
-      setCreationError(err instanceof Error ? err.message : "Account creation failed")
-    } finally {
-      setIsCreating(false)
-    }
-  }, [isCreating, createAccount, goTo])
 
-  const handleMaybeLater = useCallback(async () => {
-    setIsRegistering(true)
-    setCreationStatus("Assigning your tag...")
-    let assignedTag = ""
-    let failureReason = ""
-    try {
-      const maxRetries = 5
-      for (let i = 0; i < maxRetries; i++) {
-        const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
-        const randomTag = words.join("-")
-        const result = await registerAvailableTag(randomTag)
-        if (result.status === "taken") continue
-        assignedTag = result.tag
-        break
-      }
-      if (!assignedTag) {
+      // Claim the tag shown on the welcome screen (fresh random tags on "taken").
+      // Blocking: onboarding doesn't proceed without a claimed tag. The account
+      // is passed explicitly — this closure predates the context update that
+      // makes `obsidionAccount` visible to the registration hook.
+      const freshAccount = account
+      const result = await claimRandomTag({
+        preferredTag: usertag,
+        register: (tag) => registerAvailableTag(tag, freshAccount),
+        generateTag: generateRandomTag,
+      })
+      if (result.status === "exhausted") {
         throw new Error("Could not find an available tag")
       }
-    } catch (err) {
-      failureReason = err instanceof Error ? err.message : "Auto-tag failed"
-      console.warn("[handleMaybeLater] auto-tag failed:", failureReason)
-    } finally {
-      setIsRegistering(false)
-      setCreationStatus("")
-    }
-    if (assignedTag) {
-      setClaimedTag(assignedTag)
-      goTo("welcome")
-    } else if (failureReason) {
-      setTagError(failureReason)
-    } else {
-      router.replace("/(tabs)")
-    }
-  }, [router, registerAvailableTag, goTo])
 
-  const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
-    setTagInput(event.nativeEvent.text)
-    setTagError("")
+      setStep("tutorial")
+    } catch (err) {
+      const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
+      setErrorMessage(err instanceof Error ? err.message : fallback)
+      setPhase("idle")
+    }
+  }, [phase, createAccount, registerAvailableTag, usertag])
+
+  const handleLogin = useCallback(() => {
+    // No login flow exists yet — see docs/superpowers/plans/2026-06-10-onboarding-v3-flow.md.
+    console.warn("[Onboarding] log in tapped — flow not implemented")
   }, [])
 
-  const handleClaimTag = useCallback(
-    async (event: { nativeEvent: { tag: string } }) => {
-      const tag = event.nativeEvent.tag
-      setIsRegistering(true)
-      setTagError("")
-      try {
-        const result = await registerAvailableTag(tag)
-        if (result.status === "taken") {
-          setTagError("Tag already taken, try another")
-          return
-        }
-
-        setClaimedTag(result.tag)
-        goTo("welcome")
-      } catch (err) {
-        setTagError(err instanceof Error ? err.message : "Registration failed")
-      } finally {
-        setIsRegistering(false)
-      }
-    },
-    [registerAvailableTag, goTo],
-  )
-
-  const handleEnterApp = useCallback(() => {
+  const handleComplete = useCallback(() => {
     router.replace("/(tabs)")
   }, [router])
 
   return (
     <View style={{ flex: 1 }}>
-      {currentStep === "splash" && (
-        <NativeOnboardingView
+      {step === "welcome" && (
+        <NativeOnboardingV3WelcomeView
           style={StyleSheet.absoluteFill}
-          step="splash"
-          isCreating={false}
-          creationStatus=""
-          creationError=""
-          onNext={handleNext}
+          usertag={usertag}
+          phase={phase}
+          errorMessage={errorMessage}
+          onLetsGo={handleLetsGo}
+          onLogin={handleLogin}
         />
       )}
 
-      {currentStep === "verify" && (
-        <>
-          <NativeOnboardingV2VerifyView
-            style={StyleSheet.absoluteFill}
-            isLoading={isCreating}
-            onUsePasskey={handleCreateAccount}
-            onExit={handleEnterApp}
-          />
-          {!isCreating && !!creationError && (
-            <View style={styles.errorBanner} pointerEvents="none">
-              <Text style={styles.errorText}>{creationError}</Text>
-            </View>
-          )}
-        </>
-      )}
-
-      {currentStep === "claimTag" && (
-        <NativeOnboardingView
+      {step === "tutorial" && (
+        <NativeOnboardingV3TutorialView
           style={StyleSheet.absoluteFill}
-          step="claimTag"
-          isCreating={false}
-          creationStatus=""
-          creationError=""
-          tagInput={tagInput}
-          tagError={tagError}
-          isRegistering={isRegistering}
-          onClaimTag={handleClaimTag}
-          onTagInputChanged={handleTagInputChanged}
-          onMaybeLater={handleMaybeLater}
-        />
-      )}
-
-      {currentStep === "welcome" && (
-        <NativeOnboardingV2WelcomeView
-          style={StyleSheet.absoluteFill}
-          handle={claimedTag}
-          displayName={claimedTag}
-          onContinue={handleEnterApp}
-          onExit={handleEnterApp}
+          onComplete={handleComplete}
         />
       )}
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  errorBanner: {
-    position: "absolute",
-    left: 24,
-    right: 24,
-    bottom: 120,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: "rgba(255, 64, 64, 0.15)",
-  },
-  errorText: { color: "#ff8080", fontSize: 14, textAlign: "center" },
-})

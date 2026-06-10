@@ -1,0 +1,23 @@
+import ExpoModulesCore
+
+public class NativeOnboardingV3WelcomeModule: Module {
+    public func definition() -> ModuleDefinition {
+        Name("NativeOnboardingV3Welcome")
+
+        View(NativeOnboardingV3WelcomeExpoView.self) {
+            Events("onLetsGo", "onLogin")
+
+            Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.usertag = value
+            }
+
+            Prop("phase") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.phase = OnboardingV3Phase(rawValue: value) ?? .idle
+            }
+
+            Prop("errorMessage") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.errorMessage = value
+            }
+        }
+    }
+}

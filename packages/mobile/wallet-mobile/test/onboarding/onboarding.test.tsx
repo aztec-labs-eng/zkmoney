@@ -118,52 +118,25 @@ vi.mock("@obsidion/sdk", () => ({
   TransactionStatusEnum: { FAILED: "FAILED", PENDING: "PENDING", SUCCESS: "SUCCESS" },
 }))
 
-vi.mock("../../modules/native-ui", async () => {
-  const React = await import("react")
-  return {
-    NativeOnboardingView: (props: Record<string, any>) => {
-      if (props.step === "splash") {
-        return (
-          <div data-testid="onboarding-splash">
-            <button data-testid="splash-next" onClick={props.onNext}>
-              next
-            </button>
-          </div>
-        )
-      }
-
-      return (
-        <div data-testid="onboarding-claim-tag">
-          <button
-            data-testid="claim-manual-tag"
-            onClick={() => props.onClaimTag({ nativeEvent: { tag: "manual-tag" } })}
-          >
-            claim manual
-          </button>
-          <button data-testid="claim-generated-tag" onClick={props.onMaybeLater}>
-            maybe later
-          </button>
-          {props.tagError ? <span data-testid="tag-error">{props.tagError}</span> : null}
-        </div>
-      )
-    },
-    NativeOnboardingV2VerifyView: (props: Record<string, any>) => (
-      <div data-testid="onboarding-verify">
-        <button data-testid="use-passkey" onClick={props.onUsePasskey}>
-          use passkey
-        </button>
-      </div>
-    ),
-    NativeOnboardingV2WelcomeView: (props: Record<string, any>) => (
-      <div data-testid="onboarding-welcome">
-        <span data-testid="welcome-handle">{props.handle}</span>
-        <button data-testid="continue" onClick={props.onContinue}>
-          continue
-        </button>
-      </div>
-    ),
-  }
-})
+vi.mock("../../modules/native-ui", () => ({
+  NativeOnboardingV3WelcomeView: (props: Record<string, any>) => (
+    <div data-testid="onboarding-welcome">
+      <span data-testid="welcome-usertag">{props.usertag}</span>
+      <span data-testid="welcome-phase">{props.phase}</span>
+      {props.errorMessage ? <span data-testid="welcome-error">{props.errorMessage}</span> : null}
+      <button data-testid="lets-go" onClick={props.onLetsGo}>
+        lets go
+      </button>
+    </div>
+  ),
+  NativeOnboardingV3TutorialView: (props: Record<string, any>) => (
+    <div data-testid="onboarding-tutorial">
+      <button data-testid="get-started" onClick={props.onComplete}>
+        get started
+      </button>
+    </div>
+  ),
+}))
 
 vi.mock("../../src/config", () => ({
   ENS_GATEWAY_URL: mocks.ensGatewayUrl,
@@ -253,15 +226,6 @@ function mockEnsGatewayFetch() {
   )
 }
 
-async function renderAtClaimTag() {
-  render(<OnboardingScreen />)
-  fireEvent.click(screen.getByTestId("splash-next"))
-  await waitFor(() => expect(screen.getByTestId("onboarding-verify")).toBeTruthy())
-
-  fireEvent.click(screen.getByTestId("use-passkey"))
-  await waitFor(() => expect(screen.getByTestId("onboarding-claim-tag")).toBeTruthy())
-}
-
 function registerCalls() {
   return mocks.fetchCalls.filter((call) => call.url === `${mocks.ensGatewayUrl}/register-tag`)
 }
@@ -280,13 +244,15 @@ describe("OnboardingScreen tag registration", () => {
     vi.unstubAllGlobals()
   })
 
-  it("walks splash → verify → manual tag claim and registers xmtpAddress with ens-gateway", async () => {
-    await renderAtClaimTag()
+  it("creates a passkey account, registers the pre-generated tag, and exits via the tutorial", async () => {
+    mocks.generate.mockReturnValueOnce(["honk", "goose"])
 
-    fireEvent.click(screen.getByTestId("claim-manual-tag"))
+    render(<OnboardingScreen />)
+    expect(screen.getByTestId("welcome-usertag").textContent).toBe("honk-goose")
 
-    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy())
-    expect(screen.getByTestId("welcome-handle").textContent).toBe("manual-tag")
+    fireEvent.click(screen.getByTestId("lets-go"))
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
     expect(mocks.createAccount).toHaveBeenCalledWith(
       false,
@@ -294,26 +260,31 @@ describe("OnboardingScreen tag registration", () => {
       expect.any(Function),
       "Mobile Account",
     )
+    expect(mocks.attestForAccount).toHaveBeenCalledWith(
+      mocks.l2Address,
+      "0xtagging-master",
+      mocks.ensGatewayUrl,
+    )
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledWith(mocks.fakeSecret)
     expect(mocks.signTagRegistration).toHaveBeenCalledWith(
       mocks.fakeSecret,
-      "manual-tag",
+      "honk-goose",
       mocks.l2Address,
       mocks.xmtpAddress,
     )
     expect(mocks.computeRegisterMessage).toHaveBeenCalledWith(
-      "manual-tag",
+      "honk-goose",
       mocks.l2Address,
       "0xtagging-public-key",
       mocks.xmtpAddress,
     )
 
     expect(mocks.fetchCalls.map((call) => call.url)).toContain(
-      `${mocks.ensGatewayUrl}/lookup/manual-tag`,
+      `${mocks.ensGatewayUrl}/lookup/honk-goose`,
     )
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({
-      tag: "manual-tag",
+      tag: "honk-goose",
       l2Address: mocks.l2Address,
       taggingPublicKey: "0xtagging-public-key",
       rollupId: mocks.rollupAddress,
@@ -329,23 +300,26 @@ describe("OnboardingScreen tag registration", () => {
     expect(register?.body).not.toHaveProperty("xmtpInboxId")
     expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
       l2Address: mocks.l2Address,
-      tag: "manual-tag",
+      tag: "honk-goose",
     })
+
+    fireEvent.click(screen.getByTestId("get-started"))
+    expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)")
   })
 
-  it("auto-generates until an available tag, then registers that tag with ens-gateway", async () => {
+  it("retries with fresh random tags when the displayed tag is already taken", async () => {
     mocks.generate
-      .mockReturnValueOnce(["used", "tag"])
-      .mockReturnValueOnce(["fresh", "tag"])
+      .mockReturnValueOnce(["used", "tag"]) // mount: displayed tag
+      .mockReturnValueOnce(["fresh", "tag"]) // claim retry
     mocks.lookupResults.set("used-tag", true)
     mocks.lookupResults.set("fresh-tag", false)
 
-    await renderAtClaimTag()
+    render(<OnboardingScreen />)
+    expect(screen.getByTestId("welcome-usertag").textContent).toBe("used-tag")
 
-    fireEvent.click(screen.getByTestId("claim-generated-tag"))
+    fireEvent.click(screen.getByTestId("lets-go"))
 
-    await waitFor(() => expect(screen.getByTestId("onboarding-welcome")).toBeTruthy())
-    expect(screen.getByTestId("welcome-handle").textContent).toBe("fresh-tag")
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
     expect(mocks.fetchCalls.map((call) => call.url)).toContain(
       `${mocks.ensGatewayUrl}/lookup/used-tag`,
@@ -370,5 +344,32 @@ describe("OnboardingScreen tag registration", () => {
       l2Address: mocks.l2Address,
       tag: "fresh-tag",
     })
+  })
+
+  it("blocks on tag exhaustion and retries without recreating the account", async () => {
+    // Mount + every retry generates an already-taken tag.
+    mocks.generate.mockReturnValue(["used", "tag"])
+    mocks.lookupResults.set("used-tag", true)
+
+    render(<OnboardingScreen />)
+    fireEvent.click(screen.getByTestId("lets-go"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-error").textContent).toBe(
+        "Could not find an available tag",
+      ),
+    )
+    expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
+    expect(registerCalls()).toHaveLength(0)
+    expect(mocks.createAccount).toHaveBeenCalledTimes(1)
+
+    // A tag frees up; retrying claims it WITHOUT a second passkey creation.
+    mocks.lookupResults.set("used-tag", false)
+    fireEvent.click(screen.getByTestId("lets-go"))
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledTimes(1)
+    const [register] = registerCalls()
+    expect(register?.body).toMatchObject({ tag: "used-tag" })
   })
 })
