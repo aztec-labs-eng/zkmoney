@@ -10,12 +10,15 @@
  * ENS resolver's signer allowlist) need to recognize.
  *
  * Reads:
- *   AWS_REGION (env, falls back to us-east-1)
+ *   AWS_REGION (env, falls back to the key ARN's region, else eu-west-2)
  *   AWS credentials via the standard SDK chain (profile, env, SSO, IMDS).
  */
 
 import { execFileSync } from "node:child_process"
-import { keccak256, toHex } from "viem"
+import { createRequire } from "node:module"
+
+const require = createRequire(new URL("../../packages/backend/package.json", import.meta.url))
+const { keccak256, toHex } = require("viem")
 
 const keyId = process.argv[2]
 if (!keyId) {
@@ -23,7 +26,8 @@ if (!keyId) {
   process.exit(1)
 }
 
-const region = process.env.AWS_REGION ?? "us-east-1"
+const arnRegion = /^arn:aws:kms:([a-z0-9-]+):/.exec(keyId)?.[1]
+const region = process.env.AWS_REGION ?? arnRegion ?? "eu-west-2"
 
 // Pull the public key via the AWS CLI rather than wire up the SDK + auth chain
 // for one call. The CLI uses the same credential resolution.

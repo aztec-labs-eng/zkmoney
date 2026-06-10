@@ -1,3 +1,6 @@
+---
+title: Cancel & Retry (alpha)
+---
 # Cancel & Retry (alpha)
 
 How a user gets out of a stuck Aztec tx, and what alpha actually ships.
@@ -189,8 +192,7 @@ Five things worth calling out:
    on `priorityFee = min(maxFee, maxPriority)`. If the original carried
    empty priority fees, scaling them by 2.5× still yields zero and the
    mempool rejects the cancel as un-replaceable. The wallet detects empty
-   priority and pins it to the bumped max so the cancel actually wins
-   (see [memory: cancel/speedup priority-fee replace-by-fee](../../.claude/projects/-Users-jack-sw-codes-obsidion-obsidion-wallet/memory/cancel-priority-fee-replace-by-fee.md)).
+   priority and pins it to the bumped max so the cancel actually wins.
 4. **`feeSetupCall` is reused, not re-resolved.** The persisted record
    carries the FPC fee setup `FunctionCall` snapshot, since
    `walletFeePaymentMethod` is a runtime instance dropped at encode time.
@@ -290,8 +292,8 @@ brainstorm on 2026-05-06:
   retry button.
 
 The full UI surface — SwiftUI button + sheet, RN hook action, bridge
-fields, visibility flags, threshold constant — was removed in
-[`docs/plans/2026-05-06-002-refactor-remove-speedup-ui-plan.md`](../plans/2026-05-06-002-refactor-remove-speedup-ui-plan.md).
+fields, visibility flags, threshold constant — was removed in the
+speed-up UI removal refactor (2026-05-06).
 
 What was **kept**, ready for auto-retry:
 
@@ -354,7 +356,3 @@ re-renders) when auto-retry lands; the exhaustive switch branches over
 - [README.md](./README.md) — the unified Obsidion account reference:
   `ObsidionAccountAlpha` contract, the secret-key/passkey model, and
   master-key recovery (`entrypoint_cancel` reuses the same auth primitive).
-- `docs/plans/2026-04-29-004-feat-cancel-transaction-plan.md` — full
-  design plan (cancel + speed-up).
-- `docs/plans/2026-05-06-002-refactor-remove-speedup-ui-plan.md` — the
-  speed-up UI removal that this doc reflects.

@@ -41,7 +41,11 @@ packages/contracts/src/artifacts/target/
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
 packages/contracts/contracts/**/*.nr.bak
 packages/backend/email-registry/data/
+packages/backend/scripts/mint-fee-juice.ts
 packages/backend/ens-gateway/data/
+# Per-run deploy output (uploaded as a workflow artifact; a committed copy
+# makes failed runs lie in the workflow summary)
+packages/backend/ens-gateway/scripts/sepolia-ens-deployment.json
 packages/backend/paylinkStorage/data/
 packages/wallet-web/public/*.wasm
 
@@ -62,8 +66,8 @@ paylink-refunds.json
 *benchmark*.json
 CLAUDE.md
 .mcp.json
-.claude
-
+.claude/settings.local.json
+res
 .context/
 
 
@@ -73,3 +77,9 @@ CLAUDE.md
 /docs/reviews/
 /docs/futurework/
 /docs/feedback
+
+# seed-staging-secrets.sh key backups — NEVER commit (fresh private keys)
+staging-secrets-backup-*.txt
+
+# obsidian
+docs/.obsidian/workspace.json

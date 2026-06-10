@@ -227,7 +227,9 @@ export async function generateAssertion(clientDataHash: string, counter: number)
     .update(Buffer.concat([authenticatorData, clientDataHashBuf]))
     .digest()
 
-  const sig = p256.sign(nonce, chain.credentialPrivateKeyRaw, { lowS: true })
+  // prehash matches real devices: the Secure Enclave signs SHA256(nonce),
+  // not the raw nonce (see AppAttestVerifier.verifyAssertion step 6).
+  const sig = p256.sign(nonce, chain.credentialPrivateKeyRaw, { lowS: true, prehash: true })
   const derSig = sig.toDERRawBytes()
 
   const assertionObj = {

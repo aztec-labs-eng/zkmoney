@@ -1,22 +1,49 @@
+locals {
+  # Prefix list presence gates ingress rules: prefix list → restricted,
+  # empty → world-open (bring-up fallback). Mutually exclusive rules.
+  alb_ingress_restricted = length(var.alb_ingress_prefix_list_ids) > 0
+}
+
 resource "aws_security_group" "alb" {
   name_prefix = "${var.name_prefix}-alb-"
   description = "Public-facing ALB"
   vpc_id      = aws_vpc.this.id
 
-  ingress {
-    description = "HTTPS from anywhere"
-    from_port   = 443
-    to_port     = 443
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+  # World-open ingress — used when alb_ingress_prefix_list_ids is empty.
+  dynamic "ingress" {
+    for_each = local.alb_ingress_restricted ? [] : [1]
+    content {
+      description = "HTTPS from anywhere"
+      from_port   = 443
+      to_port     = 443
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
   }
 
-  ingress {
-    description = "HTTP redirect to HTTPS"
-    from_port   = 80
-    to_port     = 80
-    protocol    = "tcp"
-    cidr_blocks = ["0.0.0.0/0"]
+  dynamic "ingress" {
+    for_each = local.alb_ingress_restricted ? [] : [1]
+    content {
+      description = "HTTP redirect to HTTPS"
+      from_port   = 80
+      to_port     = 80
+      protocol    = "tcp"
+      cidr_blocks = ["0.0.0.0/0"]
+    }
+  }
+
+  # 443 only: prefix-list rules count against the SG quota by entry count
+  # (~55 for CloudFront), and CloudFront only dials 443 (https-only
+  # origins). HTTP redirect only serves world-open mode.
+  dynamic "ingress" {
+    for_each = local.alb_ingress_restricted ? [1] : []
+    content {
+      description     = "HTTPS from supplied prefix lists"
+      from_port       = 443
+      to_port         = 443
+      protocol        = "tcp"
+      prefix_list_ids = var.alb_ingress_prefix_list_ids
+    }
   }
 
   egress {

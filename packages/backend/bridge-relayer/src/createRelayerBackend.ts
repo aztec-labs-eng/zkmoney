@@ -13,7 +13,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 // getInitialTestAccountsData removed — admin key is now always required
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { createPublicClient, http, type Chain, type Hex } from "viem"
+import { createPublicClient, http, type Chain, type Hex, type LocalAccount } from "viem"
 import type { AztecNode } from "@aztec/stdlib/interfaces/client"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
@@ -36,6 +36,7 @@ import {
   Network,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
+import { createKmsAccount } from "./utils/kmsAccount.js"
 import type { Address } from "viem/accounts"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
 import { resolvePasswordFpc, type PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
@@ -199,7 +200,10 @@ async function fetchRollupVersion(node: AztecNode): Promise<bigint> {
 
 export interface RelayerBackendConfig {
   aztecNodeUrl: string
+  /** Raw L1 private key (dev tier). One of relayerPrivateKey or l1EoaKmsKeyArn must be set. */
   relayerPrivateKey?: Hex
+  /** AWS KMS key ARN for L1 EOA (staging/prod). HSM-backed signing. */
+  l1EoaKmsKeyArn?: string
   l1RpcUrl: string
   l1ChainId: bigint
   l1Chain: Chain
@@ -298,7 +302,12 @@ export async function createRelayerBackend(
 
   const networkType: Network = config.network ?? Network.SANDBOX
 
-  // Initialize ContractService singleton
+  // Initialize ContractService singleton. Pass the address-registry URL (6th
+  // arg) and fetch it, exactly like the JWK cron — without this the instance
+  // only knows the two manual overrides below, so resolvePasswordFpc can't find
+  // the PasswordFPC (or any other registry contract) and fails closed. Only
+  // reachable on testnet+ (sandbox skips the PasswordFPC block), which is why
+  // it didn't surface until the staging bring-up.
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
   const contractService = ContractService.getInstance(
     storage,
@@ -309,7 +318,14 @@ export async function createRelayerBackend(
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     },
+    process.env.ADDRESS_REGISTRY_URL,
   )
+  // app.ts fetches the registry then resetInstance()s the singleton, so this
+  // fresh instance starts EMPTY. Load the full registry now — resolvePasswordFpc
+  // below needs passwordFPC, which (unlike assertedToken/USDC) is not handed in
+  // via config. The config overrides below still win for assertedToken/USDC
+  // because they run after this fetch.
+  await contractService.fetchAddressesForRegistry()
 
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
@@ -337,6 +353,19 @@ export async function createRelayerBackend(
 
   const l2BridgePlaceholder = AztecAddress.ZERO
 
+  // Resolve the L1 signer up front. Staging passes l1EoaKmsKeyArn and we
+  // build a viem LocalAccount via KMS (private material never leaves the
+  // HSM). Dev passes a raw private key. Either-or; never both. Named
+  // `l1RelayerAccount` to disambiguate from the L2 `relayerAccount`
+  // (BaseAccount) declared below.
+  let l1RelayerAccount: LocalAccount | undefined
+  if (config.l1EoaKmsKeyArn) {
+    l1RelayerAccount = await createKmsAccount({ keyArn: config.l1EoaKmsKeyArn })
+    logger.info(`L1 signer: KMS (address ${l1RelayerAccount.address})`)
+  } else if (config.relayerPrivateKey) {
+    logger.info("L1 signer: raw private key (dev tier)")
+  }
+
   const bridgeServiceConfig: BridgeServiceConfig = {
     l1Config: {
       l1RpcUrl: config.l1RpcUrl,
@@ -347,6 +376,7 @@ export async function createRelayerBackend(
       factoryAddress: config.factoryAddress!,
     },
     relayerPrivateKey: config.relayerPrivateKey,
+    relayerAccount: l1RelayerAccount,
     l1Chain: config.l1Chain,
     l1ChainId: config.l1ChainId,
     l2TimeoutSeconds: config.l2TimeoutSeconds ?? 300,

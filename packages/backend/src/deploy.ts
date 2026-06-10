@@ -14,6 +14,7 @@
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
+import { execFileSync } from "child_process"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
@@ -168,6 +169,38 @@ async function loadRegistryIntoContractService(
 }
 
 /**
+ * Checkpoint the registry to S3 after each save; gated on REGISTRY_S3_BUCKET
+ * (CI only). Writes the versioned key only (latest.json flips on success) with
+ * Cache-Control:no-store so CloudFront can't cache a partial. Best-effort: the
+ * workflow's end-of-job persist step is the backstop.
+ */
+function checkpointRegistryToS3(registryPath: string, version: string): void {
+  const bucket = process.env.REGISTRY_S3_BUCKET
+  if (!bucket) return
+  try {
+    // Shell out to the AWS CLI (present on runners, same credential chain)
+    // rather than adding an SDK dependency for one call.
+    execFileSync(
+      "aws",
+      [
+        "s3", "cp", registryPath,
+        `s3://${bucket}/addresses/${version}.json`,
+        "--content-type", "application/json",
+        "--cache-control", "no-store",
+      ],
+      { stdio: ["ignore", "ignore", "pipe"] },
+    )
+    console.log(`   ☁️  Checkpointed registry to s3://${bucket}/addresses/${version}.json`)
+  } catch (err) {
+    console.warn(
+      `   ⚠️  S3 registry checkpoint failed (continuing; end-of-job persist is the backstop): ${
+        err instanceof Error ? err.message : err
+      }`,
+    )
+  }
+}
+
+/**
  * Save deployment progress to registry immediately after each deployment
  * This ensures crash recovery - if the script fails, we don't lose deployed contracts
  */
@@ -210,9 +243,10 @@ function saveDeploymentProgress(
     artifactHash,
   }
 
-  // Write immediately
+  // Write locally, then checkpoint to S3 on CI so each contract is durable on save.
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved ${contractName} to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
 }
 
 function getSavedArtifactHash(contractName: string, options: DeployOptions): string | undefined {
@@ -255,6 +289,44 @@ function saveL1Addresses(
 
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved L1 addresses for ${network} to registry`)
+}
+
+/**
+ * Save paylink class ids to the registry under the version section, keyed by
+ * network. Class ids are deploy outputs — tier-specific USDC/emailRegistry
+ * addresses are baked into the paylink bytecode, so each tier's registry is
+ * the only place they can live coherently. The core/constants snapshot
+ * remains as a sandbox/local fallback until consumers migrate to reading
+ * these from the registry.
+ *
+ * Safe alongside contract entries: loadRegistryIntoContractService only
+ * consumes entries with an `address` field and skips this one.
+ */
+function savePaylinkClassIds(
+  network: string,
+  classIds: Record<string, string>,
+  options: DeployOptions,
+): void {
+  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
+
+  let registry: Record<string, any> = {}
+  try {
+    if (existsSync(registryPath)) {
+      registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    }
+  } catch {
+    console.warn(`Could not read existing registry, creating new one`)
+  }
+
+  if (!registry[options.version]) {
+    registry[options.version] = {}
+  }
+  const section = (registry[options.version].paylinkClassIds ??= {})
+  section[network] = { ...section[network], ...classIds }
+
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved paylink class ids (${network}) to registry`)
+  checkpointRegistryToS3(registryPath, options.version)
 }
 
 /**
@@ -996,6 +1068,7 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+  savePaylinkClassIds(network, classIds, options)
   await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
@@ -2198,6 +2271,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           skipped: false,
         })
       }
+
+      // Persist class ids to the registry — the constants-snapshot rewrite
+      // below isn't durable on CI; the S3 upload is.
+      savePaylinkClassIds(network, classIds, options)
 
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
       // that compile paylinks but don't trigger the USDC/emailRegistry

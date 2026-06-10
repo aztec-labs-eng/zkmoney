@@ -17,7 +17,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import { createPublicClient, http, type PublicClient } from "viem"
-import type { Address, Chain, Hex } from "viem"
+import type { Address, Chain, Hex, LocalAccount } from "viem"
 import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CLAIM_TIMEOUT_MS } from "./constants.js"
@@ -32,8 +32,13 @@ import type { ITEESigner } from "./tee/index.js"
 export interface BridgeServiceConfig {
   /** L1 bridge configuration */
   l1Config: SweepManagerConfig
-  /** Relayer private key (for sponsoring L1 txs). Optional in sandbox mode. */
+  /**
+   * Relayer signer for L1 txs. Exactly one of `relayerPrivateKey` (dev)
+   * or `relayerAccount` (staging/prod KMS) must be set when L1 signing
+   * is required; both are optional in sandbox mode.
+   */
   relayerPrivateKey?: Hex
+  relayerAccount?: LocalAccount
   /** L1 chain definition */
   l1Chain: Chain
   /** L1 chain ID (for bridge deployment) */
@@ -124,7 +129,17 @@ export class BridgeService extends ServiceContractBase {
         logScanLookbackBlocks: config.logScanLookbackBlocks,
       }
       this.sweepManager = new SweepManager(sweepConfig)
-      if (config.relayerPrivateKey) {
+      // Wire the relayer signer — staging passes a pre-built KMS LocalAccount,
+      // dev passes a raw private key. Either populates the same WalletClient
+      // inside SweepManager. Account cast through `any` because viem +
+      // @aztec/viem fork each other's type defs and the structural overlap
+      // isn't enough for TS — at runtime they're identical (same source).
+      if (config.relayerAccount) {
+        this.sweepManager.setRelayerAccount(
+          config.relayerAccount as any,
+          config.l1Chain as any,
+        )
+      } else if (config.relayerPrivateKey) {
         this.sweepManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
       }
     }
@@ -227,7 +242,8 @@ export class BridgeService extends ServiceContractBase {
         outboxAddress: nodeInfo.l1ContractAddresses.outboxAddress.toString() as Address,
         rollupAddress: nodeInfo.l1ContractAddresses.rollupAddress.toString() as Address,
         l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
-        relayerPrivateKey: this.serviceConfig.relayerPrivateKey!,
+        relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
+        relayerAccount: this.serviceConfig.relayerAccount,
         l1Chain: this.serviceConfig.l1Chain,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         network: this.serviceConfig.network,
