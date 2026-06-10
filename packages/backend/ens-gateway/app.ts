@@ -29,6 +29,7 @@ import { TransferListener } from "./src/services/TransferListener.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
 import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
+import { createPendingSweepsRouter } from "./src/routes/pendingSweeps.js"
 import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
 import { createRegisterAddressRouter } from "./src/routes/registerAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
@@ -155,6 +156,11 @@ export async function createApp(config: GatewayConfig): Promise<{
     )
 
     app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))
+
+    // Public unswept-address feed for the (future) autonomous sweeper fleet —
+    // public sweep params only, see decentralized-relayer.md §6/§9.1. Additive:
+    // changes no existing behaviour today.
+    app.use("/pending-sweeps", createPendingSweepsRouter(config, stealthStore))
 
     // Background sweep work (detection + reconcile) is split out to its own
     // ECS worker in non-dev tiers (see iac/modules/ecs-worker + poller.ts).
