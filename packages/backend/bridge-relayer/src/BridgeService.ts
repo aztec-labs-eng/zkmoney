@@ -7,7 +7,12 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
+import {
+  SweepManager,
+  type SweepManagerConfig,
+  type StealthSweepResult,
+  BALANCE_OF_ABI,
+} from "@obsidion/l1-bridge"
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
 import type { PasswordFpcSource } from "../../src/fpc/resolvePasswordFpc.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
@@ -368,27 +373,71 @@ export class BridgeService extends ServiceContractBase {
   ): Promise<BridgeResult> {
     this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
 
-    // Step 1: Deploy stealth contract + sweep via factory.
-    //
-    // If a previous attempt actually completed the sweep on-chain but the
-    // relayer/gateway crashed before recording it, the StealthDeposit
-    // address already has bytecode at it and CREATE2 will revert. We catch
-    // that specific case and recover the historical `Deposit` event so we
-    // can still run the L2 claim — otherwise the user's funds are bridged
-    // on L1 forever with nobody to claim them.
+    // Two legs, one job (today). They are split into standalone methods so a
+    // future deployment can run the L1 sweep on autonomous, privacy-blind
+    // relayers and the L2 claim on a separate claimer triggered by the
+    // on-chain Deposit event — see docs/proposals/decentralized-relayer.md.
+    // `processDeposit` keeps the legs glued and in-process for the current
+    // single-instance deployment.
     await onPhase?.("sweeping")
+    const sweep = await this.sweepStealthDeposit(salt, recipientHash, refundAddress)
+
+    await onPhase?.("claiming", { sweepTxHash: sweep.txHash })
+    const { claimReceipt, claimAlreadyNullified } = await this.claimSweptDeposit(
+      sweep,
+      claimParams,
+      feePaymentMethod,
+    )
+
+    if (claimAlreadyNullified) {
+      this.serviceLogger.info(`Deposit processed: sweep=${sweep.txHash}, claim=(already-nullified)`)
+    } else if (claimReceipt) {
+      this.serviceLogger.info(
+        `Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`,
+      )
+    }
+
+    return {
+      sweep,
+      claimReceipt,
+      claimAlreadyNullified,
+      recipient,
+      amount: sweep.amount,
+    }
+  }
+
+  /**
+   * Leg 1 — the L1 sweep, in isolation.
+   *
+   * Deploys the StealthDeposit contract via the permissionless factory; its
+   * constructor atomically sweeps the funded balance into the portal, which
+   * emits the L1→L2 message. Needs only the public sweep params
+   * `(salt, recipientHash, refundAddress)` — no recipient, no shared secret —
+   * which is exactly what lets this leg run on a privacy-blind relayer.
+   *
+   * If a prior attempt already completed the sweep on-chain but crashed
+   * before recording it, CREATE2 reverts (bytecode already present). We
+   * detect that and recover the message coordinates from the historical
+   * Deposit event so the claim leg can still proceed — otherwise the funds
+   * are bridged on L1 with nobody to claim them.
+   */
+  async sweepStealthDeposit(
+    salt: Hex,
+    recipientHash: Hex,
+    refundAddress: Address,
+  ): Promise<StealthSweepResult> {
     const sweepManager = this.getSweepManager()
-    let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
     try {
-      sweep = await sweepManager.submitSweep(salt, recipientHash, refundAddress)
+      const sweep = await sweepManager.submitSweep(salt, recipientHash, refundAddress)
       this.serviceLogger.info(`Sweep complete: ${sweep.txHash}`)
       this.serviceLogger.info(`  Amount: ${sweep.amount}, Message leaf: ${sweep.messageLeafIndex}`)
+      return sweep
     } catch (sweepErr) {
       const depositAddress = sweepManager.getStealthDepositAddress(recipientHash, refundAddress)
       const alreadyDeployed = await sweepManager.isAlreadyDeployed(depositAddress)
 
       if (!alreadyDeployed) {
-        // Genuine revert — propagate so the gateway sees a failed job and
+        // Genuine revert — propagate so the caller sees a failed job and
         // retries on its next reconcile tick.
         throw sweepErr
       }
@@ -396,16 +445,48 @@ export class BridgeService extends ServiceContractBase {
       this.serviceLogger.warn(
         `Sweep reverted but ${depositAddress} already has bytecode — recovering historical Deposit event for ${recipientHash}`,
       )
-      sweep = await sweepManager.findHistoricalDepositEvent(recipientHash)
-      // Patch in the deposit address so callers / logs are coherent.
-      sweep = { ...sweep, depositAddress }
+      const sweep = await this.resolveSweptDeposit(recipientHash, refundAddress)
       this.serviceLogger.info(
         `Recovered prior sweep: amount=${sweep.amount}, messageLeaf=${sweep.messageLeafIndex}, originalTx=${sweep.txHash}`,
       )
+      return sweep
     }
+  }
 
-    // Step 2: Claim on L2
-    await onPhase?.("claiming", { sweepTxHash: sweep.txHash })
+  /**
+   * Recover an already-swept deposit's L1→L2 message coordinates from chain
+   * logs, keyed by `recipientHash` (plus `refundAddress`, which only patches
+   * the deposit address back in for log/caller coherence). This is the
+   * chain-driven entry point a separate claimer uses when it did not perform
+   * the sweep itself — the seam that decouples the claim leg from an
+   * in-process sweep handoff.
+   */
+  async resolveSweptDeposit(
+    recipientHash: Hex,
+    refundAddress: Address,
+  ): Promise<StealthSweepResult> {
+    const sweepManager = this.getSweepManager()
+    const depositAddress = sweepManager.getStealthDepositAddress(recipientHash, refundAddress)
+    const sweep = await sweepManager.findHistoricalDepositEvent(recipientHash)
+    return { ...sweep, depositAddress }
+  }
+
+  /**
+   * Leg 2 — the L2 claim, in isolation. Takes the message coordinates from a
+   * sweep result (whether freshly swept here or resolved from chain via
+   * {@link resolveSweptDeposit}) plus the privacy-sensitive claim params
+   * `(recipient, sharedSecret)`, and claims on L2.
+   *
+   * If the L1→L2 message is already nullified, a prior run finished this
+   * claim before crashing; re-claiming is impossible by design (nullifiers
+   * are single-use), so we surface it as success rather than failing the job
+   * and looping forever via the reconcile loop.
+   */
+  async claimSweptDeposit(
+    sweep: StealthSweepResult,
+    claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "messageHash" | "recipientHash">,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<{ claimReceipt?: TxReceipt; claimAlreadyNullified: boolean }> {
     const fullClaimParams: ClaimParams = {
       ...claimParams,
       amount: sweep.amount,
@@ -423,16 +504,10 @@ export class BridgeService extends ServiceContractBase {
         "claimOnL2",
       )
     } catch (claimErr) {
-      // If the L1→L2 message has already been nullified, the previous run
-      // (the one whose sweep we recovered) had already finished the L2
-      // claim before crashing. The deposit is fully complete on both
-      // chains — re-claiming is impossible by design (nullifiers are
-      // single-use). Treat this as success rather than failing the job
-      // and looping forever via the gateway's reconcile loop.
       const classified = classifyClaimError(claimErr)
       if (classified instanceof MessageAlreadyNullifiedError) {
         this.serviceLogger.warn(
-          `L1→L2 message for ${recipientHash} already nullified — claim was processed in a previous run, treating as complete`,
+          `L1→L2 message for ${sweep.recipientHash} already nullified — claim was processed in a previous run, treating as complete`,
         )
         claimAlreadyNullified = true
       } else {
@@ -440,20 +515,6 @@ export class BridgeService extends ServiceContractBase {
       }
     }
 
-    if (claimAlreadyNullified) {
-      this.serviceLogger.info(`Deposit processed: sweep=${sweep.txHash}, claim=(already-nullified)`)
-    } else if (claimReceipt) {
-      this.serviceLogger.info(
-        `Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`,
-      )
-    }
-
-    return {
-      sweep,
-      claimReceipt,
-      claimAlreadyNullified,
-      recipient,
-      amount: sweep.amount,
-    }
+    return { claimReceipt, claimAlreadyNullified }
   }
 }
