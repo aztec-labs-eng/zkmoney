@@ -1,9 +1,29 @@
-import Expo
+internal import Expo
 import React
 import ReactAppDependencyProvider
+import UIKit
 
-@UIApplicationMain
-public class AppDelegate: ExpoAppDelegate, RNAppAuthAuthorizationFlowManager {
+/// App window that turns the physical shake gesture into an app-wide
+/// notification. iOS delivers `motionEnded(_:with:)` up the responder chain to
+/// the key window when no inner responder handles it, so overriding it here
+/// catches a shake from anywhere in the app — including the boot/loading
+/// screen, before the React tree is interactive — with zero polling cost.
+///
+/// The notification is observed by `NativeShakeModule` (in the NativeUI pod),
+/// which re-emits it to JS. The name is a plain string shared by convention
+/// rather than a `Notification.Name` extension, because that module is a
+/// separate compilation unit from this app target.
+final class ShakeDetectingWindow: UIWindow {
+  override func motionEnded(_ motion: UIEvent.EventSubtype, with event: UIEvent?) {
+    if motion == .motionShake {
+      NotificationCenter.default.post(name: Notification.Name("ObsidionDeviceShake"), object: nil)
+    }
+    super.motionEnded(motion, with: event)
+  }
+}
+
+@main
+class AppDelegate: ExpoAppDelegate {
   public weak var authorizationFlowManagerDelegate: RNAppAuthAuthorizationFlowManagerDelegate?
 
   var window: UIWindow?
@@ -21,9 +41,8 @@ public class AppDelegate: ExpoAppDelegate, RNAppAuthAuthorizationFlowManager {
 
     reactNativeDelegate = delegate
     reactNativeFactory = factory
-    bindReactNativeFactory(factory)
 
-    window = UIWindow(frame: UIScreen.main.bounds)
+    window = ShakeDetectingWindow(frame: UIScreen.main.bounds)
     factory.startReactNative(
       withModuleName: "main",
       in: window,

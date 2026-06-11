@@ -193,7 +193,10 @@ if (!__DEV__) {
 export const DEMO_SECURITY_LEVEL_DEFAULT: SecurityLevel | null = null
 
 export const PROFILE_REFERRAL = {
-  enabled: true,
+  // Invite/referral cards are hidden for this version (both the Home
+  // invite carousel and this Profile referral card). Flip back to `true`
+  // to re-enable the Profile card once referrals ship.
+  enabled: false,
   amountLabel: "$50",
   perInviteLabel: "$5",
 } as const

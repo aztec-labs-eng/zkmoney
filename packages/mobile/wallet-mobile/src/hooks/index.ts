@@ -12,3 +12,4 @@ export type {
   XmtpRawMessage,
 } from "./useXmtpConversation"
 export { useHomeAppNotifications } from "./useHomeAppNotifications"
+export { useShakeToReset } from "./useShakeToReset"

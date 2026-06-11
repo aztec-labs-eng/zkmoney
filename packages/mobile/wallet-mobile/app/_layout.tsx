@@ -59,7 +59,7 @@ import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCrypt
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
-import { useAuthenticator } from "../src/hooks"
+import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -603,6 +603,11 @@ function TxLifecycleBoot() {
 
 export default function RootLayout() {
   console.log("[_layout.tsx] Root layout starting...")
+
+  // Release-build-only: shaking the device anywhere surfaces the
+  // reset-account confirmation. Mounted at the root so it's active even on the
+  // boot/loading screen, before the wallet has finished initializing.
+  useShakeToReset()
 
   return (
     <SafeAreaProvider>

@@ -133,6 +133,61 @@ struct ScanIconShape: Shape {
     }
 }
 
+/// Eye-Fill (Streamline Remix) — almond eye outline with a hollow iris ring
+/// and a solid pupil (24x24 viewBox). Three subpaths whose winding directions
+/// (almond CW, iris-ring CCW → hole, pupil CW → solid) produce the ring+pupil
+/// look under the default non-zero fill rule. Used by the balance visibility
+/// toggle. The glyph spans x 1.181–22.819, y 3–21 — matching the Figma node's
+/// 4.92%×12.5% inset.
+struct EyeFillIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x*sx, y: y*sy) }
+        var p = Path()
+
+        // Outer almond (clockwise).
+        p.move(to: pt(12, 3))
+        p.addCurve(to: pt(22.819, 12), control1: pt(17.392, 3), control2: pt(21.878, 6.88))
+        p.addCurve(to: pt(12, 21), control1: pt(21.879, 17.12), control2: pt(17.392, 21))
+        p.addCurve(to: pt(1.181, 12), control1: pt(6.608, 21), control2: pt(2.122, 17.12))
+        p.addCurve(to: pt(12, 3), control1: pt(2.121, 6.88), control2: pt(6.608, 3))
+        p.closeSubpath()
+
+        // Iris ring, radius 5 (counter-clockwise → punches a hole).
+        p.move(to: pt(12, 17))
+        p.addCurve(to: pt(17, 12), control1: pt(14.761, 17), control2: pt(17, 14.761))
+        p.addCurve(to: pt(12, 7), control1: pt(17, 9.239), control2: pt(14.761, 7))
+        p.addCurve(to: pt(7, 12), control1: pt(9.239, 7), control2: pt(7, 9.239))
+        p.addCurve(to: pt(12, 17), control1: pt(7, 14.761), control2: pt(9.239, 17))
+        p.closeSubpath()
+
+        // Pupil, radius 3 (clockwise → fills back in).
+        p.move(to: pt(12, 15))
+        p.addCurve(to: pt(9, 12), control1: pt(10.343, 15), control2: pt(9, 13.657))
+        p.addCurve(to: pt(12, 9), control1: pt(9, 10.343), control2: pt(10.343, 9))
+        p.addCurve(to: pt(15, 12), control1: pt(13.657, 9), control2: pt(15, 10.343))
+        p.addCurve(to: pt(12, 15), control1: pt(15, 13.657), control2: pt(13.657, 15))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Diagonal strike-through line (top-left → bottom-right) in a 24x24 viewBox,
+/// matching the slash direction of Remix `eye-off`. Stroked by the consumer —
+/// the balance toggle pairs it with `EyeFillIconShape` for the hidden state.
+struct EyeSlashLineShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 24
+        let sy = rect.height / 24
+        var p = Path()
+        p.move(to: CGPoint(x: 3.5*sx, y: 3.5*sy))
+        p.addLine(to: CGPoint(x: 20.5*sx, y: 20.5*sy))
+        return p
+    }
+}
+
 // MARK: - Tab Bar Icons
 
 /// Home icon — matches Figma tab-bar home asset (viewBox 22 x 19.6486).
@@ -2700,6 +2755,195 @@ struct WithdrawTrayIconShape: Shape {
         p.addLine(to: CGPoint(x: 6*sx, y: 1*sy))
         p.addLine(to: CGPoint(x: 9.5*sx, y: 4.5*sy))
         p.closeSubpath()
+        return p
+    }
+}
+
+/// User-Search-Line (Streamline Remix) — a person silhouette with a
+/// magnifying glass (18.9497x21.9497 viewBox). Outline style: head ring,
+/// shoulder crescent, and magnifier ring. Render with `FillStyle(eoFill: true)`
+/// so the inner circles read as holes. Used on the New Payment empty-contacts
+/// CTA that routes to the Contacts page.
+struct UserSearchLineIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18.9497
+        let sy = rect.height / 21.9497
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // Shoulder crescent
+        p.move(to: pt(8, 13))
+        p.addLine(to: pt(8, 15))
+        p.addCurve(to: pt(2, 21), control1: pt(4.68629, 15), control2: pt(2, 17.6863))
+        p.addLine(to: pt(0, 21))
+        p.addCurve(to: pt(8, 13), control1: pt(0, 16.5817), control2: pt(3.58172, 13))
+        p.closeSubpath()
+
+        // Head — outer
+        p.move(to: pt(8, 12))
+        p.addCurve(to: pt(2, 6), control1: pt(4.685, 12), control2: pt(2, 9.315))
+        p.addCurve(to: pt(8, 0), control1: pt(2, 2.685), control2: pt(4.685, 0))
+        p.addCurve(to: pt(14, 6), control1: pt(11.315, 0), control2: pt(14, 2.685))
+        p.addCurve(to: pt(8, 12), control1: pt(14, 9.315), control2: pt(11.315, 12))
+        p.closeSubpath()
+
+        // Head — inner (hole)
+        p.move(to: pt(8, 10))
+        p.addCurve(to: pt(12, 6), control1: pt(10.21, 10), control2: pt(12, 8.21))
+        p.addCurve(to: pt(8, 2), control1: pt(12, 3.79), control2: pt(10.21, 2))
+        p.addCurve(to: pt(4, 6), control1: pt(5.79, 2), control2: pt(4, 3.79))
+        p.addCurve(to: pt(8, 10), control1: pt(4, 8.21), control2: pt(5.79, 10))
+        p.closeSubpath()
+
+        // Magnifier — outer + handle
+        p.move(to: pt(17.4462, 19.032))
+        p.addLine(to: pt(18.9497, 20.5355))
+        p.addLine(to: pt(17.5355, 21.9497))
+        p.addLine(to: pt(16.032, 20.4462))
+        p.addCurve(to: pt(14, 21), control1: pt(15.4365, 20.7981), control2: pt(14.7418, 21))
+        p.addCurve(to: pt(10, 17), control1: pt(11.7909, 21), control2: pt(10, 19.2091))
+        p.addCurve(to: pt(14, 13), control1: pt(10, 14.7909), control2: pt(11.7909, 13))
+        p.addCurve(to: pt(18, 17), control1: pt(16.2091, 13), control2: pt(18, 14.7909))
+        p.addCurve(to: pt(17.4462, 19.032), control1: pt(18, 17.7418), control2: pt(17.7981, 18.4365))
+        p.closeSubpath()
+
+        // Magnifier — inner (hole)
+        p.move(to: pt(14, 19))
+        p.addCurve(to: pt(16, 17), control1: pt(15.1046, 19), control2: pt(16, 18.1046))
+        p.addCurve(to: pt(14, 15), control1: pt(16, 15.8954), control2: pt(15.1046, 15))
+        p.addCurve(to: pt(12, 17), control1: pt(12.8954, 15), control2: pt(12, 15.8954))
+        p.addCurve(to: pt(14, 19), control1: pt(12, 18.1046), control2: pt(12.8954, 19))
+        p.closeSubpath()
+
+        return p
+    }
+}
+
+/// Person bust silhouette (head ring + shoulders crescent) traced from the
+/// Figma contacts illustration (node 5895:4925, 80.41x80.41 viewBox). Meant to
+/// be `.stroke()`d in white over the gradient card — see `ContactsEmptyState`.
+/// The shoulders path is intentionally left open at the bottom (it runs off the
+/// card edge in Figma); the head is a closed circle subpath.
+struct ContactsPersonShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 80.41
+        let sy = rect.height / 80.41
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // Shoulders (open path, runs off the bottom edge)
+        p.move(to: pt(71.7309, 80.4099))
+        p.addLine(to: pt(71.7309, 69.1306))
+        p.addCurve(to: pt(69.9067, 62.5267), control1: pt(71.7309, 66.693), control2: pt(71.1295, 64.4944))
+        p.addCurve(to: pt(64.9199, 58.1175), control1: pt(68.6839, 60.5551), control2: pt(67.0269, 59.0934))
+        p.addCurve(to: pt(51.9949, 53.3339), control1: pt(60.1203, 55.9029), control2: pt(55.8146, 54.3097))
+        p.addCurve(to: pt(40.2528, 51.8721), control1: pt(48.2229, 52.366), control2: pt(44.3036, 51.8801))
+        p.addCurve(to: pt(40.205, 51.8721), control1: pt(40.2528, 51.8721), control2: pt(40.221, 51.8721))
+        p.addCurve(to: pt(40.1572, 51.8721), control1: pt(40.1891, 51.8721), control2: pt(40.1732, 51.8721))
+        p.addCurve(to: pt(28.4152, 53.3339), control1: pt(36.1065, 51.8801), control2: pt(32.1872, 52.366))
+        p.addCurve(to: pt(15.4902, 58.1175), control1: pt(24.5955, 54.3097), control2: pt(20.2858, 55.9029))
+        p.addCurve(to: pt(10.5034, 62.5267), control1: pt(13.3832, 59.0934), control2: pt(11.7262, 60.5551))
+        p.addCurve(to: pt(8.6792, 69.1306), control1: pt(9.28064, 64.4984), control2: pt(8.6792, 66.693))
+        p.addLine(to: pt(8.6792, 80.4099))
+
+        // Head (closed circle: cx 40.205, cy 30.1505, r 15.9322)
+        p.addEllipse(in: CGRect(
+            x: (40.205 - 15.9322) * sx,
+            y: (30.1505 - 15.9322) * sy,
+            width: 2 * 15.9322 * sx,
+            height: 2 * 15.9322 * sy
+        ))
+
+        return p
+    }
+}
+
+// MARK: - Contact chat "No transactions yet" illustration (node 3717:19045)
+
+/// Invoice/document body with rounded corners and a notched top-right corner,
+/// traced from Figma node 3811:2526 (89.3564x107.512 viewBox). Fill with white
+/// at 10% opacity; the corner fold is drawn separately by `InvoiceDocFoldShape`.
+struct InvoiceDocBodyShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 89.3564
+        let sy = rect.height / 107.512
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        p.move(to: pt(62.3411, 0))
+        p.addLine(to: pt(4.64917, 0))
+        p.addCurve(to: pt(0, 3.94989), control1: pt(2.07804, 0), control2: pt(0, 1.75871))
+        p.addLine(to: pt(0, 103.562))
+        p.addCurve(to: pt(4.64917, 107.512), control1: pt(0, 105.753), control2: pt(2.07804, 107.512))
+        p.addLine(to: pt(84.7065, 107.512))
+        p.addCurve(to: pt(89.3556, 103.562), control1: pt(87.2776, 107.512), control2: pt(89.3556, 105.753))
+        p.addLine(to: pt(89.3556, 22.1136))
+        p.addLine(to: pt(62.3411, 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The folded top-right corner of the invoice document (Figma 3811:2526,
+/// 89.3564x107.512 viewBox). Fill with the zk.money purple→blue gradient.
+struct InvoiceDocFoldShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 89.3564
+        let sy = rect.height / 107.512
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        p.move(to: pt(62.3418, 0))
+        p.addLine(to: pt(62.3418, 19.144))
+        p.addCurve(to: pt(65.9696, 22.1136), control1: pt(62.3418, 20.7873), control2: pt(63.962, 22.1136))
+        p.addLine(to: pt(89.3563, 22.1136))
+        p.addLine(to: pt(62.3418, 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// The three "text lines" on the invoice document (Figma 3811:2529,
+/// 71.9797x21.1809 viewBox). Meant to be `.stroke()`d in white with round caps.
+struct InvoiceLinesShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 71.9797
+        let sy = rect.height / 21.1809
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+        for y in [20.7462, 10.5906, 0.434693] as [CGFloat] {
+            p.move(to: pt(71.545, y))
+            p.addLine(to: pt(0.434693, y))
+        }
+        return p
+    }
+}
+
+/// The "$" glyph inside the coin badge (Figma 3811:2520, 40.7818x40.7818
+/// viewBox) — an S-curve plus top/bottom ticks. Meant to be `.stroke()`d in
+/// white with round caps/joins over the gradient circle.
+struct DollarSignShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 40.7818
+        let sy = rect.height / 40.7818
+        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * sx, y: y * sy) }
+        var p = Path()
+
+        // S-curve (open path)
+        p.move(to: pt(15.0814, 25.6573))
+        p.addCurve(to: pt(20.264, 29.0802), control1: pt(15.9251, 27.6821), control2: pt(17.9258, 29.0802))
+        p.addCurve(to: pt(25.8805, 24.669), control1: pt(23.3736, 29.0802), control2: pt(25.8805, 27.7785))
+        p.addCurve(to: pt(19.9747, 20.6193), control1: pt(25.8805, 24.669), control2: pt(26.0251, 20.6193))
+        p.addCurve(to: pt(14.6475, 16.2081), control1: pt(14.3342, 20.6193), control2: pt(14.6475, 16.2081))
+        p.addCurve(to: pt(20.264, 11.7005), control1: pt(14.6475, 13.0986), control2: pt(17.1545, 11.7005))
+        p.addCurve(to: pt(25.4466, 15.1234), control1: pt(22.6022, 11.7005), control2: pt(24.6029, 13.1227))
+
+        // Bottom tick
+        p.move(to: pt(20.2644, 29.0812))
+        p.addLine(to: pt(20.2644, 31.3712))
+
+        // Top tick
+        p.move(to: pt(20.2644, 9.41243))
+        p.addLine(to: pt(20.2644, 11.7024))
+
         return p
     }
 }
