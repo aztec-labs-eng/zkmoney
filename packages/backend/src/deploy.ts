@@ -50,8 +50,10 @@ import {
   AZTEC_NODE_URL,
   EMAIL_REGISTRY_URL,
   L1_CHAIN_ID,
+  OXIDE_ENV_PROFILES,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
+import type { OxideEnvProfile } from "@obsidion/core/types"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -1028,6 +1030,72 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
 }
 
 /**
+ * Freshness guard for --recompilePaylinks: the recompile bakes the registry
+ * file's token address into paylink bytecode, but oxide can roll the l2 token
+ * WITHOUT any obsidion deploy (the auto-refresh at the end of deployContracts
+ * only fires on obsidion-initiated redeploys). A stale local file would bake
+ * the dead token and report success — a silent footgun.
+ *
+ * Resolution: OXIDE_ENV_REGISTRY_URL + OXIDE_VERSION env pair when both set
+ * (both-or-neither; useful for validating against staging.json pre-cutover),
+ * else OXIDE_ENV_PROFILES[network] from core — read DIRECTLY, not via
+ * resolveOxideEnvProfile, whose addressRegistryURL === "" rule exists to keep
+ * the deploy-time ADDRESS OVERLAY off; this guard deliberately consults the
+ * manifest for comparison only, the file stays the single source the
+ * recompile reads. No profile (sandbox / mainnet) → guard skipped, behavior
+ * byte-identical to before.
+ *
+ * Checks BOTH the USDC and assertedToken slots while both exist — the
+ * recompile reads USDC today, so a file where one slot is fresh and the
+ * other stale must fail. (The USDC slot and this dual check collapse to
+ * assertedToken-only when the USDC contract identity is removed.)
+ */
+async function assertPaylinkTokenFreshAgainstManifest(
+  network: Network,
+  versionData: Record<string, any>,
+): Promise<void> {
+  const envUrl = process.env.OXIDE_ENV_REGISTRY_URL
+  const envVersion = process.env.OXIDE_VERSION
+  let profile: OxideEnvProfile | undefined
+  if (envUrl || envVersion) {
+    if (!envUrl || !envVersion) {
+      throw new Error(
+        "OXIDE_ENV_REGISTRY_URL and OXIDE_VERSION must be set together (or neither) — " +
+          "a half-configured override silently reading the wrong manifest is worse than a crash.",
+      )
+    }
+    profile = { manifestUrl: envUrl, version: envVersion }
+  } else {
+    profile = OXIDE_ENV_PROFILES[network]
+  }
+  if (!profile) return
+
+  console.log(`   🔎 Freshness guard: ${profile.manifestUrl} (version ${profile.version})`)
+  const response = await fetch(profile.manifestUrl, { signal: AbortSignal.timeout(15_000) })
+  if (!response.ok) {
+    throw new Error(`oxide manifest fetch failed: HTTP ${response.status} from ${profile.manifestUrl}`)
+  }
+  const manifest = (await response.json()) as any
+  const manifestL2Token: unknown = manifest?.versions?.[profile.version]?.current?.l2Token
+  if (typeof manifestL2Token !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(manifestL2Token)) {
+    throw new Error(
+      `oxide manifest at ${profile.manifestUrl} has no well-formed versions.${profile.version}.current.l2Token`,
+    )
+  }
+
+  for (const slot of ["USDC", "assertedToken"] as const) {
+    const fileValue: unknown = versionData[slot]?.address?.[network]
+    if (typeof fileValue === "string" && fileValue !== "" && fileValue !== manifestL2Token) {
+      throw new Error(
+        `registry file is stale vs oxide manifest: ${slot}.address.${network} is ${fileValue} ` +
+          `but the manifest's l2Token is ${manifestL2Token}. ` +
+          `Run \`pnpm sync\` in packages/backend/address-registry first, then re-run --recompilePaylinks.`,
+      )
+    }
+  }
+}
+
+/**
  * Recompile all paylink contracts offline using addresses from the registry.
  * No wallet, PXE, or on-chain transactions needed.
  */
@@ -1053,6 +1121,10 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   if (!usdcAddress) {
     throw new Error(`No USDC address found in registry for ${network}/${version}`)
   }
+
+  // Abort before any compile work if the file's token slots disagree with
+  // oxide's live manifest (an oxide-initiated roll the file hasn't synced).
+  await assertPaylinkTokenFreshAgainstManifest(network, versionData as Record<string, any>)
   console.log(`   USDC address: ${usdcAddress}`)
   if (emailRegistryAddr) {
     console.log(`   Email registry address: ${emailRegistryAddr}`)
