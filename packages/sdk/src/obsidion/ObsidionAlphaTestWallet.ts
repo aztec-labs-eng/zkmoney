@@ -23,6 +23,8 @@ export class ObsidionAlphaTestWallet extends ObsidionWallet {
   ): Promise<ObsidionAlphaTestWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      // Manual sync discipline — see `ObsidionWallet.create`.
+      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()
@@ -30,6 +32,8 @@ export class ObsidionAlphaTestWallet extends ObsidionWallet {
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
 
     const pxe = await createPXELazy(node, pxeConfig, options)
+    // Boot sync — see `ObsidionWallet.create`.
+    await pxe.sync()
     return new ObsidionAlphaTestWallet(pxe, node, walletOpts)
   }
 

@@ -81,6 +81,8 @@ export class ObsidionWalletTest extends ObsidionWallet {
   ): Promise<ObsidionWalletTest> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      // Manual sync discipline — see `ObsidionWallet.create`.
+      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
     // TODO: change this, this is a 200ms roundtrip to the node
@@ -89,6 +91,8 @@ export class ObsidionWalletTest extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
+    // Boot sync — see `ObsidionWallet.create`.
+    await pxe.sync()
     return new ObsidionWalletTest(pxe, node, walletOpts)
   }
 

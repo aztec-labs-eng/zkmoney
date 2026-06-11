@@ -321,6 +321,11 @@ export class ServiceBase extends EventEmitter {
           //   - `operationId` / `kind`: propagated from `options` so
           //     `wallet.sendTx` picks them up for Mining-stage emits and
           //     proving-scope registration.
+          //   - `finalize`: the staged-execution finalizer minted by
+          //     `buildTeeOperation`. `wallet.sendTx` invokes it with its
+          //     single pre-simulation's result and proves the payload it
+          //     returns — see `obsidion/stagedExecution.ts`. Undefined for
+          //     every non-TEE caller (no `init.sendOpts`).
           //   - Other keys: shallow-merged from `options.sendOptions`.
           const mergedSendOptions = {
             ...options.sendOptions,
@@ -331,6 +336,7 @@ export class ServiceBase extends EventEmitter {
             fee: { ...options.sendOptions?.fee, ...init.sendOpts?.fee },
             operationId: options.operationId,
             kind: options.kind,
+            finalize: init.sendOpts?.finalize,
           }
 
           // Send with NO_WAIT to get txHash immediately

@@ -39,7 +39,9 @@ import {
   ExecutionPayload,
   mergeExecutionPayloads,
   type TxExecutionRequest,
+  type TxProfileResult,
   type TxProvingResult,
+  type UtilityExecutionResult,
 } from "@aztec/stdlib/tx"
 import { CallAuthorizationRequest } from "@aztec/aztec.js/authorization"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -48,19 +50,28 @@ import {
   Aliased,
   ContractInitializationStatus,
   TxSimulationResultWithAppOffset,
+  type ExecuteUtilityOptions,
+  type PrivateEvent,
+  type PrivateEventFilter,
+  type ProfileOptions,
 } from "@aztec/aztec.js/wallet"
 import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
-import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
+import {
+  ContractArtifact,
+  FunctionCall,
+  type EventMetadataDefinition,
+} from "@aztec/stdlib/abi"
 import { FEE_MULTIPLIER } from "../utils/index.js"
 import {
   AccountFeePaymentMethodOptions,
   type DefaultAccountEntrypointOptions,
 } from "@aztec/entrypoints/account"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { assertProvenGasWithinLimits, type PayloadFinalizer } from "./stagedExecution.js"
 import {
   ObsidionFeeJuicePaymentMethod,
   PrivateFeePaymentMethod,
@@ -388,6 +399,15 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      // Manual sync discipline (backported `autoSync` patch on
+      // @aztec/pxe@4.3.0, see patches/): the wallet owns the sync cadence —
+      // one `pxe.sync()` at construction (below) plus one per public
+      // operation entry point (see the "manual PXE sync" section of this
+      // class). Without this, every pxe.simulateTx/proveTx/executeUtility
+      // re-syncs internally: a staged TEE send would pay 2 syncs and a
+      // plain send 2, where 1 suffices and guarantees sim and prove share
+      // one anchor block.
+      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()
@@ -397,6 +417,10 @@ export class ObsidionWallet extends BaseWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXELazy(node, pxeConfig, options)
+    // Boot sync: guarantee an anchor block exists before any operation,
+    // including paths that intentionally do not sync (registerContract /
+    // updateContract class checks).
+    await pxe.sync()
     return new ObsidionWallet(pxe, node, walletOpts)
   }
 
@@ -649,6 +673,24 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
+    // Manual PXE sync (see `create`): standalone simulations sync once on
+    // entry. `sendTx` does NOT route through this method — it calls
+    // `simulateTxAssumingSynced` directly so its single top-of-send sync
+    // covers pre-simulation, finalize, and proving against one anchor block.
+    await this.pxe.sync()
+    return this.simulateTxAssumingSynced(executionPayload, opts)
+  }
+
+  /**
+   * `simulateTx` body without the entry sync. Callers must guarantee the PXE
+   * synced recently enough for their purposes — today that is the public
+   * `simulateTx` (syncs on entry) and `sendTx` (one sync covering its whole
+   * pipeline).
+   */
+  private async simulateTxAssumingSynced(
+    executionPayload: ExecutionPayload,
+    opts: SimulateInteractionOptions,
+  ): Promise<TxSimulationResultWithAppOffset> {
     if (opts.from === NO_FROM) {
       throw new Error(
         "ObsidionWallet.simulateTx does not support NO_FROM -- use a concrete AztecAddress",
@@ -811,6 +853,47 @@ export class ObsidionWallet extends BaseWallet {
     return TxSimulationResultWithAppOffset.fromResultAndOffset(result, appCallOffset)
   }
 
+  // ────────────────────────────────────────────────────────────────────────
+  // Manual PXE sync discipline
+  //
+  // The PXE is constructed with `autoSync: false` (backported patch on
+  // @aztec/pxe@4.3.0 — see patches/), so block/note sync happens exactly
+  // where the wallet decides instead of inside every pxe.* operation. The
+  // sync points are:
+  //   - `create`: one boot sync so an anchor block exists before any op.
+  //   - `sendTx`: ONE sync covering pre-simulation + staged finalize +
+  //     proving (previously three internal syncs for a TEE send).
+  //   - `simulateTx` (standalone), and the read-path entry points below:
+  //     same per-operation freshness callers had under auto-sync.
+  // Paths that intentionally do NOT sync: `registerContract` /
+  // `updateContract` (class-id checks tolerate the boot-sync anchor; deploys
+  // and class updates are operator-time events).
+  // ────────────────────────────────────────────────────────────────────────
+
+  override async executeUtility(
+    call: FunctionCall,
+    opts: ExecuteUtilityOptions,
+  ): Promise<UtilityExecutionResult> {
+    await this.pxe.sync()
+    return super.executeUtility(call, opts)
+  }
+
+  override async getPrivateEvents<T>(
+    eventDef: EventMetadataDefinition,
+    eventFilter: PrivateEventFilter,
+  ): Promise<PrivateEvent<T>[]> {
+    await this.pxe.sync()
+    return super.getPrivateEvents(eventDef, eventFilter)
+  }
+
+  override async profileTx(
+    executionPayload: ExecutionPayload,
+    opts: ProfileOptions,
+  ): Promise<TxProfileResult> {
+    await this.pxe.sync()
+    return super.profileTx(executionPayload, opts)
+  }
+
   /**
    * Override sendTx to drive provingProgress events at the wallet boundary
    * AND to plumb the cancel/speed-up concurrency model.
@@ -849,13 +932,39 @@ export class ObsidionWallet extends BaseWallet {
        * `kind: "withdraw"` and `kind: "paylink-create"` respectively.
        */
       kind?: OriginalFlowKind
+      /**
+       * Staged execution (see `stagedExecution.ts`): maps the kernelless
+       * pre-simulation's result to the production payload that actually gets
+       * proven and submitted. When present, the payload handed to `sendTx`
+       * is treated as *preparatory* — it is simulated (one PXE pass: authwit
+       * capture + gas estimation) but never proven; the finalizer's payload
+       * replaces it for everything downstream (parked-prove keying, tx
+       * request build, prove, persist). Gas limits become
+       * `estimate(pre-sim) + finalize.gasDelta`, and the proven tx is
+       * checked against them before submission.
+       *
+       * The oxide/TEE asserted-token dispatch (`buildTeeOperation`) is the
+       * canonical producer; it threads this through
+       * `BuildTeeOperationSendOpts` → `sendAndWait` → here.
+       */
+      finalize?: PayloadFinalizer
     },
   ): Promise<SendReturn<W>> {
+    // Manual PXE sync (see `create`): THE sync point for the whole send.
+    // With `autoSync: false`, the internal pre-simulation, the staged
+    // finalize (TEE attestation), and proving all execute against the anchor
+    // block this sync establishes — one PXE pass instead of the three the
+    // auto-syncing PXE performed, and no window for note-selection drift
+    // between what an external signer attests and what gets proven.
+    await this.pxe.sync()
+
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
     // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
     // `from === NO_FROM`. They route through upstream's `DefaultEntrypoint`
     // and have nothing to do with the parked-prove / cancellation machinery,
-    // so delegate to `BaseWallet.sendTx` directly.
+    // so delegate to `BaseWallet.sendTx` directly (the sync above still
+    // applies — `BaseWallet.sendTx` goes straight to `pxe.proveTx`, which no
+    // longer syncs on its own).
     if (opts.from === NO_FROM) {
       return super.sendTx(executionPayload, opts)
     }
@@ -917,12 +1026,12 @@ export class ObsidionWallet extends BaseWallet {
       // fill in where the caller left them blank.
       //
       // Position matters: the parked-fast-path's canonical key reads from
-      // (executionPayload, feeOptions, txNonce). Both the authwit
-      // appendsto `executionPayload.authWitnesses` AND the gas overwrite
-      // happen BEFORE the fast-path check, so the candidate key the
-      // fast-path computes matches the parked key (which was computed
-      // post-simulation in the original sendTx call).
-      const simResult = await this.simulateTx(executionPayload, {
+      // (effectivePayload, feeOptions, txNonce). The staged finalize, the
+      // authwit appends to `effectivePayload.authWitnesses`, AND the gas
+      // overwrite all happen BEFORE the fast-path check, so the candidate
+      // key the fast-path computes matches the parked key (which was
+      // computed post-simulation in the original sendTx call).
+      const simResult = await this.simulateTxAssumingSynced(executionPayload, {
         from: opts.from,
         additionalScopes: opts.additionalScopes,
         sendMessagesAs: opts.sendMessagesAs,
@@ -948,6 +1057,58 @@ export class ObsidionWallet extends BaseWallet {
           }
         }),
       )
+      // ─── (0b) Staged finalize ───────────────────────────────────────────
+      //
+      // When the caller supplied a `finalize` hook (staged execution, see
+      // `stagedExecution.ts`), the simulated payload was only preparatory:
+      // hand the simulation result to the finalizer and prove the payload it
+      // returns instead. Everything below this point (parked-prove keying,
+      // suspend marker, tx request build, persist) operates on
+      // `effectivePayload`.
+      //
+      // The finalizer runs OUTSIDE `withProvingScope` — a throw here (e.g. a
+      // remote signer timeout) surfaces as a plain sendTx rejection, with no
+      // proving-progress terminal state to emit.
+      let effectivePayload = executionPayload
+      let declaredDeltaGas = Gas.empty()
+      if (opts.finalize) {
+        const finalized = await opts.finalize(simResult)
+        // Fee options were computed from the simulated payload's feePayer
+        // and are not re-derived — a finalizer that changes the fee leg
+        // would silently desync them. Fail closed on mismatch.
+        const simFeePayer = executionPayload.feePayer
+        const finalFeePayer = finalized.payload.feePayer
+        const feePayerMatches =
+          simFeePayer === undefined || finalFeePayer === undefined
+            ? simFeePayer === finalFeePayer
+            : simFeePayer.equals(finalFeePayer)
+        if (!feePayerMatches) {
+          throw new Error(
+            `sendTx finalize: finalized payload feePayer (${finalFeePayer?.toString() ?? "none"}) ` +
+              `differs from the simulated payload's (${simFeePayer?.toString() ?? "none"})`,
+          )
+        }
+        effectivePayload = finalized.payload
+        if (finalized.gasDelta) {
+          const { daGas, l2Gas } = finalized.gasDelta
+          // Sanity only — correctness is enforced by the kernel tail's
+          // in-circuit `gasUsed <= gasLimits` assert and the pre-submission
+          // guard below. A negative/NaN delta is a finalizer bug worth a
+          // targeted error rather than a downstream Gas-arithmetic surprise.
+          if (
+            !Number.isSafeInteger(daGas) ||
+            !Number.isSafeInteger(l2Gas) ||
+            daGas < 0 ||
+            l2Gas < 0
+          ) {
+            throw new Error(
+              `sendTx finalize: invalid gasDelta (da=${daGas}, l2=${l2Gas}) — must be non-negative integers`,
+            )
+          }
+          declaredDeltaGas = finalized.gasDelta
+        }
+      }
+
       // Dedupe by `requestHash` before appending. `sendTx` reuses the same
       // `ExecutionPayload` across the parked-prove fast path and any retry,
       // so re-running pre-simulation against an already-augmented payload
@@ -956,27 +1117,39 @@ export class ObsidionWallet extends BaseWallet {
       // result) and de-sync the entrypoint ABI param from the capsule the
       // entrypoint installs, even with the capsule-displacement fix in
       // `ObsidionAccountEntrypoint.withEntrypointIntentCapsule`.
+      //
+      // On the staged path the witnesses were captured from the preparatory
+      // payload's simulation but belong on the finalized payload — the op
+      // calls that emitted the `CallAuthorizationRequest`s are identical in
+      // both shapes (the finalizer only swaps capsules and appends calls).
       for (const aw of capturedWitnesses) {
         if (
           aw &&
-          !executionPayload.authWitnesses.some((existing) =>
+          !effectivePayload.authWitnesses.some((existing) =>
             existing.requestHash.equals(aw.requestHash),
           )
         ) {
-          executionPayload.authWitnesses.push(aw)
+          effectivePayload.authWitnesses.push(aw)
         }
       }
 
+      // Gas limits: simulation-derived exact estimate, plus the
+      // finalizer-declared gas delta on the staged path (the finalized
+      // payload's extra consumption — e.g. oxide `publish_da` private logs —
+      // was not part of the simulation). Caller-supplied
+      // `opts.fee.gasSettings.{gasLimits, teardownGasLimits}` still wins
+      // wholesale — only the simulation-derived limits fill in where the
+      // caller left them blank.
       const estimated = getGasLimits(simResult, 0)
       const accurateGasSettings = GasSettings.from({
         ...feeOptions.gasSettings,
-        gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits,
+        gasLimits: opts.fee?.gasSettings?.gasLimits ?? estimated.gasLimits.add(declaredDeltaGas),
         teardownGasLimits: opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
       })
       feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
 
       // ─── (1) Parked-prove fast path ─────────────────────────────────────
-      const parkedFastPath = await this.tryParkedFastPath(executionPayload, feeOptions, opts)
+      const parkedFastPath = await this.tryParkedFastPath(effectivePayload, feeOptions, opts)
       if (parkedFastPath !== undefined) {
         return parkedFastPath as SendReturn<W>
       }
@@ -985,7 +1158,7 @@ export class ObsidionWallet extends BaseWallet {
       const t_pre_prove_start = Date.now()
       const txNonce = Fr.random()
       const { txRequest, canonicalKey } = await this.buildSendRequest(
-        executionPayload,
+        effectivePayload,
         opts.from,
         feeOptions,
         txNonce,
@@ -1028,7 +1201,7 @@ export class ObsidionWallet extends BaseWallet {
           this._pendingSuspendMarker = {
             operationId: ctx.operationId,
             promise: provePromise,
-            payload: executionPayload,
+            payload: effectivePayload,
             feeOptions,
             txNonce,
             canonicalKey,
@@ -1077,6 +1250,20 @@ export class ObsidionWallet extends BaseWallet {
           // the scope's finally would have already cleared the context and
           // a tap during submit would land as `'no-active-prove'` instead of
           // the correct `'too-late'`.
+
+          // Pre-submission gas guard: the proven tail's metered gas must fit
+          // the limits frozen at estimation time (simulation estimate plus
+          // any priced finalize deltas). The sequencer would reject an
+          // over-limit tx anyway — failing here is free and the typed error
+          // says whether to suspect the finalizer's declaration or
+          // estimation drift.
+          assertProvenGasWithinLimits(
+            provenTx.publicInputs.gasUsed,
+            feeOptions.gasSettings.gasLimits,
+            opts.finalize
+              ? "Staged send: the finalizer's gasDelta likely under-declares what the finalized payload consumes."
+              : "The simulation-derived estimate diverged from proving (PXE state may have changed between the two).",
+          )
 
           const offchainOutput = extractOffchainOutput(
             provenTx.getOffchainEffects(),
@@ -1136,7 +1323,7 @@ export class ObsidionWallet extends BaseWallet {
               txHash: txHash.toString(),
               txNonce,
               from: opts.from as AztecAddress,
-              executionPayload,
+              executionPayload: effectivePayload,
               feeOptions,
               kind: flowKind,
               kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
@@ -1372,6 +1559,8 @@ export class ObsidionWallet extends BaseWallet {
 
     // (6) Prove inside a fresh kind:'cancel' scope. This is where
     // `LocalProvingInFlight` surfaces if a regular send is mid-prove.
+    // Manual PXE sync: proveTx no longer syncs internally.
+    await this.pxe.sync()
     const txProvingResult = await this.withProvingScope(async () => {
       return await proveTxWithProgress(this.pxe, txRequest, {
         scopes: this.scopesFrom(record.from),
@@ -1494,6 +1683,8 @@ export class ObsidionWallet extends BaseWallet {
 
     // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
     // surfaces if any other local prove is mid-flight.
+    // Manual PXE sync: proveTx no longer syncs internally.
+    await this.pxe.sync()
     const txProvingResult = await this.withProvingScope(async () => {
       return await proveTxWithProgress(this.pxe, txRequest, {
         scopes: this.scopesFrom(record.from),
@@ -1950,6 +2141,15 @@ export class ObsidionWallet extends BaseWallet {
     const submitCtx = provingProgress.getCurrentOperationContext()
     try {
       const provenTx = await parked.promise
+      // Same pre-submission gas guard as the normal path — a parked prove
+      // was suspended before it ever reached the submit seam, so this is
+      // its first (and only) chance to be checked against the limits it
+      // was proven with.
+      assertProvenGasWithinLimits(
+        provenTx.publicInputs.gasUsed,
+        parked.feeOptions.gasSettings.gasLimits,
+        "Parked prove: gas limits came from the original sendTx's estimation (plus any finalize deltas).",
+      )
       const offchainOutput = extractOffchainOutput(
         provenTx.getOffchainEffects(),
         provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,

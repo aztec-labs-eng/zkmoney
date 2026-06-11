@@ -64,6 +64,8 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   ): Promise<ObsidionWalletBackend> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      // Manual sync discipline — see `ObsidionWallet.create`.
+      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()
@@ -73,6 +75,8 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
+    // Boot sync — see `ObsidionWallet.create`.
+    await pxe.sync()
     return new ObsidionWalletBackend(pxe, node, walletOpts)
   }
 
