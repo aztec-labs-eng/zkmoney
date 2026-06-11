@@ -151,6 +151,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     _authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
+    credentialId?: string,
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
@@ -162,7 +163,12 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const { authProvider, secretKey, credentialId, pubkey } = await authService.recoverPasskey()
+      const {
+        authProvider,
+        secretKey,
+        credentialId: recoveredCredentialId,
+        pubkey,
+      } = await authService.recoverPasskey(credentialId)
 
       updateStatus(`Creating imported account...`)
 
@@ -170,16 +176,15 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         register: true,
       })
 
-      await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
+      await storeAccount(obsidionAccount, accountName, recoveredCredentialId, pubkey)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
       try {
-        const secretKey = Fr.random()
-        console.log("secretKey in createSecretKey: ", secretKey.toString())
-
-        const { authProvider, credentialId, pubkey } = await authService.createPasskey(
-          secretKey.toString(),
+        // The MSK comes out of credential creation, never in: mobile derives
+        // it from the passkey's PRF output (regenerable at login from the
+        // credential itself); the test-mode service mints its own.
+        const { authProvider, credentialId, pubkey, secretKey } = await authService.createPasskey(
           accountName,
           updateStatus,
         )
@@ -232,7 +237,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     assert(obsidionAccount, "account not found")
 
     try {
-      // 1. Load master secret key
+      // 1. Load master secret key. Beyond the availability check, this warms
+      // the auth service's MSK cache — the rotation contract of
+      // `createPasskey` (keep the existing MSK, ignore the new credential's
+      // PRF) is keyed off that warm cache.
       updateStatus?.("Loading master secret key...")
       const secretKey = await authService.getSecretKey()
       if (!secretKey) throw new Error("Master secret key not available")
@@ -242,7 +250,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       const currentAccount = await AccountStorage.get().getAccount()
       const accountName = currentAccount?.name ?? "Recovered Account"
       const { authProvider, credentialId, pubkey } = await authService.createPasskey(
-        secretKey.toString(),
         accountName,
         updateStatus,
       )

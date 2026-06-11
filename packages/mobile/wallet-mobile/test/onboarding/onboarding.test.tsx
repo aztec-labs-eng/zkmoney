@@ -43,6 +43,9 @@ const mocks = vi.hoisted(() => {
   const generate = vi.fn()
   const lookupResults = new Map<string, boolean>()
   const fetchCalls: Array<{ url: string; body?: Record<string, unknown> }> = []
+  const identityEntries: Record<string, { usertag: string; l2Address: string; updatedAt: number }> =
+    {}
+  const recordPasskeyIdentityMapping = vi.fn(async () => undefined)
   return {
     ensGatewayUrl,
     l2Address,
@@ -63,6 +66,8 @@ const mocks = vi.hoisted(() => {
     generate,
     lookupResults,
     fetchCalls,
+    identityEntries,
+    recordPasskeyIdentityMapping,
   }
 })
 
@@ -127,6 +132,18 @@ vi.mock("../../modules/native-ui", () => ({
       <button data-testid="lets-go" onClick={props.onLetsGo}>
         lets go
       </button>
+      <button data-testid="login" onClick={props.onLogin}>
+        log in
+      </button>
+      {(props.savedUsertags ?? []).map((tag: string) => (
+        <button
+          key={tag}
+          data-testid={`account-${tag}`}
+          onClick={() => props.onSelectAccount?.({ nativeEvent: { usertag: tag } })}
+        >
+          {tag}
+        </button>
+      ))}
     </div>
   ),
   NativeOnboardingV3TutorialView: (props: Record<string, any>) => (
@@ -158,6 +175,20 @@ vi.mock("../../src/backend/xmtp/XmtpIdentityService", () => ({
 
 vi.mock("../../src/profile/currentWalletIdentity", () => ({
   recordCurrentWalletIdentityTag: mocks.recordCurrentWalletIdentityTag,
+}))
+
+vi.mock("../../src/platform/passkey/passkeyIdentityMapping", () => ({
+  recordPasskeyIdentityMapping: mocks.recordPasskeyIdentityMapping,
+}))
+
+vi.mock("../../src/platform/passkey/PasskeyIdentityMapStore", () => ({
+  PasskeyIdentityMapStore: {
+    get: () => ({
+      entries: async () => ({ ...mocks.identityEntries }),
+      lookup: async (id: string) => mocks.identityEntries[id] ?? null,
+      upsert: vi.fn(async () => undefined),
+    }),
+  },
 }))
 
 vi.mock("../../src/utils/tagAuth", () => ({
@@ -230,14 +261,21 @@ function registerCalls() {
   return mocks.fetchCalls.filter((call) => call.url === `${mocks.ensGatewayUrl}/register-tag`)
 }
 
+function resetSharedMocks() {
+  mocks.accountState.obsidionAccount = undefined
+  mocks.lookupResults.clear()
+  mocks.fetchCalls.length = 0
+  for (const key of Object.keys(mocks.identityEntries)) {
+    delete mocks.identityEntries[key]
+  }
+  mocks.generate.mockReset()
+  vi.clearAllMocks()
+  mockEnsGatewayFetch()
+}
+
 describe("OnboardingScreen tag registration", () => {
   beforeEach(() => {
-    mocks.accountState.obsidionAccount = undefined
-    mocks.lookupResults.clear()
-    mocks.fetchCalls.length = 0
-    mocks.generate.mockReset()
-    vi.clearAllMocks()
-    mockEnsGatewayFetch()
+    resetSharedMocks()
   })
 
   afterEach(() => {
@@ -371,5 +409,134 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({ tag: "used-tag" })
+  })
+})
+
+describe("OnboardingScreen login flow", () => {
+  beforeEach(() => {
+    resetSharedMocks()
+    mocks.generate.mockReturnValue(["honk", "goose"])
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  function seedSavedAccounts() {
+    // mocks.account derives mocks.l2Address — "honk-goose" is the matching entry.
+    mocks.identityEntries["cred-1"] = {
+      usertag: "honk-goose",
+      l2Address: mocks.l2Address,
+      updatedAt: 2000,
+    }
+    mocks.identityEntries["cred-2"] = {
+      usertag: "old-tag",
+      l2Address: "0x" + "33".repeat(32),
+      updatedAt: 1000,
+    }
+  }
+
+  it("logs in with the selected saved account and goes straight home", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    // Newest entry first.
+    const rows = screen.getAllByTestId(/^account-/)
+    expect(rows.map((row) => row.getAttribute("data-testid"))).toEqual([
+      "account-honk-goose",
+      "account-old-tag",
+    ])
+
+    fireEvent.click(screen.getByTestId("login"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+
+    fireEvent.click(screen.getByTestId("account-honk-goose"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      true,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "Mobile Account",
+      "cred-1",
+    )
+    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
+      l2Address: mocks.l2Address,
+      tag: "honk-goose",
+    })
+    expect(mocks.recordPasskeyIdentityMapping).toHaveBeenCalledWith({
+      l2Address: mocks.l2Address,
+      usertag: "honk-goose",
+    })
+    // Login never registers a tag and never shows the tutorial.
+    expect(registerCalls()).toHaveLength(0)
+    expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
+  })
+
+  it("blocks when the recovered account derives a different address than the map entry", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-old-tag")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("login"))
+    fireEvent.click(screen.getByTestId("account-old-tag"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-error").textContent).toBe(
+        "Couldn't log in to this account on this device",
+      ),
+    )
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.routerReplace).not.toHaveBeenCalled()
+    expect(mocks.recordCurrentWalletIdentityTag).not.toHaveBeenCalled()
+  })
+
+  it("returns to the picker silently when the passkey prompt is cancelled", async () => {
+    seedSavedAccounts()
+    mocks.createAccount.mockRejectedValueOnce(new Error("UserCancelled"))
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("login"))
+    fireEvent.click(screen.getByTestId("account-honk-goose"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount"),
+    )
+    expect(screen.queryByTestId("welcome-error")).toBeNull()
+    expect(mocks.routerReplace).not.toHaveBeenCalled()
+  })
+
+  it("keeps the Log in link a no-op when no accounts are saved", async () => {
+    render(<OnboardingScreen />)
+
+    fireEvent.click(screen.getByTestId("login"))
+
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("still claims the generated tag via Let's go when saved accounts exist", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      false,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "Mobile Account",
+    )
+    const [register] = registerCalls()
+    expect(register?.body).toMatchObject({ tag: "honk-goose" })
   })
 })

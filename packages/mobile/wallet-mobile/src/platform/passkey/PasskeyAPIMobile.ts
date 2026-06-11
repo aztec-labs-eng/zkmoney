@@ -8,54 +8,74 @@ import type {
   PasskeyGetRequest,
   PasskeyGetResult,
 } from "react-native-passkey"
+import { MSK_PRF_SALT, decodePrfFirstOutput } from "./mskPrf"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
+
+// WebAuthn PRF extension input evaluating the MSK salt. The salt MUST cross
+// the bridge as a Uint8Array: the iOS path JSON.stringifys the request
+// verbatim, and the Swift decoder expects the `{"0":n,...}` shape a
+// Uint8Array serializes to (a plain number[] would arrive as a JSON array
+// and fail to decode). iOS < 18 ignores the extension entirely.
+const MSK_PRF_EXTENSION = { prf: { eval: { first: MSK_PRF_SALT } } }
 
 // Local IWebAuthnAPI shape — the sdk's legacy services/modules/auth/interfaces.ts
 // was deleted in the alpha cleanup; keep this here until the alpha auth flow
 // needs a shared interface.
 export interface IWebAuthnAPI {
   createNewWebauthnCredential(
-    secretKey: string,
-    address: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }>
+    name: string,
+  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }>
   recoverWebauthnCredential(
     credentialId?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string }>
+  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }>
   guessPublicKeys(
     credentialId?: string,
-  ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }>
+    evaluateMskPrf?: boolean,
+  ): Promise<{
+    signature: SignReturnType
+    publicKeys: string[]
+    userHandle: string
+    prfOutput?: Uint8Array
+  }>
   /**
    * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
    * Optional - only needed for mobile passkey implementations.
    */
-  sign?(challenge: string, credentialId?: string): Promise<SignReturnType & { userHandle: string }>
+  sign?(
+    challenge: string,
+    credentialId?: string,
+    options?: { evaluateMskPrf?: boolean },
+  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }>
 }
 
 /**
  * PasskeyAPIMobile - Implements IWebAuthnAPI using react-native-passkey
  *
  * This is the mobile implementation of WebAuthn/passkey operations.
- * Unlike WebAuthnAPIBrowser, this does NOT embed the secret key in the passkey's user.id,
- * as the MSK is managed separately via SecureKeys.
+ * No secret is ever embedded in the passkey (unlike WebAuthnAPIBrowser's
+ * user.id scheme): the MSK is derived from the credential's WebAuthn PRF
+ * output under the fixed salt in mskPrf.ts.
  */
 export class PasskeyAPIMobile implements IWebAuthnAPI {
   /**
    * Create a new passkey credential.
    *
-   * NOTE: The secretKey argument is IGNORED. On mobile, the Aztec secret key is
-   * stored separately in the iOS Keychain via SecureKeys (MSK), not in the passkey.
+   * NOTE: No secret material goes in. The MSK is derived from the
+   * credential's WebAuthn PRF output (returned as `prfOutput`); it is never
+   * embedded in the passkey itself. `prfOutput` is absent when the
+   * authenticator doesn't support PRF (iOS < 18) — the caller decides
+   * whether that's fatal.
    */
   async createNewWebauthnCredential(
-    _secretKey: string,
     name: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }> {
+  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }> {
     const username = `OBSIDION:MOBILE:${getFormattedDate()}:${name.toUpperCase()}`
     const challenge = generateRandomChallenge()
 
-    // Generate a random user ID (we don't use secretKey here)
+    // Random user ID — carries no secret material.
     const userId = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)))
 
     const request: PasskeyCreateRequest = {
@@ -81,6 +101,9 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       },
       attestation: "none", // We don't need attestation for our use case
       timeout: 60000,
+      // Evaluate the MSK PRF at registration so the secret can be derived
+      // from the credential itself (and regenerated at login).
+      extensions: MSK_PRF_EXTENSION,
     }
 
     const result: PasskeyCreateResult = await Passkey.createPlatformKey(request)
@@ -88,10 +111,27 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     // Parse the attestationObject to extract the public key
     const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
+    // Some authenticators don't return PRF results at registration even
+    // though they support the extension (prf-compat's finding — its probe
+    // always chains create → get for this reason). Fall back to one
+    // assertion constrained to the new credential before giving up; the
+    // caller treats a still-missing output as fatal.
+    let prfOutput = decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first)
+    if (!prfOutput) {
+      try {
+        const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+        const assertion = await this.sign(challenge, result.id, { evaluateMskPrf: true })
+        prfOutput = assertion.prfOutput
+      } catch (err) {
+        console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+      }
+    }
+
     return {
       userId: username,
       credentialId: result.id,
       pubkey,
+      prfOutput,
     }
   }
 
@@ -101,10 +141,12 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
    */
   async recoverWebauthnCredential(
     credentialId?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string }> {
-    const firstPair = await this.guessPublicKeys(credentialId)
+  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }> {
+    // Both assertions evaluate the MSK PRF; either output works (they are
+    // identical for the same credential + salt).
+    const firstPair = await this.guessPublicKeys(credentialId, true)
     credentialId = credentialId ?? firstPair.signature.raw.id
-    const secondPair = await this.guessPublicKeys(credentialId)
+    const secondPair = await this.guessPublicKeys(credentialId, true)
 
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
@@ -116,6 +158,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       publicKey: inter[0] as string,
       id: credentialId,
       userHandle: firstPair.userHandle,
+      prfOutput: firstPair.prfOutput ?? secondPair.prfOutput,
     }
   }
 
@@ -125,15 +168,22 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
    */
   async guessPublicKeys(
     credentialId?: string,
-  ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }> {
+    evaluateMskPrf = false,
+  ): Promise<{
+    signature: SignReturnType
+    publicKeys: string[]
+    userHandle: string
+    prfOutput?: Uint8Array
+  }> {
     const challenge = generateRandomChallenge()
-    const signature = await this.sign(challenge, credentialId)
+    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf })
     const publicKeys = await this.recoverSecp256r1PublicKeys(signature)
 
     return {
       signature,
       publicKeys,
       userHandle: signature.userHandle,
+      prfOutput: signature.prfOutput,
     }
   }
 
@@ -147,7 +197,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async sign(
     challenge: string,
     credentialId?: string,
-  ): Promise<SignReturnType & { userHandle: string }> {
+    options?: { evaluateMskPrf?: boolean },
+  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }> {
     // Convert hex challenge to base64url - WebAuthn expects base64url encoded challenges
     // This matches how webauthn-p256's getCredentialSignRequestOptions handles it
     const challengeBytes = hexToBytes(challenge)
@@ -159,6 +210,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       userVerification: "required",
       timeout: 60000,
       allowCredentials: credentialId ? [{ type: "public-key", id: credentialId }] : undefined,
+      extensions: options?.evaluateMskPrf ? MSK_PRF_EXTENSION : undefined,
     }
 
     const result: PasskeyGetResult = await Passkey.getPlatformKey(request)
@@ -201,6 +253,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         type: result.type || "public-key",
       } as any,
       userHandle,
+      prfOutput: decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first),
     }
   }
 

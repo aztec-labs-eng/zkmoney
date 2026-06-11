@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react"
+import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
 import { useAccountContext } from "@obsidion/front-core"
@@ -11,11 +11,19 @@ import {
 import { ENS_GATEWAY_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
+import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
+import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 import { claimRandomTag } from "../src/onboarding/claimRandomTag"
 
 type Step = "welcome" | "tutorial"
+
+interface SavedAccount {
+  credentialId: string
+  usertag: string
+  l2Address: string
+}
 
 function generateRandomTag(): string {
   const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
@@ -30,8 +38,35 @@ export default function OnboardingScreen() {
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   const [errorMessage, setErrorMessage] = useState("")
   const [usertag] = useState(generateRandomTag)
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
+
+  // Saved logins from the iCloud-synced Keychain passkey-identity map,
+  // newest first. Non-empty hides the tag pill and enables the picker.
+  useEffect(() => {
+    let cancelled = false
+    PasskeyIdentityMapStore.get()
+      .entries()
+      .then((entries) => {
+        if (cancelled) return
+        const accounts = Object.entries(entries)
+          .filter(([, entry]) => entry.usertag)
+          .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+          .map(([credentialId, entry]) => ({
+            credentialId,
+            usertag: entry.usertag,
+            l2Address: entry.l2Address,
+          }))
+        setSavedAccounts(accounts)
+      })
+      .catch((err) => {
+        console.warn("[Onboarding] failed to load saved accounts:", err)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
@@ -89,9 +124,58 @@ export default function OnboardingScreen() {
   }, [phase, createAccount, registerAvailableTag, usertag])
 
   const handleLogin = useCallback(() => {
-    // No login flow exists yet — see docs/superpowers/plans/2026-06-10-onboarding-v3-flow.md.
-    console.warn("[Onboarding] log in tapped — flow not implemented")
-  }, [])
+    if (phase !== "idle") return
+    if (savedAccounts.length === 0) {
+      console.warn("[Onboarding] log in tapped but no saved accounts in keychain")
+      return
+    }
+    setErrorMessage("")
+    setPhase("chooseAccount")
+  }, [phase, savedAccounts])
+
+  const handleDismissAccountPicker = useCallback(() => {
+    if (phase === "chooseAccount") setPhase("idle")
+  }, [phase])
+
+  const handleSelectAccount = useCallback(
+    async (event: { nativeEvent: { usertag: string } }) => {
+      const selected = savedAccounts.find((a) => a.usertag === event.nativeEvent.usertag)
+      if (!selected || phase !== "chooseAccount") return
+      setErrorMessage("")
+      setPhase("loggingIn")
+      try {
+        const account = await createAccount(
+          true,
+          AUTH_TYPE.WEB_AUTHN,
+          () => {},
+          "Mobile Account",
+          selected.credentialId,
+        )
+        if (!account) throw new Error("Could not log in to this account")
+
+        // The MSK Keychain slot is single + device-local: a credential created
+        // under an older, since-overwritten MSK derives a different address.
+        // Block rather than landing the user in the wrong account.
+        const l2Address = account.getAddress().toString()
+        if (selected.l2Address && l2Address.toLowerCase() !== selected.l2Address) {
+          throw new Error("Couldn't log in to this account on this device")
+        }
+
+        await recordCurrentWalletIdentityTag({ l2Address, tag: selected.usertag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: selected.usertag })
+        router.replace("/(tabs)")
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "Could not log in"
+        if (/cancel/i.test(message)) {
+          setPhase("chooseAccount")
+          return
+        }
+        setErrorMessage(message)
+        setPhase("idle")
+      }
+    },
+    [savedAccounts, phase, createAccount, router],
+  )
 
   const handleComplete = useCallback(() => {
     router.replace("/(tabs)")
@@ -103,10 +187,13 @@ export default function OnboardingScreen() {
         <NativeOnboardingV3WelcomeView
           style={StyleSheet.absoluteFill}
           usertag={usertag}
+          savedUsertags={savedAccounts.map((a) => a.usertag)}
           phase={phase}
           errorMessage={errorMessage}
           onLetsGo={handleLetsGo}
           onLogin={handleLogin}
+          onSelectAccount={handleSelectAccount}
+          onDismissAccountPicker={handleDismissAccountPicker}
         />
       )}
 

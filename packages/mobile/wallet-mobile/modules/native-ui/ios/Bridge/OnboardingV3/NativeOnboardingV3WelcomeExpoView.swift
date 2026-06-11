@@ -7,6 +7,8 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
 
     let onLetsGo = EventDispatcher()
     let onLogin = EventDispatcher()
+    let onSelectAccount = EventDispatcher()
+    let onDismissAccountPicker = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -14,7 +16,9 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
             let contentView = OnboardingV3WelcomeContentView(
                 viewModel: viewModel,
                 onLetsGo: { [weak self] in self?.onLetsGo() },
-                onLogin: { [weak self] in self?.onLogin() }
+                onLogin: { [weak self] in self?.onLogin() },
+                onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
+                onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

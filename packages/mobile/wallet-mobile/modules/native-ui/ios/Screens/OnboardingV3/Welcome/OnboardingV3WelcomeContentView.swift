@@ -1,13 +1,28 @@
 import SwiftUI
 
-/// New-onboarding welcome screen (Figma 6987:10917 / 6987:11037 / 6986:10565).
+/// New-onboarding welcome screen (Figma 6987:10917 / 6987:11037 / 6986:10565;
+/// log-in flow 6987:10650 / 6987:10671 / 6999:11183).
 /// Shows the pre-generated random usertag and drives the passkey-creation flow:
-/// `phase != .idle` dims the screen and presents the dark progress bottom sheet
-/// (the iOS passkey system sheet renders on top of it during `creatingAccount`).
+/// `phase != .idle` dims the screen and presents a dark bottom sheet — the
+/// account picker for `.chooseAccount`, the progress sheet otherwise (the iOS
+/// passkey system sheet renders on top of it during `creatingAccount` /
+/// `loggingIn`). When `savedUsertags` is non-empty the tag pill is hidden:
+/// the user likely wants to log in, so we don't promise a fresh tag.
 struct OnboardingV3WelcomeContentView: View {
     @ObservedObject var viewModel: OnboardingV3WelcomeViewModel
     var onLetsGo: (() -> Void)?
     var onLogin: (() -> Void)?
+    var onSelectAccount: ((String) -> Void)?
+    var onDismissAccountPicker: (() -> Void)?
+
+    private var isBusy: Bool {
+        switch viewModel.phase {
+        case .creatingAccount, .preparingWallet, .loggingIn:
+            return true
+        case .idle, .chooseAccount:
+            return false
+        }
+    }
 
     private let titleGradient = LinearGradient(
         colors: [Color.white, Color(hex: "#DEDEDE")],
@@ -55,6 +70,9 @@ struct OnboardingV3WelcomeContentView: View {
 
                             tagPill
                         }
+                        // Hidden (not removed) when saved accounts exist so the
+                        // layout matches the design's opacity-0 tag node.
+                        .opacity(viewModel.savedUsertags.isEmpty ? 1 : 0)
                     }
                 }
 
@@ -64,7 +82,7 @@ struct OnboardingV3WelcomeContentView: View {
                     PrimaryGradientButton(
                         title: "Let's go",
                         trailingIcon: "arrow.right",
-                        isLoading: viewModel.phase != .idle
+                        isLoading: isBusy
                     ) { onLetsGo?() }
 
                     Button(action: { onLogin?() }) {
@@ -88,12 +106,24 @@ struct OnboardingV3WelcomeContentView: View {
                 Color.black.opacity(0.75)
                     .ignoresSafeArea()
                     .transition(.opacity)
+                    .onTapGesture {
+                        if viewModel.phase == .chooseAccount { onDismissAccountPicker?() }
+                    }
 
                 VStack {
                     Spacer()
-                    OnboardingV3ProgressSheet(phase: viewModel.phase)
+                    if viewModel.phase == .chooseAccount {
+                        OnboardingV3AccountPickerSheet(
+                            usertags: viewModel.savedUsertags,
+                            onSelect: { onSelectAccount?($0) }
+                        )
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
+                    } else {
+                        OnboardingV3ProgressSheet(phase: viewModel.phase)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 32)
+                    }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -156,6 +186,8 @@ private struct OnboardingV3ProgressSheet: View {
         switch phase {
         case .creatingAccount:
             return [("Create account", .active), ("Loading your profile", .pending)]
+        case .loggingIn:
+            return [("Account found", .done), ("Preparing your wallet", .active)]
         default:
             return [("Account created", .done), ("Preparing your wallet", .active)]
         }
@@ -232,6 +264,81 @@ private struct OnboardingV3ProgressSheet: View {
     }
 }
 
+// MARK: - Account picker bottom sheet
+
+/// "Choose your account" sheet (Figma 6987:10671) — one row per usertag saved
+/// in the synced Keychain passkey-identity map, newest first.
+private struct OnboardingV3AccountPickerSheet: View {
+    let usertags: [String]
+    let onSelect: (String) -> Void
+
+    private let tagGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "person.fill.checkmark")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundColor(.white)
+                }
+
+                Text("Choose your account")
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(spacing: 8) {
+                ForEach(usertags, id: \.self) { tag in
+                    Button(action: { onSelect(tag) }) {
+                        HStack {
+                            HStack(spacing: 0) {
+                                Text("@\(tag)")
+                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                    .tracking(0.3)
+                                    .foregroundStyle(tagGradient)
+                                Text(".zk.money")
+                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                    .tracking(0.3)
+                                    .foregroundColor(AppTheme.secondaryText)
+                            }
+
+                            Spacer(minLength: 0)
+
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(Color.white.opacity(0.4))
+                        }
+                        .padding(12)
+                        .frame(minHeight: 48)
+                        .background(Color.white.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+    }
+}
+
 // MARK: - Previews
 
 #Preview("Idle") {
@@ -262,5 +369,36 @@ private struct OnboardingV3ProgressSheet: View {
     let vm = OnboardingV3WelcomeViewModel()
     vm.usertag = "honktheg00se"
     vm.errorMessage = "Account creation failed"
+    return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Saved accounts") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.savedUsertags = ["honktheg00se", "cyphergirl", "test1"]
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onLetsGo: { print("lets_go") },
+        onLogin: { print("login") }
+    )
+}
+
+#Preview("Choose account") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.savedUsertags = ["honktheg00se", "cyphergirl", "test1"]
+    vm.phase = .chooseAccount
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onSelectAccount: { print("select \($0)") },
+        onDismissAccountPicker: { print("dismiss") }
+    )
+}
+
+#Preview("Logging in") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.savedUsertags = ["honktheg00se"]
+    vm.phase = .loggingIn
     return OnboardingV3WelcomeContentView(viewModel: vm)
 }

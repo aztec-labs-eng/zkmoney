@@ -8,12 +8,15 @@ import {
 import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
+import { deriveMskFromPrfOutput } from "./mskPrf"
 
 /**
  * Mobile (iOS) implementation of AlphaAuthService.
  *
  * - Passkey operations via react-native-passkey (PasskeyAPIMobile)
- * - MSK stored in iOS Keychain via SecureKeys
+ * - MSK derived from the passkey's WebAuthn PRF output (fixed salt — see
+ *   mskPrf.ts); the iOS Keychain slot (SecureKeys) only caches the derived
+ *   value locally and is reseeded from the PRF on every login
  * - Credential metadata (credentialId, pubkey) in AccountStorage
  *
  * Singleton: boot ordering was previously circular — `PXEInitializer`
@@ -71,25 +74,15 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   // getSecretKey, adapted for writes rather than loads.
   private clearGeneration = 0
 
-  // Constant-time byte comparison for the cached-MSK match in createPasskey.
-  // RN has no Node `crypto.timingSafeEqual`; XOR-fold runs in fixed time
-  // relative to input length. Used only for ~32-byte keys.
-  private static bytesEqualConstantTime(a: Uint8Array, b: Uint8Array): boolean {
-    if (a.length !== b.length) return false
-    let diff = 0
-    for (let i = 0; i < a.length; i++) {
-      diff |= a[i] ^ b[i]
-    }
-    return diff === 0
-  }
-
   // Caller invariant: do NOT call createPasskey while getSecretKey is in
-  // flight. The two are meant to run serially. Production callers
-  // (useAccount.createAccount, useAccount.recoverSigningKey) honor this:
-  // `await authService.getSecretKey()` is fully settled before
-  // `authService.createPasskey(...)` is invoked. If a future caller violates
-  // this invariant, add `await this.inFlightMSK` at the top of
-  // createPasskey before inspecting cachedMSK.
+  // flight. The two are meant to run serially. This matters doubly now that
+  // rotation is detected via the cached MSK: a rotation caller
+  // (useAccount.recoverSigningKey) MUST have a settled, successful
+  // `await authService.getSecretKey()` before invoking createPasskey —
+  // a cold cache is treated as a fresh account and mints a new PRF-derived
+  // MSK. If a future caller violates this invariant, add
+  // `await this.inFlightMSK` at the top of createPasskey before inspecting
+  // cachedMSK.
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider
@@ -198,45 +191,45 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   }
 
   async createPasskey(
-    secretKey: string,
     accountName: string,
     updateStatus?: (status: string) => void,
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
     pubkey: string
+    secretKey: Fr
   }> {
     const generation = this.clearGeneration
-    const incomingBytes = new Uint8Array(Fr.fromString(secretKey).toBuffer())
-    let wroteMasterSecret = false
-
-    if (this.cachedMSK) {
-      // MSK already cached. Either same key (silent no-op) or wrong key (throw).
-      if (!MobileAlphaAuthService.bytesEqualConstantTime(this.cachedMSK, incomingBytes)) {
-        throw new Error("createPasskey called with a different MSK than the one cached")
-      }
-      // Same key — skip the store (avoids SecItemDelete+failed-SecItemAdd
-      // atomicity gap) and skip the seed (cachedMSK already matches).
-    } else {
-      // Cold cache. Write to Keychain. DO NOT seed cachedMSK yet — defer
-      // until after passkey creation succeeds so a failure rolls back cleanly.
-      updateStatus?.("Securing your master key...")
-      await SecureKeys.storeMasterSecret(secretKey)
-      wroteMasterSecret = true
-    }
+    // Snapshot before any await: rotation (recoverSigningKey) re-keys the
+    // signing credential of the EXISTING account, so the MSK must not change
+    // and the new credential's PRF output is ignored. Rotation callers warm
+    // the cache first (see the caller-invariant note above) — a cold cache
+    // always means a fresh account.
+    const existingMSK = this.cachedMSK
 
     updateStatus?.("Creating passkey...")
-    let credential
-    try {
-      credential = await this.passkeyAPI.createNewWebauthnCredential(secretKey, accountName)
-    } catch (err) {
-      // Roll back only if WE wrote the Keychain item. Use the explicit
-      // boolean — a concurrent clear() during the await above can null
-      // cachedMSK and would falsely make us think we wrote when we didn't.
-      if (wroteMasterSecret) {
-        await SecureKeys.deleteMasterSecret().catch(() => {})
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName)
+
+    let effectiveSecret: Fr
+    if (existingMSK) {
+      effectiveSecret = Fr.fromBuffer(Buffer.from(existingMSK))
+      // Skip the store: the Keychain slot already holds this MSK (avoids the
+      // SecItemDelete+failed-SecItemAdd atomicity gap).
+    } else {
+      // Fresh account: the MSK IS the credential's PRF output (reduced into
+      // the field) — never a locally minted random — so it can always be
+      // regenerated from the passkey itself at login. No PRF, no account.
+      if (!credential.prfOutput) {
+        throw new Error(
+          "Passkey did not return a PRF output — the wallet master key requires WebAuthn PRF (iOS 18+)",
+        )
       }
-      throw err
+      effectiveSecret = deriveMskFromPrfOutput(credential.prfOutput)
+      // Written AFTER credential creation: a failed store leaves an orphan
+      // passkey, which is recoverable by logging in (PRF re-derives the same
+      // MSK) — nothing needs rolling back.
+      updateStatus?.("Securing your master key...")
+      await SecureKeys.storeMasterSecret(effectiveSecret.toString())
     }
 
     const pubkeyBuf: Buffer = credential.pubkey as Buffer
@@ -250,8 +243,8 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // Seed cache only after the full flow succeeded. Generation guard
     // protects against a logout that fired during one of the awaits.
     if (this.clearGeneration === generation) {
-      if (!this.cachedMSK) {
-        this.cachedMSK = incomingBytes
+      if (!existingMSK) {
+        this.cachedMSK = new Uint8Array(effectiveSecret.toBuffer())
         this.cachedDerivedKeys.clear()
       }
       this.cachedProvider = authProvider
@@ -261,16 +254,18 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       authProvider,
       credentialId: credential.credentialId,
       pubkey: pubkeyBuf.toString("hex"),
+      secretKey: effectiveSecret,
     }
   }
 
-  async recoverPasskey(): Promise<{
+  async recoverPasskey(credentialId?: string): Promise<{
     authProvider: AlphaAuthProvider
     secretKey: Fr
     credentialId: string
     pubkey: string
   }> {
-    const credential = await this.passkeyAPI.recoverWebauthnCredential()
+    const generation = this.clearGeneration
+    const credential = await this.passkeyAPI.recoverWebauthnCredential(credentialId)
     const pubHex = credential.publicKey.startsWith("0x")
       ? credential.publicKey.slice(2)
       : credential.publicKey
@@ -284,8 +279,23 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     )
     this.cachedProvider = authProvider
 
-    const secretKey = await this.getSecretKey()
-    if (!secretKey) throw new Error("Master secret key not found in keychain")
+    // The MSK is the credential's PRF output — regenerate it and reseed the
+    // device Keychain slot so the rest of the app (and the next cold boot)
+    // reads the same value. This is what makes login work after a reinstall
+    // or on a device whose Keychain slot is empty. There is deliberately NO
+    // local fallback: an MSK that can't be regenerated from the credential
+    // would not belong to this passkey.
+    if (!credential.prfOutput) {
+      throw new Error(
+        "Passkey did not return a PRF output — cannot regenerate the wallet master key (iOS 18+ required)",
+      )
+    }
+    const secretKey = deriveMskFromPrfOutput(credential.prfOutput)
+    await SecureKeys.storeMasterSecret(secretKey.toString())
+    if (this.clearGeneration === generation) {
+      this.cachedDerivedKeys.clear()
+      this.cachedMSK = new Uint8Array(secretKey.toBuffer())
+    }
 
     return {
       authProvider,

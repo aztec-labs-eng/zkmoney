@@ -587,15 +587,29 @@ export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
 
 // ─── NativeOnboardingV3WelcomeView ──────────────────────────────────────────
 
-export type OnboardingV3Phase = "idle" | "creatingAccount" | "preparingWallet"
+export type OnboardingV3Phase =
+  | "idle"
+  | "chooseAccount"
+  | "creatingAccount"
+  | "preparingWallet"
+  | "loggingIn"
 
 export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   /** Tag without leading `@`; rendered as `@<usertag>.zk.money`. */
   usertag: string
+  /**
+   * Usertags saved in the Keychain passkey-identity map, newest first.
+   * Non-empty hides the tag pill and populates the log-in account picker.
+   */
+  savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
   onLetsGo?: () => void
   onLogin?: () => void
+  /** Fired when a row in the "Choose your account" sheet is tapped. */
+  onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
+  /** Fired when the dimmed backdrop behind the account picker is tapped. */
+  onDismissAccountPicker?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
