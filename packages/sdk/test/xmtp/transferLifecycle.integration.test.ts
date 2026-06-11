@@ -99,8 +99,8 @@ describe.skipIf(!RUN_INTEGRATION)("XMTP transfer lifecycle (real XMTP + real PXE
       0n,
     )
 
-    aliceTokenService = await TokenService.create(wallet, alice, "assertedToken", token.contract.address)
-    bobTokenService = await TokenService.create(wallet, bob, "assertedToken", token.contract.address)
+    aliceTokenService = await TokenService.create(wallet, alice, token.contract.address)
+    bobTokenService = await TokenService.create(wallet, bob, token.contract.address)
 
     xmtp = await twoPartyXmtpClients("dev")
   }, TIMEOUT)

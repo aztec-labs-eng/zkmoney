@@ -220,7 +220,6 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
     senderTokenService = await sdk.TokenService.create(
       senderSetup.wallet,
       senderSetup.account,
-      "assertedToken",
     )
 
     const sendOptions = testnetSendOptions(senderSetup)
@@ -257,7 +256,6 @@ describe.skipIf(skipTestnetLifecycle)("XMTP transfer lifecycle — testnet E2E",
     receiverTokenService = await sdk.TokenService.create(
       receiverSetup.wallet,
       receiverSetup.account,
-      "assertedToken",
       senderTokenService.tokenAddress,
     )
 

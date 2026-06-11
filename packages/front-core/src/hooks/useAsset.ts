@@ -76,15 +76,13 @@ export const useAsset = (options?: UseAssetOptions) => {
           await tokenService.setAccount(obsidionAccount)
         }
       } else {
-        // TokenService now owns the merged surface (transfer + exitToL1Private
-        // + deployBridge + getTokenContract); the relayer-sender registration
-        // side effect previously on `TokenBridgeService.create` is preserved
-        // by passing `options?.relayerUrl` as the 6th positional arg.
+        // TokenService is single-asset (the consolidated assertedToken) —
+        // no token name to pass. The relayer-sender registration side effect
+        // is preserved via the `relayerUrl` positional arg.
         // TODO: pass real AttestedLedger once available in front-core
         const newTokenService = await TokenService.create(
           obsidionWallet,
           obsidionAccount,
-          "assertedToken",
           undefined,
           undefined,
           options?.relayerUrl,

@@ -117,7 +117,6 @@ describe("PaylinkTwitter: happy path", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "assertedToken",
       token,
       teeSigner,
     )

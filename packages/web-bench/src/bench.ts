@@ -112,7 +112,7 @@ async function attachAccount(ctx: BenchContext, stored: StoredAccount): Promise<
 
   // Prime token service now that we have an account. TokenService owns the
   // merged surface (transfer + exitToL1Private + deployBridge) post-U3.
-  ctx.tokenService = await TokenService.create(ctx.wallet, account, "assertedToken")
+  ctx.tokenService = await TokenService.create(ctx.wallet, account)
   return account
 }
 

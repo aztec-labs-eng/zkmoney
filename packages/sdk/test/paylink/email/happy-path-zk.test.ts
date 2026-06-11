@@ -197,7 +197,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "assertedToken",
       token,
       teeSigner,
     )

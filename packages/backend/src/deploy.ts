@@ -2124,7 +2124,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const bridgeDeployService = await TokenService.create(
         wallet,
         adminAccount,
-        DEFAULT_CONTRACTS.assertedToken,
       )
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,

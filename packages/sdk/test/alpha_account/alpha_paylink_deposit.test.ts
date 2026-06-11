@@ -134,7 +134,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
     // 7. Bind a TokenService + PaylinkService to the alpha account, wired
     //    with the sandbox's teeSigner so `getTeeSigner()` is satisfied.
-    tokenService = await TokenService.create(wallet, alphaAccount, "assertedToken", token, teeSigner)
+    tokenService = await TokenService.create(wallet, alphaAccount, token, teeSigner)
 
     paylinkService = new PaylinkService(
       wallet,
