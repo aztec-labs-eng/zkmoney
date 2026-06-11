@@ -130,7 +130,7 @@ describe("PaylinkDirect: deposit flows", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
+      "assertedToken",
       token,
       sandbox.teeSigner,
     )

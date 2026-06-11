@@ -179,7 +179,7 @@ describe("PaylinkEmail: failure cases", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
+      "assertedToken",
       token,
       teeSigner,
     )

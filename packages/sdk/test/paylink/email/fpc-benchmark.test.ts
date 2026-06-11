@@ -220,7 +220,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
+      "assertedToken",
       token,
       teeSigner,
     )

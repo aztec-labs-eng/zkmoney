@@ -121,7 +121,7 @@ describe("PaylinkZKPName: happy path", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
+      "assertedToken",
       token,
       teeSigner,
     )

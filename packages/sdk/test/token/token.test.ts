@@ -150,7 +150,7 @@ describe("TokenService (AssertedToken)", () => {
 
   describe("Additional coverage tests", () => {
     it("should expose USDC token info via TokenService.create", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "USDC")
+      const tempService = await TokenService.create(wallet, userAccount, "assertedToken")
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
       expect(tokenInfo.name).toBe("USD Coin")

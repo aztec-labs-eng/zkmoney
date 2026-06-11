@@ -304,7 +304,7 @@ export type AssertedTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + L2 claim. Default `"1000"`. */
   initialFundHuman?: string
-  /** Token metadata-table key (also the `ContractService` slot the bridge address is bound to). Default `"USDC"`. */
+  /** ContractName the bridge address is bound to (also the metadata-table key). Default `"assertedToken"`. */
   tokenSymbol?: ContractName
   /** On-chain `name()` value passed to `deployToken`. Default `"USD Coin"`. */
   tokenName?: string
