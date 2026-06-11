@@ -1,44 +1,36 @@
-// Resolves the live L1 USDC address from the address registry. The registry is
-// the source of truth, so the faucet auto-tracks oxide address rotations with
-// no redeploy — we validate the registry's *shape* (version + address format),
-// not a pinned address. No cache — two HTTPS GETs per mint.
+// Resolves the live L1 USDC address straight from oxide's hosted env-registry
+// manifest — the same source the wallet runtime consumes. Reading it directly
+// (instead of the synced address-registry file) means the faucet auto-tracks
+// oxide token rotations with no redeploy and no dependency on the
+// sync-from-oxide script. We validate the manifest's *shape* (stream presence
+// + address format), not a pinned address. No cache — one HTTPS GET per mint.
+//
+// Keep MANIFEST_URL/VERSION in lockstep with OXIDE_ENV_PROFILES in
+// packages/core/src/constants — this package is deliberately standalone
+// (Vercel function, zero workspace deps), so the values are mirrored here,
+// not imported.
 
-const BASE = "https://addresses.dev.zk.money"
-const LATEST_URL = `${BASE}/addresses/latest.json`
+const MANIFEST_URL = "https://d1162cdsa8f9md.cloudfront.net/dev.json"
+const VERSION = "v4"
 
-// Intentionally accepts only stable numeric versions like "0.0.1".
-// Pre-release shapes such as "0.0.1-rc.1" are rejected — the dev registry only
-// publishes stable versions; loosening this regex also loosens the
-// path-traversal guard against inputs like "../x", so don't.
-const VERSION_PATTERN = /^\d+\.\d+\.\d+$/
 const ADDRESS_PATTERN = /^0x[0-9a-fA-F]{40}$/
 
-async function fetchJson<T>(url: string, label: string): Promise<T> {
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`${label} fetch failed: HTTP ${response.status}`)
-  }
-  try {
-    return (await response.json()) as T
-  } catch {
-    throw new Error(`${label} returned malformed JSON`)
-  }
-}
-
 export async function resolveTokenAddress(): Promise<`0x${string}`> {
-  const latest = await fetchJson<{ version?: unknown }>(LATEST_URL, "latest.json")
-  if (typeof latest.version !== "string" || !VERSION_PATTERN.test(latest.version)) {
-    throw new Error(`registry latest.json version is missing or malformed: ${latest.version}`)
+  const response = await fetch(MANIFEST_URL)
+  if (!response.ok) {
+    throw new Error(`oxide manifest fetch failed: HTTP ${response.status}`)
   }
-  const version = latest.version
 
-  const versioned = await fetchJson<{
-    l1Addresses?: { testnet?: { token?: unknown } }
-  }>(`${BASE}/addresses/${version}.json`, `registry ${version}.json`)
+  let manifest: { versions?: Record<string, { current?: { token?: unknown } }> }
+  try {
+    manifest = (await response.json()) as typeof manifest
+  } catch {
+    throw new Error("oxide manifest returned malformed JSON")
+  }
 
-  const token = versioned.l1Addresses?.testnet?.token
+  const token = manifest.versions?.[VERSION]?.current?.token
   if (typeof token !== "string" || !ADDRESS_PATTERN.test(token)) {
-    throw new Error(`registry ${version}.json missing l1Addresses.testnet.token`)
+    throw new Error(`oxide manifest missing versions.${VERSION}.current.token`)
   }
 
   return token.toLowerCase() as `0x${string}`
