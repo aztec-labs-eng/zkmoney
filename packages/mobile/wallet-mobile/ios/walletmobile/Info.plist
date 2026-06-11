@@ -65,10 +65,16 @@
 
         Revert to NSAllowsArbitraryLoads=false (no exceptions needed) once
         oxide fronts the enclaves with TLS on a stable hostname.
+
+        Do NOT add NSAllowsLocalNetworking (or any other targeted ATS key)
+        next to NSAllowsArbitraryLoads: iOS IGNORES NSAllowsArbitraryLoads
+        whenever a more targeted key is present, silently re-enabling ATS
+        for everything else. That combination shipped once and blocked the
+        enclave call with NSURLErrorDomain -1022 ("requires a secure
+        connection") while localhost kept working. Arbitrary loads already
+        covers local networking.
       -->
       <key>NSAllowsArbitraryLoads</key>
-      <true/>
-      <key>NSAllowsLocalNetworking</key>
       <true/>
     </dict>
     <key>NSCameraUsageDescription</key>
