@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
-import { useAccountContext } from "@obsidion/front-core"
+import { TagService, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   NativeOnboardingV3TutorialView,
@@ -15,7 +15,7 @@ import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentity
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
-import { claimRandomTag } from "../src/onboarding/claimRandomTag"
+import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 
 type Step = "welcome" | "tutorial"
 
@@ -37,7 +37,7 @@ export default function OnboardingScreen() {
   const [step, setStep] = useState<Step>("welcome")
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   const [errorMessage, setErrorMessage] = useState("")
-  const [usertag] = useState(generateRandomTag)
+  const [usertag, setUsertag] = useState(generateRandomTag)
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
@@ -81,9 +81,23 @@ export default function OnboardingScreen() {
     }
     try {
       let account = accountRef.current
+      // The tag the claim below will target. On a fresh creation it's
+      // re-resolved first; on a claim retry it's whatever the previous
+      // attempt settled on (state already updated).
+      let tagToClaim = usertag
       if (!account) {
         setPhase("creatingAccount")
-        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, "Mobile Account")
+        // Settle on an available tag BEFORE creating the passkey: the
+        // credential is labeled "@<tag>" in the system sheet and iOS
+        // passkeys can't be renamed after creation.
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        tagToClaim = await resolveAvailableTag({
+          preferredTag: usertag,
+          isTaken: async (tag) => (await tagService.lookupTag(tag)).exists,
+          generateTag: generateRandomTag,
+        })
+        if (tagToClaim !== usertag) setUsertag(tagToClaim)
+        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`)
         if (!account) {
           setPhase("idle")
           return
@@ -109,13 +123,15 @@ export default function OnboardingScreen() {
         setPhase("preparingWallet")
       }
 
-      // Claim the tag shown on the welcome screen (fresh random tags on "taken").
-      // Blocking: onboarding doesn't proceed without a claimed tag. The account
-      // is passed explicitly — this closure predates the context update that
-      // makes `obsidionAccount` visible to the registration hook.
+      // Claim the resolved tag (fresh random tags on "taken" — someone may
+      // still have raced us between resolution and here, leaving the passkey
+      // label stale; rare and harmless). Blocking: onboarding doesn't proceed
+      // without a claimed tag. The account is passed explicitly — this closure
+      // predates the context update that makes `obsidionAccount` visible to
+      // the registration hook.
       const freshAccount = account
       const result = await claimRandomTag({
-        preferredTag: usertag,
+        preferredTag: tagToClaim,
         register: (tag) => registerAvailableTag(tag, freshAccount),
         generateTag: generateRandomTag,
       })
@@ -142,11 +158,14 @@ export default function OnboardingScreen() {
       setErrorMessage("")
       setPhase("loggingIn")
       try {
+        // "@<tag>" as account name: no passkey is created on login, but the
+        // stored name is what a future signing-key rotation labels its
+        // replacement passkey with.
         const account = await createAccount(
           true,
           AUTH_TYPE.WEB_AUTHN,
           () => {},
-          "Mobile Account",
+          `@${selected.usertag}`,
           selected.credentialId,
         )
         if (!account) throw new Error("Could not log in to this account")

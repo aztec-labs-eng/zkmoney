@@ -64,6 +64,11 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   /**
    * Create a new passkey credential.
    *
+   * `name` becomes the credential's user.name/displayName verbatim — it's
+   * what the iOS passkey sheet shows ("passkey for "<name>""), now and on
+   * every future sign-in (passkeys can't be renamed after creation). Callers
+   * pass the user-facing identity, e.g. "@<usertag>".
+   *
    * NOTE: No secret material goes in. The MSK is derived from the
    * credential's WebAuthn PRF output (returned as `prfOutput`); it is never
    * embedded in the passkey itself. `prfOutput` is absent when the
@@ -73,7 +78,6 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async createNewWebauthnCredential(
     name: string,
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }> {
-    const username = `OBSIDION:MOBILE:${getFormattedDate()}:${name.toUpperCase()}`
     const challenge = generateRandomChallenge()
 
     // Random user ID — carries no secret material.
@@ -87,8 +91,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       },
       user: {
         id: userId,
-        name: username,
-        displayName: username,
+        name,
+        displayName: name,
       },
       pubKeyCredParams: [
         { type: "public-key", alg: -7 }, // ES256 (P-256)
@@ -129,7 +133,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     }
 
     return {
-      userId: username,
+      userId: name,
       credentialId: result.id,
       pubkey,
       prfOutput,
@@ -326,14 +330,6 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
 // ============================================================================
 // Helper functions
 // ============================================================================
-
-function getFormattedDate(): string {
-  const date = new Date()
-  const year = date.getFullYear()
-  const month = (date.getMonth() + 1).toString().padStart(2, "0")
-  const day = date.getDate().toString().padStart(2, "0")
-  return `${year}/${month}/${day}`
-}
 
 function generateRandomChallenge(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32))

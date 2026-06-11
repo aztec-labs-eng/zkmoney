@@ -292,11 +292,12 @@ describe("OnboardingScreen tag registration", () => {
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
+    // The passkey is labeled with the tag — it's what the system sheet shows.
     expect(mocks.createAccount).toHaveBeenCalledWith(
       false,
       "WEB_AUTHN",
       expect.any(Function),
-      "Mobile Account",
+      "@honk-goose",
     )
     expect(mocks.attestForAccount).toHaveBeenCalledWith(
       mocks.l2Address,
@@ -364,6 +365,14 @@ describe("OnboardingScreen tag registration", () => {
     )
     expect(mocks.fetchCalls.map((call) => call.url)).toContain(
       `${mocks.ensGatewayUrl}/lookup/fresh-tag`,
+    )
+    // The taken tag was swapped out BEFORE passkey creation, so the passkey
+    // label carries the tag that actually got claimed.
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      false,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@fresh-tag",
     )
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledTimes(1)
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledWith(mocks.fakeSecret)
@@ -461,7 +470,7 @@ describe("OnboardingScreen login flow", () => {
       true,
       "WEB_AUTHN",
       expect.any(Function),
-      "Mobile Account",
+      "@honk-goose",
       "cred-1",
     )
     expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
@@ -523,7 +532,7 @@ describe("OnboardingScreen login flow", () => {
       false,
       "WEB_AUTHN",
       expect.any(Function),
-      "Mobile Account",
+      "@honk-goose",
     )
   })
 
