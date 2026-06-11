@@ -15,6 +15,7 @@ import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentity
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
+import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
 
 type Step = "welcome" | "tutorial"
@@ -68,17 +69,12 @@ export default function OnboardingScreen() {
     }
   }, [])
 
-  const handleLetsGo = useCallback(async () => {
-    if (phase !== "idle") return
+  // Passkey creation + tag claim. Reached via "Let's go" on a fresh install,
+  // and via shake-to-create (below) when saved logins exist. A half-finished
+  // attempt (passkey created, claim failed) resumes through accountRef instead
+  // of minting a second passkey.
+  const startCreationFlow = useCallback(async () => {
     setErrorMessage("")
-    // Saved logins exist: "Let's go" means "log back in" — open the account
-    // picker instead of creating a fresh passkey. (accountRef is only set by
-    // the creation flow below, which is unreachable while accounts are saved,
-    // but guard anyway so a half-finished creation retry keeps creating.)
-    if (savedAccounts.length > 0 && !accountRef.current) {
-      setPhase("chooseAccount")
-      return
-    }
     try {
       let account = accountRef.current
       // The tag the claim below will target. On a fresh creation it's
@@ -145,7 +141,34 @@ export default function OnboardingScreen() {
       setErrorMessage(err instanceof Error ? err.message : fallback)
       setPhase("idle")
     }
-  }, [phase, savedAccounts, createAccount, registerAvailableTag, usertag])
+  }, [createAccount, registerAvailableTag, usertag])
+
+  const handleLetsGo = useCallback(async () => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    // Saved logins exist: "Let's go" means "log back in" — open the account
+    // picker instead of creating a fresh passkey. (accountRef is only set by
+    // the creation flow, which the button can't reach while accounts are
+    // saved, but guard anyway so a half-finished creation retry keeps
+    // creating.)
+    if (savedAccounts.length > 0 && !accountRef.current) {
+      setPhase("chooseAccount")
+      return
+    }
+    await startCreationFlow()
+  }, [phase, savedAccounts, startCreationFlow])
+
+  // Private-beta escape hatch: with saved logins the welcome screen only
+  // offers login, so fresh passkey creation is unreachable from the UI.
+  // Shaking the device here starts it anyway (pre-empting the global
+  // shake-to-reset prompt while this screen shows) so testers can exercise
+  // the creation flow and switch between multiple passkeys.
+  const handleShakeToCreate = useCallback(() => {
+    if (phase !== "idle" && phase !== "chooseAccount") return
+    void startCreationFlow()
+  }, [phase, startCreationFlow])
+
+  useShakeOverride(step === "welcome" && savedAccounts.length > 0 ? handleShakeToCreate : null)
 
   const handleDismissAccountPicker = useCallback(() => {
     if (phase === "chooseAccount") setPhase("idle")

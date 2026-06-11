@@ -2,7 +2,7 @@
 
 import React from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 
 const mocks = vi.hoisted(() => {
   const ensGatewayUrl = "https://ens-gateway.test"
@@ -46,6 +46,8 @@ const mocks = vi.hoisted(() => {
   const identityEntries: Record<string, { usertag: string; l2Address: string; updatedAt: number }> =
     {}
   const recordPasskeyIdentityMapping = vi.fn(async () => undefined)
+  // Latest handler passed to useShakeOverride (null = default shake-to-reset).
+  const shakeOverride = { handler: null as (() => void) | null }
   return {
     ensGatewayUrl,
     l2Address,
@@ -68,6 +70,7 @@ const mocks = vi.hoisted(() => {
     fetchCalls,
     identityEntries,
     recordPasskeyIdentityMapping,
+    shakeOverride,
   }
 })
 
@@ -181,6 +184,14 @@ vi.mock("../../src/platform/passkey/passkeyIdentityMapping", () => ({
   recordPasskeyIdentityMapping: mocks.recordPasskeyIdentityMapping,
 }))
 
+// The real module pulls in the native shake bridge; capture registrations
+// instead so tests can fire the override by hand.
+vi.mock("../../src/hooks/useShakeToReset", () => ({
+  useShakeOverride: (handler: (() => void) | null) => {
+    mocks.shakeOverride.handler = handler
+  },
+}))
+
 vi.mock("../../src/platform/passkey/PasskeyIdentityMapStore", () => ({
   PasskeyIdentityMapStore: {
     get: () => ({
@@ -263,6 +274,7 @@ function registerCalls() {
 
 function resetSharedMocks() {
   mocks.accountState.obsidionAccount = undefined
+  mocks.shakeOverride.handler = null
   mocks.lookupResults.clear()
   mocks.fetchCalls.length = 0
   for (const key of Object.keys(mocks.identityEntries)) {
@@ -553,5 +565,59 @@ describe("OnboardingScreen login flow", () => {
     expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
     expect(mocks.createAccount).not.toHaveBeenCalled()
     expect(registerCalls()).toHaveLength(0)
+  })
+
+  it("shake on the welcome screen with saved accounts starts a fresh passkey creation", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+    expect(mocks.shakeOverride.handler).not.toBeNull()
+
+    await act(async () => {
+      mocks.shakeOverride.handler?.()
+    })
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      false,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+    )
+    expect(registerCalls()).toHaveLength(1)
+    // Off the welcome screen the override is gone — shake resets again.
+    expect(mocks.shakeOverride.handler).toBeNull()
+  })
+
+  it("shake-to-create also works while the account picker is open", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+
+    await act(async () => {
+      mocks.shakeOverride.handler?.()
+    })
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledTimes(1)
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      false,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+    )
+  })
+
+  it("keeps the default shake-to-reset when no accounts are saved", async () => {
+    render(<OnboardingScreen />)
+
+    // Let the saved-accounts load effect settle; no override must appear.
+    await act(async () => {})
+    expect(mocks.shakeOverride.handler).toBeNull()
   })
 })
