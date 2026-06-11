@@ -24,8 +24,11 @@ import type {
   ContractName,
   IContractServiceStorage,
   FetchFunction,
+  OxideEnvProfile,
+  OxideEnvTuple,
 } from "@obsidion/core/types"
 import { getHardcodedArtifact } from "./utils.js"
+import { OxideEnvRegistryClient, resolveOxideEnvProfile } from "./OxideEnvRegistryClient.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
@@ -42,6 +45,13 @@ export class ContractService {
   private artifactRegistryURL: string
   private options: ContractServiceOptions
   private fetch: FetchFunction
+  // Oxide env-registry overlay: profile resolved at construction; client is
+  // lazy (construction never fetches) and owns the applied tuple. Reads
+  // overlay oxide-owned values at READ TIME — storage always keeps raw
+  // registry values, so resetInstance()/manifest-down launches can never
+  // serve persisted-but-stale oxide data as registry truth.
+  private oxideProfile: OxideEnvProfile | null = null
+  private oxideClient: OxideEnvRegistryClient | null = null
   // Singleton instance
   private static instance: ContractService | null = null
 
@@ -124,9 +134,13 @@ export class ContractService {
   }
 
   /**
-   * Reset the singleton instance (primarily for testing)
+   * Reset the singleton instance (primarily for testing).
+   * Disposes the outgoing instance's oxide client so no retry timer or
+   * subscription outlives its instance (the relayer's boot does a
+   * build-read-reset-rebuild dance; tests reset constantly).
    */
   public static resetInstance(): void {
+    ContractService.instance?.oxideClient?.dispose()
     ContractService.instance = null
   }
 
@@ -151,6 +165,55 @@ export class ContractService {
     }
     // Use provided fetch function or default to global fetch
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
+    this.oxideProfile = resolveOxideEnvProfile(
+      network,
+      this.options.oxideEnvProfile,
+      this.addressRegistryURL,
+    )
+  }
+
+  /**
+   * The oxide env-registry client for this instance, or null when no profile
+   * applies (sandbox, mainnet, deploy mode, explicit opt-out). Construction is
+   * lazy and never fetches — consumers drive the lifecycle via initialize()
+   * (front-core provider, relayer boot) and refresh() (failure / foreground /
+   * interval triggers). Direct tuple consumers (TEE connect paths) must take
+   * enclaveUrl AND portal from ONE getCurrentTuple() snapshot.
+   */
+  public getOxideClient(): OxideEnvRegistryClient | null {
+    if (!this.oxideProfile) return null
+    if (!this.oxideClient) {
+      this.oxideClient = new OxideEnvRegistryClient({
+        profile: this.oxideProfile,
+        fetchFunction: this.fetch,
+        storage: this.storage ?? undefined,
+      })
+    }
+    return this.oxideClient
+  }
+
+  /**
+   * Resolve the currently applicable oxide tuple for read-time overlays.
+   * Ensures the client lifecycle has started (idempotent, never throws) so
+   * boot-time readers that never call initialize() themselves — ens-gateway,
+   * email-registry's jwk-cron — still inherit manifest values per process
+   * start. No profile → null without constructing anything (sandbox path
+   * stays byte-for-byte identical to pre-overlay behavior).
+   */
+  private async resolveOxideTuple(): Promise<OxideEnvTuple | null> {
+    if (!this.oxideProfile) return null
+    const client = this.getOxideClient()!
+    await client.initialize()
+    return client.getCurrentTuple()
+  }
+
+  /** Overlay value for a contract name, or undefined when none applies. */
+  private async oxideOverlayAddress(contract: ContractName): Promise<AztecAddress | undefined> {
+    if (contract !== DEFAULT_CONTRACTS.assertedToken && contract !== DEFAULT_CONTRACTS.USDC) {
+      return undefined
+    }
+    const tuple = await this.resolveOxideTuple()
+    return tuple ? AztecAddress.fromString(tuple.l2Token) : undefined
   }
 
   public getNetwork(): Network {
@@ -340,10 +403,35 @@ export class ContractService {
 
   /**
    * Get L1 contract addresses (token, portal, factory, resolver) for the current network.
-   * Reads from the `l1Addresses` section of the registry JSON.
-   * Calls fetchAddressesForRegistry() first if the registry hasn't been fetched yet.
+   * `token`/`portal` are oxide-owned: when an oxide tuple resolves they come
+   * from the manifest (read-time overlay). `factory`/`resolver` are
+   * obsidion-owned, absent from the manifest, and always come from the
+   * registry. No tuple (sandbox / manifest down with no cache) → raw registry
+   * values, whole-source.
    */
   public async getL1Addresses(): Promise<{
+    token: string
+    portal: string
+    factory: string
+    resolver: string
+  }> {
+    const l1 = await this.getRegistryL1Addresses()
+    const tuple = await this.resolveOxideTuple()
+    if (!tuple) return l1
+    return {
+      token: tuple.token,
+      portal: tuple.portal,
+      factory: l1.factory,
+      resolver: l1.resolver,
+    }
+  }
+
+  /**
+   * Pre-overlay L1 addresses, straight from the registry JSON — the
+   * comparison anchor for reconciliation/roll detection. Most callers want
+   * getL1Addresses() instead.
+   */
+  public async getRegistryL1Addresses(): Promise<{
     token: string
     portal: string
     factory: string
@@ -389,6 +477,14 @@ export class ContractService {
   public async getContractAddress(contract: ContractName): Promise<AztecAddress | undefined> {
     await this.loadContractsIfNeeded()
 
+    // Oxide-owned contracts (assertedToken/USDC → manifest l2Token) are
+    // overlaid at read time; storage keeps the raw registry value (it is the
+    // pre-overlay comparison anchor — see getRegistryContractAddress).
+    const overlay = await this.oxideOverlayAddress(contract)
+    if (overlay) {
+      return overlay
+    }
+
     // Try to use cached data first
     const contractAddress = await this.storage.getContractAddress(contract)
     if (contractAddress) {
@@ -398,9 +494,32 @@ export class ContractService {
     return undefined
   }
 
+  /**
+   * Pre-overlay contract address, straight from storage (raw registry
+   * values) — the comparison anchor for reconciliation and the
+   * patch-version-bump check. Most callers want getContractAddress() instead.
+   */
+  public async getRegistryContractAddress(
+    contract: ContractName,
+  ): Promise<AztecAddress | undefined> {
+    await this.loadContractsIfNeeded()
+    return (await this.storage.getContractAddress(contract)) ?? undefined
+  }
+
   public async getContractAddresses(): Promise<AztecAddress[]> {
     const contractAddressMap = await this.storage.getContractAddressMap()
-    return Array.from(contractAddressMap.values())
+    const tuple = await this.resolveOxideTuple()
+    if (!tuple) {
+      return Array.from(contractAddressMap.values())
+    }
+    // Same read-time substitution as getContractAddress — no consumer
+    // iterating all addresses may see a mixed raw/overlaid view.
+    const overlaid = AztecAddress.fromString(tuple.l2Token)
+    return Array.from(contractAddressMap.entries()).map(([name, address]) =>
+      name === DEFAULT_CONTRACTS.assertedToken || name === DEFAULT_CONTRACTS.USDC
+        ? overlaid
+        : address,
+    )
   }
 
   /**

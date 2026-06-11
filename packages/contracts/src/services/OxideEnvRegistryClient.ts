@@ -1,3 +1,4 @@
+import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
 import type {
   CachedOxideTuple,
   FetchFunction,
@@ -43,6 +44,31 @@ const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
 
 /** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
 export class OxideManifestValidationError extends Error {}
+
+/**
+ * Resolve which oxide env profile (if any) applies. Single source of truth
+ * for the precedence, shared by ContractService and wallet-mobile's release
+ * guard so the guard inspects the exact URL the runtime will fetch:
+ *
+ *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
+ *      deploy script's "local registry file is the source of truth" mode —
+ *      an overlay there would make getContractAddress report addresses that
+ *      aren't in the local registry and the deploy would skip contracts that
+ *      aren't actually on-chain.
+ *   2. explicit override: a profile forces it; `null` disables.
+ *   3. default: `OXIDE_ENV_PROFILES[network]` (sandbox/mainnet have none).
+ */
+export function resolveOxideEnvProfile(
+  network: Network | undefined,
+  override: OxideEnvProfile | null | undefined,
+  addressRegistryURL: string,
+): OxideEnvProfile | null {
+  if (addressRegistryURL === "") return null
+  if (override === null) return null
+  if (override) return override
+  if (!network) return null
+  return OXIDE_ENV_PROFILES[network] ?? null
+}
 
 export type OxideResolutionSource = "live" | "cache" | null
 export type OxideFailureMode = "fetch-failed" | "manifest-incompatible" | null
