@@ -141,16 +141,27 @@ const oxideEnvProfile = resolveOxideEnvProfile(
   effectiveAddressRegistryUrl,
 )
 
+// Escape hatch for the dev.json guard below: local Release-mode device
+// smokes against the dev tier are legitimate (Release is required for
+// native proving performance), and they MUST run with __DEV__=false.
+// Same carry-over caveat as IS_TEST_ACCOUNT above — this is inlined from
+// `.env` at bundle time, so it must never be set in an EAS/release
+// profile; it exists only for local smoke builds.
+const ALLOW_DEV_MANIFEST_IN_RELEASE =
+  process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE === "true"
+
 // dev.json is oxide's repurposable dev manifest and must NEVER ship in a
 // released binary — when that env is torn down / re-pointed at anvil, every
 // installed copy would silently start reading the wrong environment. Flip the
 // OXIDE_ENV_PROFILES constant to staging.json at cutover; until then, release
 // builds crash loudly here instead of shipping the time bomb.
-if (!__DEV__ && oxideEnvProfile?.manifestUrl.includes("dev.json")) {
+if (!__DEV__ && !ALLOW_DEV_MANIFEST_IN_RELEASE && oxideEnvProfile?.manifestUrl.includes("dev.json")) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
       "dev.json must never ship in a released binary. Pin staging.json in " +
-      "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release.",
+      "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release. " +
+      "For a LOCAL Release-mode device smoke against the dev tier, set " +
+      "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
   )
 }
 

@@ -58,6 +58,7 @@ describe("config.ts release-mode assertion", () => {
       process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = ORIGINAL_ENV
     }
     delete process.env.EXPO_PUBLIC_RELAYER_URL
+    delete process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE
     delete (globalThis as Record<string, unknown>).__DEV__
   })
 
@@ -89,6 +90,28 @@ describe("config.ts release-mode assertion", () => {
 
   it("THROWS: release build whose resolved oxide manifest URL is dev.json", async () => {
     process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    oxideProfileHolder.current = {
+      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+      version: "v4",
+    }
+    setDev(false)
+    await expect(importConfig()).rejects.toThrow(/dev\.json must never ship/)
+  })
+
+  it("does NOT throw: release build at dev.json WITH the local-smoke escape hatch", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "true"
+    oxideProfileHolder.current = {
+      manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+      version: "v4",
+    }
+    setDev(false)
+    await expect(importConfig()).resolves.toBeDefined()
+  })
+
+  it("THROWS: escape hatch set to anything but 'true' still crashes on dev.json", async () => {
+    process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT = "false"
+    process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE = "1"
     oxideProfileHolder.current = {
       manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
       version: "v4",
