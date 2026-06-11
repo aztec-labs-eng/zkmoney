@@ -5,14 +5,29 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // Pull oxide's per-version contract addresses into the served
 // deployed-contracts.json — the DEMOTED role of this script.
 //
+// ── SCHEDULED FOR DELETION (post-merge cleanup) ─────────────────────────────
+// Every live consumer now reads oxide-owned values from the manifest directly:
+// mobile, bridge-relayer, and everything behind ContractService go through
+// OxideEnvRegistryClient, and web-faucet/api/registry.ts does its own one-GET
+// manifest read. The ONLY things keeping this script alive are:
+//   1. Transition compat — services/builds deployed from pre-overlay code
+//      still read the served registry slots. Hard blocker: do not delete
+//      until the dev tier is redeployed from the overlay branch and the
+//      alpha merge has shipped everywhere.
+//   2. Registry-tier freshness of the runtime fallback chain
+//      (live manifest → cached tuple → registry values). Soft: this tier only
+//      fires on fresh-install + manifest-down + no-cache; we accept it going
+//      stale. Do NOT set up a cron for this script — it isn't worth one.
+// Once (1) clears, delete this script, its test, and the `sync` package.json
+// entry. No sync run is needed in the meantime unless oxide rotates the token
+// while old code is still deployed.
+// ────────────────────────────────────────────────────────────────────────────
+//
 // Live consumers (mobile, bridge-relayer, and everything that reads addresses
 // through ContractService) get oxide-owned values at runtime from the manifest
 // directly, via OxideEnvRegistryClient in @obsidion/contracts — including the
 // enclave URL, which this script therefore no longer writes (and actively
-// removes if a pre-demotion file still carries an `enclave` section). What
-// remains here keeps the served file fresh for (a) the web-faucet's raw read
-// of l1Addresses.testnet.token and (b) the registry tier of the runtime
-// fallback chain (live manifest → cached tuple → registry values).
+// removes if a pre-demotion file still carries an `enclave` section).
 //
 // oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL.
 // `versions.<vN>.current` is the live tuple; the fields lifted here are:
@@ -32,7 +47,7 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // fail-closed — on any malformed/missing input nothing is written, so the
 // last-good file keeps serving.
 //
-// Run it before the registry box's rsync deploy, or on a cron on the box:
+// Manual run (transition window only — see the deletion banner above):
 //   OXIDE_ENV_REGISTRY_URL=https://.../testnet.json OXIDE_VERSION=v4 pnpm sync
 
 /** The network slot oxide values are mapped into. */
