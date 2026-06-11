@@ -18,6 +18,7 @@ import {
   ContractName,
   loadTeeSigner,
   type TeeSigner,
+  type OxideEnvTuple,
 } from "@obsidion/sdk"
 import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
@@ -39,21 +40,14 @@ export type UseAssetOptions = {
   relayerUrl?: string
   /** Extra headers sent on every relayer request (e.g. dev tier's edge shared-secret). */
   relayerHeaders?: Record<string, string>
-  /**
-   * Enclave HTTP endpoint that hosts the TEE signer
-   * (e.g. `http://54.235.34.228:8080/rpc` on testnet). When all three of
-   * `teeEnclaveUrl`, `l1RpcUrl`, and `l1Chain` are provided, `useAsset`
-   * fires a background connect against the configured L1 `TEEPortal` and
-   * fans the resulting `TeeSigner` into the live `TokenService` (and via
-   * `AssetContext` into `PaylinkService` — see `usePaylink`). Omit for
-   * sandbox / dev where TEE signing is not yet required.
-   */
-  teeEnclaveUrl?: string
   /** L1 JSON-RPC URL for the chain the TEE binding lives on. Required
-   *  together with `teeEnclaveUrl` and `l1Chain`. */
+   *  together with `l1Chain` for the TEE signer connect. The enclave URL is
+   *  no longer an option: it flows from the oxide env-registry tuple via
+   *  `ContractService.getOxideClient()` — when the active environment has no
+   *  manifest (sandbox) or no tuple is available, the connect is skipped. */
   l1RpcUrl?: string
   /** Viem `Chain` definition for the L1. Required together with
-   *  `teeEnclaveUrl` and `l1RpcUrl`. **Must be a stable reference**
+   *  `l1RpcUrl`. **Must be a stable reference**
    *  (module-level constant or memoised) — the connect effect depends
    *  on `l1Chain.id` for refire decisions, but `createPublicClient`
    *  needs the full object, so a per-render new reference would still
@@ -129,6 +123,28 @@ export const useAsset = (options?: UseAssetOptions) => {
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
 
+  // Oxide env-registry tuple — the source of the enclave URL + portal pair.
+  // Held in React state and updated via the client's subscription so the
+  // TEE-connect effect below refires exactly when a new tuple is APPLIED
+  // (the client guarantees stable reference identity between applied
+  // changes, and `null` while no tuple exists — failed refetches never
+  // churn these deps). Gated on `tokenService`: ContractService.getInstance()
+  // throws before the provider constructs the singleton, and tokenService
+  // existing implies it has.
+  const [oxideTuple, setOxideTuple] = useState<OxideEnvTuple | null>(null)
+  useEffect(() => {
+    if (!tokenService) return
+    let client
+    try {
+      client = ContractService.getInstance().getOxideClient()
+    } catch {
+      return
+    }
+    if (!client) return // no manifest for this environment (sandbox)
+    setOxideTuple(client.getCurrentTuple())
+    return client.subscribe((tuple: OxideEnvTuple) => setOxideTuple(tuple))
+  }, [tokenService])
+
   // Background-connect the TEE signer once a `TokenService` is in place.
   //
   // Connect is OFF the asset-bootstrap critical path: `TokenService.create`
@@ -142,8 +158,16 @@ export const useAsset = (options?: UseAssetOptions) => {
   // Stale-clear: the effect resets state to `undefined` BEFORE firing
   // the new connect, and the cleanup function calls
   // `tokenService.setTeeSigner(undefined)` so a prior signer cannot
-  // linger across a network / account / portal change.
-  const teeEnclaveUrl = options?.teeEnclaveUrl
+  // linger across a network / account / tuple change. Honest in-flight
+  // semantics: signing ops resolve the signer lazily via `getTeeSigner()`,
+  // so an operation mid-proving when a tuple roll lands will fail at
+  // submit with the existing "TEE signer not wired" surface and the user
+  // retries after reconnect — accepted (rolls are rare; no
+  // capture-at-start machinery).
+  //
+  // ATOMICITY: `portal` and `enclaveUrl` are destructured from the SAME
+  // tuple snapshot — never mix a fresh enclave URL with a stale portal
+  // (attestation verifies the enclave against the on-chain portal binding).
   const l1RpcUrl = options?.l1RpcUrl
   const l1Chain = options?.l1Chain
   // Depend on `l1Chain.id` (a primitive) rather than the full `l1Chain`
@@ -154,16 +178,15 @@ export const useAsset = (options?: UseAssetOptions) => {
   const l1ChainId = l1Chain?.id
   useEffect(() => {
     setTeeSignerState(undefined)
-    if (!teeEnclaveUrl || !l1RpcUrl || !l1Chain || !tokenService) return
+    if (!oxideTuple || !l1RpcUrl || !l1Chain || !tokenService) return
     let cancelled = false
     ;(async () => {
       try {
-        const { portal } = await ContractService.getInstance().getL1Addresses()
-        // Defend against the registry returning an empty / malformed
-        // address. `ContractService.getL1Addresses()` throws on a missing
-        // network slot, but if the slot exists with portal: "" the cast
-        // would otherwise pass straight into TEEPortalContract and fail
-        // far from here with an opaque viem message.
+        const { portal, enclaveUrl } = oxideTuple
+        // Defend against a malformed portal. The client validates the
+        // manifest, but if the value were ever empty the cast would
+        // otherwise pass straight into TEEPortalContract and fail far
+        // from here with an opaque viem message.
         if (!/^0x[0-9a-fA-F]{40}$/.test(portal)) {
           console.warn(
             "[useAsset] TEE signer connect skipped: portal address missing or malformed",
@@ -192,7 +215,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           chain: l1Chain,
           transport: fallback([http(l1RpcUrl, { timeout: 10_000 })]),
         }) as unknown as Parameters<typeof loadTeeSigner>[2]
-        const signer = await loadTeeSigner(teeEnclaveUrl, portalAddress, viemClient)
+        const signer = await loadTeeSigner(enclaveUrl, portalAddress, viemClient)
         if (cancelled) return
         // Single positive log with non-secret metadata for smoke debugging
         // (the enclave's eth address is on-chain via the portal binding,
@@ -210,6 +233,17 @@ export const useAsset = (options?: UseAssetOptions) => {
         // teeSigner stays undefined (already cleared at effect start).
         // Subsequent signing-op calls will throw via getTeeSigner(); the
         // send-flow error surface catches that.
+        //
+        // Refresh-on-failure: the enclave may have rolled. Ask the client
+        // for ONE manifest re-fetch (single-flight; no retry loop here) —
+        // if the tuple changed, the subscription above refires this effect
+        // with the new snapshot; if not, state stays degraded until the
+        // next trigger (foreground / another failure).
+        try {
+          void ContractService.getInstance().getOxideClient()?.refresh()
+        } catch {
+          // getInstance can throw in teardown races; degraded state stands.
+        }
       }
     })()
     return () => {
@@ -222,7 +256,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- l1Chain is
     // intentionally excluded; depending on the primitive `l1ChainId`
     // avoids spurious refires from non-module-constant chain objects.
-  }, [teeEnclaveUrl, l1RpcUrl, l1ChainId, tokenService])
+  }, [oxideTuple, l1RpcUrl, l1ChainId, tokenService])
 
   // Keep track of all tokens
   useEffect(() => {
