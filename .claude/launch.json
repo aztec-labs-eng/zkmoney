@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "payment-page-web",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--filter", "@obsidion/payment-page-web", "dev"],
+      "port": 3000
+    }
+  ]
+}

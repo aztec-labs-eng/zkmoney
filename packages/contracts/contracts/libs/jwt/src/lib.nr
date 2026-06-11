@@ -2,7 +2,7 @@ pub mod verifyJwt;
 pub mod jwt_lib;
 // pub mod tests;
 
-use bignum::{params::BigNumParams};
+use bignum::params::BigNumParams;
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 
 global PUBLIC_KEY_LIMBS_LEN: u32 = 36;
@@ -10,7 +10,6 @@ global EMAIL_LEN: u32 = 64;
 global E_LEN: u32 = 1;
 pub global LIMBS_LEN: u32 = 18;
 global RSA_BITS: u32 = 2048;
-
 
 // ISS byte arrays, zero-padded to JWT_ISS_MAX_LEN (32)
 pub global JWT_ISS_MAX_LEN: u32 = 32;
@@ -32,17 +31,18 @@ pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32>(
     pubkey_redc_limbs: [u128; LIMBS_LEN],
     signature: [u128; LIMBS_LEN],
 ) {
-    let hash = dep::sha256::sha256_var(
+    let hash = ::sha256::sha256_var(
         header_and_payload.storage(),
         header_and_payload.len() as u64,
     );
-    let params: BigNumParams<LIMBS_LEN, RSA_BITS> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
+    let params: BigNumParams<LIMBS_LEN, RSA_BITS> =
+        BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
     let signature: RBN2048 = RBN2048::from_array(params, signature);
     let result = verify_sha256_pkcs1v15(hash, signature, 65537);
     assert(result, "jwt verification failed: signature");
 }
 
-
+// TODO: This should do byte-packing of the bytes into fields (31 bytes per field)
 pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
     let mut fields = [0 as Field; N];
     for i in 0..N {
@@ -69,7 +69,7 @@ pub fn derive_JWK(
         public_key_limbs_and_e_field[i] = public_key_limbs_and_e[i] as Field;
     }
 
-    let hash = dep::poseidon::poseidon2::Poseidon2::hash(
+    let hash = ::poseidon::poseidon2::Poseidon2::hash(
         public_key_limbs_and_e_field,
         (PUBLIC_KEY_LIMBS_LEN + E_LEN),
     );
@@ -79,8 +79,7 @@ pub fn derive_JWK(
 
 pub fn emailHashFromBytes(email_bytes: [u8; EMAIL_LEN]) -> Field {
     let email_bytes_to_field: [Field; EMAIL_LEN] = bytes_to_fields(email_bytes);
-    let email_hash = dep::poseidon::poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
+    let email_hash = ::poseidon::poseidon2::Poseidon2::hash(email_bytes_to_field, EMAIL_LEN);
 
     email_hash
 }
-

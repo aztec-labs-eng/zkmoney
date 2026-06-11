@@ -135,3 +135,10 @@ with shared submit helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts
 | Deposit/claim submit | `packages/sdk/src/services/paylink/paylink{Deposit,Claim}Submit.ts`|
 | Storage client       | `packages/sdk/src/services/paylink/PaylinkStorageClient.ts`        |
 | Noir contracts       | `packages/contracts/contracts/paylink/paylink_{direct,email,zkp_name,twitter}` |
+
+
+# ToDo
+
+- Add `rollup` version (e.g. 4)
+- Add `schema` version (identifies the paylink contract interface / params)
+- Add `flavour` identifier (identifies the flavour of paylink e.g. email, twitter/x)

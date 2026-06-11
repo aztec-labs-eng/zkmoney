@@ -1,0 +1,46 @@
+name: Deploy — Payment Page (Vercel)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "packages/payment-page-web/**"
+      - ".github/workflows/deploy-payment-page.yml"
+  pull_request:
+    paths:
+      - "packages/payment-page-web/**"
+      - ".github/workflows/deploy-payment-page.yml"
+
+concurrency:
+  group: deploy-payment-page-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+  VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID_PAYMENT_PAGE }}
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Pull Vercel environment
+        run: >
+          npx vercel pull --yes
+          --environment=${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+          --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Build
+        run: npx vercel build ${{ github.ref == 'refs/heads/main' && '--prod' || '' }} --token=${{ secrets.VERCEL_TOKEN }}
+
+      - name: Deploy
+        run: npx vercel deploy --prebuilt ${{ github.ref == 'refs/heads/main' && '--prod' || '' }} --token=${{ secrets.VERCEL_TOKEN }}
