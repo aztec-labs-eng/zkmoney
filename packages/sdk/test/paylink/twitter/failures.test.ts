@@ -74,7 +74,7 @@ describe("PaylinkTwitter: failure cases", () => {
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
 

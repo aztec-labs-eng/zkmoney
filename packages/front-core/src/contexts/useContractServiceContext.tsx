@@ -139,7 +139,7 @@ export const ContractServiceProvider = ({
               isOpen: true,
               type: "patch",
               contractService,
-              contractsChanged: [DEFAULT_CONTRACTS.USDC, DEFAULT_CONTRACTS.assertedToken],
+              contractsChanged: [DEFAULT_CONTRACTS.assertedToken],
             },
       )
     }
@@ -328,13 +328,9 @@ export const ContractServiceProvider = ({
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
-    if (
-      contractsChanged.includes(DEFAULT_CONTRACTS.USDC) ||
-      contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)
-    ) {
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.USDC)
       await contractService.removeContract(DEFAULT_CONTRACTS.assertedToken)
     }
 

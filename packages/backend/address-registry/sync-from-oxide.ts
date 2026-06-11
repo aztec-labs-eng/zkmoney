@@ -44,7 +44,7 @@ export interface OxideAddresses {
   token: string
   /** L1 TEE portal address (`l1Addresses.testnet.portal`). */
   portal: string
-  /** L2 asserted-token address (`{assertedToken,USDC}.address.testnet`). */
+  /** L2 asserted-token address (`assertedToken.address.testnet`). */
   l2Token: string
 }
 
@@ -55,7 +55,7 @@ export interface SyncOptions {
   version: string
   /** Path to the deployed-contracts.json file to patch. */
   registryPath: string
-  /** Contract-version key holding assertedToken/USDC (defaults to CONTRACT_SERVICE_VERSION). */
+  /** Contract-version key holding assertedToken (defaults to CONTRACT_SERVICE_VERSION). */
   contractVersion?: string
   /** Abort the fetch after this many ms so a hung registry can't stall a deploy (default 15000). */
   timeoutMs?: number
@@ -165,7 +165,6 @@ export function applyOxideAddresses(
     [contractVersion]: {
       ...versionBlock,
       assertedToken: patchContractAddress("assertedToken", oxide.l2Token),
-      USDC: patchContractAddress("USDC", oxide.l2Token),
     },
     l1Addresses: {
       ...l1Addresses,

@@ -125,12 +125,10 @@ describe("ContractService oxide overlay", () => {
     expect(raw.portal).toBe(registryJson.l1Addresses.testnet.portal)
   })
 
-  it("overlays tuple.l2Token for assertedToken and USDC; other contracts untouched", async () => {
+  it("overlays tuple.l2Token for assertedToken; other contracts untouched", async () => {
     const { service } = makeService({ oxideEnvProfile: PROFILE })
     const asserted = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-    const usdc = await service.getContractAddress(DEFAULT_CONTRACTS.USDC)
     expect(asserted?.toString()).toBe(ROLLED_L2_TOKEN)
-    expect(usdc?.toString()).toBe(ROLLED_L2_TOKEN)
 
     const sponsorFPC = await service.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
     expect(sponsorFPC?.toString()).toBe(
@@ -185,8 +183,8 @@ describe("ContractService oxide overlay", () => {
 
     const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
     const local = AztecAddress.fromString(ROLLED_L2_TOKEN)
-    await storage.setContractAddress(DEFAULT_CONTRACTS.USDC, local)
-    const read = await service.getContractAddress(DEFAULT_CONTRACTS.USDC)
+    await storage.setContractAddress(DEFAULT_CONTRACTS.assertedToken, local)
+    const read = await service.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
     expect(read?.equals(local)).toBe(true)
   })
 

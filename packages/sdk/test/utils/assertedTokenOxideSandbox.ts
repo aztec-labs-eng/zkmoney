@@ -332,7 +332,7 @@ export async function setupAssertedTokenSandbox(
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
     initialFundHuman = "1000",
-    tokenSymbol = "USDC" as ContractName,
+    tokenSymbol = "assertedToken" as ContractName,
     tokenName = "USD Coin",
     tokenSymbolOnChain = "USDC",
     tokenDecimals = 6,

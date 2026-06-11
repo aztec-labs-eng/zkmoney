@@ -62,7 +62,7 @@ export async function initBench(): Promise<BenchContext> {
 
   // Register the contracts we'll actually touch with the PXE.
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.sponsorFPC)
-  await contractService.registerContractWithName(DEFAULT_CONTRACTS.USDC)
+  await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
   await contractService.registerContractWithName(DEFAULT_CONTRACTS.assertedToken)
 
   return {
@@ -112,7 +112,7 @@ async function attachAccount(ctx: BenchContext, stored: StoredAccount): Promise<
 
   // Prime token service now that we have an account. TokenService owns the
   // merged surface (transfer + exitToL1Private + deployBridge) post-U3.
-  ctx.tokenService = await TokenService.create(ctx.wallet, account, "USDC")
+  ctx.tokenService = await TokenService.create(ctx.wallet, account, "assertedToken")
   return account
 }
 

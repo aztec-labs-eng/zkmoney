@@ -212,14 +212,15 @@ jobs:
         run: |
           set -euo pipefail
           args=(--network testnet --version "${{ inputs.version }}")
-          # --tokens USDC drives Step F (USDC + bridge). It is gated ONLY on
-          # --tokens (not on --includes), so a scoped --includes run that omits
-          # USDC must NOT pass it — otherwise Step F runs against the existing
-          # USDC/assertedToken. Add it only on a full deploy or when USDC is
-          # explicitly included.
+          # --tokens assertedToken drives Step F (the consolidated bridge/token
+          # deploy — the legacy separate USDC contract identity is gone). It is
+          # gated ONLY on --tokens (not on --includes), so a scoped --includes
+          # run that omits assertedToken must NOT pass it — otherwise Step F
+          # runs against the existing assertedToken. Add it on a full deploy
+          # or when assertedToken is explicitly included.
           includes="${{ inputs.includes }}"
-          if [ -z "$includes" ] || [[ ",$includes," == *",USDC,"* ]]; then
-            args+=(--tokens USDC)
+          if [ -z "$includes" ] || [[ ",$includes," == *",assertedToken,"* ]]; then
+            args+=(--tokens assertedToken)
           fi
           if [ -n "$includes" ]; then
             args+=(--includes "$includes")

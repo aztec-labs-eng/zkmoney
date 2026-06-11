@@ -84,7 +84,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         const newTokenService = await TokenService.create(
           obsidionWallet,
           obsidionAccount,
-          "USDC",
+          "assertedToken",
           undefined,
           undefined,
           options?.relayerUrl,
@@ -96,9 +96,12 @@ export const useAsset = (options?: UseAssetOptions) => {
         if (options?.initialTokensToLoad) {
           initialTokens = []
           for (const symbol of options.initialTokensToLoad) {
-            const addr = await ContractService.getInstance().getContractAddress(
-              symbol as ContractName,
-            )
+            // initialTokensToLoad carries DISPLAY symbols; map to the contract
+            // identity for address resolution ("USDC" is the assertedToken's
+            // display symbol, not a ContractName).
+            const contractName: ContractName =
+              symbol === "USDC" ? "assertedToken" : (symbol as ContractName)
+            const addr = await ContractService.getInstance().getContractAddress(contractName)
             const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
             if (addr && constEntry) {
               initialTokens.push({
@@ -367,7 +370,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!usdcAddr) return
           const usdc = ASSET_CONSTANTS.USDC
           await loadAssets({
@@ -454,7 +457,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       refreshDebounceRef.current = setTimeout(async () => {
         if (cancelled) return
         try {
-          const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+          const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
           if (!usdcAddr) return
           const usdc = ASSET_CONSTANTS.USDC
           await loadAssets({

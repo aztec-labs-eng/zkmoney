@@ -67,7 +67,7 @@ export interface DeployOptions {
   includes?: DeployableContract[]
   /**
    * Skip these contracts (takes precedence over includes)
-   * Supports comma-separated values: ["USDC"]
+   * Supports comma-separated values: ["assertedToken"]
    */
   excludes?: DeployableContract[]
   /** Force redeploy even if contract already exists (default: false) */
@@ -86,17 +86,18 @@ export interface DeployOptions {
   // Token configuration
   // ─────────────────────────────────────────────────────────────
   /**
-   * Use pre-deployed token addresses instead of deploying new ones
-   * Useful when tokens are deployed by external parties
+   * Use a pre-deployed token address instead of deploying a new one.
+   * Useful when the consolidated assertedToken contract is deployed by an
+   * external party (oxide).
    */
   tokenAddresses?: {
-    USDC?: string
+    assertedToken?: string
   }
   /** Override the computed SponsoredFPC address for bootstrapping (e.g. Aztec team's announced address) */
   sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
-  /** Deploy specific tokens (e.g., ["USDC"]) — overrides deployLocalTokens */
+  /** Deploy specific tokens (e.g., ["assertedToken"]) — overrides deployLocalTokens */
   deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────
@@ -136,7 +137,7 @@ export interface DeployOptions {
 
   /**
    * Skip the post-deploy auto-refresh of paylink class ids that normally fires
-   * when USDC or emailRegistry is redeployed. Operator override only — leaving
+   * when the token (assertedToken) or emailRegistry is redeployed. Operator override only — leaving
    * stale class ids in @obsidion/core/constants will break paylink-email
    * assertions in mobile + email-registry until manually regenerated.
    */

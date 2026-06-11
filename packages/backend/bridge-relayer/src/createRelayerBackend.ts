@@ -382,14 +382,12 @@ export async function createRelayerBackend(
     }
   }
 
-  // Override contract addresses from config (registry may have stale addresses)
+  // Override contract addresses from config (registry may have stale addresses).
+  // Token and bridge are the same consolidated assertedToken contract — the
+  // legacy separate "USDC" registry write is gone with that contract identity.
   if (config.l2BridgeAddress) {
     await storage.setContractAddress("assertedToken", config.l2BridgeAddress)
     logger.info(`Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
-  }
-  if (config.l2TokenAddress) {
-    await storage.setContractAddress("USDC", config.l2TokenAddress)
-    logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
   // testnet+ pays L2 claim fees via the PasswordFPC (fail closed — never the drainable
@@ -526,7 +524,9 @@ export async function createRelayerBackend(
   if (config.l2TokenAddress) {
     try {
       const tokenAddr = config.l2TokenAddress!
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+      const tokenArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.assertedToken,
+      )
       const tokenInstance = await aztecNode.getContract(tokenAddr)
       if (tokenInstance) {
         await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })

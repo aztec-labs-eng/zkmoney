@@ -83,7 +83,7 @@ export default function SettingsScreen() {
   const fetchTokenDebug = useCallback(async () => {
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("USDC")
+      const usdcAddress = await contractService.getContractAddress("assertedToken")
       const fpcAddr = await contractService.getContractAddress("obsidionFPC")
       setTokenDebug({
         address: usdcAddress?.toString() ?? "not found",
@@ -102,7 +102,7 @@ export default function SettingsScreen() {
     setRefreshingBalance(true)
     try {
       const contractService = ContractService.getInstance()
-      const usdcAddress = await contractService.getContractAddress("USDC")
+      const usdcAddress = await contractService.getContractAddress("assertedToken")
       if (!usdcAddress) {
         console.warn("[Settings] USDC address not found")
         return

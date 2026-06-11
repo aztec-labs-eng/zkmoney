@@ -209,7 +209,7 @@ export class ContractService {
 
   /** Overlay value for a contract name, or undefined when none applies. */
   private async oxideOverlayAddress(contract: ContractName): Promise<AztecAddress | undefined> {
-    if (contract !== DEFAULT_CONTRACTS.assertedToken && contract !== DEFAULT_CONTRACTS.USDC) {
+    if (contract !== DEFAULT_CONTRACTS.assertedToken) {
       return undefined
     }
     const tuple = await this.resolveOxideTuple()
@@ -516,9 +516,7 @@ export class ContractService {
     // iterating all addresses may see a mixed raw/overlaid view.
     const overlaid = AztecAddress.fromString(tuple.l2Token)
     return Array.from(contractAddressMap.entries()).map(([name, address]) =>
-      name === DEFAULT_CONTRACTS.assertedToken || name === DEFAULT_CONTRACTS.USDC
-        ? overlaid
-        : address,
+      name === DEFAULT_CONTRACTS.assertedToken ? overlaid : address,
     )
   }
 

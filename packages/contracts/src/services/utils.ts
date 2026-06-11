@@ -34,11 +34,6 @@ export const getHardcodedArtifact = async (
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
     artifactJson = IdentityRegistryContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.USDC) {
-    // USDC resolves to the vendored AssertedTokenContract artifact;
-    // there is no separate token contract per asset.
-    artifactJson = AssertedTokenContractArtifactJson
-  }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }

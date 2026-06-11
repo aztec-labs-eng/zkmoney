@@ -1045,10 +1045,8 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
  * recompile reads. No profile (sandbox / mainnet) → guard skipped, behavior
  * byte-identical to before.
  *
- * Checks BOTH the USDC and assertedToken slots while both exist — the
- * recompile reads USDC today, so a file where one slot is fresh and the
- * other stale must fail. (The USDC slot and this dual check collapse to
- * assertedToken-only when the USDC contract identity is removed.)
+ * Checks the assertedToken slot — the single token contract identity
+ * (the legacy USDC slot/identity was removed; "USDC" is a display symbol).
  */
 async function assertPaylinkTokenFreshAgainstManifest(
   network: Network,
@@ -1083,7 +1081,7 @@ async function assertPaylinkTokenFreshAgainstManifest(
     )
   }
 
-  for (const slot of ["USDC", "assertedToken"] as const) {
+  for (const slot of ["assertedToken"] as const) {
     const fileValue: unknown = versionData[slot]?.address?.[network]
     if (typeof fileValue === "string" && fileValue !== "" && fileValue !== manifestL2Token) {
       throw new Error(
@@ -1115,17 +1113,18 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
     throw new Error(`No data for version ${version} in registry`)
   }
 
-  const usdcAddress = (versionData.USDC as any)?.address?.[network]
+  // U9: the consolidated assertedToken slot is the single token source.
+  const usdcAddress = (versionData.assertedToken as any)?.address?.[network]
   const emailRegistryAddr = (versionData.emailRegistry as any)?.address?.[network]
 
   if (!usdcAddress) {
-    throw new Error(`No USDC address found in registry for ${network}/${version}`)
+    throw new Error(`No assertedToken address found in registry for ${network}/${version}`)
   }
 
   // Abort before any compile work if the file's token slots disagree with
   // oxide's live manifest (an oxide-initiated roll the file hasn't synced).
   await assertPaylinkTokenFreshAgainstManifest(network, versionData as Record<string, any>)
-  console.log(`   USDC address: ${usdcAddress}`)
+  console.log(`   Token (assertedToken) address: ${usdcAddress}`)
   if (emailRegistryAddr) {
     console.log(`   Email registry address: ${emailRegistryAddr}`)
   }
@@ -1187,6 +1186,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Early return: recompile paylinks offline (no wallet/PXE/on-chain)
   if (options.recompilePaylinks) {
     return recompilePaylinksOffline(options)
+  }
+
+  // Validate operator input BEFORE any side effects (wallet/PXE creation,
+  // admin registry writes, FPC deploys). The only deployable token is the
+  // consolidated assertedToken — "--tokens USDC" must abort the whole run
+  // here, not midway through Step F with earlier steps already applied.
+  const KNOWN_TOKEN_NAMES = new Set(["assertedtoken"])
+  for (const t of options.deployTokens ?? []) {
+    if (!KNOWN_TOKEN_NAMES.has(t.toLowerCase())) {
+      throw new Error(
+        `Unknown token "${t}" in --tokens. The only deployable token is "assertedToken" ` +
+          `(the consolidated bridge/token contract; the legacy "USDC" identity was removed).`,
+      )
+    }
   }
 
   const { network, version } = options
@@ -2050,36 +2063,35 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // F. Token Deployments
   // ─────────────────────────────────────────────────────────────
 
+  // Token names were validated at the top of deployContracts (before any
+  // side effects). Step F also fires when --includes names assertedToken,
+  // so a scoped include can't silently skip the token deploy.
+  const includesAssertedToken = options.includes?.includes(
+    DEFAULT_CONTRACTS.assertedToken as DeployableContract,
+  )
   const shouldDeployTokens =
-    options.deployLocalTokens || (options.deployTokens && options.deployTokens.length > 0)
-  const tokensToDeploySet = options.deployTokens
-    ? new Set(options.deployTokens.map((t) => t.toUpperCase()))
-    : null
+    options.deployLocalTokens ||
+    (options.deployTokens && options.deployTokens.length > 0) ||
+    includesAssertedToken
 
   if (shouldDeployTokens) {
-    console.log(
-      `\n📦 Step F: Deploying bridge + tokens${
-        tokensToDeploySet ? ` (${[...tokensToDeploySet].join(", ")})` : ""
-      }...`,
-    )
+    console.log(`\n📦 Step F: Deploying the consolidated bridge/token (assertedToken)...`)
 
     try {
       // Build send options with fee payment (uses bootstrap FPC if our FPC isn't deployed)
       const tokenSendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
 
-      // When force-redeploying, old USDC/bridge artifacts may not match the on-chain version.
+      // When force-redeploying, the old bridge artifact may not match the on-chain version.
       // Remove stale addresses so TokenService.create doesn't try to register them.
       if (options.forceRedeploy) {
-        await contractService.removeContract("USDC")
         await contractService.removeContract("assertedToken")
       }
 
-      // Deploy token bridge (minter for USDC).
+      // Deploy the consolidated token bridge (assertedToken).
       //
       // Use a dedicated TokenService instance bound to `assertedToken` so the
       // inherited `deployContract` writes the bridge address under the
-      // `assertedToken` registry key (U3 option (a)). A USDC-bound service is
-      // created separately below for `deployToken`.
+      // `assertedToken` registry key.
       const bridgeDeployService = await TokenService.create(
         wallet,
         adminAccount,
@@ -2125,52 +2137,30 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   Token Bridge already deployed at ${storedBridge}, skipping...`)
       }
 
-      // Deploy USDC with bridge as minter
-      const shouldDeployUsdc = !tokensToDeploySet || tokensToDeploySet.has("USDC")
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
-      const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
-
-      const existingUsdc = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
-      if (shouldDeployUsdc && (!existingUsdc || options.forceRedeploy)) {
-        const { EthAddress } = await import("@aztec/aztec.js/addresses")
-        const portalEthAddress = l1PortalAddress
-          ? EthAddress.fromString(l1PortalAddress)
-          : EthAddress.ZERO
-        // USDC deploy uses its own TokenService instance so the deployed
-        // address is saved under the "USDC" registry key.
-        const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
-        const deployed = await usdcService.deployToken(
-          portalEthAddress,
-          "USDC",
-          "USDC",
-          6,
-          { sendOptions: tokenSendOptions },
-        )
-        saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
-        results.push({
-          contractName: "USDC" as DeployableContract,
-          address: deployed.address.toString(),
-          artifactHash,
-          skipped: false,
-        })
-        console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
-      } else {
-        console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
-      }
+      // The legacy separate "USDC" token deploy is gone: token + bridge are
+      // the same consolidated assertedToken contract ("USDC" survives only as
+      // its display symbol). The bridge deploy above IS the token deploy.
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
       errors.push({ contractName: "tokens", error: errorMsg })
     }
   } else if (options.tokenAddresses) {
-    // Use pre-deployed token addresses
+    // Use a pre-deployed token address (consolidated assertedToken contract)
     console.log("\n📦 Step F: Registering pre-deployed tokens...")
 
-    const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    const tokenArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.assertedToken,
+    )
     const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
 
-    if (options.tokenAddresses.USDC) {
-      saveDeploymentProgress("USDC", options.tokenAddresses.USDC, artifactHash, options)
+    if (options.tokenAddresses.assertedToken) {
+      saveDeploymentProgress(
+        "assertedToken",
+        options.tokenAddresses.assertedToken,
+        artifactHash,
+        options,
+      )
     }
     console.log("   ✅ Token addresses registered")
   }
@@ -2303,7 +2293,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //    preserves prior values for paylinks not in this set.
   // ─────────────────────────────────────────────────────────────
 
-  const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+  // Paylink TOKEN_ADDRESS source: the consolidated assertedToken contract
+  // (the variable keeps its historical name; "USDC" is its display symbol).
+  const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
 
   // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
   const contractDirs: string[] = ["paylink_email", "paylink_direct"].filter((dir) => {
@@ -2402,18 +2394,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log("=".repeat(60))
 
   // ─────────────────────────────────────────────────────────────
-  // Post-deploy: auto-refresh paylink class ids when USDC or
-  // emailRegistry was redeployed. Both bake into paylink bytecode
-  // (TOKEN_ADDRESS in paylink_note lib, EMAIL_REGISTRY_ADDRESS in
-  // paylink_email/main.nr), so a redeploy of either changes every
-  // paylink class id. Skipping this leaves @obsidion/core/constants
-  // out of sync and breaks the mobile/email-registry assertions.
+  // Post-deploy: auto-refresh paylink class ids when the token
+  // (assertedToken) or emailRegistry was redeployed. Both bake into
+  // paylink bytecode (TOKEN_ADDRESS in paylink_note lib,
+  // EMAIL_REGISTRY_ADDRESS in paylink_email/main.nr), so a redeploy of
+  // either changes every paylink class id. Skipping this leaves
+  // @obsidion/core/constants out of sync and breaks the
+  // mobile/email-registry assertions.
   // ─────────────────────────────────────────────────────────────
-  const triggerNames = [DEFAULT_CONTRACTS.USDC, DEFAULT_CONTRACTS.emailRegistry] as string[]
+  const triggerNames = [DEFAULT_CONTRACTS.assertedToken, DEFAULT_CONTRACTS.emailRegistry] as string[]
   const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
   if (trigger && !options.allowStalePaylinkClassIds) {
     console.log(
-      "\n🔁 Auto-refresh: USDC/emailRegistry was redeployed; refreshing paylink class ids...",
+      "\n🔁 Auto-refresh: token/emailRegistry was redeployed; refreshing paylink class ids...",
     )
     await refreshZkJwtVkeyHash()
     const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]

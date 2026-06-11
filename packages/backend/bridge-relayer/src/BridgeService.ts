@@ -257,7 +257,7 @@ export class BridgeService extends ServiceContractBase {
     await this.contractService.registerContractWithAddress(bridgeAddress, "assertedToken")
 
     if (this.tokenAddress) {
-      await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
+      await this.contractService.registerContractWithAddress(this.tokenAddress, "assertedToken")
     }
   }
 

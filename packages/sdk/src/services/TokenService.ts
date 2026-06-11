@@ -58,7 +58,9 @@ export type TokenTransferEventClaims = {
  * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
  */
 const TOKEN_METADATA: Record<string, Omit<Token, "address">> = {
-  USDC: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
+  // "USDC" survives as the DISPLAY identity (name/symbol/decimals) of the
+  // consolidated assertedToken contract — it is no longer a ContractName.
+  assertedToken: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
 }
 
 const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
@@ -92,7 +94,7 @@ export class TokenService extends ServiceContractBase {
   public static async create(
     wallet: ObsidionWallet,
     account: Account,
-    tokenName: ContractName = "USDC",
+    tokenName: ContractName = "assertedToken",
     contractAddress?: AztecAddress,
     teeSigner?: TeeSigner,
     relayerUrl?: string,
@@ -686,16 +688,12 @@ export class TokenService extends ServiceContractBase {
    * Ported from the legacy `TokenBridgeService.deployBridge`.
    *
    * Registry-key concern: the inherited `ServiceBase.deployContract` writes
-   * the deployed address under `this.contractName`. Calling `deployBridge`
-   * on a `TokenService` instance constructed with `tokenName = "USDC"` would
-   * therefore save the bridge address under `"USDC"`, corrupting the USDC
-   * token cache. Option (a) was picked: callers construct a dedicated
-   * `TokenService` with `tokenName = DEFAULT_CONTRACTS.assertedToken` JUST
-   * for the bridge deploy, matching the backend's existing
-   * `assertedToken` / `USDC` split (`packages/backend/src/deploy.ts:1793` vs
-   * `:1838`). The method body therefore does NOT special-case anything — it
-   * relies on the caller having instantiated this `TokenService` with the
-   * right `tokenName`. U7 updates the call sites accordingly.
+   * the deployed address under `this.contractName`. With the legacy "USDC"
+   * contract identity removed, `assertedToken` is the only token
+   * ContractName — token and bridge are the same consolidated contract, so
+   * the historical token-cache-corruption hazard no longer exists. The
+   * method body does NOT special-case anything — it relies on the caller
+   * having instantiated this `TokenService` with the right `tokenName`.
    */
   public async deployBridge(
     portal: EthAddress,

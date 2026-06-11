@@ -19,10 +19,12 @@ export const networks = [Network.TESTNET, Network.SANDBOX]
 export const CONTRACT_SERVICE_VERSION = "0.0.1"
 
 export const DEFAULT_CONTRACTS = {
+  // The oxide-owned consolidated token+bridge contract. This is the ONLY
+  // token contract identity — "USDC" survives strictly as a display symbol
+  // (TOKEN_METADATA in TokenService, UI strings), never as a ContractName.
   assertedToken: "assertedToken",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
-  USDC: "USDC",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
@@ -41,7 +43,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.assertedToken,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
-  DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,

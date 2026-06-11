@@ -262,7 +262,8 @@ async function main() {
   // L2 addresses from ContractService (stored in versioned section of registry)
   await cs.fetchAddressesForRegistry()
   const l2BridgeAddr = await cs.getContractAddress("assertedToken")
-  const l2TokenAddr = await cs.getContractAddress("USDC")
+  // Token and bridge are the same consolidated assertedToken contract.
+  const l2TokenAddr = await cs.getContractAddress("assertedToken")
   const sponsoredFpcAddr = await cs.getContractAddress("sponsorFPC")
   // One tuple per boot (R3): every oxide-owned value above was read through
   // this instance's overlay; capture the SAME tuple so the signer wiring in

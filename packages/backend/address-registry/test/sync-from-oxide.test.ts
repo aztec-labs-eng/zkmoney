@@ -131,7 +131,9 @@ describe("applyOxideAddresses", () => {
     expect(out.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(out.l1Addresses.testnet.portal).toBe(L1_PORTAL)
     expect(out["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
-    expect(out["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+    // The legacy USDC entry (pre-cleanup last-good file) is left untouched —
+    // it is no longer a contract identity and nothing patches or reads it.
+    expect(out["0.0.1"].USDC.address.testnet).toBe("0xstale")
     expect(out.enclave).toBeUndefined()
   })
 
@@ -211,7 +213,7 @@ describe("syncFromOxide", () => {
     expect(written.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(written.l1Addresses.testnet.portal).toBe(L1_PORTAL)
     expect(written["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
-    expect(written["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+    expect(written["0.0.1"].USDC.address.testnet).toBe("0xstale") // legacy entry, untouched
     expect(written["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
     expect(written.enclave).toBeUndefined()
     // no temp file left behind

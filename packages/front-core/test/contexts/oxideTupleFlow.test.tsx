@@ -199,9 +199,7 @@ describe("ContractServiceProvider oxide reconciliation", () => {
 
     await waitFor(() => expect(probe.current?.resetConfirmation.isOpen).toBe(true))
     expect(probe.current?.resetConfirmation.type).toBe("patch")
-    expect(probe.current?.resetConfirmation.contractsChanged).toEqual(
-      expect.arrayContaining(["USDC", "assertedToken"]),
-    )
+    expect(probe.current?.resetConfirmation.contractsChanged).toEqual(["assertedToken"])
     unmount()
   })
 
@@ -281,7 +279,6 @@ describe("ContractServiceProvider oxide reconciliation", () => {
     // performPatchVersionBump: storages cleared + stale contracts removed.
     expect(balanceClearMock).toHaveBeenCalled()
     expect(tokenClearMock).toHaveBeenCalled()
-    expect(removeContractMock).toHaveBeenCalledWith("USDC")
     expect(removeContractMock).toHaveBeenCalledWith("assertedToken")
     expect(setVersionMock).toHaveBeenCalled()
     // Mobile's module-level L1 copy is refreshed with overlay-aware values.
