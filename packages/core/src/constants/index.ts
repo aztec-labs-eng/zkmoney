@@ -70,7 +70,7 @@ export enum FPCPaymentType {
 }
 
 // Type-only import: erased at runtime; does not pull anything heavy.
-import type { ContractName } from "../types/index.js"
+import type { ContractName, OxideEnvProfile } from "../types/index.js"
 
 /**
  * Maps FPC payment type to the corresponding contract name
@@ -223,6 +223,28 @@ export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 export const ADDRESS_REGISTRY_URL =
   _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
+
+// ── Oxide env-registry ───────────────────────────────────────────────
+// Builds bake ONLY this pointer (manifest URL + pinned version key); the
+// oxide-owned values behind it (enclaveUrl, portal, token, l2Token) roll at
+// runtime and are fetched as one atomic tuple by OxideEnvRegistryClient in
+// @obsidion/contracts.
+//
+// "v4" is oxide's designated long-lived stable stream — the one the
+// currently deployed addresses/enclave already match. The manifest's other
+// keys (vtest, mitch, alvaro) are personal dev streams: never pin those,
+// and never follow "latest".
+//
+// dev.json must NEVER ship in a released binary — wallet-mobile's release
+// guard throws on it in non-dev builds. Switch this entry to staging.json
+// (and re-confirm its stream key) at the staging cutover.
+export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
+  [Network.TESTNET]: {
+    manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+    version: "v4",
+  },
+  // sandbox / mainnet: no manifest — the oxide code path never runs there.
+}
 
 // ── Service ports ────────────────────────────────────────────────────
 // Default ports for backend services. Each service composes
