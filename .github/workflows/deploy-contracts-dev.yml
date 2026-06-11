@@ -212,16 +212,11 @@ jobs:
         run: |
           set -euo pipefail
           args=(--network testnet --version "${{ inputs.version }}")
-          # --tokens assertedToken drives Step F (the consolidated bridge/token
-          # deploy — the legacy separate USDC contract identity is gone). It is
-          # gated ONLY on --tokens (not on --includes), so a scoped --includes
-          # run that omits assertedToken must NOT pass it — otherwise Step F
-          # runs against the existing assertedToken. Add it on a full deploy
-          # or when assertedToken is explicitly included.
+          # No token deploy flags here, ever: on testnet the token
+          # (assertedToken) is oxide-deployed — its registry slot is kept
+          # fresh by sync-from-oxide, and deploy.ts hard-rejects any token
+          # flag on non-sandbox networks.
           includes="${{ inputs.includes }}"
-          if [ -z "$includes" ] || [[ ",$includes," == *",assertedToken,"* ]]; then
-            args+=(--tokens assertedToken)
-          fi
           if [ -n "$includes" ]; then
             args+=(--includes "$includes")
           fi

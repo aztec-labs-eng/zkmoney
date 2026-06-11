@@ -44,8 +44,9 @@ deployed.
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy emailRegistry, obsidionAccount, etc.                                                |
-| F0   | L1 Factory     | Deploy the StealthDepositFactory — the only obsidion-owned L1 contract (requires `--deployL1`). The L1 token + TEEPortal are oxide-deployed; their addresses come from oxide's env-registry manifest / sync-from-oxide |
-| F    | Tokens         | Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken` |
+| F0   | L1 Bridge      | `--deployL1`: on **sandbox**, deploy the full local L1 stack (MockERC20, TEEPortal, StealthDepositFactory) + mint test tokens; on **testnet+**, deploy ONLY the StealthDepositFactory — token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
+| F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
+| F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
 | G    | Paylinks       | Patch Noir sources with assertedToken/emailRegistry addresses, compile, register classes   |
 
 ### `--recompilePaylinks` (offline mode)
@@ -72,9 +73,9 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `--includes`            | Comma-separated contracts to deploy                          | all                                        |
 | `--excludes`            | Comma-separated contracts to skip                            | none                                       |
 | `--force`               | Force redeploy even if exists                                | false                                      |
-| `--deployL1`            | Deploy the StealthDepositFactory (only obsidion-owned L1 contract) | false                                |
-| `--deployTokens`        | Deploy the consolidated L2 bridge/token (assertedToken)      | false                                      |
-| `--tokens`              | Deploy specific tokens (only `assertedToken` is valid)       | -                                          |
+| `--deployL1`            | Sandbox: full local L1 stack; testnet+: StealthDepositFactory only | false                                |
+| `--deployTokens`        | Deploy the consolidated L2 bridge/token (sandbox-only)       | false                                      |
+| `--tokens`              | Deploy specific tokens (only `assertedToken`; sandbox-only)  | -                                          |
 | `--nodeUrl`             | Aztec node URL                                               | per network                                |
 | `--l1RpcUrl`            | L1 RPC URL for fee bridging                                  | per network                                |
 | `--l1ChainId`           | L1 chain ID                                                  | per network                                |
