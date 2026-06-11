@@ -51,30 +51,25 @@
     <true/>
     <key>NSAppTransportSecurity</key>
     <dict>
+      <!--
+        INTERIM: arbitrary loads are enabled because the oxide TEE enclave
+        proxy serves plain HTTP on a ROLLING IP, resolved at runtime from
+        oxide's env-registry manifest. A per-IP NSExceptionDomains entry
+        (the previous approach) cannot follow a runtime-resolved address —
+        the first enclave roll would be ATS-blocked until an app rebuild,
+        defeating the runtime resolution entirely.
+
+        Blast radius is bounded app-side: a release-build guard in
+        src/config.ts asserts every NON-enclave outbound base URL is HTTPS,
+        so TLS is enforced where it can be.
+
+        Revert to NSAllowsArbitraryLoads=false (no exceptions needed) once
+        oxide fronts the enclaves with TLS on a stable hostname.
+      -->
       <key>NSAllowsArbitraryLoads</key>
-      <false/>
+      <true/>
       <key>NSAllowsLocalNetworking</key>
       <true/>
-      <!--
-        Targeted exception for the oxide-published TEE enclave proxy
-        (http://54.235.34.228:8080/rpc). The proxy serves plain HTTP today,
-        so iOS ATS would block the wallet's `RemoteTeeSigner.connect` call
-        with `[TypeError: Network request failed]` before the request
-        leaves the device. Targeted exception (not `NSAllowsArbitraryLoads`)
-        keeps the rest of the app on ATS defaults.
-
-        Remove this when oxide fronts the enclave with TLS.
-      -->
-      <key>NSExceptionDomains</key>
-      <dict>
-        <key>54.235.34.228</key>
-        <dict>
-          <key>NSExceptionAllowsInsecureHTTPLoads</key>
-          <true/>
-          <key>NSIncludesSubdomains</key>
-          <false/>
-        </dict>
-      </dict>
     </dict>
     <key>NSCameraUsageDescription</key>
     <string>zkMoney uses your camera to scan QR codes for payments and contacts.</string>
