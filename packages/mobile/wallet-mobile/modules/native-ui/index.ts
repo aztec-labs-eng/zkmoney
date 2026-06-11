@@ -599,13 +599,13 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   usertag: string
   /**
    * Usertags saved in the Keychain passkey-identity map, newest first.
-   * Non-empty hides the tag pill and populates the log-in account picker.
+   * Non-empty hides the tag pill and populates the log-in account picker;
+   * "Let's go" then logs in (React opens the picker) instead of creating.
    */
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
   onLetsGo?: () => void
-  onLogin?: () => void
   /** Fired when a row in the "Choose your account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
   /** Fired when the dimmed backdrop behind the account picker is tapped. */

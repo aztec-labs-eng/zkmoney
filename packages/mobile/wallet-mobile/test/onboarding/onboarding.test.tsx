@@ -132,8 +132,8 @@ vi.mock("../../modules/native-ui", () => ({
       <button data-testid="lets-go" onClick={props.onLetsGo}>
         lets go
       </button>
-      <button data-testid="login" onClick={props.onLogin}>
-        log in
+      <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
+        dismiss
       </button>
       {(props.savedUsertags ?? []).map((tag: string) => (
         <button
@@ -449,7 +449,8 @@ describe("OnboardingScreen login flow", () => {
       "account-old-tag",
     ])
 
-    fireEvent.click(screen.getByTestId("login"))
+    // With saved accounts, "Let's go" opens the picker instead of creating.
+    fireEvent.click(screen.getByTestId("lets-go"))
     expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
 
     fireEvent.click(screen.getByTestId("account-honk-goose"))
@@ -482,7 +483,7 @@ describe("OnboardingScreen login flow", () => {
     render(<OnboardingScreen />)
     await waitFor(() => expect(screen.getByTestId("account-old-tag")).toBeTruthy())
 
-    fireEvent.click(screen.getByTestId("login"))
+    fireEvent.click(screen.getByTestId("lets-go"))
     fireEvent.click(screen.getByTestId("account-old-tag"))
 
     await waitFor(() =>
@@ -502,7 +503,7 @@ describe("OnboardingScreen login flow", () => {
     render(<OnboardingScreen />)
     await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
 
-    fireEvent.click(screen.getByTestId("login"))
+    fireEvent.click(screen.getByTestId("lets-go"))
     fireEvent.click(screen.getByTestId("account-honk-goose"))
 
     await waitFor(() =>
@@ -512,20 +513,8 @@ describe("OnboardingScreen login flow", () => {
     expect(mocks.routerReplace).not.toHaveBeenCalled()
   })
 
-  it("keeps the Log in link a no-op when no accounts are saved", async () => {
+  it("creates a fresh account via Let's go when no accounts are saved", async () => {
     render(<OnboardingScreen />)
-
-    fireEvent.click(screen.getByTestId("login"))
-
-    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
-    expect(mocks.createAccount).not.toHaveBeenCalled()
-  })
-
-  it("still claims the generated tag via Let's go when saved accounts exist", async () => {
-    seedSavedAccounts()
-
-    render(<OnboardingScreen />)
-    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
 
     fireEvent.click(screen.getByTestId("lets-go"))
 
@@ -536,7 +525,24 @@ describe("OnboardingScreen login flow", () => {
       expect.any(Function),
       "Mobile Account",
     )
-    const [register] = registerCalls()
-    expect(register?.body).toMatchObject({ tag: "honk-goose" })
+  })
+
+  it("never creates a passkey while saved accounts exist; dismissing the picker re-arms it", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+    expect(registerCalls()).toHaveLength(0)
   })
 })

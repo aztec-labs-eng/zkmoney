@@ -71,6 +71,14 @@ export default function OnboardingScreen() {
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
     setErrorMessage("")
+    // Saved logins exist: "Let's go" means "log back in" — open the account
+    // picker instead of creating a fresh passkey. (accountRef is only set by
+    // the creation flow below, which is unreachable while accounts are saved,
+    // but guard anyway so a half-finished creation retry keeps creating.)
+    if (savedAccounts.length > 0 && !accountRef.current) {
+      setPhase("chooseAccount")
+      return
+    }
     try {
       let account = accountRef.current
       if (!account) {
@@ -121,17 +129,7 @@ export default function OnboardingScreen() {
       setErrorMessage(err instanceof Error ? err.message : fallback)
       setPhase("idle")
     }
-  }, [phase, createAccount, registerAvailableTag, usertag])
-
-  const handleLogin = useCallback(() => {
-    if (phase !== "idle") return
-    if (savedAccounts.length === 0) {
-      console.warn("[Onboarding] log in tapped but no saved accounts in keychain")
-      return
-    }
-    setErrorMessage("")
-    setPhase("chooseAccount")
-  }, [phase, savedAccounts])
+  }, [phase, savedAccounts, createAccount, registerAvailableTag, usertag])
 
   const handleDismissAccountPicker = useCallback(() => {
     if (phase === "chooseAccount") setPhase("idle")
@@ -191,7 +189,6 @@ export default function OnboardingScreen() {
           phase={phase}
           errorMessage={errorMessage}
           onLetsGo={handleLetsGo}
-          onLogin={handleLogin}
           onSelectAccount={handleSelectAccount}
           onDismissAccountPicker={handleDismissAccountPicker}
         />

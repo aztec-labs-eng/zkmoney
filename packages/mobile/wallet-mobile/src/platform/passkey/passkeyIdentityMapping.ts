@@ -14,7 +14,12 @@ export async function recordPasskeyIdentityMapping(patch: {
   try {
     const webauthnData = await AccountStorage.get().getWebAuthnDataForCurrentAccount()
     if (!webauthnData?.credentialId) return
-    await PasskeyIdentityMapStore.get().upsert(webauthnData.credentialId, patch)
+    // Always carry the credential pubkey along: it lets the next login on
+    // this credential resolve the pubkey with a single passkey assertion.
+    await PasskeyIdentityMapStore.get().upsert(webauthnData.credentialId, {
+      ...patch,
+      pubkey: webauthnData.pubkey,
+    })
   } catch (err) {
     console.warn("[PasskeyIdentityMap] failed to record mapping:", err)
   }

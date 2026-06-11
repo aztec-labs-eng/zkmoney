@@ -39,6 +39,23 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry).toMatchObject({ usertag: "alice", l2Address: "0xabc" })
   })
 
+  it("normalizes the pubkey (strips 0x, lowercases) and merges it like other fields", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("cred-1", { l2Address: "0xABC", pubkey: "0x" + "AB".repeat(64) })
+    expect((await store.lookup("cred-1"))?.pubkey).toBe("ab".repeat(64))
+
+    // A pubkey-less patch keeps the stored pubkey.
+    await store.upsert("cred-1", { usertag: "alice" })
+    const entry = await store.lookup("cred-1")
+    expect(entry).toMatchObject({ usertag: "alice", pubkey: "ab".repeat(64) })
+
+    // Entries without a pubkey simply omit the field.
+    await store.upsert("cred-2", { usertag: "bob" })
+    expect((await store.lookup("cred-2"))?.pubkey).toBeUndefined()
+  })
+
   it("keeps independent entries for different credentials", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)

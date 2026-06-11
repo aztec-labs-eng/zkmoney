@@ -30,6 +30,7 @@ export interface IWebAuthnAPI {
   ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }>
   recoverWebauthnCredential(
     credentialId?: string,
+    expectedPublicKey?: string,
   ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }>
   guessPublicKeys(
     credentialId?: string,
@@ -136,16 +137,41 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   }
 
   /**
-   * Recover a WebAuthn credential by signing twice and finding the intersection
-   * of possible public keys.
+   * Recover a WebAuthn credential's public key. Signature recovery on one
+   * assertion yields two candidate keys; a second assertion's intersection
+   * pins the real one — at the cost of a second passkey system prompt.
+   *
+   * Pass `expectedPublicKey` (e.g. from the synced passkey-identity map) to
+   * skip the second prompt: the matching candidate from a single assertion is
+   * the key. Falls back to the two-assertion intersection if the expected key
+   * matches neither candidate (stale map entry).
    */
   async recoverWebauthnCredential(
     credentialId?: string,
+    expectedPublicKey?: string,
   ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }> {
-    // Both assertions evaluate the MSK PRF; either output works (they are
+    // All assertions evaluate the MSK PRF; any output works (they are
     // identical for the same credential + salt).
     const firstPair = await this.guessPublicKeys(credentialId, true)
     credentialId = credentialId ?? firstPair.signature.raw.id
+
+    if (expectedPublicKey) {
+      const expected = normalizePubkeyHex(expectedPublicKey)
+      const match = firstPair.publicKeys.find((pk) => normalizePubkeyHex(pk) === expected)
+      if (match) {
+        return {
+          publicKey: match,
+          id: credentialId,
+          userHandle: firstPair.userHandle,
+          prfOutput: firstPair.prfOutput,
+        }
+      }
+      console.warn(
+        "[PasskeyAPIMobile] expected public key matches neither recovered candidate; " +
+          "falling back to two-assertion recovery",
+      )
+    }
+
     const secondPair = await this.guessPublicKeys(credentialId, true)
 
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
@@ -331,6 +357,11 @@ function base64UrlDecode(str: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
+}
+
+/** Lowercase, no 0x prefix — for pubkey comparison across storage formats. */
+function normalizePubkeyHex(pubkey: string): string {
+  return (pubkey.startsWith("0x") ? pubkey.slice(2) : pubkey).toLowerCase()
 }
 
 function bytesToHex(bytes: Uint8Array): string {

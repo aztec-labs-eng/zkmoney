@@ -60,6 +60,7 @@ const createNewWebauthnCredentialMock = vi.fn(
 const recoverWebauthnCredentialMock = vi.fn(
   async (
     _credentialId?: string,
+    _expectedPublicKey?: string,
   ): Promise<{ id: string; publicKey: string; userHandle: string; prfOutput?: Uint8Array }> => ({
     id: "recovered-credential-id",
     publicKey: "0x" + "bb".repeat(64),
@@ -70,8 +71,19 @@ vi.mock("../src/platform/passkey/PasskeyAPIMobile", () => ({
   PasskeyAPIMobile: class {
     createNewWebauthnCredential = (accountName: string) =>
       createNewWebauthnCredentialMock(accountName)
-    recoverWebauthnCredential = (credentialId?: string) =>
-      recoverWebauthnCredentialMock(credentialId)
+    recoverWebauthnCredential = (credentialId?: string, expectedPublicKey?: string) =>
+      recoverWebauthnCredentialMock(credentialId, expectedPublicKey)
+  },
+}))
+
+// recoverPasskey consults the synced identity map for the credential's
+// stored pubkey (single-prompt login).
+const identityMapLookupMock = vi.fn(
+  async (_credentialId: string): Promise<{ pubkey?: string } | null> => null,
+)
+vi.mock("../src/platform/passkey/PasskeyIdentityMapStore", () => ({
+  PasskeyIdentityMapStore: {
+    get: () => ({ lookup: (credentialId: string) => identityMapLookupMock(credentialId) }),
   },
 }))
 
@@ -106,6 +118,8 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       publicKey: "0x" + "bb".repeat(64),
       userHandle: "0x",
     })
+    identityMapLookupMock.mockReset()
+    identityMapLookupMock.mockResolvedValue(null)
   })
 
   describe("createPasskey", () => {
@@ -170,7 +184,10 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
 
       const result = await svc.recoverPasskey("recovered-credential-id")
 
-      expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith("recovered-credential-id")
+      expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith(
+        "recovered-credential-id",
+        undefined,
+      )
       expect(result.secretKey.toString()).toBe(PRF_DERIVED_HEX)
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
       expect(storeMasterSecretMock).toHaveBeenCalledWith(PRF_DERIVED_HEX)
@@ -181,6 +198,45 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       const fr = await svc.getSecretKey()
       expect(fr?.toString()).toBe(PRF_DERIVED_HEX)
       expect(loadMasterSecretMock).toHaveBeenCalledTimes(0)
+    })
+
+    it("passes the identity map's stored pubkey through for single-prompt recovery", async () => {
+      const storedPubkey = "cd".repeat(64)
+      identityMapLookupMock.mockResolvedValue({ pubkey: storedPubkey })
+      recoverWebauthnCredentialMock.mockResolvedValue({
+        id: "recovered-credential-id",
+        publicKey: "0x" + storedPubkey,
+        userHandle: "0x",
+        prfOutput: PRF_BYTES,
+      })
+      const svc = new MobileAlphaAuthService()
+
+      await svc.recoverPasskey("recovered-credential-id")
+
+      expect(identityMapLookupMock).toHaveBeenCalledWith("recovered-credential-id")
+      expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith(
+        "recovered-credential-id",
+        storedPubkey,
+      )
+    })
+
+    it("tolerates an identity map read failure (falls back to two-assertion recovery)", async () => {
+      identityMapLookupMock.mockRejectedValue(new Error("keychain unavailable"))
+      recoverWebauthnCredentialMock.mockResolvedValue({
+        id: "recovered-credential-id",
+        publicKey: "0x" + "bb".repeat(64),
+        userHandle: "0x",
+        prfOutput: PRF_BYTES,
+      })
+      const svc = new MobileAlphaAuthService()
+
+      const result = await svc.recoverPasskey("recovered-credential-id")
+
+      expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith(
+        "recovered-credential-id",
+        undefined,
+      )
+      expect(result.secretKey.toString()).toBe(PRF_DERIVED_HEX)
     })
 
     it("without PRF: throws — there is deliberately no local fallback", async () => {

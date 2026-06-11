@@ -3,6 +3,13 @@ import { SecurePasskeyIdentityMap } from "@obsidion/react-native-keys"
 export interface PasskeyIdentityEntry {
   usertag: string
   l2Address: string
+  /**
+   * Uncompressed P-256 credential public key (x || y, 128 lowercase hex
+   * chars, no 0x). Lets login recover the pubkey with a single passkey
+   * assertion instead of two — signature recovery yields two candidates and
+   * this picks the right one. Absent on entries written before it existed.
+   */
+  pubkey?: string
   updatedAt: number
 }
 
@@ -21,6 +28,13 @@ export interface IPasskeyIdentityMapBackend {
 }
 
 const EMPTY_DOCUMENT: PasskeyIdentityMapDocument = { version: 1, entries: {} }
+
+/** Lowercase, no 0x prefix; undefined for absent/empty values. */
+function normalizePubkeyHex(pubkey: string | undefined): string | undefined {
+  if (!pubkey) return undefined
+  const stripped = pubkey.startsWith("0x") ? pubkey.slice(2) : pubkey
+  return stripped ? stripped.toLowerCase() : undefined
+}
 
 /**
  * Synced Keychain map: passkey credentialId -> { usertag, l2Address }.
@@ -55,14 +69,16 @@ export class PasskeyIdentityMapStore {
    */
   async upsert(
     credentialId: string,
-    patch: { usertag?: string; l2Address?: string },
+    patch: { usertag?: string; l2Address?: string; pubkey?: string },
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const doc = await this.read()
       const previous = doc.entries[credentialId]
+      const pubkey = normalizePubkeyHex(patch.pubkey) ?? previous?.pubkey
       doc.entries[credentialId] = {
         usertag: patch.usertag ?? previous?.usertag ?? "",
         l2Address: (patch.l2Address ?? previous?.l2Address ?? "").toLowerCase(),
+        ...(pubkey ? { pubkey } : {}),
         updatedAt: Date.now(),
       }
       await this.backend.storePasskeyIdentityMap(JSON.stringify(doc))

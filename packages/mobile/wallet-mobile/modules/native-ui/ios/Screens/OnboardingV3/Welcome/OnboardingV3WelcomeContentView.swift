@@ -2,16 +2,17 @@ import SwiftUI
 
 /// New-onboarding welcome screen (Figma 6987:10917 / 6987:11037 / 6986:10565;
 /// log-in flow 6987:10650 / 6987:10671 / 6999:11183).
-/// Shows the pre-generated random usertag and drives the passkey-creation flow:
-/// `phase != .idle` dims the screen and presents a dark bottom sheet — the
-/// account picker for `.chooseAccount`, the progress sheet otherwise (the iOS
-/// passkey system sheet renders on top of it during `creatingAccount` /
-/// `loggingIn`). When `savedUsertags` is non-empty the tag pill is hidden:
-/// the user likely wants to log in, so we don't promise a fresh tag.
+/// Shows the pre-generated random usertag and drives the single "Let's go"
+/// button: React opens the account picker when `savedUsertags` is non-empty
+/// (log back in) and creates a fresh passkey otherwise. `phase != .idle` dims
+/// the screen and presents a dark bottom sheet — the account picker for
+/// `.chooseAccount`, the progress sheet otherwise (the iOS passkey system
+/// sheet renders on top of it during `creatingAccount` / `loggingIn`). When
+/// `savedUsertags` is non-empty the tag pill is also hidden: we won't create
+/// a fresh tag, so we don't promise one.
 struct OnboardingV3WelcomeContentView: View {
     @ObservedObject var viewModel: OnboardingV3WelcomeViewModel
     var onLetsGo: (() -> Void)?
-    var onLogin: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onDismissAccountPicker: (() -> Void)?
 
@@ -78,26 +79,12 @@ struct OnboardingV3WelcomeContentView: View {
 
                 Spacer(minLength: 0)
 
-                VStack(spacing: 24) {
-                    PrimaryGradientButton(
-                        title: "Let's go",
-                        trailingIcon: "arrow.right",
-                        isLoading: isBusy
-                    ) { onLetsGo?() }
-
-                    Button(action: { onLogin?() }) {
-                        HStack(spacing: 4) {
-                            Text("I already have an account")
-                                .font(.scaledSen(12, weight: .regular, relativeTo: .caption))
-                                .foregroundColor(AppTheme.secondaryText)
-                            Text("Log in")
-                                .font(.scaledSen(12, weight: .bold, relativeTo: .caption))
-                                .foregroundColor(Color(hex: "#FDFDFD"))
-                        }
-                        .padding(.vertical, 4)
-                    }
-                }
-                .frame(width: 354)
+                PrimaryGradientButton(
+                    title: "Let's go",
+                    trailingIcon: "arrow.right",
+                    isLoading: isBusy
+                ) { onLetsGo?() }
+                    .frame(width: 354)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
@@ -346,8 +333,7 @@ private struct OnboardingV3AccountPickerSheet: View {
     vm.usertag = "honktheg00se"
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
-        onLetsGo: { print("lets_go") },
-        onLogin: { print("login") }
+        onLetsGo: { print("lets_go") }
     )
 }
 
@@ -378,8 +364,7 @@ private struct OnboardingV3AccountPickerSheet: View {
     vm.savedUsertags = ["honktheg00se", "cyphergirl", "test1"]
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
-        onLetsGo: { print("lets_go") },
-        onLogin: { print("login") }
+        onLetsGo: { print("lets_go") }
     )
 }
 

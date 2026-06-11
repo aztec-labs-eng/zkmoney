@@ -6,7 +6,6 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     private var hostingController: UIHostingController<OnboardingV3WelcomeContentView>?
 
     let onLetsGo = EventDispatcher()
-    let onLogin = EventDispatcher()
     let onSelectAccount = EventDispatcher()
     let onDismissAccountPicker = EventDispatcher()
 
@@ -16,7 +15,6 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
             let contentView = OnboardingV3WelcomeContentView(
                 viewModel: viewModel,
                 onLetsGo: { [weak self] in self?.onLetsGo() },
-                onLogin: { [weak self] in self?.onLogin() },
                 onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() }
             )

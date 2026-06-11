@@ -699,3 +699,30 @@ different salt silently derives a different wallet):
   "unproven/future" — needs updating to reflect this implementation.
 - App Attest is not re-run on login; if a future tag *update* requires a fresh attest key on
   the reinstalled app, that flow must handle re-attestation itself.
+
+## Implementation deltas — UX feedback round (2026-06-11)
+
+Three issues reported after on-device testing:
+
+- **Single "Let's go" button.** The "I already have an account / Log in" link is gone.
+  "Let's go" now branches in React (`handleLetsGo`): saved usertags in the identity map →
+  open the "Choose your account" picker; none → passkey-creation flow. This also fixes the
+  bug where "Let's go" triggered passkey creation in the login variant of the screen.
+  Removed `onLogin` end-to-end (ContentView, ExpoView, Module `Events`, `index.ts` props).
+  With saved accounts present, fresh-account creation is unreachable from this screen by
+  design.
+- **Single passkey prompt on login.** `recoverWebauthnCredential` needed TWO assertions
+  (= two Face ID sheets): P-256 signature recovery yields two candidate pubkeys per
+  assertion and the intersection of two assertions pinned the real one. Now the identity map
+  stores the credential's pubkey (`PasskeyIdentityEntry.pubkey`, lowercase hex x||y, written
+  by `recordPasskeyIdentityMapping` from AccountStorage at creation/tag-claim/login), and
+  `MobileAlphaAuthService.recoverPasskey` passes it as `expectedPublicKey` —
+  `recoverWebauthnCredential` then resolves from ONE assertion by picking the matching
+  candidate. Falls back to the old two-assertion intersection when the entry predates the
+  field or the stored key matches neither candidate. Cross-device: the pubkey rides the
+  iCloud-synced Keychain document, so first login on a second device is also single-prompt.
+- Tests: `test/platform/passkeyRecovery.test.ts` (new — assertion-count semantics),
+  pubkey normalization/merge in `PasskeyIdentityMapStore.test.ts`, pubkey threading +
+  map-failure tolerance in `MobileAlphaAuthService.prf.test.ts`, onboarding login tests
+  rewritten around the merged button (picker via "Let's go", dismiss re-arms, never creates
+  while saved accounts exist). Mobile suite: 543 passed / 2 skipped.

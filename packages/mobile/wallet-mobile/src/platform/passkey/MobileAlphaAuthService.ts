@@ -8,6 +8,7 @@ import {
 import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
+import { PasskeyIdentityMapStore } from "./PasskeyIdentityMapStore"
 import { deriveMskFromPrfOutput } from "./mskPrf"
 
 /**
@@ -265,7 +266,22 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     pubkey: string
   }> {
     const generation = this.clearGeneration
-    const credential = await this.passkeyAPI.recoverWebauthnCredential(credentialId)
+
+    // The synced identity map may already know this credential's pubkey
+    // (recorded at creation / previous logins). Passing it lets the recovery
+    // resolve the pubkey from a SINGLE passkey assertion instead of two —
+    // one Face ID sheet at login, not two. Best-effort: a missing entry just
+    // falls back to two-assertion recovery.
+    let expectedPubkey: string | undefined
+    if (credentialId) {
+      try {
+        expectedPubkey = (await PasskeyIdentityMapStore.get().lookup(credentialId))?.pubkey
+      } catch {
+        // tolerated — recovery works without it
+      }
+    }
+
+    const credential = await this.passkeyAPI.recoverWebauthnCredential(credentialId, expectedPubkey)
     const pubHex = credential.publicKey.startsWith("0x")
       ? credential.publicKey.slice(2)
       : credential.publicKey
