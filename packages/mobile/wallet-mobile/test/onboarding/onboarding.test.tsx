@@ -42,10 +42,17 @@ const mocks = vi.hoisted(() => {
   const attestForAccount = vi.fn(async () => undefined)
   const generate = vi.fn()
   const lookupResults = new Map<string, boolean>()
+  // l2Address (lowercase) -> tag returned by the gateway's /resolve-owner/.
+  const ownerTags = new Map<string, string>()
   const fetchCalls: Array<{ url: string; body?: Record<string, unknown> }> = []
   const identityEntries: Record<string, { usertag: string; l2Address: string; updatedAt: number }> =
     {}
   const recordPasskeyIdentityMapping = vi.fn(async () => undefined)
+  // Backing record for the AccountStorage mock (rename-after-login path).
+  const storedAccount = { current: { name: "Account 1" } as { name: string } | undefined }
+  const updateAccount = vi.fn(async (state: { name: string }) => {
+    storedAccount.current = state
+  })
   // Latest handler passed to useShakeOverride (null = default shake-to-reset).
   const shakeOverride = { handler: null as (() => void) | null }
   return {
@@ -67,9 +74,12 @@ const mocks = vi.hoisted(() => {
     attestForAccount,
     generate,
     lookupResults,
+    ownerTags,
     fetchCalls,
     identityEntries,
     recordPasskeyIdentityMapping,
+    storedAccount,
+    updateAccount,
     shakeOverride,
   }
 })
@@ -108,6 +118,12 @@ vi.mock("@obsidion/front-core", async () => {
   const actual = await vi.importActual<typeof import("../shims/frontCore")>("@obsidion/front-core")
   return {
     ...actual,
+    AccountStorage: {
+      get: () => ({
+        getAccount: async () => mocks.storedAccount.current,
+        updateAccount: mocks.updateAccount,
+      }),
+    },
     useAccountContext: () => ({
       createAccount: mocks.createAccount,
       obsidionAccount: mocks.accountState.obsidionAccount,
@@ -137,6 +153,9 @@ vi.mock("../../modules/native-ui", () => ({
       </button>
       <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
         dismiss
+      </button>
+      <button data-testid="show-all-passkeys" onClick={props.onShowAllPasskeys}>
+        show all passkeys
       </button>
       {(props.savedUsertags ?? []).map((tag: string) => (
         <button
@@ -263,6 +282,14 @@ function mockEnsGatewayFetch() {
         return jsonResponse({ tag: parsedBody?.tag }, 201)
       }
 
+      if (url.includes("/resolve-owner/")) {
+        const address = decodeURIComponent(url.split("/resolve-owner/")[1] ?? "")
+        return jsonResponse({
+          tag: mocks.ownerTags.get(address.toLowerCase()) ?? null,
+          xmtpAddress: null,
+        })
+      }
+
       return jsonResponse({ error: `unexpected URL: ${url}` }, 500)
     }),
   )
@@ -275,7 +302,9 @@ function registerCalls() {
 function resetSharedMocks() {
   mocks.accountState.obsidionAccount = undefined
   mocks.shakeOverride.handler = null
+  mocks.storedAccount.current = { name: "Account 1" }
   mocks.lookupResults.clear()
+  mocks.ownerTags.clear()
   mocks.fetchCalls.length = 0
   for (const key of Object.keys(mocks.identityEntries)) {
     delete mocks.identityEntries[key]
@@ -532,6 +561,99 @@ describe("OnboardingScreen login flow", () => {
     )
     expect(screen.queryByTestId("welcome-error")).toBeNull()
     expect(mocks.routerReplace).not.toHaveBeenCalled()
+  })
+
+  it("logs in via Show all passkeys and recovers the tag from the gateway", async () => {
+    seedSavedAccounts()
+
+    // The picked credential is unknown to the identity map: it derives an
+    // address absent from the saved list, and only the gateway knows its tag.
+    const unknownAddress = "0x" + "44".repeat(32)
+    mocks.createAccount.mockResolvedValueOnce({
+      ...mocks.account,
+      getAddress: () => ({ toString: () => unknownAddress }),
+    })
+    mocks.ownerTags.set(unknownAddress, "lost-tag")
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+
+    // No credentialId: the iOS sheet must list EVERY passkey for the app.
+    expect(mocks.createAccount).toHaveBeenCalledWith(true, "WEB_AUTHN", expect.any(Function))
+    expect(mocks.fetchCalls.map((call) => call.url)).toContain(
+      `${mocks.ensGatewayUrl}/resolve-owner/${encodeURIComponent(unknownAddress)}`,
+    )
+    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
+      l2Address: unknownAddress,
+      tag: "lost-tag",
+    })
+    // The map gets healed with the recovered tag.
+    expect(mocks.recordPasskeyIdentityMapping).toHaveBeenCalledWith({
+      l2Address: unknownAddress,
+      usertag: "lost-tag",
+    })
+    // The placeholder account name is patched so a future signing-key
+    // rotation labels its replacement passkey with the tag.
+    expect(mocks.updateAccount).toHaveBeenCalledWith(expect.objectContaining({ name: "@lost-tag" }))
+    expect(registerCalls()).toHaveLength(0)
+  })
+
+  it("matches the picked passkey to a saved account by address without a gateway lookup", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+
+    // mocks.account derives the honk-goose entry's address — resolved locally.
+    expect(mocks.recordCurrentWalletIdentityTag).toHaveBeenCalledWith({
+      l2Address: mocks.l2Address,
+      tag: "honk-goose",
+    })
+    expect(mocks.fetchCalls.map((call) => call.url)).not.toContain(
+      `${mocks.ensGatewayUrl}/resolve-owner/${encodeURIComponent(mocks.l2Address)}`,
+    )
+  })
+
+  it("returns to the picker when the all-passkeys prompt is cancelled", async () => {
+    seedSavedAccounts()
+    mocks.createAccount.mockRejectedValueOnce(new Error("UserCancelled"))
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount"),
+    )
+    expect(screen.queryByTestId("welcome-error")).toBeNull()
+    expect(mocks.routerReplace).not.toHaveBeenCalled()
+  })
+
+  it("ignores Show all passkeys while the picker is closed", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+    await act(async () => {})
+
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
   })
 
   it("creates a fresh account via Let's go when no accounts are saved", async () => {

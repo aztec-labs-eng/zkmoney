@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
 import { View, StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
-import { TagService, useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, TagService, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   NativeOnboardingV3TutorialView,
@@ -218,6 +218,63 @@ export default function OnboardingScreen() {
     [savedAccounts, phase, createAccount, router],
   )
 
+  // Escape hatch under the account picker: the identity map is a best-effort
+  // breadcrumb, so a credential can exist on the device without an entry (the
+  // Keychain write failed, or it predates the map). Logging in WITHOUT a
+  // credentialId leaves the WebAuthn allowCredentials list empty, which makes
+  // the iOS sheet list every passkey registered to the app — the user picks
+  // the missing one there.
+  const handleShowAllPasskeys = useCallback(async () => {
+    if (phase !== "chooseAccount") return
+    setErrorMessage("")
+    setPhase("loggingIn")
+    try {
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
+      if (!account) throw new Error("Could not log in to this account")
+
+      // Recover the picked credential's usertag: the saved list first (the
+      // map may know the ADDRESS under another credential), then a gateway
+      // reverse lookup. Best-effort — without a tag the user still lands
+      // home, where identity hydration retries the lookup.
+      const l2Address = account.getAddress().toString()
+      let usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
+      if (!usertag) {
+        try {
+          const tagService = new TagService(ENS_GATEWAY_URL)
+          usertag = (await tagService.resolveOwner(l2Address)).tag ?? undefined
+        } catch (err) {
+          console.warn("[Onboarding] reverse tag lookup failed:", err)
+        }
+      }
+
+      if (usertag) {
+        await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })
+        // createAccount stored a placeholder account name (the tag wasn't
+        // known before the user picked a credential). Patch it so a future
+        // signing-key rotation labels its replacement passkey "@<tag>".
+        try {
+          const storage = AccountStorage.get()
+          const stored = await storage.getAccount()
+          if (stored) await storage.updateAccount({ ...stored, name: `@${usertag}` })
+        } catch (err) {
+          console.warn("[Onboarding] failed to rename account after login:", err)
+        }
+      }
+      // Heal the map — this credential missing from it is the reason this
+      // path exists.
+      await recordPasskeyIdentityMapping({ l2Address, usertag })
+      router.replace("/(tabs)")
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not log in"
+      if (/cancel/i.test(message)) {
+        setPhase("chooseAccount")
+        return
+      }
+      setErrorMessage(message)
+      setPhase("idle")
+    }
+  }, [phase, createAccount, savedAccounts, router])
+
   const handleComplete = useCallback(() => {
     router.replace("/(tabs)")
   }, [router])
@@ -234,6 +291,7 @@ export default function OnboardingScreen() {
           onLetsGo={handleLetsGo}
           onSelectAccount={handleSelectAccount}
           onDismissAccountPicker={handleDismissAccountPicker}
+          onShowAllPasskeys={handleShowAllPasskeys}
         />
       )}
 

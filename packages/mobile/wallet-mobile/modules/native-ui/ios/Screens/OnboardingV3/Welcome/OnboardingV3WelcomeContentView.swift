@@ -15,6 +15,7 @@ struct OnboardingV3WelcomeContentView: View {
     var onLetsGo: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onDismissAccountPicker: (() -> Void)?
+    var onShowAllPasskeys: (() -> Void)?
 
     private var isBusy: Bool {
         switch viewModel.phase {
@@ -102,7 +103,8 @@ struct OnboardingV3WelcomeContentView: View {
                     if viewModel.phase == .chooseAccount {
                         OnboardingV3AccountPickerSheet(
                             usertags: viewModel.savedUsertags,
-                            onSelect: { onSelectAccount?($0) }
+                            onSelect: { onSelectAccount?($0) },
+                            onShowAllPasskeys: { onShowAllPasskeys?() }
                         )
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
@@ -254,10 +256,14 @@ private struct OnboardingV3ProgressSheet: View {
 // MARK: - Account picker bottom sheet
 
 /// "Choose your account" sheet (Figma 6987:10671) — one row per usertag saved
-/// in the synced Keychain passkey-identity map, newest first.
+/// in the synced Keychain passkey-identity map, newest first. The footer
+/// ("Show all passkeys") is the escape hatch for credentials the map is
+/// missing: it triggers a login with no credential constraint, so the iOS
+/// passkey sheet lists every passkey registered to the app.
 private struct OnboardingV3AccountPickerSheet: View {
     let usertags: [String]
     let onSelect: (String) -> Void
+    let onShowAllPasskeys: () -> Void
 
     private let tagGradient = LinearGradient(
         colors: [Color.white, Color(hex: "#DEDEDE")],
@@ -316,6 +322,17 @@ private struct OnboardingV3AccountPickerSheet: View {
                     }
                     .buttonStyle(.plain)
                 }
+
+                Button(action: onShowAllPasskeys) {
+                    (Text("Don't see your account? ")
+                        .foregroundColor(AppTheme.secondaryText)
+                        + Text("Show all passkeys")
+                            .foregroundColor(.white)
+                            .underline())
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 44)
             }
         }
         .padding(24)
@@ -376,7 +393,8 @@ private struct OnboardingV3AccountPickerSheet: View {
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
         onSelectAccount: { print("select \($0)") },
-        onDismissAccountPicker: { print("dismiss") }
+        onDismissAccountPicker: { print("dismiss") },
+        onShowAllPasskeys: { print("show all passkeys") }
     )
 }
 

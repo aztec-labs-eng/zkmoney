@@ -610,6 +610,13 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
   /** Fired when the dimmed backdrop behind the account picker is tapped. */
   onDismissAccountPicker?: () => void
+  /**
+   * Fired by the picker's "Show all passkeys" footer — the escape hatch for
+   * credentials missing from the identity map (and therefore from
+   * `savedUsertags`). React responds with an unconstrained passkey login, so
+   * the iOS sheet lists every passkey registered to the app.
+   */
+  onShowAllPasskeys?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────

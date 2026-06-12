@@ -5,7 +5,7 @@ public class NativeOnboardingV3WelcomeModule: Module {
         Name("NativeOnboardingV3Welcome")
 
         View(NativeOnboardingV3WelcomeExpoView.self) {
-            Events("onLetsGo", "onSelectAccount", "onDismissAccountPicker")
+            Events("onLetsGo", "onSelectAccount", "onDismissAccountPicker", "onShowAllPasskeys")
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.usertag = value
