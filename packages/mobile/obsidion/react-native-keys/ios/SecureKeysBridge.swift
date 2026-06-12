@@ -361,13 +361,12 @@ struct BigUInt: Comparable {
     
     // MARK: - Master Secret Key (MSK) APIs (callable from ObjC++)
     //
-    // The MSK is stored as a generic password item in the Keychain with
-    // kSecAttrSynchronizable = true (iCloud Keychain), falling back to a
-    // local item when iCloud Keychain is unavailable. Synchronizable items
-    // cannot carry a SecAccessControl (access-control-protected items never
-    // sync), so there is no item-level biometric gate; the MSK is a cache of
-    // the passkey-PRF derivation, and the passkey itself is the
-    // biometric-gated root of access.
+    // The MSK is stored as a device-local generic password item in the
+    // Keychain, gated by biometrics via SecAccessControl. Deliberately NOT
+    // synced: iCloud Keychain cannot sync access-control-protected items, and
+    // we prefer the biometric gate. Other devices re-derive the MSK from the
+    // passkey PRF on login instead. On simulator we skip the biometric flags
+    // since there is no real Secure Enclave / Face ID.
     
     /// Store MSK as UTF-8 data (caller passes hex string or any opaque string representation)
     @objc public func storeMasterSecret(value: String, completion: @escaping (Bool, NSError?) -> Void) {
@@ -691,40 +690,57 @@ struct BigUInt: Comparable {
     
     // MARK: - Private helpers for MSK storage
     
-    /// kSecAttrSynchronizableAny so reads and deletes match both the synced
-    /// item and a local item — either the fallback written when iCloud
-    /// Keychain was unavailable at store time, or a legacy device-local item
-    /// from before the MSK synced (replaced by the next store).
     private func masterSecretQueryBase() -> [String: Any] {
         NSLog("[SecureKeys] 🔍 masterSecretQueryBase called")
         return [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: mskService,
             kSecAttrAccount as String: mskAccount,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            // NOTE: For now we do NOT set kSecAttrSynchronizable to avoid
+            // errSecNotAvailable on devices without iCloud Keychain enabled.
+            // This can be revisited later for full multi-device sync.
         ]
     }
-
+    
+    private func makeMskAccessControl() throws -> SecAccessControl {
+        NSLog("[SecureKeys] 🔍 makeMskAccessControl called")
+        var accessError: Unmanaged<CFError>?
+        
+        #if targetEnvironment(simulator)
+        // Simulator has no real biometric / Secure Enclave; skip biometric flags
+        let flags: SecAccessControlCreateFlags = []
+        #else
+        // Require biometrics for MSK access on real devices
+        let flags: SecAccessControlCreateFlags = [.biometryAny]
+        #endif
+        
+        let accessControl = SecAccessControlCreateWithFlags(
+            kCFAllocatorDefault,
+            kSecAttrAccessibleWhenUnlocked,
+            flags,
+            &accessError
+        )
+        
+        if let error = accessError {
+            throw error.takeRetainedValue() as Error
+        }
+        
+        return accessControl!
+    }
+    
     /// Store MSK data in Keychain (overwrites any existing value)
     private func storeMasterSecretData(_ data: Data) throws {
         NSLog("[SecureKeys] 🔍 storeMasterSecretData called")
         // Delete any existing item first
         try deleteMasterSecretInternal()
-
+        
+        let accessControl = try makeMskAccessControl()
+        
         var query = masterSecretQueryBase()
-        query[kSecAttrSynchronizable as String] = kCFBooleanTrue
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
+        query[kSecAttrAccessControl as String] = accessControl
         query[kSecValueData as String] = data
-
-        var status = SecItemAdd(query as CFDictionary, nil)
-        if status == errSecNotAvailable {
-            // iCloud Keychain unavailable on this device — fall back to a
-            // local (non-synced) item so the MSK cache still works in this
-            // install. Reads use kSecAttrSynchronizableAny and find it.
-            NSLog("[SecureKeys] master secret: synced add failed (\(status.message)), retrying without sync")
-            query[kSecAttrSynchronizable as String] = kCFBooleanFalse
-            status = SecItemAdd(query as CFDictionary, nil)
-        }
+        
+        let status = SecItemAdd(query as CFDictionary, nil)
         NSLog("[SecureKeys] storeMasterSecretData status: \(status) (\(status.message))")
         guard status == errSecSuccess else {
             throw KeyStoreError("Unable to store master secret: \(status.message)")

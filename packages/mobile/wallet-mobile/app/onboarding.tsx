@@ -193,10 +193,9 @@ export default function OnboardingScreen() {
         )
         if (!account) throw new Error("Could not log in to this account")
 
-        // The MSK Keychain slot is single (last-writer-wins, iCloud-synced):
-        // a credential created under an older, since-overwritten MSK derives
-        // a different address. Block rather than landing the user in the
-        // wrong account.
+        // The MSK Keychain slot is single + device-local: a credential created
+        // under an older, since-overwritten MSK derives a different address.
+        // Block rather than landing the user in the wrong account.
         const l2Address = account.getAddress().toString()
         if (selected.l2Address && l2Address.toLowerCase() !== selected.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
