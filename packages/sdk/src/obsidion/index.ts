@@ -11,7 +11,6 @@ export * from "./ObsidionWallet.js"
 export * from "./ObsidionAlphaTestWallet.js"
 // Staged execution: the generic finalize-against-simulation primitive
 // consumed by `ObsidionWallet.sendTx` and produced by `buildTeeOperation`
-// (the oxide dispatch side). Zero oxide imports by design.
 export {
   InvalidEffectDeltasError,
   ProvenGasExceedsLimitsError,

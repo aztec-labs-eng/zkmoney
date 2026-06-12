@@ -47,10 +47,7 @@ function deferred<T>(): {
  * Used to wait for the wallet's `sendTx` to reach a known synchronous seam
  * (e.g. `pxe.proveTx` having been called) without artificial timing.
  */
-async function settleUntil(
-  predicate: () => boolean,
-  maxTicks = 20,
-): Promise<void> {
+async function settleUntil(predicate: () => boolean, maxTicks = 20): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (predicate()) return
     await Promise.resolve()
@@ -86,8 +83,6 @@ function buildStubWallet(opts?: {
   const stubProvenTx = {
     getOffchainEffects: () => [],
     publicInputs: {
-      // Pre-submission gas guard reads the proven tail's metered gas;
-      // empty is always within limits.
       gasUsed: Gas.empty(),
       constants: { anchorBlockHeader: { globalVariables: { timestamp: 0 } } },
     },

@@ -102,8 +102,6 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
   const stubProvenTxResult = {
     getOffchainEffects: () => [],
     publicInputs: {
-      // Pre-submission gas guard reads the proven tail's metered gas;
-      // empty is always within limits.
       gasUsed: Gas.empty(),
       constants: { anchorBlockHeader: { globalVariables: { timestamp: 0 } } },
     },
@@ -308,7 +306,9 @@ describe("ObsidionWallet.proveCancel — error paths", () => {
   it("rejects with NoPendingTxRecord when the store has no record", async () => {
     const build = buildStubWallet()
     await expect(
-      build.wallet.proveCancel("0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"),
+      build.wallet.proveCancel(
+        "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef",
+      ),
     ).rejects.toThrow(/NoPendingTxRecord/)
     expect(build.proveTxCallCount()).toBe(0)
   })
@@ -326,9 +326,7 @@ describe("ObsidionWallet.proveCancel — error paths", () => {
     await settleUntil(() => build.proveTxDeferreds.length >= 1)
 
     // Concurrent proveCancel must throw `LocalProvingInFlight`.
-    await expect(build.wallet.proveCancel(record.txHash)).rejects.toThrow(
-      /LocalProvingInFlight/,
-    )
+    await expect(build.wallet.proveCancel(record.txHash)).rejects.toThrow(/LocalProvingInFlight/)
 
     // Drain the original sendTx so the test's afterEach has nothing pending.
     build.proveTxDeferreds[0]!.resolve(undefined)

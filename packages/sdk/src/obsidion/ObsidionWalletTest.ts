@@ -82,7 +82,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
   ): Promise<ObsidionWalletTest> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
-      // Manual sync discipline — see `ObsidionWallet.create`.
       autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
@@ -92,8 +91,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
-    // Boot sync — see `ObsidionWallet.create`.
-    await syncPXE(pxe)
     return new ObsidionWalletTest(pxe, node, walletOpts)
   }
 
@@ -196,7 +193,8 @@ export class ObsidionWalletTest extends ObsidionWallet {
     // inject the sponsored fee payment method automatically
     if (!config.feePayer) {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
-      const maxFeesPerGas = config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
+      const maxFeesPerGas =
+        config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
       const fullGasSettings = GasSettings.fallback({ ...config.gasSettings, maxFeesPerGas })
 
       return {

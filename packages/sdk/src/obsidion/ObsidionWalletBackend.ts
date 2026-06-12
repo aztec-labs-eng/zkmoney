@@ -5,7 +5,7 @@ import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@azt
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWallet, syncPXE, type ObsidionWalletOptions } from "./ObsidionWallet.js"
+import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
@@ -64,7 +64,6 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   ): Promise<ObsidionWalletBackend> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
-      // Manual sync discipline — see `ObsidionWallet.create`.
       autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
@@ -75,8 +74,6 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
-    // Boot sync — see `ObsidionWallet.create`.
-    await syncPXE(pxe)
     return new ObsidionWalletBackend(pxe, node, walletOpts)
   }
 

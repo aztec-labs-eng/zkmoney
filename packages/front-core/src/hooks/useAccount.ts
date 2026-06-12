@@ -11,7 +11,6 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   proveTxWithProgress,
-  syncPXE,
 } from "@obsidion/sdk"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
@@ -292,14 +291,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 5. Submit directly to PXE (no signing key needed)
       updateStatus?.("Proving recovery transaction...")
-      // Manual PXE sync: recovery proves outside `wallet.sendTx`, so it owns
-      // its own sync. The recovery circuit reads the account's settled init
-      // nullifier — without a fresh anchor block the membership witness
-      // lookup fails with "Cannot find the leaf for nullifier".
-      await syncPXE(obsidionWallet.pxe)
-      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, {
-        scopes: [txRequest.origin],
-      })
+      const provenTx = await proveTxWithProgress(
+        obsidionWallet.pxe,
+        txRequest,
+        {
+          scopes: [txRequest.origin],
+        },
+        // Recovery proves outside `wallet.sendTx`, so the prove owns its
+        // sync: the recovery circuit reads the account's settled init
+        // nullifier, which needs a fresh anchor block.
+        { sync: true },
+      )
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 

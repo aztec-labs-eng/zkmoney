@@ -1,4 +1,4 @@
-import { ObsidionWallet, syncPXE, type ObsidionWalletOptions } from "./ObsidionWallet.js"
+import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import { DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -23,7 +23,6 @@ export class ObsidionAlphaTestWallet extends ObsidionWallet {
   ): Promise<ObsidionAlphaTestWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
-      // Manual sync discipline — see `ObsidionWallet.create`.
       autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
@@ -32,8 +31,6 @@ export class ObsidionAlphaTestWallet extends ObsidionWallet {
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
 
     const pxe = await createPXELazy(node, pxeConfig, options)
-    // Boot sync — see `ObsidionWallet.create`.
-    await syncPXE(pxe)
     return new ObsidionAlphaTestWallet(pxe, node, walletOpts)
   }
 

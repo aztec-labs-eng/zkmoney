@@ -71,8 +71,6 @@ function makeStubWallet(opts?: {
   const stubProvenTx = opts?.proveTxResult ?? {
     getOffchainEffects: () => [],
     publicInputs: {
-      // Pre-submission gas guard reads the proven tail's metered gas;
-      // empty is always within limits.
       gasUsed: Gas.empty(),
       constants: {
         anchorBlockHeader: { globalVariables: { timestamp: 0 } },

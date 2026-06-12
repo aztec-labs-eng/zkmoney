@@ -100,8 +100,6 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
   const stubProvenTxResult = {
     getOffchainEffects: () => [],
     publicInputs: {
-      // Pre-submission gas guard reads the proven tail's metered gas;
-      // empty is always within limits.
       gasUsed: Gas.empty(),
       constants: { anchorBlockHeader: { globalVariables: { timestamp: 0 } } },
     },
@@ -157,7 +155,12 @@ function buildStubWallet(opts: BuildOpts = {}): StubBuild {
   // `feePaymentMethodOptions`.
   ;(wallet as any).getAccountFromAddress = vi.fn(async () => ({
     createTxExecutionRequest: vi.fn(
-      async (payload: ExecutionPayload, gasSettings: GasSettings, chainInfo: any, executionOptions: any) => {
+      async (
+        payload: ExecutionPayload,
+        gasSettings: GasSettings,
+        chainInfo: any,
+        executionOptions: any,
+      ) => {
         capturedAccountCalls.push({ payload, gasSettings, chainInfo, executionOptions })
         return {
           _stub: "txRequest",
@@ -350,9 +353,9 @@ describe("ObsidionWallet.proveSpeedUp — error paths", () => {
   it("rejects with InvalidMultiplier when given an out-of-range multiplier (runtime check)", async () => {
     const build = buildStubWallet()
     const record = await seedRecord(build.store)
-    await expect(
-      build.wallet.proveSpeedUp(record.txHash, 2.5 as any),
-    ).rejects.toThrow(/InvalidMultiplier/)
+    await expect(build.wallet.proveSpeedUp(record.txHash, 2.5 as any)).rejects.toThrow(
+      /InvalidMultiplier/,
+    )
     expect(build.proveTxCallCount()).toBe(0)
   })
 })
@@ -417,9 +420,7 @@ describe("ObsidionWallet.proveSpeedUp — paylink ciphertext preservation", () =
     // (the ciphertext lives in a `HashedValues` here as bytes) plus capsules
     // and authWitnesses so we can assert deep-equality after round-trip.
     // We don't actually hash anything — `ExecutionPayload` is just a holder.
-    const paylinkCiphertextBytes = [
-      0x01, 0x02, 0x03, 0xff, 0xab, 0xcd, 0xde, 0xad, 0xbe, 0xef,
-    ]
+    const paylinkCiphertextBytes = [0x01, 0x02, 0x03, 0xff, 0xab, 0xcd, 0xde, 0xad, 0xbe, 0xef]
     // Use a marker object as a stand-in for a HashedValues / Capsule etc.
     // `ExecutionPayload` doesn't validate its own internals here — the
     // wallet's builder simply forwards the payload reference to the account
