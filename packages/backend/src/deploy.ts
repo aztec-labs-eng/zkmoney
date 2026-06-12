@@ -185,10 +185,14 @@ function checkpointRegistryToS3(registryPath: string, version: string): void {
     execFileSync(
       "aws",
       [
-        "s3", "cp", registryPath,
+        "s3",
+        "cp",
+        registryPath,
         `s3://${bucket}/addresses/${version}.json`,
-        "--content-type", "application/json",
-        "--cache-control", "no-store",
+        "--content-type",
+        "application/json",
+        "--cache-control",
+        "no-store",
       ],
       { stdio: ["ignore", "ignore", "pipe"] },
     )
@@ -298,44 +302,6 @@ function saveL1Addresses(
 
   writeFileSync(registryPath, JSON.stringify(registry, null, 2))
   console.log(`   📝 Saved L1 addresses for ${network} to registry`)
-}
-
-/**
- * Save paylink class ids to the registry under the version section, keyed by
- * network. Class ids are deploy outputs — tier-specific USDC/emailRegistry
- * addresses are baked into the paylink bytecode, so each tier's registry is
- * the only place they can live coherently. The core/constants snapshot
- * remains as a sandbox/local fallback until consumers migrate to reading
- * these from the registry.
- *
- * Safe alongside contract entries: loadRegistryIntoContractService only
- * consumes entries with an `address` field and skips this one.
- */
-function savePaylinkClassIds(
-  network: string,
-  classIds: Record<string, string>,
-  options: DeployOptions,
-): void {
-  const registryPath = options.registryPath || DEFAULT_REGISTRY_PATH
-
-  let registry: Record<string, any> = {}
-  try {
-    if (existsSync(registryPath)) {
-      registry = JSON.parse(readFileSync(registryPath, "utf8"))
-    }
-  } catch {
-    console.warn(`Could not read existing registry, creating new one`)
-  }
-
-  if (!registry[options.version]) {
-    registry[options.version] = {}
-  }
-  const section = (registry[options.version].paylinkClassIds ??= {})
-  section[network] = { ...section[network], ...classIds }
-
-  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
-  console.log(`   📝 Saved paylink class ids (${network}) to registry`)
-  checkpointRegistryToS3(registryPath, options.version)
 }
 
 /**
@@ -764,10 +730,25 @@ async function patchAndCompilePaylinks(
     newAddress: string
   }) => {
     const source = readFs(args.filePath, "utf-8")
-    if (!args.pattern.test(source)) {
+    const globalFlags = args.pattern.flags.includes("g")
+      ? args.pattern.flags
+      : args.pattern.flags + "g"
+    const matches = [...source.matchAll(new RegExp(args.pattern, globalFlags))]
+    if (matches.length === 0) {
       throw new Error(
         `patchAndCompilePaylinks: could not find ${args.label} declaration in ${args.filePath}. ` +
           `Expected pattern: ${args.pattern}. Did the Noir source format change?`,
+      )
+    }
+    // Exactly one match required: `replace` below patches only the first
+    // occurrence, so a second match (e.g. a commented-out old declaration)
+    // would leave the real global stale while the compile bakes the wrong
+    // address into every paylink artifact — undetectably, since the
+    // freshness checker reads the same first match.
+    if (matches.length > 1) {
+      throw new Error(
+        `patchAndCompilePaylinks: found ${matches.length} ${args.label} declarations in ` +
+          `${args.filePath} — expected exactly one. Remove the duplicate before recompiling.`,
       )
     }
     writeFs(args.filePath, source.replace(args.pattern, args.replacement))
@@ -926,7 +907,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
     { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
     { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" as ContractName },
-    { dir: "paylink_zkp_name", pascal: "PaylinkZkpName", key: "paylinkZKPName" as ContractName },
+    { dir: "paylink_zkp_name", pascal: "PaylinkZKPName", key: "paylinkZKPName" as ContractName },
   ]
   const TOKEN_ARTIFACT = resolve(
     repoRoot,
@@ -1078,7 +1059,9 @@ async function assertPaylinkTokenFreshAgainstManifest(
   console.log(`   🔎 Freshness guard: ${profile.manifestUrl} (version ${profile.version})`)
   const response = await fetch(profile.manifestUrl, { signal: AbortSignal.timeout(15_000) })
   if (!response.ok) {
-    throw new Error(`oxide manifest fetch failed: HTTP ${response.status} from ${profile.manifestUrl}`)
+    throw new Error(
+      `oxide manifest fetch failed: HTTP ${response.status} from ${profile.manifestUrl}`,
+    )
   }
   const manifest = (await response.json()) as any
   const manifestL2Token: unknown = manifest?.versions?.[profile.version]?.current?.l2Token
@@ -1146,7 +1129,6 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
-  savePaylinkClassIds(network, classIds, options)
   await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
@@ -1224,7 +1206,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
     if (tokenFlags.length > 0) {
       throw new Error(
-        `Token deployment is sandbox-only (got ${tokenFlags.join(", ")} on "${options.network}"). ` +
+        `Token deployment is sandbox-only (got ${tokenFlags.join(", ")} on "${
+          options.network
+        }"). ` +
           `On testnet+ the assertedToken is oxide-deployed; refresh the registry slot with ` +
           `\`pnpm sync\` in packages/backend/address-registry instead.`,
       )
@@ -1335,8 +1319,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     } else {
       // Anvil mnemonic is sandbox-only.
       const mnemonic =
-        options.l1Mnemonic ||
-        (network === Network.SANDBOX ? ANVIL_TEST_MNEMONIC : undefined)
+        options.l1Mnemonic || (network === Network.SANDBOX ? ANVIL_TEST_MNEMONIC : undefined)
       if (!mnemonic) {
         throw new Error(
           `L1 signer not configured for network=${network}. Provide L1_PRIVATE_KEY or ` +
@@ -1369,8 +1352,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     )
   }
 
-  const adminSecretKey =
-    options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
+  const adminSecretKey = options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
 
   const { adminAccount, adminAddress } = await bootstrapAdminAccount(
     wallet,
@@ -1591,9 +1573,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       !options.forceRedeploy &&
       obsidionFPCArtifactMatches
     ) {
-      console.log(
-        `\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`,
-      )
+      console.log(`\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`)
       results.push({
         contractName: DEFAULT_CONTRACTS.obsidionFPC,
         address: existingObsidionFPC.toString(),
@@ -1715,9 +1695,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       !options.forceRedeploy &&
       passwordFPCArtifactMatches
     ) {
-      console.log(
-        `\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`,
-      )
+      console.log(`\n📦 Step D3: PasswordFPC already exists at ${existingPasswordFPC}, skipping...`)
       // NOTE: artifact-hash idempotency does NOT detect a changed FPC_PASSWORD (the password is
       // an immutable constructor arg, not part of the artifact). If the secret was rotated,
       // redeploy with --force; otherwise the on-chain password will diverge from consumers'.
@@ -1989,7 +1967,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const needsL1Deploy = isSandbox ? !l1PortalAddress : !l1FactoryAddress
   if (options.deployL1 && needsL1Deploy) {
     console.log(
-      `\n📦 Step F0: Deploying ${isSandbox ? "local L1 bridge stack" : "StealthDepositFactory"} (${network})...`,
+      `\n📦 Step F0: Deploying ${
+        isSandbox ? "local L1 bridge stack" : "StealthDepositFactory"
+      } (${network})...`,
     )
 
     try {
@@ -2121,17 +2101,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       // Use a dedicated TokenService instance bound to `assertedToken` so the
       // inherited `deployContract` writes the bridge address under the
       // `assertedToken` registry key.
-      const bridgeDeployService = await TokenService.create(
-        wallet,
-        adminAccount,
-      )
+      const bridgeDeployService = await TokenService.create(wallet, adminAccount)
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.assertedToken,
       )
 
-      const storedBridge = await contractService.getContractAddress(
-        DEFAULT_CONTRACTS.assertedToken,
-      )
+      const storedBridge = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
       let bridgeAddress: AztecAddress | undefined
       if (!storedBridge || options.forceRedeploy) {
         const { EthAddress } = await import("@aztec/aztec.js/addresses")
@@ -2303,7 +2278,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
               AztecAddress.fromString(l2BridgeAddress),
             )
             console.log(
-              `   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(0, 10)}...)`,
+              `   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(
+                0,
+                10,
+              )}...)`,
             )
           }
         }
@@ -2367,10 +2345,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      // Persist class ids to the registry — the constants-snapshot rewrite
-      // below isn't durable on CI; the S3 upload is.
-      savePaylinkClassIds(network, classIds, options)
-
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
       // that compile paylinks but don't trigger the USDC/emailRegistry
       // auto-refresh hook leave the snapshot stale.
@@ -2433,7 +2407,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // @obsidion/core/constants out of sync and breaks the
   // mobile/email-registry assertions.
   // ─────────────────────────────────────────────────────────────
-  const triggerNames = [DEFAULT_CONTRACTS.assertedToken, DEFAULT_CONTRACTS.emailRegistry] as string[]
+  const triggerNames = [
+    DEFAULT_CONTRACTS.assertedToken,
+    DEFAULT_CONTRACTS.emailRegistry,
+  ] as string[]
   const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
   if (trigger && !options.allowStalePaylinkClassIds) {
     console.log(

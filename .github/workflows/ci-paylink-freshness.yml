@@ -1,0 +1,166 @@
+# CI drift guard for the paylink recompile pipeline.
+#
+# Paylink contracts hardcode the tier's token (TOKEN_ADDRESS in paylink_note)
+# and email registry (EMAIL_REGISTRY_ADDRESS in paylink_email) as Noir
+# globals, so every paylink class id is a function of those addresses. The
+# pipeline stages — Noir source → compiled artifacts → EXPECTED_PAYLINK_CLASS_IDS
+# in @obsidion/core/constants → deployed-contracts.json → live oxide manifest —
+# only stay in sync when `--recompilePaylinks` is re-run after a token /
+# emailRegistry redeploy. Forgetting surfaces as "Unexpected class ID" at
+# paylink claim time on TestFlight; this guard turns it into a red check.
+#
+# Checks (packages/backend/scripts/check-paylink-freshness.ts):
+#   A. Noir source addresses == deployed-contracts.json testnet slots
+#   C. class ids recomputed from committed artifacts == EXPECTED_PAYLINK_CLASS_IDS
+#   B. (scheduled only) deployed-contracts.json assertedToken == live oxide
+#      manifest `l2Token` for the pinned stream — red means oxide redeployed
+#      and the repo hasn't been synced. Never blocks PRs.
+#
+# Scope: address/constants freshness only. A non-address Noir edit without an
+# artifact rebuild passes A+C by design (no compile happens here).
+#
+# How to fix a failure (A or C):
+#   cd packages/backend && pnpm run:deploy:testnet --version 0.0.1 --recompilePaylinks
+#   then commit the patched Noir sources + regenerated artifacts + constants.
+# For B: run the registry sync first (packages/backend/address-registry,
+# `pnpm sync`), then the recompile above, and commit everything together.
+#
+# NOTE: schedule AND workflow_dispatch both require this file to exist on the
+# repo default branch — until it lands there, Check B has no CI trigger at all
+# and must be run locally:
+#   pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest
+# All jobs check out the workflow's own ref (no ref override): scheduled runs
+# therefore check the default branch's committed state, which is the only tree
+# guaranteed to contain this script. Once the branch flow (feature -> alpha ->
+# main) catches up, that is also the deployed truth.
+
+name: CI — Paylink Freshness Guard
+
+on:
+  pull_request:
+    paths:
+      - "packages/contracts/contracts/paylink/**"
+      - "packages/contracts/contracts/libs/paylink_note/**"
+      # zkJWT feeds paylink_email's class id via the baked VKEY_HASH; running
+      # the guard here lets Check C catch a zkJWT-driven recompile whose
+      # constants snapshot wasn't committed. (A standalone VKEY_HASH check
+      # would need bb in CI — out of scope.)
+      - "packages/contracts/circuits/zkJWT/**"
+      - "packages/contracts/src/artifacts/target/zkJWT/**"
+      - "packages/contracts/src/artifacts/target/paylink_email/**"
+      - "packages/contracts/src/artifacts/target/paylink_direct/**"
+      - "packages/contracts/src/artifacts/target/paylink_twitter/**"
+      - "packages/contracts/src/artifacts/target/paylink_zkp_name/**"
+      - "packages/backend/address-registry/deployed-contracts.json"
+      - "packages/core/src/constants/index.ts"
+      - "packages/backend/src/deploy.ts"
+      - "packages/backend/scripts/check-paylink-freshness.ts"
+      - "packages/backend/src/checkPaylinkFreshness.test.ts"
+      - "package.json"
+      - "packages/backend/package.json"
+      - "packages/core/package.json"
+      - "packages/contracts/package.json"
+      - "pnpm-lock.yaml"
+      - ".github/workflows/ci-paylink-freshness.yml"
+  schedule:
+    # Daily oxide-manifest drift check (runs against the default branch's
+    # committed registry/constants — see NOTE above).
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  repo-drift:
+    name: Source / artifacts / constants freshness (Checks A + C)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # No `ref:` override — PR events get checkout's default SHA-pinned merge
+      # commit (an explicit `ref: github.ref` would re-resolve the moving
+      # refs/pull/N/merge tip at checkout time), and schedule/dispatch get the
+      # branch hosting this workflow, which is the only tree guaranteed to
+      # contain the checker script.
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Run checker unit tests
+        # ci-backend.yml only runs service-package tests; the checker's tests
+        # live at the backend root, so they run here, pinned to the file.
+        run: pnpm --dir packages/backend exec vitest run src/checkPaylinkFreshness.test.ts
+
+      - name: Check source addresses + artifact class ids (A + C)
+        # grep guards the one silent failure mode: if the script's CLI entry
+        # guard ever stops firing, exit 0 with no output must NOT read as green.
+        run: |
+          out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts)
+          echo "$out"
+          echo "$out" | grep -q "paylink freshness checks passed"
+
+  oxide-manifest-drift:
+    name: Oxide manifest drift (Check B)
+    # Never on PRs — a red here means oxide redeployed, which should alert,
+    # not block unrelated work.
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # No `ref:` override — runs against the branch hosting this workflow
+      # (the default branch for schedule, the dispatched ref for dispatch),
+      # which is guaranteed to contain the checker script.
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prod=false
+
+      - name: Check registry vs live oxide manifest (B)
+        run: |
+          out=$(pnpm --dir packages/backend exec tsx scripts/check-paylink-freshness.ts --oxide-manifest)
+          echo "$out"
+          echo "$out" | grep -q "paylink freshness checks passed"
