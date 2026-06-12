@@ -306,6 +306,29 @@ export function nextOperationId(kind: TxKind): string {
 }
 
 /**
+ * Trigger a manual PXE sync. `pxe.sync()` exists only on the patched
+ * @aztec/pxe@4.3.0 this repo installs (backported `autoSync` patch — see
+ * patches/). Production code MUST run against the patched package: the
+ * wallet constructs its PXE with `autoSync: false`, so on an unpatched
+ * package — where that config key is silently ignored AND `sync()` is
+ * missing — proceeding would be a misconfiguration. Fail loudly and point
+ * at the patch instead.
+ *
+ * Used by every wallet sync point (create statics + per-operation entries).
+ * Test stubs that exercise wallet methods provide a no-op `sync`.
+ */
+export async function syncPXE(pxe: PXE): Promise<void> {
+  const sync = (pxe as { sync?: () => Promise<void> }).sync
+  if (typeof sync !== "function") {
+    throw new Error(
+      "PXE.sync() is missing — this wallet requires @aztec/pxe@4.3.0 with the autoSync patch " +
+        "(patches/@aztec__pxe@4.3.0.patch). Check pnpm.patchedDependencies and re-run pnpm install.",
+    )
+  }
+  await sync.call(pxe)
+}
+
+/**
  * Account-type tag for stub-class selection during kernelless simulation.
  *
  * Each registered account has one of these tags so `buildAccountOverrides`
@@ -420,10 +443,23 @@ export class ObsidionWallet extends BaseWallet {
     // Boot sync: guarantee an anchor block exists before any operation,
     // including paths that intentionally do not sync (registerContract /
     // updateContract class checks).
-    await pxe.sync()
+    await syncPXE(pxe)
     return new ObsidionWallet(pxe, node, walletOpts)
   }
 
+  /**
+   * Wrap an externally-constructed PXE. No production code path uses this
+   * today (every production wallet goes through `create`, which configures
+   * `autoSync: false` and boot-syncs); the only caller is the DI unit test
+   * suite, which injects stub PXEs.
+   *
+   * A future caller injecting a REAL PXE must construct it from the patched
+   * @aztec/pxe@4.3.0 (see {@link syncPXE} — wallet operations throw on an
+   * unpatched package) and should pass `autoSync: false`; an auto-syncing
+   * PXE works but pays its internal sync on top of the wallet's explicit
+   * one. Stubs used in tests must provide a no-op `sync()` when they
+   * exercise wallet methods that sync.
+   */
   static async createWithPXE(
     pxe: PXE,
     node: AztecNode,
@@ -677,7 +713,7 @@ export class ObsidionWallet extends BaseWallet {
     // entry. `sendTx` does NOT route through this method — it calls
     // `simulateTxAssumingSynced` directly so its single top-of-send sync
     // covers pre-simulation, finalize, and proving against one anchor block.
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     return this.simulateTxAssumingSynced(executionPayload, opts)
   }
 
@@ -874,7 +910,7 @@ export class ObsidionWallet extends BaseWallet {
     call: FunctionCall,
     opts: ExecuteUtilityOptions,
   ): Promise<UtilityExecutionResult> {
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     return super.executeUtility(call, opts)
   }
 
@@ -882,7 +918,7 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
   ): Promise<PrivateEvent<T>[]> {
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     return super.getPrivateEvents(eventDef, eventFilter)
   }
 
@@ -890,7 +926,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: ProfileOptions,
   ): Promise<TxProfileResult> {
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     return super.profileTx(executionPayload, opts)
   }
 
@@ -956,7 +992,7 @@ export class ObsidionWallet extends BaseWallet {
     // block this sync establishes — one PXE pass instead of the three the
     // auto-syncing PXE performed, and no window for note-selection drift
     // between what an external signer attests and what gets proven.
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
 
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
     // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
@@ -1560,7 +1596,7 @@ export class ObsidionWallet extends BaseWallet {
     // (6) Prove inside a fresh kind:'cancel' scope. This is where
     // `LocalProvingInFlight` surfaces if a regular send is mid-prove.
     // Manual PXE sync: proveTx no longer syncs internally.
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     const txProvingResult = await this.withProvingScope(async () => {
       return await proveTxWithProgress(this.pxe, txRequest, {
         scopes: this.scopesFrom(record.from),
@@ -1684,7 +1720,7 @@ export class ObsidionWallet extends BaseWallet {
     // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
     // surfaces if any other local prove is mid-flight.
     // Manual PXE sync: proveTx no longer syncs internally.
-    await this.pxe.sync()
+    await syncPXE(this.pxe)
     const txProvingResult = await this.withProvingScope(async () => {
       return await proveTxWithProgress(this.pxe, txRequest, {
         scopes: this.scopesFrom(record.from),

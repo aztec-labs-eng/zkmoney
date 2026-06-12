@@ -5,7 +5,7 @@ import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@azt
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
+import { ObsidionWallet, syncPXE, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
@@ -76,7 +76,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
 
     const pxe = await createPXE(node, pxeConfig, options)
     // Boot sync — see `ObsidionWallet.create`.
-    await pxe.sync()
+    await syncPXE(pxe)
     return new ObsidionWalletBackend(pxe, node, walletOpts)
   }
 

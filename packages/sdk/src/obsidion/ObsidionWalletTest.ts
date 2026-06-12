@@ -18,6 +18,7 @@ import {
   type AlphaAccountType,
   FeePaymentOptions,
   ObsidionWallet,
+  syncPXE,
   type ObsidionWalletOptions,
 } from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
@@ -92,7 +93,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
     const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
     // Boot sync — see `ObsidionWallet.create`.
-    await pxe.sync()
+    await syncPXE(pxe)
     return new ObsidionWalletTest(pxe, node, walletOpts)
   }
 

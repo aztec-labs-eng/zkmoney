@@ -6,7 +6,7 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
@@ -71,6 +71,9 @@ function makeStubWallet(opts?: {
   const stubProvenTx = opts?.proveTxResult ?? {
     getOffchainEffects: () => [],
     publicInputs: {
+      // Pre-submission gas guard reads the proven tail's metered gas;
+      // empty is always within limits.
+      gasUsed: Gas.empty(),
       constants: {
         anchorBlockHeader: { globalVariables: { timestamp: 0 } },
       },
@@ -79,6 +82,9 @@ function makeStubWallet(opts?: {
   }
 
   const stubPxe: any = {
+    // Manual-sync discipline: wallet sync points call `pxe.sync()` (patched
+    // @aztec/pxe). Stubs provide a no-op so wallet methods can run.
+    sync: vi.fn(async () => {}),
     proveTx: vi.fn(async () => {
       if (opts?.proveTxThrows) throw opts.proveTxThrows
       return stubProvenTx
@@ -108,7 +114,7 @@ function makeStubWallet(opts?: {
     walletFeePaymentMethod: undefined,
     accountFeePaymentMethodOptions: 0,
   }))
-  ;(wallet as any).simulateTx = stubSimulateTx
+  ;(wallet as any).simulateTxAssumingSynced = stubSimulateTx
   ;(wallet as any).getAccountFromAddress = vi.fn(async () => ({
     createTxExecutionRequest: vi.fn(async () => ({
       // Minimal TxExecutionRequest stub — only used to feed pxe.proveTx.
