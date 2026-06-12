@@ -173,6 +173,8 @@ describe.skipIf(skipUnlessTestnet())(
           feeOptions,
           txNonce,
         )
+        // Manual PXE sync: proving outside `wallet.sendTx` owns its own sync.
+        await setup.wallet.pxe.sync()
         const provedReplay = await proveTxWithProgress(
           setup.wallet.pxe,
           txRequest,

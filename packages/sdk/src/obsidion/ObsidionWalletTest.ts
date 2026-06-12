@@ -224,6 +224,9 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @returns A proven transaction ready to be sent
    */
   async proveTx(exec: ExecutionPayload, opts: SendOptions): Promise<ProvenTx> {
+    // Manual PXE sync: this test-only prove path bypasses `sendTx`'s sync
+    // point, so it owns its own (settled reads need a fresh anchor block).
+    await syncPXE(this.pxe)
     const fee = await this.completeFeeOptions({
       from: opts.from,
       feePayer: exec.feePayer,

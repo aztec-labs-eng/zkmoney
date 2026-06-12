@@ -67,6 +67,10 @@ async function getGasSettings(): Promise<GasSettings> {
 }
 
 async function submitRecoveryTx(txRequest: TxExecutionRequest) {
+  // Manual PXE sync: this helper proves outside `wallet.sendTx`, so it owns
+  // its own sync — the recovery circuit reads the account's settled init
+  // nullifier, which needs a fresh anchor block.
+  await pxe.sync()
   const provenTx = await pxe.proveTx(txRequest, {
     scopes: [txRequest.origin],
     senderForTags: txRequest.origin,

@@ -339,6 +339,8 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         feeOptions,
         txNonce,
       )
+      // Manual PXE sync: proving outside `wallet.sendTx` owns its own sync.
+      await setup.wallet.pxe.sync()
       const provedOriginal = await proveTxWithProgress(
         setup.wallet.pxe,
         txRequest,
