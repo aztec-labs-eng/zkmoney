@@ -48,12 +48,14 @@ export type { TeeSigner }
 
 /**
  * Default network timeout for `RemoteTeeSigner.connect()` and subsequent
- * RPCs when callers don't override. The oxide vendor default is 60s, which
- * is too long for a UI bootstrap on the critical path of the asset screen.
- * Backend / script callers that want the longer ceiling can pass
+ * RPCs when callers don't override. The signer holds a single timeout for
+ * both the background connect and every signing round-trip, so this must
+ * leave headroom for the heavyweight sign RPC on a flaky mobile network —
+ * 10s was observed timing out real claims mid-dispatch. The oxide vendor
+ * default is 60s; backend / script callers that want that ceiling can pass
  * `opts.timeoutMs` explicitly.
  */
-const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 10_000
+const DEFAULT_TEE_SIGNER_TIMEOUT_MS = 20_000
 
 /**
  * Logger for the asserted-token / oxide TEE dispatch path. Surfaces enough

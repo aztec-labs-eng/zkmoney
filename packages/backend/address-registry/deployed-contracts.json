@@ -55,6 +55,14 @@
         "sandbox": ""
       },
       "artifactHash": "0x06a2201f2677f9ebb2d0f7645655c084c69e279482b813a68d328952a058f31e"
+    },
+    "paylinkClassIds": {
+      "testnet": {
+        "paylinkEmail": "0x0c61f0c6e4caf6ad10314f1e04539fa2d35cb0ea26ee1c71a3ee202e4ad2e37b",
+        "paylinkDirect": "0x05cd11df24d33e5c887044ff56b591b4048a3a71a433a3090dd3d819da6a7463",
+        "paylinkTwitter": "0x031abec25629dbab18d915fd90aaee95e4805bdbdeda3af036cb036a36ef35c3",
+        "paylinkZKPName": "0x0b46ce53d966b164c48bd4f6d5538f53453c265fc3f19a7fa228d85e2d4cc717"
+      }
     }
   },
   "l1Addresses": {
