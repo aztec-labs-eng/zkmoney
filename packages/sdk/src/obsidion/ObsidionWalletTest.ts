@@ -18,9 +18,9 @@ import {
   type AlphaAccountType,
   FeePaymentOptions,
   ObsidionWallet,
-  syncPXE,
   type ObsidionWalletOptions,
 } from "./ObsidionWallet.js"
+import { proveTxWithProgress } from "./proving-progress-helpers.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
@@ -222,19 +222,23 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @returns A proven transaction ready to be sent
    */
   async proveTx(exec: ExecutionPayload, opts: SendOptions): Promise<ProvenTx> {
-    // Manual PXE sync: this test-only prove path bypasses `sendTx`'s sync
-    // point, so it owns its own (settled reads need a fresh anchor block).
-    await syncPXE(this.pxe)
     const fee = await this.completeFeeOptions({
       from: opts.from,
       feePayer: exec.feePayer,
       gasSettings: opts.fee?.gasSettings,
     })
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
-    const txProvingResult = await this.pxe.proveTx(txRequest, {
-      scopes: this.scopesFrom(opts.from),
-      senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
-    })
+    // `sync: true` — this test-only prove path bypasses `sendTx`'s sync
+    // point, so the prove owns its own (settled reads need a fresh anchor).
+    const txProvingResult = await proveTxWithProgress(
+      this.pxe,
+      txRequest,
+      {
+        scopes: this.scopesFrom(opts.from),
+        senderForTags: this.senderForTagsFrom(opts.from, opts.sendMessagesAs),
+      },
+      { sync: true },
+    )
     return new ProvenTx(
       this.aztecNode,
       await txProvingResult.toTx(),

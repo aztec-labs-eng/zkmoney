@@ -13,6 +13,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
+import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
@@ -67,14 +68,18 @@ async function getGasSettings(): Promise<GasSettings> {
 }
 
 async function submitRecoveryTx(txRequest: TxExecutionRequest) {
-  // Manual PXE sync: this helper proves outside `wallet.sendTx`, so it owns
-  // its own sync — the recovery circuit reads the account's settled init
-  // nullifier, which needs a fresh anchor block.
-  await pxe.sync()
-  const provenTx = await pxe.proveTx(txRequest, {
-    scopes: [txRequest.origin],
-    senderForTags: txRequest.origin,
-  })
+  // `sync: true` — this helper proves outside `wallet.sendTx`, so the prove
+  // owns its own sync: the recovery circuit reads the account's settled
+  // init nullifier, which needs a fresh anchor block.
+  const provenTx = await proveTxWithProgress(
+    pxe,
+    txRequest,
+    {
+      scopes: [txRequest.origin],
+      senderForTags: txRequest.origin,
+    },
+    { sync: true },
+  )
   const tx = await provenTx.toTx()
   const txHash = tx.getTxHash()
   await node.sendTx(tx)
