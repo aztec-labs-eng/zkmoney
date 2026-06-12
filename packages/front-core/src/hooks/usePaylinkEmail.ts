@@ -57,7 +57,7 @@ export interface EmailRefundResult {
 export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, assets } = useAssetContext()
+  const { tokenService, teeSigner, assets } = useAssetContext()
   const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -88,6 +88,19 @@ export const usePaylinkEmail = () => {
 
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, emailRegistryAddress])
+
+  // Fan the TEE signer from `AssetContext` into the local `PaylinkService`.
+  // Mirrors the identical effect in `usePaylink` — `useAsset` owns the single
+  // connect call and exposes the result through `AssetContext`. Without this,
+  // email-paylink creation throws "[PaylinkService] TEE signer not wired" at
+  // submit time even though the signer connected (it was only fanned into
+  // TokenService and `usePaylink`'s instance). Calls `setTeeSigner(teeSigner)`
+  // on every change — including the transition back to `undefined` after a
+  // config switch — so a stale signer cannot linger.
+  useEffect(() => {
+    if (!paylinkService) return
+    paylinkService.setTeeSigner(teeSigner)
+  }, [paylinkService, teeSigner])
 
   const matchesEmailPayment = (
     payToEmailSecret: string,
