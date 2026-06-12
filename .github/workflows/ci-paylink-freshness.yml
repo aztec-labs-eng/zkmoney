@@ -11,13 +11,16 @@
 #
 # Checks (packages/backend/scripts/check-paylink-freshness.ts):
 #   A. Noir source addresses == deployed-contracts.json testnet slots
-#   C. class ids recomputed from committed artifacts == EXPECTED_PAYLINK_CLASS_IDS
+#   C. class ids recomputed from locally built artifacts == EXPECTED_PAYLINK_CLASS_IDS
+#      — artifacts are gitignored build outputs, so on the clean CI checkout
+#      C self-skips with a notice; it bites locally and post-recompile.
 #   B. (scheduled only) deployed-contracts.json assertedToken == live oxide
 #      manifest `l2Token` for the pinned stream — red means oxide redeployed
 #      and the repo hasn't been synced. Never blocks PRs.
 #
-# Scope: address/constants freshness only. A non-address Noir edit without an
-# artifact rebuild passes A+C by design (no compile happens here).
+# Scope: address freshness in CI (A, B); constants/artifact consistency (C)
+# only where a contracts build exists. A non-address Noir edit without an
+# artifact rebuild passes by design (no compile happens here).
 #
 # How to fix a failure (A or C):
 #   cd packages/backend && pnpm run:deploy:testnet --version 0.0.1 --recompilePaylinks
@@ -41,16 +44,12 @@ on:
     paths:
       - "packages/contracts/contracts/paylink/**"
       - "packages/contracts/contracts/libs/paylink_note/**"
-      # zkJWT feeds paylink_email's class id via the baked VKEY_HASH; running
-      # the guard here lets Check C catch a zkJWT-driven recompile whose
-      # constants snapshot wasn't committed. (A standalone VKEY_HASH check
-      # would need bb in CI — out of scope.)
+      # zkJWT feeds paylink_email's class id via the baked VKEY_HASH; run the
+      # guard on circuit changes so at least Check A exercises the tree. (A
+      # standalone VKEY_HASH check would need bb in CI — out of scope. No
+      # artifact paths here: src/artifacts/target/ is gitignored and can
+      # never appear in a PR diff.)
       - "packages/contracts/circuits/zkJWT/**"
-      - "packages/contracts/src/artifacts/target/zkJWT/**"
-      - "packages/contracts/src/artifacts/target/paylink_email/**"
-      - "packages/contracts/src/artifacts/target/paylink_direct/**"
-      - "packages/contracts/src/artifacts/target/paylink_twitter/**"
-      - "packages/contracts/src/artifacts/target/paylink_zkp_name/**"
       - "packages/backend/address-registry/deployed-contracts.json"
       - "packages/core/src/constants/index.ts"
       - "packages/backend/src/deploy.ts"

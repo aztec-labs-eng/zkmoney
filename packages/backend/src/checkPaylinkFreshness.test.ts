@@ -10,6 +10,7 @@ import {
   checkManifestToken,
   checkSourceAddresses,
   extractAddress,
+  noArtifactsBuilt,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
 
@@ -168,6 +169,17 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(
       drifts.some((d) => d.message.includes("no entry for paylinkEmail") && d.check === "C"),
     ).toBe(true)
+  })
+
+  it("noArtifactsBuilt distinguishes clean checkout (skip C) from partial builds (drift)", () => {
+    const none: Record<string, unknown> = {}
+    for (const { key } of PAYLINK_ARTIFACTS) {
+      none[key] = undefined
+    }
+    expect(noArtifactsBuilt(none)).toBe(true)
+    // One artifact present → NOT a clean checkout; the missing three must
+    // surface as drift via checkArtifactClassIds, never as a skip.
+    expect(noArtifactsBuilt({ ...none, paylinkEmail: {} })).toBe(false)
   })
 
   it("covers all four paylink flavors by enumeration", () => {

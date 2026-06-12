@@ -5,13 +5,20 @@
  *
  *   A. Hardcoded addresses in the paylink Noir sources match the testnet
  *      slots in address-registry/deployed-contracts.json.
- *   C. Class ids recomputed from the committed paylink artifacts match
- *      EXPECTED_PAYLINK_CLASS_IDS in @obsidion/core/constants.
+ *   C. Class ids recomputed from the locally built paylink artifacts match
+ *      EXPECTED_PAYLINK_CLASS_IDS in @obsidion/core/constants. Artifacts
+ *      under packages/contracts/src/artifacts/target/ are BUILD OUTPUTS
+ *      (gitignored), so C is meaningful only where a contracts build has
+ *      run — locally, or right after a recompile. In a clean checkout with
+ *      zero artifacts, C is skipped with a loud notice; PARTIAL artifact
+ *      presence is still drift (a half-built target dir is never right).
  *   B. (--oxide-manifest) The registry's assertedToken testnet address
  *      matches `l2Token` for the pinned stream in the live oxide manifest.
  *
- * Default mode runs A + C (repo-internal, deterministic — PR-blocking in
- * CI). `--oxide-manifest` runs B only (network fetch — scheduled job).
+ * Default mode runs A + C (repo-internal, deterministic). In CI, A and B
+ * are the enforceable invariants (both sides committed/fetchable); C
+ * self-skips on the clean checkout. `--oxide-manifest` runs B only
+ * (network fetch — scheduled job).
  *
  * Guarantee scope: address/constants freshness ONLY. A non-address Noir
  * source edit without an artifact rebuild passes A + C by design (artifacts
@@ -166,8 +173,16 @@ export function checkSourceAddresses(args: {
   return drifts
 }
 
-/** Check C: class ids recomputed from committed artifacts vs the constants
- *  snapshot. Missing artifact or missing constants key is drift, not skip. */
+/** True when no artifact was found at all (clean checkout — build outputs
+ *  are gitignored). Check C is skipped in that case; anything between
+ *  zero and all-four present is drift, handled by checkArtifactClassIds. */
+export function noArtifactsBuilt(artifactJsonByKey: Record<string, unknown | undefined>): boolean {
+  return PAYLINK_ARTIFACTS.every(({ key }) => artifactJsonByKey[key] === undefined)
+}
+
+/** Check C: class ids recomputed from locally built artifacts vs the
+ *  constants snapshot. Missing artifact (when any exist) or missing
+ *  constants key is drift, not skip. */
 export async function checkArtifactClassIds(args: {
   artifactJsonByKey: Record<string, unknown | undefined>
   expected: Record<string, string | undefined>
@@ -321,13 +336,24 @@ async function main(): Promise<void> {
     artifactJsonByKey[key] = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : undefined
   }
 
-  const drifts = [
-    ...checkSourceAddresses({ tokenSource, emailSource, registry }),
-    ...(await checkArtifactClassIds({
-      artifactJsonByKey,
-      expected: EXPECTED_PAYLINK_CLASS_IDS as Record<string, string | undefined>,
-    })),
-  ]
+  const drifts = [...checkSourceAddresses({ tokenSource, emailSource, registry })]
+  if (noArtifactsBuilt(artifactJsonByKey)) {
+    // Build outputs are gitignored — a clean checkout (CI) legitimately has
+    // none. Loud notice, never a silent skip; Check A above and Check B in
+    // the scheduled job remain the CI-enforceable invariants.
+    console.log(
+      "ℹ️  Check C skipped: no paylink artifacts built in this checkout " +
+        "(packages/contracts/src/artifacts/target/ is a gitignored build output). " +
+        "Run `pnpm build-contracts` locally for full coverage.",
+    )
+  } else {
+    drifts.push(
+      ...(await checkArtifactClassIds({
+        artifactJsonByKey,
+        expected: EXPECTED_PAYLINK_CLASS_IDS as Record<string, string | undefined>,
+      })),
+    )
+  }
   report(drifts)
 }
 
