@@ -14,6 +14,11 @@
       "types": "./dist/constants/index.d.ts",
       "import": "./dist/constants/index.js",
       "require": "./dist/constants/index.js"
+    },
+    "./oxide": {
+      "types": "./dist/oxide/index.d.ts",
+      "import": "./dist/oxide/index.js",
+      "require": "./dist/oxide/index.js"
     }
   },
   "scripts": {

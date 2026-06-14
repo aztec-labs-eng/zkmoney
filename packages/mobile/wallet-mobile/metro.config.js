@@ -79,12 +79,15 @@ config.resolver.alias = {
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
   "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
-  // @obsidion/core — leaf workspace package with two named subpath exports.
-  // Alias both to SOURCE so Metro doesn't fall through to dist/ via the
+  // @obsidion/core — leaf workspace package with three named subpath exports.
+  // Alias all to SOURCE so Metro doesn't fall through to dist/ via the
   // package.json exports map (matches how the other @obsidion packages
-  // above are resolved here).
+  // above are resolved here). `oxide` is reached transitively — @obsidion/
+  // contracts' OxideEnvRegistryClient imports the canonical manifest extractor
+  // from it.
   "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
   "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
+  "@obsidion/core/oxide": path.resolve(__dirname, "../../core/src/oxide/index.ts"),
 }
 
 // Add ES module support

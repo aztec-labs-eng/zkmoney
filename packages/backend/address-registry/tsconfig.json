@@ -18,5 +18,5 @@
     "noUnusedParameters": false,
     "noPropertyAccessFromIndexSignature": false
   },
-  "include": ["serve.ts"]
+  "include": ["serve.ts", "sync-from-oxide.ts"]
 }

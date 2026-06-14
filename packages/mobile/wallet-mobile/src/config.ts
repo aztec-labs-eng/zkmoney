@@ -1,8 +1,11 @@
 import {
+  ADDRESS_REGISTRY_URL as CORE_ADDRESS_REGISTRY_URL,
   AZTEC_NODE_URL,
   L1_RPC_URL as CORE_L1_RPC_URL,
   Network,
+  SERVICE_PORTS,
   TESTNET_NODE_URL,
+  resolveOxideEnvProfile,
 } from "@obsidion/sdk"
 import * as Device from "expo-device"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
@@ -60,7 +63,15 @@ const toDeviceUrl = (url: string) =>
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
 export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
 export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? "")
-export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
+// Sandbox default is filled in HERE (not left to ContractService's
+// undefined→localhost fallback) so it goes through toDeviceUrl(): on a
+// physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
+// rewritten to the dev machine — ContractService's own default would point
+// the phone at itself. Testnet leaves "" so the SDK default registry applies.
+export const ADDRESS_REGISTRY_URL = toDeviceUrl(
+  (process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "") ||
+    (NETWORK === Network.SANDBOX ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses` : ""),
+)
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 // External Sepolia USDC faucet website (packages/web-faucet). Not a dev-machine
@@ -69,25 +80,13 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
 // faucet" row (see AddFundsSheetNative).
 export const FAUCET_URL =
   process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
-/**
- * Enclave HTTP proxy endpoint that hosts the TEE signer. When set together
- * with `L1_RPC_URL`, the asset-context background-connects to this URL and
- * fans the resulting `TeeSigner` into TokenService + PaylinkService (see
- * `useAsset` / `usePaylink` in `@obsidion/front-core`). Leave unset on
- * sandbox where signing is mocked / not required.
- *
- * Production-ish testnet value (oxide v4.current): `http://54.235.34.228:8080/rpc`.
- * Treat as bundle-inlined `EXPO_PUBLIC_*` content per the existing pattern;
- * the URL is the oxide-published proxy address and is not secret.
- *
- * Piped through `toDeviceUrl` so a developer running a local enclave/proxy
- * (`http://localhost:8080/rpc`) on the dev machine reaches it from a
- * physical device via the LAN-IP rewrite. The remote EC2 URL is unaffected
- * by the rewrite (it only matches `localhost`).
- */
-export const TEE_ENCLAVE_HTTP_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_TEE_ENCLAVE_HTTP_URL ?? "",
-)
+
+// The TEE enclave URL is intentionally NOT config: the enclave IP rolls on
+// every oxide redeploy, so a bundle-inlined value goes stale by design. It is
+// resolved at runtime from oxide's env-registry manifest (one atomic tuple
+// with the portal address) via ContractService.getOxideClient() — see
+// `useAsset` in @obsidion/front-core and OXIDE_ENV_PROFILES in
+// @obsidion/core/constants.
 
 // XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.
@@ -120,6 +119,79 @@ export const L1_RPC_URL = toDeviceUrl(
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
 if (PAYLINK_STORAGE_URL) process.env.PAYLINK_STORAGE_URL = PAYLINK_STORAGE_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
+
+// ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
+
+// Resolve the oxide manifest profile through the SAME helper ContractService
+// uses at runtime, so these guards inspect the exact URL the app will fetch
+// rather than re-deriving it from constants.
+//
+// CRITICAL: "" must not reach the resolver here. The empty string is the
+// deploy script's "local registry file is the source of truth" sentinel and
+// DISABLES the profile — so a release build that merely forgot
+// EXPO_PUBLIC_ADDRESS_REGISTRY_URL would silently skip both the runtime
+// overlay and the dev.json crash below (guard false-negative). An unset env
+// var means "use the default registry" on mobile, never deploy mode; the
+// effective URL below matches what ContractService resolves when the
+// _layout option is undefined.
+const effectiveAddressRegistryUrl = ADDRESS_REGISTRY_URL || CORE_ADDRESS_REGISTRY_URL
+const oxideEnvProfile = resolveOxideEnvProfile(
+  NETWORK as Network,
+  undefined,
+  effectiveAddressRegistryUrl,
+)
+
+// Escape hatch for the dev.json guard below: local Release-mode device
+// smokes against the dev tier are legitimate (Release is required for
+// native proving performance), and they MUST run with __DEV__=false.
+// Same carry-over caveat as IS_TEST_ACCOUNT above — this is inlined from
+// `.env` at bundle time, so it must never be set in an EAS/release
+// profile; it exists only for local smoke builds.
+const ALLOW_DEV_MANIFEST_IN_RELEASE =
+  process.env.EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE === "true"
+
+// dev.json is oxide's repurposable dev manifest and must NEVER ship in a
+// released binary — when that env is torn down / re-pointed at anvil, every
+// installed copy would silently start reading the wrong environment. Flip the
+// OXIDE_ENV_PROFILES constant to staging.json at cutover; until then, release
+// builds crash loudly here instead of shipping the time bomb.
+if (!__DEV__ && !ALLOW_DEV_MANIFEST_IN_RELEASE && oxideEnvProfile?.manifestUrl.includes("dev.json")) {
+  throw new Error(
+    `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
+      "dev.json must never ship in a released binary. Pin staging.json in " +
+      "OXIDE_ENV_PROFILES (@obsidion/core/constants) before building for release. " +
+      "For a LOCAL Release-mode device smoke against the dev tier, set " +
+      "EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE=true in .env (never in an EAS profile).",
+  )
+}
+
+// ATS is NSAllowsArbitraryLoads=true (interim — the enclave endpoint is a
+// plain-HTTP rolling IP resolved at runtime), so iOS no longer enforces TLS
+// for us. Keep the practical blast radius enclave-only by asserting every
+// OTHER outbound base URL is HTTPS in release builds. A grep can't prove this:
+// these values are env-injected at bundle time and rewritten by toDeviceUrl.
+if (!__DEV__) {
+  const nonEnclaveOutbound: Record<string, string> = {
+    EMAIL_REGISTRY_URL,
+    PAYLINK_STORAGE_URL,
+    ADDRESS_REGISTRY_URL,
+    ENS_GATEWAY_URL,
+    RELAYER_URL,
+    FAUCET_URL,
+    NODE_URL,
+    L1_RPC_URL,
+    OXIDE_MANIFEST_URL: oxideEnvProfile?.manifestUrl ?? "",
+  }
+  const insecure = Object.entries(nonEnclaveOutbound)
+    .filter(([, url]) => url !== "" && !url.startsWith("https://"))
+    .map(([name, url]) => `${name}=${url}`)
+  if (insecure.length > 0) {
+    throw new Error(
+      "Release build has non-HTTPS outbound endpoints (ATS arbitrary-loads is on, " +
+        `so TLS must be enforced here): ${insecure.join(", ")}`,
+    )
+  }
+}
 
 // ─── Profile tab ────────────────────────────────────────────────────────────
 

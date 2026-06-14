@@ -13,10 +13,13 @@ export interface SweepRouterDeps {
   bridgeService: BridgeService
   sweepQueue: JobQueue
   feePaymentMethod?: any
+  /** True while the relayer drains for an environment redeploy — new work is
+   *  rejected BEFORE any store write so no row exists to recover later. */
+  isDraining?: () => boolean
 }
 
 export function createSweepRouter(deps: SweepRouterDeps): Router {
-  const { store, bridgeService, sweepQueue, feePaymentMethod } = deps
+  const { store, bridgeService, sweepQueue, feePaymentMethod, isDraining } = deps
 
   const router = Router()
 
@@ -29,6 +32,10 @@ export function createSweepRouter(deps: SweepRouterDeps): Router {
    * claims on L2 using stealth parameters.
    */
   router.post("/", validateRequest(sweepRequestSchema), async (req: Request, res: Response) => {
+    if (isDraining?.()) {
+      sendError(res, 503, "Relayer is draining for an environment redeploy — retry shortly")
+      return
+    }
     const { salt, recipientHash, refundAddress, recipient, sharedSecret } = req.body
 
     const jobId = randomUUID()

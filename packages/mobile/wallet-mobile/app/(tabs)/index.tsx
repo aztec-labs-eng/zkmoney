@@ -150,7 +150,7 @@ function HomeWithAccount() {
   //      it's null — firing before then accomplishes nothing.
   //   2. `TokenService.create` requires `ContractService` to look up the
   //      token's contract address, so by the time `tokenService` is set
-  //      we know the registry is cached and `getContractAddress("USDC")`
+  //      we know the registry is cached and `getContractAddress("assertedToken")`
   //      will resolve immediately.
   // One-shot ref guard so this doesn't re-fire on every render; the
   // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
@@ -166,7 +166,7 @@ function HomeWithAccount() {
     coldStartBalanceFiredRef.current = true
     void (async () => {
       try {
-        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+        const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
         if (!usdcAddr) return
         await loadAssets({
           tokensToUpdateBalance: [
@@ -194,7 +194,7 @@ function HomeWithAccount() {
   const handleDepositComplete = useCallback(async () => {
     // ASSET_CONSTANTS handled inside the deposit flow; here we just bump the
     // wallet balance once the flow's done.
-    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+    const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
     if (usdcAddr) {
       loadAssets({
         bypassLoadingCheck: true,
@@ -482,7 +482,7 @@ function HomeWithAccount() {
       // JSON-RPC responses (see the loading-gate note above).
       await runReceiveCatchUp()
 
-      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
       if (usdcAddr) {
         await loadAssets({
           tokensToUpdateBalance: [

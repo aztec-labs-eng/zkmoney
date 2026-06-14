@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         package:
-          # - { name: "address-registry", dir: "packages/backend/address-registry" }
+          - { name: "address-registry", dir: "packages/backend/address-registry" }
           # - { name: "artifact-registry", dir: "packages/backend/artifact-registry" }
           - { name: "paylink-storage", dir: "packages/backend/paylinkStorage" }
 

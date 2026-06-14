@@ -4,9 +4,10 @@
  * contract artifacts or other heavy runtime code. Forbidden paths it must
  * never resolve are listed in FORBIDDEN_PATTERNS below.
  *
- * Walks the require graph from the two entry points (./types and ./constants)
- * using Node's createRequire and a small recursive resolver. No bundler
- * dependency. Designed to run after `pnpm --filter @obsidion/core build`.
+ * Walks the require graph from every public subpath entry point (./types,
+ * ./constants, ./oxide) using Node's createRequire and a small recursive
+ * resolver. No bundler dependency. Designed to run after
+ * `pnpm --filter @obsidion/core build`.
  *
  * Exit 0 if isolation holds, 1 with a printed import chain if any forbidden
  * path is reached.
@@ -22,6 +23,7 @@ const REPO_ROOT = pathResolve(__dirname, "..")
 const ENTRY_POINTS = [
   pathResolve(REPO_ROOT, "packages/core/dist/types/index.js"),
   pathResolve(REPO_ROOT, "packages/core/dist/constants/index.js"),
+  pathResolve(REPO_ROOT, "packages/core/dist/oxide/index.js"),
 ]
 
 const FORBIDDEN_PATTERNS = [

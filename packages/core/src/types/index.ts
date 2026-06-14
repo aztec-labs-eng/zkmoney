@@ -46,6 +46,14 @@ export interface ContractServiceOptions {
   addressRegistryURL?: string
   /** Custom artifact registry URL */
   artifactRegistryURL?: string
+  /**
+   * Oxide env-registry profile override. An explicit profile forces it; `null`
+   * disables the oxide overlay entirely; omitted → resolved from
+   * `OXIDE_ENV_PROFILES[network]`. Regardless of this option, the overlay is
+   * unconditionally disabled when `addressRegistryURL === ""` (the deploy
+   * script's "local registry file is the source of truth" mode).
+   */
+  oxideEnvProfile?: OxideEnvProfile | null
   /** Called after L1 addresses are fetched from registry (token, portal, factory) */
   onL1AddressesLoaded?: (addresses: {
     token: string
@@ -57,6 +65,63 @@ export interface ContractServiceOptions {
 
 /** @deprecated Use ContractServiceOptions instead */
 export type ArtifactOptions = ContractServiceOptions
+
+// ── Oxide env-registry ───────────────────────────────────────────────
+
+/**
+ * Pointer to oxide's hosted env-registry manifest. This is the ONLY part of
+ * the oxide environment that builds bake in — the values behind it roll at
+ * runtime. `version` is a pinned stream key (e.g. "v4"), never "latest".
+ */
+export interface OxideEnvProfile {
+  /** HTTPS URL of oxide's `<env>.json` manifest (env-registry schema v2). */
+  manifestUrl: string
+  /** Pinned key inside the manifest's `versions` map. */
+  version: string
+}
+
+/**
+ * The whole `versions.<pinned>.current` tuple from oxide's env-registry
+ * manifest. ATOMIC: attestation couples `enclaveUrl` ↔ `portal` (the enclave's
+ * identity is verified against the on-chain portal binding), so consumers must
+ * never mix fields from different tuples or sources.
+ */
+export interface OxideEnvTuple {
+  /** Stream key this tuple belongs to (echoes the pinned version). */
+  version: string
+  gitSha: string
+  /**
+   * ISO publish timestamp. Parsed to epoch ms at validation time; drives the
+   * monotonic-apply guard (an older tuple is never applied over a newer one).
+   */
+  timestamp: string
+  /** L1 TEE portal address (20-byte hex). */
+  portal: string
+  /** L1 ERC-20 token address (20-byte hex). */
+  token: string
+  /** L2 asserted-token address (32-byte hex). */
+  l2Token: string
+  /** Public TEE proxy /rpc endpoint for this version's enclave. */
+  enclaveUrl: string
+  pcr0: string
+  rollupVersion: string
+  certManager?: string
+  nitroValidator?: string
+  frozenNotesRefundVerifier?: string
+  frozenDepositRefundVerifier?: string
+  unprocessedDepositRefundVerifier?: string
+  frozenNotesRefundVkSha256?: string
+  frozenDepositRefundVkSha256?: string
+}
+
+/** Persisted last-good tuple — the middle tier of the fallback chain. */
+export interface CachedOxideTuple {
+  tuple: OxideEnvTuple
+  /** The pinned version key the tuple was fetched under (the fetch input). */
+  manifestVersion: string
+  /** Epoch ms of the successful live fetch that produced this tuple. */
+  fetchedAt: number
+}
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {
@@ -73,6 +138,13 @@ export interface IContractServiceStorage {
   clearContractAddressMap(): Promise<void>
   clear(): Promise<void>
   clearAll(): Promise<void>
+  /**
+   * Optional cache tier for the oxide env-registry tuple (whole-tuple,
+   * atomic — see OxideEnvTuple). Implementations without these methods get
+   * no cache tier; the manifest client treats their absence as "no cache".
+   */
+  getOxideTupleCache?(): Promise<CachedOxideTuple | null>
+  setOxideTupleCache?(cache: CachedOxideTuple): Promise<void>
 }
 
 // ── Auth ─────────────────────────────────────────────────────────────

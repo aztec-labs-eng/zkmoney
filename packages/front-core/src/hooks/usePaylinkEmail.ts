@@ -89,14 +89,13 @@ export const usePaylinkEmail = () => {
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, emailRegistryAddress])
 
-  // Fan the TEE signer from `AssetContext` into the local `PaylinkService`.
-  // Mirrors the identical effect in `usePaylink` — `useAsset` owns the single
-  // connect call and exposes the result through `AssetContext`. Without this,
-  // email-paylink creation throws "[PaylinkService] TEE signer not wired" at
-  // submit time even though the signer connected (it was only fanned into
-  // TokenService and `usePaylink`'s instance). Calls `setTeeSigner(teeSigner)`
-  // on every change — including the transition back to `undefined` after a
-  // config switch — so a stale signer cannot linger.
+  // Fan the TEE signer from `AssetContext` into this hook's own
+  // `PaylinkService` instance — the exact mirror of the effect in
+  // `usePaylink.ts` (see the comment there for the clear-on-undefined
+  // semantics). This hook constructs a SEPARATE PaylinkService, so it
+  // needs its own fan-in; without it, paylink creation dies at submit
+  // with "[PaylinkService] TEE signer not wired" (found in the 2026-06
+  // dev-tier device smoke).
   useEffect(() => {
     if (!paylinkService) return
     paylinkService.setTeeSigner(teeSigner)
