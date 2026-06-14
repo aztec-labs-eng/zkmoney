@@ -6,7 +6,7 @@ import SwiftUI
 ///   [IconCircle (optional)]  Label  <spacer>  [trailing @ViewBuilder]
 ///
 /// `icon: nil` drops the leading icon circle entirely (e.g. Account & Privacy
-/// rows like "zkmoney tag" / "Email" / "Language" have no icon).
+/// rows like "zk.money tag" / "Email" / "Language" have no icon).
 ///
 /// The `trailing` slot takes anything — a `RowChevron`, a `Toggle`, a value
 /// `Text`, a pill, or any combination. This replaces the enum-based trailing
@@ -49,7 +49,7 @@ struct SettingsRow<Trailing: View>: View {
 
 // MARK: - Reusable trailing glyphs / components
 
-/// Editable pencil glyph — used on Account & Privacy rows like "zkmoney tag".
+/// Editable pencil glyph — used on Account & Privacy rows like "zk.money tag".
 struct PencilIcon: View {
     var body: some View {
         Image(systemName: "pencil")

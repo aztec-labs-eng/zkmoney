@@ -13,7 +13,8 @@
  *   - `LocalTEESignerClient` — in-process secp256k1 keypair, used for sandbox
  *     + testnet. Key comes from `TEE_SECP_SK` env var.
  *   - `RemoteTEESignerClient` — HTTP enclave client. Connects to an
- *     enclave-attested signer at `TEE_ENCLAVE_HTTP_URL`.
+ *     enclave-attested signer at the URL resolved from oxide's env-registry
+ *     manifest tuple (the enclave IP rolls on every oxide redeploy).
  */
 
 import type { Buffer32 } from "@aztec/foundation/buffer"

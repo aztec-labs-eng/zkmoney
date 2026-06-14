@@ -947,7 +947,14 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           GOOGLE_IOS_CLIENT_ID.split(".")[0]
         }:/oauthredirect`,
         scopes: ["openid", "email"],
-        useNonce: false,
+        // useNonce MUST be true for the custom nonce to reach Google.
+        // RNAppAuth's iOS impl (RNAppAuth.m) resolves the request nonce as
+        // `useNonce ? (additionalParameters["nonce"] ?? generated) : nil` and
+        // unconditionally strips "nonce" from additionalParameters — so with
+        // useNonce:false the auth request carries NO nonce, Google omits the
+        // nonce claim from the id_token, and the zkJWT circuit fails at
+        // get_claim_string("nonce") with an opaque Brillig assertion.
+        useNonce: true,
         additionalParameters: {
           nonce: nonceData.nonce,
         },

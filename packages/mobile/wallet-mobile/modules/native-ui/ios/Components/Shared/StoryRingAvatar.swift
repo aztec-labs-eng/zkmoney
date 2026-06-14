@@ -8,10 +8,14 @@ struct StoryRingAvatar: View {
     var hasUnviewedStory: Bool = true
     var showNotificationDot: Bool = false
     var notificationDotColor: Color = Color(hex: "#F1F332")
+    /// Ring color shown while `hasUnviewedStory` is true. Defaults to the
+    /// gold "story" accent; the Home top bar overrides it with the brand
+    /// purple (`#A000FF`) to match the design.
+    var unviewedRingColor: Color = AppTheme.accentGold
 
     private var outerSize: CGFloat { size + (ringWidth + ringGap) * 2 }
     private var ringColor: Color {
-        hasUnviewedStory ? AppTheme.accentGold : .white
+        hasUnviewedStory ? unviewedRingColor : .white
     }
 
     var body: some View {

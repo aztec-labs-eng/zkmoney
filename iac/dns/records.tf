@@ -16,6 +16,10 @@ locals {
     # in rua/ruf is a pre-existing typo there (aggregate/forensic reports
     # won't deliver). Fix in a follow-up PR once the cutover is verified.
     "_dmarc" = ["v=DMARC1;p=reject;sp=reject;pct=100;adkim=s;aspf=s;rua=mailto:mailto:hello@aztecprotocol.com;ruf=mailto:mailto:hello@aztecprotocol.com;fo=0:1:d:s"]
+    # ENS DNSSEC import anchor. Assigns ENS ownership of zk.money to the
+    # staging deployer on Sepolia (proveAndClaimWithResolver). Update to the
+    # mainnet Safe address before running the mainnet ENS claim.
+    "_ens" = ["a=0x14b03bd5380c68658bc66962c793eb3aee9fc59b"]
   }
 }
 

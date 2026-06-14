@@ -212,15 +212,11 @@ jobs:
         run: |
           set -euo pipefail
           args=(--network testnet --version "${{ inputs.version }}")
-          # --tokens USDC drives Step F (USDC + bridge). It is gated ONLY on
-          # --tokens (not on --includes), so a scoped --includes run that omits
-          # USDC must NOT pass it — otherwise Step F runs against the existing
-          # USDC/assertedToken. Add it only on a full deploy or when USDC is
-          # explicitly included.
+          # No token deploy flags here, ever: on testnet the token
+          # (assertedToken) is oxide-deployed — its registry slot is kept
+          # fresh by sync-from-oxide, and deploy.ts hard-rejects any token
+          # flag on non-sandbox networks.
           includes="${{ inputs.includes }}"
-          if [ -z "$includes" ] || [[ ",$includes," == *",USDC,"* ]]; then
-            args+=(--tokens USDC)
-          fi
           if [ -n "$includes" ]; then
             args+=(--includes "$includes")
           fi

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from "react"
-import { View, StyleSheet, TouchableOpacity, Text } from "react-native"
+import { View, StyleSheet, Text } from "react-native"
 import { useRouter } from "expo-router"
 import { useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
@@ -11,7 +11,6 @@ import {
 import { ENS_GATEWAY_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { generate } from "random-words"
-import { resetApp } from "../src/utils/resetApp"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 
 const STEPS = ["splash", "verify", "claimTag", "welcome"] as const
@@ -196,17 +195,11 @@ export default function OnboardingScreen() {
           onExit={handleEnterApp}
         />
       )}
-
-      <TouchableOpacity style={styles.resetButton} onPress={resetApp}>
-        <Text style={styles.resetText}>Reset</Text>
-      </TouchableOpacity>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  resetButton: { position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 },
-  resetText: { color: "rgba(255,255,255,0.4)", fontSize: 12 },
   errorBanner: {
     position: "absolute",
     left: 24,

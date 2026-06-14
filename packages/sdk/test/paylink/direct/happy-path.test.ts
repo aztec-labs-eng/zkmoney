@@ -88,7 +88,7 @@ describe("PaylinkDirect: deposit flows", () => {
     node = sandbox.node
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
@@ -130,7 +130,6 @@ describe("PaylinkDirect: deposit flows", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
       token,
       sandbox.teeSigner,
     )

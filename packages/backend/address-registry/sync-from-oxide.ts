@@ -2,13 +2,44 @@ import { readFileSync, writeFileSync, renameSync, rmSync } from "fs"
 import { pathToFileURL } from "url"
 import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
-// Pull oxide's per-version contract addresses + enclave endpoint into the served
-// deployed-contracts.json.
+// Pull oxide's per-version contract addresses into the served
+// deployed-contracts.json — the DEMOTED role of this script.
+//
+// ── SCHEDULED FOR DELETION (post-merge cleanup) ─────────────────────────────
+// Every live consumer now reads oxide-owned values from the manifest directly:
+// mobile, bridge-relayer, and everything behind ContractService go through
+// OxideEnvRegistryClient, and web-faucet/api/registry.ts does its own one-GET
+// manifest read. The ONLY things keeping this script alive are:
+//   1. Transition compat — services/builds deployed from pre-overlay code
+//      still read the served registry slots. Hard blocker: do not delete
+//      until the dev tier is redeployed from the overlay branch and the
+//      alpha merge has shipped everywhere.
+//   2. Registry-tier freshness of the runtime fallback chain
+//      (live manifest → cached tuple → registry values). Soft: this tier only
+//      fires on fresh-install + manifest-down + no-cache; we accept it going
+//      stale. Do NOT set up a cron for this script — it isn't worth one.
+// Once (1) clears, delete this script, its test, and the `sync` package.json
+// entry. No sync run is needed in the meantime unless oxide rotates the token
+// while old code is still deployed.
+// ────────────────────────────────────────────────────────────────────────────
+//
+// Live consumers (mobile, bridge-relayer, and everything that reads addresses
+// through ContractService) get oxide-owned values at runtime from the manifest
+// directly, via OxideEnvRegistryClient in @obsidion/contracts — including the
+// enclave URL, which this script therefore no longer writes (and actively
+// removes if a pre-demotion file still carries an `enclave` section).
 //
 // oxide publishes an env-registry manifest (schema v2) at OXIDE_ENV_REGISTRY_URL.
 // `versions.<vN>.current` is the live tuple; the fields lifted here are:
 //   { "schemaVersion": "2",
-//     "versions": { "v4": { "current": { portal, token, l2Token, enclaveUrl } } } }
+//     "versions": { "v4": { "current": { portal, token, l2Token, ... } } } }
+//
+// The CANONICAL manifest validation lives in
+// packages/contracts/src/services/OxideEnvRegistryClient.ts (whole tuple).
+// This file keeps a deliberately narrower three-value extractor — importing
+// the contracts barrel would drag @aztec/* runtime deps into this tsx-run
+// script. A shared fixture (contracts/test/oxide/fixtures/manifest.json) is
+// asserted by BOTH test suites so the two extractors cannot silently diverge.
 //
 // This patches ONLY the oxide-owned fields of a pinned version into the testnet
 // slot. obsidion stays authoritative over its served file: factory, the FPCs,
@@ -16,7 +47,7 @@ import { CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 // fail-closed — on any malformed/missing input nothing is written, so the
 // last-good file keeps serving.
 //
-// Run it before the registry box's rsync deploy, or on a cron on the box:
+// Manual run (transition window only — see the deletion banner above):
 //   OXIDE_ENV_REGISTRY_URL=https://.../testnet.json OXIDE_VERSION=v4 pnpm sync
 
 /** The network slot oxide values are mapped into. */
@@ -28,10 +59,8 @@ export interface OxideAddresses {
   token: string
   /** L1 TEE portal address (`l1Addresses.testnet.portal`). */
   portal: string
-  /** L2 asserted-token address (`{assertedToken,USDC}.address.testnet`). */
+  /** L2 asserted-token address (`assertedToken.address.testnet`). */
   l2Token: string
-  /** Public TEE proxy /rpc endpoint for this version's enclave (`enclave.testnet.url`). */
-  enclaveUrl: string
 }
 
 export interface SyncOptions {
@@ -41,7 +70,7 @@ export interface SyncOptions {
   version: string
   /** Path to the deployed-contracts.json file to patch. */
   registryPath: string
-  /** Contract-version key holding assertedToken/USDC (defaults to CONTRACT_SERVICE_VERSION). */
+  /** Contract-version key holding assertedToken (defaults to CONTRACT_SERVICE_VERSION). */
   contractVersion?: string
   /** Abort the fetch after this many ms so a hung registry can't stall a deploy (default 15000). */
   timeoutMs?: number
@@ -75,17 +104,12 @@ function isHttpUrl(value: string): boolean {
   }
 }
 
-function requireHttpUrlValue(value: unknown, field: string): string {
-  if (typeof value !== "string" || !isHttpUrl(value)) {
-    throw new Error(`oxide env registry: ${field} is missing or not a well-formed http(s) URL (got ${JSON.stringify(value)})`)
-  }
-  return value
-}
-
 /**
- * Validate an oxide env-registry manifest and lift the oxide-owned values for a
- * single pinned version. Throws on any structural or format problem so callers
- * can fail closed.
+ * Validate an oxide env-registry manifest and lift the oxide-owned ADDRESS
+ * values for a single pinned version. Throws on any structural or format
+ * problem so callers can fail closed. Narrower than the canonical runtime
+ * validation in OxideEnvRegistryClient (see header) — extra tuple fields
+ * (enclaveUrl, pcr0, timestamp, …) are tolerated and ignored here.
  */
 export function extractOxideAddresses(manifest: unknown, version: string): OxideAddresses {
   if (!isRecord(manifest)) {
@@ -109,17 +133,18 @@ export function extractOxideAddresses(manifest: unknown, version: string): Oxide
     token: requireAddress(current.token, L1_ADDRESS, "token"),
     portal: requireAddress(current.portal, L1_ADDRESS, "portal"),
     l2Token: requireAddress(current.l2Token, L2_ADDRESS, "l2Token"),
-    enclaveUrl: requireHttpUrlValue(current.enclaveUrl, "enclaveUrl"),
   }
 }
 
 /**
- * Return a new deployed-contracts object with the oxide-owned fields patched into
- * the target network slot: the four contract addresses plus the enclave endpoint
- * (`enclave.<network>.url`). Pure — the input is never mutated. Throws if the
- * contract-address slots are absent so a malformed last-good file fails closed
- * rather than being silently restructured. The `enclave` section is created if
- * absent, since it is new and may not exist in an older last-good file yet.
+ * Return a new deployed-contracts object with the oxide-owned address fields
+ * patched into the target network slot. Pure — the input is never mutated.
+ * Throws if the contract-address slots are absent so a malformed last-good
+ * file fails closed rather than being silently restructured. Any top-level
+ * `enclave` section (written by the pre-demotion version of this script) is
+ * DELETED entirely: the served file carries no enclave data — the runtime
+ * resolves the enclave URL from the manifest, and a stale served URL would
+ * point at a dead enclave forever.
  */
 export function applyOxideAddresses(
   deployed: Record<string, unknown>,
@@ -147,15 +172,14 @@ export function applyOxideAddresses(
     }
   }
 
-  const enclave = isRecord(deployed.enclave) ? deployed.enclave : {}
-  const enclaveNetwork = isRecord(enclave[network]) ? (enclave[network] as Record<string, unknown>) : {}
+  // Strip the legacy enclave block (all network slots) — see docblock.
+  const { enclave: _staleEnclave, ...rest } = deployed
 
   return {
-    ...deployed,
+    ...rest,
     [contractVersion]: {
       ...versionBlock,
       assertedToken: patchContractAddress("assertedToken", oxide.l2Token),
-      USDC: patchContractAddress("USDC", oxide.l2Token),
     },
     l1Addresses: {
       ...l1Addresses,
@@ -164,10 +188,6 @@ export function applyOxideAddresses(
         token: oxide.token,
         portal: oxide.portal,
       },
-    },
-    enclave: {
-      ...enclave,
-      [network]: { ...enclaveNetwork, url: oxide.enclaveUrl },
     },
   }
 }
@@ -240,7 +260,6 @@ async function main(): Promise<void> {
     console.log(`  l1 token:    ${oxide.token}`)
     console.log(`  l1 portal:   ${oxide.portal}`)
     console.log(`  l2 token:    ${oxide.l2Token}`)
-    console.log(`  enclave url: ${oxide.enclaveUrl}`)
   } catch (error) {
     console.error(`[sync-from-oxide] aborted; ${registryPath} left unchanged: ${getErrorMessage(error)}`)
     process.exit(1)

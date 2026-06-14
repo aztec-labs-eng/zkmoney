@@ -176,11 +176,7 @@ struct ContactsView: View {
     }
 
     private var emptyState: some View {
-        Text("You have no contacts yet")
-            .font(.appBodyMedium)
-            .foregroundColor(AppTheme.secondaryText)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.vertical, 24)
+        ContactsEmptyState()
     }
 
     private var noMatchState: some View {

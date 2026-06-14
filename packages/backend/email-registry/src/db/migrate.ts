@@ -28,11 +28,15 @@ async function migrate() {
     process.exit(1)
   }
   // RDS cert is Amazon-CA-signed (rejected by Node's default trust store);
-  // private subnet, so encrypt without verifying. Local postgres: ssl off.
+  // private subnet, so encrypt without verifying. Plaintext-local hosts
+  // (localhost, loopback, dotless compose service names like postgres):
+  // ssl off.
   const pool = new Pool({
     connectionString,
     max: 2,
-    ssl: /@(localhost|127\.0\.0\.1)/.test(connectionString) ? false : { rejectUnauthorized: false },
+    ssl: /@(localhost|127\.0\.0\.1|postgres[^.:/]*)[:/]/.test(connectionString)
+      ? false
+      : { rejectUnauthorized: false },
   })
 
   // src/db/ → ../../scripts/init-schema.sql

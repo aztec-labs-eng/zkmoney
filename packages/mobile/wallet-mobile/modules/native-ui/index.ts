@@ -132,7 +132,6 @@ export interface NativeHomeViewProps extends ViewProps {
   onDepositTap?: () => void
   onSendTap?: () => void
   onReceiveTap?: () => void
-  onMoreTap?: () => void
   onInviteTap?: () => void
   onInviteDismiss?: () => void
   onBalanceErrorClose?: () => void
@@ -668,8 +667,10 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onReferralTap?: () => void
   onAccountPrivacyTap?: () => void
   onSecurityPrivacyTap?: () => void
+  onSecretKeyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
   onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
+  onResetTap?: () => void
 }
 
 // ─── NativePaymentLinkIntroSheetView ────────────────────────────────────────

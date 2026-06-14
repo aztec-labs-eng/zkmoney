@@ -16,7 +16,18 @@ struct PrimaryGradientButton: View {
     var style: Style = .gradient
     var trailingIcon: String? = nil
     var isLoading: Bool = false
+    /// Faint-but-OPAQUE disabled rendering. Prefer this over dimming the
+    /// whole button with `.opacity(...)` at the call site: on transparent
+    /// bottom bars the scrolled content shows through a translucent button,
+    /// which reads as a rendering glitch. Here the gradient is weakened by
+    /// compositing it over a solid dark fill instead, so the capsule stays
+    /// fully opaque. Also disables the button.
+    var isDisabled: Bool = false
     let action: () -> Void
+
+    private var labelColor: Color {
+        isDisabled ? Color.white.opacity(0.5) : .white
+    }
 
     var body: some View {
         Button(action: action) {
@@ -24,11 +35,11 @@ struct PrimaryGradientButton: View {
                 HStack(spacing: 4) {
                     Text(title)
                         .font(.appSectionHead)
-                        .foregroundColor(.white)
+                        .foregroundColor(labelColor)
                     if let trailingIcon {
                         Image(systemName: trailingIcon)
                             .font(.appCardTitle)
-                            .foregroundColor(.white)
+                            .foregroundColor(labelColor)
                     }
                 }
                 .opacity(isLoading ? 0 : 1)
@@ -50,13 +61,24 @@ struct PrimaryGradientButton: View {
             .clipShape(Capsule())
         }
         .buttonStyle(ScaleButtonStyle())
-        .disabled(isLoading)
+        .disabled(isLoading || isDisabled)
     }
 
     @ViewBuilder private var background: some View {
         switch style {
-        case .gradient: AppTheme.purpleCyanGradient
-        case .dark:     Color(hex: "#1A1A1A")
+        case .gradient:
+            if isDisabled {
+                // Same hue as the enabled gradient at ~30% strength, but
+                // composited over a solid dark base so the result is opaque.
+                ZStack {
+                    Color(hex: "#1A1A1A")
+                    AppTheme.purpleCyanGradient.opacity(0.3)
+                }
+            } else {
+                AppTheme.purpleCyanGradient
+            }
+        case .dark:
+            Color(hex: "#1A1A1A")
         }
     }
 }

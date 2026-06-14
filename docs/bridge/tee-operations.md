@@ -46,8 +46,14 @@ restart re-loads from env.
 For testnet against the oxide-managed enclave, set instead:
 
 - `TEE_BACKEND=remote`
-- `TEE_ENCLAVE_HTTP_URL=http://<enclave-host>:8080/rpc` (oxide-published
-  proxy address — see `https://d2w9pfgdr463z4.cloudfront.net/dev.json`)
+
+The enclave URL is no longer an env var: it is resolved at runtime from
+oxide's env-registry manifest (`https://d1162cdsa8f9md.cloudfront.net/dev.json`,
+pinned stream `v4`) via `OxideEnvRegistryClient` — the enclave IP rolls on
+every oxide redeploy, so a baked URL goes stale by design. The manifest
+profile defaults from `OXIDE_ENV_PROFILES` in `@obsidion/core/constants` and
+can be overridden per deployment with `OXIDE_ENV_REGISTRY_URL` +
+`OXIDE_VERSION` (both or neither).
 
 Do NOT set `TEE_SECP_SK` alongside `remote` mode — the relayer rejects mixed
 signals (the enclave provides its own identity via attestation). Setting
@@ -141,9 +147,12 @@ the production AWS Nitro path is wired.
 
 If `signTokenOperation` rejects start appearing in relayer logs:
 
-- Confirm `TEE_SECP_SK` (local mode) or `TEE_ENCLAVE_HTTP_URL` (remote mode)
-  hasn't drifted across replicas. All relayer instances must use the same
-  signing identity (same `approved_signers` entry).
+- Confirm `TEE_SECP_SK` (local mode) hasn't drifted across replicas, or — in
+  remote mode — that all replicas resolve the same manifest profile
+  (`OXIDE_ENV_REGISTRY_URL`/`OXIDE_VERSION` overrides, else the
+  `OXIDE_ENV_PROFILES` constant) and therefore the same enclave tuple. All
+  relayer instances must use the same signing identity (same
+  `approved_signers` entry).
 - Confirm the L2 bridge's
   `approved_signers[poseidon2(xHi, xLo, yHi, yLo)]` still reads `true` for
   the active signer (via `node.getPublicStorageAt`). Use

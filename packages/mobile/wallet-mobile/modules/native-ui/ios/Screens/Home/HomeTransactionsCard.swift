@@ -149,7 +149,7 @@ struct HomeTransactionsCard: View {
     private var depositOverlay: some View {
         VStack(spacing: 24) {
             VStack(spacing: 8) {
-                Image("home-empty-coins", bundle: NativeUIBundle.bundle)
+                Image("home-empty-deposit", bundle: NativeUIBundle.bundle)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 64, height: 47)

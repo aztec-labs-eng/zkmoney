@@ -121,7 +121,32 @@ export interface AztecL1Wiring {
 }
 
 /**
- * Deploy all L1 bridge contracts for testing.
+ * Deploy ONLY the StealthDepositFactory — the single obsidion-owned L1
+ * contract. This is the production deploy surface: the token and TEEPortal
+ * are oxide-deployed (their addresses arrive via oxide's env-registry
+ * manifest), so obsidion tooling must never deploy them on shared networks.
+ */
+export async function deployStealthDepositFactory(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+): Promise<Address> {
+  console.log("Deploying StealthDepositFactory...")
+  const stealthDepositFactory = await deployContract(
+    walletClient,
+    publicClient,
+    "StealthDepositFactory",
+    [],
+  )
+  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
+  return stealthDepositFactory
+}
+
+/**
+ * LOCAL/TEST HARNESS ONLY: deploy the full L1 bridge stack (MockERC20 +
+ * TEEPortal + StealthDepositFactory) on a private chain (anvil/fork). On
+ * shared networks the token and portal are oxide-owned — production tooling
+ * deploys only the factory via `deployStealthDepositFactory` above. Callers:
+ * ens-gateway local-ens setup, l1-bridge TS tests.
  *
  * Note: the portal is deployed but NOT initialized. Call `initializePortal`
  * after deploying the L2 bridge to bind it. The frozen-escape-door verifier
@@ -271,7 +296,10 @@ export async function mintTestTokens(
 export { loadArtifact }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Real-Nitro deploy path.
+// Real-Nitro deploy path. LOCAL/TEST HARNESS ONLY — same scope rule as
+// `deployBridgeContracts`: token + portal are oxide-owned on shared networks;
+// this exists for anvil-based harnesses (relayer setup-local.ts, create2flow
+// e2e, sdk's assertedTokenOxideSandbox) that need a full local stack.
 //
 // Differs from `deployBridgeContracts` above in three ways:
 //   1. Uses oxide's `@oxide/l1-contracts` deploy helpers (which read Foundry

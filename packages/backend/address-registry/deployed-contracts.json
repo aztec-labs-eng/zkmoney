@@ -40,14 +40,6 @@
       },
       "artifactHash": ""
     },
-    "USDC": {
-      "address": {
-        "testnet": "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517",
-        "mainnet": "",
-        "sandbox": ""
-      },
-      "artifactHash": ""
-    },
     "passwordFPC": {
       "address": {
         "testnet": "0x08f6d9e9309820d17e5a6cdd1d1c6fb28be139ac407c810fb08ee2547e21ac8e",

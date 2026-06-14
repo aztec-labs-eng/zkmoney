@@ -46,12 +46,11 @@ function deployedFixture(): Record<string, unknown> {
 }
 
 describe("extractOxideAddresses", () => {
-  it("lifts the oxide-owned values for the pinned version", () => {
+  it("lifts the oxide-owned address values for the pinned version (enclaveUrl ignored)", () => {
     expect(extractOxideAddresses(manifest(), "v4")).toEqual<OxideAddresses>({
       token: L1_TOKEN,
       portal: L1_PORTAL,
       l2Token: L2_TOKEN,
-      enclaveUrl: ENCLAVE_URL,
     })
   })
 
@@ -90,40 +89,62 @@ describe("extractOxideAddresses", () => {
     expect(bad("token", L2_TOKEN)).toThrow(/token/) // 32-byte value in a 20-byte slot
   })
 
-  it("rejects a missing or malformed enclaveUrl", () => {
-    const withEnclave = (value: unknown) =>
-      manifest({
-        versions: { v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN, enclaveUrl: value } } },
-      })
-    expect(() => extractOxideAddresses(withEnclave(undefined), "v4")).toThrow(/enclaveUrl/)
-    expect(() => extractOxideAddresses(withEnclave(""), "v4")).toThrow(/enclaveUrl/)
-    expect(() => extractOxideAddresses(withEnclave("not-a-url"), "v4")).toThrow(/enclaveUrl/)
-    expect(() => extractOxideAddresses(withEnclave(" file:///etc/passwd"), "v4")).toThrow(/enclaveUrl/)
+  it("tolerates a tuple without enclaveUrl (the runtime client owns that field now)", () => {
+    const noEnclave = manifest({
+      versions: { v4: { current: { portal: L1_PORTAL, token: L1_TOKEN, l2Token: L2_TOKEN } } },
+    })
+    expect(extractOxideAddresses(noEnclave, "v4")).toEqual<OxideAddresses>({
+      token: L1_TOKEN,
+      portal: L1_PORTAL,
+      l2Token: L2_TOKEN,
+    })
+  })
+})
+
+describe("validator parity with the canonical runtime extractor", () => {
+  // The CANONICAL manifest fixture lives in the contracts test suite (the
+  // runtime client's validation is the canonical copy; this script keeps a
+  // narrower mirror). Reading the same file from both suites is the tripwire
+  // that keeps the two extractors from silently diverging.
+  const CANONICAL_FIXTURE = join(
+    __dirname,
+    "../../../contracts/test/oxide/fixtures/manifest.json",
+  )
+
+  it("agrees with the canonical fixture's v4 values", () => {
+    const canonical = JSON.parse(readFileSync(CANONICAL_FIXTURE, "utf8"))
+    const lifted = extractOxideAddresses(canonical, "v4")
+    const current = canonical.versions.v4.current
+    expect(lifted).toEqual<OxideAddresses>({
+      token: current.token,
+      portal: current.portal,
+      l2Token: current.l2Token,
+    })
   })
 })
 
 describe("applyOxideAddresses", () => {
-  const oxide: OxideAddresses = { token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL }
+  const oxide: OxideAddresses = { token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN }
 
-  it("patches exactly the oxide-owned fields", () => {
+  it("patches exactly the oxide-owned address fields and emits NO enclave section", () => {
     const out = applyOxideAddresses(deployedFixture(), oxide) as any
     expect(out.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(out.l1Addresses.testnet.portal).toBe(L1_PORTAL)
     expect(out["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
-    expect(out["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
-    expect(out.enclave.testnet.url).toBe(ENCLAVE_URL)
+    // The legacy USDC entry (pre-cleanup last-good file) is left untouched —
+    // it is no longer a contract identity and nothing patches or reads it.
+    expect(out["0.0.1"].USDC.address.testnet).toBe("0xstale")
+    expect(out.enclave).toBeUndefined()
   })
 
-  it("creates the enclave section when the last-good file lacks one", () => {
-    const out = applyOxideAddresses(deployedFixture(), oxide) as any
-    expect(out.enclave).toEqual({ testnet: { url: ENCLAVE_URL } })
-  })
-
-  it("preserves other-network enclave entries when patching testnet", () => {
-    const withEnclave = { ...deployedFixture(), enclave: { mainnet: { url: "https://main/rpc" } } }
+  it("deletes a legacy enclave section ENTIRELY (all network slots, not just testnet)", () => {
+    const withEnclave = {
+      ...deployedFixture(),
+      enclave: { testnet: { url: ENCLAVE_URL }, mainnet: { url: "https://main/rpc" } },
+    }
     const out = applyOxideAddresses(withEnclave, oxide) as any
-    expect(out.enclave.mainnet.url).toBe("https://main/rpc")
-    expect(out.enclave.testnet.url).toBe(ENCLAVE_URL)
+    expect(out.enclave).toBeUndefined()
+    expect(Object.keys(out)).not.toContain("enclave")
   })
 
   it("leaves every non-oxide field untouched", () => {
@@ -137,8 +158,8 @@ describe("applyOxideAddresses", () => {
     expect(out["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
     // assertedToken/USDC artifactHash (an oxide-adjacent field) is preserved; only .address.testnet changes.
     expect(out["0.0.1"].assertedToken.artifactHash).toBe("")
-    // Same top-level keys plus the new enclave section; nothing else dropped or added.
-    expect(Object.keys(out).sort()).toEqual(["0.0.1", "enclave", "l1Addresses"])
+    // Same top-level keys; nothing dropped or added (and no enclave section).
+    expect(Object.keys(out).sort()).toEqual(["0.0.1", "l1Addresses"])
     expect(Object.keys(out["0.0.1"]).sort()).toEqual(
       ["USDC", "adminAccount", "assertedToken", "emailRegistry", "obsidionFPC", "passwordFPC", "sponsorFPC"].sort(),
     )
@@ -186,15 +207,15 @@ describe("syncFromOxide", () => {
       registryPath,
       fetchImpl: okFetch(manifest()),
     })
-    expect(applied).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN, enclaveUrl: ENCLAVE_URL })
+    expect(applied).toEqual({ token: L1_TOKEN, portal: L1_PORTAL, l2Token: L2_TOKEN })
 
     const written = JSON.parse(readFileSync(registryPath, "utf8"))
     expect(written.l1Addresses.testnet.token).toBe(L1_TOKEN)
     expect(written.l1Addresses.testnet.portal).toBe(L1_PORTAL)
     expect(written["0.0.1"].assertedToken.address.testnet).toBe(L2_TOKEN)
-    expect(written["0.0.1"].USDC.address.testnet).toBe(L2_TOKEN)
+    expect(written["0.0.1"].USDC.address.testnet).toBe("0xstale") // legacy entry, untouched
     expect(written["0.0.1"].passwordFPC.address.testnet).toBe("0xfpc")
-    expect(written.enclave.testnet.url).toBe(ENCLAVE_URL)
+    expect(written.enclave).toBeUndefined()
     // no temp file left behind
     expect(readdirSync(dir)).toEqual(["deployed-contracts.json"])
   })

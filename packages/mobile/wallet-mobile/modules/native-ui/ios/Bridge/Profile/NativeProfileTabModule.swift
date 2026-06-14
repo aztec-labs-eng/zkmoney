@@ -10,8 +10,10 @@ public class NativeProfileTabModule: Module {
                 "onReferralTap",
                 "onAccountPrivacyTap",
                 "onSecurityPrivacyTap",
+                "onSecretKeyTap",
                 "onNotificationsToggle",
-                "onOpenExternalUrl"
+                "onOpenExternalUrl",
+                "onResetTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in
