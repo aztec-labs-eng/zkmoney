@@ -341,6 +341,10 @@ export class TokenService extends ServiceContractBase {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
+            // Benchmark correlation (U3) — inert unless the flag + a caller
+            // operationId are both set. Flow tag = the kind send-option.
+            operationId: options?.operationId,
+            benchmarkFlow: options?.kind,
           },
           userAccount.getAddress(),
           {
@@ -554,6 +558,10 @@ export class TokenService extends ServiceContractBase {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
+            // Benchmark correlation (U3) — inert unless the flag + a caller
+            // operationId are both set. Flow tag = the kind send-option.
+            operationId: options?.operationId,
+            benchmarkFlow: options?.kind,
           },
           userAccount.getAddress(),
           {

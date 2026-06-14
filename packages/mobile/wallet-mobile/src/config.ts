@@ -6,8 +6,10 @@ import {
   SERVICE_PORTS,
   TESTNET_NODE_URL,
   resolveOxideEnvProfile,
+  readTimingBenchFlag,
 } from "@obsidion/sdk"
 import * as Device from "expo-device"
+import Constants from "expo-constants"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
@@ -30,6 +32,28 @@ if (IS_TEST_ACCOUNT && !__DEV__) {
     "EXPO_PUBLIC_IS_TEST_ACCOUNT=true must not ship in a release build. " +
       "Set the EAS production profile to override it, then rebuild. " +
       "See docs/plans/2026-05-07-002-feat-async-storage-msk-vault-test-mode-plan.md.",
+  )
+}
+
+// Production-safety WARNING for the time-perf benchmark (docs/plans/2026-06-03-001).
+// The benchmark must run in a Release build (Debug proving is unrepresentative),
+// so `__DEV__` can't gate it. Unlike the IS_TEST_ACCOUNT guard above — which
+// HARD-crashes because test mode weakens crypto (a security risk) — the timing
+// flag is benign: the artifact is scalar-only (no PII), the only cost is span
+// overhead + a file write. So this is a loud WARN, not a crash: it never blocks
+// a local Release benchmark, but flags the case where the flag is active in a
+// Release build that didn't mark itself a benchmark build (EAS
+// `extra.BENCHMARK_BUILD=true`, or `EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD=true`).
+// Real prod-safety is the flag never being in committed `.env`.
+const IS_BENCHMARK_BUILD =
+  Constants.expoConfig?.extra?.BENCHMARK_BUILD === "true" ||
+  process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_BUILD === "true"
+if (!__DEV__ && readTimingBenchFlag() && !IS_BENCHMARK_BUILD) {
+  console.warn(
+    "[TxTimingBenchmark] EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true is active in a Release build " +
+      "that is not marked a benchmark build. The benchmark will run (per-tx overhead + report " +
+      "files). This must NOT be a production/store build — unset the flag before shipping. " +
+      "See docs/plans/2026-06-03-001-feat-ondevice-time-benchmark-plan.md.",
   )
 }
 
@@ -87,6 +111,17 @@ export const FAUCET_URL =
 // with the portal address) via ContractService.getOxideClient() — see
 // `useAsset` in @obsidion/front-core and OXIDE_ENV_PROFILES in
 // @obsidion/core/constants.
+
+// Mac receiver for the on-device tx-timing benchmark
+// (scripts/benchmark-receiver.mjs). Set
+// EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL=http://localhost:7331 and it resolves
+// to the dev machine's LAN IP on a physical device via the same DEV_MACHINE_IP
+// rewrite as the backend URLs above — one source of truth, no second IP to
+// keep in sync. Empty (the default) → the recorder falls back to an on-device
+// file. See docs/plans/2026-06-03-001-feat-ondevice-time-benchmark-plan.md.
+export const BENCHMARK_POST_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_OBSIDION_BENCHMARK_POST_URL ?? "",
+)
 
 // XMTP identity is served from ens-gateway after the consolidation.
 // No separate XMTP_REGISTRY_URL remains.

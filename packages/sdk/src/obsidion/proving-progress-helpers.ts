@@ -158,3 +158,22 @@ export function readPerfLogFlag(): boolean {
   }
   return false
 }
+
+/**
+ * Reads the dedicated time-performance benchmark flag (docs/plans/2026-06-03-001):
+ *   1. process.env.OBSIDION_TX_TIMING_BENCH  (Node / tests)
+ *   2. process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH  (Expo public env, inlined at build time)
+ *
+ * Independent of {@link readPerfLogFlag}. Default: false. When off, the
+ * benchmark instrumentation in `ObsidionWallet.sendTx` / `buildTeeOperation`
+ * is fully bypassed (no spans, no registry writes). A HARD release-build guard
+ * (wallet-mobile `config.ts`) prevents this flag shipping active in a
+ * non-benchmark production build.
+ */
+export function readTimingBenchFlag(): boolean {
+  if (typeof process !== "undefined" && process.env) {
+    if (process.env.OBSIDION_TX_TIMING_BENCH === "true") return true
+    if (process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH === "true") return true
+  }
+  return false
+}

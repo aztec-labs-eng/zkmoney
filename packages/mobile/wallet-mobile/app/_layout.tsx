@@ -51,6 +51,7 @@ import {
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
+import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -187,6 +188,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
+
+          // Ambient per-tx time-benchmark recorder (docs/plans/2026-06-03-001).
+          // No-op unless EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH is set; when on,
+          // every real tx appends to a report file in the document dir.
+          startBenchmarkRecorder()
 
           // Activity/bridge bootstrap: initialize singletons + start notification
           // observation before any resume path can emit terminal writes. Each

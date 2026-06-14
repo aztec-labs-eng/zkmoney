@@ -17,14 +17,21 @@ vi.mock("expo-device", () => ({
   isDevice: false,
 }))
 
+// `expo-constants` is read by the timing-bench guard; default to a
+// non-benchmark build so that guard stays inert in these IS_TEST_ACCOUNT cases.
+vi.mock("expo-constants", () => ({
+  default: { expoConfig: { extra: { BENCHMARK_BUILD: "false" } } },
+}))
+
 // Per-test control over what the (mocked) resolveOxideEnvProfile returns.
 const { oxideProfileHolder } = vi.hoisted(() => ({
   oxideProfileHolder: { current: null as { manifestUrl: string; version: string } | null },
 }))
 
-// Stub the SDK constants config.ts pulls — these must resolve for the import
+// Stub the SDK exports config.ts pulls — these must resolve for the import
 // to succeed. URLs are https so the release-mode HTTPS assertion passes by
 // default; individual cases override env vars to exercise the guards.
+// `readTimingBenchFlag` returns false so the timing-bench guard stays inert.
 vi.mock("@obsidion/sdk", () => ({
   ADDRESS_REGISTRY_URL: "https://registry.example/addresses",
   AZTEC_NODE_URL: "http://localhost:8080",
@@ -33,6 +40,7 @@ vi.mock("@obsidion/sdk", () => ({
   SERVICE_PORTS: { addressRegistry: 8082 },
   TESTNET_NODE_URL: "https://testnet.example",
   resolveOxideEnvProfile: () => oxideProfileHolder.current,
+  readTimingBenchFlag: () => false,
 }))
 
 const ORIGINAL_ENV = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT

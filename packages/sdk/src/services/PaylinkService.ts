@@ -468,7 +468,10 @@ export class PaylinkService extends ServiceBase {
       depositInteraction,
       paylinkInstance: instance,
       authwit,
-      options,
+      // Pin `kind` so the benchmark TEE-leg flow tag matches the prove-leg
+      // (the dispatch below hardcodes `kind: "paylink-create"`); otherwise a
+      // TEE-only orphan sample would fall back to the "send" default.
+      options: { ...options, kind: "paylink-create" },
     })
 
     // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
