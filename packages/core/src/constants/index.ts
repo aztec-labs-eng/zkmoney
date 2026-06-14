@@ -237,11 +237,12 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // and never follow "latest".
 //
 // dev.json must NEVER ship in a released binary — wallet-mobile's release
-// guard throws on it in non-dev builds. Switch this entry to staging.json
-// (and re-confirm its stream key) at the staging cutover.
+// guard throws on it in non-dev builds. staging.json is the shipped manifest;
+// dev.json is reachable only via the local-smoke escape hatch in
+// wallet-mobile's config.ts (EXPO_PUBLIC_ALLOW_DEV_MANIFEST_IN_RELEASE).
 export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
   [Network.TESTNET]: {
-    manifestUrl: "https://d1162cdsa8f9md.cloudfront.net/dev.json",
+    manifestUrl: "https://d1g9k2awa2mp7i.cloudfront.net/staging.json",
     version: "v4",
   },
   // sandbox / mainnet: no manifest — the oxide code path never runs there.

@@ -21,15 +21,33 @@ function malformedResponse(status = 200): Response {
   } as unknown as Response
 }
 
-// Single-GET oxide manifest fetch: dev.json → versions.v4.current.token.
-function mockManifest(token: unknown, stream = "v4") {
+const L2_TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+const PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
+
+// A full, valid `current` tuple — the faucet now shares the runtime's strict
+// `extractOxideEnvTuple`, which validates every load-bearing field (timestamp,
+// portal, token, l2Token, enclaveUrl), not just `token`.
+function currentTuple(overrides: Record<string, unknown> = {}) {
+  return {
+    version: "v4",
+    timestamp: "2026-06-12T19:38:53.989Z",
+    portal: PORTAL,
+    token: SEED_TOKEN,
+    l2Token: L2_TOKEN,
+    enclaveUrl: "http://3.80.68.113:8080/rpc",
+    ...overrides,
+  }
+}
+
+// Single-GET oxide manifest fetch: staging.json → versions.v4.current tuple.
+function mockManifest(overrides: Record<string, unknown> = {}, stream = "v4") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      if (url.endsWith("dev.json")) {
+      if (url.endsWith("staging.json")) {
         return jsonResponse({
           schemaVersion: "2",
-          versions: { [stream]: { current: { token } } },
+          versions: { [stream]: { current: currentTuple(overrides) } },
         })
       }
       throw new Error(`unexpected url ${url}`)
@@ -41,30 +59,28 @@ describe("resolveTokenAddress", () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it("returns the lowercased address from the manifest's pinned stream", async () => {
-    mockManifest(SEED_TOKEN)
+    mockManifest()
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
   })
 
   it("returns whatever address the manifest publishes (no pinned allowlist)", async () => {
     const rotated = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
-    mockManifest(rotated)
+    mockManifest({ token: rotated })
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(rotated)
   })
 
   it("accepts a mixed-case manifest address and normalizes it", async () => {
-    mockManifest(SEED_TOKEN.toUpperCase().replace("0X", "0x"))
+    mockManifest({ token: SEED_TOKEN.toUpperCase().replace("0X", "0x") })
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
   })
 
   it("throws when the pinned stream is absent from the manifest", async () => {
-    mockManifest(SEED_TOKEN, "vtest")
+    mockManifest({}, "vtest")
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow(
-      "oxide manifest missing versions.v4.current.token",
-    )
+    await expect(resolveTokenAddress()).rejects.toThrow(/no entry for pinned version/)
   })
 
   it("throws when the manifest GET returns 5xx", async () => {
@@ -80,11 +96,9 @@ describe("resolveTokenAddress", () => {
   })
 
   it("throws when the token field is missing or not a 20-byte hex address", async () => {
-    mockManifest("0x1234")
+    mockManifest({ token: "0x1234" })
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow(
-      "oxide manifest missing versions.v4.current.token",
-    )
+    await expect(resolveTokenAddress()).rejects.toThrow(/token is missing or malformed/)
   })
 })
 
