@@ -1,4 +1,3 @@
-import { OXIDE_ENV_PROFILES, Network } from "@obsidion/core/constants"
 import type {
   CachedOxideTuple,
   FetchFunction,
@@ -6,6 +5,21 @@ import type {
   OxideEnvProfile,
   OxideEnvTuple,
 } from "@obsidion/core/types"
+
+// The canonical manifest validator + extractor live in the leaf package
+// (@obsidion/core/oxide) so the strict full-tuple consumers — this runtime
+// client and the standalone web-faucet — share ONE copy with zero @aztec/*
+// weight. Re-exported here for back-compat with consumers that import them from
+// this module. The address-registry sync patcher keeps its own deliberately
+// LENIENT extractor (addresses only, tolerant of a missing enclaveUrl); a
+// parity fixture asserts the two agree on the shared address fields.
+import {
+  OxideManifestValidationError,
+  extractOxideEnvTuple,
+  resolveOxideEnvProfile,
+} from "@obsidion/core/oxide"
+
+export { OxideManifestValidationError, extractOxideEnvTuple, resolveOxideEnvProfile }
 
 // OxideEnvRegistryClient — runtime consumer of oxide's hosted env-registry
 // manifest (schema v2). Fetches `versions.<pinned>.current` as ONE atomic
@@ -18,12 +32,6 @@ import type {
 // CLAUDE.md's decision tree. It lives here because ContractService (contracts
 // layer) consumes the tuple for its read-time address overlay, and front-core
 // sits ABOVE contracts. Do not treat this as precedent for other HTTP clients.
-//
-// The validation below is the canonical copy. The address-registry sync script
-// (packages/backend/address-registry/sync-from-oxide.ts) keeps a narrower
-// mirrored extractor for its own fail-closed patching — kept separate on
-// purpose (importing this package's barrel would drag @aztec/* runtime deps
-// into a tsx-run script). A shared fixture asserts the two stay in agreement.
 //
 // Runtime constraints (this file runs on Hermes, Node, and Bun):
 //   - global fetch only (injectable for tests, mirroring ContractService)
@@ -38,38 +46,6 @@ const RETRY_INITIAL_DELAY_MS = 2_000
 const RETRY_MAX_DELAY_MS = 60_000
 const RETRY_JITTER_RATIO = 0.2
 
-// L1 (EVM) addresses are 20 bytes; L2 (Aztec field) addresses are 32 bytes.
-const L1_ADDRESS = /^0x[0-9a-fA-F]{40}$/
-const L2_ADDRESS = /^0x[0-9a-fA-F]{64}$/
-
-/** Validation failure ⇒ `manifest-incompatible` (vs network `fetch-failed`). */
-export class OxideManifestValidationError extends Error {}
-
-/**
- * Resolve which oxide env profile (if any) applies. Single source of truth
- * for the precedence, shared by ContractService and wallet-mobile's release
- * guard so the guard inspects the exact URL the runtime will fetch:
- *
- *   1. `addressRegistryURL === ""` → none, UNCONDITIONALLY. That is the
- *      deploy script's "local registry file is the source of truth" mode —
- *      an overlay there would make getContractAddress report addresses that
- *      aren't in the local registry and the deploy would skip contracts that
- *      aren't actually on-chain.
- *   2. explicit override: a profile forces it; `null` disables.
- *   3. default: `OXIDE_ENV_PROFILES[network]` (sandbox/mainnet have none).
- */
-export function resolveOxideEnvProfile(
-  network: Network | undefined,
-  override: OxideEnvProfile | null | undefined,
-  addressRegistryURL: string,
-): OxideEnvProfile | null {
-  if (addressRegistryURL === "") return null
-  if (override === null) return null
-  if (override) return override
-  if (!network) return null
-  return OXIDE_ENV_PROFILES[network] ?? null
-}
-
 export type OxideResolutionSource = "live" | "cache" | null
 export type OxideFailureMode = "fetch-failed" | "manifest-incompatible" | null
 
@@ -80,106 +56,6 @@ export interface OxideResolutionState {
   failureMode: OxideFailureMode
   /** Epoch ms of the last successful LIVE fetch (cache hydration keeps the cached value). */
   fetchedAt: number | null
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
-
-function requirePattern(value: unknown, pattern: RegExp, field: string): string {
-  if (typeof value !== "string" || !pattern.test(value)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is missing or malformed (got ${JSON.stringify(value)})`,
-    )
-  }
-  return value
-}
-
-function requireHttpUrl(value: unknown, field: string): string {
-  if (typeof value !== "string") {
-    throw new OxideManifestValidationError(`oxide env registry: ${field} is not a string`)
-  }
-  try {
-    const { protocol } = new URL(value)
-    if (protocol !== "https:" && protocol !== "http:") throw new Error()
-  } catch {
-    throw new OxideManifestValidationError(
-      `oxide env registry: ${field} is not a well-formed http(s) URL (got ${JSON.stringify(value)})`,
-    )
-  }
-  return value
-}
-
-function optionalString(value: unknown): string | undefined {
-  return typeof value === "string" ? value : undefined
-}
-
-/**
- * Validate an env-registry manifest (schema v2) and extract the pinned
- * version's `current` tuple plus its parsed timestamp. Throws
- * `OxideManifestValidationError` on any structural/format problem so callers
- * can classify it as `manifest-incompatible` and fail closed.
- *
- * Strictness is deliberate-but-scoped: the load-bearing fields (the four
- * addresses/URL + timestamp, which drives monotonic apply) are format-checked;
- * informational fields (gitSha, pcr0, rollupVersion) are copied as strings
- * when present so a cosmetic manifest change cannot brick address resolution.
- */
-export function extractOxideEnvTuple(
-  manifest: unknown,
-  version: string,
-): { tuple: OxideEnvTuple; timestampMs: number } {
-  if (!isRecord(manifest)) {
-    throw new OxideManifestValidationError("oxide env registry: manifest is not an object")
-  }
-  if (manifest.schemaVersion !== "2") {
-    throw new OxideManifestValidationError(
-      `oxide env registry: unsupported schemaVersion ${JSON.stringify(manifest.schemaVersion)} (expected "2")`,
-    )
-  }
-  if (!isRecord(manifest.versions)) {
-    throw new OxideManifestValidationError("oxide env registry: missing versions map")
-  }
-  const versionBlock = manifest.versions[version]
-  if (!isRecord(versionBlock)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: no entry for pinned version ${JSON.stringify(version)} — app update may be required`,
-    )
-  }
-  if (!isRecord(versionBlock.current)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: versions.${version}.current is missing`,
-    )
-  }
-  const current = versionBlock.current
-
-  const timestamp = requirePattern(current.timestamp, /^\d{4}-\d{2}-\d{2}T/, "timestamp")
-  const timestampMs = Date.parse(timestamp)
-  if (Number.isNaN(timestampMs)) {
-    throw new OxideManifestValidationError(
-      `oxide env registry: timestamp is not parseable (got ${JSON.stringify(timestamp)})`,
-    )
-  }
-
-  const tuple: OxideEnvTuple = {
-    version: optionalString(current.version) ?? version,
-    gitSha: optionalString(current.gitSha) ?? "",
-    timestamp,
-    portal: requirePattern(current.portal, L1_ADDRESS, "portal"),
-    token: requirePattern(current.token, L1_ADDRESS, "token"),
-    l2Token: requirePattern(current.l2Token, L2_ADDRESS, "l2Token"),
-    enclaveUrl: requireHttpUrl(current.enclaveUrl, "enclaveUrl"),
-    pcr0: optionalString(current.pcr0) ?? "",
-    rollupVersion: optionalString(current.rollupVersion) ?? "",
-    certManager: optionalString(current.certManager),
-    nitroValidator: optionalString(current.nitroValidator),
-    frozenNotesRefundVerifier: optionalString(current.frozenNotesRefundVerifier),
-    frozenDepositRefundVerifier: optionalString(current.frozenDepositRefundVerifier),
-    unprocessedDepositRefundVerifier: optionalString(current.unprocessedDepositRefundVerifier),
-    frozenNotesRefundVkSha256: optionalString(current.frozenNotesRefundVkSha256),
-    frozenDepositRefundVkSha256: optionalString(current.frozenDepositRefundVkSha256),
-  }
-  return { tuple: Object.freeze(tuple), timestampMs }
 }
 
 function tuplesEqual(a: OxideEnvTuple, b: OxideEnvTuple): boolean {
