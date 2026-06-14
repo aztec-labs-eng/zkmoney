@@ -677,10 +677,11 @@ export class ObsidionWallet extends BaseWallet {
     opts: SimulateInteractionOptions,
   ): Promise<TxSimulationResultWithAppOffset> {
     // Manual PXE sync (see `create`): standalone simulations sync once on
-    // entry. `sendTx` does NOT route through this method — it calls
+    // entry — unless a send is in flight (anchor pin; see the manual-sync
+    // section). `sendTx` does NOT route through this method — it calls
     // `simulateTxAssumingSynced` directly so its single top-of-send sync
     // covers pre-simulation, finalize, and proving against one anchor block.
-    await syncPXE(this.pxe)
+    await this.syncPXEUnlessPinned()
     return this.simulateTxAssumingSynced(executionPayload, opts)
   }
 
@@ -866,19 +867,56 @@ export class ObsidionWallet extends BaseWallet {
   //   - `sendTx`: ONE sync covering pre-simulation + staged finalize +
   //     proving (previously three internal syncs for a TEE send).
   //   - `simulateTx` (standalone), and the read-path entry points below:
-  //     same per-operation freshness callers had under auto-sync.
+  //     same per-operation freshness callers had under auto-sync — EXCEPT
+  //     while a send is in flight (see the anchor pin below).
   //   - prove paths outside `sendTx` (recovery, cancel, speed-up, test
   //     wallets) opt in via `proveTxWithProgress`'s `sync` flag.
   // There is no boot-time sync. The one operation that can legitimately run
   // before any consumer-driven sync — `updateContract`'s anchor read during
   // contract registration — syncs internally in the patched PXE.
+  //
+  // ANCHOR PIN: adopting a newer anchor block wipes the PXE's contract-sync
+  // cache (`BlockSynchronizer.updateAnchorBlockHeader` →
+  // `ContractSyncService.wipe()`), which forces the next execution to re-run
+  // the full `sync_state` note-discovery pipeline — tens of seconds of
+  // sequential node RPCs on a populated account. A background read syncing
+  // mid-send (e.g. an app-became-active balance refresh between the send's
+  // simulation job and its prove job) therefore makes witgen re-pay the
+  // discovery the simulation just did, and re-opens the very
+  // sim-vs-attestation anchor-drift window the single top-of-send sync
+  // exists to close. So: while a send is in flight, the read-path entry
+  // points SKIP their per-operation sync and execute against the pinned
+  // anchor. The guarantee is "no anchor adoption mid-send", not read
+  // ordering: a pinned read returns data at the send's anchor, at most one
+  // send-duration stale — acceptable for every current read consumer
+  // (balances, events, profiling), and largely what they got anyway since
+  // the PXE's serial job queue delays their PXE legs behind the send's jobs.
   // ────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Depth of in-flight `sendTx` calls holding the anchor pin (depth rather
+   * than a boolean purely as re-entrancy hygiene; sends are single-flight).
+   * Guarded sync points consult it via {@link syncPXEUnlessPinned}.
+   */
+  private anchorPinDepth = 0
+
+  /**
+   * Per-operation entry sync for read paths: syncs the PXE unless a send is
+   * in flight, in which case the read executes against the send's pinned
+   * anchor (see the ANCHOR PIN note above).
+   */
+  private async syncPXEUnlessPinned(): Promise<void> {
+    if (this.anchorPinDepth > 0) {
+      return
+    }
+    await syncPXE(this.pxe)
+  }
 
   override async executeUtility(
     call: FunctionCall,
     opts: ExecuteUtilityOptions,
   ): Promise<UtilityExecutionResult> {
-    await syncPXE(this.pxe)
+    await this.syncPXEUnlessPinned()
     return super.executeUtility(call, opts)
   }
 
@@ -886,7 +924,7 @@ export class ObsidionWallet extends BaseWallet {
     eventDef: EventMetadataDefinition,
     eventFilter: PrivateEventFilter,
   ): Promise<PrivateEvent<T>[]> {
-    await syncPXE(this.pxe)
+    await this.syncPXEUnlessPinned()
     return super.getPrivateEvents(eventDef, eventFilter)
   }
 
@@ -894,7 +932,7 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: ProfileOptions,
   ): Promise<TxProfileResult> {
-    await syncPXE(this.pxe)
+    await this.syncPXEUnlessPinned()
     return super.profileTx(executionPayload, opts)
   }
 
@@ -954,13 +992,41 @@ export class ObsidionWallet extends BaseWallet {
       finalize?: PayloadFinalizer
     },
   ): Promise<SendReturn<W>> {
+    // Anchor pin (see the manual-sync section): acquired BEFORE the entry
+    // sync so there is no unpinned await window anywhere in the send — a
+    // read entering during the entry sync is already gated. Released exactly
+    // once per acquisition via `releaseAnchorPin` (idempotent closure) on
+    // every exit path: entry-sync failure, NO_FROM delegate, the main
+    // try's finally (success, park, throw, abort).
+    //
+    // If another send already holds the pin (SDK-level re-entry — this call
+    // will die with LocalProvingInFlight at the proving scope below), skip
+    // this call's own entry sync and ride the first send's anchor instead of
+    // adopting a newer one out from under it.
+    const anchorAlreadyPinned = this.anchorPinDepth > 0
+    this.anchorPinDepth++
+    let pinReleased = false
+    const releaseAnchorPin = (): void => {
+      if (!pinReleased) {
+        pinReleased = true
+        this.anchorPinDepth--
+      }
+    }
+
     // Manual PXE sync (see `create`): THE sync point for the whole send.
     // With `autoSync: false`, the internal pre-simulation, the staged
     // finalize (TEE attestation), and proving all execute against the anchor
     // block this sync establishes — one PXE pass instead of the three the
     // auto-syncing PXE performed, and no window for note-selection drift
     // between what an external signer attests and what gets proven.
-    await syncPXE(this.pxe)
+    try {
+      if (!anchorAlreadyPinned) {
+        await syncPXE(this.pxe)
+      }
+    } catch (err) {
+      releaseAnchorPin()
+      throw err
+    }
 
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
     // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
@@ -970,11 +1036,14 @@ export class ObsidionWallet extends BaseWallet {
     // applies — `BaseWallet.sendTx` goes straight to `pxe.proveTx`, which no
     // longer syncs on its own).
     if (opts.from === NO_FROM) {
-      return super.sendTx(executionPayload, opts)
+      try {
+        return await super.sendTx(executionPayload, opts)
+      } finally {
+        releaseAnchorPin()
+      }
     }
 
     const proveTxPerfLogs = readPerfLogFlag()
-    provingProgress.emitReset()
 
     const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
     buckets?.subscribe()
@@ -998,6 +1067,12 @@ export class ObsidionWallet extends BaseWallet {
     let provingScopeEntered = false
 
     try {
+      // Inside the try so a throwing progress listener cannot leak the
+      // anchor pin (emitReset invokes EventEmitter listeners synchronously).
+      // Position is otherwise unchanged: nothing user-visible happens
+      // between here and the old emit site.
+      provingProgress.emitReset()
+
       // Always compute fee options first — both the parked-fast-path and the
       // normal path need them (the fast-path uses them only to compute the
       // candidate canonical key; the prove was done with the parked feeOptions).
@@ -1400,6 +1475,10 @@ export class ObsidionWallet extends BaseWallet {
       }
       throw err
     } finally {
+      // Release the anchor pin on every exit (success, park, throw, abort).
+      // Note this also covers a `wait`-ful caller's `waitForTx` stretch —
+      // acceptable: mobile flows send NO_WAIT and return right after submit.
+      releaseAnchorPin()
       buckets?.unsubscribe()
     }
   }
