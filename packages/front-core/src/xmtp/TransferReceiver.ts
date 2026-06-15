@@ -1,7 +1,8 @@
 /**
  * Receiver-side orchestrator. Takes one decoded `AztecSendTransferContent`
- * XMTP message plus context, runs the verification pipeline, and either
- * inserts a `direction:in` token transaction into the store or returns a
+ * XMTP message (codec 2.0: required `txHash`, no `offchainEvent`) plus
+ * context, runs the verification pipeline, and either inserts a
+ * `direction:in` token transaction into the store or returns a
  * discriminated status the wiring can act on.
  *
  * Single entry point: `processMessage(input)`. **Never throws.**
@@ -10,25 +11,33 @@
  * verifier in the middle, dedup last so an attacker cannot short-circuit
  * verification by claiming a known `txHash`):
  *
- *   1. `offchainEvent` presence
+ *   1. `txHash` presence (defensive; codec already enforces it required)
  *   2. memo length cap (defense-in-depth; codec already caps at 500)
  *   3. `senderTag` presence
- *   4. unsafe recipient pre-filter (annotated: performance heuristic, not
- *      a security gate)
+ *   4. (removed in 2.0 — formerly a recipient pre-filter against
+ *      `offchainEvent.recipient`; the verifier is now the sole
+ *      authority for recipient equality)
  *   5. forward-resolve `senderTag → senderL2Address` via the tag registry
- *   6. build verifier envelope + claims (`useRawAmount: true`)
+ *   6. build verifier claims (`useRawAmount: true`)
  *   6a. `node.getTxReceipt(txHash)` — if `receipt.blockNumber` is undefined
  *       (tx not mined OR receiver's PXE hasn't scanned the block yet),
  *       return `deferred("block-not-yet-available")` with `pendingHint`
  *       populated; the driver writes the hint to `PendingReceiveHintStore`
  *       before advancing the cursor and the `PendingReceiveHintPoller`
  *       handles re-verification. If receipt has a `blockNumber`, override
- *       envelope/claims `blockNumber` with the receipt-derived value (the
- *       receipt is the authority; the sender's hint is untrusted) and
- *       continue. On `getTxReceipt` throw, return `deferred("node-unavailable")`.
- *   7. verifier.verify(envelope, claims) — `consumeTransferEventAndVerifyClaims`
+ *       claims `blockNumber` with the receipt-derived value (the receipt
+ *       is the authority) and continue. On `getTxReceipt` throw, return
+ *       `deferred("node-unavailable")`.
+ *   7. `verifier.verify(claims)` — under `MessageDelivery.ONCHAIN_UNCONSTRAINED`
+ *      the verifier scopes a `getPrivateEvents(txHash=X)` query against the
+ *      recipient's keys, asserts the on-chain event matches the claims,
+ *      and returns the **decoded on-chain event** (not the claims echoed
+ *      back). Three non-ok outcomes:
+ *        - `rejected` → claims-vs-event mismatch (permanent)
+ *        - `threw` → infrastructure / PXE-not-synced (transient defer)
  *   8. authoritative recipient check: `event.to === currentAccount.l2Address`
- *      (defense-in-depth against adapter misconfiguration)
+ *      (defense-in-depth against adapter misconfiguration). Reads the
+ *      verifier-returned `event.to`, which is the decoded on-chain value.
  *   9. claims cross-check: `event.from === claims.sender`
  *   10. contact display attach: `contacts.findByL2Address(event.from)`
  *   11. dedup-by-`txHash`: insert OR short-circuit `duplicate`
@@ -46,7 +55,6 @@ import type {
   DeferReason,
   ITagForwardResolver,
   ITokenTransferVerifier,
-  OffchainTransferEnvelope,
   PendingHintWritePayload,
   ReceiveInput,
   ReceiveStatus,
@@ -97,10 +105,11 @@ export class TransferReceiver {
   private async run(input: ReceiveInput): Promise<ReceiveStatus> {
     const { content, currentAccount } = input
 
-    // 1. offchainEvent presence — older bubbles or paylink-back messages
-    //    surface in chat but are not ingested as transfers.
-    if (!content.offchainEvent) {
-      return rejected("no-offchain-event")
+    // 1. txHash presence — codec 2.0 already enforces this required;
+    //    re-check defensively so a malformed payload that somehow slipped
+    //    past the codec doesn't blow up the receipt probe below.
+    if (!content.txHash) {
+      return rejected("no-tx-hash")
     }
 
     // 2. Memo length cap. Defense-in-depth: the codec schema already caps
@@ -116,16 +125,12 @@ export class TransferReceiver {
       return rejected("no-sender-tag")
     }
 
-    // 4. Unsafe recipient pre-filter. `content.offchainEvent.recipient` is
-    //    attacker-controlled. This is a CHEAP PERFORMANCE HEURISTIC, NOT A
-    //    SECURITY GATE — anything that gets past it is still subjected to
-    //    the authoritative post-verifier `event.to` check (step 8).
-    if (!equalsCanonical(content.offchainEvent.recipient, currentAccount.l2Address)) {
-      return rejected("recipient-not-self")
-    }
+    // 4. (removed in 2.0) — formerly a cheap pre-filter against
+    //    `content.offchainEvent.recipient`. With no envelope on the wire,
+    //    the verifier (step 7) is the sole authority for recipient
+    //    equality and a defense-in-depth check runs on the decoded
+    //    `event.to` in step 8.
 
-    // TODO: will this be needed, not if we already have the sender registered etc..
-    // TODO: Check this
     // 5. Forward-resolve senderTag → L2 address via the tag registry. The
     //    verifier in step 7 cryptographically confirms this resolution
     //    matches the on-chain `event.from`. If the resolver throws (network
@@ -145,21 +150,16 @@ export class TransferReceiver {
     }
     const senderL2Address = resolved.l2Address
 
-    // 6. Build the primitive envelopes the verifier consumes.
-    const envelope: OffchainTransferEnvelope = {
-      ciphertext: content.offchainEvent.ciphertext,
-      recipient: content.offchainEvent.recipient,
-      contractAddress: content.offchainEvent.contractAddress,
-      txHash: content.offchainEvent.txHash,
-      anchorBlockTimestamp: content.offchainEvent.anchorBlockTimestamp,
-      blockNumber: content.offchainEvent.blockNumber,
-    }
+    // 6. Build the verifier claims directly from the wire payload. Under
+    //    2.0 there is no offchain envelope — the verifier scopes its
+    //    on-chain event lookup by `txHash` and asserts the decoded event
+    //    matches these claims.
     const claims: TransferEventClaimsEnvelope = {
       sender: senderL2Address,
       recipient: currentAccount.l2Address,
       amount: content.amount,
-      blockNumber: content.offchainEvent.blockNumber,
-      txHash: content.offchainEvent.txHash,
+      blockNumber: 0, // overridden post-receipt-probe in step 6a
+      txHash: content.txHash,
       useRawAmount: true,
     }
 
@@ -168,50 +168,38 @@ export class TransferReceiver {
     //     - No `blockNumber` on receipt → the tx is either still in mempool
     //       (pre-mine / proposed) OR PXE hasn't scanned the including block
     //       yet. Either way the verifier can't possibly succeed yet, so we
-    //       hand a hint payload to the driver and let the
-    //       `PendingReceiveHintPoller` re-attempt verification once the
-    //       receipt resolves with a block.
-    //     - `blockNumber` present → override the sender-supplied hint with
-    //       the receipt-derived value before invoking the verifier. The
-    //       receipt is the authority (the sender's `blockNumber` is
-    //       attacker-controlled).
+    //       hand a hint payload (claims-only, no envelope) to the driver and
+    //       let the `PendingReceiveHintPoller` re-attempt verification once
+    //       the receipt resolves with a block.
+    //     - `blockNumber` present → use it as the receipt-derived
+    //       `claims.blockNumber` before invoking the verifier.
     let receiptBlockNumber: number | undefined
     try {
-      const receipt = await this.node.getTxReceipt(content.offchainEvent.txHash)
+      const receipt = await this.node.getTxReceipt(content.txHash)
       receiptBlockNumber = receipt.blockNumber
     } catch (cause) {
       this.logger.warn("[TransferReceiver] node.getTxReceipt threw", {
-        txHash: content.offchainEvent.txHash,
+        txHash: content.txHash,
         cause: describeCause(cause),
       })
       return deferred("node-unavailable")
     }
 
     if (receiptBlockNumber === undefined) {
-      // Build the hint payload so the driver can write it before advancing
-      // the cursor. The receiver itself does no I/O on the hint store —
-      // keeping it pure makes the cursor-advance ordering testable from
-      // the driver layer.
       const pendingHint: PendingHintWritePayload = {
-        txHash: content.offchainEvent.txHash,
-        hintPayload: envelope,
+        txHash: content.txHash,
         claims,
         senderTag,
         xmtpMessageId: input.xmtpMessageId,
         memo: content.memo,
+        tokenAddress: content.token,
         tokenSymbol: content.tokenSymbol,
         tokenDecimals: content.decimals,
       }
       return deferred("block-not-yet-available", { pendingHint })
     }
 
-    // Override block number with the receipt-derived value. Early-broadcast
-    // payloads carry a search-start hint; the receipt is the actual mined block.
-    const overriddenEnvelope: OffchainTransferEnvelope = {
-      ...envelope,
-      blockNumber: receiptBlockNumber,
-    }
-    const overriddenClaims: TransferEventClaimsEnvelope = {
+    const finalClaims: TransferEventClaimsEnvelope = {
       ...claims,
       blockNumber: receiptBlockNumber,
     }
@@ -219,7 +207,7 @@ export class TransferReceiver {
     // 7. Verifier — the cryptographic gate. Stateless from the receiver's
     //    perspective: a `false` return is mapped to a transient deferred,
     //    and the wiring decides when to flush to a final rejection.
-    const verifyResult = await this.verifier.verify(overriddenEnvelope, overriddenClaims)
+    const verifyResult = await this.verifier.verify(finalClaims)
     if (!verifyResult.ok) {
       if (verifyResult.reason === "rejected") {
         return deferred("verifier-rejected-transient")
@@ -243,7 +231,7 @@ export class TransferReceiver {
     }
 
     // 9. Sender cross-check — same defense-in-depth reasoning as step 8.
-    if (!equalsCanonical(event.from, claims.sender)) {
+    if (!equalsCanonical(event.from, finalClaims.sender)) {
       return rejected("claims-mismatch")
     }
 

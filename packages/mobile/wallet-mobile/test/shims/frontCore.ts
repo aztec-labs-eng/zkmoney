@@ -23,7 +23,6 @@ export type {
   ITagForwardResolver,
   ITokenTransferVerifier,
   NewIncomingTokenTx,
-  OffchainTransferEnvelope,
   ReceiveInput,
   ReceiveStatus,
   RejectReason,

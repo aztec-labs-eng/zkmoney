@@ -1,5 +1,3 @@
-import { toTransferEventMessage } from "@obsidion/sdk"
-
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadOrCreateIdentity } from "../identity.ts"
@@ -14,10 +12,9 @@ export interface ListenOptions {
 
 /**
  * Subscribe to the bot's XMTP inbox and print incoming messages. For each
- * `AztecSendTransfer` payload that carries an `offchainEvent`, hydrate the
- * encoded JSON into a runtime `TokenTransferEventMessage`, resolve the
- * sender's tag → L2 address, and drive
- * `TokenService.consumeTransferEventAndVerifyClaims` against the local PXE.
+ * `AztecSendTransfer` payload (codec 2.0: carries `txHash` at the top
+ * level, no offchain envelope), resolve the sender's tag → L2 address
+ * and drive `TokenService.verifyTransferClaims` against the local PXE.
  * Logs `kind: "payment-verify"` with `{ verified, ... }` so a single bot
  * instance can act as a fully-functional receiver for end-to-end tests.
  */
@@ -29,7 +26,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  log.info("bootstrapping aztec wallet for offchain-event verification")
+  log.info("bootstrapping aztec wallet for on-chain transfer verification")
   const wallet = await getOrCreateWallet({
     identity,
     nodeUrl: opts.config.aztecNodeUrl,
@@ -93,10 +90,9 @@ export async function runListen(opts: ListenOptions): Promise<void> {
         decimals: m.content.decimals,
         token: m.content.token,
         tokenSymbol: m.content.tokenSymbol,
-        txHash: m.content.offchainEvent?.txHash,
+        txHash: m.content.txHash,
         memo: m.content.memo,
         sentAt: m.sentAt.toISOString(),
-        hasOffchainEvent: m.content.offchainEvent !== undefined,
       })
       // Fire-and-forget verification — don't block the stream. Each
       // verification round-trips through ens-gateway + PXE so it can take
@@ -131,34 +127,34 @@ export async function runListen(opts: ListenOptions): Promise<void> {
 }
 
 /**
- * Resolve the sender tag → L2 address, hydrate the offchain event, and
- * call the wallet's `verifyOffchainEvent`. Logs a single
- * `kind: "payment-verify"` line summarizing the outcome.
+ * Resolve the sender tag → L2 address and call the wallet's
+ * `verifyTransferByClaims`. Logs a single `kind: "payment-verify"` line
+ * summarizing the outcome.
  *
- * Skip reasons are surfaced explicitly so the operator can tell
- * "no offchain event in payload" apart from "verify returned false".
+ * The bot doesn't have direct access to the receipt's `blockNumber`
+ * here (the receiver pipeline in front-core does receipt-probing
+ * itself; the bot is a lightweight diagnostic listener). We pass
+ * `blockNumber: 0` and let the verifier's scoped query handle PXE-sync
+ * lag transparently — if the event isn't visible yet, the call returns
+ * false and the operator can retry by sending again. A future
+ * enhancement could add a receipt probe here for stricter parity with
+ * the mobile receiver.
  */
 async function verifyPayment(
   wallet: AztecWallet,
   content: {
     senderTag: string
     amount: string
-    offchainEvent?: NonNullable<unknown>
+    txHash: string
   } & Record<string, unknown>,
   config: ResolvedConfig,
 ): Promise<void> {
-  const txHash =
-    typeof (content.offchainEvent as { txHash?: string } | undefined)?.txHash === "string"
-      ? (content.offchainEvent as { txHash: string }).txHash
-      : undefined
-
-  if (!content.offchainEvent) {
+  if (!content.txHash) {
     log.raw({
       kind: "payment-verify",
       verified: false,
-      reason: "no-offchain-event",
+      reason: "no-tx-hash",
       senderTag: content.senderTag,
-      txHash,
     })
     return
   }
@@ -174,32 +170,16 @@ async function verifyPayment(
       verified: false,
       reason: "sender-tag-unresolvable",
       senderTag: content.senderTag,
-      txHash,
+      txHash: content.txHash,
     })
     return
   }
 
-  let message
-  try {
-    message = toTransferEventMessage(
-      content.offchainEvent as Parameters<typeof toTransferEventMessage>[0],
-    )
-  } catch (err) {
-    log.raw({
-      kind: "payment-verify",
-      verified: false,
-      reason: "offchain-event-hydration-failed",
-      senderTag: content.senderTag,
-      txHash,
-      error: err instanceof Error ? err.message : String(err),
-    })
-    return
-  }
-
-  const verified = await wallet.verifyOffchainEvent({
+  const verified = await wallet.verifyTransferByClaims({
     senderL2Address: sender.l2Address,
     amountAtomic: content.amount,
-    message,
+    txHash: content.txHash,
+    blockNumber: 0,
   })
 
   log.raw({
@@ -209,7 +189,6 @@ async function verifyPayment(
     senderL2Address: sender.l2Address,
     recipientL2Address: wallet.l2Address,
     amountAtomic: content.amount,
-    blockNumber: message.blockNumber,
-    txHash: message.txHash.toString(),
+    txHash: content.txHash,
   })
 }

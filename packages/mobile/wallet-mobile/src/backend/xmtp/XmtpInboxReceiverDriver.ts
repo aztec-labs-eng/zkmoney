@@ -81,7 +81,7 @@ const CURSOR_STORAGE_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
 // `DecodedMessage.contentTypeId`. Matches the precedent in
 // useXmtpConversation.ts. Bumping the codec version requires updating
 // this string in both places.
-const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:1.1"
+const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 
 export interface CurrentAccountInfo {
   tag: string

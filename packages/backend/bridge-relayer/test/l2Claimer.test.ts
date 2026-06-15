@@ -222,9 +222,9 @@ describe("L2Claimer retry + error classification (buildTeeOperation-backed)", ()
     expect((op.recipient as AztecAddress).toString()).toBe(MOCK_ADDRESS.toString())
     expect(op.amount).toBe(1000n)
     expect(op.messageLeafIndex).toBe(100n)
-    // sharedSecret is reduced into Fr; messageKey is the computed L1→L2
+    // messageSecret is reduced into Fr; messageKey is the computed L1→L2
     // message hash — both should be Fr instances.
-    expect(op.sharedSecret).toBeInstanceOf(Fr)
+    expect(op.messageSecret).toBeInstanceOf(Fr)
     expect(op.messageKey).toBeInstanceOf(Fr)
     // Claim has no nullified notes → no resolver supplied.
     expect(tokenOp.resolveSpendMetadata).toBeUndefined()

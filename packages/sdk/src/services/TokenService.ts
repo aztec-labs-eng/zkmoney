@@ -3,11 +3,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { BlockNumber, Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
-import {
-  type Contract,
-  type ContractFunctionInteraction,
-  type OffchainMessage,
-} from "@aztec/aztec.js/contracts"
+import { type Contract, type ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
@@ -27,15 +23,6 @@ export type Token = {
   logo?: string
 }
 
-export type TokenTransferEventMessage = {
-  ciphertext: Fr[]
-  recipient: AztecAddress
-  contractAddress: AztecAddress
-  txHash: TxHash
-  anchorBlockTimestamp: bigint
-  blockNumber: number
-}
-
 export type TokenTransferEventClaims = {
   sender: AztecAddress
   recipient: AztecAddress
@@ -47,11 +34,26 @@ export type TokenTransferEventClaims = {
 }
 
 /**
- * Static display metadata for THE token. The consolidated bridge does not
- * expose `name()` / `symbol()` / `decimals()` on-chain, and TokenService is
- * single-asset by construction (token == bridge == assertedToken), so the
- * user-facing identity is a hardcoded constant: "USDC" is the display
- * symbol of the assertedToken contract, not a contract identity.
+ * Discriminated result of `TokenService.verifyTransferClaims`.
+ *
+ */
+export type VerifyTransferClaimsResult =
+  | {
+      ok: true
+      event: {
+        from: AztecAddress
+        to: AztecAddress
+        amount: bigint
+        blockNumber: number
+      }
+    }
+  | { ok: false; reason: "mismatch" | "not-yet-available" | "threw"; cause?: unknown }
+
+/**
+ * Static token metadata. The consolidated bridge does not expose `name()` /
+ * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
+ * per `ContractName`. Only USDC is shipped today; other token names fall back
+ * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
  */
 const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
   name: "USD Coin",
@@ -210,9 +212,12 @@ export class TokenService extends ServiceContractBase {
           .claim!(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
           .with({ capsules })
       case "transfer":
-        return tokenContract.methods
-          .transfer_private_to_private!(op.from, op.to, op.amount, 0)
-          .with({ capsules })
+        return tokenContract.methods.transfer_private_to_private!(
+          op.from,
+          op.to,
+          op.amount,
+          0,
+        ).with({ capsules })
       case "withdraw":
         return tokenContract.methods
           .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
@@ -375,35 +380,22 @@ export class TokenService extends ServiceContractBase {
       ({
         txHash,
         receipt,
-        offchainMessages,
         amount,
         humanReadableAmount,
         recipient,
       }: {
         txHash: string
         receipt: TxReceipt
-        offchainMessages: OffchainMessage[]
         amount: bigint
         humanReadableAmount: string
         recipient: AztecAddress
       }) => {
-        // XMTP early-broadcast: now that the dispatch path exposes
-        // `offchainMessages` from the real send, the sender can populate
-        // `transferEventMessage` instead of leaving it undefined. The mined
-        // `receipt.blockNumber` is the authoritative block hint.
-        const transferEventMessage = this.buildPreMineTransferEventMessage({
-          offchainMessages,
-          recipient,
-          txHash: TxHash.fromString(txHash),
-          blockNumber: Number(receipt.blockNumber ?? 0),
-        })
         return {
           txHash,
           receipt,
           amount,
           humanReadableAmount,
           recipient: recipient.toString(),
-          transferEventMessage,
         }
       },
       {
@@ -415,61 +407,57 @@ export class TokenService extends ServiceContractBase {
     )
   }
 
-  /**
-   * Verify an off-chain `TokenTransferEventMessage` (broadcast over XMTP by a
-   * sender) against the recipient's local PXE state. Drives `offchain_receive`
-   * to surface the note locally, then cross-checks the `TransferEvent` log
-   * for `{from, to, amount}`.
-   */
-  public async consumeTransferEventAndVerifyClaims(
-    message: TokenTransferEventMessage,
+  public async verifyTransferClaims(
     claims: TokenTransferEventClaims,
-  ): Promise<boolean> {
+  ): Promise<VerifyTransferClaimsResult> {
+    const eventBlock = BlockNumber(Number(claims.blockNumber))
+
+    let expectedAmount: bigint
     try {
-      const bridgeContract = await this.requireBridgeContract()
-      const expectedAmount = claims.useRawAmount
+      expectedAmount = claims.useRawAmount
         ? BigInt(claims.amount)
         : await this.parseAmount(claims.amount.toString())
-      const expectedTxHash = claims.txHash ?? message.txHash
-      const eventBlock = BlockNumber(Number(claims.blockNumber))
-      const toBlock = BlockNumber(eventBlock + 1)
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
+    }
 
-      if (!message.contractAddress.equals(this.requireTokenAddress())) return false
-      if (!message.recipient.equals(claims.recipient)) return false
-      if (claims.txHash && !this.txHashesEqual(claims.txHash, message.txHash)) return false
-
-      await bridgeContract.methods
-        .offchain_receive([
-          {
-            ciphertext: message.ciphertext,
-            recipient: message.recipient,
-            // eslint-disable-next-line camelcase
-            tx_hash: message.txHash.hash,
-            // eslint-disable-next-line camelcase
-            anchor_block_timestamp: message.anchorBlockTimestamp,
-          },
-        ])
-        .simulate({ from: claims.recipientAccount?.getAddress() ?? claims.recipient })
-
+    try {
       const events = await this.wallet.getPrivateEvents<TransferEvent>(
         AssertedTokenContract.events.TransferEvent,
         {
           contractAddress: this.requireTokenAddress(),
-          txHash: expectedTxHash,
+          txHash: claims.txHash,
           fromBlock: eventBlock,
-          toBlock: toBlock,
           scopes: [claims.recipient],
         },
       )
-      return events.some(({ event }) => {
-        return (
+
+      if (events.length === 0) {
+        return { ok: false, reason: "not-yet-available" }
+      }
+
+      const match = events.find(
+        ({ event }) =>
           this.addressesEqual(event.from, claims.sender) &&
           this.addressesEqual(event.to, claims.recipient) &&
-          BigInt(event.amount) === expectedAmount
-        )
-      })
-    } catch {
-      return false
+          BigInt(event.amount) === expectedAmount,
+      )
+
+      if (!match) {
+        return { ok: false, reason: "mismatch" }
+      }
+
+      return {
+        ok: true,
+        event: {
+          from: AztecAddress.fromString(match.event.from.toString()),
+          to: AztecAddress.fromString(match.event.to.toString()),
+          amount: BigInt(match.event.amount),
+          blockNumber: match.metadata.l2BlockNumber,
+        },
+      }
+    } catch (cause) {
+      return { ok: false, reason: "threw", cause }
     }
   }
 
@@ -714,14 +702,10 @@ export class TokenService extends ServiceContractBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await this.deployContract(
-      [portal, name, symbol, decimals],
-      sendOptions,
-      {
-        salt: Fr.random(),
-        universalDeploy: true,
-      },
-    )
+    const bridge = await this.deployContract([portal, name, symbol, decimals], sendOptions, {
+      salt: Fr.random(),
+      universalDeploy: true,
+    })
 
     return bridge as AssertedTokenContract
   }
@@ -759,56 +743,6 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  /**
-   * Build a `TokenTransferEventMessage` from the offchain messages emitted
-   * during a private transfer. Used by the XMTP early-broadcast call site
-   * (`usePaymentFlow`) at txHash-time — i.e. immediately after
-   * `aztecNode.sendTx` returns, BEFORE the receipt exists. The caller
-   * supplies the current node head as the `blockNumber` hint; the receiver
-   * overrides it with the receipt-derived block before verifying (codec is
-   * unchanged).
-   *
-   * Returns `undefined` when no matching offchain message exists for the
-   * recipient (that's a legitimate "nothing to broadcast" case, e.g.
-   * recipient mismatch).
-   *
-   * Inputs the caller already has at txHash-time:
-   *   - `offchainMessages`: from `result.sentTx`
-   *   - `recipient`: the send target
-   *   - `txHash`: the resolved `result.txHash`
-   *   - `blockNumber`: `await wallet.node.getBlockNumber()` (the hint)
-   */
-  public buildPreMineTransferEventMessage({
-    offchainMessages,
-    recipient,
-    txHash,
-    blockNumber,
-  }: {
-    offchainMessages: OffchainMessage[]
-    recipient: AztecAddress
-    txHash: TxHash
-    blockNumber: number
-  }): TokenTransferEventMessage | undefined {
-    const message = offchainMessages.find(
-      (candidate) =>
-        candidate.contractAddress.equals(this.requireTokenAddress()) &&
-        candidate.recipient.equals(recipient),
-    )
-
-    if (!message) {
-      return undefined
-    }
-
-    return {
-      ciphertext: message.payload,
-      recipient: message.recipient,
-      contractAddress: message.contractAddress,
-      txHash,
-      anchorBlockTimestamp: message.anchorBlockTimestamp,
-      blockNumber,
-    }
-  }
-
   private addressesEqual(actual: unknown, expected: AztecAddress): boolean {
     const equals = (actual as { equals?: (other: AztecAddress) => boolean } | undefined)?.equals
     if (typeof equals === "function") {
@@ -821,10 +755,6 @@ export class TokenService extends ServiceContractBase {
     }
 
     return toString.call(actual).toLowerCase() === expected.toString().toLowerCase()
-  }
-
-  private txHashesEqual(left: TxHash, right: TxHash): boolean {
-    return left.equals(right)
   }
 
   // ============================================================

@@ -179,7 +179,8 @@ interface UsePaymentFlowArgs {
     | "matchesParkedProve"
     | "markParkedProveFailed"
     | "requestLocalCancel"
-    // `wallet.node.getBlockNumber()` is the early-broadcast hint block.
+    // Other call sites use `node` (e.g., receipt polling); the
+    // early-broadcast no longer reads `wallet.node.getBlockNumber()`.
     | "node"
   >
 }
@@ -694,74 +695,48 @@ export function usePaymentFlow({
       }
 
       // Fire the XMTP broadcast immediately after `result.txHash` resolves
-      // (post-`sendTx`, pre-receipt). `blockNumber` is the sender's current
-      // head as a search-start hint; the receiver overrides it with the
-      // receipt-derived block before verifying.
+      // (post-`sendTx`, pre-receipt). The 2.0 codec carries `txHash` as a
+      // top-level field; the recipient looks up the receipt and runs
+      // `TokenService.verifyTransferClaims` once PXE has surfaced the
+      // on-chain `TransferEvent` for the recipient's scope.
       //
       // Fire-and-forget on the UI path — `broadcastSendResult` swallows
       // its own errors. The mined on-chain event remains the receiver's
       // source of truth if this skips.
       try {
         // Reading `amount` off `sentTx` (rather than recomputing from the
-        // user input) keeps the early-broadcast amount byte-equal to the
+        // user input) keeps the broadcast amount byte-equal to the
         // on-chain `TransferEvent.amount`. parseFloat * 10**decimals
         // drifts vs the SDK's `parseAmount`.
-        const sentTx = (await result.sentTx) as {
-          offchainMessages?: unknown[]
-          amount?: bigint
-        }
-        const offchainMessages = sentTx?.offchainMessages ?? []
+        const sentTx = (await result.sentTx) as { amount?: bigint }
         const sentAmount = sentTx?.amount
-        // Skip if no wallet handle (off-chain Cancel surface is optional);
-        // the mined on-chain event still delivers.
-        const currentHead = wallet?.node ? await wallet.node.getBlockNumber() : undefined
-        if (currentHead !== undefined) {
-          // Lazy import — already in the graph via @obsidion/sdk.
-          const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-          const { TxHash } = await import("@aztec/stdlib/tx")
-          const transferEventMessage = tokenService?.buildPreMineTransferEventMessage?.({
-            offchainMessages,
-            recipient: AztecAddress.fromString(recipientAddress),
-            txHash: TxHash.fromString(txHash),
-            blockNumber: Number(currentHead),
+        if (sentAmount !== undefined) {
+          // Route through the durable queue when available so failed
+          // attempts retry on the next foreground resume. Cold-launch
+          // mount race falls back to the fire-and-forget path.
+          const accountAddress = (
+            obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
+          )?.toString?.()
+          const queue = peekBroadcastQueue() ?? undefined
+          broadcastSendResult({
+            broadcaster: transferBroadcaster,
+            senderTag: senderTagRef.current,
+            recipientXmtpAddress: resolveResult.xmtpAddress,
+            sendResolved: {
+              txHash,
+              amount: sentAmount,
+            },
+            token: {
+              address: usdcAsset.address,
+              symbol: usdcAsset.symbol,
+              decimals: usdcAsset.decimals,
+            },
+            networkId: rollupAddress ?? "",
+            queue,
+            accountAddress,
           })
-          if (transferEventMessage && sentAmount !== undefined) {
-            // Route through the durable queue when available so failed
-            // attempts retry on the next foreground resume. Cold-launch
-            // mount race falls back to the fire-and-forget path.
-            const accountAddress = (
-              obsidionAccount?.getAddress?.() as { toString?: () => string } | undefined
-            )?.toString?.()
-            const queue = peekBroadcastQueue() ?? undefined
-            broadcastSendResult({
-              broadcaster: transferBroadcaster,
-              senderTag: senderTagRef.current,
-              recipientXmtpAddress: resolveResult.xmtpAddress,
-              sendResolved: {
-                txHash,
-                amount: sentAmount,
-                transferEventMessage,
-              },
-              token: {
-                address: usdcAsset.address,
-                symbol: usdcAsset.symbol,
-                decimals: usdcAsset.decimals,
-              },
-              networkId: rollupAddress ?? "",
-              queue,
-              accountAddress,
-            })
-          } else if (!transferEventMessage) {
-            console.log("[usePaymentFlow] early-broadcast skipped: no matching offchainMessage", {
-              txHash,
-            })
-          } else {
-            console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
-              txHash,
-            })
-          }
         } else {
-          console.log("[usePaymentFlow] early-broadcast skipped: wallet.node not available", {
+          console.warn("[usePaymentFlow] early-broadcast skipped: sentTx.amount missing", {
             txHash,
           })
         }

@@ -58,7 +58,7 @@ export class TransferBroadcaster {
         amountAtomic: input.amountAtomic,
         networkId: input.networkId,
         memo: input.memo,
-        offchainEvent: input.transferEventMessage,
+        txHash: input.txHash,
       })
     } catch (cause) {
       return failedFrom(cause)

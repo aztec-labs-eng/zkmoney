@@ -1,24 +1,18 @@
 import { z } from "zod"
 
 /**
- * Fixed length of the encrypted offchain transfer-event ciphertext, in `Fr`
- * field elements. Matches the upstream Aztec `OffchainMessage.payload` pad
- * length — `TokenTransferEventMessage` always carries exactly this many
- * entries, and the recipient's `consumeTransferEventAndVerifyClaims` call
- * expects the same shape on the way back in.
- */
-export const OFFCHAIN_EVENT_CIPHERTEXT_LEN = 15
-
-/**
  * Aztec send-transfer content carried by the custom XMTP content type
- * `obsidion.xyz/aztec-send-transfer:1.1`.
+ * `obsidion.xyz/aztec-send-transfer:2.0`.
  *
  * Emitted by the sender after a tag-to-tag transfer has been confirmed on
- * their PXE. When the optional `offchainEvent` is present, the recipient can
- * hydrate it via `toTransferEventMessage` and feed it to
- * `TokenService.consumeTransferEventAndVerifyClaims` to drive the on-chain
- * `offchain_receive` call and surface the transfer in their activity feed
- * without polling.
+ * their PXE. The recipient discovers the corresponding `TransferEvent` via
+ * normal PXE block sync (the contract emits it with
+ * `MessageDelivery.ONCHAIN_UNCONSTRAINED`) and verifies it against the
+ * payload's metadata using `TokenService.verifyTransferClaims`.
+ *
+ * The 2.0 wire shape carries `txHash` as a required top-level field so
+ * the receiver can deterministically locate the on-chain `TransferEvent`
+ * for verification. The legacy 1.1 `offchainEvent` field is removed.
  *
  * Paylink claims are delivered through a separate channel and do not flow
  * through this codec.
@@ -55,43 +49,16 @@ export const AztecSendTransferContentSchema = z.object({
   networkId: z.string().min(1),
 
   /**
-   * Optional encrypted offchain transfer event. JSON-safe encoding of
-   * `TokenTransferEventMessage` from `@obsidion/sdk`:
-   *   - `ciphertext`: array of exactly 15 `Fr` values (each rendered via
-   *     `Fr.toString()`) — matches the upstream
-   *     `OffchainMessage.payload` pad-to-15 invariant. Any other length
-   *     would not round-trip through `consumeTransferEventAndVerifyClaims`.
-   *   - `recipient` / `contractAddress`: `AztecAddress.toString()`
-   *   - `txHash`: `TxHash.toString()`
-   *   - `anchorBlockTimestamp`: stringified bigint (avoids JSON number
-   *     precision loss)
-   *   - `blockNumber`: sender's current head — a search-start hint, since
-   *      the actual inclusion block isn't known yet. Recipient polls from there.
-   *
-   * When present, the recipient hydrates this via `toTransferEventMessage`
-   * and calls `TokenService.consumeTransferEventAndVerifyClaims`
+   * Hash of the on-chain tx that emitted the `TransferEvent`. The recipient
+   * looks up the receipt via this hash to derive the block number, then
+   * runs `TokenService.verifyTransferClaims` (which scopes
+   * `getPrivateEvents` by `txHash`) to assert the on-chain event matches
+   * the wire-supplied claims. `TxHash.toString()` form.
    */
-  offchainEvent: z
-    .object({
-      ciphertext: z
-        .array(z.string().regex(/^0x[0-9a-fA-F]+$/))
-        .length(OFFCHAIN_EVENT_CIPHERTEXT_LEN),
-      recipient: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      contractAddress: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      txHash: z
-        .string()
-        .regex(/^0x[0-9a-fA-F]+$/)
-        .min(4),
-      anchorBlockTimestamp: z.string().regex(/^[0-9]+$/),
-      blockNumber: z.number().int().nonnegative(),
-    })
-    .optional(),
+  txHash: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]+$/)
+    .min(4),
 })
 
 export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSchema>
