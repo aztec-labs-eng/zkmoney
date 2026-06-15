@@ -25,6 +25,8 @@ const mocks = vi.hoisted(() => {
   })
   const getSecretKey = vi.fn(async () => fakeSecret)
   const routerReplace = vi.fn()
+  const openURL = vi.fn(async () => undefined)
+  const waitlistUrl = "https://waitlist.test"
   const prepareXmtpIdentity = vi.fn(async () => ({
     status: "ready" as const,
     identity: { xmtpAddress },
@@ -66,6 +68,8 @@ const mocks = vi.hoisted(() => {
     createAccount,
     getSecretKey,
     routerReplace,
+    openURL,
+    waitlistUrl,
     prepareXmtpIdentity,
     recordCurrentWalletIdentityTag,
     signTagRegistration,
@@ -107,6 +111,7 @@ vi.mock("react-native", async () => {
       absoluteFill: {},
       create: <T extends Record<string, unknown>>(styles: T) => styles,
     },
+    Linking: { openURL: mocks.openURL },
   }
 })
 
@@ -157,6 +162,12 @@ vi.mock("../../modules/native-ui", () => ({
         <button data-testid="create-account" onClick={props.onCreateAccount}>
           create account
         </button>
+        <button data-testid="join-waitlist" onClick={props.onJoinWaitlist}>
+          join waitlist
+        </button>
+        <button data-testid="log-in" onClick={props.onLogIn}>
+          log in
+        </button>
         <button data-testid="type-tag" onClick={props.onTypeTagManually}>
           type tag
         </button>
@@ -200,6 +211,7 @@ vi.mock("../../modules/native-ui", () => ({
 vi.mock("../../src/config", () => ({
   ENS_GATEWAY_URL: mocks.ensGatewayUrl,
   IS_SIMULATOR: true,
+  WAITLIST_URL: mocks.waitlistUrl,
 }))
 
 vi.mock("../../src/platform/TagAttestService", () => ({
@@ -937,5 +949,22 @@ describe("OnboardingScreen login flow", () => {
     fireEvent.click(screen.getByTestId("dismiss-picker"))
     expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
     expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("waitlist: Log in opens the manual-tag sheet directly (no picker)", async () => {
+    render(<OnboardingScreen />)
+    await act(async () => {})
+
+    fireEvent.click(screen.getByTestId("log-in"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("waitlist: Join waitlist opens the external waitlist URL", async () => {
+    render(<OnboardingScreen />)
+    await act(async () => {})
+
+    fireEvent.click(screen.getByTestId("join-waitlist"))
+    expect(mocks.openURL).toHaveBeenCalledWith(mocks.waitlistUrl)
   })
 })

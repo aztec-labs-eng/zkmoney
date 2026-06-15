@@ -7,6 +7,8 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
 
     let onLetsGo = EventDispatcher()
     let onCreateAccount = EventDispatcher()
+    let onJoinWaitlist = EventDispatcher()
+    let onLogIn = EventDispatcher()
     let onSelectAccount = EventDispatcher()
     let onTypeTagManually = EventDispatcher()
     let onSubmitTag = EventDispatcher()
@@ -21,6 +23,8 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
                 viewModel: viewModel,
                 onLetsGo: { [weak self] in self?.onLetsGo() },
                 onCreateAccount: { [weak self] in self?.onCreateAccount() },
+                onJoinWaitlist: { [weak self] in self?.onJoinWaitlist() },
+                onLogIn: { [weak self] in self?.onLogIn() },
                 onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
                 onTypeTagManually: { [weak self] in self?.onTypeTagManually() },
                 onSubmitTag: { [weak self] tag in self?.onSubmitTag(["tag": tag]) },

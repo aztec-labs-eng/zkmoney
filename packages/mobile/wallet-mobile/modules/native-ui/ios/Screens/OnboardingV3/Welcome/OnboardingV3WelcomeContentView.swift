@@ -14,6 +14,8 @@ struct OnboardingV3WelcomeContentView: View {
     @ObservedObject var viewModel: OnboardingV3WelcomeViewModel
     var onLetsGo: (() -> Void)?
     var onCreateAccount: (() -> Void)?
+    var onJoinWaitlist: (() -> Void)?
+    var onLogIn: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onTypeTagManually: (() -> Void)?
     var onSubmitTag: ((String) -> Void)?
@@ -62,12 +64,22 @@ struct OnboardingV3WelcomeContentView: View {
                 Spacer(minLength: 0)
 
                 VStack(spacing: 24) {
-                    Text("YOU'RE ONE OF THE FIRST USERS!")
-                        .font(.scaledSen(48, weight: .bold, relativeTo: .largeTitle))
-                        .tracking(-1.2)
-                        .foregroundStyle(titleGradient)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if viewModel.variant == .waitlist {
+                        Text("JOIN THE WAITLIST TO GET EARLY ACCESS")
+                            .font(.scaledSen(38, weight: .bold, relativeTo: .largeTitle))
+                            .tracking(-0.95)
+                            .foregroundStyle(titleGradient)
+                            .multilineTextAlignment(.center)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        Text("YOU'RE ONE OF THE FIRST USERS!")
+                            .font(.scaledSen(48, weight: .bold, relativeTo: .largeTitle))
+                            .tracking(-1.2)
+                            .foregroundStyle(titleGradient)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     Image("onboarding-v3-tag-lock", bundle: NativeUIBundle.bundle)
                         .resizable()
@@ -77,12 +89,33 @@ struct OnboardingV3WelcomeContentView: View {
 
                 Spacer(minLength: 0)
 
-                PrimaryGradientButton(
-                    title: "Get started",
-                    trailingIcon: "arrow.right",
-                    isLoading: isBusy
-                ) { onLetsGo?() }
+                if viewModel.variant == .waitlist {
+                    VStack(spacing: 24) {
+                        PrimaryGradientButton(
+                            title: "Join waitlist",
+                            trailingAsset: "onboarding-v3-icon-share-box"
+                        ) { onJoinWaitlist?() }
+
+                        Button(action: { onLogIn?() }) {
+                            (Text("I already have an account ")
+                                .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                                .foregroundColor(AppTheme.secondaryText)
+                                + Text("Log in")
+                                    .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
+                                    .foregroundColor(.white))
+                        }
+                        .buttonStyle(.plain)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                    }
                     .frame(width: 354)
+                } else {
+                    PrimaryGradientButton(
+                        title: "Get started",
+                        trailingIcon: "arrow.right",
+                        isLoading: isBusy
+                    ) { onLetsGo?() }
+                        .frame(width: 354)
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
@@ -679,6 +712,28 @@ private struct OnboardingV3NoAccountFoundSheet: View {
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
         onLetsGo: { print("lets_go") }
+    )
+}
+
+#Preview("Waitlist") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.variant = .waitlist
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onJoinWaitlist: { print("join_waitlist") },
+        onLogIn: { print("log_in") }
+    )
+}
+
+#Preview("Waitlist — log in (manual tag)") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.variant = .waitlist
+    vm.phase = .typeTag
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onSubmitTag: { print("submit \($0)") },
+        onDismissAccountPicker: { print("dismiss") },
+        onShowAllPasskeys: { print("show all passkeys") }
     )
 }
 

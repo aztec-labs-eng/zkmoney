@@ -69,6 +69,11 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
 // faucet" row (see AddFundsSheetNative).
 export const FAUCET_URL =
   process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
+
+// External waitlist signup, opened from the onboarding "Join waitlist" button
+// (shown to users without an X-handle-claimed usertag). TODO: point at the real
+// waitlist URL once it exists; override via EXPO_PUBLIC_WAITLIST_URL.
+export const WAITLIST_URL = process.env.EXPO_PUBLIC_WAITLIST_URL ?? "https://zk.money"
 /**
  * Enclave HTTP proxy endpoint that hosts the TEE signer. When set together
  * with `L1_RPC_URL`, the asset-context background-connects to this URL and

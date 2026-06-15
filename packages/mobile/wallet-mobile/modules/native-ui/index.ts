@@ -597,7 +597,16 @@ export type OnboardingV3Phase =
   | "typeTag"
   | "noAccountFound"
 
+/**
+ * Which welcome screen to show. Selected (in future) by whether the user has a
+ * usertag claimed from their X handle: claimed → "createAccount"; not claimed →
+ * "waitlist".
+ */
+export type OnboardingV3WelcomeVariant = "createAccount" | "waitlist"
+
 export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
+  /** Welcome variant. Defaults to "createAccount". */
+  variant?: OnboardingV3WelcomeVariant
   /**
    * Tag without leading `@`. No longer shown on the welcome screen itself;
    * surfaced in the create-account explainer ("Welcome @<usertag>") and the
@@ -618,10 +627,14 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
-  /** Fired by "Get started" — React opens the picker (saved logins) or the explainer sheet. */
+  /** Fired by "Get started" (createAccount variant) — React opens the picker (saved logins) or the explainer sheet. */
   onLetsGo?: () => void
   /** Fired by the explainer sheet's "Create account" button — starts passkey creation. */
   onCreateAccount?: () => void
+  /** Fired by "Join waitlist" (waitlist variant) — React opens the external waitlist signup. */
+  onJoinWaitlist?: () => void
+  /** Fired by the waitlist variant's "I already have an account / Log in" link — opens the manual-tag entry sheet. */
+  onLogIn?: () => void
   /** Fired when a saved-account row in the "Pick an account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
   /**

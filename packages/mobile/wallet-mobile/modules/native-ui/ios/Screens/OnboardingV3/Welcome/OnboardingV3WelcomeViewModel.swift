@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// Which welcome screen to show, pushed from React as a string prop. Selected
+/// (in future) by whether the user has a usertag claimed from their X handle:
+/// claimed -> `.createAccount`; not claimed -> `.waitlist`.
+enum OnboardingV3WelcomeVariant: String {
+    /// "You're one of the first users!" — "Get started" creates / logs in.
+    case createAccount
+    /// "Join the waitlist to get early access" — "Join waitlist" (external) plus
+    /// an "I already have an account / Log in" link that opens the manual-tag
+    /// entry sheet.
+    case waitlist
+}
+
 /// Phase of the account-creation / log-in flow, pushed from React as a string prop.
 enum OnboardingV3Phase: String {
     /// Base welcome screen, "Get started" enabled.
@@ -29,6 +41,7 @@ enum OnboardingV3Phase: String {
 }
 
 final class OnboardingV3WelcomeViewModel: ObservableObject {
+    @Published var variant: OnboardingV3WelcomeVariant = .createAccount
     @Published var usertag: String = ""
     /// Tag of the account being logged into, when known (a picked saved account
     /// or a manually-typed tag). Shown on the "You're almost in" progress sheet

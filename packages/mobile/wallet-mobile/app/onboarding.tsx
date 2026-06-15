@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react"
-import { View, StyleSheet } from "react-native"
+import { View, StyleSheet, Linking } from "react-native"
 import { useRouter } from "expo-router"
 import { AccountStorage, TagService, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
@@ -7,8 +7,9 @@ import {
   NativeOnboardingV3TutorialView,
   NativeOnboardingV3WelcomeView,
   OnboardingV3Phase,
+  OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { ENS_GATEWAY_URL } from "../src/config"
+import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
@@ -37,6 +38,10 @@ export default function OnboardingScreen() {
   const registerAvailableTag = useOnboardingTagRegistration()
   const [step, setStep] = useState<Step>("welcome")
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
+  // TODO: select "waitlist" when the user has no usertag claimed from their X
+  // handle (once usertags come from X instead of being randomly generated).
+  // Until then the create-account variant is always shown.
+  const [variant] = useState<OnboardingV3WelcomeVariant>("createAccount")
   const [errorMessage, setErrorMessage] = useState("")
   const [usertag, setUsertag] = useState(generateRandomTag)
   // Tag of the account being logged into, shown on the "You're almost in"
@@ -177,6 +182,21 @@ export default function OnboardingScreen() {
     if (phase !== "introCreate") return
     await startCreationFlow()
   }, [phase, startCreationFlow])
+
+  // Waitlist variant: "Join waitlist" opens the external signup page.
+  const handleJoinWaitlist = useCallback(() => {
+    void Linking.openURL(WAITLIST_URL).catch((err) => {
+      console.warn("[Onboarding] failed to open waitlist URL:", err)
+    })
+  }, [])
+
+  // Waitlist variant: "I already have an account / Log in" opens the manual-tag
+  // entry sheet (there's no random tag to "Get started" with here).
+  const handleLogIn = useCallback(() => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    setPhase("typeTag")
+  }, [phase])
 
   // Private-beta escape hatch: with saved logins the welcome screen only
   // offers login, so fresh passkey creation is unreachable from the UI.
@@ -368,6 +388,7 @@ export default function OnboardingScreen() {
       {step === "welcome" && (
         <NativeOnboardingV3WelcomeView
           style={StyleSheet.absoluteFill}
+          variant={variant}
           usertag={usertag}
           loginUsertag={loginUsertag}
           savedUsertags={savedAccounts.map((a) => a.usertag)}
@@ -375,6 +396,8 @@ export default function OnboardingScreen() {
           errorMessage={errorMessage}
           onLetsGo={handleLetsGo}
           onCreateAccount={handleCreateAccount}
+          onJoinWaitlist={handleJoinWaitlist}
+          onLogIn={handleLogIn}
           onSelectAccount={handleSelectAccount}
           onTypeTagManually={handleTypeTagManually}
           onSubmitTag={handleSubmitTag}

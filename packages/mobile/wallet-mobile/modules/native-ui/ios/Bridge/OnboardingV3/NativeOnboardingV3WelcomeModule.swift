@@ -8,6 +8,8 @@ public class NativeOnboardingV3WelcomeModule: Module {
             Events(
                 "onLetsGo",
                 "onCreateAccount",
+                "onJoinWaitlist",
+                "onLogIn",
                 "onSelectAccount",
                 "onTypeTagManually",
                 "onSubmitTag",
@@ -15,6 +17,10 @@ public class NativeOnboardingV3WelcomeModule: Module {
                 "onDismissAccountPicker",
                 "onShowAllPasskeys"
             )
+
+            Prop("variant") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.variant = OnboardingV3WelcomeVariant(rawValue: value) ?? .createAccount
+            }
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.usertag = value
