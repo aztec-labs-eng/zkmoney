@@ -363,6 +363,22 @@ ViewModels are *never* defined inside ExpoView files — that is what lets `modu
 
 Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation state lives in React, rendering is in SwiftUI.
 
+#### 3.4.3 XMTP receive driver (foreground streaming + tiered backstop)
+
+`useXmtpConversation` only ingests the currently-open DM, so a user who never opens a chat would never see a contact's payment land in `TransactionStorage`. `XmtpInboxReceiverDriver` (`wallet-mobile/src/backend/xmtp/`) runs independently of any tab/hook and ingests verified incoming `AztecSendTransfer` messages for **every** consented conversation while the app is foregrounded. It is a process-wide singleton mounted by `XmtpInboxReceiverDriverMount`.
+
+Ingestion is driven by three triggers that all funnel into one cursor-aware, budget-aware drain loop (`drainConversations` → `processConversation` → `TransferReceiver.processMessage` in front-core):
+
+| Trigger | Cadence | Network cost | Role |
+| ------- | ------- | ------------ | ---- |
+| **Stream fast-path** | live | push | `subscribeAllMessages` (`streamAllMessages`, allowed+unknown). On each message only `msg.topic` is read → resolved to a conversation id via a `topic→id` map → `markDirty(id)`. A 250ms-debounced drain re-reads + re-verifies authoritatively. The stream is a *"this conversation changed"* signal, **never** a trusted content source. |
+| **Probe** | ~5s | O(1) batched | `syncAllConversations` (one batched network sync of unread allowed+unknown conversations) followed by a **local-read** sweep (`messagesAfterLocal`, no per-conversation network round-trip) — the cheap stall-defense. |
+| **Full sweep** | ~2min | O(consented) | The unconditional correctness net: a per-conversation network sync (`messagesAfter`) over all consented conversations, covering anything the probe's unread-discovery missed. |
+
+**Authority + concurrency.** The per-conversation **cursor** (a `sentNs` pointer, stored under `@obsidion/xmtp-inbox-driver/cursors/v1` in AsyncStorage, keyed by `conversation.id`) and the verifier are authoritative regardless of trigger. A single-consumer guard (`running` + a generation counter + a 5-minute watchdog that releases a wedged consumer) ensures only one trigger writes the cursor map at a time — so the stream drain, probe, and sweep never race the cursor. The cursor map is bound to the live `xmtpInstallationId`; a mismatch (backup-restore rotates the installation) resets all cursors, and the store-layer txHash idempotency defends against duplicate rows on reprocess. A global verifier-call budget (50 per tick, shared across triggers, refilled at each probe/sweep tick) bounds PXE-simulation cost against XMTP spam; on exhaustion a round-robin `resumeConversationId` guarantees every conversation is eventually visited. Consent is re-checked at drain time (denied dropped; allowed ordered before unknown so an unknown-consent flood can't starve allowed senders).
+
+**Lifecycle** is owned by `XmtpInboxReceiverDriverMount` off `AppState`: `start()` + `startStream()` on `active`, `stop()` (tears down the stream, reconnect timer, and tick timers) on `background`, `inactive` ignored. Pull-to-refresh registers `pollNow()` — which drains any in-flight cycle then forces a guaranteed-fresh one, so a just-arrived transfer is ingested without waiting for the next tick. The RN SDK has no stream auto-reconnect; the driver re-subscribes with bounded exponential backoff (1s→30s), with correctness independent of reconnect (the probe + full sweep back it). `XmtpClientManager` exposes the raw primitives (`subscribeAllMessages`, `syncAllConversations`, `findConversation`, `messagesAfter`/`messagesAfterLocal`) and encapsulates the consent-state choice; the driver owns the AppState-gated lifecycle.
+
 ### 3.5 Backend services
 
 | Service            | Port | Stack                      | Owns                                                                                                                                |
@@ -391,6 +407,8 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 ### 3.7 Cross-package data flow examples
 
 **Send tokens** — SwiftUI Confirm Send → RN bridge → `usePaymentFlow` hook in `wallet-mobile/src` → `TokenService.sendToken` (sdk) → `ObsidionAccountEntrypoint.createTxExecutionRequest` (sdk) → `authProvider.getSignature` (front-core + mobile platform adapter) → `proveTxWithProgress` (sdk) emits via `provingProgress` → `node.sendTx` → `PendingTxStore` (front-core) → `TxLifecycleService` (front-core) polls → `TransactionStorage` updates → `globalEventEmitter` → Activity tab re-renders.
+
+**Receive over XMTP** — contact's send emits an `AztecSendTransfer` XMTP message → `XmtpClientManager.subscribeAllMessages` stream (wallet-mobile) delivers `msg.topic` → `XmtpInboxReceiverDriver.markDirty` → 250ms-debounced drain re-reads via the per-conversation cursor → `TransferReceiver.processMessage` (front-core) verifies the transfer against on-chain state → `TransactionStorage` updates → `globalEventEmitter` → Activity tab re-renders. The ~5s probe and ~2min full sweep back the stream; pull-to-refresh forces `pollNow()`.
 
 **Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink` (sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `PaylinkStorageClient.put` (sdk for now) → returns URL.
 
@@ -543,3 +561,5 @@ pnpm update-versions && pnpm install && pnpm build-contracts
 - **`ovsk_m`** — Master outgoing-viewing secret key; reveals sent notes if leaked.
 - **App Attest** — Apple's device-identity attestation (P-256, Secure Enclave-bound).
 - **Authwit** — Aztec authorization-witness; here, the per-tx authorization consumed by `entrypoint_with_intent`.
+- **Cursor** — the XMTP receive driver's per-conversation `sentNs` pointer (the legacy code symbol is "watermark"; prose calls it a cursor). Marks the last-ingested message; advances only after a terminal verifier result.
+- **XMTP receive driver** — `XmtpInboxReceiverDriver`, the foreground singleton that ingests incoming `AztecSendTransfer` messages app-wide via a live stream fast-path plus a tiered probe/full-sweep backstop (§3.4.3).
