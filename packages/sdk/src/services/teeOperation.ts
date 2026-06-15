@@ -40,6 +40,9 @@ import {
   type FinalizedPayload,
   type PayloadFinalizer,
 } from "../obsidion/stagedExecution.js"
+import { benchmarkRegistry } from "../obsidion/benchmark/benchmarkRegistry.js"
+import { benchNow } from "../obsidion/benchmark/proveTimingExtract.js"
+import { readTimingBenchFlag } from "../obsidion/proving-progress-helpers.js"
 
 // Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
 // can consume it without depending on `@oxide/oxide-lib` directly. Per the
@@ -361,6 +364,13 @@ export async function buildTeeOperation(
   const { wallet, node, paymentMethod } = ctx
   const fee = paymentMethod ? { paymentMethod } : undefined
 
+  // Time-perf benchmark TEE-leg span (docs/plans/2026-06-03-001, U3). Active
+  // only when the flag is on AND the caller threaded a benchmark operationId
+  // onto the ctx. The TEE pipeline lives in the finalizer now, so the span is
+  // captured (and contributed) inside the closure below — never throws into
+  // the flow.
+  const timingBench = readTimingBenchFlag() && ctx.operationId !== undefined
+
   // Union `args.additionalScopes` with the per-op `additionalScopes` carried
   // by `outerCall` operations. Both feed the sim's key-validation oracle and
   // the returned `sendOpts.additionalScopes` (so the caller's `.send()` sees
@@ -468,7 +478,9 @@ export async function buildTeeOperation(
       exits: exits.length,
       anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
     })
+    const t_enclave = timingBench ? benchNow() : 0
     const signOutput = await signer.signTokenOperation(tokenOperation)
+    const enclaveMs = timingBench ? benchNow() - t_enclave : 0
     // Post-sign: shape only. Signature bytes / requiredNullifiers / teeNotes
     // are nullifier-material-bearing (per this function's INVARIANT) and must
     // not be logged.
@@ -598,6 +610,19 @@ export async function buildTeeOperation(
     // sent with — `sendTx` computed its fee options from the simulated
     // payload's feePayer and asserts the finalized payload matches.
     const payload = await new BatchCall(wallet, realBatchCalls).request({ fee })
+
+    // Benchmark TEE-leg contribution, at the END of the finalizer so a throw
+    // anywhere above leaves no partial in the registry. The registry
+    // auto-finalizes once the prove leg (sendTx, post-submit) reports for the
+    // same operationId. `contributeTee` is internally defensive — it never
+    // throws into this flow.
+    if (timingBench && ctx.operationId) {
+      benchmarkRegistry.contributeTee(ctx.operationId, {
+        flow: ctx.benchmarkFlow ?? "send",
+        enclave: enclaveMs,
+      })
+    }
+
     return { payload, gasDelta }
   }
 
