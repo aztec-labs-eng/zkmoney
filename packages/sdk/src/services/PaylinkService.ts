@@ -488,6 +488,7 @@ export class PaylinkService extends ServiceBase {
       additionalScopes: [instance.address],
       operationId: options?.operationId,
       kind: "paylink-create",
+      finalize: sendOpts.finalize,
       wait: NO_WAIT,
     })
 

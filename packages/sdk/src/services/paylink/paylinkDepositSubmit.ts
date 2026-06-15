@@ -112,12 +112,17 @@ export async function prepareDepositSubmit(args: {
     },
   )
 
-  // Convert the TEE-signed BatchCall into an ExecutionPayload so the caller
-  // can pass it to `wallet.sendTx` directly (and read the ciphertext from the
-  // send result's `offchainMessages`). `batchCall.request({ fee })` merges the
-  // FPC fee setup call into the payload exactly as the legacy
+  // Convert the simulation-shape BatchCall into an ExecutionPayload so the
+  // caller can pass it to `wallet.sendTx` directly (and read the ciphertext
+  // from the send result's `offchainMessages`). `batchCall.request({ fee })`
+  // merges the FPC fee setup call into the payload exactly as the legacy
   // single-interaction request did (verified at
   // `aztec.js/src/contract/batch_call.ts:31-40`).
+  //
+  // The caller MUST pass `sendOpts.finalize` through to `wallet.sendTx` —
+  // the TEE pipeline (sign + capsule assembly + publish_da) lives in the
+  // finalizer, and the simulation-shape payload alone mines without DA
+  // attestation, silently dropping the deposited note at PXE discovery.
   const executionPayload = await batchCall.request({ fee: sendOpts.fee })
 
   return { executionPayload, sendOpts }

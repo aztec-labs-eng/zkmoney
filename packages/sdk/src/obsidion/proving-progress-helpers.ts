@@ -8,6 +8,7 @@ import {
 } from "@obsidion/proving-progress"
 
 import { makeAbortError } from "./cancel/abort.js"
+import { syncPXE } from "./pxeSync.js"
 
 type ProveTxFn = (
   txRequest: TxExecutionRequest,
@@ -48,10 +49,23 @@ export function throwIfCancelled(): void {
  * (no native injection) symmetrically.
  */
 export async function proveTxWithProgress(
-  pxe: { proveTx: ProveTxFn },
+  pxe: { proveTx: ProveTxFn; sync?: () => Promise<void> },
   txRequest: TxExecutionRequest,
   proveOpts: { scopes: AztecAddress[]; senderForTags?: AztecAddress },
-  _opts?: { perfLog?: boolean; logger?: Logger },
+  opts?: {
+    perfLog?: boolean
+    logger?: Logger
+    /**
+     * Sync the PXE before proving (manual-sync discipline, see `pxeSync.ts`).
+     * Prove paths that run OUTSIDE `ObsidionWallet.sendTx` — recovery,
+     * cancel, speed-up, test wallets — pass `true`: with `autoSync: false`
+     * the PXE no longer syncs inside `proveTx`, and settled-state reads
+     * (e.g. recovery's init-nullifier membership witness) fail against a
+     * stale anchor block. `sendTx`'s internal call omits it — its single
+     * top-of-send sync already covers simulation, finalize, and proving.
+     */
+    sync?: boolean
+  },
 ): Promise<TxProvingResult> {
   // Pass the registered op id so consumers (the synth-row stage-feed bridge,
   // the per-op stage snapshot) can correlate this stage event to a specific
@@ -64,6 +78,11 @@ export async function proveTxWithProgress(
     // briefly shows "Simulating…" before cancel detection still clears via
     // the catch-block's `emitReset`.
     throwIfCancelled()
+    if (opts?.sync) {
+      // Inside the try so a failure (or a cancel that lands during the sync
+      // wait) clears the Simulating stage via the catch-block's `emitReset`.
+      await syncPXE(pxe)
+    }
     const result = await pxe.proveTx(txRequest, proveOpts)
     // Post-prove abort seam. The native prover may have already thrown
     // its own AbortError; if not, the cooperative-cancel path lands here.

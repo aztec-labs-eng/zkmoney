@@ -291,9 +291,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 5. Submit directly to PXE (no signing key needed)
       updateStatus?.("Proving recovery transaction...")
-      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, {
-        scopes: [txRequest.origin],
-      })
+      const provenTx = await proveTxWithProgress(
+        obsidionWallet.pxe,
+        txRequest,
+        {
+          scopes: [txRequest.origin],
+        },
+        // Recovery proves outside `wallet.sendTx`, so the prove owns its
+        // sync: the recovery circuit reads the account's settled init
+        // nullifier, which needs a fresh anchor block.
+        { sync: true },
+      )
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 

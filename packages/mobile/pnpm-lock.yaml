@@ -15,6 +15,11 @@ overrides:
   zod: ^3.23.8
   valtio: 2.1.8
 
+patchedDependencies:
+  '@aztec/pxe@4.3.0':
+    hash: oyivxr5ogbvcasuyy4ivu47ghu
+    path: ../../patches/@aztec__pxe@4.3.0.patch
+
 importers:
 
   .: {}
@@ -211,7 +216,7 @@ importers:
         version: 10.1.8(eslint@9.39.4)
       eslint-plugin-import:
         specifier: ^2.31.0
-        version: 2.32.0(@typescript-eslint/parser@8.60.1(eslint@9.39.4)(typescript@5.7.3))(eslint@9.39.4)
+        version: 2.32.0(eslint@9.39.4)
       eslint-plugin-jsdoc:
         specifier: ^50.6.14
         version: 50.8.0(eslint@9.39.4)
@@ -478,7 +483,7 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -533,7 +538,7 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -572,7 +577,7 @@ importers:
         version: 4.3.0(typescript@5.9.3)
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)(zod@3.25.76)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)
       '@aztec/stdlib':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -10624,7 +10629,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/pxe@4.3.0(typescript@5.9.3)':
+  '@aztec/pxe@4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)':
     dependencies:
       '@aztec/bb-prover': 4.3.0(typescript@5.9.3)
       '@aztec/bb.js': link:aztec/bb-rn.js
@@ -10656,7 +10661,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@4.3.0(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/pxe@4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)':
     dependencies:
       '@aztec/bb-prover': 4.3.0(typescript@5.9.3)(zod@3.25.76)
       '@aztec/bb.js': link:aztec/bb-rn.js
@@ -10912,7 +10917,7 @@ snapshots:
       '@aztec/constants': 4.3.0
       '@aztec/entrypoints': 4.3.0(typescript@5.9.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/pxe': 4.3.0(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/pxe': 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)
       '@aztec/stdlib': 4.3.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@types/pg'
@@ -17348,17 +17353,16 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  eslint-module-utils@2.13.0(@typescript-eslint/parser@8.60.1(eslint@9.39.4)(typescript@5.7.3))(eslint-import-resolver-node@0.3.10)(eslint@9.39.4):
+  eslint-module-utils@2.13.0(eslint-import-resolver-node@0.3.10)(eslint@9.39.4):
     dependencies:
       debug: 3.2.7
     optionalDependencies:
-      '@typescript-eslint/parser': 8.60.1(eslint@9.39.4)(typescript@5.7.3)
       eslint: 9.39.4
       eslint-import-resolver-node: 0.3.10
     transitivePeerDependencies:
       - supports-color
 
-  eslint-plugin-import@2.32.0(@typescript-eslint/parser@8.60.1(eslint@9.39.4)(typescript@5.7.3))(eslint@9.39.4):
+  eslint-plugin-import@2.32.0(eslint@9.39.4):
     dependencies:
       '@rtsao/scc': 1.1.0
       array-includes: 3.1.9
@@ -17369,7 +17373,7 @@ snapshots:
       doctrine: 2.1.0
       eslint: 9.39.4
       eslint-import-resolver-node: 0.3.10
-      eslint-module-utils: 2.13.0(@typescript-eslint/parser@8.60.1(eslint@9.39.4)(typescript@5.7.3))(eslint-import-resolver-node@0.3.10)(eslint@9.39.4)
+      eslint-module-utils: 2.13.0(eslint-import-resolver-node@0.3.10)(eslint@9.39.4)
       hasown: 2.0.4
       is-core-module: 2.16.2
       is-glob: 4.0.3
@@ -17380,8 +17384,6 @@ snapshots:
       semver: 6.3.1
       string.prototype.trimend: 1.0.10
       tsconfig-paths: 3.15.0
-    optionalDependencies:
-      '@typescript-eslint/parser': 8.60.1(eslint@9.39.4)(typescript@5.7.3)
     transitivePeerDependencies:
       - eslint-import-resolver-typescript
       - eslint-import-resolver-webpack

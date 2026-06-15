@@ -1,10 +1,6 @@
-import {
-  BatchCall,
-  Contract,
-  ContractFunctionInteraction,
-  toSimulateOptions,
-} from "@aztec/aztec.js/contracts"
+import { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { Capsule } from "@aztec/stdlib/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -39,6 +35,11 @@ import {
   type OutboxExit,
   type TeeSigner,
 } from "@oxide/oxide-lib/types.js"
+import {
+  priceDeclaredEffectDeltas,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "../obsidion/stagedExecution.js"
 
 // Re-export `TeeSigner` from the SDK barrel so front-core / mobile callers
 // can consume it without depending on `@oxide/oxide-lib` directly. Per the
@@ -124,10 +125,11 @@ export function dedupeByAddressString(addrs: AztecAddress[]): AztecAddress[] {
 }
 
 /**
- * Sidecar options returned alongside the assembled {@link BatchCall} from
- * {@link buildTeeOperation}. `BatchCall` has no `.with()` method, so the caller
- * receives `fee` and `additionalScopes` here and is responsible for merging
- * them into the final `.send(...)` options.
+ * Sidecar options returned alongside the simulation-shape {@link BatchCall}
+ * from {@link buildTeeOperation}. `BatchCall` has no `.with()` method, so the
+ * caller receives these here and is responsible for merging them into the
+ * final `.send(...)` options (`sendAndWait` does this for service callers;
+ * `L2Claimer` spreads them directly).
  *
  * INVARIANT: `fee` must NOT include `gasSettings` — only `paymentMethod`. The
  * shallow-merge contract in `sendAndWait` relies on this: caller-provided
@@ -139,19 +141,84 @@ export function dedupeByAddressString(addrs: AztecAddress[]): AztecAddress[] {
 export interface BuildTeeOperationSendOpts {
   fee?: { paymentMethod: FeePaymentMethod }
   additionalScopes?: AztecAddress[]
+  /**
+   * Staged-execution finalizer (see `obsidion/stagedExecution.ts`):
+   * `ObsidionWallet.sendTx` invokes it with the result of its single
+   * kernelless pre-simulation of the simulation-shape batch. The finalizer
+   * collects the TEE-attested token effects from that result, runs the TEE
+   * signing pipeline, assembles the production batch (signature + strict-mode
+   * capsules on every op call, plus the closing `publish_da`), and returns
+   * its `ExecutionPayload` together with the `Gas` delta of the `publish_da`
+   * emissions (priced here via `priceDeclaredEffectDeltas`, which mirrors
+   * the protocol's metering constants).
+   *
+   * MUST reach `wallet.sendTx` — dropping it silently would prove and submit
+   * the simulation-shape batch (seed capsule only, no `publish_da`), whose
+   * freshly-minted notes PXE drops during discovery.
+   */
+  finalize: PayloadFinalizer
 }
 
 /**
- * Result returned by {@link buildTeeOperation}. The function builds, simulates,
- * collects token effects, runs the TEE signing pipeline, and assembles the real
- * `BatchCall` — but does NOT dispatch. Callers route the returned `batchCall`
- * through `sendAndWait` (which itself goes through `wallet.sendTx`) so the
- * full pipeline (proving-progress emits, withProvingScope, pendingTxStore,
- * cancel) fires for TEE flows.
+ * Result returned by {@link buildTeeOperation}. The function assembles the
+ * simulation-shape `BatchCall` and a {@link PayloadFinalizer} — it performs
+ * no simulation, no TEE signing, and does NOT dispatch. Callers route the
+ * returned `batchCall` through `sendAndWait` (which goes through
+ * `wallet.sendTx`); the wallet runs ONE kernelless simulation (authwit
+ * capture + gas estimation + the TEE-attestation source, all in the same
+ * pass) and invokes `sendOpts.finalize` with the result, then proves and
+ * submits the finalized payload. The full pipeline (proving-progress emits,
+ * withProvingScope, pendingTxStore, cancel) fires as for any other send.
  */
 export interface BuildTeeOperationResult {
   batchCall: BatchCall
   sendOpts: BuildTeeOperationSendOpts
+}
+
+/**
+ * Mirror of `publish_da`'s private-log emission layout in
+ * `asserted_token_contract/src/da.nr` (`chunk_to_log_payloads` +
+ * `emit_private_log_vec_unsafe`), used to declare the staged-send gas delta.
+ *
+ * Per component (teeNotes / requiredNullifiers / exitMessageHashes, one
+ * capsule field per item):
+ *   - items are chunked into logs whose payload is `[componentDaTag,
+ *     ...chunk]` with at most `PRIVATE_LOG_CIPHERTEXT_LEN` payload fields,
+ *     i.e. `PRIVATE_LOG_CIPHERTEXT_LEN - 1` items per log;
+ *   - `emit_private_log_vec_unsafe(0, payload)` prepends the protocol log
+ *     tag, so a log's `emittedLength` is `2 + chunkSize`;
+ *   - an EMPTY component still emits one tag-only log (`emittedLength` 2) —
+ *     `chunk_to_log_payloads` seeds `current_log` with the DA tag and the
+ *     trailing `len() > 0` push always fires.
+ *
+ * The TEE metadata component is a single unchunked log of
+ * `2 + metadataFields` (`[protocolTag, metadataDaTag, ...serialize()]`).
+ *
+ * Exported for the sandbox-free unit tests in `scripts/`.
+ */
+export function computePublishDaLogEmittedLengths(counts: {
+  teeNotes: number
+  requiredNullifiers: number
+  exitMessageHashes: number
+  metadataFields: number
+}): number[] {
+  const componentLogEmittedLengths = (numItems: number): number[] => {
+    if (numItems === 0) {
+      return [2]
+    }
+    const itemsPerLog = PRIVATE_LOG_CIPHERTEXT_LEN - 1
+    const lengths: number[] = []
+    for (let remaining = numItems; remaining > 0; remaining -= itemsPerLog) {
+      lengths.push(2 + Math.min(remaining, itemsPerLog))
+    }
+    return lengths
+  }
+  return [
+    ...componentLogEmittedLengths(counts.teeNotes),
+    ...componentLogEmittedLengths(counts.requiredNullifiers),
+    ...componentLogEmittedLengths(counts.exitMessageHashes),
+    2 + counts.metadataFields,
+  ]
 }
 
 /**
@@ -180,10 +247,14 @@ export function requireSpendMetadataResolver(
 }
 
 /**
- * Build, simulate, sign, and assemble a batched operation against one token as a
- * single tx, returning a ready-to-dispatch `BatchCall` plus side data. The
+ * Assemble a batched operation against one token as a *staged* send: the
+ * simulation-shape `BatchCall` plus a {@link PayloadFinalizer} that maps the
+ * wallet's pre-simulation result to the production (TEE-signed) payload. The
  * caller owns dispatch (so `wallet.sendTx` runs and the full
- * proving-progress / persist / cancel pipeline fires).
+ * proving-progress / persist / cancel pipeline fires); the wallet owns the
+ * single simulation that feeds BOTH the TEE attestation and its own
+ * authwit-capture / gas-estimation pass, plus the PXE sync point and the
+ * gas pricing of the finalize delta (see `obsidion/stagedExecution.ts`).
  *
  * For the `Operation` variants this helper batches (`claim` / `transfer` /
  * `withdraw` / `outerCall`), see the canonical type definition at
@@ -209,33 +280,46 @@ export function requireSpendMetadataResolver(
  *      while `batchSender = claimer.account` / `depositor.account`. Do NOT
  *      restore the assertion — it would re-break paylink dispatch.
  *   3. Removed the final `BatchCall(...).send({ from, fee })` dispatch
- *      (upstream line 269). Returns the unsent `BatchCall` + a `sendOpts`
- *      sidecar (`fee`, `additionalScopes`) because `BatchCall` has no
- *      `.with()` method (verified at `aztec.js/src/contract/batch_call.ts`).
- *      The caller merges `sendOpts` into its final `.send()` call.
+ *      (upstream line 269). Returns the unsent simulation-shape `BatchCall`
+ *      + a `sendOpts` sidecar (`fee`, `additionalScopes`, `finalize`)
+ *      because `BatchCall` has no `.with()` method (verified at
+ *      `aztec.js/src/contract/batch_call.ts`). The caller merges `sendOpts`
+ *      into its final `.send()` call.
  *   4. `buildOperationCall` is now a required arg (closure). The local helper
  *      at upstream lines 86-97 is intentionally NOT carried over — callers
  *      pass their own (token side returns
  *      `tokenContract.methods.<transfer|withdraw>(...)`; paylink side returns
  *      `paylinkContract.methods.claim/refund_X(...)`).
  *   5. Added `additionalScopes?: AztecAddress[]` to `args`. Threaded into the
- *      simulation call and the returned `sendOpts`. Token callers pass
- *      `undefined`; paylink callers pass `[paylinkContract.address]` so PXE
- *      can discover paylink-owned private notes during sim when
- *      `batchSender = claimer.account`.
+ *      returned `sendOpts` (and from there into the wallet's simulation and
+ *      proving scopes). Token callers pass `undefined`; paylink callers pass
+ *      `[paylinkContract.address]` so PXE can discover paylink-owned private
+ *      notes during sim when `batchSender = claimer.account`.
  *   6. Renamed `args.contract` → `args.tokenContract` throughout the function
  *      signature, body destructure, and every internal reference. Clarifies
  *      that this is always the asserted-token contract (which still owns
  *      `reset_note_index` and `publish_da`), even when the per-op call goes
  *      through a different contract (paylink) supplied by the
  *      `buildOperationCall` closure.
+ *   7. The upstream pre-simulation (`wallet.simulateTx` on the
+ *      simulation-shape batch) is NOT performed here. The wallet already
+ *      runs an equivalent kernelless simulation inside `sendTx` for authwit
+ *      capture and gas estimation; duplicating it cost a full PXE pass
+ *      (block sync + private execution + public simulation) per TEE
+ *      dispatch. The TEE pipeline instead lives in `sendOpts.finalize`,
+ *      which consumes the wallet's simulation result. Determinism makes
+ *      this sound: the seed capsule + `reset_note_index` derive note
+ *      randomness from the seed, not the tx nonce, so the finalized batch
+ *      reproduces exactly the notes the wallet's simulation produced and
+ *      the TEE attested.
  *
  * INVARIANTS:
  *   - `sendOpts.fee` carries `paymentMethod` only — no `gasSettings`. The
  *     shallow-merge contract in `sendAndWait` relies on this.
  *   - `tokenOperation` and `signOutput` are nullifier-material-bearing
- *     objects: kept local to this function and never returned. Callers must
- *     not log, persist, or propagate them beyond the immediate dispatch site.
+ *     objects: kept local to the finalizer closure and never returned.
+ *     Callers must not log, persist, or propagate them beyond the immediate
+ *     dispatch site.
  */
 export async function buildTeeOperation(
   ctx: L2SubmitContext,
@@ -292,189 +376,233 @@ export async function buildTeeOperation(
   const seedCapsule = buildSeedCapsule(tokenContract.address)
   const resetCall = tokenContract.methods.reset_note_index!()
 
-  // 1. Build + run simulation.
+  // 1. Simulation-shape batch: [reset_note_index, ...ops] with only the
+  // deterministic-randomness seed capsule. The wallet simulates this shape
+  // exactly once inside `sendTx`; that single pass is its authwit/gas source
+  // AND the offchain-effects feed the TEE attests over. The seed capsule +
+  // `reset_note_index` derive note randomness from the seed (not the tx
+  // nonce), so the finalized batch below reproduces these notes bit-exactly.
   const simBatchCalls: ContractFunctionInteraction[] = [resetCall]
   for (const op of operations) {
     simBatchCalls.push(buildOperationCall(op, [seedCapsule]))
   }
 
-  const simPayload = await new BatchCall(wallet, simBatchCalls).request({ fee })
-  const simResult = await wallet.simulateTx(
-    simPayload,
-    toSimulateOptions({ from: batchSender, fee, additionalScopes }),
-  )
-  const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
-  const anchorBlockHash = await anchorBlockHeader.hash()
+  // 2. Finalizer: consumes the wallet's simulation result and produces the
+  // production payload. Everything TEE-related (effects collection, spend
+  // metadata, signing, capsule assembly, publish_da) happens in here, on the
+  // send path, exactly once. The simulation itself runs with the `from` of
+  // the merged send options — every caller sets that to `batchSender`, which
+  // this helper otherwise only uses for logging.
+  const finalize: PayloadFinalizer = async (simResult): Promise<FinalizedPayload> => {
+    const anchorBlockHeader = simResult.publicInputs.constants.anchorBlockHeader
+    const anchorBlockHash = await anchorBlockHeader.hash()
 
-  // 2. Effects collection (filters offchain effects by contract address).
-  const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
+    // 2a. Effects collection (filters offchain effects by contract address).
+    const collected = collectTokenEffects(tokenContract.address, simResult.offchainEffects)
 
-  // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
-  // into the exit list.
-  const deposits: DepositClaim[] = []
-  const exits: OutboxExit[] = []
-  for (const op of operations) {
-    if (op.kind === "claim") {
-      const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey)
-      if (!witness) {
-        throw new Error(`No L1->L2 membership witness for deposit message ${op.messageKey}`)
+    // Bridge assertions: claims need an inbox membership witness; withdraws flatten straight
+    // into the exit list.
+    const deposits: DepositClaim[] = []
+    const exits: OutboxExit[] = []
+    for (const op of operations) {
+      if (op.kind === "claim") {
+        const witness = await node.getL1ToL2MessageMembershipWitness(anchorBlockHash, op.messageKey)
+        if (!witness) {
+          throw new Error(`No L1->L2 membership witness for deposit message ${op.messageKey}`)
+        }
+        const [witnessLeafIndex, siblingPath] = witness
+        if (witnessLeafIndex !== op.messageLeafIndex) {
+          throw new Error(
+            `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${op.messageLeafIndex}`,
+          )
+        }
+        deposits.push({
+          recipient: op.recipient,
+          amount: op.amount,
+          sharedSecret: op.sharedSecret,
+          messageLeafIndex: op.messageLeafIndex,
+          siblingPath: siblingPath.toTuple(),
+        })
+      } else if (op.kind === "withdraw") {
+        exits.push({ l1Recipient: op.l1Recipient, amount: op.amount })
       }
-      const [witnessLeafIndex, siblingPath] = witness
-      if (witnessLeafIndex !== op.messageLeafIndex) {
+    }
+
+    // Spend metadata for nullified notes.
+    let spendMetadata: Awaited<ReturnType<SpendMetadataResolver>>[] = []
+    if (collected.nullifiedNotes.length > 0) {
+      if (!resolveSpendMetadata) {
         throw new Error(
-          `Deposit witness leaf index ${witnessLeafIndex} does not match event leaf index ${op.messageLeafIndex}`,
+          `buildTeeOperation: produced ${collected.nullifiedNotes.length} nullified note(s) but no resolveSpendMetadata was supplied`,
         )
       }
-      deposits.push({
-        recipient: op.recipient,
-        amount: op.amount,
-        sharedSecret: op.sharedSecret,
-        messageLeafIndex: op.messageLeafIndex,
-        siblingPath: siblingPath.toTuple(),
-      })
-    } else if (op.kind === "withdraw") {
-      exits.push({ l1Recipient: op.l1Recipient, amount: op.amount })
+      spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata))
     }
-  }
 
-  // Spend metadata for nullified notes.
-  let spendMetadata: Awaited<ReturnType<SpendMetadataResolver>>[] = []
-  if (collected.nullifiedNotes.length > 0) {
-    if (!resolveSpendMetadata) {
-      throw new Error(
-        `buildTeeOperation: produced ${collected.nullifiedNotes.length} nullified note(s) but no resolveSpendMetadata was supplied`,
-      )
+    // 2b. TokenOperation + TEE sign.
+    // Destructure scalar fields immediately so the closures below capture
+    // small locals instead of the full secret-bearing objects. Defense-in-depth
+    // against accidental serialization in error-reporting paths — the load-
+    // bearing security improvement is the API-boundary narrowing (these objects
+    // never leave the finalizer).
+    const tokenOperation = await buildTokenOperation(
+      node,
+      tokenContract.address,
+      anchorBlockHeader,
+      collected,
+      spendMetadata,
+      {
+        deposits,
+        exits,
+      },
+    )
+    // Pre-sign: confidence log that we routed through the oxide pipeline
+    // before handing material to the TEE signer.
+    teeOpLogger.info("requesting TEE signature", {
+      tokenContract: tokenContract.address.toString(),
+      batchSender: batchSender.toString(),
+      operationKinds: operations.map((op) => op.kind),
+      createdNotes: tokenOperation.createdNotes.length,
+      nullifiedNotes: collected.nullifiedNotes.length,
+      deposits: deposits.length,
+      exits: exits.length,
+      anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
+    })
+    const signOutput = await signer.signTokenOperation(tokenOperation)
+    // Post-sign: shape only. Signature bytes / requiredNullifiers / teeNotes
+    // are nullifier-material-bearing (per this function's INVARIANT) and must
+    // not be logged.
+    teeOpLogger.info("TEE signature received", {
+      noteSignatures: signOutput.signatures.length,
+      exitSignatures: signOutput.exitSignatures.length,
+      requiredNullifiers: signOutput.requiredNullifiers.length,
+      teeNotes: signOutput.teeNotes.length,
+      exitMessageHashes: signOutput.exitMessageHashes.length,
+      signerEthAddress: signer.ethAddress.toString(),
+    })
+    const { signatures, requiredNullifiers, teeNotes, exitMessageHashes, exitSignatures } =
+      signOutput
+    const { createdNotes } = tokenOperation
+    const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
+
+    // 2c. Assemble the production batch.
+    // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
+    const sigCapsules = await Promise.all(
+      createdNotes.map(async (note, j) => {
+        const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
+        const sig = signatures[j]!
+        return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
+      }),
+    )
+    const dummyCapsules = await Promise.all(
+      collected.squashedTransientNotes.map(async (note) => {
+        const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
+        return new Capsule(tokenContract.address, slot, [
+          Fr.zero(),
+          Fr.zero(),
+          Fr.zero(),
+          Fr.zero(),
+        ])
+      }),
+    )
+
+    // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule
+    // keyed by the withdraw content hash and emits it in the public withdrawal log, so a third
+    // party can finalize on L1 from just the burn tx hash. Exit signatures are emitted by the
+    // TEE in the same order as the withdraw operations in `operations`. NOTE for the gas
+    // delta: `publish_withdrawal` emits its private log in BOTH the simulation shape (zeroed
+    // signature) and this production shape (real signature) — same emittedLength — so it does
+    // not contribute to `gasDelta`.
+    const withdrawOps = operations.filter(
+      (op): op is Extract<Operation, { kind: "withdraw" }> => op.kind === "withdraw",
+    )
+    const withdrawalSigCapsules = await Promise.all(
+      withdrawOps.map(async (op, k) => {
+        const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
+        const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
+        const sig = exitSignatures[k]!
+        return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
+      }),
+    )
+
+    const realCallCapsules = [
+      seedCapsule,
+      buildStrictModeCapsule(tokenContract.address),
+      ...sigCapsules,
+      ...dummyCapsules,
+      ...withdrawalSigCapsules,
+    ]
+
+    const teeMetadata = TEEMetadata.fromPublicKey(
+      signer.publicKey,
+      await opAnchorBlockHeader.hash(),
+    )
+    const realBatchCalls: ContractFunctionInteraction[] = [resetCall]
+    for (const op of operations) {
+      realBatchCalls.push(buildOperationCall(op, realCallCapsules))
     }
-    spendMetadata = await Promise.all(collected.nullifiedNotes.map(resolveSpendMetadata))
+    realBatchCalls.push(
+      tokenContract.methods.publish_da!().with({
+        capsules: [
+          buildTeeNotesCapsule(tokenContract.address, teeNotes),
+          buildTeeRequiredNullifiersCapsule(tokenContract.address, requiredNullifiers),
+          buildTeeMetadataCapsule(tokenContract.address, teeMetadata),
+          buildTeeExitMessageHashesCapsule(tokenContract.address, exitMessageHashes),
+        ],
+      }),
+    )
+
+    // Declared gas delta: `publish_da` is the ONLY emission difference
+    // between the simulated shape and this production shape — a purely
+    // private function whose side effects are the DA-component private logs
+    // mirrored by `computePublishDaLogEmittedLengths`. The finalize contract
+    // takes the delta as `Gas` (public-call additions couldn't be expressed
+    // as effect counts), so this finalizer prices its private-log emissions
+    // itself with the protocol-constants helper. Strict mode and the
+    // signature capsules change only oracle reads / in-circuit checks, never
+    // emissions. The kernel tail (in-circuit) and the wallet's
+    // pre-submission guard verify the proven tx against the summed limits.
+    const publishDaLogLengths = computePublishDaLogEmittedLengths({
+      teeNotes: teeNotes.length,
+      requiredNullifiers: requiredNullifiers.length,
+      exitMessageHashes: exitMessageHashes.length,
+      metadataFields: teeMetadata.toFields().length,
+    })
+    const gasDelta = priceDeclaredEffectDeltas({
+      privateLogEmittedLengths: publishDaLogLengths,
+    })
+
+    // Pre-return: confirms the assembled exec payload includes `reset_note_index`,
+    // the per-op call(s), and the closing `publish_da` (which fans out the four
+    // DA capsules — TEE notes, required nullifiers, TEE metadata, exit message
+    // hashes). If `publish_da` is missing from the layout below, the tx is NOT
+    // going through the oxide pipeline and PXE will drop the freshly-minted
+    // note during discovery. Layout is deterministic from how this function
+    // builds `realBatchCalls`, so it's logged structurally (the underlying
+    // `ContractFunctionInteraction.request()` is async and would force this
+    // confidence log to be lazy).
+    teeOpLogger.info("assembled exec payload", {
+      tokenContract: tokenContract.address.toString(),
+      callLayout: ["reset_note_index", ...operations.map((op) => `op:${op.kind}`), "publish_da"],
+      totalCalls: realBatchCalls.length,
+      perCallCapsulesOnOps: realCallCapsules.length,
+      publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, exitMessageHashes
+      sigCapsules: sigCapsules.length,
+      dummyCapsules: dummyCapsules.length,
+      withdrawalSigCapsules: withdrawalSigCapsules.length,
+      declaredPrivateLogLengths: publishDaLogLengths,
+      gasDelta: { daGas: gasDelta.daGas, l2Gas: gasDelta.l2Gas },
+    })
+
+    // Bake the fee leg with the same `fee` the simulation-shape batch was
+    // sent with — `sendTx` computed its fee options from the simulated
+    // payload's feePayer and asserts the finalized payload matches.
+    const payload = await new BatchCall(wallet, realBatchCalls).request({ fee })
+    return { payload, gasDelta }
   }
 
-  // 3. TokenOperation + TEE sign.
-  // Destructure scalar fields immediately so the closures below capture
-  // small locals instead of the full secret-bearing objects. Defense-in-depth
-  // against accidental serialization in error-reporting paths — the load-
-  // bearing security improvement is the API-boundary narrowing (these objects
-  // no longer leave the function via the return type).
-  const tokenOperation = await buildTokenOperation(
-    node,
-    tokenContract.address,
-    anchorBlockHeader,
-    collected,
-    spendMetadata,
-    {
-      deposits,
-      exits,
-    },
-  )
-  // Pre-sign: confidence log that we routed through the oxide pipeline
-  // before handing material to the TEE signer.
-  teeOpLogger.info("requesting TEE signature", {
-    tokenContract: tokenContract.address.toString(),
-    operationKinds: operations.map((op) => op.kind),
-    createdNotes: tokenOperation.createdNotes.length,
-    nullifiedNotes: collected.nullifiedNotes.length,
-    deposits: deposits.length,
-    exits: exits.length,
-    anchorBlockHash: (await tokenOperation.anchorBlockHeader.hash()).toString(),
-  })
-  const signOutput = await signer.signTokenOperation(tokenOperation)
-  // Post-sign: shape only. Signature bytes / requiredNullifiers / teeNotes
-  // are nullifier-material-bearing (per this function's INVARIANT) and must
-  // not be logged.
-  teeOpLogger.info("TEE signature received", {
-    noteSignatures: signOutput.signatures.length,
-    exitSignatures: signOutput.exitSignatures.length,
-    requiredNullifiers: signOutput.requiredNullifiers.length,
-    teeNotes: signOutput.teeNotes.length,
-    exitMessageHashes: signOutput.exitMessageHashes.length,
-    signerEthAddress: signer.ethAddress.toString(),
-  })
-  const { signatures, requiredNullifiers, teeNotes, exitMessageHashes, exitSignatures } = signOutput
-  const { createdNotes } = tokenOperation
-  const opAnchorBlockHeader = tokenOperation.anchorBlockHeader
-
-  // 4. Build + run the real send.
-  // Real signature capsules cover post-squash insertions; dummies cover transient pairs.
-  const sigCapsules = await Promise.all(
-    createdNotes.map(async (note, j) => {
-      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
-      const sig = signatures[j]!
-      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
-    }),
-  )
-  const dummyCapsules = await Promise.all(
-    collected.squashedTransientNotes.map(async (note) => {
-      const slot = await poseidon2Hash([NOTE_SIGNATURE_CAPSULE_SLOT, note.randomness])
-      return new Capsule(tokenContract.address, slot, [Fr.zero(), Fr.zero(), Fr.zero(), Fr.zero()])
-    }),
-  )
-
-  // `publish_withdrawal` (called from `withdraw`) reads the exit signature from a capsule
-  // keyed by the withdraw content hash and emits it in the public withdrawal log, so a third
-  // party can finalize on L1 from just the burn tx hash. Exit signatures are emitted by the
-  // TEE in the same order as the withdraw operations in `operations`.
-  const withdrawOps = operations.filter(
-    (op): op is Extract<Operation, { kind: "withdraw" }> => op.kind === "withdraw",
-  )
-  const withdrawalSigCapsules = await Promise.all(
-    withdrawOps.map(async (op, k) => {
-      const contentHash = getWithdrawContentHash(op.l1Recipient, op.amount)
-      const slot = await poseidon2Hash([WITHDRAWAL_SIGNATURE_CAPSULE_SLOT, contentHash])
-      const sig = exitSignatures[k]!
-      return new Capsule(tokenContract.address, slot, [sig.sLo, sig.sHi, sig.rLo, sig.rHi])
-    }),
-  )
-
-  const realCallCapsules = [
-    seedCapsule,
-    buildStrictModeCapsule(tokenContract.address),
-    ...sigCapsules,
-    ...dummyCapsules,
-    ...withdrawalSigCapsules,
-  ]
-
-  const realBatchCalls: ContractFunctionInteraction[] = [resetCall]
-  for (const op of operations) {
-    realBatchCalls.push(buildOperationCall(op, realCallCapsules))
-  }
-  realBatchCalls.push(
-    tokenContract.methods.publish_da!().with({
-      capsules: [
-        buildTeeNotesCapsule(tokenContract.address, teeNotes),
-        buildTeeRequiredNullifiersCapsule(tokenContract.address, requiredNullifiers),
-        buildTeeMetadataCapsule(
-          tokenContract.address,
-          TEEMetadata.fromPublicKey(signer.publicKey, await opAnchorBlockHeader.hash()),
-        ),
-        buildTeeExitMessageHashesCapsule(tokenContract.address, exitMessageHashes),
-      ],
-    }),
-  )
-
-  // Pre-return: confirms the assembled exec payload includes `reset_note_index`,
-  // the per-op call(s), and the closing `publish_da` (which fans out the four
-  // DA capsules — TEE notes, required nullifiers, TEE metadata, exit message
-  // hashes). If `publish_da` is missing from the layout below, the tx is NOT
-  // going through the oxide pipeline and PXE will drop the freshly-minted
-  // note during discovery. Layout is deterministic from how this function
-  // builds `realBatchCalls`, so it's logged structurally (the underlying
-  // `ContractFunctionInteraction.request()` is async and would force this
-  // confidence log to be lazy).
-  teeOpLogger.info("assembled exec payload", {
-    tokenContract: tokenContract.address.toString(),
-    callLayout: [
-      "reset_note_index",
-      ...operations.map((op) => `op:${op.kind}`),
-      "publish_da",
-    ],
-    totalCalls: realBatchCalls.length,
-    perCallCapsulesOnOps: realCallCapsules.length,
-    publishDaCapsules: 4, // teeNotes, requiredNullifiers, teeMetadata, exitMessageHashes
-    sigCapsules: sigCapsules.length,
-    dummyCapsules: dummyCapsules.length,
-    withdrawalSigCapsules: withdrawalSigCapsules.length,
-  })
   return {
-    batchCall: new BatchCall(wallet, realBatchCalls),
-    sendOpts: { fee, additionalScopes },
+    batchCall: new BatchCall(wallet, simBatchCalls),
+    sendOpts: { fee, additionalScopes, finalize },
   }
 }

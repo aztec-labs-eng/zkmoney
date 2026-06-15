@@ -9,6 +9,17 @@ export {
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
 export * from "./ObsidionAlphaTestWallet.js"
+// Staged execution: the generic finalize-against-simulation primitive
+// consumed by `ObsidionWallet.sendTx` and produced by `buildTeeOperation`
+export {
+  InvalidEffectDeltasError,
+  ProvenGasExceedsLimitsError,
+  assertProvenGasWithinLimits,
+  priceDeclaredEffectDeltas,
+  type DeclaredEffectDeltas,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 // Typed error raised by `getDefaultSendOptions` / `ClientFeeService` when
 // sponsor-zk fee payment cannot be served. Mobile dispatches on `reason`.
 export { FeeUnavailableError, type FeeUnavailableReason } from "./FeeUnavailableError.js"
