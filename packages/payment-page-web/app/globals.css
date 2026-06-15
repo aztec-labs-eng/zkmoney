@@ -1,42 +1,23 @@
-/* Design tokens lifted from the Revolut.Me web UI kit (rui-*) so the page
-   matches its look and feel. Brand font there is Aeonik Pro; Inter is its
-   own documented fallback and what we ship. */
+/* Design tokens from the zk.money Figma (Receive / Link screen, node 7036:14279):
+   #070707 surface with a purple glow, glass panels rgba(255,255,255,.05) at 12px radius,
+   Sen type, #FDFDFD / #BFC2D7 text, #A000FF → #0099FF accent gradient. */
 :root {
-  color-scheme: light dark;
+  color-scheme: dark;
 
-  --color-bg: #fff;
-  --color-fg: #1f1f1f;
-  --color-fg-secondary: rgba(31, 31, 31, 0.56);
-  --color-fg-tertiary: rgba(31, 31, 31, 0.32);
-  --color-accent: #4971ff;
-  --color-accent-pressed: #3a5ce6;
-  --color-fill: rgba(31, 31, 31, 0.06);
-  --color-fill-hover: rgba(31, 31, 31, 0.1);
-  --color-on-accent: #fff;
-  --color-apple-pay-bg: #000;
-  --color-apple-pay-fg: #fff;
+  --color-bg: #070707;
+  --color-fg: #fdfdfd;
+  --color-fg-secondary: #bfc2d7;
+  --color-fg-tertiary: rgba(191, 194, 215, 0.45);
+  --color-fill: rgba(255, 255, 255, 0.05);
+  --color-fill-strong: rgba(255, 255, 255, 0.1);
+  --color-border: rgba(255, 255, 255, 0.1);
+  --color-accent: #09f;
+  --gradient-accent: linear-gradient(86deg, #a000ff 0%, #09f 100%);
 
-  --radius-cell: 1.25rem;
-  --radius-round: 624.9375rem;
+  --radius-cell: 12px;
+  --radius-round: 9999px;
 
-  --font-brand:
-    var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #111;
-    --color-fg: #fff;
-    --color-fg-secondary: rgba(255, 255, 255, 0.56);
-    --color-fg-tertiary: rgba(255, 255, 255, 0.32);
-    --color-accent: #6fa0ff;
-    --color-accent-pressed: #5b8cf0;
-    --color-fill: rgba(255, 255, 255, 0.08);
-    --color-fill-hover: rgba(255, 255, 255, 0.14);
-    --color-on-accent: #1f1f1f;
-    --color-apple-pay-bg: #fff;
-    --color-apple-pay-fg: #000;
-  }
+  --font-brand: var(--font-sen), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 * {
@@ -58,6 +39,22 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+/* Purple glow bleeding in from the top-left, as in the Figma background */
+body::before {
+  content: "";
+  position: fixed;
+  top: -16rem;
+  left: -14rem;
+  width: 42rem;
+  height: 52rem;
+  background:
+    radial-gradient(closest-side at 42% 32%, rgba(160, 0, 255, 0.5), transparent 75%),
+    radial-gradient(closest-side at 30% 72%, rgba(0, 153, 255, 0.16), transparent 80%);
+  filter: blur(70px);
+  pointer-events: none;
+  z-index: 0;
+}
+
 button,
 input,
 select {
@@ -68,6 +65,8 @@ select {
 /* ---------- page shell ---------- */
 
 .page {
+  position: relative;
+  z-index: 1;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
@@ -80,27 +79,40 @@ select {
   flex: 1;
   display: flex;
   flex-direction: column;
-  padding: 0 1.5rem 1.5rem;
+  padding: 0.5rem 1.5rem 1.5rem;
 }
 
 .header {
   width: 100%;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 1.5rem 1.5rem 0.5rem;
+  justify-content: center;
+  padding: 1.5rem 1.5rem 0.75rem;
 }
 
 .header__wordmark {
-  font-size: 1.375rem;
-  font-weight: 700;
-  letter-spacing: -0.03em;
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: 0.3px;
   color: var(--color-fg);
   text-decoration: none;
 }
 
 .header__wordmark span {
-  color: var(--color-fg-tertiary);
+  color: var(--color-fg-secondary);
+  font-weight: 500;
+}
+
+/* ---------- glass card ---------- */
+
+.card {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  background: var(--color-fill);
+  border-radius: var(--radius-cell);
+  padding: 2rem 1.5rem;
 }
 
 /* ---------- profile ---------- */
@@ -110,7 +122,6 @@ select {
   flex-direction: column;
   align-items: center;
   gap: 1rem;
-  padding-top: 2.5rem;
 }
 
 .profile__avatar {
@@ -120,7 +131,7 @@ select {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #4971ff 0%, #86a8ff 100%);
+  background: var(--gradient-accent);
   color: #fff;
   font-size: 1.5rem;
   font-weight: 600;
@@ -135,33 +146,30 @@ select {
 }
 
 .profile__name {
-  font-size: 1.5rem;
+  font-size: 1.25rem;
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.22px;
 }
 
 .profile__username {
-  font-size: 1rem;
+  font-size: 0.875rem;
   color: var(--color-fg-secondary);
 }
 
 /* ---------- amount hero ---------- */
 
 .amount-hero {
-  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 1.25rem;
-  padding: 2rem 0;
+  padding: 0.5rem 0;
 }
 
 .amount-hero__row {
   display: flex;
   align-items: baseline;
   justify-content: center;
-  font-size: clamp(3rem, 14vw, 4rem);
+  font-size: clamp(2.75rem, 12vw, 3.5rem);
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -190,119 +198,66 @@ select {
   color: var(--color-fg-tertiary);
 }
 
-.currency-chip {
-  position: relative;
-  display: inline-flex;
+/* ---------- quick amount chips ---------- */
+
+.amount-chips {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.amount-chip {
+  flex: 1;
+  height: 3.0625rem;
+  display: flex;
   align-items: center;
-  gap: 0.375rem;
+  justify-content: center;
   background: var(--color-fill);
   border: none;
-  border-radius: var(--radius-round);
-  padding: 0.375rem 0.875rem;
-  font-size: 0.9375rem;
+  border-radius: var(--radius-cell);
+  font-size: 0.875rem;
   font-weight: 600;
-  cursor: pointer;
-}
-
-.currency-chip:hover {
-  background: var(--color-fill-hover);
-}
-
-.currency-chip__select {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  cursor: pointer;
-  appearance: none;
-}
-
-.currency-chip__caret {
-  font-size: 0.625rem;
   color: var(--color-fg-secondary);
+  cursor: pointer;
 }
 
-/* ---------- note ---------- */
+.amount-chip:hover {
+  background: var(--color-fill-strong);
+  color: var(--color-fg);
+}
 
-.note-button {
-  background: var(--color-fill);
-  border: none;
-  border-radius: var(--radius-round);
-  padding: 0.625rem 1.125rem;
-  font-size: 0.9375rem;
+/* ---------- labeled fields ---------- */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.field__label {
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--color-fg-secondary);
-  cursor: pointer;
-}
-
-.note-button:hover {
-  background: var(--color-fill-hover);
 }
 
 .note-input {
   width: 100%;
-  max-width: 20rem;
   background: var(--color-fill);
   border: none;
-  border-radius: var(--radius-round);
-  padding: 0.625rem 1.125rem;
-  font-size: 0.9375rem;
-  text-align: center;
+  border-radius: var(--radius-cell);
+  padding: 0.875rem 0.75rem;
+  font-size: 0.875rem;
+  color: var(--color-fg);
   outline: none;
 }
 
 .note-input::placeholder {
-  color: var(--color-fg-tertiary);
+  color: var(--color-fg-secondary);
 }
 
-/* ---------- pay buttons ---------- */
-
-.pay-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding-top: 1rem;
-}
-
-.pay-button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.4375rem;
-  height: 3.125rem;
-  border: none;
-  border-radius: var(--radius-round);
-  font-size: 1rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: opacity 0.15s ease;
-}
-
-.pay-button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.pay-button--apple-pay {
-  background: var(--color-apple-pay-bg);
-  color: var(--color-apple-pay-fg);
-}
-
-.pay-button--primary {
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-}
-
-.pay-button--primary:not(:disabled):active {
-  background: var(--color-accent-pressed);
-}
-
-.pay-button--secondary {
-  background: var(--color-fill);
-  color: var(--color-fg);
-}
-
-.pay-button--secondary:not(:disabled):hover {
-  background: var(--color-fill-hover);
+.note-input:focus {
+  box-shadow: 0 0 0 1px var(--color-border);
 }
 
 /* ---------- footer ---------- */
@@ -312,6 +267,7 @@ select {
   align-items: center;
   justify-content: center;
   gap: 1.25rem;
+  margin-top: auto;
   padding-top: 1.75rem;
   font-size: 0.8125rem;
   color: var(--color-fg-secondary);
@@ -319,7 +275,7 @@ select {
 
 .footer a {
   color: inherit;
-  text-decoration: none;
+  text-decoration: underline;
 }
 
 .footer a:hover {

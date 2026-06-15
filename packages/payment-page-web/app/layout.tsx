@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next"
-import { Inter } from "next/font/google"
+import { Sen } from "next/font/google"
 import "./globals.css"
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" })
+const sen = Sen({ subsets: ["latin"], variable: "--font-sen" })
 
 export const metadata: Metadata = {
   title: "zk.money Payment Page",
@@ -10,15 +10,12 @@ export const metadata: Metadata = {
 }
 
 export const viewport: Viewport = {
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
-    { media: "(prefers-color-scheme: dark)", color: "#111111" },
-  ],
+  themeColor: "#070707",
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={inter.variable}>
+    <html lang="en" className={sen.variable}>
       <body>{children}</body>
     </html>
   )
