@@ -25,7 +25,7 @@ function assertionPair(publicKeys: string[], id = "cred-1") {
     signature: { raw: { id } },
     publicKeys,
     userHandle: "0xuser",
-    prfOutput: PRF,
+    prfOutputs: { first: PRF },
   }
 }
 
@@ -49,7 +49,7 @@ describe("PasskeyAPIMobile.recoverWebauthnCredential — assertion count", () =>
     expect(guess).toHaveBeenCalledWith("cred-1", true) // MSK PRF evaluated
     expect(result.publicKey).toBe(PUBKEY_A)
     expect(result.id).toBe("cred-1")
-    expect(result.prfOutput).toBe(PRF)
+    expect(result.prfOutputs?.first).toBe(PRF)
   })
 
   it("falls back to two-assertion intersection when the expected pubkey matches neither candidate", async () => {

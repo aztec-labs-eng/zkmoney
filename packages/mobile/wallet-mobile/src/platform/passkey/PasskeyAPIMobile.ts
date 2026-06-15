@@ -8,30 +8,93 @@ import type {
   PasskeyGetRequest,
   PasskeyGetResult,
 } from "react-native-passkey"
-import { MSK_PRF_SALT, decodePrfFirstOutput } from "./mskPrf"
+import {
+  MSK_PRF_SALT,
+  contextualize,
+  decodePrfOutput,
+  pickPrfSlot,
+  normalizeAaguid,
+  type PrfSlot,
+} from "./mskPrf"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
 
-// WebAuthn PRF extension input evaluating the MSK salt. The salt MUST cross
-// the bridge as a Uint8Array: the iOS path JSON.stringifys the request
-// verbatim, and the Swift decoder expects the `{"0":n,...}` shape a
-// Uint8Array serializes to (a plain number[] would arrive as a JSON array
-// and fail to decode). iOS < 18 ignores the extension entirely.
-const MSK_PRF_EXTENSION = { prf: { eval: { first: MSK_PRF_SALT } } }
+/** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
+ * may return only one, so both are optional in RESULTS). */
+export type PrfOutputs = { first?: Uint8Array; second?: Uint8Array }
+
+/** Which authenticator a ceremony targets. Defaults to the iOS platform passkey. */
+export type PasskeyAuthenticatorType = "platform" | "security-key"
+
+// SCOPE (Fix 2, P1): this wires the security-key (YubiKey) CREATE dispatch + the
+// chained-assertion path, backed by the react-native-passkey@3.4.0 patch
+// (packages/mobile/patches/) that adds security-key PRF natively. It is
+// create-side infrastructure: NO production caller passes "security-key" yet,
+// and a security-key-rooted account's ongoing sign/recover would need
+// `authenticatorType` persisted per-credential and threaded into `createSignFn`
+// / `recoverWebauthnCredential` — deferred to the follow-up that ships the
+// hardware-key onboarding UI (and requires iOS 26.4 + a physical key to verify).
+//
+// Dispatch a create/get to the platform or the security-key path. Platform PRF
+// is upstream in 3.4.0; the security-key PRF wiring is the patch.
+function dispatchCreate(request: PasskeyCreateRequest, type: PasskeyAuthenticatorType) {
+  return type === "security-key" ? Passkey.createSecurityKey(request) : Passkey.createPlatformKey(request)
+}
+function dispatchGet(request: PasskeyGetRequest, type: PasskeyAuthenticatorType) {
+  return type === "security-key" ? Passkey.getSecurityKey(request) : Passkey.getPlatformKey(request)
+}
+
+/** Dual-salt REQUEST eval — both salts are always sent, so both are required. */
+type DualSaltEval = { first: Uint8Array; second: Uint8Array }
+
+// WebAuthn PRF extension input. We send BOTH salts in one ceremony so the MSK
+// can be bound to whichever slot a browser would reproduce (chosen by provider
+// AAGUID at create — see pickPrfSlot): `eval.first = C` (iCloud) and
+// `eval.second = K(C)` (Google Password Manager). Both salts MUST cross the
+// bridge as Uint8Arrays: the iOS path JSON.stringifys the request verbatim, and
+// the Swift decoder expects the `{"0":n,...}` shape a Uint8Array serializes to
+// (a plain number[] would arrive as a JSON array and fail to decode). iOS < 18
+// ignores the extension entirely. `K(C)` is computed once and memoized.
+let mskPrfExtensionPromise: Promise<{ prf: { eval: DualSaltEval } }> | undefined
+function getMskPrfExtension(): Promise<{ prf: { eval: DualSaltEval } }> {
+  if (!mskPrfExtensionPromise) {
+    mskPrfExtensionPromise = contextualize(MSK_PRF_SALT).then((second) => ({
+      prf: { eval: { first: MSK_PRF_SALT, second } },
+    }))
+  }
+  return mskPrfExtensionPromise
+}
 
 // Local IWebAuthnAPI shape — the sdk's legacy services/modules/auth/interfaces.ts
 // was deleted in the alpha cleanup; keep this here until the alpha auth flow
 // needs a shared interface.
 export interface IWebAuthnAPI {
+  /**
+   * Create returns the SINGLE chosen slot's PRF output (`prfOutput`) plus the
+   * slot label (`prfSlot`) and provider `prfAaguid`. The slot is decided here
+   * from the attestation AAGUID (fail-closed on unknown providers) because an
+   * assertion carries no AAGUID; callers persist `prfSlot`/`prfAaguid`.
+   */
   createNewWebauthnCredential(
     name: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }>
+  ): Promise<{
+    userId: string
+    credentialId: string
+    pubkey: Buffer
+    prfOutput?: Uint8Array
+    prfSlot?: PrfSlot
+    prfAaguid?: string
+  }>
+  /**
+   * Assertions carry no AAGUID, so they return BOTH slots (`prfOutputs`); the
+   * caller selects by the persisted slot.
+   */
   recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }>
+  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }>
   guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf?: boolean,
@@ -39,17 +102,18 @@ export interface IWebAuthnAPI {
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
-    prfOutput?: Uint8Array
+    prfOutputs?: PrfOutputs
   }>
   /**
    * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
-   * Optional - only needed for mobile passkey implementations.
+   * Optional - only needed for mobile passkey implementations. When
+   * `evaluateMskPrf` is set, returns BOTH PRF slots (`prfOutputs`).
    */
   sign?(
     challenge: string,
     credentialId?: string,
     options?: { evaluateMskPrf?: boolean },
-  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }>
+  ): Promise<SignReturnType & { userHandle: string; prfOutputs?: PrfOutputs }>
 }
 
 /**
@@ -77,7 +141,15 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
    */
   async createNewWebauthnCredential(
     name: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }> {
+    authenticatorType: PasskeyAuthenticatorType = "platform",
+  ): Promise<{
+    userId: string
+    credentialId: string
+    pubkey: Buffer
+    prfOutput?: Uint8Array
+    prfSlot?: PrfSlot
+    prfAaguid?: string
+  }> {
     const challenge = generateRandomChallenge()
 
     // Random user ID — carries no secret material.
@@ -99,35 +171,56 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         { type: "public-key", alg: -257 }, // RS256
       ],
       authenticatorSelection: {
-        authenticatorAttachment: "platform",
+        authenticatorAttachment: authenticatorType === "security-key" ? "cross-platform" : "platform",
         userVerification: "required",
         residentKey: "required",
         requireResidentKey: true,
       },
-      attestation: "none", // We don't need attestation for our use case
+      attestation: "none", // self-reported AAGUID is sufficient as a provider hint (see pickPrfSlot)
       timeout: 60000,
-      // Evaluate the MSK PRF at registration so the secret can be derived
-      // from the credential itself (and regenerated at login).
-      extensions: MSK_PRF_EXTENSION,
+      // Evaluate the MSK PRF (dual-salt) at registration so the secret can be
+      // derived from the credential itself (and regenerated at login).
+      extensions: await getMskPrfExtension(),
     }
 
-    const result: PasskeyCreateResult = await Passkey.createPlatformKey(request)
+    const result: PasskeyCreateResult = await dispatchCreate(request, authenticatorType)
 
     // Parse the attestationObject to extract the public key
     const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
-    // Some authenticators don't return PRF results at registration even
-    // though they support the extension (prf-compat's finding — its probe
-    // always chains create → get for this reason). Fall back to one
-    // assertion constrained to the new credential before giving up; the
-    // caller treats a still-missing output as fatal.
-    let prfOutput = decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first)
+    // Decide the PRF slot from the provider AAGUID. FAIL CLOSED: an unrecognized
+    // or malformed provider throws here and aborts wallet creation, rather than
+    // binding the MSK to a slot no browser could reproduce. (An orphaned passkey
+    // is recoverable; an unrecoverable wallet is not.)
+    const prfAaguid = parseAaguidFromAttestation(result.response.attestationObject)
+    const prfSlot = pickPrfSlot(prfAaguid)
+
+    // Read the CHOSEN slot's PRF output. Some authenticators don't return PRF at
+    // registration even when supported (prf-compat's finding — its probe always
+    // chains create → get). Fall back to one assertion constrained to the new
+    // credential, indexing the SAME slot decided from the create-time AAGUID
+    // (the assertion has no AAGUID of its own). The caller treats a
+    // still-missing output as fatal.
+    let prfOutput = decodePrfOutput(result.clientExtensionResults?.prf?.results?.[prfSlot])
     if (!prfOutput) {
       try {
         const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-        const assertion = await this.sign(challenge, result.id, { evaluateMskPrf: true })
-        prfOutput = assertion.prfOutput
+        const assertion = await this.sign(challenge, result.id, {
+          evaluateMskPrf: true,
+          authenticatorType,
+        })
+        prfOutput = assertion.prfOutputs?.[prfSlot]
       } catch (err) {
+        // Security keys usually return PRF only on the chained assertion (not at
+        // create). A swallowed failure there would mint a hardware credential the
+        // wallet can't use — surface a hard, retryable error before the caller
+        // treats the enrollment as committed.
+        if (authenticatorType === "security-key") {
+          throw new Error(
+            "Security-key PRF assertion failed after registration — retry the assertion " +
+              "(the hardware key was enrolled but produced no PRF output).",
+          )
+        }
         console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
       }
     }
@@ -137,6 +230,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       credentialId: result.id,
       pubkey,
       prfOutput,
+      prfSlot,
+      prfAaguid,
     }
   }
 
@@ -153,9 +248,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }> {
-    // All assertions evaluate the MSK PRF; any output works (they are
-    // identical for the same credential + salt).
+  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }> {
+    // All assertions evaluate the MSK PRF (dual-salt); both slots come back and
+    // are identical for the same credential + salt. The caller selects the slot
+    // by the persisted record (an assertion carries no AAGUID).
     const firstPair = await this.guessPublicKeys(credentialId, true)
     credentialId = credentialId ?? firstPair.signature.raw.id
 
@@ -167,7 +263,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
           publicKey: match,
           id: credentialId,
           userHandle: firstPair.userHandle,
-          prfOutput: firstPair.prfOutput,
+          prfOutputs: firstPair.prfOutputs,
         }
       }
       console.warn(
@@ -188,7 +284,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       publicKey: inter[0] as string,
       id: credentialId,
       userHandle: firstPair.userHandle,
-      prfOutput: firstPair.prfOutput ?? secondPair.prfOutput,
+      prfOutputs: {
+        first: firstPair.prfOutputs?.first ?? secondPair.prfOutputs?.first,
+        second: firstPair.prfOutputs?.second ?? secondPair.prfOutputs?.second,
+      },
     }
   }
 
@@ -203,7 +302,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
-    prfOutput?: Uint8Array
+    prfOutputs?: PrfOutputs
   }> {
     const challenge = generateRandomChallenge()
     const signature = await this.sign(challenge, credentialId, { evaluateMskPrf })
@@ -213,7 +312,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       signature,
       publicKeys,
       userHandle: signature.userHandle,
-      prfOutput: signature.prfOutput,
+      prfOutputs: signature.prfOutputs,
     }
   }
 
@@ -227,8 +326,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async sign(
     challenge: string,
     credentialId?: string,
-    options?: { evaluateMskPrf?: boolean },
-  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }> {
+    options?: { evaluateMskPrf?: boolean; authenticatorType?: PasskeyAuthenticatorType },
+  ): Promise<SignReturnType & { userHandle: string; prfOutputs?: PrfOutputs }> {
     // Convert hex challenge to base64url - WebAuthn expects base64url encoded challenges
     // This matches how webauthn-p256's getCredentialSignRequestOptions handles it
     const challengeBytes = hexToBytes(challenge)
@@ -240,10 +339,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       userVerification: "required",
       timeout: 60000,
       allowCredentials: credentialId ? [{ type: "public-key", id: credentialId }] : undefined,
-      extensions: options?.evaluateMskPrf ? MSK_PRF_EXTENSION : undefined,
+      extensions: options?.evaluateMskPrf ? await getMskPrfExtension() : undefined,
     }
 
-    const result: PasskeyGetResult = await Passkey.getPlatformKey(request)
+    const result: PasskeyGetResult = await dispatchGet(request, options?.authenticatorType ?? "platform")
 
     // Parse the response
     const clientDataJSON = base64UrlDecode(result.response.clientDataJSON)
@@ -283,7 +382,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         type: result.type || "public-key",
       } as any,
       userHandle,
-      prfOutput: decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first),
+      prfOutputs: {
+        first: decodePrfOutput(result.clientExtensionResults?.prf?.results?.first),
+        second: decodePrfOutput(result.clientExtensionResults?.prf?.results?.second),
+      },
     }
   }
 
@@ -480,6 +582,36 @@ function extractPublicKeyFromAttestation(attestationObjectBase64: string): Buffe
   y.copy(pubkey, 32)
 
   return pubkey
+}
+
+/**
+ * Extract the 16-byte AAGUID from a CBOR-encoded attestationObject and return
+ * it in canonical `8-4-4-4-12` form. The AAGUID identifies the credential
+ * provider and drives the PRF-slot decision (`pickPrfSlot`).
+ *
+ * Validates that attested credential data is present (the `AT` flag, bit 6 of
+ * the flags byte) and that `authData` is long enough to contain the AAGUID,
+ * throwing on a malformed attestation rather than coercing garbage — a wrong
+ * provider hint here could mis-bind the MSK.
+ *
+ * authData layout: rpIdHash(32) + flags(1) + signCount(4) = 37, then
+ * attestedCredentialData beginning with aaguid(16) at offset 37.
+ */
+function parseAaguidFromAttestation(attestationObjectBase64: string): string {
+  const attestationObject = base64UrlDecode(attestationObjectBase64)
+  const authData = extractAuthDataFromCbor(attestationObject)
+
+  const flags = authData[32]
+  const hasAttestedCredentialData = (flags & 0x40) !== 0
+  if (!hasAttestedCredentialData) {
+    throw new Error("No attested credential data (AT flag unset); cannot read AAGUID")
+  }
+  if (authData.length < 53) {
+    throw new Error(`authData too short to contain an AAGUID (got ${authData.length} bytes)`)
+  }
+
+  const aaguidBytes = authData.slice(37, 53)
+  return normalizeAaguid(bytesToHex(aaguidBytes))
 }
 
 /**

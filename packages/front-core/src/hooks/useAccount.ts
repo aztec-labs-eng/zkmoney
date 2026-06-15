@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, NetworkStorage } from "src/core"
+import { AccountStorage, NetworkStorage, selectRecoveredMsk } from "src/core"
 import {
   TESTNET_TIMEOUT,
   ObsidionAccount,
@@ -163,20 +163,27 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const {
-        authProvider,
-        secretKey,
-        credentialId: recoveredCredentialId,
-        pubkey,
-      } = await authService.recoverPasskey(credentialId)
+      const recovered = await authService.recoverPasskey(credentialId)
+
+      // R10 verify-before-commit: pick the candidate whose derived account
+      // address matches the stored one (fail closed otherwise), then commit —
+      // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
+      // side-effect-free derivation, so it never registers a wrong account.
+      updateStatus(`Verifying recovered key...`)
+      const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
+        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+      )
+      await authService.commitSecret({ secretKey, authProvider: recovered.authProvider })
 
       updateStatus(`Creating imported account...`)
 
-      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(secretKey, authProvider, {
-        register: true,
-      })
+      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
+        secretKey,
+        recovered.authProvider,
+        { register: true },
+      )
 
-      await storeAccount(obsidionAccount, accountName, recoveredCredentialId, pubkey)
+      await storeAccount(obsidionAccount, accountName, recovered.credentialId, recovered.pubkey)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
@@ -184,17 +191,31 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // The MSK comes out of credential creation, never in: mobile derives
         // it from the passkey's PRF output (regenerable at login from the
         // credential itself); the test-mode service mints its own.
-        const { authProvider, credentialId, pubkey, secretKey } = await authService.createPasskey(
-          accountName,
-          updateStatus,
-        )
+        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid } =
+          await authService.createPasskey(accountName, updateStatus)
 
         obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
           timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
           updateStatus,
         })
 
-        console.log("Account created at:", obsidionAccount.getAddress().toString())
+        const l2Address = obsidionAccount.getAddress().toString()
+        console.log("Account created at:", l2Address)
+
+        // REQUIRED before committing the MSK: persist the recovery record so a
+        // fresh-device recover has an address to verify against. A failure
+        // aborts onboarding (retryable) — never an account without a record.
+        updateStatus("Securing recovery info...")
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address,
+          prfSlot,
+          prfAaguid,
+          isMskRoot: true,
+        })
+        updateStatus("Securing your master key...")
+        await authService.commitSecret({ secretKey, authProvider })
 
         await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
         setObsidionAccount(obsidionAccount)
@@ -310,11 +331,28 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       await waitForTx(obsidionWallet.node, txHash)
       provingProgress.emitStageComplete(ProvingStage.Mining)
 
-      // 6. Switch to the new auth provider
+      // 6. Switch to the new auth provider, and refresh the service's cached
+      // signer + MSK. The MSK is unchanged (rotation keeps it); createPasskey no
+      // longer commits, so commitSecret re-seeds it and swaps cachedProvider to
+      // the new signing key.
       updateStatus?.("Updating account...")
       obsidionAccount.setAuthProvider(authProvider)
+      await authService.commitSecret({ secretKey, authProvider })
 
-      // 7. Update stored credentials
+      // 7. Record the rotated credential as a NON-root signer (its PRF does not
+      // reproduce the account MSK, so recovery must refuse it). Best-effort: the
+      // on-chain recovery already succeeded, and R10's address check fails closed
+      // on this credential even without the record. Then update stored creds.
+      try {
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address: obsidionAccount.getAddress().toString(),
+          isMskRoot: false,
+        })
+      } catch (err) {
+        console.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
+      }
       if (currentAccount) {
         currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
         await AccountStorage.get().updateAccount(currentAccount)
