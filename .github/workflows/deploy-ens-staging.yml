@@ -19,10 +19,17 @@ on:
   workflow_dispatch:
 
 env:
-  # Staging gets its own ENS name to avoid colliding with dev / mainnet.
-  ENS_LABEL: zkmon-staging
-  ENS_SUBDOMAIN: kz
-  GATEWAY_URL: https://ens-gateway.staging.obsidion.xyz/ccip/{sender}/{data}
+  # DNS-import mode: claims zk.money on Sepolia via proveAndClaimWithResolver.
+  # The wildcard resolver sits directly on zk.money — users resolve
+  # alice.zk.money. No subdomain level needed: Sepolia and mainnet are
+  # independent ENS registries, so zk.money on Sepolia IS the staging env.
+  # Prereqs: _ens.zk.money TXT = a=<staging deployer address> (iac/dns/records.tf).
+  # Mainnet: update _ens.zk.money TXT to the Safe address, then run with CHAIN=mainnet.
+  ENS_NAME: zk.money
+  # MUST match the Route53 record for ens-gateway.<service_domain_suffix>.
+  # Baked into the OffchainResolver constructor on-chain; a wrong domain
+  # bricks every external CCIP-Read resolution.
+  GATEWAY_URL: https://ens-gateway.staging.zk.money/ccip/{sender}/{data}
   AZTEC_VERSION: 4.3.0
   # Alias created by iac/modules/kms-signing-key. Address-only — no signing
   # rights granted to the workflow's OIDC role; kms:Sign stays on the
@@ -43,12 +50,26 @@ jobs:
     name: Deploy L1 ENS resolver
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 30 # commit-reveal wait + a few txs
+    timeout-minutes: 30 # DoH proof fetch + claim tx + resolver deploy
     steps:
       - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Init l1-bridge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -213,8 +234,8 @@ jobs:
             echo ""
             echo "| Field | Value |"
             echo "|---|---|"
-            echo "| Parent name | \`$parent\` |"
-            echo "| Resolver-bound subdomain | \`$domain\` |"
+            echo "| Claimed name | \`$parent\` |"
+            echo "| Resolver-bound name (wildcard \`*.\` under it) | \`$domain\` |"
             echo "| OffchainResolver | \`$resolver\` |"
             echo "| Gateway signer (KMS) | \`$signer\` |"
             echo "| Embedded gateway URL | \`$gw\` |"

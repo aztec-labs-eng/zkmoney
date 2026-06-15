@@ -87,3 +87,9 @@ variable "tags" {
   type    = map(string)
   default = {}
 }
+
+variable "track_deployed_image" {
+  description = "When true, ignore var.image and reuse the image from the family's latest ACTIVE task-definition revision. CI deploy workflows register new revisions outside Terraform; without this, an apply with a stale image var silently rolls the service back. Terraform keeps owning everything else in the task definition (cpu/memory/env/secrets). MUST be false on first bring-up — the data source fails when the family does not exist yet."
+  type        = bool
+  default     = false
+}

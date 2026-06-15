@@ -1,4 +1,4 @@
-# zkMoney Wallet
+# zk.money Wallet
 
 Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
 

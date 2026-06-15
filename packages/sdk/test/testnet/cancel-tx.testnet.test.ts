@@ -38,8 +38,7 @@ const THIRTY_MINUTES = 30 * 60_000
 // TESTNET_FULL_CANCEL=1 to opt in (≈5-10 min: setup tx mine + original
 // cancellable tx + cancel proving + race poll). The harness + build-path
 // tests run unconditionally.
-const skipFullCancel = (): boolean =>
-  skipUnlessTestnet() || process.env.TESTNET_FULL_CANCEL !== "1"
+const skipFullCancel = (): boolean => skipUnlessTestnet() || process.env.TESTNET_FULL_CANCEL !== "1"
 
 /** Poll node.getTxReceipt at 5s intervals until isMined() is true. */
 async function pollUntilMined(
@@ -116,10 +115,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       // see which one needs funding for the opt-in full-cancel test.
       try {
         const protocolAddrs = await setup.wallet.node.getProtocolContractAddresses()
-        const feeJuiceContract = await FeeJuiceContract.at(
-          protocolAddrs.feeJuice,
-          setup.wallet,
-        )
+        const feeJuiceContract = await FeeJuiceContract.at(protocolAddrs.feeJuice, setup.wallet)
 
         // Obsidion sponsorFPC
         {
@@ -171,8 +167,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         const maxFeesPerGas = minFees.mul(2n)
         const ASSUMED_GAS = 1_000_000n
         const maxFeeWei =
-          maxFeesPerGas.feePerL2Gas * ASSUMED_GAS +
-          maxFeesPerGas.feePerDaGas * ASSUMED_GAS
+          maxFeesPerGas.feePerL2Gas * ASSUMED_GAS + maxFeesPerGas.feePerDaGas * ASSUMED_GAS
         console.log(
           `[smoke] minFees: l2=${minFees.feePerL2Gas} da=${minFees.feePerDaGas}; ` +
             `worst-case max fee per tx (1M gas, 2× multiplier) ≈ ` +
@@ -200,8 +195,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       // entrypoint_cancel ABI encoding + ProvenTx generation) under
       // real testnet conditions.
       const store = new InMemoryPendingTxStore()
-      const fakeOriginalHash =
-        "0x" + "ab".repeat(32) // 64-char hex, valid TxHash shape
+      const fakeOriginalHash = "0x" + "ab".repeat(32) // 64-char hex, valid TxHash shape
       const record: PendingTxRecord = {
         txHash: fakeOriginalHash,
         txNonce: Fr.random(),
@@ -209,7 +203,12 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         // ExecutionPayload: empty calls is valid for cancel (cancel uses
         // entrypoint_cancel which doesn't replay the original payload).
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        executionPayload: { calls: [], authWitnesses: [], capsules: [], extraHashedArgs: [] } as any,
+        executionPayload: {
+          calls: [],
+          authWitnesses: [],
+          capsules: [],
+          extraHashedArgs: [],
+        } as any,
         // FeeOptions: SponsoredFPC method + a real GasSettings instance
         // (proveCancel calls .mul on maxFeesPerGas — needs the GasFees
         // class, not a plain object). Using the canonical 'empty' shape
@@ -253,9 +252,9 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         `[smoke] proveCancel settled in ${elapsedMs}ms; ` +
           (rejection
             ? `rejection: ${rejection.message}`
-            : `resolved keys: ${Object.keys(
-                (resolved ?? {}) as Record<string, unknown>,
-              ).join(", ")}`),
+            : `resolved keys: ${Object.keys((resolved ?? {}) as Record<string, unknown>).join(
+                ", ",
+              )}`),
       )
 
       // The build path SHOULD reach entrypoint_cancel simulation. A fresh
@@ -343,6 +342,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         setup.wallet.pxe,
         txRequest,
         wallet.scopesFrom(setup.fromAddress),
+        { sync: true },
       )
       const originalTx = await provedOriginal.toTx()
       const originalTxHash: TxHash = originalTx.getTxHash()
@@ -397,9 +397,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       // ─── Step 4: submit ORIGINAL (mempool sees it first) ─────────────
       const t_orig_submit = Date.now()
       await provenOriginal.send({ wait: NO_WAIT })
-      console.log(
-        `[race] step 4: original submitted in ${Date.now() - t_orig_submit}ms`,
-      )
+      console.log(`[race] step 4: original submitted in ${Date.now() - t_orig_submit}ms`)
 
       // ─── Step 5: sleep 3s, then submit CANCEL ────────────────────────
       // Tight gap — both txs live in the mempool concurrently. With the
@@ -567,9 +565,7 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       // ─── Step 3: proveCancel + submit (fee bumped 2.5× internally) ───
       const t_cancel_start = Date.now()
       const cancelResult = await setup.wallet.proveCancel(originalTxHashStr)
-      console.log(
-        `[bias] step 3a: proveCancel resolved in ${Date.now() - t_cancel_start}ms`,
-      )
+      console.log(`[bias] step 3a: proveCancel resolved in ${Date.now() - t_cancel_start}ms`)
       if ("skipped" in cancelResult) {
         const r = await setup.wallet.node.getTxReceipt(originalTxHash)
         expect(r?.isMined?.()).toBe(true)

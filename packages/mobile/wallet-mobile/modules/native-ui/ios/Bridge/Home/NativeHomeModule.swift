@@ -12,7 +12,6 @@ public class NativeHomeModule: Module {
                 "onDepositTap",
                 "onSendTap",
                 "onReceiveTap",
-                "onMoreTap",
                 "onInviteTap",
                 "onInviteDismiss",
                 "onBalanceErrorClose",

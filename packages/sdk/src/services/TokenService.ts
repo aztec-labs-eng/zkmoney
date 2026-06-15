@@ -12,13 +12,8 @@ import { Capsule, TxHash, type TxReceipt } from "@aztec/stdlib/tx"
 import { formatUnits, parseUnits } from "viem"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { buildTeeOperation, requireSpendMetadataResolver } from "./teeOperation.js"
-import {
-  ContractName,
-  DEFAULT_CONTRACTS,
-  AssertedTokenContract,
-  type TransferEvent,
-} from "@obsidion/contracts"
-import { DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/core/constants"
+import { DEFAULT_CONTRACTS, AssertedTokenContract, type TransferEvent } from "@obsidion/contracts"
+import { USDC_DECIMALS } from "@obsidion/core/constants"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { Operation, SpendMetadataResolver } from "../oxide/index.js"
@@ -52,23 +47,16 @@ export type TokenTransferEventClaims = {
 }
 
 /**
- * Static token metadata. The consolidated bridge does not expose `name()` /
- * `symbol()` / `decimals()` on-chain; metadata is sourced from this table
- * per `ContractName`. Only USDC is shipped today; other token names fall back
- * to `DEFAULT_DECIMALS` via `getStaticTokenMetadata` below.
+ * Static display metadata for THE token. The consolidated bridge does not
+ * expose `name()` / `symbol()` / `decimals()` on-chain, and TokenService is
+ * single-asset by construction (token == bridge == assertedToken), so the
+ * user-facing identity is a hardcoded constant: "USDC" is the display
+ * symbol of the assertedToken contract, not a contract identity.
  */
-const TOKEN_METADATA: Record<string, Omit<Token, "address">> = {
-  USDC: { name: "USD Coin", symbol: "USDC", decimals: USDC_DECIMALS },
-}
-
-const getStaticTokenMetadata = (name: ContractName): Omit<Token, "address"> => {
-  return (
-    TOKEN_METADATA[name] ?? {
-      name: String(name),
-      symbol: String(name),
-      decimals: DEFAULT_DECIMALS,
-    }
-  )
+const TOKEN_DISPLAY_METADATA: Omit<Token, "address"> = {
+  name: "USD Coin",
+  symbol: "USDC",
+  decimals: USDC_DECIMALS,
 }
 
 /**
@@ -80,19 +68,15 @@ export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   private bridgeContract?: AssertedTokenContract
 
-  private constructor(
-    wallet: ObsidionWallet,
-    public account: Account,
-    tokenName: ContractName,
-    teeSigner?: TeeSigner,
-  ) {
-    super(tokenName, wallet, undefined, undefined, undefined, teeSigner)
+  private constructor(wallet: ObsidionWallet, public account: Account, teeSigner?: TeeSigner) {
+    // Single-asset by construction: the contract binding is always the
+    // consolidated assertedToken — callers don't (and can't) pick a token.
+    super(DEFAULT_CONTRACTS.assertedToken, wallet, undefined, undefined, undefined, teeSigner)
   }
 
   public static async create(
     wallet: ObsidionWallet,
     account: Account,
-    tokenName: ContractName = "USDC",
     contractAddress?: AztecAddress,
     teeSigner?: TeeSigner,
     relayerUrl?: string,
@@ -106,7 +90,7 @@ export class TokenService extends ServiceContractBase {
       throw new Error("Account not found in wallet")
     }
 
-    const service = new TokenService(wallet, account, tokenName, teeSigner)
+    const service = new TokenService(wallet, account, teeSigner)
     await service.ensureContractsRegistered()
 
     if (contractAddress) {
@@ -260,8 +244,8 @@ export class TokenService extends ServiceContractBase {
 
   /**
    * Token metadata. The consolidated bridge does not expose
-   * name/symbol/decimals on-chain; we source these from a static table keyed
-   * by `ContractName`. The address comes from `requireTokenAddress()`.
+   * name/symbol/decimals on-chain; the display identity is the hardcoded
+   * `TOKEN_DISPLAY_METADATA`. The address comes from `requireTokenAddress()`.
    */
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -273,11 +257,10 @@ export class TokenService extends ServiceContractBase {
     }
 
     const address = this.requireTokenAddress()
-    const meta = getStaticTokenMetadata(this.contractName)
 
     this.tokenInfo = {
       address: address.toString(),
-      ...meta,
+      ...TOKEN_DISPLAY_METADATA,
     }
 
     return this.tokenInfo
@@ -358,6 +341,10 @@ export class TokenService extends ServiceContractBase {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
+            // Benchmark correlation (U3) — inert unless the flag + a caller
+            // operationId are both set. Flow tag = the kind send-option.
+            operationId: options?.operationId,
+            benchmarkFlow: options?.kind,
           },
           userAccount.getAddress(),
           {
@@ -571,6 +558,10 @@ export class TokenService extends ServiceContractBase {
             wallet: this.wallet,
             node: this.wallet.node,
             paymentMethod,
+            // Benchmark correlation (U3) — inert unless the flag + a caller
+            // operationId are both set. Flow tag = the kind send-option.
+            operationId: options?.operationId,
+            benchmarkFlow: options?.kind,
           },
           userAccount.getAddress(),
           {
@@ -628,7 +619,7 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
 
   /**
-   * Deploy a fresh bridge instance under this `TokenService`'s configured
+   * Deploy a fresh bridge instance under the assertedToken
    * `ContractName`. Token + bridge are consolidated; the resulting contract
    * IS the token from the SDK's point of view. Decimals / name / symbol are
    * sourced from the static metadata table — they are not stored on-chain.
@@ -686,16 +677,9 @@ export class TokenService extends ServiceContractBase {
    * Ported from the legacy `TokenBridgeService.deployBridge`.
    *
    * Registry-key concern: the inherited `ServiceBase.deployContract` writes
-   * the deployed address under `this.contractName`. Calling `deployBridge`
-   * on a `TokenService` instance constructed with `tokenName = "USDC"` would
-   * therefore save the bridge address under `"USDC"`, corrupting the USDC
-   * token cache. Option (a) was picked: callers construct a dedicated
-   * `TokenService` with `tokenName = DEFAULT_CONTRACTS.assertedToken` JUST
-   * for the bridge deploy, matching the backend's existing
-   * `assertedToken` / `USDC` split (`packages/backend/src/deploy.ts:1793` vs
-   * `:1838`). The method body therefore does NOT special-case anything — it
-   * relies on the caller having instantiated this `TokenService` with the
-   * right `tokenName`. U7 updates the call sites accordingly.
+   * the deployed address under `this.contractName`, which is always the
+   * consolidated `assertedToken` — token and bridge are the same contract,
+   * so the historical token-cache-corruption hazard no longer exists.
    */
   public async deployBridge(
     portal: EthAddress,

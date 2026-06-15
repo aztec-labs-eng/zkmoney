@@ -6,7 +6,7 @@ resource "aws_db_subnet_group" "this" {
 
 resource "aws_security_group" "rds" {
   name_prefix = "${var.name_prefix}-rds-"
-  description = "Postgres — ingress only from ECS task ENIs"
+  description = "Postgres - ingress only from ECS task ENIs"
   vpc_id      = aws_vpc.this.id
 
   egress {

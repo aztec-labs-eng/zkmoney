@@ -1,5 +1,5 @@
 aws_region  = "eu-west-2"
-github_repo = "obsidionlabs/obsidion-wallet"
+github_repo = "aztec-labs-eng/obsidion-wallet"
 
 # Dev DNS zone. Created out-of-band in the dev account with NS delegation
 # from the parent zone (zk.money) — see README.md → Phase 0. The zone ID

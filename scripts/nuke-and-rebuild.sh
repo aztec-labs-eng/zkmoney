@@ -112,6 +112,35 @@ warn_if_deps_stale() {
   || fail "Expected to find CLAUDE.md and packages/mobile/ — is REPO_ROOT correct? ($REPO_ROOT)"
 command -v pnpm >/dev/null || fail "pnpm not found in PATH"
 
+# Ensure the vendored oxide submodule is checked out. The @oxide/* workspace
+# packages (oxide-lib, tee-attestation, tee-enclave, l1-contracts, oxide-client,
+# escape-door-proof) live in vendor/oxide and are real workspace:* deps of sdk /
+# l1-bridge / bridge-relayer. The root `prepare` hook would init the submodule on
+# `pnpm install` — but install resolves the workspace BEFORE prepare runs, so a
+# never-initialized submodule makes install die with
+# ERR_PNPM_WORKSPACE_PKG_NOT_FOUND before prepare can help. Bootstrap it here,
+# before the wipe, so the install in step 2 resolves cleanly.
+if git -C "$REPO_ROOT" submodule status vendor/oxide 2>/dev/null | grep -q '^-'; then
+  step "Pre-flight: initializing vendor/oxide submodule (uninitialized)"
+  run_in "$REPO_ROOT" git submodule update --init --recursive vendor/oxide \
+    || fail "Failed to init vendor/oxide submodule — check access to github.com/aztec-labs-eng/oxide.git"
+else
+  log "vendor/oxide submodule: already initialized"
+fi
+
+# The vendored oxide l1-contracts build (l1-bridge prebuild → build-oxide-tee.mjs)
+# runs `yarn install`, and that project pins yarn@4.5.2 via corepack. yarn is not
+# a dependency we install, so make sure the corepack-managed shim exists.
+if ! command -v yarn >/dev/null 2>&1; then
+  if command -v corepack >/dev/null 2>&1; then
+    step "Pre-flight: enabling corepack (provides yarn shim for vendored oxide build)"
+    corepack enable 2>/dev/null || warn "corepack enable failed — run it manually if the l1-bridge prebuild fails"
+  else
+    warn "yarn not found and corepack unavailable — the l1-bridge prebuild (build-oxide-tee.mjs) will fail."
+    warn "  → use Node ≥ 16.10 (ships corepack) and run 'corepack enable', or 'npm i -g yarn@4.5.2'."
+  fi
+fi
+
 # ── Plan summary ─────────────────────────────────────────────────────────────
 step "Plan"
 log "Repo:        $REPO_ROOT"

@@ -27,7 +27,17 @@ async function migrate() {
     console.error("DATABASE_URL is not set")
     process.exit(1)
   }
-  const pool = new Pool({ connectionString, max: 2 })
+  // RDS cert is Amazon-CA-signed (rejected by Node's default trust store);
+  // private subnet, so encrypt without verifying. Plaintext-local hosts
+  // (localhost, loopback, dotless compose service names like postgres):
+  // ssl off.
+  const pool = new Pool({
+    connectionString,
+    max: 2,
+    ssl: /@(localhost|127\.0\.0\.1|postgres[^.:/]*)[:/]/.test(connectionString)
+      ? false
+      : { rejectUnauthorized: false },
+  })
 
   // src/db/ → ../../scripts/init-schema.sql
   const sqlPath = resolve(__dirname, "../../scripts/init-schema.sql")

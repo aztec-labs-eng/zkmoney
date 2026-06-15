@@ -39,9 +39,23 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+
+      - name: Init oxide submodule
+        env:
+          OXIDE_PAT: ${{ secrets.OXIDE_SUBMODULE_PAT }}
+        run: |
+          git -c "url.https://${OXIDE_PAT}@github.com/aztec-labs-eng/.insteadOf=https://github.com/aztec-labs-eng/" \
+              submodule update --init --recursive vendor/oxide
+
+      - name: Init l1-bridge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
+
+      - name: Enable Corepack
+        run: corepack enable
 
       - name: Install
         run: pnpm install --frozen-lockfile
@@ -115,7 +129,10 @@ jobs:
           # `env: X: ${{ env.Y }}` drops masked secrets).
           fetch() {
             local path="$1"; local key="$2"; local alias="${3:-}"
+            # --region eu-west-2: SSM params + KMS keys live in eu-west-2,
+            # not the workflow's us-east-1 OIDC region.
             v=$(aws ssm get-parameter \
+              --region eu-west-2 \
               --name "${path}${key}" \
               --with-decryption \
               --query Parameter.Value --output text)
@@ -128,6 +145,9 @@ jobs:
           }
           fetch /obsidion/staging/common/ ADMIN_SECRET_KEY
           fetch /obsidion/staging/common/ L1_RPC_URL L1_RPC_URL_TESTNET
+          # deploy.ts Step D3 (PasswordFPC) fails closed via assertFpcPassword()
+          # unless FPC_PASSWORD is set — seeded by seed-staging-secrets.sh.
+          fetch /obsidion/staging/common/ FPC_PASSWORD
           fetch /obsidion/staging/deploy/ L1_PRIVATE_KEY
           # packages/backend/src/deploy.ts:1573-1574 throws unless both
           # GOOGLE_CLIENT_ID and emailRegistryUrl are non-empty when
@@ -135,11 +155,31 @@ jobs:
           fetch /obsidion/staging/deploy/         GOOGLE_CLIENT_ID
           fetch /obsidion/staging/email-registry/ EMAIL_REGISTRY_URL
 
+      # Restore the prior attempt's S3 checkpoint for this version (if any) so
+      # deploy.ts idempotency resumes where it left off. Pairs with the persist
+      # step below (the checkpoint is written there + per-contract by deploy.ts).
+      - name: Restore registry progress from S3
+        if: ${{ inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          dst=packages/backend/address-registry/deployed-contracts.json
+          if aws s3 cp "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" "$dst"; then
+            echo "Restored prior progress for ${{ inputs.version }}"
+            jq -r --arg v "${{ inputs.version }}" '.[$v] // {} | keys[]' "$dst" | sed 's/^/  - /'
+          else
+            echo "No prior object for ${{ inputs.version }} — starting from the committed registry"
+          fi
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
+
       - name: Deploy
         working-directory: packages/backend
         env:
           NETWORK: testnet
           USE_HARDCODED_ARTIFACT: "true"
+          # Enables deploy.ts per-contract S3 checkpointing (unset locally =
+          # no S3 writes).
+          REGISTRY_S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
         run: |
           set -euo pipefail
           args=(--network testnet --version "${{ inputs.version }}")
@@ -150,6 +190,31 @@ jobs:
             args+=(--dryRun)
           fi
           pnpm exec tsx scripts/deploy.ts "${args[@]}"
+
+      # Long deploys can exceed the 1h OIDC token; refresh so persist/upload
+      # don't fail auth.
+      - name: Refresh AWS credentials
+        if: ${{ always() && inputs.dry_run != true }}
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_STAGING }}
+          aws-region: us-east-1
+
+      # always(): persist the checkpoint to the versioned key even on deploy failure.
+      # latest.json (the pointer consumers follow) flips only on the success step below;
+      # no-store stops CloudFront caching a partial before the immutable final upload.
+      - name: Persist registry progress to S3
+        if: ${{ always() && inputs.dry_run != true }}
+        run: |
+          set -euo pipefail
+          src=packages/backend/address-registry/deployed-contracts.json
+          [ -f "$src" ] || { echo "no registry file produced — nothing to persist"; exit 0; }
+          aws s3 cp "$src" \
+            "s3://${S3_BUCKET}/addresses/${{ inputs.version }}.json" \
+            --content-type application/json \
+            --cache-control "no-store"
+        env:
+          S3_BUCKET: ${{ vars.OBSIDION_REGISTRY_BUCKET }}
 
       - name: Upload registry to S3
         if: ${{ inputs.dry_run != true }}

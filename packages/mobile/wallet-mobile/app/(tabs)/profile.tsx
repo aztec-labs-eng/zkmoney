@@ -16,6 +16,7 @@ import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
 import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
+import { resetApp } from "../../src/utils/resetApp"
 import { TagAttestService } from "../../src/platform/TagAttestService"
 import { classifyTagError } from "../../src/profile/classifyTagError"
 import { ENS_GATEWAY_URL } from "../../src/config"
@@ -186,6 +187,14 @@ function ProfileTabContent() {
   const handleSecurityPrivacyTap = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "security" })
   }, [])
+
+  const handleSecretKeyTap = useCallback(() => {
+    Alert.alert("Coming soon", "Account backup isn't available yet")
+  }, [])
+
+  // Wipes all local data and reloads. `resetApp` shows its own confirmation
+  // prompt before doing anything destructive. (Moved here from the Home tab.)
+  const handleResetApp = useCallback(() => resetApp(), [])
 
   const handleBack = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "root" })
@@ -408,8 +417,10 @@ function ProfileTabContent() {
         onReferralTap={handleReferralTap}
         onAccountPrivacyTap={handleAccountPrivacyTap}
         onSecurityPrivacyTap={handleSecurityPrivacyTap}
+        onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onResetTap={handleResetApp}
       />
 
       <NativeSecurityPrivacyView

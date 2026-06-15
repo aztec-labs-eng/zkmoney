@@ -3,9 +3,13 @@ import React from "react"
 import { render, act, waitFor } from "@testing-library/react"
 
 // ---------------------------------------------------------------------------
-// Focused U2b test: usePaylink fans the AssetContext.teeSigner into
-// PaylinkService.setTeeSigner whenever it changes (including back to
-// undefined to clear a stale signer after a config switch).
+// Focused U2b test: usePaylink AND usePaylinkEmail fan the
+// AssetContext.teeSigner into their (separate) PaylinkService instances'
+// setTeeSigner whenever it changes (including back to undefined to clear
+// a stale signer after a config switch). usePaylinkEmail constructs its
+// OWN PaylinkService, so it needs — and once shipped without — its own
+// fan-in: paylink creation then died at submit with "[PaylinkService]
+// TEE signer not wired" (2026-06 dev-tier device smoke).
 //
 // Mocks the construction path (so we don't spin up real PXE / storage)
 // and asserts only the setTeeSigner fan-in behavior.
@@ -84,6 +88,7 @@ vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
 }))
 
 import { usePaylink } from "../../src/hooks/usePaylink"
+import { usePaylinkEmail } from "../../src/hooks/usePaylinkEmail"
 
 function renderHook() {
   const result: { current: ReturnType<typeof usePaylink> | null } = { current: null }
@@ -93,6 +98,16 @@ function renderHook() {
   }
   const utils = render(React.createElement(Wrapper))
   return { result: result as { current: ReturnType<typeof usePaylink> }, ...utils }
+}
+
+function renderEmailHook() {
+  const result: { current: ReturnType<typeof usePaylinkEmail> | null } = { current: null }
+  const Wrapper = () => {
+    result.current = usePaylinkEmail()
+    return null
+  }
+  const utils = render(React.createElement(Wrapper))
+  return { result: result as { current: ReturnType<typeof usePaylinkEmail> }, ...utils }
 }
 
 const FAKE_SIGNER_A = { _tag: "signer-A" } as any
@@ -167,6 +182,72 @@ describe("usePaylink — TEE signer fan-in (U2b)", () => {
     setTeeSignerMock.mockClear()
     assetCtx.teeSigner = undefined
     rerender(React.createElement(() => (usePaylink(), null)))
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(undefined), {
+      timeout: 500,
+    })
+    unmount()
+  })
+})
+
+describe("usePaylinkEmail — TEE signer fan-in (regression: own PaylinkService instance)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    PaylinkServiceCtor.mockReset()
+    PaylinkServiceCtor.mockImplementation(() => paylinkServiceStub)
+    ;(paylinkServiceStub as any).setTeeSigner = setTeeSignerMock
+    setTeeSignerMock.mockReset()
+    assetCtx.tokenService = mockTokenService
+    assetCtx.teeSigner = undefined
+    // usePaylinkEmail gates service creation on a present registry address.
+    paylinkRegistryCtx.emailRegistryAddress = "0xemailregistry" as any
+  })
+
+  afterEach(() => {
+    paylinkRegistryCtx.emailRegistryAddress = undefined
+    vi.restoreAllMocks()
+  })
+
+  it("calls setTeeSigner(signer) on its own service when AssetContext.teeSigner is wired", async () => {
+    assetCtx.teeSigner = FAKE_SIGNER_A
+
+    const { unmount } = renderEmailHook()
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(FAKE_SIGNER_A), {
+      timeout: 500,
+    })
+    unmount()
+  })
+
+  it("picks up a signer that resolves AFTER the service is created (boot-order race)", async () => {
+    assetCtx.teeSigner = undefined
+    const { rerender, unmount } = renderEmailHook()
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(undefined), {
+      timeout: 500,
+    })
+
+    setTeeSignerMock.mockClear()
+    assetCtx.teeSigner = FAKE_SIGNER_A
+    rerender(React.createElement(() => (usePaylinkEmail(), null)))
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(FAKE_SIGNER_A), {
+      timeout: 500,
+    })
+    unmount()
+  })
+
+  it("clears the signer on a transition signerA → undefined (stale-clear)", async () => {
+    assetCtx.teeSigner = FAKE_SIGNER_A
+    const { rerender, unmount } = renderEmailHook()
+
+    await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(FAKE_SIGNER_A), {
+      timeout: 500,
+    })
+
+    setTeeSignerMock.mockClear()
+    assetCtx.teeSigner = undefined
+    rerender(React.createElement(() => (usePaylinkEmail(), null)))
 
     await waitFor(() => expect(setTeeSignerMock).toHaveBeenCalledWith(undefined), {
       timeout: 500,

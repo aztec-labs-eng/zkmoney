@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Send/Request unified amount-entry flow shown after tapping Send or Request
 /// on a contact's detail. Renders two stacked `TwoPartyAmountCard`s and a
@@ -39,6 +40,16 @@ struct ContactAmountFlowContentView: View {
     private var amountValue: Double { Double(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
 
+    /// Drop the numpad and broadcast a resign so the keyboard reliably
+    /// dismisses on a tap outside the amount input.
+    private func dismissKeyboard() {
+        isAmountFocused = false
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+    }
+
     private var displayedAmount: String {
         amountText.isEmpty ? "0.00" : amountText
     }
@@ -75,13 +86,6 @@ struct ContactAmountFlowContentView: View {
         // ScrollView behind the bottom bar catches the touch first and adds
         // a ~150ms delay, which presents as "needs multiple taps".
         .disableScrollViewTouchDelay()
-        // Tap-outside-to-dismiss. Applied at the body level. SwiftUI's
-        // gesture priority normally lets child `Button`s (e.g. the amount
-        // chips) consume their own taps before this fires, but in practice
-        // some SwiftUI configurations let both fire — the chip handler
-        // compensates by deferring its focus assignment via DispatchQueue.
-        .contentShape(Rectangle())
-        .onTapGesture { isAmountFocused = false }
         // Focus the amount field only when this surface actually becomes
         // visible. The view is permanently mounted underneath the Payments
         // tab, so onAppear fires once at tab-load time — focusing then would
@@ -172,6 +176,18 @@ struct ContactAmountFlowContentView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 104)
             }
+            // Dragging the form dismisses the numpad, matching every other
+            // text-entry screen in the app.
+            .scrollDismissesKeyboardCompat(.immediately)
+            // Tap-outside-to-dismiss, scoped to the FORM ONLY. Attached here —
+            // before `.safeAreaInset` — so the bottom bar is not a descendant
+            // of the gesture: SwiftUI can fire a parent tap gesture alongside
+            // a child Button's action, and when this gesture covered the whole
+            // body it raced the amount chips (`dismissKeyboard()` collapsed
+            // the row mid-touch, dropping taps and leaving a dead window over
+            // the pills while they animated out).
+            .contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 bottomBar
             }
@@ -321,7 +337,10 @@ struct ContactAmountFlowContentView: View {
                         .foregroundColor(AppTheme.accentPink)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                PrimaryGradientButton(title: parkedState.label) {
+                // `isDisabled` renders the faint state opaquely — a
+                // translucent `.opacity` dim would let the form show through
+                // the capsule on this transparent bottom bar.
+                PrimaryGradientButton(title: parkedState.label, isDisabled: parkedState.disabled) {
                     guard !parkedState.disabled else { return }
                     guard canSubmit else { return }
                     isAmountFocused = false
@@ -332,10 +351,12 @@ struct ContactAmountFlowContentView: View {
                         RotatingSpinnerIcon(size: 18, color: .white)
                     }
                 }
-                .opacity(parkedState.disabled ? 0.6 : 1)
-                .disabled(parkedState.disabled || !canSubmit)
+                .disabled(!canSubmit)
             } else {
-                PrimaryGradientButton(title: ctaTitle) {
+                PrimaryGradientButton(
+                    title: ctaTitle,
+                    isDisabled: !(canSubmit || viewModel.step == "failed")
+                ) {
                     if viewModel.step == "failed" {
                         onRetry()
                         return
@@ -344,10 +365,15 @@ struct ContactAmountFlowContentView: View {
                     isAmountFocused = false
                     onAmountEntered(amountValue)
                 }
-                .opacity(canSubmit || viewModel.step == "failed" ? 1 : 0.3)
-                .disabled(!(canSubmit || viewModel.step == "failed"))
             }
 
+            // The quick-fill chips are a numpad companion — they only make
+            // sense while the user is typing an amount, so they show and
+            // collapse with the keyboard. IMPORTANT: hide via opacity/height,
+            // do NOT remove with an `if` — the body-level tap-outside gesture
+            // can fire in the same frame as a chip tap (see comment below),
+            // and removing the row mid-touch cancels the chip Button before
+            // touch-up, silently dropping the selected amount.
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
                 // Defer the focus assignment by one runloop tick so it
@@ -360,7 +386,12 @@ struct ContactAmountFlowContentView: View {
                     isAmountFocused = true
                 }
             }
+            .opacity(isAmountFocused ? 1 : 0)
+            .allowsHitTesting(isAmountFocused)
+            .frame(height: isAmountFocused ? nil : 0, alignment: .top)
+            .clipped()
         }
+        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
         .padding(.horizontal, 24)
         .padding(.top, 12)
         // Push the chips/CTA well clear of the iPhone home-indicator gesture
@@ -368,7 +399,26 @@ struct ContactAmountFlowContentView: View {
         // With only 12pt below, the bottom half of the buttons and the entire
         // chip row sit inside that interactive zone and feel unresponsive.
         .padding(.bottom, 40)
-        .background(AppTheme.surfaceDark.opacity(0.95))
+        // The bar is an action tray: swallow taps on its dead space (gaps
+        // between the chips, paddings) so a near-miss doesn't fall through to
+        // the ScrollView's tap-outside gesture and yank the numpad (and the
+        // chips with it) out from under the user's thumb. The no-op gesture
+        // can fire alongside a chip Button's action; that's harmless.
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        // No solid fill per Figma 3717:19267, but when the numpad lifts the
+        // bar mid-screen the form scrolls underneath it and visually collides
+        // with the Send/Request CTA and the chips. The masked aurora backdrop
+        // fades from clear at the top into the screen background below, so
+        // content slips under the bar without a hard surface edge (same
+        // treatment as the ContactDetail action bar).
+        .background(alignment: .bottom) {
+            AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+                // `.container` only: extend under the home indicator, but
+                // never stretch down behind the raised keyboard.
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
+        }
     }
 
     private var ctaTitle: String {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { beforeAll, describe, expect, it } from "vitest"
 import { keccak256, encodePacked, encodeAbiParameters, recoverAddress } from "viem"
 import { normalize } from "viem/ens"
 import { dnsEncodeName, extractUsername, parseDnsName } from "../../src/utils/dnsName.js"
@@ -276,7 +276,10 @@ describe("SigningService", () => {
     SWEEP_POLLER_ENABLED: false,
   }
 
-  const signingService = new SigningService(mockGatewayConfig)
+  let signingService: SigningService
+  beforeAll(async () => {
+    signingService = await SigningService.create(mockGatewayConfig)
+  })
 
   function computeMessageHash(
     resolver: `0x${string}`,

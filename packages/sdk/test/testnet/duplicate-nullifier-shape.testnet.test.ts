@@ -177,6 +177,7 @@ describe.skipIf(skipUnlessTestnet())(
           setup.wallet.pxe,
           txRequest,
           wallet.scopesFrom(setup.fromAddress),
+          { sync: true },
         )
         const replayTx = await provedReplay.toTx()
         const replayTxHash: TxHash = replayTx.getTxHash()

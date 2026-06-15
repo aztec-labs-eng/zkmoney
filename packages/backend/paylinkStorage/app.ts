@@ -7,6 +7,10 @@ import dotenv from "dotenv"
 dotenv.config()
 
 const app: Express = express()
+// Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the
+// real client IP from X-Forwarded-For instead of the CF edge address. Value
+// of 1 (not `true`) prevents downstream callers from spoofing the header.
+app.set("trust proxy", 1)
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.paylinkStorage
 
 app.use(

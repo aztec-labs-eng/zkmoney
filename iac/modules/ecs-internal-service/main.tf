@@ -49,6 +49,7 @@ data "aws_iam_policy_document" "task" {
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
+      "ssm:GetParametersByPath",
       "ssm:DescribeParameters",
     ]
     resources = var.runtime_secret_arns
@@ -73,6 +74,26 @@ resource "aws_iam_role_policy" "task" {
 
 # ─── Task definition ─────────────────────────────────────────────────────────
 
+
+# Image source-of-truth split: CI roll jobs own the image (new revisions
+# registered outside Terraform); Terraform owns the rest of the task
+# definition. Reading the deployed image back means applies never regress
+# the service to a stale var.image pin.
+data "aws_ecs_task_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = local.full_name # family -> latest ACTIVE revision
+}
+
+data "aws_ecs_container_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = data.aws_ecs_task_definition.deployed[0].arn
+  container_name  = var.name
+}
+
+locals {
+  effective_image = var.track_deployed_image ? data.aws_ecs_container_definition.deployed[0].image : var.image
+}
+
 resource "aws_ecs_task_definition" "this" {
   family                   = local.full_name
   cpu                      = var.cpu
@@ -90,7 +111,7 @@ resource "aws_ecs_task_definition" "this" {
 
   container_definitions = jsonencode([{
     name      = var.name
-    image     = var.image
+    image     = local.effective_image
     essential = true
     command   = var.command
 
@@ -105,7 +126,7 @@ resource "aws_ecs_task_definition" "this" {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.this.name
-        awslogs-region        = data.aws_region.current.name
+        awslogs-region        = data.aws_region.current.region
         awslogs-stream-prefix = var.name
       }
     }
@@ -133,9 +154,9 @@ resource "aws_service_discovery_service" "this" {
     }
   }
 
-  health_check_custom_config {
-    failure_threshold = 1
-  }
+  # `failure_threshold` was removed from this resource in AWS provider v6;
+  # the only legal value is always 1 server-side. Omitting the block
+  # entirely leaves the default in place.
 
   tags = var.tags
 }
