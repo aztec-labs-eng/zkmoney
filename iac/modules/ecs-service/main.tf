@@ -46,6 +46,7 @@ data "aws_iam_policy_document" "task" {
     actions = [
       "ssm:GetParameter",
       "ssm:GetParameters",
+      "ssm:GetParametersByPath",
       "ssm:DescribeParameters",
     ]
     resources = var.runtime_secret_arns
@@ -73,6 +74,26 @@ resource "aws_iam_role_policy" "task" {
 
 # ─── Task definition ─────────────────────────────────────────────────────────
 
+
+# Image source-of-truth split: CI roll jobs own the image (new revisions
+# registered outside Terraform); Terraform owns the rest of the task
+# definition. Reading the deployed image back means applies never regress
+# the service to a stale var.image pin.
+data "aws_ecs_task_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = local.full_name # family -> latest ACTIVE revision
+}
+
+data "aws_ecs_container_definition" "deployed" {
+  count           = var.track_deployed_image ? 1 : 0
+  task_definition = data.aws_ecs_task_definition.deployed[0].arn
+  container_name  = var.name
+}
+
+locals {
+  effective_image = var.track_deployed_image ? data.aws_ecs_container_definition.deployed[0].image : var.image
+}
+
 resource "aws_ecs_task_definition" "this" {
   family                   = local.full_name
   cpu                      = var.cpu
@@ -90,7 +111,7 @@ resource "aws_ecs_task_definition" "this" {
 
   container_definitions = jsonencode([{
     name      = var.name
-    image     = var.image
+    image     = local.effective_image
     essential = true
 
     portMappings = [{
@@ -104,7 +125,7 @@ resource "aws_ecs_task_definition" "this" {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.this.name
-        awslogs-region        = data.aws_region.current.name
+        awslogs-region        = data.aws_region.current.region
         awslogs-stream-prefix = var.name
       }
     }
@@ -180,6 +201,24 @@ resource "aws_lb_listener_rule" "this" {
 
 # ─── ECS service ─────────────────────────────────────────────────────────────
 
+# Optional Cloud Map registration (mirrors ecs-internal-service) so a
+# public ALB-fronted service can ALSO be reachable at <name>.<namespace>
+# by VPC-internal consumers, without hopping through CloudFront + the edge.
+resource "aws_service_discovery_service" "this" {
+  count = var.cloudmap_namespace_id == null ? 0 : 1
+  name  = var.name
+
+  dns_config {
+    namespace_id   = var.cloudmap_namespace_id
+    routing_policy = "MULTIVALUE"
+
+    dns_records {
+      type = "A"
+      ttl  = 10
+    }
+  }
+}
+
 resource "aws_ecs_service" "this" {
   name            = local.full_name
   cluster         = var.ecs_cluster_arn
@@ -196,6 +235,13 @@ resource "aws_ecs_service" "this" {
     target_group_arn = aws_lb_target_group.this.arn
     container_name   = var.name
     container_port   = var.container_port
+  }
+
+  dynamic "service_registries" {
+    for_each = aws_service_discovery_service.this
+    content {
+      registry_arn = service_registries.value.arn
+    }
   }
 
   dynamic "capacity_provider_strategy" {

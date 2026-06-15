@@ -334,14 +334,13 @@ async function main() {
     relayerUrl: "http://localhost:0", // no relayer in resolver-only mode
     port: GATEWAY_PORT,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999, // disabled — no relayer
     resolverAddress,
     APP_ATTEST_ENABLED: false,
     IS_TEST_MODE: false,
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, signingService, shutdown } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = await createApp(gatewayConfig)
 
   assert(signingService, "Signing service is required")
 

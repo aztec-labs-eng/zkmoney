@@ -957,7 +957,7 @@ export function usePaymentFlow({
       // page returns to a fresh state.
       refreshTransactions()
       const usdc = ASSET_CONSTANTS.USDC
-      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
       if (usdcAddr) {
         loadAssets({
           bypassLoadingCheck: true,

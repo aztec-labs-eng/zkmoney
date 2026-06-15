@@ -35,10 +35,22 @@ import {
   useAppKit,
   useProvider,
 } from "../wallet/appkit"
-import { getL1TokenAddress, L1_RPC_URL, TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
-import { DepositAddressService } from "../platform/DepositAddressService"
+import {
+  getL1FactoryAddress,
+  getL1PortalAddress,
+  getL1TokenAddress,
+  L1_RPC_URL,
+  TARGET_CHAIN,
+  TOKEN_DECIMALS,
+} from "../wallet/config"
+import { getOwnerDepositAddress } from "../platform/ownerDepositAddress"
 import { asyncStorageAdapter } from "../platform"
-import { DepositStorage, DepositTrackingService } from "@obsidion/front-core"
+import {
+  DepositStorage,
+  DepositTrackingService,
+  useAccountContext,
+  useAztecContext,
+} from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../platform/bridge"
 import {
   stallL1PendingDepositAfterReceiptFailure,
@@ -207,7 +219,10 @@ function usePublicClient() {
     () =>
       createPublicClient({
         chain: TARGET_CHAIN,
-        transport: http(L1_RPC_URL, { batch: true }),
+        // Pin an explicit timeout so a hung L1 RPC can't stall the (sequential)
+        // owner-deposit address scan — each probe fails fast and the allocator
+        // fails closed rather than leaving the deposit flow hanging.
+        transport: http(L1_RPC_URL, { batch: true, timeout: 10_000 }),
       }),
     [],
   )
@@ -220,6 +235,11 @@ function usePublicClient() {
 export function WalletConnectProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
+
+  // Owner-path deposit-address generation needs the user's stealth keys (derived
+  // from the master secret) + the gateway rollup id.
+  const { obsidionAccount, getSecretKey } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
 
   const { open: openModal } = useAppKit()
   const { provider: walletProvider } = useProvider()
@@ -381,13 +401,40 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // Deposit address — fetched from ENS gateway stealth address service
   // ---------------------------------------------------------------------------
 
-  const generateDepositAddress = useCallback(async (tag: string): Promise<DepositAddress> => {
-    const service = new DepositAddressService(ENS_GATEWAY_URL)
-    const address = await service.getDepositAddress(tag)
-    const deposit: DepositAddress = { address }
-    dispatch({ type: "SET_DEPOSIT_ADDRESS", deposit })
-    return deposit
-  }, [])
+  const generateDepositAddress = useCallback(
+    async (tag: string): Promise<DepositAddress> => {
+      const secretKey = await getSecretKey()
+      if (!secretKey) throw new Error("Secret key not available")
+      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+      if (!l2Address) throw new Error("Account address not available")
+      if (!rollupAddress) throw new Error("Rollup id not available")
+
+      // Owner path: derive locally at the next fresh odd nonce + register with the
+      // gateway. Resolves ONLY after the gateway's 2xx ack — so the address is
+      // dispatched (and thereby revealable) only once it is being watched. On any
+      // failure this throws and no address is set; a retry re-derives the SAME
+      // unused nonce (the allocator is deterministic) and idempotently re-registers.
+      const address = await getOwnerDepositAddress(tag, {
+        secretKey: secretKey.toBigInt(),
+        l2Address,
+        rollupId: rollupAddress,
+        gatewayUrl: ENS_GATEWAY_URL,
+        publicClient,
+        config: {
+          factory: getL1FactoryAddress(),
+          token: getL1TokenAddress(),
+          portal: getL1PortalAddress(),
+          chainId: BigInt(TARGET_CHAIN.id),
+        },
+        storage: asyncStorageAdapter,
+      })
+
+      const deposit: DepositAddress = { address }
+      dispatch({ type: "SET_DEPOSIT_ADDRESS", deposit })
+      return deposit
+    },
+    [getSecretKey, obsidionAccount, rollupAddress, publicClient],
+  )
 
   // ---------------------------------------------------------------------------
   // Send deposit

@@ -77,7 +77,6 @@ beforeAll(async () => {
     relayerUrl: "",
     port: 0,
     responseTtl: 0,
-    sweepPollInterval: 999_999_999,
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_HEX,
@@ -89,7 +88,7 @@ beforeAll(async () => {
     APP_ATTEST_APP_ID: TEST_APP_ID,
   }
 
-  const { app } = createApp(config)
+  const { app } = await createApp(config)
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {

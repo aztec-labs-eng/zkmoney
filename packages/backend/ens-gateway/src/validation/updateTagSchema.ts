@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { L2_ADDRESS_REGEX, TAG_REGEX } from "./shared.js"
+import { L2_ADDRESS_REGEX, TAG_REGEX, RESERVED_TAGS } from "./shared.js"
 
 const tagField = z
   .string()
@@ -19,8 +19,10 @@ const tagField = z
   )
 
 export const updateTagSchema = z.object({
+  // Reserved check on newTag only — renames AWAY from a reserved tag must
+  // stay possible (e.g. a tag grandfathered in before the blocklist).
   oldTag: tagField,
-  newTag: tagField,
+  newTag: tagField.refine((tag) => !RESERVED_TAGS.has(tag), "This tag is reserved"),
   l2Address: z
     .string()
     .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),

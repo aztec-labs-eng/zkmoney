@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
+import { View, StyleSheet, Share, Linking } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useRouter } from "expo-router"
 import {
@@ -43,10 +43,10 @@ import {
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
-import { resetApp } from "../../src/utils/resetApp"
 import {
   transformDeposits,
   transformInFlightDeposits,
@@ -56,6 +56,7 @@ import {
   useBridgeTerminalFlashTick,
 } from "./activity"
 import { asyncStorageAdapter } from "../../src/platform"
+import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
 import {
   buildBridgeTxDetailDTO,
@@ -149,7 +150,7 @@ function HomeWithAccount() {
   //      it's null — firing before then accomplishes nothing.
   //   2. `TokenService.create` requires `ContractService` to look up the
   //      token's contract address, so by the time `tokenService` is set
-  //      we know the registry is cached and `getContractAddress("USDC")`
+  //      we know the registry is cached and `getContractAddress("assertedToken")`
   //      will resolve immediately.
   // One-shot ref guard so this doesn't re-fire on every render; the
   // `assetsLoading` gate inside `loadAssets` dedupes any racing call.
@@ -165,7 +166,7 @@ function HomeWithAccount() {
     coldStartBalanceFiredRef.current = true
     void (async () => {
       try {
-        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+        const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
         if (!usdcAddr) return
         await loadAssets({
           tokensToUpdateBalance: [
@@ -188,14 +189,12 @@ function HomeWithAccount() {
   const { currentWalletIdentity } = useUserProfile()
   const userTag = currentWalletIdentity.tag
 
-  const handleResetApp = useCallback(() => resetApp(), [])
-
   // ─── Deposit flow ────────────────────────────────────────────────────────
 
   const handleDepositComplete = useCallback(async () => {
     // ASSET_CONSTANTS handled inside the deposit flow; here we just bump the
     // wallet balance once the flow's done.
-    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+    const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
     if (usdcAddr) {
       loadAssets({
         bypassLoadingCheck: true,
@@ -411,7 +410,6 @@ function HomeWithAccount() {
   // ─── Top-overlay coordinator ────────────────────────────────────────────
 
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
-  const [showInviteCard, setShowInviteCard] = useState(true)
 
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
@@ -476,7 +474,15 @@ function HomeWithAccount() {
     if (pullInFlight) return
     setPullInFlight(true)
     try {
-      const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+      // Advance the receive pipeline first (XMTP receiver cycle + pending-hint
+      // flush) so a just-received transfer is ingested before we read balances
+      // — otherwise the swipe only re-simulates `balance_of_private` against a
+      // PXE that hasn't ingested the note yet and shows no change. Sequenced
+      // strictly before `loadAssets`: concurrent PXE simulations corrupt
+      // JSON-RPC responses (see the loading-gate note above).
+      await runReceiveCatchUp()
+
+      const usdcAddr = await ContractService.getInstance().getContractAddress("assertedToken")
       if (usdcAddr) {
         await loadAssets({
           tokensToUpdateBalance: [
@@ -792,7 +798,7 @@ function HomeWithAccount() {
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
         hasUnreadNotifications={hasUnreadNotifications}
-        showInviteCard={showInviteCard}
+        showInviteCard={false /* invite/referral cards hidden for this version */}
         transactions={homeTransactionsJson}
         pendingTransactions={pendingTransactionsJson}
         onScanTap={handleScanTap}
@@ -801,9 +807,7 @@ function HomeWithAccount() {
         onDepositTap={handleAddFundsTap}
         onSendTap={handleSendFundsTap}
         onReceiveTap={handleReceiveTap}
-        onMoreTap={handleSeeAllTap}
         onInviteTap={() => handleStubbedTap("invite")}
-        onInviteDismiss={() => setShowInviteCard(false)}
         onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
@@ -886,16 +890,6 @@ function HomeWithAccount() {
         currentUserName={userName}
         currentUserHandle={userHandle}
       />
-
-      {!depositFlow.depositFlowVisible && topOverlay.active === null && (
-        <TouchableOpacity
-          style={styles.resetButton}
-          onPress={handleResetApp}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-        >
-          <Text style={styles.resetText}>Reset</Text>
-        </TouchableOpacity>
-      )}
 
       {/* V2 top-overlays */}
       {topOverlay.active === "notifications" && (
@@ -1025,17 +1019,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#070908",
-  },
-  resetButton: {
-    position: "absolute",
-    top: 60,
-    alignSelf: "center",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    zIndex: 100,
-  },
-  resetText: {
-    color: "rgba(255,255,255,0.4)",
-    fontSize: 12,
   },
 })

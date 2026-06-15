@@ -36,6 +36,7 @@ export async function setupTestDb(): Promise<pg.Pool> {
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;
     DROP TABLE IF EXISTS users CASCADE;
+    DROP TABLE IF EXISTS event_cursor CASCADE;
   `)
 
   // Run migrations in order
@@ -52,7 +53,7 @@ export async function setupTestDb(): Promise<pg.Pool> {
 export async function truncateAll(): Promise<void> {
   const p = getPool()
   await p.query(
-    "TRUNCATE stealth_addresses, app_attest_keys, name_bindings, l2_bindings, users CASCADE",
+    "TRUNCATE stealth_addresses, app_attest_keys, name_bindings, l2_bindings, users, event_cursor CASCADE",
   )
 }
 
@@ -64,6 +65,7 @@ export async function teardownTestDb(): Promise<void> {
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;
     DROP TABLE IF EXISTS users CASCADE;
+    DROP TABLE IF EXISTS event_cursor CASCADE;
   `)
   await p.end()
   pool = null

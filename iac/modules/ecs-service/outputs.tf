@@ -22,3 +22,13 @@ output "target_group_arn" {
 output "log_group_name" {
   value = aws_cloudwatch_log_group.this.name
 }
+
+output "discovery_service_arn" {
+  description = "Cloud Map discovery service ARN; null unless cloudmap_namespace_id is set."
+  value       = one(aws_service_discovery_service.this[*].arn)
+}
+
+output "discovery_service_name" {
+  description = "DNS name without port (null unless cloudmap_namespace_id is set). Internal callers reach this service at http://<this>.<namespace>:<container_port>."
+  value       = one(aws_service_discovery_service.this[*].name)
+}

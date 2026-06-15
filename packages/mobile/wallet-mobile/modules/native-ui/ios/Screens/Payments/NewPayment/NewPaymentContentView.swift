@@ -286,18 +286,54 @@ struct NewPaymentContentView: View {
         }
     }
 
+    /// No-contacts state. Per Figma (node 5895-4669) this is a CTA card that
+    /// routes to the Contacts page so the user can find a friend by @tag.
     private var emptyContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Contacts")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
-            Text("You have no contacts yet")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.secondaryText)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 16)
+            Button(action: {
+                isSearchFocused = false
+                onGoToContactsTap?()
+            }) {
+                HStack(spacing: 12) {
+                    ZStack {
+                        UserSearchLineIconShape()
+                            .fill(Color.white, style: FillStyle(eoFill: true))
+                            .frame(width: 21, height: 24)
+                    }
+                    .frame(width: 44, height: 44)
+                    .modifier(LiquidGlassCircleModifier(
+                        fallbackColor: Color.white.opacity(0.2),
+                        shadowColor: .black.opacity(0.1),
+                        shadowRadius: 8.6
+                    ))
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        TitleGradientText(
+                            text: "zk.money @tag",
+                            font: .system(size: 16, weight: .medium)
+                        )
+
+                        Text("Find your friends unique payment tag")
+                            .font(.appCaption)
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+
+                    Spacer()
+
+                    ChevronRightIconShape()
+                        .fill(Color.white.opacity(0.5))
+                        .frame(width: 5, height: 8.5)
+                }
+                .padding(.vertical, 4)
+                .padding(12)
                 .cardContainer()
+            }
+            .buttonStyle(ScaleButtonStyle())
+            .accessibilityLabel("Find your friends by zk.money tag")
         }
     }
 
@@ -617,6 +653,7 @@ struct NewPaymentContentView: View {
                 title: title,
                 subtitle: description,
                 disabled: true,
+                floatingTrailing: true,
                 leading: {
                     DimMethodIconChrome(icon: icon)
                 },

@@ -201,6 +201,7 @@ export class XmtpInboxReceiverDriver {
   // writes the cursor map + liveBudget. This is the load-bearing concurrency
   // invariant — a second unguarded entry point would race the cursor.
   private running = false
+  private currentRun: Promise<void> | null = null
   private state: CursorMap = { installationId: null, cursors: {} }
   private loaded = false
 
@@ -283,7 +284,8 @@ export class XmtpInboxReceiverDriver {
 
   /**
    * Run one cycle. Public for tests; the timer calls it internally too.
-   * Re-entrant calls are dropped on the floor — see `running` guard.
+   * Re-entrant calls coalesce into the in-flight cycle — a concurrent caller
+   * gets back the running cycle's promise rather than starting a second one.
    */
   async pollOnce(): Promise<void> {
     if (this.running) return
@@ -710,9 +712,7 @@ export class XmtpInboxReceiverDriver {
    * senders for the shared budget. Denied are dropped; a missing/throwing
    * consentState() is treated as unknown (eligible, low priority).
    */
-  private async consentOrdered(
-    conversations: Conversation<any>[],
-  ): Promise<Conversation<any>[]> {
+  private async consentOrdered(conversations: Conversation<any>[]): Promise<Conversation<any>[]> {
     const allowed: Conversation<any>[] = []
     const unknown: Conversation<any>[] = []
     for (const c of conversations) {

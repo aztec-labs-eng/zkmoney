@@ -61,7 +61,7 @@ struct AccountPrivacyContentView: View {
     private var profileSection: some View {
         TitledGlassRowCard(title: "Profile", horizontalPadding: 16, verticalPadding: 12) {
             SettingsRow(
-                label: "zkmoney tag",
+                label: "zk.money tag",
                 labelSize: 14,
                 onTap: viewModel.tag != nil ? { onEditTag?() } : nil
             ) {

@@ -92,10 +92,54 @@ run_in() {
   (cd "$dir" && "$@")
 }
 
+# Warn if a workspace's node_modules looks staler than its lockfile. pnpm
+# rewrites node_modules/.modules.yaml on every install, so a lockfile newer
+# than that marker means deps drifted (e.g. after a branch switch that changed
+# versions) and a plain build will fail three steps later with confusing
+# version-mismatch errors. Heuristic + non-fatal: we preserve deps by default
+# and just point at the fix.
+warn_if_deps_stale() {
+  local dir="$1" label="$2"
+  local lock="$dir/pnpm-lock.yaml" marker="$dir/node_modules/.modules.yaml"
+  if [[ -f "$lock" && -f "$marker" && "$lock" -nt "$marker" ]]; then
+    warn "$label: pnpm-lock.yaml is newer than installed node_modules — deps may be stale."
+    warn "  → run 'pnpm install' in $(rel "$dir"), or re-run with --reset-deps."
+  fi
+}
+
 # ── Pre-flight ───────────────────────────────────────────────────────────────
 [[ -f "$REPO_ROOT/CLAUDE.md" && -d "$REPO_ROOT/packages/mobile" ]] \
   || fail "Expected to find CLAUDE.md and packages/mobile/ — is REPO_ROOT correct? ($REPO_ROOT)"
 command -v pnpm >/dev/null || fail "pnpm not found in PATH"
+
+# Ensure the vendored oxide submodule is checked out. The @oxide/* workspace
+# packages (oxide-lib, tee-attestation, tee-enclave, l1-contracts, oxide-client,
+# escape-door-proof) live in vendor/oxide and are real workspace:* deps of sdk /
+# l1-bridge / bridge-relayer. The root `prepare` hook would init the submodule on
+# `pnpm install` — but install resolves the workspace BEFORE prepare runs, so a
+# never-initialized submodule makes install die with
+# ERR_PNPM_WORKSPACE_PKG_NOT_FOUND before prepare can help. Bootstrap it here,
+# before the wipe, so the install in step 2 resolves cleanly.
+if git -C "$REPO_ROOT" submodule status vendor/oxide 2>/dev/null | grep -q '^-'; then
+  step "Pre-flight: initializing vendor/oxide submodule (uninitialized)"
+  run_in "$REPO_ROOT" git submodule update --init --recursive vendor/oxide \
+    || fail "Failed to init vendor/oxide submodule — check access to github.com/aztec-labs-eng/oxide.git"
+else
+  log "vendor/oxide submodule: already initialized"
+fi
+
+# The vendored oxide l1-contracts build (l1-bridge prebuild → build-oxide-tee.mjs)
+# runs `yarn install`, and that project pins yarn@4.5.2 via corepack. yarn is not
+# a dependency we install, so make sure the corepack-managed shim exists.
+if ! command -v yarn >/dev/null 2>&1; then
+  if command -v corepack >/dev/null 2>&1; then
+    step "Pre-flight: enabling corepack (provides yarn shim for vendored oxide build)"
+    corepack enable 2>/dev/null || warn "corepack enable failed — run it manually if the l1-bridge prebuild fails"
+  else
+    warn "yarn not found and corepack unavailable — the l1-bridge prebuild (build-oxide-tee.mjs) will fail."
+    warn "  → use Node ≥ 16.10 (ships corepack) and run 'corepack enable', or 'npm i -g yarn@4.5.2'."
+  fi
+fi
 
 # ── Plan summary ─────────────────────────────────────────────────────────────
 step "Plan"
@@ -253,6 +297,8 @@ if [[ $RESET_DEPS -eq 1 ]]; then
   run_in "$REPO_ROOT/packages/mobile" pnpm install
 else
   step "2/5  Skipping pnpm install (deps preserved; pass --reset-deps to refresh)"
+  warn_if_deps_stale "$REPO_ROOT" "root workspace"
+  warn_if_deps_stale "$REPO_ROOT/packages/mobile" "mobile workspace"
 fi
 
 # ── 3. Root build chain ──────────────────────────────────────────────────────

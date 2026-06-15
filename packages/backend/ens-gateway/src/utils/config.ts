@@ -15,10 +15,24 @@ import {
  */
 
 export interface GatewayConfig {
-  /** Private key for signing CCIP-Read responses */
-  signerPrivateKey: `0x${string}`
+  /**
+   * Private key for signing CCIP-Read responses. Exactly one of
+   * signerPrivateKey or signerKmsKeyArn must be set; SigningService picks
+   * the right viem Account shape. Dev tiers use the raw key (loaded from
+   * SSM via loadSecretsIntoEnv); staging/prod set the KMS arn instead so
+   * the secp256k1 private material never leaves the HSM.
+   */
+  signerPrivateKey?: `0x${string}`
+  /** AWS KMS key ARN for signing CCIP-Read responses (production-shape). */
+  signerKmsKeyArn?: string
   /** L1 RPC URL */
   l1RpcUrl: string
+  /**
+   * L1 WebSocket URL used by TransferListener to subscribe to bridge-token
+   * Transfer events. When unset, the listener falls back to HTTP polling
+   * (slower detection but still functional for local anvil / unit tests).
+   */
+  l1WsUrl?: string
   /** L1 chain ID */
   l1ChainId: bigint
   /** Rollup ID */
@@ -43,8 +57,6 @@ export interface GatewayConfig {
   port: number
   /** Seconds before signed response expires */
   responseTtl: number
-  /** Milliseconds between sweep poll ticks */
-  sweepPollInterval: number
   /**
    * Hard-stale timeout for sweeping records. After this many ms in the
    * sweeping state, the reconcile loop resets the record back to pending
@@ -95,6 +107,17 @@ function pickResolverAddress(
   return DUMMY_HEX
 }
 
+// Any truthy L1_WS_URL takes the ws branch in TransferListener, so an
+// https:// value (or the SSM "REPLACE" sentinel) silently kills live
+// Transfer detection. Fail the boot instead.
+function validateWsUrl(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  if (!/^wss?:\/\//.test(url)) {
+    throw new Error(`L1_WS_URL must start with ws:// or wss:// (got "${url}")`)
+  }
+  return url
+}
+
 export async function loadConfig(): Promise<GatewayConfig> {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
 
@@ -102,6 +125,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
     return {
       signerPrivateKey: DUMMY_KEY,
       l1RpcUrl: "",
+      l1WsUrl: undefined,
       l1ChainId: 0n,
       rollupId: "",
       factoryAddress: DUMMY_HEX,
@@ -110,7 +134,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
       relayerUrl: "",
       port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
       responseTtl: 0,
-      sweepPollInterval: 999_999_999,
       sweepStaleAfterMs: 999_999_999,
       sweepReconcileInterval: 999_999_999,
       resolverAddress: DUMMY_HEX,
@@ -121,8 +144,16 @@ export async function loadConfig(): Promise<GatewayConfig> {
     }
   }
 
-  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
-  if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
+  // Accept either a raw private key (dev tier) or a KMS key ARN (staging /
+  // prod) — exactly one must be set. SigningService picks the right viem
+  // Account shape based on which one is populated.
+  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}` | undefined
+  const signerKmsKeyArn = process.env.GATEWAY_SIGNER_KMS_KEY_ARN
+  if (!signerPrivateKey && !signerKmsKeyArn) {
+    throw new Error(
+      "GATEWAY_SIGNER_PRIVATE_KEY or GATEWAY_SIGNER_KMS_KEY_ARN is required",
+    )
+  }
 
   // L1 addresses: always from ContractService (address registry is the source of truth).
   // The package id is held in a variable so vitest/vite cannot statically resolve it —
@@ -172,12 +203,14 @@ export async function loadConfig(): Promise<GatewayConfig> {
 
   return {
     signerPrivateKey,
+    signerKmsKeyArn,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
       (network === Network.SANDBOX
         ? process.env.L1_RPC_URL_SANDBOX
         : process.env.L1_RPC_URL_TESTNET) ??
       L1_RPC_URL.LOCAL,
+    l1WsUrl: validateWsUrl(process.env.L1_WS_URL),
     l1ChainId: process.env.L1_CHAIN_ID
       ? BigInt(process.env.L1_CHAIN_ID)
       : BigInt(L1_CHAIN_ID.LOCAL),
@@ -191,7 +224,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
       : undefined,
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
-    sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
     sweepReconcileInterval: parseInt(process.env.SWEEP_RECONCILE_INTERVAL ?? "30000", 10),
     resolverAddress: pickResolverAddress(process.env.RESOLVER_ADDRESS, l1.resolver),

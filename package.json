@@ -6,6 +6,7 @@
     "packages/*"
   ],
   "scripts": {
+    "prepare": "if [ -z \"$CI\" ] && git rev-parse --git-dir > /dev/null 2>&1; then git submodule update --init --recursive; fi",
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
     "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0 --newVersion v4.3.0",
     "codegen": "scripts/codegen.sh",
@@ -28,8 +29,11 @@
       }
     },
     "overrides": {
-      "react": "19.1.0",
-      "react-dom": "19.1.0"
+      "react": "19.2.0",
+      "react-dom": "19.2.0"
+    },
+    "patchedDependencies": {
+      "@aztec/pxe@4.3.0": "patches/@aztec__pxe@4.3.0.patch"
     }
   }
 }

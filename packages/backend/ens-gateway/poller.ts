@@ -1,5 +1,6 @@
 /**
- * SweepPoller worker entry — runs only the poll + reconcile loops, no Express.
+ * Sweep worker entry — runs the Transfer-event detection (TransferListener)
+ * and the reconcile loop (SweepPoller), no Express.
  *
  * Deployed as its own ECS worker (iac/modules/ecs-worker), sharing the same
  * Docker image as the HTTP gateway but with this file as the CMD entry. The
@@ -13,9 +14,12 @@
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { loadConfig } from "./src/utils/config.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
+import { TransferListener } from "./src/services/TransferListener.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
+import { PgEventCursorStore } from "./src/stores/PgEventCursorStore.js"
 import { createPool } from "./src/db/pool.js"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -24,6 +28,16 @@ async function main() {
   console.log("=".repeat(60))
   console.log("ENS Gateway — SweepPoller worker")
   console.log("=".repeat(60))
+
+  // Pull runtime secrets (DATABASE_URL, L1_RPC_URL, GATEWAY_SIGNER_KMS_KEY_ARN,
+  // etc.) from AWS into process.env before loadConfig() reads them. Same shape
+  // as app.ts — both share the "ens-gateway" SSM bundle.
+  if (process.env.OBSIDION_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.OBSIDION_TIER as SecretsEnvironment,
+      service: "ens-gateway",
+    })
+  }
 
   const config = await loadConfig()
 
@@ -34,19 +48,27 @@ async function main() {
 
   const pool = createPool()
   const stealthStore = new PgStealthAddressStore(pool)
+  const cursorStore = new PgEventCursorStore(pool)
+  const transferListener = new TransferListener(config, stealthStore, cursorStore)
   const poller = new SweepPoller(config, stealthStore)
 
   console.log(`  Token:    ${config.tokenAddress}`)
   console.log(`  Relayer:  ${config.relayerUrl}`)
-  console.log(`  Poll:     ${config.sweepPollInterval}ms`)
+  console.log(
+    `  Detection: Transfer events (${config.l1WsUrl ? `ws ${config.l1WsUrl}` : "http poll-fallback"})`,
+  )
   console.log(`  Reconcile: ${config.sweepReconcileInterval}ms`)
   console.log(`  Stale-after: ${config.sweepStaleAfterMs}ms`)
   console.log("")
 
+  transferListener.start().catch((err) => {
+    console.error("TransferListener failed to start:", err)
+  })
   poller.start()
 
   const shutdown = async () => {
     console.log("\nShutting down…")
+    transferListener.stop()
     poller.stop()
     await pool.end()
     process.exit(0)

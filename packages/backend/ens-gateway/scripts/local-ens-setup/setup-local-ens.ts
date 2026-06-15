@@ -207,7 +207,6 @@ async function main() {
     relayerUrl: "http://localhost:0", // no relayer in resolver-only mode
     port: GATEWAY_PORT,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999, // disabled — no relayer
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress,
@@ -216,7 +215,7 @@ async function main() {
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, signingService, shutdown } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = await createApp(gatewayConfig)
 
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {

@@ -1,0 +1,6 @@
+# Generated per-tx benchmark output written by scripts/benchmark-receiver.mjs
+# (one md+JSON per tx, foldered by <cold-?flow>). These are run artifacts.
+# Force-add a baseline you want to keep:  git add -f benchmark/send/tx-….json
+*
+!.gitignore
+!README.md

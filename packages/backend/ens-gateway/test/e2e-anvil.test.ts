@@ -184,9 +184,9 @@ let tokenAddress: Address
 let portalAddress: Address
 let factoryAddress: Address
 
-let server: ReturnType<ReturnType<typeof createApp>["app"]["listen"]>
+let server: ReturnType<Awaited<ReturnType<typeof createApp>>["app"]["listen"]>
 let baseUrl: string
-let sweepPoller: ReturnType<typeof createApp>["sweepPoller"]
+let sweepPoller: Awaited<ReturnType<typeof createApp>>["sweepPoller"]
 
 // ── Setup & teardown ─────────────────────────────────────────────────────────
 
@@ -253,7 +253,6 @@ beforeAll(async () => {
     relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`, // not used in these tests
     port: 0,
     responseTtl: 300,
-    sweepPollInterval: 999_999_999, // disabled — we trigger manually
     sweepStaleAfterMs: 999_999_999,
     sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_RESOLVER,
@@ -263,7 +262,7 @@ beforeAll(async () => {
     SWEEP_POLLER_ENABLED: false,
   }
 
-  const result = createApp(config)
+  const result = await createApp(config)
   sweepPoller = result.sweepPoller
 
   await new Promise<void>((resolve) => {

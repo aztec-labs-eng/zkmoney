@@ -35,6 +35,7 @@ import type {
 } from "../../../xmtp/receiverTypes"
 import type { TokenTransaction } from "../../../types/transactions"
 import type { NodeLike, TxReceiptLike } from "./nodeLike"
+import { globalEventEmitter } from "../GlobalEventEmitter"
 import { makeHintKey, type PendingReceiveHintStore } from "./PendingReceiveHintStore"
 import {
   PENDING_HINT_POLL_INTERVAL_MS,
@@ -72,6 +73,13 @@ export interface PendingReceiveHintPollerOptions {
   }
   /** Clock override for tests. */
   now?: () => number
+  /**
+   * Subscribe to "a new pending hint was written" so the poller can wake from
+   * its idle state (it stops rescheduling when no hints are pending) without
+   * waiting for the next foreground transition. Returns an unsubscribe fn.
+   * Defaults to the global `pendingHintAdded` event. Injectable for tests.
+   */
+  subscribeHintAdded?: (listener: () => void) => () => void
 }
 
 export class PendingReceiveHintPoller {
@@ -92,6 +100,8 @@ export class PendingReceiveHintPoller {
   private running = false
   private tickInFlight = false
   private timer: unknown = undefined
+  private subscribeHintAdded: (listener: () => void) => () => void
+  private unsubscribeHintAdded: (() => void) | undefined = undefined
 
   constructor(options: PendingReceiveHintPollerOptions) {
     this.hintStore = options.store
@@ -105,6 +115,12 @@ export class PendingReceiveHintPoller {
       clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
     }
     this.now = options.now ?? Date.now
+    this.subscribeHintAdded =
+      options.subscribeHintAdded ??
+      ((listener) => {
+        globalEventEmitter.onPendingHintAdded(listener)
+        return () => globalEventEmitter.offPendingHintAdded(listener)
+      })
 
     this.loop = new PendingCoordinationLoop<
       PendingReceiveHintRecord,
@@ -202,6 +218,13 @@ export class PendingReceiveHintPoller {
     }
     this.activeContext = context
     this.running = true
+    // Wake on newly-written hints so a deferred receive added while the poller
+    // is idle gets processed immediately, not on the next foreground/restart.
+    // `tickNow` is a no-op when not running, so a stray event after stop() is
+    // harmless. The unsubscribe is cleared in stop().
+    this.unsubscribeHintAdded = this.subscribeHintAdded(() => {
+      void this.tickNow()
+    })
     await this.tickNow()
   }
 
@@ -209,6 +232,8 @@ export class PendingReceiveHintPoller {
     this.running = false
     this.activeContext = undefined
     this.clearTimer()
+    this.unsubscribeHintAdded?.()
+    this.unsubscribeHintAdded = undefined
   }
 
   async tickNow(): Promise<void> {

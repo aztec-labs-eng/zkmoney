@@ -10,8 +10,9 @@
  *   POST /register              - Register username → stealth key + L2 address
  *
  * Background:
- *   SweepPoller checks all generated addresses for ERC20 balances and triggers
- *   the bridge-relayer's /sweep-stealth when funded.
+ *   TransferListener subscribes to the bridge token's Transfer events and
+ *   dispatches the bridge-relayer's /sweep when a tracked address is funded.
+ *   SweepPoller runs reconcile-only, recovering sweeps the relayer dropped.
  */
 
 import express from "express"
@@ -24,13 +25,16 @@ import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/inde
 import { loadConfig, type GatewayConfig } from "./src/utils/config.js"
 import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
+import { TransferListener } from "./src/services/TransferListener.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
 import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
 import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
+import { createRegisterAddressRouter } from "./src/routes/registerAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
 import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
+import { PgEventCursorStore } from "./src/stores/PgEventCursorStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { createRegisterTagRouter } from "./src/routes/registerTag.js"
@@ -45,16 +49,21 @@ import { resolverLimiter, registerLimiter } from "./src/middleware/rateLimiting.
 
 dotenv.config({ path: [".env", "../.env"] })
 
-export function createApp(config: GatewayConfig): {
+export async function createApp(config: GatewayConfig): Promise<{
   app: Express
   userStore: IUserStore
   stealthStore: PgStealthAddressStore
   stealthService: StealthAddressService | null
   signingService: SigningService | null
+  transferListener: TransferListener | null
   sweepPoller: SweepPoller | null
   shutdown: () => Promise<void>
-} {
+}> {
   const app: Express = express()
+  // Trust exactly one proxy hop (CloudFront) so express-rate-limit reads the
+  // real client IP from X-Forwarded-For instead of the CF edge address. Value
+  // of 1 (not `true`) prevents downstream callers from spoofing the header.
+  app.set("trust proxy", 1)
 
   app.use(
     cors({
@@ -119,11 +128,12 @@ export function createApp(config: GatewayConfig): {
   // L1 stealth / CCIP infrastructure (skipped in TAG_RESOLVER_ONLY mode)
   let stealthService: StealthAddressService | null = null
   let signingService: SigningService | null = null
+  let transferListener: TransferListener | null = null
   let sweepPoller: SweepPoller | null = null
 
   if (!config.TAG_RESOLVER_ONLY) {
     stealthService = new StealthAddressService(config, stealthStore)
-    signingService = new SigningService(config)
+    signingService = await SigningService.create(config)
 
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
@@ -134,12 +144,32 @@ export function createApp(config: GatewayConfig): {
       createDepositAddressRouter(userStore, stealthService, config.rollupId),
     )
 
+    // Client-derived odd-nonce stealth address registration. Per-IP rate limited
+    // (registerLimiter). CORS intentionally omitted (native caller).
+    // NOTE: there is no per-tag cap on outstanding unswept rows yet — a bounded
+    // pending-row cap per tag (emitting TOO_MANY_PENDING) is a follow-up.
+    app.use(
+      "/register-address",
+      registerLimiter(config.IS_TEST_MODE),
+      createRegisterAddressRouter(userStore, stealthService, stealthStore, config),
+    )
+
     app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))
 
-    // SweepPoller is split out to its own ECS worker in non-dev tiers (see
-    // iac/modules/ecs-worker + poller.ts). Set SWEEP_POLLER_ENABLED=false in
-    // the HTTP service's env to skip construction here when the worker is live.
+    // Background sweep work (detection + reconcile) is split out to its own
+    // ECS worker in non-dev tiers (see iac/modules/ecs-worker + poller.ts).
+    // Set SWEEP_POLLER_ENABLED=false in the HTTP service's env to skip
+    // construction here when the worker is live.
     if (config.SWEEP_POLLER_ENABLED) {
+      // Event-driven funding detection (replaces SweepPoller's balanceOf poll).
+      const cursorStore = new PgEventCursorStore(pool)
+      transferListener = new TransferListener(config, stealthStore, cursorStore)
+      transferListener.start().catch((err) => {
+        console.error("[Gateway] TransferListener failed to start:", err)
+      })
+
+      // SweepPoller now runs reconcile-only: it recovers sweeps the relayer
+      // dropped or failed.
       sweepPoller = new SweepPoller(config, stealthStore)
       sweepPoller.start()
     }
@@ -155,11 +185,21 @@ export function createApp(config: GatewayConfig): {
   })
 
   const shutdown = async () => {
+    transferListener?.stop()
     sweepPoller?.stop()
     await pool.end()
   }
 
-  return { app, userStore, stealthStore, stealthService, signingService, sweepPoller, shutdown }
+  return {
+    app,
+    userStore,
+    stealthStore,
+    stealthService,
+    signingService,
+    transferListener,
+    sweepPoller,
+    shutdown,
+  }
 }
 
 async function main() {
@@ -178,7 +218,8 @@ async function main() {
   }
 
   const config = await loadConfig()
-  const { app, signingService, shutdown } = createApp(config)
+
+  const { app, signingService, shutdown } = await createApp(config)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)
@@ -192,7 +233,10 @@ async function main() {
       console.log(`  Token: ${config.tokenAddress}`)
       console.log(`  Relayer: ${config.relayerUrl}`)
       console.log(`  Response TTL: ${config.responseTtl}s`)
-      console.log(`  Sweep poll interval: ${config.sweepPollInterval}ms`)
+      console.log(
+        `  Detection: Transfer events (${config.l1WsUrl ? `ws ${config.l1WsUrl}` : "http poll-fallback"})`,
+      )
+      console.log(`  Reconcile interval: ${config.sweepReconcileInterval}ms`)
     }
 
     console.log("\nEndpoints:")

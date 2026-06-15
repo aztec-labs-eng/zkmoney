@@ -36,7 +36,8 @@
       "NativeQRScannerModule",
       "NativeStoryModule",
       "NativeTxDetailModule",
-      "AppAttestModule"
+      "AppAttestModule",
+      "NativeShakeModule"
     ]
   }
 }

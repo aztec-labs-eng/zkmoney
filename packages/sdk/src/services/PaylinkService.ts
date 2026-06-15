@@ -21,14 +21,9 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, ContractFunctionInteraction, NO_WAIT } from "@aztec/aztec.js/contracts"
-import { AuthWitness } from "@aztec/aztec.js/authorization"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import { ProvenTx } from "../obsidion/ProvenTx.js"
-import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
+import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
-import { OFFCHAIN_MESSAGE_IDENTIFIER, TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
+import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
@@ -47,7 +42,6 @@ import { preparePaylinkClaimSubmit } from "./paylink/paylinkClaimSubmit.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
 
 import { hashAndTruncate } from "../utils/helper.js"
-import { Capsule } from "@aztec/stdlib/tx"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   PaylinkDirectClaimService,
@@ -465,7 +459,7 @@ export class PaylinkService extends ServiceBase {
     // `deposit(...)` initializer; the token's `_validate_from_private` authwit
     // branch is satisfied by `authwit`.
     const depositInteraction = contract.methods.deposit!(...constructorArgs)
-    const { executionPayload, sendOpts } = await prepareDepositSubmit({
+    const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
       node: this.wallet.node,
       sender: this.sender.getAddress(),
@@ -474,69 +468,98 @@ export class PaylinkService extends ServiceBase {
       depositInteraction,
       paylinkInstance: instance,
       authwit,
-      options,
+      // Pin `kind` so the benchmark TEE-leg flow tag matches the prove-leg
+      // (the dispatch below hardcodes `kind: "paylink-create"`); otherwise a
+      // TEE-only orphan sample would fall back to the "send" default.
+      options: { ...options, kind: "paylink-create" },
     })
 
     // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`wallet.sendTx` window. Mirrors the gate in
-    // every other TEE dispatch path. Gate #1 fires inside
-    // `prepareDepositSubmit` before sim + TEE sign.
+    // Closes the post-prep / pre-`sendAndWait` window — the last seam before
+    // sim + TEE sign + prove start inside `wallet.sendTx`. Mirrors the gate
+    // in every other TEE dispatch path. Gate #1 fires inside
+    // `prepareDepositSubmit` before the staged batch is assembled.
     //
     // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
-    // between this gate and `wallet.sendTx`'s internal proving / submit work
+    // between this gate and `sendAndWait`'s internal proving / submit work
     // will not be honored. Every other dispatch path tolerates the same
     // race — papering over it would require pushing the gate into
     // `wallet.sendTx` itself, which is out of scope here.
     assertNotCancelled(options)
 
-    let extractedCiphertext: Fr[] | undefined
-    const sendResult = await this.wallet.sendTx(executionPayload, {
-      from: this.sender.getAddress(),
-      additionalScopes: [instance.address],
-      operationId: options?.operationId,
-      kind: "paylink-create",
-      wait: NO_WAIT,
-      onProven: (provenTx) => {
-        // Synchronous read of the proven tx's offchain effects. A throw
-        // here aborts the rest of the wallet pipeline (no submit, no
-        // persist) — desired behavior, since a paylink without a valid
-        // ciphertext URL would be unrecoverable for the user (funds
-        // escrowed but link unsharable).
-        //
-        // Order-independent filter: paylink's `deposit` emits the paylink
-        // note via `MessageDelivery.OFFCHAIN` AND the asserted-token's
-        // inner `transfer_private_to_private` now emits a TransferEvent
-        // receipt via the same offchain stream. Both share contract
-        // address with `instance`, but only the paylink message carries
-        // `OFFCHAIN_MESSAGE_IDENTIFIER` + a recipient that equals the
-        // paylink itself (self-delivery). Filter on both to pick the
-        // paylink note regardless of Noir emission order.
-        const paylinkMessage = provenTx.offchainEffects.find(
-          (e) =>
-            e.contractAddress.equals(instance.address) &&
-            e.data[0]?.equals(OFFCHAIN_MESSAGE_IDENTIFIER) &&
-            e.data[1]?.equals(instance.address.toField()),
-        )
-        if (!paylinkMessage) {
-          throw new Error(
-            "PaylinkService.createPaylinkContract: paylink-deposit tx produced no paylink offchain message",
-          )
-        }
-        extractedCiphertext = paylinkMessage.data.slice(2, 2 + PRIVATE_LOG_CIPHERTEXT_LEN)
+    // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
+    // carries the TEE pipeline) through the shared `sendAndWait` seam
+    // (NO_WAIT under the hood — exactly like the legacy direct
+    // `wallet.sendTx` path), unifying paylink-create onto the same send
+    // abstraction every other Oxide flow uses. `silent: true` suppresses all
+    // of `sendAndWait`'s own progress/status emissions so this stays
+    // behavior-neutral vs. the old direct path (which emitted none): no
+    // service-emitted status row, no Mining stage-complete, no reset-on-error.
+    //
+    // KNOWN DELTA vs. the old direct path (accepted): the old path passed no
+    // `fee` to `wallet.sendTx`, so gas limits were the simulation-derived
+    // exact estimate + the finalizer's declared delta. Through `sendAndWait`,
+    // the payment method's own `getGasSettings()` (fallback maximums) reaches
+    // `sendTx` as caller-supplied gasSettings and wins the override branch —
+    // exactly as it already does for send/withdraw/claim/refund. Create now
+    // converges with every other staged flow instead of being the one path
+    // on exact limits.
+    // `operationId` / `kind` still thread through to `wallet.sendTx` for
+    // proving-scope registration (identical to the old path). See
+    // `ServiceBase.sendAndWait`.
+    const result = this.sendAndWait(
+      async () => ({ interaction: batchCall, sendOpts }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+        },
+        operationId: options?.operationId,
+        kind: "paylink-create",
+        silent: true,
       },
-    })
+    )
 
-    if (extractedCiphertext === undefined) {
-      // Defensive: onProven didn't fire (would only happen if the wallet
-      // skipped the callback site entirely, e.g. via the parked-fast-path
-      // before onProven is wired into that branch). Surface as a hard
-      // error so the paylink isn't silently broken.
+    // `sendAndWait` eagerly starts the receipt-wait (`txPromise`) — a
+    // detached `waitForTx` poll that the legacy direct `wallet.sendTx(NO_WAIT)`
+    // path did NOT start. It self-terminates once the deposit mines (seconds
+    // in practice) and is bounded by `TESTNET_TIMEOUT`; we accept this benign
+    // background poll as the cost of unifying onto `sendAndWait`. We return
+    // off `sentTx` and never await `txPromise`, so attach a no-op catch to
+    // swallow a late mining-failure rejection — otherwise it would surface as
+    // an unhandled promise rejection after this method has already returned.
+    result.txPromise.catch(() => {})
+
+    // `sentTx` resolves only AFTER `aztecNode.sendTx` returns (post-submit,
+    // pre-mining), preserving the invariant that the shareable URL is never
+    // produced before the deposit tx is actually submitted.
+    const sent = await result.sentTx
+
+    // Extract the paylink ciphertext (for the shareable URL) from the send
+    // result. `sentTx` exposes aztec.js's `OffchainOutput`
+    // (`{ offchainEffects, offchainMessages }`), populated on every branch
+    // including the parked-prove fast path. `extractOffchainOutput` (inside
+    // the wallet) already filtered on `OFFCHAIN_MESSAGE_IDENTIFIER` and parsed
+    // each message's `recipient` (data[1]) + `payload` (data[2..]) for us.
+    //
+    // The paylink note is the self-delivery: recipient == contractAddress ==
+    // the paylink instance. The asserted-token's inner
+    // `transfer_private_to_private` also emits a message, but to a different
+    // recipient — so this match is order-independent. A missing message is a
+    // hard error: a paylink without a ciphertext URL would be unrecoverable
+    // (funds escrowed but link unshareable).
+    const paylinkMessage = sent.offchainMessages.find(
+      (m) => m.contractAddress.equals(instance.address) && m.recipient.equals(instance.address),
+    )
+    if (!paylinkMessage) {
       throw new Error(
-        "PaylinkService.createPaylinkContract: ciphertext was not extracted from the proven tx",
+        "PaylinkService.createPaylinkContract: paylink-deposit tx produced no paylink offchain message",
       )
     }
+    const extractedCiphertext = paylinkMessage.payload.slice(0, PRIVATE_LOG_CIPHERTEXT_LEN)
 
-    const txHash = sendResult.txHash.toString()
+    const txHash = sent.txHash
 
     const paylinkParams: PaylinkParams = {
       secret: secret,
@@ -687,61 +710,6 @@ export class PaylinkService extends ServiceBase {
         anchor_block_timestamp: anchorBlockTimestamp,
       },
     ]).simulate({ from: recipient })
-  }
-
-  public async proveAndExtractCiphertext(
-    interaction: ContractFunctionInteraction,
-    authWitness: AuthWitness,
-    capsules?: Capsule[],
-    contractAddress?: AztecAddress,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
-    const executionPayload = await interaction.request({
-      authWitnesses: [authWitness],
-      ...(capsules ? { capsules } : {}),
-    })
-
-    // TODO: thought we made this part of the wallet?
-    const gasSettings = GasSettings.fallback({
-      maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
-    })
-
-    // If a feePaymentMethod is provided, merge its payload and use EXTERNAL
-    let finalPayload = executionPayload
-    let feePaymentMethodOptions = AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE
-
-    if (feePaymentMethod) {
-      const feePayload = await feePaymentMethod.getExecutionPayload()
-      finalPayload = mergeExecutionPayloads([feePayload, executionPayload])
-      feePaymentMethodOptions = AccountFeePaymentMethodOptions.EXTERNAL
-    }
-
-    const chainInfo = await this.wallet.getChainInfo()
-    const txRequest = await this.sender.createTxExecutionRequest(
-      finalPayload,
-      gasSettings,
-      chainInfo,
-      {
-        txNonce: Fr.random(),
-        cancellable: false,
-        feePaymentMethodOptions,
-      },
-    )
-
-    const txProvingResult = await proveTxWithProgress(this.wallet.pxe, txRequest, {
-      scopes: [this.sender.getAddress(), contractAddress!],
-      senderForTags: this.sender.getAddress(),
-    })
-    const provenTx = new ProvenTx(
-      this.wallet.node,
-      await txProvingResult.toTx(),
-      txProvingResult.getOffchainEffects(),
-      txProvingResult.stats,
-    )
-
-    const ciphertext = provenTx.offchainEffects[0]!.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
-
-    return { provenTx, ciphertext }
   }
 
   /**

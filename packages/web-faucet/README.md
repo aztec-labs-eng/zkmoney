@@ -6,8 +6,9 @@ Sepolia, fronting the minter EOA so TestFlight testers never hold the key.
 - **Frontend** (`src/`) — single-page Vite + React form: paste an address, click
   Mint, see the Etherscan link.
 - **Serverless** (`api/mint.ts`) — Vercel Node function. Resolves the live L1
-  USDC address from the address registry (the source of truth, so the faucet
-  auto-tracks oxide address rotations with no redeploy), then signs and submits
+  USDC address straight from oxide's hosted env-registry manifest
+  (`dev.json`, pinned stream `v4` — the source of truth, so the faucet
+  auto-tracks oxide token rotations with no redeploy), then signs and submits
   `mint(address, 1000e6)` from the minter EOA.
 
 The minter private key lives **only** as a Vercel env var (`MINTER_PRIVATE_KEY`),

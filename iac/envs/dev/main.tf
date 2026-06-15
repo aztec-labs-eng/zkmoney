@@ -375,6 +375,34 @@ resource "aws_acm_certificate_validation" "edge" {
 # next `terraform apply` without touching this file. depends_on ensures
 # the parameter exists on first apply (the module.secrets module creates
 # it with the standard "REPLACE" placeholder + ignore_changes lifecycle).
+#
+# ─── Operator rotation runbook ─────────────────────────────────────────────
+#
+# RELAYER_CLIENT_SECRET is a shared bearer; rotating it requires updating
+# every caller in sync. There is no zero-downtime path today (the CF
+# Function holds a single literal). Plan a 5-10 minute maintenance window.
+#
+#   1. Mint a new value (32+ bytes of random):
+#        new=$(openssl rand -hex 32)
+#
+#   2. Update the SSM parameter:
+#        aws ssm put-parameter --overwrite --region eu-west-2 \
+#          --name /obsidion/dev/bridge-relayer/RELAYER_CLIENT_SECRET \
+#          --type SecureString --value "$new"
+#
+#   3. Run `terraform apply` from iac/envs/dev/ — the data source re-reads
+#      and CloudFront republishes the function with the new literal.
+#      Propagation to all edge POPs takes 1-2 minutes.
+#
+#   4. Update every client that holds the secret BEFORE the new literal
+#      goes live (or rapidly after, accepting brief 401s):
+#        - Mobile builds: EXPO_PUBLIC_RELAYER_CLIENT_SECRET in .env, rebuild
+#        - Web bench / any scripted callers
+#
+# If you need true zero-downtime rotation later: the CF Function would
+# need to accept either of two valid secrets during a transition window
+# (`SECRET_PRIMARY` + `SECRET_SECONDARY`), driven by two SSM parameters.
+# Out of scope until rotation cadence matters.
 data "aws_ssm_parameter" "relayer_client_secret" {
   name       = "/obsidion/${local.env}/bridge-relayer/RELAYER_CLIENT_SECRET"
   depends_on = [module.secrets]
@@ -392,15 +420,24 @@ resource "aws_cloudfront_function" "relayer_auth" {
   runtime = "cloudfront-js-2.0"
   comment = "Gate relayer.<dev_zone> on X-Obsidion-Client shared secret"
   publish = true
+  # GET /health is allowlisted so blackbox monitoring + the CloudFront
+  # origin health check (if ever enabled) can probe the relayer without
+  # holding the shared secret. All other paths require the X-Obsidion-Client
+  # header. GET-only — POST /health would still be rejected, blocking the
+  # obvious "send junk to /health" abuse vector.
   code    = <<-EOT
     var RELAYER_CLIENT_SECRET = ${jsonencode(nonsensitive(data.aws_ssm_parameter.relayer_client_secret.value))}
 
     function handler(event) {
-      var hdr = event.request.headers['x-obsidion-client']
+      var req = event.request
+      if (req.method === 'GET' && req.uri === '/health') {
+        return req
+      }
+      var hdr = req.headers['x-obsidion-client']
       if (!hdr || hdr.value !== RELAYER_CLIENT_SECRET) {
         return { statusCode: 401, statusDescription: 'Unauthorized' }
       }
-      return event.request
+      return req
     }
   EOT
 }

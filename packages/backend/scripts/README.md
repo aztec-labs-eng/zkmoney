@@ -44,16 +44,16 @@ deployed.
 | D    | SponsorFPC     | Deploy our Sponsored FPC with fee juice bridging from L1                                   |
 | D2   | ObsidionFPC    | Deploy ObsidionFPC (admin authority + initial cert-chain trust)                            |
 | E    | Contracts      | Deploy emailRegistry, obsidionAccount, etc.                                                |
-| F0   | L1 Bridge      | Deploy L1 contracts: MockERC20, TokenPortal, StealthDepositFactory (requires `--deployL1`) |
-| F    | Tokens         | Deploy token bridge + USDC on L2 (requires `--deployTokens` or `--tokens`)                 |
-| F2   | Portal Init    | Link L1 portal to L2 bridge (automatic if both exist)                                      |
-| G    | Paylinks       | Patch Noir sources with USDC/emailRegistry addresses, compile, register classes            |
+| F0   | L1 Bridge      | `--deployL1`: on **sandbox**, deploy the full local L1 stack (MockERC20, TEEPortal, StealthDepositFactory) + mint test tokens; on **testnet+**, deploy ONLY the StealthDepositFactory — token/portal are oxide-deployed (env-registry manifest / sync-from-oxide) |
+| F    | Tokens         | **Sandbox-only.** Deploy the consolidated L2 bridge/token (assertedToken; display symbol "USDC") — fires on `--deployTokens`, `--tokens assertedToken`, or `--includes assertedToken`. Any token flag on testnet+ aborts the run |
+| F2   | Portal Init    | **Sandbox-only.** Link the locally-deployed L1 portal to the L2 bridge (oxide portals arrive pre-initialized) |
+| G    | Paylinks       | Patch Noir sources with assertedToken/emailRegistry addresses, compile, register classes   |
 
 ### `--recompilePaylinks` (offline mode)
 
 Skips the entire pipeline above. Instead:
 
-1. Reads USDC and emailRegistry addresses from the registry for the target network
+1. Reads assertedToken and emailRegistry addresses from the registry for the target network
 2. Refreshes `VKEY_HASH` in `paylink_email/main.nr` from the current zkJWT circuit
 3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
 4. Patches `EMAIL_REGISTRY_ADDRESS` in `paylink_email/src/main.nr`
@@ -73,9 +73,9 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `--includes`            | Comma-separated contracts to deploy                          | all                                        |
 | `--excludes`            | Comma-separated contracts to skip                            | none                                       |
 | `--force`               | Force redeploy even if exists                                | false                                      |
-| `--deployL1`            | Deploy L1 bridge contracts (MockERC20, TokenPortal, Factory) | false                                      |
-| `--deployTokens`        | Deploy L2 bridge + USDC token                                | false                                      |
-| `--tokens`              | Deploy specific tokens (e.g., USDC,DAI)                      | -                                          |
+| `--deployL1`            | Sandbox: full local L1 stack; testnet+: StealthDepositFactory only | false                                |
+| `--deployTokens`        | Deploy the consolidated L2 bridge/token (sandbox-only)       | false                                      |
+| `--tokens`              | Deploy specific tokens (only `assertedToken`; sandbox-only)  | -                                          |
 | `--nodeUrl`             | Aztec node URL                                               | per network                                |
 | `--l1RpcUrl`            | L1 RPC URL for fee bridging                                  | per network                                |
 | `--l1ChainId`           | L1 chain ID                                                  | per network                                |
@@ -96,8 +96,7 @@ No wallet, PXE, or node connection needed. Assumes classes are already registere
 | `obsidionFPC`         | Obsidion FPC with sponsor-zk App Attest verification        |
 | `emailRegistry`       | Email-based identity verification (Google/Apple JWT)        |
 | `obsidionAccount`     | Obsidion account contract (class registration)              |
-| `obsidionTokenBridge` | L2 token bridge (minter for USDC)                           |
-| `USDC`                | USD Coin token (6 decimals)                                 |
+| `assertedToken`       | Consolidated L2 bridge/token (display: USD Coin, "USDC", 6 decimals) |
 
 ## Environment Variables
 
@@ -143,13 +142,13 @@ pnpm run:deploy -n testnet --version 0.9.0
 pnpm run:deploy -n testnet --version 0.9.0 --includes emailRegistry
 
 # Deploy all contracts except tokens
-pnpm run:deploy -n sandbox --version 0.9.0 --excludes USDC
+pnpm run:deploy -n sandbox --version 0.9.0 --excludes assertedToken
 ```
 
 ### Switch Networks (recompile paylinks)
 
 When switching between sandbox and testnet, paylink artifacts become stale because they hardcode the
-USDC token address and email registry address. Recompile without needing a running node:
+assertedToken address and email registry address. Recompile without needing a running node:
 
 ```bash
 pnpm run:deploy -n testnet --version 0.9.0 --recompilePaylinks
@@ -167,7 +166,7 @@ pnpm run:deploy -n sandbox --version 0.9.0 --includes emailRegistry --force
 ### Deploy L1 Bridge + Tokens
 
 ```bash
-# Deploy L1 contracts and mint test USDC to a depositor address
+# Deploy the StealthDepositFactory (L1 token/portal are oxide-owned; no local minting)
 pnpm run:deploy -n sandbox --version 0.9.0 \
   --deployL1 --deployTokens \
   --depositorAddress 0x70997970C51812dc3A010C7d01b50e0d17dc79C8
@@ -250,9 +249,9 @@ export GOOGLE_CLIENT_ID="your-client-id"
 export EMAIL_REGISTRY_URL="https://registry.obsidion.xyz/email"
 ```
 
-### "No USDC address found in registry"
+### "No assertedToken address found in registry"
 
-When using `--recompilePaylinks`, the registry must already contain a USDC address for the target
+When using `--recompilePaylinks`, the registry must already contain an assertedToken address for the target
 network. Run a full deployment first, or manually add the address to `deployed-contracts.json`.
 
 ### Contract Already Deployed

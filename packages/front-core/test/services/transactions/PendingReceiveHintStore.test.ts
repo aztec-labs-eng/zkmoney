@@ -9,6 +9,7 @@ import {
   normalizeTxHash,
 } from "../../../src/core/services/transactions"
 import { makePendingHintInput } from "../../utils/xmtpReceiveFixtures"
+import { globalEventEmitter } from "../../../src/core/services/GlobalEventEmitter"
 
 const ACCT_A = "0xAlice"
 const ACCT_B = "0xBob"
@@ -53,6 +54,24 @@ describe("PendingReceiveHintStore", () => {
       expect(result.record.expiresAt).toBe(42 + PENDING_HINT_TTL_MS)
       expect(result.record.txHash).toBe("0xabc")
       expect(result.record.senderTag).toBe("alice")
+    })
+
+    it("emits a global pendingHintAdded event on a new insert, but not on a duplicate", async () => {
+      const { store } = makeStore()
+      let count = 0
+      const listener = () => {
+        count++
+      }
+      globalEventEmitter.onPendingHintAdded(listener)
+      try {
+        await store.upsertHint(makeInput({ receivedAt: 1 }))
+        expect(count).toBe(1)
+        // Same (network, account, txHash) key → merge, not a new insert → no emit.
+        await store.upsertHint(makeInput({ receivedAt: 2, memo: "updated" }))
+        expect(count).toBe(1)
+      } finally {
+        globalEventEmitter.offPendingHintAdded(listener)
+      }
     })
 
     it("persists to the configured storage key", async () => {

@@ -72,14 +72,51 @@ export class JobQueue {
   private jobs = new Map<string, Job>()
   private queue: string[] = [] // pending job ids in order
   private activeWorkers = 0
+  private draining = false
   private readonly concurrency: number
   private readonly logger: Logger
   private readonly store: IRelayerStore
+  private readonly onJobFailure?: (job: Job, err: unknown) => void
 
-  constructor(concurrency: number, store: IRelayerStore) {
+  constructor(
+    concurrency: number,
+    store: IRelayerStore,
+    opts?: {
+      /** Fired after a job fails (post store write). The relayer wires this to
+       *  an oxide-manifest refresh: every TEE failure surfaces as a job
+       *  failure, so this one seam covers both claim and withdraw paths
+       *  without instrumenting each signer call site. Must not throw. */
+      onJobFailure?: (job: Job, err: unknown) => void
+    },
+  ) {
     this.concurrency = concurrency
     this.store = store
+    this.onJobFailure = opts?.onJobFailure
     this.logger = createLogger("JobQueue")
+  }
+
+  /**
+   * Drain for an environment redeploy: queued NON-RUNNING jobs are marked
+   * terminal in the persistent store (`failed` with the given reason — no new
+   * status value, so nothing downstream needs a new case) and dropped from
+   * the in-memory queue; the running job(s) finish normally. Marking the
+   * store rows terminal is the load-bearing part: a row left `pending` would
+   * be resumed by recoverIncompleteJobs after the supervisor restart and run
+   * against the NEW environment with parameters from the old one.
+   */
+  async drain(reason: string): Promise<void> {
+    this.draining = true
+    const queued = [...this.queue]
+    this.queue.length = 0
+    for (const id of queued) {
+      const job = this.jobs.get(id)
+      if (!job || job.status !== "pending") continue
+      await this.store.updateJob(id, { status: "failed", error: reason })
+      job.status = "failed"
+      job.error = reason
+      job.updatedAt = Date.now()
+      this.logger.warn(`Job ${id} (${job.type}) dropped in drain: ${reason}`)
+    }
   }
 
   /**
@@ -111,6 +148,12 @@ export class JobQueue {
       this.activeWorkers--
       return
     }
+    // A drain may have terminalized this job while it waited for a slot —
+    // never start work on a job that is no longer pending.
+    if (this.draining || job.status !== "pending") {
+      this.activeWorkers--
+      return
+    }
 
     // Persist pending→running transition before mutating in-memory state so a
     // crash between the store write and the mutation doesn't lose the transition.
@@ -132,6 +175,11 @@ export class JobQueue {
       // into a stalled or thrown job. The full stack is intentionally
       // included rather than just the message.
       this.logger.error(`Job ${id} (${job.type}) failed`, err)
+      try {
+        this.onJobFailure?.(job, err)
+      } catch (hookErr) {
+        this.logger.error("onJobFailure hook threw", hookErr)
+      }
     } finally {
       job.updatedAt = Date.now()
       this.activeWorkers--

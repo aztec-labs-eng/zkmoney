@@ -18,7 +18,7 @@
  * symbols. See `useAuthenticator.ts` and `app/_layout.tsx` for the
  * sanctioned consumers.
  *
- * `resetApp.ts:13` wipes this entry via `AsyncStorage.clear()`. Backup
+ * `resetApp.ts` wipes this entry via `AsyncStorage.clear()`. Backup
  * note: AsyncStorage on iOS is unencrypted SQLite/file-backed and is
  * captured by iCloud Backup unless `NSURLIsExcludedFromBackupKey` is
  * set; that's acceptable here ONLY because the release-mode assertion

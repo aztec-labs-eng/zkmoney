@@ -103,6 +103,100 @@ export const ContractServiceProvider = ({
     initializeContractService()
   }, [obsidionWallet, currentNetwork])
 
+  // Oxide env-registry lifecycle. The provider owns this (not useAsset)
+  // because it owns `setResetConfirmation` and the reset machinery:
+  //   0. await initialize() — hydrate the tuple cache, attempt one live
+  //      fetch (the client self-retries only while NO tuple exists).
+  //   1. First-tuple reconciliation (R12) on the SEEDED value: a cached
+  //      tuple can be applied before any subscriber exists, so waiting for
+  //      a subscription event would miss it. tuple.l2Token vs the
+  //      pre-overlay stored assertedToken = "persisted state predates a
+  //      roll" (e.g. an install upgraded across an oxide env migration) →
+  //      route through the existing patch-bump reset confirmation.
+  //      First-tuple PORTAL differences are intentionally not compared:
+  //      no user state keys on the portal (no PXE registrations/balances),
+  //      the boot getL1Addresses() read is already overlaid, and a
+  //      tuple-vs-registry portal delta is ordinary sync-cron lag.
+  //   2. Subscribe: a tuple-to-tuple change in portal or l2Token is an
+  //      environment redeploy → same reset confirmation. enclaveUrl-only
+  //      changes are not the provider's business (useAsset reconnects).
+  useEffect(() => {
+    if (!contractService) return
+    const client = contractService.getOxideClient()
+    if (!client) return // no manifest for this environment (sandbox)
+
+    let cancelled = false
+    let previousTuple = client.getCurrentTuple()
+    let reconciledFirstTuple = false
+
+    const openEnvRedeployReset = () => {
+      // Functional update: never stomp an already-open confirmation (a
+      // version-bump dialog and a manifest roll can coincide).
+      setResetConfirmation((prev) =>
+        prev.isOpen
+          ? prev
+          : {
+              isOpen: true,
+              type: "patch",
+              contractService,
+              contractsChanged: [DEFAULT_CONTRACTS.assertedToken],
+            },
+      )
+    }
+
+    const reconcileFirstTuple = async (tuple: { l2Token: string }) => {
+      if (reconciledFirstTuple) return
+      reconciledFirstTuple = true
+      try {
+        const stored = await contractService.getRegistryContractAddress(
+          DEFAULT_CONTRACTS.assertedToken,
+        )
+        if (cancelled || !stored) return
+        if (!stored.equals(AztecAddress.fromString(tuple.l2Token))) {
+          console.warn(
+            "[ContractServiceProvider] persisted token address predates the oxide tuple — " +
+              `stored=${stored.toString()} manifest=${tuple.l2Token}; opening reset confirmation`,
+          )
+          openEnvRedeployReset()
+        }
+      } catch (error) {
+        console.warn("[ContractServiceProvider] first-tuple reconciliation failed:", error)
+      }
+    }
+
+    const unsubscribe = client.subscribe((tuple) => {
+      if (cancelled) return
+      const prev = previousTuple
+      previousTuple = tuple
+      if (!prev) {
+        void reconcileFirstTuple(tuple)
+        return
+      }
+      if (prev.portal !== tuple.portal || prev.l2Token !== tuple.l2Token) {
+        console.warn(
+          "[ContractServiceProvider] oxide environment redeployed " +
+            `(portal ${prev.portal} → ${tuple.portal}, l2Token ${prev.l2Token} → ${tuple.l2Token})`,
+        )
+        openEnvRedeployReset()
+      }
+    })
+
+    void (async () => {
+      await client.initialize()
+      if (cancelled) return
+      const seeded = client.getCurrentTuple()
+      if (seeded) {
+        previousTuple = seeded
+        await reconcileFirstTuple(seeded)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [contractService])
+
   useEffect(() => {
     if (!contractService || !storageAdapter) return
 
@@ -157,7 +251,11 @@ export const ContractServiceProvider = ({
         const rawAddress = contractData?.address?.[contractService.getNetwork()]
         if (rawAddress && typeof rawAddress === "string") {
           const address = AztecAddress.fromString(rawAddress)
-          const currentAddress = await contractService.getContractAddress(contract)
+          // Compare registry-vs-PRE-OVERLAY-stored: with the oxide overlay
+          // active, getContractAddress returns the manifest l2Token for
+          // assertedToken/USDC, which would flag a bogus "changed" against
+          // an unchanged registry on every launch.
+          const currentAddress = await contractService.getRegistryContractAddress(contract)
           if (currentAddress && !currentAddress.equals(address)) {
             contractsChanged.push(contract)
           }
@@ -196,6 +294,19 @@ export const ContractServiceProvider = ({
         resetConfirmation.contractService,
         resetConfirmation.contractsChanged || [],
       )
+      // Refresh wallet-mobile's module-level L1 copy (setL1Addresses →
+      // getL1Portal()/getL1Token()) so a confirmed env-redeploy reset
+      // doesn't leave deposit flows pointed at a dead portal until the
+      // next app restart. getL1Addresses is overlay-aware, so this hands
+      // out the manifest values.
+      if (options.onL1AddressesLoaded) {
+        try {
+          const l1Addresses = await resetConfirmation.contractService.getL1Addresses()
+          options.onL1AddressesLoaded(l1Addresses)
+        } catch (error) {
+          console.warn("Failed to refresh L1 addresses after reset:", error)
+        }
+      }
     } else if (resetConfirmation.type === "minor") {
       if (storageAdapter) {
         await storageAdapter.clear()
@@ -217,13 +328,9 @@ export const ContractServiceProvider = ({
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 
-    if (
-      contractsChanged.includes(DEFAULT_CONTRACTS.USDC) ||
-      contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)
-    ) {
+    if (contractsChanged.includes(DEFAULT_CONTRACTS.assertedToken)) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.USDC)
       await contractService.removeContract(DEFAULT_CONTRACTS.assertedToken)
     }
 

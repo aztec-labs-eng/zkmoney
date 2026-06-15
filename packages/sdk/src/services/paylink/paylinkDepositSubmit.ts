@@ -1,8 +1,7 @@
-import type { Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
+import type { BatchCall, Contract, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import type { AuthWitness } from "@aztec/aztec.js/authorization"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import type { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
@@ -20,18 +19,28 @@ import { buildOperationCall as paylinkOuterCallBuilder } from "./paylinkClaimSub
 
 /**
  * Ingredients returned by {@link prepareDepositSubmit}. The caller —
- * `PaylinkService.createPaylinkContract` — passes `executionPayload` to
- * `wallet.sendTx` directly (NOT `sendAndWait`) so it can attach an
- * `onProven` callback that synchronously extracts the paylink ciphertext
- * from the proven tx's `offchainEffects` before the tx is submitted to the
- * node. `sendAndWait` doesn't expose `onProven`, hence the direct path.
+ * `PaylinkService.createPaylinkContract` — wraps `batchCall` in a trivial
+ * `initFn` and dispatches via `this.sendAndWait(initFn, ..., { silent: true })`,
+ * then reads the paylink ciphertext (for the shareable URL) from the
+ * `sentTx` promise's `offchainMessages`. `sendAndWait` sends with `NO_WAIT`,
+ * so `sentTx` resolves as soon as the tx is submitted (post-`aztecNode.sendTx`,
+ * pre-mining) — create returns the link without blocking on the receipt. The
+ * `silent` flag keeps this behavior-neutral vs. the old direct-`sendTx` path
+ * (no lifecycle/status emits).
  *
  * `sendOpts.additionalScopes` contains the paylink instance address (PXE
  * needs it during sim AND submit for the paylink-owned offchain message
  * emit).
+ *
+ * `sendOpts.finalize` MUST reach `wallet.sendTx` — the TEE pipeline (sign +
+ * capsule assembly + `publish_da`) lives in the finalizer, and the
+ * simulation-shape payload alone mines without DA attestation, silently
+ * dropping the deposited note at PXE discovery. `sendAndWait` forwards it
+ * (`finalize: init.sendOpts?.finalize` in `ServiceBase`), so routing through
+ * the shared seam preserves it.
  */
 export interface PreparedDepositSubmit {
-  executionPayload: ExecutionPayload
+  batchCall: BatchCall
   sendOpts: BuildTeeOperationSendOpts
 }
 
@@ -45,15 +54,19 @@ export interface PreparedDepositSubmit {
  * Cancel gates (two-gate design):
  *   - Gate #1 (THIS helper, pre-buildTeeOperation): if the caller flagged
  *     cancellation while we were waiting on async setup (artifact load,
- *     authwit construction, etc.), bail before paying for sim + TEE sign.
- *   - Gate #2 (caller, pre-`wallet.sendTx`): mirrors the gate every other
+ *     authwit construction, etc.), bail before assembling the staged batch.
+ *     (`buildTeeOperation` no longer simulates or signs — the single sim and
+ *     the TEE sign both happen inside `wallet.sendTx`, so the expensive work
+ *     this gate used to head off now sits behind Gate #2 instead.)
+ *   - Gate #2 (caller, pre-`sendAndWait`): mirrors the gate every other
  *     dispatch path uses (`sendToken`, `exitToL1Private`, `claimPaylink`,
- *     `refundPaylink`). Closes the post-prep / pre-dispatch window.
+ *     `refundPaylink`). Closes the post-prep / pre-dispatch window — the last
+ *     seam before sim + TEE sign + prove start inside `wallet.sendTx`.
  *
  * Residual race: a cancel that arrives between gate #2 and `wallet.sendTx`'s
- * internal dispatch (proving / node submit) won't be honored — this is the
- * same race every other TEE dispatch path tolerates, and is acknowledged
- * here rather than papered over.
+ * internal dispatch (sim / finalize / proving / node submit) won't be honored
+ * — this is the same race every other TEE dispatch path tolerates, and is
+ * acknowledged here rather than papered over.
  *
  * The nullified note belongs to the SENDER (deposit transfers
  * `sender -> paylink`), so the spend-metadata resolver is the caller-
@@ -84,7 +97,8 @@ export async function prepareDepositSubmit(args: {
     options,
   } = args
 
-  // Gate #1: cancel before sim + TEE sign.
+  // Gate #1: cancel before assembling the staged batch (sim + TEE sign now
+  // happen later, inside `wallet.sendTx`).
   assertNotCancelled(options)
 
   const feePaymentMethod = await resolveFeePaymentMethod(options, undefined, wallet, sender)
@@ -94,7 +108,17 @@ export async function prepareDepositSubmit(args: {
   )
 
   const { batchCall, sendOpts } = await buildTeeOperation(
-    { wallet, node, paymentMethod: feePaymentMethod },
+    {
+      wallet,
+      node,
+      paymentMethod: feePaymentMethod,
+      // Benchmark correlation (U3) — create's TEE-op assembly runs here,
+      // eagerly, before `createPaylinkContract`'s trivial `sendAndWait`
+      // initFn; the enclave roundtrip itself happens later, inside `sendTx`'s
+      // finalizer. Inert unless the flag + a caller operationId are both set.
+      operationId: options?.operationId,
+      benchmarkFlow: options?.kind,
+    },
     sender,
     {
       tokenContract,
@@ -112,12 +136,12 @@ export async function prepareDepositSubmit(args: {
     },
   )
 
-  // Convert the TEE-signed BatchCall into an ExecutionPayload so the caller
-  // can use `wallet.sendTx`'s `onProven` hook (sendAndWait doesn't expose it).
-  // `batchCall.request({ fee })` merges the FPC fee setup call into the
-  // payload exactly as the legacy single-interaction request did
-  // (verified at `aztec.js/src/contract/batch_call.ts:31-40`).
-  const executionPayload = await batchCall.request({ fee: sendOpts.fee })
-
-  return { executionPayload, sendOpts }
+  // Return the simulation-shape `BatchCall` (+ send sidecar incl. the
+  // staged-execution `finalize`) unsent. The caller wraps it in an `initFn`
+  // for `this.sendAndWait(..., { silent: true })`, which performs the
+  // `BatchCall.send({ ...mergedSendOptions, wait: NO_WAIT })` — routing
+  // through `wallet.sendTx`, whose single internal simulation feeds the
+  // finalizer (TEE sign + capsule assembly + `publish_da`). Mirrors
+  // `preparePaylinkClaimSubmit`'s `{ batchCall, sendOpts }`-via-initFn shape.
+  return { batchCall, sendOpts }
 }

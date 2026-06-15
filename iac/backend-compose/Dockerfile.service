@@ -138,6 +138,13 @@ COPY vendor vendor
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm --filter @obsidion/sdk build
 
+# l1-bridge forge out/ is a runtime dep (ens-gateway + bridge-relayer read
+# StealthDeposit.json CREATE2 bytecode at boot via create2.ts). Build only when
+# the docker context didn't already ship a runner-built out/ (staging vs dev).
+RUN if [ ! -f packages/l1-bridge/out/StealthDeposit.sol/StealthDeposit.json ]; then \
+      cd packages/l1-bridge && forge build; \
+    fi
+
 # ── Stage 3: runtime ─────────────────────────────────────────────────────────
 # Minimal final image. Same node base + tsx (already in node_modules); no
 # additional toolchain.

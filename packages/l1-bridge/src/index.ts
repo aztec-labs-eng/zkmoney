@@ -49,17 +49,28 @@ export { bigIntToBytes, bigIntToBytes32 } from "./utils.js"
 // CREATE2 address computation
 export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
 
+// Canonical full-chain stealth deposit derivation (shared by gateway + client)
+export {
+  deriveStealthDepositAddress,
+  type StealthDepositDerivationInput,
+  type StealthDepositDerivation,
+} from "./deriveStealthDepositAddress.js"
+
 // Contract ABIs
 export {
   BridgePolicyAbi,
   TEEPortalAbi,
   StealthDepositFactoryAbi,
   StealthDepositAbi,
+  StealthDepositBytecode,
   ObsidionStealthResolverAbi,
 } from "./contracts/index.js"
 
-// Deployment utilities
+// Deployment utilities. deployStealthDepositFactory is the PRODUCTION deploy
+// surface (the only obsidion-owned L1 contract); the full-stack helpers are
+// local/test harness only — token + portal are oxide-owned on shared networks.
 export {
+  deployStealthDepositFactory,
   deployBridgeContracts,
   deployBridgeContractsWithRealNitro,
   initializePortal,

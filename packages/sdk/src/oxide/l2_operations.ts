@@ -30,10 +30,8 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { Wallet } from "@aztec/aztec.js/wallet"
 import type { OffchainEffect, TxReceipt } from "@aztec/stdlib/tx"
 
-import type {
-  SignTokenOperationOutput,
-  TokenOperation,
-} from "@oxide/oxide-lib/types.js"
+import type { SignTokenOperationOutput, TokenOperation } from "@oxide/oxide-lib/types.js"
+import type { BenchmarkFlow } from "@obsidion/core/types"
 
 /**
  * Wallet + node + fee context shared across submissions.
@@ -42,6 +40,16 @@ export interface L2SubmitContext {
   wallet: Wallet
   node: AztecNode
   paymentMethod?: FeePaymentMethod
+  /**
+   * Time-perf benchmark correlation key (docs/plans/2026-06-03-001). Set ONLY
+   * on the benchmark path; when present (and the flag is on), the staged
+   * finalizer built by `buildTeeOperation` contributes the TEE leg (the
+   * `enclave` phase) to the `benchmarkRegistry` under this id so it
+   * correlates with the prove leg from `sendTx`. Inert otherwise.
+   */
+  operationId?: string
+  /** Flow tag for the TEE leg's benchmark sample (paired with `operationId`). */
+  benchmarkFlow?: BenchmarkFlow
 }
 
 /**
