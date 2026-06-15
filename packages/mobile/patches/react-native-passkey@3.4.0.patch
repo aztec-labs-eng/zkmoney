@@ -1,0 +1,174 @@
+diff --git a/ios/Passkey.swift b/ios/Passkey.swift
+index c41b8adf72e2d485e1c65fc64b48836f2ad15cbe..4708d185edcd311af1696eb3b023d462320187be 100644
+--- a/ios/Passkey.swift
++++ b/ios/Passkey.swift
+@@ -43,7 +43,7 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+       
+       // Create requests
+       let platformKeyRequest: ASAuthorizationRequest = try self.configureCreatePlatformRequest(challenge: challenge, userId: userId, request: requestJSON);
+-      let securityKeyRequest: ASAuthorizationRequest = self.configureCreateSecurityKeyRequest(challenge: challenge, userId: userId, request: requestJSON);
++      let securityKeyRequest: ASAuthorizationRequest = try self.configureCreateSecurityKeyRequest(challenge: challenge, userId: userId, request: requestJSON);
+         
+       // Get authorization controller
+       let authController: ASAuthorizationController = self.configureAuthController(forcePlatformKey: forcePlatformKey, forceSecurityKey: forceSecurityKey, platformKeyRequest: platformKeyRequest, securityKeyRequest: securityKeyRequest);
+@@ -80,7 +80,7 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+       }
+       
+       let platformKeyRequest: ASAuthorizationRequest = try self.configureGetPlatformRequest(challenge: challenge, request: requestJSON);
+-      let securityKeyRequest: ASAuthorizationRequest = self.configureGetSecurityKeyRequest(challenge: challenge, request: requestJSON);
++      let securityKeyRequest: ASAuthorizationRequest = try self.configureGetSecurityKeyRequest(challenge: challenge, request: requestJSON);
+       
+       // Get authorization controller
+       let authController: ASAuthorizationController = self.configureAuthController(forcePlatformKey: forcePlatformKey, forceSecurityKey: forceSecurityKey, platformKeyRequest: platformKeyRequest, securityKeyRequest: securityKeyRequest);
+@@ -126,16 +126,32 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+   /**
+    Creates and returns security key create request
+    */
+-  private func configureCreateSecurityKeyRequest(challenge: Data, userId: Data, request: RNPasskeyCredentialCreationOptions) -> ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest {
+-    
++  private func configureCreateSecurityKeyRequest(challenge: Data, userId: Data, request: RNPasskeyCredentialCreationOptions) throws -> ASAuthorizationSecurityKeyPublicKeyCredentialRegistrationRequest {
++
+     let securityKeyProvider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: request.rp.id!);
+ 
+-    let authRequest = securityKeyProvider.createCredentialRegistrationRequest(challenge: challenge, 
++    let authRequest = securityKeyProvider.createCredentialRegistrationRequest(challenge: challenge,
+                                                                               displayName: request.user.displayName,
+                                                                               name: request.user.name,
+                                                                               userID: userId);
+-    
++
+     authRequest.credentialParameters = request.pubKeyCredParams.map({ $0.appleise() })
++
++    // PRF Extension (security key). Mirrors the platform registration path but
++    // gated on the SDK that first exposed `prf` on the security-key request.
++    if #available(iOS 26.4, *) {
++      if let prf = request.extensions?.prf {
++        // evalByCredential is invalid at registration per the WebAuthn standard.
++        if prf.evalByCredential != nil {
++          throw NSError(domain: "PRF Unsupported", code: 1)
++        }
++        if let first = prf.eval?.first {
++          authRequest.prf = .inputValues(ASAuthorizationPublicKeyCredentialPRFRegistrationInput.InputValues(saltInput1: first, saltInput2: prf.eval?.second))
++        } else {
++          authRequest.prf = .checkForSupport
++        }
++      }
++    }
+     if #available(iOS 17.4, *) {
+       if let excludeCredentials = request.excludeCredentials {
+         authRequest.excludedCredentials = excludeCredentials.map({ $0.getCrossPlatformDescriptor() })
+@@ -260,12 +276,29 @@ class Passkey: NSObject, RNPasskeyResultHandler {
+   /**
+    Creates and returns security key get request
+    */
+-  private func configureGetSecurityKeyRequest(challenge: Data, request: RNPasskeyCredentialRequestOptions) -> ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest {
+-    
++  private func configureGetSecurityKeyRequest(challenge: Data, request: RNPasskeyCredentialRequestOptions) throws -> ASAuthorizationSecurityKeyPublicKeyCredentialAssertionRequest {
++
+     let securityKeyProvider = ASAuthorizationSecurityKeyPublicKeyCredentialProvider(relyingPartyIdentifier: request.rpId);
+-    
++
+     let authRequest = securityKeyProvider.createCredentialAssertionRequest(challenge: challenge);
+-    
++
++    // PRF Extension (security key). Assertion uses `...PRFAssertionInput.InputValues`
++    // via the library's `toInputValues()` / `toPerCredentialInputValues()` helpers.
++    if #available(iOS 26.4, *) {
++      if let prf = request.extensions?.prf {
++        if prf.evalByCredential != nil {
++          if let allowCredentials = request.allowCredentials, allowCredentials.isEmpty {
++            throw NSError(domain: "PRF Issue", code: 1)
++          }
++          if let inputValues = prf.toPerCredentialInputValues() {
++            authRequest.prf = .perCredentialInputValues(inputValues)
++          }
++        } else if let inputValues = prf.eval?.toInputValues() {
++          authRequest.prf = .inputValues(inputValues)
++        }
++      }
++    }
++
+     if let allowCredentials = request.allowCredentials {
+       authRequest.allowedCredentials = allowCredentials.map({ $0.getCrossPlatformDescriptor() })
+     }
+diff --git a/ios/PasskeyDelegate.swift b/ios/PasskeyDelegate.swift
+index 7fe938725a2909826eb7c2b988c953d760e5ee76..b6c25d05684376bb48082639faf914f92cf8eb60 100644
+--- a/ios/PasskeyDelegate.swift
++++ b/ios/PasskeyDelegate.swift
+@@ -123,16 +123,32 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
+      
+     let response =  AuthenticatorAttestationResponseJSON(
+       clientDataJSON: credential.rawClientDataJSON.toBase64URLEncodedString(),
+-      transports: transports, 
++      transports: transports,
+       attestationObject: credential.rawAttestationObject!.toBase64URLEncodedString()
+     );
+-     
++
++    // PRF Extension (security key) — mirrors the platform registration handler.
++    var prf: AuthenticationExtensionsPRFOutputsJSON?;
++    if #available(iOS 26.4, *) {
++      if (credential.prf != nil) {
++        prf = AuthenticationExtensionsPRFOutputsJSON(
++          enabled: credential.prf?.isSupported,
++          results: AuthenticationExtensionsPRFValues(
++            first: credential.prf?.first,
++            second: credential.prf?.second
++          )
++        )
++      }
++    }
++    let clientExtensionResults = (prf != nil) ? AuthenticationExtensionsClientOutputsJSON(largeBlob: nil, prf: prf) : nil;
++
+     let createResponse = RNPasskeyCreateResponseJSON(
+       id: credential.credentialID.toBase64URLEncodedString(),
+       rawId: credential.credentialID.toBase64URLEncodedString(),
+-      response: response
++      response: response,
++      clientExtensionResults: clientExtensionResults
+     );
+-    
++
+     _completionHandler.onSuccess(.create(createResponse));
+   }
+   
+@@ -189,20 +205,35 @@ class PasskeyDelegate: NSObject, ASAuthorizationControllerDelegate, ASAuthorizat
+   
+   func handleSecurityKeyPublicKeyAssertionResponse(credential: ASAuthorizationSecurityKeyPublicKeyCredentialAssertion) -> Void {
+     let userHandle: String? = credential.userID?.toBase64URLEncodedString();
+-    
++
+     let response =  AuthenticatorAssertionResponseJSON(
+       authenticatorData: credential.rawAuthenticatorData.toBase64URLEncodedString(),
+       clientDataJSON: credential.rawClientDataJSON.toBase64URLEncodedString(),
+       signature: credential.signature!.toBase64URLEncodedString(),
+       userHandle: userHandle
+     );
+-    
++
++    // PRF Extension (security key) — mirrors the platform assertion handler.
++    var prf: AuthenticationExtensionsPRFOutputsJSON?;
++    if #available(iOS 26.4, *) {
++      if (credential.prf != nil) {
++        prf = AuthenticationExtensionsPRFOutputsJSON(
++          results: AuthenticationExtensionsPRFValues(
++            first: credential.prf?.first,
++            second: credential.prf?.second
++          )
++        )
++      }
++    }
++    let clientExtensionResults = (prf != nil) ? AuthenticationExtensionsClientOutputsJSON(largeBlob: nil, prf: prf) : nil;
++
+     let getResponse = RNPasskeyGetResponseJSON(
+       id: credential.credentialID.toBase64URLEncodedString(),
+       rawId: credential.credentialID.toBase64URLEncodedString(),
+-      response: response
++      response: response,
++      clientExtensionResults: clientExtensionResults
+     );
+-    
++
+     _completionHandler.onSuccess(.get(getResponse));
+   }
+ }
