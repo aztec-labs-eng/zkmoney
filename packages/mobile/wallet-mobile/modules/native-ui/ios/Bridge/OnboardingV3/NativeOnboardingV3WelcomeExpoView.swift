@@ -8,6 +8,9 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     let onLetsGo = EventDispatcher()
     let onCreateAccount = EventDispatcher()
     let onSelectAccount = EventDispatcher()
+    let onTypeTagManually = EventDispatcher()
+    let onSubmitTag = EventDispatcher()
+    let onClaimTag = EventDispatcher()
     let onDismissAccountPicker = EventDispatcher()
     let onShowAllPasskeys = EventDispatcher()
 
@@ -19,6 +22,9 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
                 onLetsGo: { [weak self] in self?.onLetsGo() },
                 onCreateAccount: { [weak self] in self?.onCreateAccount() },
                 onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
+                onTypeTagManually: { [weak self] in self?.onTypeTagManually() },
+                onSubmitTag: { [weak self] tag in self?.onSubmitTag(["tag": tag]) },
+                onClaimTag: { [weak self] in self?.onClaimTag() },
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() },
                 onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() }
             )

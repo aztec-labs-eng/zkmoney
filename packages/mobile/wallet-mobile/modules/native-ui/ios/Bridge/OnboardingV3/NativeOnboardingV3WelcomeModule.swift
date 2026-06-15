@@ -9,12 +9,19 @@ public class NativeOnboardingV3WelcomeModule: Module {
                 "onLetsGo",
                 "onCreateAccount",
                 "onSelectAccount",
+                "onTypeTagManually",
+                "onSubmitTag",
+                "onClaimTag",
                 "onDismissAccountPicker",
                 "onShowAllPasskeys"
             )
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.usertag = value
+            }
+
+            Prop("loginUsertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.loginUsertag = value
             }
 
             Prop("savedUsertags") { (view: NativeOnboardingV3WelcomeExpoView, value: [String]) in

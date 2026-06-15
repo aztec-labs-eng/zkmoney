@@ -14,7 +14,14 @@ struct PrimaryGradientButton: View {
 
     let title: String
     var style: Style = .gradient
+    /// SF Symbol name for a trailing icon. Used across the app's non-onboarding
+    /// buttons. Prefer `trailingAsset` for screens that must match exact Figma
+    /// glyphs.
     var trailingIcon: String? = nil
+    /// Name of a Figma-exported template image in the native-ui asset catalog,
+    /// rendered as a 24pt trailing glyph tinted to match the label. Takes
+    /// precedence over `trailingIcon` when both are set.
+    var trailingAsset: String? = nil
     var isLoading: Bool = false
     /// Faint-but-OPAQUE disabled rendering. Prefer this over dimming the
     /// whole button with `.opacity(...)` at the call site: on transparent
@@ -36,7 +43,14 @@ struct PrimaryGradientButton: View {
                     Text(title)
                         .font(.appSectionHead)
                         .foregroundColor(labelColor)
-                    if let trailingIcon {
+                    if let trailingAsset {
+                        Image(trailingAsset, bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 24, height: 24)
+                            .foregroundColor(labelColor)
+                    } else if let trailingIcon {
                         Image(systemName: trailingIcon)
                             .font(.appCardTitle)
                             .foregroundColor(labelColor)

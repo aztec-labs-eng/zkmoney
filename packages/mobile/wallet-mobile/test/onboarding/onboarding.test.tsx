@@ -143,34 +143,51 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 
 vi.mock("../../modules/native-ui", () => ({
-  NativeOnboardingV3WelcomeView: (props: Record<string, any>) => (
-    <div data-testid="onboarding-welcome">
-      <span data-testid="welcome-usertag">{props.usertag}</span>
-      <span data-testid="welcome-phase">{props.phase}</span>
-      {props.errorMessage ? <span data-testid="welcome-error">{props.errorMessage}</span> : null}
-      <button data-testid="lets-go" onClick={props.onLetsGo}>
-        lets go
-      </button>
-      <button data-testid="create-account" onClick={props.onCreateAccount}>
-        create account
-      </button>
-      <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
-        dismiss
-      </button>
-      <button data-testid="show-all-passkeys" onClick={props.onShowAllPasskeys}>
-        show all passkeys
-      </button>
-      {(props.savedUsertags ?? []).map((tag: string) => (
-        <button
-          key={tag}
-          data-testid={`account-${tag}`}
-          onClick={() => props.onSelectAccount?.({ nativeEvent: { usertag: tag } })}
-        >
-          {tag}
+  NativeOnboardingV3WelcomeView: (props: Record<string, any>) => {
+    let tagInput: HTMLInputElement | null = null
+    return (
+      <div data-testid="onboarding-welcome">
+        <span data-testid="welcome-usertag">{props.usertag}</span>
+        <span data-testid="welcome-login-usertag">{props.loginUsertag}</span>
+        <span data-testid="welcome-phase">{props.phase}</span>
+        {props.errorMessage ? <span data-testid="welcome-error">{props.errorMessage}</span> : null}
+        <button data-testid="lets-go" onClick={props.onLetsGo}>
+          lets go
         </button>
-      ))}
-    </div>
-  ),
+        <button data-testid="create-account" onClick={props.onCreateAccount}>
+          create account
+        </button>
+        <button data-testid="type-tag" onClick={props.onTypeTagManually}>
+          type tag
+        </button>
+        <input data-testid="tag-input" ref={(el) => (tagInput = el)} />
+        <button
+          data-testid="submit-tag"
+          onClick={() => props.onSubmitTag?.({ nativeEvent: { tag: tagInput?.value ?? "" } })}
+        >
+          submit tag
+        </button>
+        <button data-testid="claim-tag" onClick={props.onClaimTag}>
+          claim tag
+        </button>
+        <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
+          dismiss
+        </button>
+        <button data-testid="show-all-passkeys" onClick={props.onShowAllPasskeys}>
+          show all passkeys
+        </button>
+        {(props.savedUsertags ?? []).map((tag: string) => (
+          <button
+            key={tag}
+            data-testid={`account-${tag}`}
+            onClick={() => props.onSelectAccount?.({ nativeEvent: { usertag: tag } })}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+    )
+  },
   NativeOnboardingV3TutorialView: (props: Record<string, any>) => (
     <div data-testid="onboarding-tutorial">
       <button data-testid="get-started" onClick={props.onComplete}>
@@ -532,6 +549,9 @@ describe("OnboardingScreen login flow", () => {
       l2Address: mocks.l2Address,
       usertag: "honk-goose",
     })
+    // The selected tag drives the "You're almost in @<tag>" progress label
+    // (shared loginToSavedAccount path, same as manual entry).
+    expect(screen.getByTestId("welcome-login-usertag").textContent).toBe("honk-goose")
     // Login never registers a tag and never shows the tutorial.
     expect(registerCalls()).toHaveLength(0)
     expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
@@ -784,5 +804,138 @@ describe("OnboardingScreen login flow", () => {
     // Let the saved-accounts load effect settle; no override must appear.
     await act(async () => {})
     expect(mocks.shakeOverride.handler).toBeNull()
+  })
+
+  it("opens the manual-tag entry sheet from the picker", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("logs in when the manually-typed tag matches a saved account", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "honk-goose" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      true,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+      "cred-1",
+    )
+    // The typed tag drives the "You're almost in @<tag>" progress label.
+    expect(screen.getByTestId("welcome-login-usertag").textContent).toBe("honk-goose")
+    expect(registerCalls()).toHaveLength(0)
+  })
+
+  it("shows No account found when the typed tag has no passkey on this device", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "stranger" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("noAccountFound"),
+    )
+    // Stubbed lookup: an unknown tag never reaches a passkey prompt.
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // "Claim your tag" pivots to account creation, seeded with the typed tag.
+    fireEvent.click(screen.getByTestId("claim-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    expect(screen.getByTestId("welcome-usertag").textContent).toBe("stranger")
+  })
+
+  it("ignores an empty typed tag and strips a leading @ before matching", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+
+    // Whitespace-only input is a no-op: stays on the entry sheet, no login.
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "   " } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // A leading "@" is stripped, so "@honk-goose" still matches the saved account.
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "@honk-goose" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      true,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+      "cred-1",
+    )
+  })
+
+  it("shows all passkeys from the manual-tag sheet (unconstrained login)", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    // No credentialId: the iOS sheet lists every passkey for the app.
+    expect(mocks.createAccount).toHaveBeenCalledWith(true, "WEB_AUTHN", expect.any(Function))
+  })
+
+  it("dismisses the manual-tag and no-account sheets back to the welcome screen", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    // typeTag -> dismiss -> idle
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+
+    // noAccountFound -> dismiss -> idle
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "stranger" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("noAccountFound"),
+    )
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
   })
 })

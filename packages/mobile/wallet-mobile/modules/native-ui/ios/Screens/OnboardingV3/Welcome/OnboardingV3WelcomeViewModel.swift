@@ -4,8 +4,8 @@ import SwiftUI
 enum OnboardingV3Phase: String {
     /// Base welcome screen, "Get started" enabled.
     case idle
-    /// "Choose your account" picker sheet listing saved usertags from the
-    /// synced Keychain passkey-identity map.
+    /// "Pick an account to continue" picker sheet listing saved usertags from
+    /// the synced Keychain passkey-identity map.
     case chooseAccount
     /// Explainer bottom sheet ("Welcome @<tag>") shown after "Get started" on a
     /// fresh install, BEFORE the iOS passkey system sheet. Its "Create account"
@@ -20,10 +20,21 @@ enum OnboardingV3Phase: String {
     /// Log-in with an existing passkey in flight — show the "You're almost in"
     /// progress sheet with login labels (account found / preparing wallet).
     case loggingIn
+    /// "Search account by typing your @tag" sheet — manual log-in entry for an
+    /// account that isn't in the saved picker list.
+    case typeTag
+    /// "No account found" sheet — shown when the typed @tag has no passkey on
+    /// this device; its "Claim your tag" button starts account creation.
+    case noAccountFound
 }
 
 final class OnboardingV3WelcomeViewModel: ObservableObject {
     @Published var usertag: String = ""
+    /// Tag of the account being logged into, when known (a picked saved account
+    /// or a manually-typed tag). Shown on the "You're almost in" progress sheet
+    /// during `.loggingIn`; empty for the show-all-passkeys path where the tag
+    /// isn't known until after the credential is picked.
+    @Published var loginUsertag: String = ""
     /// Usertags saved in the Keychain passkey-identity map. Non-empty makes
     /// "Get started" open the log-in picker instead of the create-account
     /// explainer sheet.

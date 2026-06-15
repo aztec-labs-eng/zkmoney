@@ -594,6 +594,8 @@ export type OnboardingV3Phase =
   | "creatingAccount"
   | "preparingWallet"
   | "loggingIn"
+  | "typeTag"
+  | "noAccountFound"
 
 export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   /**
@@ -602,6 +604,12 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    * progress sheet ("You're almost in @<usertag>").
    */
   usertag: string
+  /**
+   * Tag of the account being logged into, when known (a picked saved account
+   * or a manually-typed tag). Shown on the "You're almost in" progress sheet
+   * during `loggingIn`.
+   */
+  loginUsertag?: string
   /**
    * Usertags saved in the Keychain passkey-identity map, newest first.
    * Non-empty makes "Get started" open the log-in account picker instead of
@@ -614,16 +622,29 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   onLetsGo?: () => void
   /** Fired by the explainer sheet's "Create account" button — starts passkey creation. */
   onCreateAccount?: () => void
-  /** Fired when a row in the "Choose your account" sheet is tapped. */
+  /** Fired when a saved-account row in the "Pick an account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
   /**
-   * Fired when the dimmed backdrop behind a dismissible sheet (the account
-   * picker or the create-account explainer) is tapped.
+   * Fired by the picker's "Type @tag manually" row — opens the manual-entry
+   * sheet for logging into an account that isn't in the saved list.
+   */
+  onTypeTagManually?: () => void
+  /**
+   * Fired by the manual-entry sheet's "Continue" button with the typed tag
+   * (without the leading "@"). React looks up a passkey for it (stubbed for
+   * now) and either logs in or shows the "No account found" sheet.
+   */
+  onSubmitTag?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fired by the "No account found" sheet's "Claim your tag" button — starts account creation. */
+  onClaimTag?: () => void
+  /**
+   * Fired when the dimmed backdrop behind a dismissible sheet (account picker,
+   * create-account explainer, manual-tag entry, or no-account-found) is tapped.
    */
   onDismissAccountPicker?: () => void
   /**
-   * Fired by the picker's "Show all passkeys" footer — the escape hatch for
-   * credentials missing from the identity map (and therefore from
+   * Fired by the picker's "Show passkeys" footer — the last-resort escape
+   * hatch for credentials missing from the identity map (and therefore from
    * `savedUsertags`). React responds with an unconstrained passkey login, so
    * the iOS sheet lists every passkey registered to the app.
    */

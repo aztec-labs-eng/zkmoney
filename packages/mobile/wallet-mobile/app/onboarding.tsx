@@ -39,9 +39,15 @@ export default function OnboardingScreen() {
   const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
   const [errorMessage, setErrorMessage] = useState("")
   const [usertag, setUsertag] = useState(generateRandomTag)
+  // Tag of the account being logged into, shown on the "You're almost in"
+  // progress sheet (a picked saved account or a manually-typed tag).
+  const [loginUsertag, setLoginUsertag] = useState("")
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Get started" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
+  // Remembers the manually-typed tag so "Claim your tag" on the no-account
+  // sheet can seed creation with it.
+  const typedTagRef = useRef("")
 
   // Saved logins from the iCloud-synced Keychain passkey-identity map, newest
   // first. Non-empty makes "Get started" open the log-in picker instead of the
@@ -184,17 +190,27 @@ export default function OnboardingScreen() {
 
   useShakeOverride(step === "welcome" && savedAccounts.length > 0 ? handleShakeToCreate : null)
 
-  // Backdrop tap on a dismissible sheet (the account picker or the
-  // create-account explainer) returns to the bare welcome screen.
+  // Backdrop tap on a dismissible sheet (account picker, create-account
+  // explainer, manual-tag entry, or no-account-found) returns to the bare
+  // welcome screen.
   const handleDismissSheet = useCallback(() => {
-    if (phase === "chooseAccount" || phase === "introCreate") setPhase("idle")
+    if (
+      phase === "chooseAccount" ||
+      phase === "introCreate" ||
+      phase === "typeTag" ||
+      phase === "noAccountFound"
+    ) {
+      setPhase("idle")
+    }
   }, [phase])
 
-  const handleSelectAccount = useCallback(
-    async (event: { nativeEvent: { usertag: string } }) => {
-      const selected = savedAccounts.find((a) => a.usertag === event.nativeEvent.usertag)
-      if (!selected || phase !== "chooseAccount") return
+  // Log in with a known saved account (credentialId + tag). Shared by the
+  // picker rows and the manual-tag entry. `cancelPhase` is where a cancelled
+  // passkey prompt returns (back to the originating sheet).
+  const loginToSavedAccount = useCallback(
+    async (acct: SavedAccount, cancelPhase: OnboardingV3Phase) => {
       setErrorMessage("")
+      setLoginUsertag(acct.usertag)
       setPhase("loggingIn")
       try {
         // "@<tag>" as account name: no passkey is created on login, but the
@@ -204,8 +220,8 @@ export default function OnboardingScreen() {
           true,
           AUTH_TYPE.WEB_AUTHN,
           () => {},
-          `@${selected.usertag}`,
-          selected.credentialId,
+          `@${acct.usertag}`,
+          acct.credentialId,
         )
         if (!account) throw new Error("Could not log in to this account")
 
@@ -213,35 +229,88 @@ export default function OnboardingScreen() {
         // under an older, since-overwritten MSK derives a different address.
         // Block rather than landing the user in the wrong account.
         const l2Address = account.getAddress().toString()
-        if (selected.l2Address && l2Address.toLowerCase() !== selected.l2Address) {
+        if (acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
           throw new Error("Couldn't log in to this account on this device")
         }
 
-        await recordCurrentWalletIdentityTag({ l2Address, tag: selected.usertag })
-        await recordPasskeyIdentityMapping({ l2Address, usertag: selected.usertag })
+        await recordCurrentWalletIdentityTag({ l2Address, tag: acct.usertag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: acct.usertag })
         router.replace("/(tabs)")
       } catch (err) {
         const message = err instanceof Error ? err.message : "Could not log in"
         if (/cancel/i.test(message)) {
-          setPhase("chooseAccount")
+          setPhase(cancelPhase)
           return
         }
         setErrorMessage(message)
         setPhase("idle")
       }
     },
-    [savedAccounts, phase, createAccount, router],
+    [createAccount, router],
   )
 
-  // Escape hatch under the account picker: the identity map is a best-effort
-  // breadcrumb, so a credential can exist on the device without an entry (the
-  // Keychain write failed, or it predates the map). Logging in WITHOUT a
-  // credentialId leaves the WebAuthn allowCredentials list empty, which makes
-  // the iOS sheet list every passkey registered to the app — the user picks
-  // the missing one there.
-  const handleShowAllPasskeys = useCallback(async () => {
+  const handleSelectAccount = useCallback(
+    async (event: { nativeEvent: { usertag: string } }) => {
+      const selected = savedAccounts.find((a) => a.usertag === event.nativeEvent.usertag)
+      if (!selected || phase !== "chooseAccount") return
+      await loginToSavedAccount(selected, "chooseAccount")
+    },
+    [savedAccounts, phase, loginToSavedAccount],
+  )
+
+  // "Type @tag manually" from the picker opens the manual-entry sheet.
+  const handleTypeTagManually = useCallback(() => {
     if (phase !== "chooseAccount") return
     setErrorMessage("")
+    setPhase("typeTag")
+  }, [phase])
+
+  // Manual-entry "Continue": look up a passkey for the typed tag, then log in
+  // or show "No account found".
+  const handleSubmitTag = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      if (phase !== "typeTag") return
+      const tag = event.nativeEvent.tag.trim().replace(/^@/, "")
+      if (!tag) return
+      typedTagRef.current = tag
+
+      // STUB: resolving a passkey for an ARBITRARY typed tag is handled later.
+      // For now we only match tags already known to this device's identity map;
+      // anything else falls through to the "No account found" sheet.
+      const match = savedAccounts.find((a) => a.usertag === tag)
+      if (!match) {
+        setErrorMessage("")
+        setPhase("noAccountFound")
+        return
+      }
+      await loginToSavedAccount(match, "typeTag")
+    },
+    [phase, savedAccounts, loginToSavedAccount],
+  )
+
+  // "Claim your tag" on the no-account sheet starts creation, seeding the
+  // create flow with the typed tag (it's re-checked for availability there).
+  const handleClaimTag = useCallback(() => {
+    if (phase !== "noAccountFound") return
+    setErrorMessage("")
+    if (typedTagRef.current) setUsertag(typedTagRef.current)
+    setPhase("introCreate")
+  }, [phase])
+
+  // Escape hatch under the account picker AND the manual-tag sheet: the
+  // identity map is a best-effort breadcrumb, so a credential can exist on the
+  // device without an entry (the Keychain write failed, or it predates the
+  // map). Logging in WITHOUT a credentialId leaves the WebAuthn
+  // allowCredentials list empty, which makes the iOS sheet list every passkey
+  // registered to the app — the user picks the missing one there.
+  const handleShowAllPasskeys = useCallback(async () => {
+    // Reachable from both the picker ("chooseAccount") and the manual-tag
+    // entry ("typeTag"); a cancelled prompt returns to whichever opened it.
+    if (phase !== "chooseAccount" && phase !== "typeTag") return
+    const fromPhase = phase
+    setErrorMessage("")
+    // The picked passkey is unknown until the user chooses, so no tag yet.
+    setLoginUsertag("")
     setPhase("loggingIn")
     try {
       const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
@@ -282,7 +351,7 @@ export default function OnboardingScreen() {
     } catch (err) {
       const message = err instanceof Error ? err.message : "Could not log in"
       if (/cancel/i.test(message)) {
-        setPhase("chooseAccount")
+        setPhase(fromPhase)
         return
       }
       setErrorMessage(message)
@@ -300,12 +369,16 @@ export default function OnboardingScreen() {
         <NativeOnboardingV3WelcomeView
           style={StyleSheet.absoluteFill}
           usertag={usertag}
+          loginUsertag={loginUsertag}
           savedUsertags={savedAccounts.map((a) => a.usertag)}
           phase={phase}
           errorMessage={errorMessage}
           onLetsGo={handleLetsGo}
           onCreateAccount={handleCreateAccount}
           onSelectAccount={handleSelectAccount}
+          onTypeTagManually={handleTypeTagManually}
+          onSubmitTag={handleSubmitTag}
+          onClaimTag={handleClaimTag}
           onDismissAccountPicker={handleDismissSheet}
           onShowAllPasskeys={handleShowAllPasskeys}
         />

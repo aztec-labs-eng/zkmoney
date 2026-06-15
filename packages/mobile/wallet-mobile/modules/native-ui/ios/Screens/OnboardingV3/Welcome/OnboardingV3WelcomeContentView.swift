@@ -15,6 +15,9 @@ struct OnboardingV3WelcomeContentView: View {
     var onLetsGo: (() -> Void)?
     var onCreateAccount: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
+    var onTypeTagManually: (() -> Void)?
+    var onSubmitTag: ((String) -> Void)?
+    var onClaimTag: (() -> Void)?
     var onDismissAccountPicker: (() -> Void)?
     var onShowAllPasskeys: (() -> Void)?
 
@@ -22,15 +25,21 @@ struct OnboardingV3WelcomeContentView: View {
         switch viewModel.phase {
         case .introCreate, .creatingAccount, .preparingWallet, .loggingIn:
             return true
-        case .idle, .chooseAccount:
+        case .idle, .chooseAccount, .typeTag, .noAccountFound:
             return false
         }
     }
 
-    /// Backdrop tap dismisses the two idle-dismissible sheets (the account
-    /// picker and the create-account explainer); the busy sheets ignore it.
+    /// Backdrop tap dismisses the interactive sheets (account picker,
+    /// create-account explainer, manual-tag entry, no-account-found); the
+    /// in-flight sheets ignore it.
     private var backdropIsDismissible: Bool {
-        viewModel.phase == .chooseAccount || viewModel.phase == .introCreate
+        switch viewModel.phase {
+        case .chooseAccount, .introCreate, .typeTag, .noAccountFound:
+            return true
+        case .idle, .creatingAccount, .preparingWallet, .loggingIn:
+            return false
+        }
     }
 
     private let titleGradient = LinearGradient(
@@ -93,6 +102,7 @@ struct OnboardingV3WelcomeContentView: View {
                         OnboardingV3AccountPickerSheet(
                             usertags: viewModel.savedUsertags,
                             onSelect: { onSelectAccount?($0) },
+                            onTypeTagManually: { onTypeTagManually?() },
                             onShowAllPasskeys: { onShowAllPasskeys?() }
                         )
                         .padding(.horizontal, 24)
@@ -105,10 +115,24 @@ struct OnboardingV3WelcomeContentView: View {
                         )
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
+                    case .typeTag:
+                        OnboardingV3TypeTagSheet(
+                            onContinue: { onSubmitTag?($0) },
+                            onShowAllPasskeys: { onShowAllPasskeys?() }
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
+                    case .noAccountFound:
+                        OnboardingV3NoAccountFoundSheet(
+                            onClaimTag: { onClaimTag?() }
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
                     default:
                         OnboardingV3ProgressSheet(
                             phase: viewModel.phase,
-                            usertag: viewModel.usertag
+                            usertag: viewModel.usertag,
+                            loginUsertag: viewModel.loginUsertag
                         )
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
@@ -138,14 +162,31 @@ struct OnboardingV3WelcomeContentView: View {
     }
 }
 
+// MARK: - Figma glyph
+
+/// Renders a Figma-exported vector glyph from the native-ui asset catalog as a
+/// tintable template image at a fixed square size. Used instead of SF Symbols
+/// so the onboarding sheets carry the exact icons from the design.
+private func onboardingV3Icon(_ name: String, size: CGFloat, color: Color) -> some View {
+    Image(name, bundle: NativeUIBundle.bundle)
+        .renderingMode(.template)
+        .resizable()
+        .scaledToFit()
+        .frame(width: size, height: size)
+        .foregroundColor(color)
+}
+
 // MARK: - Progress bottom sheet
 
 private struct OnboardingV3ProgressSheet: View {
     let phase: OnboardingV3Phase
-    /// Appended as a second title line on the creation flow ("You're almost
-    /// in\n@<tag>"). Empty on the log-in flow, where the welcome VM holds the
-    /// freshly-generated tag rather than the account being logged into.
+    /// Creation tag — appended as a second title line during `.preparingWallet`
+    /// ("You're almost in\n@<tag>"). This is the welcome VM's freshly-generated
+    /// tag, only meaningful while creating.
     var usertag: String = ""
+    /// Log-in tag — appended during `.loggingIn` when known (a picked saved
+    /// account or a manually-typed tag); empty for the show-all-passkeys path.
+    var loginUsertag: String = ""
 
     private enum RowState {
         case pending
@@ -153,8 +194,14 @@ private struct OnboardingV3ProgressSheet: View {
         case done
     }
 
-    private var showsUsertag: Bool {
-        phase == .preparingWallet && !usertag.isEmpty
+    /// The tag to append under "You're almost in", per phase. Empty hides the
+    /// second line (e.g. show-all-passkeys log-in, where the tag isn't known yet).
+    private var displayedUsertag: String {
+        switch phase {
+        case .preparingWallet: return usertag
+        case .loggingIn: return loginUsertag
+        default: return ""
+        }
     }
 
     private let titleGradient = LinearGradient(
@@ -183,16 +230,13 @@ private struct OnboardingV3ProgressSheet: View {
                     Circle()
                         .fill(AppTheme.purpleCyanGradient)
                         .frame(width: 64, height: 64)
-                    Image(systemName: "key.fill")
-                        .font(.system(size: 26, weight: .medium))
-                        .rotationEffect(.degrees(-45))
-                        .foregroundColor(.white)
+                    onboardingV3Icon("onboarding-v3-icon-key", size: 30, color: .white)
                 }
 
                 VStack(spacing: 2) {
                     Text("You're almost in")
-                    if showsUsertag {
-                        Text("@\(usertag)")
+                    if !displayedUsertag.isEmpty {
+                        Text("@\(displayedUsertag)")
                     }
                 }
                 .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
@@ -228,9 +272,11 @@ private struct OnboardingV3ProgressSheet: View {
 
             switch state {
             case .done:
-                Image(systemName: "checkmark.shield.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#56E79D"))
+                onboardingV3Icon(
+                    "onboarding-v3-icon-shield-check",
+                    size: 20,
+                    color: Color(hex: "#56E79D")
+                )
             case .active:
                 ProgressView()
                     .progressViewStyle(CircularProgressViewStyle(tint: .white))
@@ -250,14 +296,16 @@ private struct OnboardingV3ProgressSheet: View {
 
 // MARK: - Account picker bottom sheet
 
-/// "Choose your account" sheet (Figma 6987:10671) — one row per usertag saved
-/// in the synced Keychain passkey-identity map, newest first. The footer
-/// ("Show all passkeys") is the escape hatch for credentials the map is
-/// missing: it triggers a login with no credential constraint, so the iOS
-/// passkey sheet lists every passkey registered to the app.
+/// "Pick an account to continue" sheet (Figma 6987:10671) — one row per usertag saved
+/// in the synced Keychain passkey-identity map, newest first. Below them an
+/// "or" divider precedes a "Type @tag manually" row (for accounts not in the
+/// map), and the footer ("Show passkeys") is the last-resort escape hatch: it
+/// triggers a login with no credential constraint, so the iOS passkey sheet
+/// lists every passkey registered to the app.
 private struct OnboardingV3AccountPickerSheet: View {
     let usertags: [String]
     let onSelect: (String) -> Void
+    let onTypeTagManually: () -> Void
     let onShowAllPasskeys: () -> Void
 
     private let tagGradient = LinearGradient(
@@ -277,54 +325,49 @@ private struct OnboardingV3AccountPickerSheet: View {
                     Circle()
                         .fill(AppTheme.purpleCyanGradient)
                         .frame(width: 64, height: 64)
-                    Image(systemName: "person.fill.checkmark")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(.white)
+                    onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
                 }
 
-                Text("Choose your account")
+                Text("Pick an account to continue")
                     .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
                     .tracking(0.3)
-                    .foregroundColor(.white)
+                    .foregroundStyle(tagGradient)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             VStack(spacing: 8) {
                 ForEach(usertags, id: \.self) { tag in
-                    Button(action: { onSelect(tag) }) {
-                        HStack {
-                            HStack(spacing: 0) {
-                                Text("@\(tag)")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundStyle(tagGradient)
-                                Text(".zk.money")
-                                    .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                                    .tracking(0.3)
-                                    .foregroundColor(AppTheme.secondaryText)
-                            }
-
-                            Spacer(minLength: 0)
-
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(Color.white.opacity(0.4))
+                    pickerRow(action: { onSelect(tag) }) {
+                        HStack(spacing: 0) {
+                            Text("@\(tag)")
+                                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                .tracking(0.3)
+                                .foregroundStyle(tagGradient)
+                            Text(".zk.money")
+                                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                                .tracking(0.3)
+                                .foregroundColor(AppTheme.secondaryText)
                         }
-                        .padding(12)
-                        .frame(minHeight: 48)
-                        .background(Color.white.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .buttonStyle(.plain)
+                }
+
+                orDivider
+
+                pickerRow(action: onTypeTagManually) {
+                    Text("Type @tag manually")
+                        .font(.scaledSen(18, weight: .medium, relativeTo: .body))
+                        .tracking(0.3)
+                        .foregroundStyle(tagGradient)
                 }
 
                 Button(action: onShowAllPasskeys) {
-                    (Text("Don't see your account? ")
+                    (Text("Can't find your account? ")
+                        .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
                         .foregroundColor(AppTheme.secondaryText)
-                        + Text("Show all passkeys")
-                            .foregroundColor(.white)
-                            .underline())
-                        .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                        + Text("Show passkeys")
+                            .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
+                            .foregroundColor(.white))
                 }
                 .buttonStyle(.plain)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -335,6 +378,50 @@ private struct OnboardingV3AccountPickerSheet: View {
         .background(Color(hex: "#212121"))
         .clipShape(RoundedRectangle(cornerRadius: 24))
         .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+    }
+
+    /// A tappable list row: leading content + trailing chevron, on the standard
+    /// translucent card surface.
+    private func pickerRow<Content: View>(
+        action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            HStack {
+                content()
+                Spacer(minLength: 0)
+                // Chevron is tall + narrow (≈5×8), so it's sized by height
+                // rather than the square-frame helper used for other glyphs.
+                Image("onboarding-v3-icon-chevron-right", bundle: NativeUIBundle.bundle)
+                    .renderingMode(.template)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 6, height: 10)
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+            .padding(12)
+            .frame(minHeight: 48)
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var orDivider: some View {
+        HStack(spacing: 24) {
+            line
+            Text("or")
+                .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                .foregroundColor(AppTheme.secondaryText)
+            line
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var line: some View {
+        Rectangle()
+            .fill(Color.white.opacity(0.1))
+            .frame(height: 1)
     }
 }
 
@@ -367,9 +454,7 @@ private struct OnboardingV3IntroSheet: View {
                     Circle()
                         .fill(AppTheme.purpleCyanGradient)
                         .frame(width: 64, height: 64)
-                    Image(systemName: "person.fill.checkmark")
-                        .font(.system(size: 24, weight: .medium))
-                        .foregroundColor(.white)
+                    onboardingV3Icon("onboarding-v3-icon-user-follow", size: 30, color: .white)
                 }
 
                 Text("Welcome\n@\(usertag)")
@@ -381,11 +466,11 @@ private struct OnboardingV3IntroSheet: View {
 
             VStack(spacing: 16) {
                 infoRow(
-                    icon: "key.fill",
+                    icon: "onboarding-v3-icon-key",
                     text: "Create your account with passkeys."
                 )
                 infoRow(
-                    icon: "square.and.arrow.down",
+                    icon: "onboarding-v3-icon-install",
                     text: "Backed up automatically via iCloud. Nothing to write down or remember."
                 )
             }
@@ -408,10 +493,7 @@ private struct OnboardingV3IntroSheet: View {
 
     private func infoRow(icon: String, text: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundColor(.white)
-                .frame(width: 20, height: 20)
+            onboardingV3Icon(icon, size: 20, color: .white)
 
             Text(text)
                 .font(.scaledSen(12, weight: .medium, relativeTo: .footnote))
@@ -420,6 +502,172 @@ private struct OnboardingV3IntroSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 4)
+    }
+}
+
+// MARK: - Manual @tag entry bottom sheet
+
+/// "Search account by typing your @tag" sheet (Figma 7434:3744) — manual
+/// log-in for an account missing from the saved picker list. The "@" prefix and
+/// ".zk.money" suffix are fixed affixes, so only the tag itself is typed;
+/// "Continue" stays disabled until something is entered. The actual passkey
+/// lookup for the typed tag is stubbed in React for now.
+private struct OnboardingV3TypeTagSheet: View {
+    let onContinue: (String) -> Void
+    let onShowAllPasskeys: () -> Void
+
+    @State private var tag: String = ""
+    @FocusState private var fieldFocused: Bool
+
+    private let titleGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    private var trimmedTag: String {
+        var t = tag.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Tolerate a leading "@" the user types despite the fixed prefix.
+        if t.hasPrefix("@") { t.removeFirst() }
+        return t
+    }
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    onboardingV3Icon("onboarding-v3-icon-user-search", size: 30, color: .white)
+                }
+
+                Text("Search account by typing your @tag")
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundStyle(titleGradient)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 250)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Your tag")
+                    .font(.scaledSen(12, weight: .medium, relativeTo: .footnote))
+                    .foregroundColor(AppTheme.secondaryText)
+
+                HStack(spacing: 0) {
+                    Text("@")
+                        .foregroundColor(AppTheme.primaryText)
+                    TextField("tag", text: $tag)
+                        .focused($fieldFocused)
+                        .foregroundColor(AppTheme.primaryText)
+                        .tint(AppTheme.primaryText)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+                    Spacer(minLength: 4)
+                    Text(".zk.money")
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+                .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                .padding(12)
+                .frame(maxWidth: .infinity)
+                .background(Color.white.opacity(0.05))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            PrimaryGradientButton(
+                title: "Continue",
+                isDisabled: trimmedTag.isEmpty
+            ) { submit() }
+
+            Button(action: onShowAllPasskeys) {
+                (Text("Can't find your account? ")
+                    .font(.scaledSen(12, weight: .regular, relativeTo: .footnote))
+                    .foregroundColor(AppTheme.secondaryText)
+                    + Text("Show passkeys")
+                        .font(.scaledSen(12, weight: .bold, relativeTo: .footnote))
+                        .foregroundColor(.white))
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, minHeight: 44)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+        // Delay focus past the sheet's present transition (0.25s) — requesting
+        // it mid-animation drops the request and the keyboard never raises.
+        // Same workaround as EditTagSheet / AddContactSheet / AddressEntrySheet.
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { fieldFocused = true }
+        }
+    }
+
+    private func submit() {
+        let t = trimmedTag
+        guard !t.isEmpty else { return }
+        onContinue(t)
+    }
+}
+
+// MARK: - No-account-found bottom sheet
+
+/// "No account found" sheet (Figma 7434:4027) — shown when a manually-typed
+/// @tag has no passkey on this device. "Claim your tag" starts account creation.
+private struct OnboardingV3NoAccountFoundSheet: View {
+    let onClaimTag: () -> Void
+
+    private let titleGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    onboardingV3Icon("onboarding-v3-icon-user-shared", size: 30, color: .white)
+                }
+
+                Text("No account found")
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundStyle(titleGradient)
+                    .multilineTextAlignment(.center)
+
+                Text("We couldn't find a saved account on this device.")
+                    .font(.scaledSen(16, weight: .regular, relativeTo: .body))
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            PrimaryGradientButton(
+                title: "Claim your tag",
+                trailingAsset: "onboarding-v3-icon-share-box"
+            ) { onClaimTag() }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
     }
 }
 
@@ -484,6 +732,7 @@ private struct OnboardingV3IntroSheet: View {
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
         onSelectAccount: { print("select \($0)") },
+        onTypeTagManually: { print("type tag manually") },
         onDismissAccountPicker: { print("dismiss") },
         onShowAllPasskeys: { print("show all passkeys") }
     )
@@ -492,7 +741,32 @@ private struct OnboardingV3IntroSheet: View {
 #Preview("Logging in") {
     let vm = OnboardingV3WelcomeViewModel()
     vm.usertag = "honktheg00se"
+    vm.loginUsertag = "honktheg00se"
     vm.savedUsertags = ["honktheg00se"]
     vm.phase = .loggingIn
     return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Type tag manually") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.savedUsertags = ["honktheg00se", "cyphergirl"]
+    vm.phase = .typeTag
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onSubmitTag: { print("submit \($0)") },
+        onDismissAccountPicker: { print("dismiss") },
+        onShowAllPasskeys: { print("show all passkeys") }
+    )
+}
+
+#Preview("No account found") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .noAccountFound
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onClaimTag: { print("claim tag") },
+        onDismissAccountPicker: { print("dismiss") }
+    )
 }
