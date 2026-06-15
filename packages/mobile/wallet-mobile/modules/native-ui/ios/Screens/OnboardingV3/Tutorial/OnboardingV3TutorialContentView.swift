@@ -1,14 +1,14 @@
 import SwiftUI
 
 private struct OnboardingV3Slide {
+    let imageName: String
     let title: String
-    let body: String
 }
 
-/// Post-onboarding tutorial carousel (Figma 7006:11992 / 7006:12034 / 7006:12068).
+/// Post-onboarding tutorial carousel (Figma 7227:1366 / 7006:11992 / 7006:12034).
 /// The active indicator pill fills over 5s then auto-advances; any manual
 /// navigation (swipe, indicator tap, Next button) permanently disables
-/// auto-advance. The last slide never auto-exits — only "Get started!" does.
+/// auto-advance. The last slide never auto-exits — only "Let's go!" does.
 struct OnboardingV3TutorialContentView: View {
     @ObservedObject var viewModel: OnboardingV3TutorialViewModel
     var onComplete: (() -> Void)?
@@ -22,16 +22,16 @@ struct OnboardingV3TutorialContentView: View {
 
     private let slides: [OnboardingV3Slide] = [
         OnboardingV3Slide(
-            title: "The first private\nspending account",
-            body: "Only you can see your balance and transactions. Not the blockchain, not anyone."
+            imageName: "onboarding-v3-shield",
+            title: "Your @tag is public, but not your money"
         ),
         OnboardingV3Slide(
-            title: "You own and\ncontrol your assets",
-            body: "Full ownership of your funds. No freezes, no limits, no permission needed."
+            imageName: "onboarding-v3-lock",
+            title: "Privacy by default in every payment"
         ),
         OnboardingV3Slide(
-            title: "Get your first\nfunds in",
-            body: "The fastest way to get started, ask a friend or receive from a wallet you already have."
+            imageName: "onboarding-v3-lock",
+            title: "Privacy by default in every payment"
         ),
     ]
 
@@ -57,56 +57,48 @@ struct OnboardingV3TutorialContentView: View {
                 Spacer(minLength: 0)
 
                 VStack(spacing: 24) {
+                    // `.id(index)` + `.transition` wrap the image AND the text so
+                    // both crossfade together on slide changes — slides now use
+                    // distinct images (shield vs lock), so a swap that skipped the
+                    // image would hard-cut it while the text faded.
                     VStack(spacing: 12) {
-                        Image("onboarding-v3-lock", bundle: NativeUIBundle.bundle)
+                        Image(slides[index].imageName, bundle: NativeUIBundle.bundle)
                             .resizable()
                             .aspectRatio(contentMode: .fit)
                             .frame(width: 268)
 
                         VStack(spacing: 12) {
                             Text(slides[index].title)
-                                .font(.scaledSen(38, weight: .semibold, relativeTo: .largeTitle))
+                                .font(.scaledSen(32, weight: .semibold, relativeTo: .largeTitle))
                                 .tracking(0.3)
                                 .foregroundStyle(titleGradient)
                                 .multilineTextAlignment(.center)
                                 .lineSpacing(2)
                                 .fixedSize(horizontal: false, vertical: true)
 
-                            Text(slides[index].body)
+                            bodyText(for: index)
                                 .font(.scaledSen(18, weight: .regular, relativeTo: .body))
-                                .foregroundColor(AppTheme.secondaryText)
                                 .multilineTextAlignment(.center)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .padding(.horizontal, 24)
+                                .padding(.horizontal, 12)
                         }
-                        .id(index)
-                        .transition(.opacity)
                     }
+                    .id(index)
+                    .transition(.opacity)
 
                     indicators
                 }
 
                 Spacer(minLength: 0)
 
-                VStack(spacing: 24) {
-                    PrimaryGradientButton(
-                        title: isLast ? "Get started!" : "Next",
-                        trailingIcon: isLast ? nil : "arrow.right"
-                    ) {
-                        if isLast {
-                            onComplete?()
-                        } else {
-                            manualGo(to: index + 1)
-                        }
-                    }
-
-                    if !isLast {
-                        Button(action: { onComplete?() }) {
-                            Text("Skip")
-                                .font(.scaledSen(12, weight: .regular, relativeTo: .caption))
-                                .foregroundColor(Color(hex: "#FDFDFD"))
-                                .padding(.vertical, 4)
-                        }
+                PrimaryGradientButton(
+                    title: isLast ? "Let's go!" : "Next",
+                    trailingIcon: isLast ? nil : "arrow.right"
+                ) {
+                    if isLast {
+                        onComplete?()
+                    } else {
+                        manualGo(to: index + 1)
                     }
                 }
                 .frame(width: 354)
@@ -168,6 +160,26 @@ struct OnboardingV3TutorialContentView: View {
         guard target >= 0, target < slides.count, target != index else { return }
         index = target
     }
+
+    /// Slide bodies. The first names the user's public address with the
+    /// "@<tag>.zk.money" run emphasized in white; the rest are plain secondary
+    /// text. Built as concatenated `Text` so the mid-sentence emphasis flows
+    /// with wrapping.
+    private func bodyText(for i: Int) -> Text {
+        switch i {
+        case 0:
+            return Text("Anyone can send to ").foregroundColor(AppTheme.secondaryText)
+                + Text("@\(viewModel.usertag).zk.money").foregroundColor(.white)
+                + Text(", but no one can see the amount, or who sent it.")
+                    .foregroundColor(AppTheme.secondaryText)
+        case 1:
+            return Text("We guarantee full privacy by generating a fresh address for each new payment.")
+                .foregroundColor(AppTheme.secondaryText)
+        default:
+            return Text("Only you and the sender can see a transaction. Not the blockchain. Not us.")
+                .foregroundColor(AppTheme.secondaryText)
+        }
+    }
 }
 
 private struct IndicatorPill: View {
@@ -189,8 +201,10 @@ private struct IndicatorPill: View {
 // MARK: - Previews
 
 #Preview {
-    OnboardingV3TutorialContentView(
-        viewModel: OnboardingV3TutorialViewModel(),
+    let vm = OnboardingV3TutorialViewModel()
+    vm.usertag = "honktheg00se"
+    return OnboardingV3TutorialContentView(
+        viewModel: vm,
         onComplete: { print("complete") }
     )
 }

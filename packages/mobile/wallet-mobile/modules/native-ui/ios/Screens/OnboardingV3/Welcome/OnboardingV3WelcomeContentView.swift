@@ -1,29 +1,36 @@
 import SwiftUI
 
-/// New-onboarding welcome screen (Figma 6987:10917 / 6987:11037 / 6986:10565;
-/// log-in flow 6987:10650 / 6987:10671 / 6999:11183).
-/// Shows the pre-generated random usertag and drives the single "Let's go"
-/// button: React opens the account picker when `savedUsertags` is non-empty
-/// (log back in) and creates a fresh passkey otherwise. `phase != .idle` dims
-/// the screen and presents a dark bottom sheet — the account picker for
-/// `.chooseAccount`, the progress sheet otherwise (the iOS passkey system
-/// sheet renders on top of it during `creatingAccount` / `loggingIn`). When
-/// `savedUsertags` is non-empty the tag pill is also hidden: we won't create
-/// a fresh tag, so we don't promise one.
+/// New-onboarding welcome screen (Figma 6987:10917 — welcome; 7434:2461 —
+/// create-account explainer sheet; 6986:10565 — progress sheet; log-in flow
+/// 6987:10671). Drives the single "Get started" button: React opens the
+/// account picker when `savedUsertags` is non-empty (log back in) and shows
+/// the create-account explainer sheet otherwise. `phase != .idle` dims the
+/// screen and presents a dark bottom sheet — the account picker for
+/// `.chooseAccount`, the explainer sheet for `.introCreate` / `.creatingAccount`
+/// (the iOS passkey system sheet renders on top of it during creation), and
+/// the progress sheet for `.preparingWallet` / `.loggingIn`. The usertag is no
+/// longer shown on the welcome screen itself — it lives in the sheets instead.
 struct OnboardingV3WelcomeContentView: View {
     @ObservedObject var viewModel: OnboardingV3WelcomeViewModel
     var onLetsGo: (() -> Void)?
+    var onCreateAccount: (() -> Void)?
     var onSelectAccount: ((String) -> Void)?
     var onDismissAccountPicker: (() -> Void)?
     var onShowAllPasskeys: (() -> Void)?
 
     private var isBusy: Bool {
         switch viewModel.phase {
-        case .creatingAccount, .preparingWallet, .loggingIn:
+        case .introCreate, .creatingAccount, .preparingWallet, .loggingIn:
             return true
         case .idle, .chooseAccount:
             return false
         }
+    }
+
+    /// Backdrop tap dismisses the two idle-dismissible sheets (the account
+    /// picker and the create-account explainer); the busy sheets ignore it.
+    private var backdropIsDismissible: Bool {
+        viewModel.phase == .chooseAccount || viewModel.phase == .introCreate
     }
 
     private let titleGradient = LinearGradient(
@@ -46,42 +53,23 @@ struct OnboardingV3WelcomeContentView: View {
                 Spacer(minLength: 0)
 
                 VStack(spacing: 24) {
-                    VStack(spacing: 10) {
-                        Text("Private Beta")
-                            .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
-                            .foregroundColor(AppTheme.secondaryText)
+                    Text("YOU'RE ONE OF THE FIRST USERS!")
+                        .font(.scaledSen(48, weight: .bold, relativeTo: .largeTitle))
+                        .tracking(-1.2)
+                        .foregroundStyle(titleGradient)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
 
-                        Text("YOU'RE ONE OF THE FIRST USERS!")
-                            .font(.scaledSen(48, weight: .bold, relativeTo: .largeTitle))
-                            .tracking(-1.2)
-                            .foregroundStyle(titleGradient)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    VStack(spacing: 12) {
-                        Image("onboarding-v3-lock", bundle: NativeUIBundle.bundle)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 268)
-
-                        VStack(spacing: 12) {
-                            Text("Start using private payments")
-                                .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
-                                .foregroundColor(AppTheme.secondaryText)
-
-                            tagPill
-                        }
-                        // Hidden (not removed) when saved accounts exist so the
-                        // layout matches the design's opacity-0 tag node.
-                        .opacity(viewModel.savedUsertags.isEmpty ? 1 : 0)
-                    }
+                    Image("onboarding-v3-tag-lock", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 268)
                 }
 
                 Spacer(minLength: 0)
 
                 PrimaryGradientButton(
-                    title: "Let's go",
+                    title: "Get started",
                     trailingIcon: "arrow.right",
                     isLoading: isBusy
                 ) { onLetsGo?() }
@@ -95,12 +83,13 @@ struct OnboardingV3WelcomeContentView: View {
                     .ignoresSafeArea()
                     .transition(.opacity)
                     .onTapGesture {
-                        if viewModel.phase == .chooseAccount { onDismissAccountPicker?() }
+                        if backdropIsDismissible { onDismissAccountPicker?() }
                     }
 
                 VStack {
                     Spacer()
-                    if viewModel.phase == .chooseAccount {
+                    switch viewModel.phase {
+                    case .chooseAccount:
                         OnboardingV3AccountPickerSheet(
                             usertags: viewModel.savedUsertags,
                             onSelect: { onSelectAccount?($0) },
@@ -108,10 +97,21 @@ struct OnboardingV3WelcomeContentView: View {
                         )
                         .padding(.horizontal, 24)
                         .padding(.bottom, 32)
-                    } else {
-                        OnboardingV3ProgressSheet(phase: viewModel.phase)
-                            .padding(.horizontal, 24)
-                            .padding(.bottom, 32)
+                    case .introCreate, .creatingAccount:
+                        OnboardingV3IntroSheet(
+                            usertag: viewModel.usertag,
+                            isCreating: viewModel.phase == .creatingAccount,
+                            onCreateAccount: { onCreateAccount?() }
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
+                    default:
+                        OnboardingV3ProgressSheet(
+                            phase: viewModel.phase,
+                            usertag: viewModel.usertag
+                        )
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 32)
                     }
                 }
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -136,30 +136,16 @@ struct OnboardingV3WelcomeContentView: View {
         .animation(.easeInOut(duration: 0.25), value: viewModel.phase)
         .colorScheme(.dark)
     }
-
-    private var tagPill: some View {
-        HStack(spacing: 0) {
-            Text("@\(viewModel.usertag)")
-                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                .tracking(0.3)
-                .foregroundStyle(titleGradient)
-            Text(".zk.money")
-                .font(.scaledSen(18, weight: .medium, relativeTo: .body))
-                .tracking(0.3)
-                .foregroundColor(AppTheme.secondaryText)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 2)
-        .background(Color(hex: "#FDFDFD").opacity(0.03))
-        .clipShape(Capsule())
-        .shadow(color: Color.black.opacity(0.1), radius: 5.45, x: 0, y: 0)
-    }
 }
 
 // MARK: - Progress bottom sheet
 
 private struct OnboardingV3ProgressSheet: View {
     let phase: OnboardingV3Phase
+    /// Appended as a second title line on the creation flow ("You're almost
+    /// in\n@<tag>"). Empty on the log-in flow, where the welcome VM holds the
+    /// freshly-generated tag rather than the account being logged into.
+    var usertag: String = ""
 
     private enum RowState {
         case pending
@@ -167,14 +153,18 @@ private struct OnboardingV3ProgressSheet: View {
         case done
     }
 
-    private var title: String {
-        phase == .creatingAccount ? "Claim your account" : "You're almost in"
+    private var showsUsertag: Bool {
+        phase == .preparingWallet && !usertag.isEmpty
     }
+
+    private let titleGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
 
     private var rows: [(label: String, state: RowState)] {
         switch phase {
-        case .creatingAccount:
-            return [("Create account", .active), ("Loading your profile", .pending)]
         case .loggingIn:
             return [("Account found", .done), ("Preparing your wallet", .active)]
         default:
@@ -199,11 +189,16 @@ private struct OnboardingV3ProgressSheet: View {
                         .foregroundColor(.white)
                 }
 
-                Text(title)
-                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                    .tracking(0.3)
-                    .foregroundColor(.white)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: 2) {
+                    Text("You're almost in")
+                    if showsUsertag {
+                        Text("@\(usertag)")
+                    }
+                }
+                .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                .tracking(0.3)
+                .foregroundStyle(titleGradient)
+                .multilineTextAlignment(.center)
             }
 
             VStack(spacing: 8) {
@@ -233,7 +228,7 @@ private struct OnboardingV3ProgressSheet: View {
 
             switch state {
             case .done:
-                Image(systemName: "checkmark.seal.fill")
+                Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundColor(Color(hex: "#56E79D"))
             case .active:
@@ -343,6 +338,91 @@ private struct OnboardingV3AccountPickerSheet: View {
     }
 }
 
+// MARK: - Create-account explainer bottom sheet
+
+/// "Welcome @<tag>" sheet (Figma 7434:2461) shown after "Get started" on a
+/// fresh install, BEFORE the iOS passkey system sheet — it explains what the
+/// system sheet is about to do (passkey + iCloud backup). Its "Create account"
+/// button starts the real creation flow; once that's in flight (`isCreating`)
+/// the button shows a spinner while the system sheet comes up on top.
+private struct OnboardingV3IntroSheet: View {
+    let usertag: String
+    let isCreating: Bool
+    let onCreateAccount: () -> Void
+
+    private let titleGradient = LinearGradient(
+        colors: [Color.white, Color(hex: "#DEDEDE")],
+        startPoint: .bottomLeading,
+        endPoint: .topTrailing
+    )
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "person.fill.checkmark")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundColor(.white)
+                }
+
+                Text("Welcome\n@\(usertag)")
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundStyle(titleGradient)
+                    .multilineTextAlignment(.center)
+            }
+
+            VStack(spacing: 16) {
+                infoRow(
+                    icon: "key.fill",
+                    text: "Create your account with passkeys."
+                )
+                infoRow(
+                    icon: "square.and.arrow.down",
+                    text: "Backed up automatically via iCloud. Nothing to write down or remember."
+                )
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            PrimaryGradientButton(
+                title: "Create account",
+                isLoading: isCreating
+            ) { onCreateAccount() }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+    }
+
+    private func infoRow(icon: String, text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 16, weight: .medium))
+                .foregroundColor(.white)
+                .frame(width: 20, height: 20)
+
+            Text(text)
+                .font(.scaledSen(12, weight: .medium, relativeTo: .footnote))
+                .foregroundColor(AppTheme.primaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.vertical, 4)
+    }
+}
+
 // MARK: - Previews
 
 #Preview("Idle") {
@@ -351,6 +431,17 @@ private struct OnboardingV3AccountPickerSheet: View {
     return OnboardingV3WelcomeContentView(
         viewModel: vm,
         onLetsGo: { print("lets_go") }
+    )
+}
+
+#Preview("Intro explainer") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.phase = .introCreate
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onCreateAccount: { print("create_account") },
+        onDismissAccountPicker: { print("dismiss") }
     )
 }
 

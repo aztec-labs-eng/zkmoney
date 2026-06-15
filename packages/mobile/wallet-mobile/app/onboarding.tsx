@@ -40,11 +40,12 @@ export default function OnboardingScreen() {
   const [errorMessage, setErrorMessage] = useState("")
   const [usertag, setUsertag] = useState(generateRandomTag)
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
-  // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
+  // Survives a failed tag claim so retrying "Get started" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
 
-  // Saved logins from the iCloud-synced Keychain passkey-identity map,
-  // newest first. Non-empty hides the tag pill and enables the picker.
+  // Saved logins from the iCloud-synced Keychain passkey-identity map, newest
+  // first. Non-empty makes "Get started" open the log-in picker instead of the
+  // create-account explainer.
   useEffect(() => {
     let cancelled = false
     PasskeyIdentityMapStore.get()
@@ -69,10 +70,10 @@ export default function OnboardingScreen() {
     }
   }, [])
 
-  // Passkey creation + tag claim. Reached via "Let's go" on a fresh install,
-  // and via shake-to-create (below) when saved logins exist. A half-finished
-  // attempt (passkey created, claim failed) resumes through accountRef instead
-  // of minting a second passkey.
+  // Passkey creation + tag claim. Reached via the explainer sheet's "Create
+  // account" button on a fresh install, and via shake-to-create (below) when
+  // saved logins exist. A half-finished attempt (passkey created, claim failed)
+  // resumes through accountRef instead of minting a second passkey.
   const startCreationFlow = useCallback(async () => {
     setErrorMessage("")
     try {
@@ -146,7 +147,7 @@ export default function OnboardingScreen() {
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
     setErrorMessage("")
-    // Saved logins exist: "Let's go" means "log back in" — open the account
+    // Saved logins exist: "Get started" means "log back in" — open the account
     // picker instead of creating a fresh passkey. (accountRef is only set by
     // the creation flow, which the button can't reach while accounts are
     // saved, but guard anyway so a half-finished creation retry keeps
@@ -155,8 +156,21 @@ export default function OnboardingScreen() {
       setPhase("chooseAccount")
       return
     }
-    await startCreationFlow()
+    // Resume a half-finished creation (passkey already minted, claim failed)
+    // straight away — the explainer is only for the first attempt.
+    if (accountRef.current) {
+      await startCreationFlow()
+      return
+    }
+    // Fresh creation: show the explainer sheet first. Its "Create account"
+    // button (handleCreateAccount) is what actually starts passkey creation.
+    setPhase("introCreate")
   }, [phase, savedAccounts, startCreationFlow])
+
+  const handleCreateAccount = useCallback(async () => {
+    if (phase !== "introCreate") return
+    await startCreationFlow()
+  }, [phase, startCreationFlow])
 
   // Private-beta escape hatch: with saved logins the welcome screen only
   // offers login, so fresh passkey creation is unreachable from the UI.
@@ -170,8 +184,10 @@ export default function OnboardingScreen() {
 
   useShakeOverride(step === "welcome" && savedAccounts.length > 0 ? handleShakeToCreate : null)
 
-  const handleDismissAccountPicker = useCallback(() => {
-    if (phase === "chooseAccount") setPhase("idle")
+  // Backdrop tap on a dismissible sheet (the account picker or the
+  // create-account explainer) returns to the bare welcome screen.
+  const handleDismissSheet = useCallback(() => {
+    if (phase === "chooseAccount" || phase === "introCreate") setPhase("idle")
   }, [phase])
 
   const handleSelectAccount = useCallback(
@@ -288,8 +304,9 @@ export default function OnboardingScreen() {
           phase={phase}
           errorMessage={errorMessage}
           onLetsGo={handleLetsGo}
+          onCreateAccount={handleCreateAccount}
           onSelectAccount={handleSelectAccount}
-          onDismissAccountPicker={handleDismissAccountPicker}
+          onDismissAccountPicker={handleDismissSheet}
           onShowAllPasskeys={handleShowAllPasskeys}
         />
       )}
@@ -297,6 +314,7 @@ export default function OnboardingScreen() {
       {step === "tutorial" && (
         <NativeOnboardingV3TutorialView
           style={StyleSheet.absoluteFill}
+          usertag={usertag}
           onComplete={handleComplete}
         />
       )}

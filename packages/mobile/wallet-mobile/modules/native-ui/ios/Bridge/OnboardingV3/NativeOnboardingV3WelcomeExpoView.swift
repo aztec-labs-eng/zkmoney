@@ -6,6 +6,7 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     private var hostingController: UIHostingController<OnboardingV3WelcomeContentView>?
 
     let onLetsGo = EventDispatcher()
+    let onCreateAccount = EventDispatcher()
     let onSelectAccount = EventDispatcher()
     let onDismissAccountPicker = EventDispatcher()
     let onShowAllPasskeys = EventDispatcher()
@@ -16,6 +17,7 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
             let contentView = OnboardingV3WelcomeContentView(
                 viewModel: viewModel,
                 onLetsGo: { [weak self] in self?.onLetsGo() },
+                onCreateAccount: { [weak self] in self?.onCreateAccount() },
                 onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() },
                 onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() }

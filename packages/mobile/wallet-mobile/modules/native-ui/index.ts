@@ -590,25 +590,36 @@ export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
 export type OnboardingV3Phase =
   | "idle"
   | "chooseAccount"
+  | "introCreate"
   | "creatingAccount"
   | "preparingWallet"
   | "loggingIn"
 
 export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
-  /** Tag without leading `@`; rendered as `@<usertag>.zk.money`. */
+  /**
+   * Tag without leading `@`. No longer shown on the welcome screen itself;
+   * surfaced in the create-account explainer ("Welcome @<usertag>") and the
+   * progress sheet ("You're almost in @<usertag>").
+   */
   usertag: string
   /**
    * Usertags saved in the Keychain passkey-identity map, newest first.
-   * Non-empty hides the tag pill and populates the log-in account picker;
-   * "Let's go" then logs in (React opens the picker) instead of creating.
+   * Non-empty makes "Get started" open the log-in account picker instead of
+   * the create-account explainer sheet.
    */
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
+  /** Fired by "Get started" — React opens the picker (saved logins) or the explainer sheet. */
   onLetsGo?: () => void
+  /** Fired by the explainer sheet's "Create account" button — starts passkey creation. */
+  onCreateAccount?: () => void
   /** Fired when a row in the "Choose your account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
-  /** Fired when the dimmed backdrop behind the account picker is tapped. */
+  /**
+   * Fired when the dimmed backdrop behind a dismissible sheet (the account
+   * picker or the create-account explainer) is tapped.
+   */
   onDismissAccountPicker?: () => void
   /**
    * Fired by the picker's "Show all passkeys" footer — the escape hatch for
@@ -622,7 +633,9 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
 
 export interface NativeOnboardingV3TutorialViewProps extends ViewProps {
-  /** Fired by "Get started!" on the last slide AND by "Skip". */
+  /** Tag without leading `@`; named on the first slide ("Anyone can send to @<usertag>.zk.money…"). */
+  usertag: string
+  /** Fired by "Let's go!" on the last slide. */
   onComplete?: () => void
 }
 

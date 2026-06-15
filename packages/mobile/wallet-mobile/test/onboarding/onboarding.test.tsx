@@ -151,6 +151,9 @@ vi.mock("../../modules/native-ui", () => ({
       <button data-testid="lets-go" onClick={props.onLetsGo}>
         lets go
       </button>
+      <button data-testid="create-account" onClick={props.onCreateAccount}>
+        create account
+      </button>
       <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
         dismiss
       </button>
@@ -329,7 +332,11 @@ describe("OnboardingScreen tag registration", () => {
     render(<OnboardingScreen />)
     expect(screen.getByTestId("welcome-usertag").textContent).toBe("honk-goose")
 
+    // "Get started" first opens the explainer sheet; "Create account" there
+    // starts the real passkey + claim flow.
     fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
@@ -398,6 +405,7 @@ describe("OnboardingScreen tag registration", () => {
     expect(screen.getByTestId("welcome-usertag").textContent).toBe("used-tag")
 
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
@@ -441,6 +449,7 @@ describe("OnboardingScreen tag registration", () => {
 
     render(<OnboardingScreen />)
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() =>
       expect(screen.getByTestId("welcome-error").textContent).toBe(
@@ -452,6 +461,7 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
 
     // A tag frees up; retrying claims it WITHOUT a second passkey creation.
+    // The half-finished passkey is resumed directly, skipping the explainer.
     mocks.lookupResults.set("used-tag", false)
     fireEvent.click(screen.getByTestId("lets-go"))
 
@@ -660,6 +670,7 @@ describe("OnboardingScreen login flow", () => {
     render(<OnboardingScreen />)
 
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
     expect(mocks.createAccount).toHaveBeenCalledWith(
@@ -668,6 +679,38 @@ describe("OnboardingScreen login flow", () => {
       expect.any(Function),
       "@honk-goose",
     )
+  })
+
+  it("dismissing the create-account explainer returns to the welcome screen and re-arms it", async () => {
+    render(<OnboardingScreen />)
+
+    // No saved accounts: "Get started" opens the explainer, not the picker.
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+
+    // Backdrop tap dismisses the explainer without creating a passkey.
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // ...and "Get started" still re-opens it.
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("ignores a second Create account tap once creation is underway", async () => {
+    render(<OnboardingScreen />)
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    // Two taps back-to-back: the first advances to creatingAccount, the second
+    // is a no-op (handleCreateAccount only fires while phase === introCreate),
+    // so exactly one passkey is minted.
+    fireEvent.click(screen.getByTestId("create-account"))
+    fireEvent.click(screen.getByTestId("create-account"))
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledTimes(1)
   })
 
   it("never creates a passkey while saved accounts exist; dismissing the picker re-arms it", async () => {
