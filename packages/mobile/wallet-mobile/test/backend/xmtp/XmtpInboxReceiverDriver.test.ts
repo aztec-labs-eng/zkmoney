@@ -260,7 +260,10 @@ describe("XmtpInboxReceiverDriver", () => {
       let processCalls = 0
 
       const conv: FakeConversation = { id: "convA", messages: [transferMsg("m1", 100)] }
-      const xmtp: XmtpClientManagerLike = {
+      // Minimal hand-rolled manager: only the methods pollOnce's full sweep
+      // touches. Cast through `unknown` (the streaming methods on the interface
+      // aren't exercised here), matching the partial-fake pattern below.
+      const xmtp = {
         isReady: () => true,
         get installationId() {
           return "install-A"
@@ -269,9 +272,9 @@ describe("XmtpInboxReceiverDriver", () => {
           listCalls += 1
           return [toSdkConversation(conv)]
         },
-        messagesAfter: async (c, sentNs) =>
+        messagesAfter: async (_c: any, sentNs: number) =>
           conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
-      }
+      } as unknown as XmtpClientManagerLike
       const receiver: TransferReceiverLike = {
         processMessage: async () => {
           processCalls += 1
@@ -488,7 +491,7 @@ describe("XmtpInboxReceiverDriver", () => {
     })
 
     it("treats consentState throw as unknown (eligible)", async () => {
-      const xmtp: XmtpClientManagerLike = {
+      const xmtp = {
         isReady: () => true,
         get installationId() {
           return "install-A"
@@ -502,7 +505,7 @@ describe("XmtpInboxReceiverDriver", () => {
           } as any,
         ],
         messagesAfter: async () => [toSdkMessage(transferMsg("m1", 100))],
-      }
+      } as unknown as XmtpClientManagerLike
       const receiver: TransferReceiverLike = {
         processMessage: vi.fn(async () => ({
           status: "accepted" as const,

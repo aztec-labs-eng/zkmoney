@@ -288,16 +288,24 @@ export class XmtpInboxReceiverDriver {
    * gets back the running cycle's promise rather than starting a second one.
    */
   async pollOnce(): Promise<void> {
-    if (this.running) return
-    const gen = this.beginConsumer("pollOnce")
-    try {
+    if (this.running) return this.currentRun ?? undefined
+    return this.startRun("pollOnce", async () => {
       this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
       await this.runCycle()
-    } catch (err) {
-      this.warn("pollOnce threw", err)
-    } finally {
-      this.releaseConsumer(gen)
-    }
+    })
+  }
+
+  /**
+   * Force a fresh full cycle on demand — pull-to-refresh / receive catch-up.
+   * Unlike `pollOnce` (which coalesces into an already-running cycle), `pollNow`
+   * first drains whatever cycle is in flight, THEN runs a guaranteed-fresh one:
+   * the in-flight cycle may have snapshotted the conversation list before the
+   * just-arrived message landed, so only a cycle that starts after the trigger
+   * is guaranteed to see it.
+   */
+  async pollNow(): Promise<void> {
+    if (this.currentRun) await this.currentRun.catch(() => {})
+    await this.pollOnce()
   }
 
   /**
@@ -308,16 +316,11 @@ export class XmtpInboxReceiverDriver {
    * only covers what `syncAllConversations` deems unread).
    */
   async probeOnce(): Promise<void> {
-    if (this.running) return
-    const gen = this.beginConsumer("probeOnce")
-    try {
+    if (this.running) return this.currentRun ?? undefined
+    return this.startRun("probeOnce", async () => {
       this.liveBudget = this.verifierBudgetPerCycle // refill at the tick (shared across triggers)
       await this.runProbe()
-    } catch (err) {
-      this.warn("probeOnce threw", err)
-    } finally {
-      this.releaseConsumer(gen)
-    }
+    })
   }
 
   private async runProbe(): Promise<void> {
@@ -383,6 +386,32 @@ export class XmtpInboxReceiverDriver {
   }
 
   /**
+   * Acquire the single-consumer guard, run `body`, and publish the in-flight
+   * promise as `currentRun` so `pollNow` can await whatever is running before it
+   * forces a fresh cycle. The guard + watchdog live in begin/releaseConsumer;
+   * this wrapper adds the awaitable handle and uniform error logging. Callers
+   * must check `this.running` first — it assumes the guard is free.
+   */
+  private startRun(label: string, body: () => Promise<void>): Promise<void> {
+    const gen = this.beginConsumer(label)
+    const run = (async () => {
+      try {
+        await body()
+      } catch (err) {
+        this.warn(`${label} threw`, err)
+      } finally {
+        // Clear currentRun BEFORE releasing: releaseConsumer may synchronously
+        // start a trailing drainDirty that publishes its own currentRun, and
+        // clearing after would clobber that handle.
+        this.currentRun = null
+        this.releaseConsumer(gen)
+      }
+    })()
+    this.currentRun = run
+    return run
+  }
+
+  /**
    * Debounced entry from markDirty. If a consumer (pollOnce or another
    * drainDirty) is mid-flight, defer via the trailing-edge flag; else run.
    */
@@ -399,14 +428,7 @@ export class XmtpInboxReceiverDriver {
       this.pendingDrain = true
       return
     }
-    const gen = this.beginConsumer("drainDirty")
-    try {
-      await this.runDirtyCycle()
-    } catch (err) {
-      this.warn("drainDirty threw", err)
-    } finally {
-      this.releaseConsumer(gen)
-    }
+    await this.startRun("drainDirty", () => this.runDirtyCycle())
   }
 
   // ── Stream fast-path (Unit 4) ────────────────────────────────────────────

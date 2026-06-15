@@ -289,19 +289,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         // gesture a no-op. order 0: runs before the hint poller in a pass.
         unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
 
-        // The effect may have torn down while we awaited `driver.start()`;
-        // bail before registering so a stopped driver's closure never leaks
-        // into the module-level registry (cleanup already ran / will run, and
-        // resetInstance() stops this instance).
-        if (!active) return
-
-        // Let pull-to-refresh force a fresh receiver cycle on demand (same
-        // effect as a foreground transition), so a just-received transfer is
-        // ingested without waiting for the 5s poll or an app restart. `pollNow`
-        // (not `pollOnce`) so a cycle already mid-flight doesn't make the
-        // gesture a no-op. order 0: runs before the hint poller in a pass.
-        unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
-
         // Pause polling + stream while backgrounded; resume on foreground. Ignore
         // `inactive` (Control Center, call banners — transient). driver.stop() also
         // tears down the stream + any reconnect timer.
