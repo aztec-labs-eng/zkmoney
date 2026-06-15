@@ -21,7 +21,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Contract, ContractBase, NO_WAIT } from "@aztec/aztec.js/contracts"
+import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
@@ -459,7 +459,7 @@ export class PaylinkService extends ServiceBase {
     // `deposit(...)` initializer; the token's `_validate_from_private` authwit
     // branch is satisfied by `authwit`.
     const depositInteraction = contract.methods.deposit!(...constructorArgs)
-    const { executionPayload, sendOpts } = await prepareDepositSubmit({
+    const { batchCall, sendOpts } = await prepareDepositSubmit({
       wallet: this.wallet,
       node: this.wallet.node,
       sender: this.sender.getAddress(),
@@ -472,28 +472,69 @@ export class PaylinkService extends ServiceBase {
     })
 
     // Pre-dispatch cancel gate #2 (immediate-cancel-dismiss plan, 2026-05-12).
-    // Closes the post-prep / pre-`wallet.sendTx` window. Mirrors the gate in
-    // every other TEE dispatch path. Gate #1 fires inside
-    // `prepareDepositSubmit` before sim + TEE sign.
+    // Closes the post-prep / pre-`sendAndWait` window — the last seam before
+    // sim + TEE sign + prove start inside `wallet.sendTx`. Mirrors the gate
+    // in every other TEE dispatch path. Gate #1 fires inside
+    // `prepareDepositSubmit` before the staged batch is assembled.
     //
     // RESIDUAL RACE (acknowledged, not mitigated): a cancel that arrives
-    // between this gate and `wallet.sendTx`'s internal proving / submit work
+    // between this gate and `sendAndWait`'s internal proving / submit work
     // will not be honored. Every other dispatch path tolerates the same
     // race — papering over it would require pushing the gate into
     // `wallet.sendTx` itself, which is out of scope here.
     assertNotCancelled(options)
 
-    const sendResult = await this.wallet.sendTx(executionPayload, {
-      from: this.sender.getAddress(),
-      additionalScopes: [instance.address],
-      operationId: options?.operationId,
-      kind: "paylink-create",
-      finalize: sendOpts.finalize,
-      wait: NO_WAIT,
-    })
+    // Route the staged deposit (sim-shape batch + `sendOpts.finalize`, which
+    // carries the TEE pipeline) through the shared `sendAndWait` seam
+    // (NO_WAIT under the hood — exactly like the legacy direct
+    // `wallet.sendTx` path), unifying paylink-create onto the same send
+    // abstraction every other Oxide flow uses. `silent: true` suppresses all
+    // of `sendAndWait`'s own progress/status emissions so this stays
+    // behavior-neutral vs. the old direct path (which emitted none): no
+    // service-emitted status row, no Mining stage-complete, no reset-on-error.
+    //
+    // KNOWN DELTA vs. the old direct path (accepted): the old path passed no
+    // `fee` to `wallet.sendTx`, so gas limits were the simulation-derived
+    // exact estimate + the finalizer's declared delta. Through `sendAndWait`,
+    // the payment method's own `getGasSettings()` (fallback maximums) reaches
+    // `sendTx` as caller-supplied gasSettings and wins the override branch —
+    // exactly as it already does for send/withdraw/claim/refund. Create now
+    // converges with every other staged flow instead of being the one path
+    // on exact limits.
+    // `operationId` / `kind` still thread through to `wallet.sendTx` for
+    // proving-scope registration (identical to the old path). See
+    // `ServiceBase.sendAndWait`.
+    const result = this.sendAndWait(
+      async () => ({ interaction: batchCall, sendOpts }),
+      ({ txHash, receipt }) => ({ txHash, receipt }),
+      {
+        sendOptions: {
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+        },
+        operationId: options?.operationId,
+        kind: "paylink-create",
+        silent: true,
+      },
+    )
+
+    // `sendAndWait` eagerly starts the receipt-wait (`txPromise`) — a
+    // detached `waitForTx` poll that the legacy direct `wallet.sendTx(NO_WAIT)`
+    // path did NOT start. It self-terminates once the deposit mines (seconds
+    // in practice) and is bounded by `TESTNET_TIMEOUT`; we accept this benign
+    // background poll as the cost of unifying onto `sendAndWait`. We return
+    // off `sentTx` and never await `txPromise`, so attach a no-op catch to
+    // swallow a late mining-failure rejection — otherwise it would surface as
+    // an unhandled promise rejection after this method has already returned.
+    result.txPromise.catch(() => {})
+
+    // `sentTx` resolves only AFTER `aztecNode.sendTx` returns (post-submit,
+    // pre-mining), preserving the invariant that the shareable URL is never
+    // produced before the deposit tx is actually submitted.
+    const sent = await result.sentTx
 
     // Extract the paylink ciphertext (for the shareable URL) from the send
-    // result. `wallet.sendTx` returns aztec.js's `OffchainOutput`
+    // result. `sentTx` exposes aztec.js's `OffchainOutput`
     // (`{ offchainEffects, offchainMessages }`), populated on every branch
     // including the parked-prove fast path. `extractOffchainOutput` (inside
     // the wallet) already filtered on `OFFCHAIN_MESSAGE_IDENTIFIER` and parsed
@@ -505,7 +546,7 @@ export class PaylinkService extends ServiceBase {
     // recipient — so this match is order-independent. A missing message is a
     // hard error: a paylink without a ciphertext URL would be unrecoverable
     // (funds escrowed but link unshareable).
-    const paylinkMessage = sendResult.offchainMessages.find(
+    const paylinkMessage = sent.offchainMessages.find(
       (m) => m.contractAddress.equals(instance.address) && m.recipient.equals(instance.address),
     )
     if (!paylinkMessage) {
@@ -515,7 +556,7 @@ export class PaylinkService extends ServiceBase {
     }
     const extractedCiphertext = paylinkMessage.payload.slice(0, PRIVATE_LOG_CIPHERTEXT_LEN)
 
-    const txHash = sendResult.txHash.toString()
+    const txHash = sent.txHash
 
     const paylinkParams: PaylinkParams = {
       secret: secret,
