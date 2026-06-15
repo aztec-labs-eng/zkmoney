@@ -5,7 +5,7 @@
  * and `@oxide/l1-contracts/tee_portal.js` (the portal contract
  * constructor). Tests exercise the wrapper boundary — argument shape,
  * timeout plumbing, error propagation, delegation, and the
- * non-rebindable bridgeContext semantics.
+ * non-rebindable portalContext semantics.
  *
  * No DB / no PXE / no real fetch — all module-level deps mocked.
  */
@@ -24,18 +24,18 @@ vi.mock("@oxide/l1-contracts/tee_portal.js", () => ({
 
 import { RemoteTeeSigner } from "@oxide/oxide-client/remote_signer.js"
 import { TEEPortalContract } from "@oxide/l1-contracts/tee_portal.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { PortalContext } from "@oxide/oxide-lib/types.js"
 
 import { RemoteTEESignerClient } from "../../src/tee/RemoteTEESignerClient.js"
 
 const FAKE_PORTAL_ADDRESS = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3" as const
 const FAKE_VIEM_CLIENT = { chain: { id: 11155111 } } as any
 
-function makeBridgeContext(overrides: Partial<BridgeContext> = {}): BridgeContext {
+function makePortalContext(overrides: Partial<PortalContext> = {}): PortalContext {
   return {
     l1Portal: { toString: () => FAKE_PORTAL_ADDRESS } as any,
     l1ChainId: 11155111n,
-    l2Bridge: { toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83" } as any,
+    l2Portal: { toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83" } as any,
     rollupVersion: 1n,
     ...overrides,
   }
@@ -46,9 +46,10 @@ type FakeInnerSigner = {
   ethAddress: any
   encryptionPublicKey: any
   signTokenOperation: ReturnType<typeof vi.fn>
-  signExitFinalization: ReturnType<typeof vi.fn>
-  signFrozenNotesEscapeDoorFinalization: ReturnType<typeof vi.fn>
-  signFrozenMessageEscapeDoorFinalization: ReturnType<typeof vi.fn>
+  signWithdrawalFinalization: ReturnType<typeof vi.fn>
+  signFrozenNotesRefundFinalization: ReturnType<typeof vi.fn>
+  signFrozenDepositRefundFinalization: ReturnType<typeof vi.fn>
+  signUnprocessedDepositRefundFinalization: ReturnType<typeof vi.fn>
 }
 
 function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInnerSigner {
@@ -57,9 +58,10 @@ function makeFakeInnerSigner(overrides: Partial<FakeInnerSigner> = {}): FakeInne
     ethAddress: { toString: () => "0xenclave-eth" },
     encryptionPublicKey: {},
     signTokenOperation: vi.fn(async () => "tokenOpSig"),
-    signExitFinalization: vi.fn(async () => "exitFinSig"),
-    signFrozenNotesEscapeDoorFinalization: vi.fn(async () => "frozenNotesEscapeDoorSig"),
-    signFrozenMessageEscapeDoorFinalization: vi.fn(async () => "frozenMessageEscapeDoorSig"),
+    signWithdrawalFinalization: vi.fn(async () => "withdrawalFinSig"),
+    signFrozenNotesRefundFinalization: vi.fn(async () => "frozenNotesRefundSig"),
+    signFrozenDepositRefundFinalization: vi.fn(async () => "frozenDepositRefundSig"),
+    signUnprocessedDepositRefundFinalization: vi.fn(async () => "unprocessedDepositRefundSig"),
     ...overrides,
   }
 }
@@ -81,7 +83,7 @@ describe("RemoteTEESignerClient", () => {
       const fakeInner = makeFakeInnerSigner()
       vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(fakeInner as any)
 
-      const ctx = makeBridgeContext()
+      const ctx = makePortalContext()
       const client = await RemoteTEESignerClient.connect(
         "http://enclave/rpc",
         ctx,
@@ -104,7 +106,7 @@ describe("RemoteTEESignerClient", () => {
 
       await RemoteTEESignerClient.connect(
         "http://enclave/rpc",
-        makeBridgeContext(),
+        makePortalContext(),
         FAKE_VIEM_CLIENT,
         FAKE_PORTAL_ADDRESS,
         { timeoutMs: 50 },
@@ -126,7 +128,7 @@ describe("RemoteTEESignerClient", () => {
       await expect(
         RemoteTEESignerClient.connect(
           "http://enclave/rpc",
-          makeBridgeContext(),
+          makePortalContext(),
           FAKE_VIEM_CLIENT,
           FAKE_PORTAL_ADDRESS,
         ),
@@ -142,7 +144,7 @@ describe("RemoteTEESignerClient", () => {
 
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
-        makeBridgeContext(),
+        makePortalContext(),
         FAKE_VIEM_CLIENT,
         FAKE_PORTAL_ADDRESS,
       )
@@ -152,11 +154,11 @@ describe("RemoteTEESignerClient", () => {
       expect(client.encryptionPublicKey).toBe(fakeInner.encryptionPublicKey)
     })
 
-    it("exposes bridgeContext as the constructor-supplied value", async () => {
+    it("exposes portalContext as the constructor-supplied value", async () => {
       vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
       vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeInnerSigner())
 
-      const ctx = makeBridgeContext({ l1ChainId: 42n })
+      const ctx = makePortalContext({ l1ChainId: 42n })
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
         ctx,
@@ -164,7 +166,7 @@ describe("RemoteTEESignerClient", () => {
         FAKE_PORTAL_ADDRESS,
       )
 
-      expect(client.bridgeContext).toBe(ctx)
+      expect(client.portalContext).toBe(ctx)
     })
   })
 
@@ -176,7 +178,7 @@ describe("RemoteTEESignerClient", () => {
 
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
-        makeBridgeContext(),
+        makePortalContext(),
         FAKE_VIEM_CLIENT,
         FAKE_PORTAL_ADDRESS,
       )
@@ -184,28 +186,33 @@ describe("RemoteTEESignerClient", () => {
       // signTokenOperation
       await expect(client.signTokenOperation({} as any)).resolves.toBe("tokenOpSig")
       expect(fakeInner.signTokenOperation).toHaveBeenCalledTimes(1)
-      // signExitFinalization
-      await expect(client.signExitFinalization({} as any)).resolves.toBe("exitFinSig")
-      expect(fakeInner.signExitFinalization).toHaveBeenCalledTimes(1)
-      // signFrozenNotesEscapeDoorFinalization
-      await expect(client.signFrozenNotesEscapeDoorFinalization({} as any)).resolves.toBe(
-        "frozenNotesEscapeDoorSig",
+      // signWithdrawalFinalization
+      await expect(client.signWithdrawalFinalization({} as any)).resolves.toBe("withdrawalFinSig")
+      expect(fakeInner.signWithdrawalFinalization).toHaveBeenCalledTimes(1)
+      // signFrozenNotesRefundFinalization
+      await expect(client.signFrozenNotesRefundFinalization({} as any)).resolves.toBe(
+        "frozenNotesRefundSig",
       )
-      expect(fakeInner.signFrozenNotesEscapeDoorFinalization).toHaveBeenCalledTimes(1)
-      // signFrozenMessageEscapeDoorFinalization
-      await expect(client.signFrozenMessageEscapeDoorFinalization({} as any)).resolves.toBe(
-        "frozenMessageEscapeDoorSig",
+      expect(fakeInner.signFrozenNotesRefundFinalization).toHaveBeenCalledTimes(1)
+      // signFrozenDepositRefundFinalization
+      await expect(client.signFrozenDepositRefundFinalization({} as any)).resolves.toBe(
+        "frozenDepositRefundSig",
       )
-      expect(fakeInner.signFrozenMessageEscapeDoorFinalization).toHaveBeenCalledTimes(1)
+      expect(fakeInner.signFrozenDepositRefundFinalization).toHaveBeenCalledTimes(1)
+      // signUnprocessedDepositRefundFinalization
+      await expect(client.signUnprocessedDepositRefundFinalization({} as any)).resolves.toBe(
+        "unprocessedDepositRefundSig",
+      )
+      expect(fakeInner.signUnprocessedDepositRefundFinalization).toHaveBeenCalledTimes(1)
     })
   })
 
-  describe("withBridgeContext", () => {
+  describe("withPortalContext", () => {
     it("returns the same client when the new context deep-equals the current one (no-op rebind)", async () => {
       vi.mocked(TEEPortalContract).mockImplementationOnce(() => ({}) as any)
       vi.mocked(RemoteTeeSigner.connect).mockResolvedValueOnce(makeFakeInnerSigner())
 
-      const ctx = makeBridgeContext()
+      const ctx = makePortalContext()
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
         ctx,
@@ -214,8 +221,8 @@ describe("RemoteTEESignerClient", () => {
       )
 
       // Build a structurally-equal but identity-different context (fresh objects with same string outputs).
-      const sameCtx = makeBridgeContext()
-      const result = client.withBridgeContext(sameCtx)
+      const sameCtx = makePortalContext()
+      const result = client.withPortalContext(sameCtx)
 
       expect(result).toBe(client)
     })
@@ -226,14 +233,14 @@ describe("RemoteTEESignerClient", () => {
 
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
-        makeBridgeContext(),
+        makePortalContext(),
         FAKE_VIEM_CLIENT,
         FAKE_PORTAL_ADDRESS,
       )
 
-      const differentCtx = makeBridgeContext({ l1ChainId: 999n })
+      const differentCtx = makePortalContext({ l1ChainId: 999n })
 
-      expect(() => client.withBridgeContext(differentCtx)).toThrow(
+      expect(() => client.withPortalContext(differentCtx)).toThrow(
         /baked at enclave boot and cannot be rebound/,
       )
     })
@@ -244,15 +251,15 @@ describe("RemoteTEESignerClient", () => {
 
       const client = await RemoteTEESignerClient.connect(
         "http://e/rpc",
-        makeBridgeContext({ l1ChainId: 100n }),
+        makePortalContext({ l1ChainId: 100n }),
         FAKE_VIEM_CLIENT,
         FAKE_PORTAL_ADDRESS,
       )
 
-      const differentCtx = makeBridgeContext({ l1ChainId: 999n })
+      const differentCtx = makePortalContext({ l1ChainId: 999n })
 
       try {
-        client.withBridgeContext(differentCtx)
+        client.withPortalContext(differentCtx)
         throw new Error("should have thrown")
       } catch (err) {
         const message = (err as Error).message

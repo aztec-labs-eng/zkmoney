@@ -65,7 +65,7 @@ export type Operation =
       /** L2 account that receives the minted note. */
       recipient: AztecAddress
       amount: bigint
-      sharedSecret: Fr
+      messageSecret: Fr
       /** Index of the L1 -> L2 message leaf returned by the inbox. */
       messageLeafIndex: bigint
       /** Message-key hash the inbox emitted; used to fetch the membership witness. */
@@ -84,6 +84,12 @@ export type Operation =
       from: AztecAddress
       l1Recipient: EthAddress
       amount: bigint
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the withdrawal
+       *  processor. obsidion is compat-only — callers pass `0n`. */
+      processorTip: bigint
+      /** User-funded amount deducted from `amount` at L1 settlement to pay the prover whose proof
+       *  first made the withdrawal consumable. obsidion is compat-only — callers pass `0n`. */
+      proverTip: bigint
     }
   | {
       /**
@@ -96,8 +102,8 @@ export type Operation =
        * The TEE only sees the offchain effects (insertions / nullifications) the nested token call
        * emits; it neither knows nor cares about the outer contract. `args.tokenContract` is still the
        * token contract — used by `collectTokenEffects` (filtering by token address) and by capsule
-       * slot derivation. The outer call DOES NOT contribute to `deposits` / `exits`; if you need a
-       * bridge claim or withdraw, use the dedicated `claim` / `withdraw` operation kinds.
+       * slot derivation. The outer call DOES NOT contribute to `deposits` / `withdrawals`; if you need
+       * a bridge claim or withdraw, use the dedicated `claim` / `withdraw` operation kinds.
        *
        * This variant carries no `from` field — the kernel-level batch sender is the only
        * identity, and the nested token call enforces its own `from == msg_sender()` via authwit
@@ -119,7 +125,7 @@ export type Operation =
 
 export interface SubmitResult {
   receipt: TxReceipt
-  /** Fully hydrated and signed operation for this token (notes, exits, deposits, etc.). */
+  /** Fully hydrated and signed operation for this token (notes, withdrawals, deposits, etc.). */
   tokenOperation: TokenOperation
   /** TEE signatures, indexed in operation order. */
   signOutput: SignTokenOperationOutput

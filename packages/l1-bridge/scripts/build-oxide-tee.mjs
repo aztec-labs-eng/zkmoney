@@ -15,10 +15,10 @@
 //   3. `forge build` inside vendor/oxide/l1-contracts/ (TEEPortal artifacts).
 //   4. `node gen_abis.mjs` inside vendor/oxide/yarn-project/l1-contracts/
 //      (emits src/abis/*.ts from the Foundry JSON).
-//   5. Stub both escape-door artifacts under
-//      `vendor/oxide/noir-projects/{frozen_notes,frozen_message}_escape_door/target/`
+//   5. Stub the three refund-circuit artifacts under
+//      `vendor/oxide/noir-projects/{frozen_notes_refund,frozen_deposit_refund,unprocessed_deposit_refund}/target/`
 //      — needed only because oxide-client's index re-exports modules that
-//      JSON-import these. The frozen-archive path isn't exercised here;
+//      JSON-import these. The frozen-archive refund path isn't exercised here;
 //      runtime values are unused.
 //   6. tsc-build each yarn-project/ package in topological order.
 //
@@ -43,13 +43,15 @@ const NITRO = resolve(L1_CONTRACTS, "lib/nitro-validator")
 // would otherwise let a subsequent run skip ABI generation entirely.
 const ABI_TARGETS = [
   "TEEPortal.ts",
+  "Pool.ts",
+  "SubsidyManager.ts",
   "MockCertManager.ts",
   "MockNitroValidator.ts",
-  "MockPredicate.ts",
   "OxideTestERC20.ts",
   "TestCertManager.ts",
-  "FrozenNotesEscapeDoorVerifier.ts",
-  "FrozenMessageEscapeDoorVerifier.ts",
+  "FrozenNotesRefundVerifier.ts",
+  "FrozenDepositRefundVerifier.ts",
+  "UnprocessedDepositRefundVerifier.ts",
   "CertManager.ts",
   "NitroValidator.ts",
 ]
@@ -60,25 +62,29 @@ const SENTINELS = {
   yarnInstall: resolve(L1_CONTRACTS, "node_modules/.yarn-state.yml"),
   nitroForge: resolve(NITRO, "out/CertManager.sol/CertManager.json"),
   l1Forge: resolve(L1_CONTRACTS, "out/TEEPortal.sol/TEEPortal.json"),
-  frozenNotesArtifact: resolve(
+  frozenNotesRefundArtifact: resolve(
     VENDOR_ROOT,
-    "noir-projects/frozen_notes_escape_door/target/frozen_notes_escape_door.json",
+    "noir-projects/frozen_notes_refund/target/frozen_notes_refund.json",
   ),
-  frozenMessageArtifact: resolve(
+  frozenDepositRefundArtifact: resolve(
     VENDOR_ROOT,
-    "noir-projects/frozen_message_escape_door/target/frozen_message_escape_door.json",
+    "noir-projects/frozen_deposit_refund/target/frozen_deposit_refund.json",
+  ),
+  unprocessedDepositRefundArtifact: resolve(
+    VENDOR_ROOT,
+    "noir-projects/unprocessed_deposit_refund/target/unprocessed_deposit_refund.json",
   ),
 }
 
 // Topological order: leaves first. oxide-lib has no @oxide/* deps; everything
-// else depends on it. tee-enclave hosts LocalTeeSigner (replaces the deleted
-// @oxide/tee/signer.js) and depends on oxide-lib + tee-attestation.
+// else depends on it (attestation verification now lives at oxide-lib/src/attestation/).
+// tee-enclave hosts LocalTeeSigner (the sandbox in-process signer) and depends on oxide-lib.
+// refund-proof bundles the frozen/unprocessed refund circuits oxide-client re-exports.
 const PACKAGES = [
-  "tee-attestation",
   "oxide-lib",
   "tee-enclave",
   "l1-contracts",
-  "escape-door-proof",
+  "refund-proof",
   "oxide-client",
 ]
 
@@ -120,12 +126,15 @@ if (!allAbisExist) {
   run("node", ["scripts/gen_abis.mjs"], resolve(YARN_PROJECT, "l1-contracts"))
 }
 
-// Stub the two escape-door artifacts that @oxide/escape-door-proof
-// JSON-imports. Renamed from `asserted_token_escape_door.json` after
-// the vendor bump to f3dab94 split the circuit into frozen_notes and
-// frozen_message variants. Runtime values are unused here — the
-// frozen-archive path isn't exercised by the wallet.
-for (const stub of [SENTINELS.frozenNotesArtifact, SENTINELS.frozenMessageArtifact]) {
+// Stub the three refund-circuit artifacts that @oxide/refund-proof
+// JSON-imports (frozen_notes_refund, frozen_deposit_refund,
+// unprocessed_deposit_refund). Runtime values are unused here — the
+// frozen-archive refund path isn't exercised by the wallet.
+for (const stub of [
+  SENTINELS.frozenNotesRefundArtifact,
+  SENTINELS.frozenDepositRefundArtifact,
+  SENTINELS.unprocessedDepositRefundArtifact,
+]) {
   if (!existsSync(stub)) {
     console.error(`Stubbing ${stub} (frozen-archive path; unused here)`)
     mkdirSync(dirname(stub), { recursive: true })

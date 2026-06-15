@@ -28,17 +28,17 @@ import {
   getClaimContentHash as oxideGetClaimContentHash,
   getWithdrawContentHash as oxideGetWithdrawContentHash,
 } from "@oxide/oxide-lib/content_hash.js"
-import { BRIDGE_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/types.js"
+import { PORTAL_CONSTANT_SECRET_HASH } from "@oxide/oxide-lib/constants.js"
 
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Address, Hex } from "viem"
 
 /**
  * Constant secret hash for the NO_SECRET design — re-exported from oxide
- * as the single source of truth. `BRIDGE_CONSTANT_SECRET_HASH` equals
+ * as the single source of truth. `PORTAL_CONSTANT_SECRET_HASH` equals
  * `poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)`.
  */
-export const CONSTANT_SECRET_HASH = BRIDGE_CONSTANT_SECRET_HASH.toString() as Hex
+export const CONSTANT_SECRET_HASH = PORTAL_CONSTANT_SECRET_HASH.toString() as Hex
 
 /**
  * Constant secret preimage for L2 claim. Aztec protocol internally computes
@@ -141,8 +141,20 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
   return oxideGetClaimContentHash(Fr.fromHexString(recipientHash), amount).toString() as Hex
 }
 
-export function computeWithdrawContentHash(l1Recipient: Address, amount: bigint): Hex {
-  return oxideGetWithdrawContentHash(ethAddressFromHex(l1Recipient), amount).toString() as Hex
+export function computeWithdrawContentHash(
+  l1Recipient: Address,
+  amount: bigint,
+  processorTip: bigint,
+  proverTip: bigint,
+  randomness: bigint,
+): Hex {
+  return oxideGetWithdrawContentHash(
+    ethAddressFromHex(l1Recipient),
+    amount,
+    processorTip,
+    proverTip,
+    frFromBigInt(randomness),
+  ).toString() as Hex
 }
 
 // ---------------------------------------------------------------------------

@@ -207,7 +207,7 @@ export class TokenService extends ServiceContractBase {
     switch (op.kind) {
       case "claim":
         return tokenContract.methods
-          .claim!(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+          .claim!(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
           .with({ capsules })
       case "transfer":
         return tokenContract.methods
@@ -215,7 +215,7 @@ export class TokenService extends ServiceContractBase {
           .with({ capsules })
       case "withdraw":
         return tokenContract.methods
-          .withdraw!(op.from, op.l1Recipient, op.amount)
+          .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
           .with({ capsules })
       case "outerCall":
         throw new Error(
@@ -479,8 +479,9 @@ export class TokenService extends ServiceContractBase {
    *
    * The consolidated bridge holds the balance state directly, so there is no
    * cross-contract burn and no `authwit_nonce`. The bridge's
-   * `withdraw(from, l1_recipient, amount)` performs the burn internally and
-   * emits the L2->L1 message.
+   * `withdraw(from, l1_recipient, amount, processor_tip, prover_tip)` performs
+   * the burn internally and emits the L2->L1 message. obsidion is compat-only:
+   * both tips are passed as `0n`.
    *
    * Ported from the legacy `TokenBridgeService.exitToL1Private` and routed
    * through `buildTeeOperation + sendAndWait` (U4), so the final
@@ -573,6 +574,9 @@ export class TokenService extends ServiceContractBase {
                 from: userAccount.getAddress(),
                 l1Recipient,
                 amount: rawAmount,
+                // Compat-only: obsidion does not adopt atlatl tipping.
+                processorTip: 0n,
+                proverTip: 0n,
               },
             ],
             buildOperationCall: (op, capsules) =>

@@ -39,7 +39,6 @@
     "@oxide/oxide-client": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
     "@oxide/tee-enclave": "workspace:*",
-    "@oxide/tee-attestation": "workspace:*",
     "@zkpassport/poseidon2": "0.6.2",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",

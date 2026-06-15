@@ -12,7 +12,7 @@
  *   3. Asks the TEE signer to sign the created note's siloed hash.
  *   4. Resubmits with all capsules: seed, strict-mode, per-note signature, and
  *      the four DA capsules (`TEE_NOTES`, `TEE_REQUIRED_NULLIFIERS`, `TEE_METADATA`,
- *      `TEE_EXIT_MESSAGE_HASHES`) attached to `publish_da()`.
+ *      `TEE_WITHDRAWAL_MESSAGE_HASHES`) attached to `publish_da()`.
  * Without this orchestration the PXE silently drops the freshly-minted note
  * during discovery (validation.nr's 7 predicates AND-fail).
  */
@@ -261,13 +261,13 @@ export class L2Claimer {
                     kind: "claim",
                     recipient: params.recipient,
                     amount: params.amount,
-                    sharedSecret: sharedSecretFr,
+                    messageSecret: sharedSecretFr,
                     messageLeafIndex: params.messageLeafIndex,
                     messageKey,
                   },
                 ],
                 // Mirrors the upstream `submit()` claim branch:
-                //   contract.methods.claim(recipient, amount, sharedSecret, Fr(leafIndex))
+                //   contract.methods.claim(recipient, amount, messageSecret, Fr(leafIndex))
                 buildOperationCall: (op, capsules: Capsule[]) => {
                   if (op.kind !== "claim") {
                     throw new Error(
@@ -275,7 +275,7 @@ export class L2Claimer {
                     )
                   }
                   return bridge.methods
-                    .claim(op.recipient, op.amount, op.sharedSecret, new Fr(op.messageLeafIndex))
+                    .claim(op.recipient, op.amount, op.messageSecret, new Fr(op.messageLeafIndex))
                     .with({ capsules })
                 },
                 // Claim has no nullified notes; resolveSpendMetadata is unreachable.

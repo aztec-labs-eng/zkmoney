@@ -138,15 +138,15 @@ async function main() {
 
   // TEE signer: prefer TEE_SECP_SK from env (same key start-servers-sandbox.sh /
   // app.ts uses). Fall back to ephemeral for one-off runs without persistence.
-  const draftBridgeContext = {
+  const draftPortalContext = {
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: L1_CHAIN_ID,
-    l2Bridge: AztecAddress.ZERO,
+    l2Portal: AztecAddress.ZERO,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   }
   const teeSigner = process.env.TEE_SECP_SK?.trim()
-    ? await LocalTEESignerClient.fromEnv(draftBridgeContext)
-    : LocalTEESignerClient.ephemeral(draftBridgeContext)
+    ? await LocalTEESignerClient.fromEnv(draftPortalContext)
+    : LocalTEESignerClient.ephemeral(draftPortalContext)
   if (process.env.TEE_SECP_SK?.trim()) {
     console.log("  TEE signer: loaded from TEE_SECP_SK")
   } else {
@@ -319,10 +319,10 @@ async function main() {
   // Reify the signer with the deployed (portal, l2Bridge) tuple, then run the
   // L1 registerTee → L2 consume_signer_registration sequence. Without this, the bridge's `validate_note` predicates
   // fail and `balance_of_private` silently returns 0 for every claim.
-  const reifiedSigner = teeSigner.withBridgeContext({
+  const reifiedSigner = teeSigner.withPortalContext({
     l1Portal: TeeEthAddress.fromString(portalAddress),
     l1ChainId: L1_CHAIN_ID,
-    l2Bridge: l2BridgeAddress,
+    l2Portal: l2BridgeAddress,
     rollupVersion: BigInt(nodeInfo.rollupVersion),
   })
   await bridgeService.setTeeSigner(reifiedSigner)

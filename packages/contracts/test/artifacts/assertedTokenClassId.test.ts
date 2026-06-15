@@ -2,15 +2,15 @@
  * AssertedToken class-id drift sentinel.
  *
  * Currently pinned to
- *   `0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14`
- * matching the LOCAL-build class id (`vendor/oxide` at commit
- * `ade5dbd` "Update to 4.3.0 stable"). Targets the on-chain instance at
- * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` from oxide's
- * `v4.current` deployment (gitSha `6f6eb28b`, manifest at
- * `https://d1162cdsa8f9md.cloudfront.net/dev.json`). Run with
- * `VERIFY_ONCHAIN_CLASS_ID=1` before kicking off testnet smoke after any
- * oxide redeploy — parity here is the signal that the v4 enclave's bridge
- * context still matches our locally-compiled artifact.
+ *   `0x2b1e3ed343e0a5604d41e9c63c38c1a0b995cb1747890f350de7c275a7b58ca5`
+ * matching the LOCAL-build class id (`vendor/oxide` at commit `bd42c7c`,
+ * oxide main). The on-chain instance at
+ * `TESTNET_ASSERTED_TOKEN_ADDRESS = 0x0c633683...` is oxide's `v4.current`
+ * deployment (gitSha `6f6eb28b`), which still carries the prior class id
+ * `0x160e213d...` — local build and on-chain DIVERGE until the next oxide
+ * deployment lands. Until then `VERIFY_ONCHAIN_CLASS_ID=1` is expected to
+ * fail; re-pin `TESTNET_ASSERTED_TOKEN_ADDRESS` and re-run it once the new
+ * deployment is published.
  *
  * Next-bump procedure (see git log for the full history of
  * divergence-and-realignment events):
@@ -31,7 +31,7 @@ import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
 import { getHardcodedArtifact } from "../../src/services/utils.js"
 
 const EXPECTED_CLASS_ID =
-  "0x160e213d31f66f66a0cb1233857c57734d9e5563d8e527ba155cc84dc742eb14"
+  "0x2b1e3ed343e0a5604d41e9c63c38c1a0b995cb1747890f350de7c275a7b58ca5"
 
 const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =

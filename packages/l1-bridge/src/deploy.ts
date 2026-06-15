@@ -1,15 +1,14 @@
 /**
  * L1 Contract Deployment utilities
  *
- * Deploys the oxide TEEPortal, StealthDepositFactory, MockPredicate, and a
+ * Deploys the oxide TEEPortal, StealthDepositFactory, an Atlatl Pool, and a
  * MockERC20 underlying token for sandbox / testnet bridge bringup.
  *
  * TEE attestation (registerTee + signed withdrawals) is wired separately —
- * the zero-address path here lets the portal accept deposits (MockPredicate
- * gates them open) but `withdraw` will revert with `UnregisteredTEE`.
- * Deploys here pass `address(0)` for the Nitro cert manager / validator and
- * a permissive Caps tuple. Use `deployBridgeContractsWithRealNitro` for the
- * full TEE-attested path.
+ * the zero-address path here lets the portal accept deposits but `withdraw`
+ * will revert with `UnregisteredTEE`. Deploys here pass `address(0)` for the
+ * Nitro cert manager / validator and a permissive Caps tuple. Use
+ * `deployBridgeContractsWithRealNitro` for the full TEE-attested path.
  */
 import { type PublicClient, type WalletClient, type Address, getContract, Hex } from "viem"
 import { readFileSync } from "fs"
@@ -20,18 +19,21 @@ import { EthAddress } from "@aztec/foundation/eth-address"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { Chain } from "viem"
 import {
-  deployTestCertManager,
   deployNitroValidator,
-  deployMockPredicate,
-  deployFrozenNotesEscapeDoorVerifier,
-  deployFrozenMessageEscapeDoorVerifier,
+  deployPool,
+  deployFrozenNotesRefundVerifier,
+  deployFrozenDepositRefundVerifier,
+  deployUnprocessedDepositRefundVerifier,
   deployTeePortal,
+  PoolContract,
   type TEEPortalContract,
 } from "@oxide/l1-contracts"
+import type { P256PublicKey } from "@oxide/oxide-lib/encryption.js"
 import {
   generateTestAttestation,
   type TestAttestationFixture,
-} from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
+} from "./testAttestation/gen_test_attestation.js"
+import { deployTestCertManager } from "./testAttestation/deploy_test_cert_manager.js"
 import type { Buffer32 } from "@aztec/foundation/buffer"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -104,7 +106,8 @@ export interface DeploymentResult {
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
-  mockPredicate: Address
+  /** Atlatl Pool the portal pins as its `POOL` immutable. */
+  pool: Address
   stealthDepositFactory?: Address
 }
 
@@ -149,8 +152,8 @@ export async function deployStealthDepositFactory(
  * ens-gateway local-ens setup, l1-bridge TS tests.
  *
  * Note: the portal is deployed but NOT initialized. Call `initializePortal`
- * after deploying the L2 bridge to bind it. The frozen-escape-door verifier
- * slots are set to `address(0)` — forced exits are out of scope for this path.
+ * after deploying the L2 bridge to bind it. The refund verifier slots are set
+ * to `address(0)` — forced exits are out of scope for this path.
  */
 export async function deployBridgeContracts(
   walletClient: WalletClient,
@@ -175,34 +178,35 @@ export async function deployBridgeContracts(
   const testToken = tokenReceipt.contractAddress!
   console.log(`  MockERC20 deployed at: ${testToken}`)
 
-  // 2. MockPredicate — accepts every caller. Replace with a real
-  // `IPredicate` implementation when deposit gating is wired.
-  console.log("Deploying MockPredicate...")
-  const mockPredicate = await deployContract(walletClient, publicClient, "MockPredicate", [true])
-  console.log(`  MockPredicate deployed at: ${mockPredicate}`)
+  // 2. Atlatl Pool — the portal pins this as its `POOL` immutable. Constructor
+  //    is `(IRollup _rollup, address _owner)`.
+  console.log("Deploying Pool...")
+  const pool = await deployContract(walletClient, publicClient, "Pool", [aztec.rollup, owner])
+  console.log(`  Pool deployed at: ${pool}`)
 
   // 3. TEEPortal — vendored from oxide. Constructor wiring:
-  //   (owner, certManager, nitroValidator, predicate, underlying, AztecWiring,
+  //   (owner, pool, certManager, nitroValidator, underlying, AztecWiring,
   //    rate, globalLimit, txLimit)
-  // We pass address(0) for certManager/nitroValidator/frozenNotesEscapeDoorVerifier/
-  // frozenMessageEscapeDoorVerifier because the deploy skips TEE registration
-  // and forced exits. Caps use uint128 max — effectively permissive while
-  // staying inside Caps's arithmetic headroom (see UINT128_MAX comment above).
+  // We pass address(0) for certManager/nitroValidator/frozenNotesRefundVerifier/
+  // frozenDepositRefundVerifier/unprocessedDepositRefundVerifier because the
+  // deploy skips TEE registration and forced exits. Caps mirror oxide's test
+  // tuple — permissive while staying inside Caps's arithmetic headroom.
   console.log("Deploying TEEPortal...")
   const aztecStruct = {
     inbox: aztec.inbox,
     outbox: aztec.outbox,
     rollup: aztec.rollup,
     registry: aztec.registry,
-    frozenNotesEscapeDoorVerifier: ZERO_ADDRESS,
-    frozenMessageEscapeDoorVerifier: ZERO_ADDRESS,
+    frozenNotesRefundVerifier: ZERO_ADDRESS,
+    frozenDepositRefundVerifier: ZERO_ADDRESS,
+    unprocessedDepositRefundVerifier: ZERO_ADDRESS,
     rollupVersion: aztec.rollupVersion,
   }
   const tokenPortal = await deployContract(walletClient, publicClient, "TEEPortal", [
     owner,
+    pool,
     ZERO_ADDRESS, // _certManager
     ZERO_ADDRESS, // _nitroValidator
-    mockPredicate,
     testToken,
     aztecStruct,
     CAPS_RATE,
@@ -225,7 +229,7 @@ export async function deployBridgeContracts(
     tokenPortal,
     testToken,
     registryAddress: aztec.registry,
-    mockPredicate,
+    pool,
     stealthDepositFactory,
   }
 }
@@ -325,7 +329,9 @@ export interface TEEDraftKeys {
   pubKeyX: Buffer32
   pubKeyY: Buffer32
   ethAddress: EthAddress
-  encryptionPublicKey: Buffer32
+  /** P-256 encryption pubkey. The fixture splits it into the `(encPubKeyX,
+   *  encPubKeyY)` coordinate pair `registerTee` binds in `user_data`. */
+  encryptionPublicKey: P256PublicKey
 }
 
 export interface DeploymentResultWithNitro extends DeploymentResult {
@@ -337,8 +343,9 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
    *  (tbs, signature) before invoking `portal.registerTee`. */
   nitroValidatorAddress: Address
   certManagerAddress: Address
-  frozenNotesEscapeDoorVerifierAddress: Address
-  frozenMessageEscapeDoorVerifierAddress: Address
+  frozenNotesRefundVerifierAddress: Address
+  frozenDepositRefundVerifierAddress: Address
+  unprocessedDepositRefundVerifierAddress: Address
   /** Pre-built Nitro fixture bound to the caller-supplied TEE keys. Pass
    *  through to `registerTeeSigner` as `fixture`. */
   fixture: TestAttestationFixture
@@ -346,11 +353,11 @@ export interface DeploymentResultWithNitro extends DeploymentResult {
 
 /**
  * Deploy the full TEE-attested L1 bridge stack: TestCertManager (pinned to a
- * generated test root), real NitroValidator, MockPredicate (permissive),
- * EscapeDoorVerifier (HonkVerifier for the asserted_token_escape_door
- * circuit — wired so `withdrawFrozenNotes` doesn't revert on construction),
- * and TEEPortal. Also generates a Nitro attestation fixture pinned to the
- * supplied TEE draft keys.
+ * generated test root), real NitroValidator, an Atlatl Pool, the three refund
+ * verifiers (Honk verifiers for the frozen-notes / frozen-deposit /
+ * unprocessed-deposit refund circuits — wired so the portal's refund paths
+ * don't revert on construction), and TEEPortal. Also generates a Nitro
+ * attestation fixture pinned to the supplied TEE draft keys.
  *
  * Caller responsibilities:
  *  - Deploy the L2 `AssertedTokenContract` afterwards.
@@ -413,7 +420,8 @@ export async function deployBridgeContractsWithRealNitro(
     pubKeyY: teeKeys.pubKeyY,
     // ethAddress is derived from (pubKeyX || pubKeyY) on-chain (and inside
     // the fixture); no longer an explicit input.
-    x25519PubKey: teeKeys.encryptionPublicKey,
+    encPubKeyX: teeKeys.encryptionPublicKey.x,
+    encPubKeyY: teeKeys.encryptionPublicKey.y,
     timestampMillis: options.l1ChainTimestampMillis,
   })
 
@@ -427,40 +435,47 @@ export async function deployBridgeContractsWithRealNitro(
   const nitroValidatorEth = await deployNitroValidator(extendedClient, certManagerEth)
   console.log(`  NitroValidator: ${nitroValidatorEth.toString()}`)
 
-  // 5. MockPredicate (accepts all). A real gating predicate replaces this
-  //    when deposit policy lands.
-  console.log("Deploying MockPredicate...")
-  const mockPredicateEth = await deployMockPredicate(extendedClient, true)
-  console.log(`  MockPredicate: ${mockPredicateEth.toString()}`)
+  // 5. Atlatl Pool — the portal pins this as its `POOL` immutable.
+  console.log("Deploying Pool...")
+  const poolEth = await deployPool(
+    extendedClient,
+    EthAddress.fromString(aztec.rollup),
+    owner,
+  )
+  console.log(`  Pool: ${poolEth.toString()}`)
 
-  // 6. FrozenNotesEscapeDoorVerifier + FrozenMessageEscapeDoorVerifier
-  //    (real Honk verifiers for the two escape-door circuits introduced
-  //    in oxide f3dab94 — was a single `EscapeDoorVerifier` slot before).
-  //    Wired into TEEPortal — `withdrawFrozenNotes` / `withdrawFrozenMessage`
-  //    aren't called in this PR but the constructor requires both slots.
-  console.log("Deploying FrozenNotesEscapeDoorVerifier...")
-  const frozenNotesVerifierEth = await deployFrozenNotesEscapeDoorVerifier(extendedClient)
-  console.log(`  FrozenNotesEscapeDoorVerifier: ${frozenNotesVerifierEth.toString()}`)
+  // 6. Refund verifiers (real Honk verifiers for the frozen-notes /
+  //    frozen-deposit / unprocessed-deposit refund circuits). Wired into
+  //    TEEPortal — the refund paths aren't called in this PR but the
+  //    constructor requires all three slots.
+  console.log("Deploying FrozenNotesRefundVerifier...")
+  const frozenNotesVerifierEth = await deployFrozenNotesRefundVerifier(extendedClient)
+  console.log(`  FrozenNotesRefundVerifier: ${frozenNotesVerifierEth.toString()}`)
 
-  console.log("Deploying FrozenMessageEscapeDoorVerifier...")
-  const frozenMessageVerifierEth = await deployFrozenMessageEscapeDoorVerifier(extendedClient)
-  console.log(`  FrozenMessageEscapeDoorVerifier: ${frozenMessageVerifierEth.toString()}`)
+  console.log("Deploying FrozenDepositRefundVerifier...")
+  const frozenDepositVerifierEth = await deployFrozenDepositRefundVerifier(extendedClient)
+  console.log(`  FrozenDepositRefundVerifier: ${frozenDepositVerifierEth.toString()}`)
+
+  console.log("Deploying UnprocessedDepositRefundVerifier...")
+  const unprocessedDepositVerifierEth = await deployUnprocessedDepositRefundVerifier(extendedClient)
+  console.log(`  UnprocessedDepositRefundVerifier: ${unprocessedDepositVerifierEth.toString()}`)
 
   // 7. TEEPortal (typed wrapper return).
   console.log("Deploying TEEPortal...")
   const portal = await deployTeePortal(extendedClient, {
     owner,
+    pool: poolEth,
     certManager: certManagerEth,
     nitroValidator: nitroValidatorEth,
-    predicate: mockPredicateEth,
     underlying: EthAddress.fromString(testToken),
     aztec: {
       inbox: EthAddress.fromString(aztec.inbox),
       outbox: EthAddress.fromString(aztec.outbox),
       rollup: EthAddress.fromString(aztec.rollup),
       registry: EthAddress.fromString(aztec.registry),
-      frozenNotesEscapeDoorVerifier: frozenNotesVerifierEth,
-      frozenMessageEscapeDoorVerifier: frozenMessageVerifierEth,
+      frozenNotesRefundVerifier: frozenNotesVerifierEth,
+      frozenDepositRefundVerifier: frozenDepositVerifierEth,
+      unprocessedDepositRefundVerifier: unprocessedDepositVerifierEth,
       rollupVersion: aztec.rollupVersion,
     },
     rate: CAPS_RATE,
@@ -469,7 +484,17 @@ export async function deployBridgeContractsWithRealNitro(
   })
   console.log(`  TEEPortal: ${portal.address.toString()}`)
 
-  // 8. StealthDepositFactory — obsidion-side CREATE2 factory.
+  // 8. Register the portal on the pool (owner-only). The portal already pins the
+  //    pool as its `POOL` immutable; this completes the bidirectional wiring that
+  //    oxide's deploy factory does. Zero-tip direct withdrawals don't route
+  //    through the pool, but a faithful local deploy registers it so the Atlatl
+  //    tip path is usable.
+  console.log("Registering portal on the pool...")
+  await new PoolContract(extendedClient, poolEth).registerPortal(portal.address, {
+    waitForReceipt: true,
+  })
+
+  // 9. StealthDepositFactory — obsidion-side CREATE2 factory.
   console.log("Deploying StealthDepositFactory...")
   const stealthDepositFactory = await deployContract(
     walletClient,
@@ -483,13 +508,14 @@ export async function deployBridgeContractsWithRealNitro(
     tokenPortal: portal.address.toString() as Address,
     testToken,
     registryAddress: aztec.registry,
-    mockPredicate: mockPredicateEth.toString() as Address,
+    pool: poolEth.toString() as Address,
     stealthDepositFactory,
     portal,
     nitroValidatorAddress: nitroValidatorEth.toString() as Address,
     certManagerAddress: certManagerEth.toString() as Address,
-    frozenNotesEscapeDoorVerifierAddress: frozenNotesVerifierEth.toString() as Address,
-    frozenMessageEscapeDoorVerifierAddress: frozenMessageVerifierEth.toString() as Address,
+    frozenNotesRefundVerifierAddress: frozenNotesVerifierEth.toString() as Address,
+    frozenDepositRefundVerifierAddress: frozenDepositVerifierEth.toString() as Address,
+    unprocessedDepositRefundVerifierAddress: unprocessedDepositVerifierEth.toString() as Address,
     fixture,
   }
 }

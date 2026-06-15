@@ -19,7 +19,7 @@
 import { Buffer32 } from "@aztec/foundation/buffer"
 
 import { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { PortalContext } from "@oxide/oxide-lib/types.js"
 
 import type { ITEESigner } from "./ITEESigner.js"
 
@@ -45,7 +45,7 @@ export class LocalTEESignerClient implements ITEESigner {
    *  Schnorr; stale `.env` files + CI secrets are operationally confusing if
    *  silently ignored). */
   static async fromEnv(
-    bridgeContext: BridgeContext,
+    portalContext: PortalContext,
     env: NodeJS.ProcessEnv = process.env,
   ): Promise<LocalTEESignerClient> {
     if (env.TEE_GRUMPKIN_SK) {
@@ -63,12 +63,12 @@ export class LocalTEESignerClient implements ITEESigner {
       )
     }
     const secpSk = parseHex32(secpHex, "TEE_SECP_SK")
-    return new LocalTEESignerClient(new LocalTeeSigner(secpSk, bridgeContext))
+    return new LocalTEESignerClient(new LocalTeeSigner(secpSk, portalContext))
   }
 
   /** Fresh in-memory key. Sandbox tests only. */
-  static ephemeral(bridgeContext: BridgeContext): LocalTEESignerClient {
-    return new LocalTEESignerClient(LocalTeeSigner.random(bridgeContext))
+  static ephemeral(portalContext: PortalContext): LocalTEESignerClient {
+    return new LocalTEESignerClient(LocalTeeSigner.random(portalContext))
   }
 
   get publicKey() {
@@ -83,21 +83,23 @@ export class LocalTEESignerClient implements ITEESigner {
   get tokenAddress() {
     return this.inner.tokenAddress
   }
-  get bridgeContext(): BridgeContext {
-    return (this.inner as unknown as { bridgeContext: BridgeContext }).bridgeContext
+  get portalContext(): PortalContext {
+    return (this.inner as unknown as { portalContext: PortalContext }).portalContext
   }
 
-  withBridgeContext(bridgeContext: BridgeContext): LocalTEESignerClient {
-    return new LocalTEESignerClient(this.inner.withBridgeContext(bridgeContext))
+  withPortalContext(portalContext: PortalContext): LocalTEESignerClient {
+    return new LocalTEESignerClient(this.inner.withPortalContext(portalContext))
   }
 
   // Delegate every oxide TeeSigner method through the inner signer.
   signTokenOperation: LocalTeeSigner["signTokenOperation"] = (...args) =>
     this.inner.signTokenOperation(...args)
-  signExitFinalization: LocalTeeSigner["signExitFinalization"] = (...args) =>
-    this.inner.signExitFinalization(...args)
-  signFrozenNotesEscapeDoorFinalization: LocalTeeSigner["signFrozenNotesEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenNotesEscapeDoorFinalization(...args)
-  signFrozenMessageEscapeDoorFinalization: LocalTeeSigner["signFrozenMessageEscapeDoorFinalization"] =
-    (...args) => this.inner.signFrozenMessageEscapeDoorFinalization(...args)
+  signWithdrawalFinalization: LocalTeeSigner["signWithdrawalFinalization"] = (...args) =>
+    this.inner.signWithdrawalFinalization(...args)
+  signFrozenNotesRefundFinalization: LocalTeeSigner["signFrozenNotesRefundFinalization"] =
+    (...args) => this.inner.signFrozenNotesRefundFinalization(...args)
+  signFrozenDepositRefundFinalization: LocalTeeSigner["signFrozenDepositRefundFinalization"] =
+    (...args) => this.inner.signFrozenDepositRefundFinalization(...args)
+  signUnprocessedDepositRefundFinalization: LocalTeeSigner["signUnprocessedDepositRefundFinalization"] =
+    (...args) => this.inner.signUnprocessedDepositRefundFinalization(...args)
 }

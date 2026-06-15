@@ -5,14 +5,14 @@
  * are burned on L2 and an L2→L1 message is placed in the Aztec outbox.
  * This module waits for the burn block to be proven, then drives oxide's
  * `withdrawPublished` helper which:
- *   1. Fetches the burn tx's `publish_withdrawal` log via
- *      `fetchPublishedWithdrawal` (yields `(l1Recipient, amount, exitSig,
- *      anchorBlockHash)`).
+ *   1. Fetches the burn tx's `publish_withdrawal` log via `fromPublished`
+ *      (yields `(l1Recipient, amount, processorTip, proverTip, randomness,
+ *      withdrawalSignature, anchorBlockHash)` for the selected withdrawal index).
  *   2. Computes the L2→L1 outbox membership witness.
- *   3. Asks the TEE signer for `signExitFinalization` over
- *      `buildWithdrawalFinalDigest({ archiveRoot, withdrawalDigest, messageHash })`.
- *   4. Submits `TEEPortal.withdraw` with the real `_withdrawalDigest` /
- *      `_teeSignature`.
+ *   3. Asks the TEE signer for `signWithdrawalFinalization` over
+ *      `buildWithdrawalFinalDigest({ archiveRoot, withdrawalId, messageHash })`.
+ *   4. Submits `TEEPortal.withdraw` with the real `withdrawalId` /
+ *      `teeSignature`.
  *
  * Caller responsibility: fetch `archiveRoot = rollup.archiveAt(epochNumber)`
  * for the proven epoch the burn lives in, before invoking us. We resolve it
@@ -369,10 +369,13 @@ export class L1Withdrawer {
     )
 
     // Call oxide's withdrawPublished — runs the full flow:
-    //   fetchPublishedWithdrawal(node, txHash) → (l1Recipient, amount, exitSig, anchorBlockHash)
+    //   fromPublished(node, txHash, withdrawalIndex) → (l1Recipient, amount,
+    //     processorTip, proverTip, randomness, withdrawalSignature, anchorBlockHash)
     //   computeWithdrawalWitness (outbox membership witness)
-    //   signer.signExitFinalization({ archiveRoot, withdrawalDigest, messageHash }) → finalDigest + ECDSA
-    //   portal.withdraw(...) with all 8 args
+    //   signer.signWithdrawalFinalization({ archiveRoot, withdrawal, ... }) → finalDigest + ECDSA
+    //   portal.withdraw(...)
+    // `withdrawalIndex: 0` selects the first (only) published withdrawal — a
+    // single relayer burn emits exactly one `publish_withdrawal` entry.
     const writeResult = await withdrawPublished(
       {
         portal: teePortal,
@@ -380,7 +383,7 @@ export class L1Withdrawer {
         signer: this.teeSigner,
         contract: l2BridgeAddress,
       },
-      { txHash: burnTxHash, archiveRoot },
+      { txHash: burnTxHash, archiveRoot, withdrawalIndex: 0 },
       { waitForReceipt: true },
     )
 

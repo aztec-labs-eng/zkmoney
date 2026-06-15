@@ -24,7 +24,7 @@ import {
   RemoteTEESignerClient,
   type ITEESigner,
 } from "./tee/index.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { PortalContext } from "@oxide/oxide-lib/types.js"
 import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
@@ -51,16 +51,16 @@ import { resolvePasswordFpc, type PasswordFpcSource } from "../../src/fpc/resolv
 export interface ResolveTeeSignerArgs {
   /** Pre-constructed signer (test override; short-circuits env resolution). */
   configTeeSigner?: ITEESigner
-  /** Bridge context fully resolved against on-chain values
-   *  (rollupVersion fetched from `nodeInfo`, l2Bridge populated for remote). */
-  bridgeContext: BridgeContext
+  /** Portal context fully resolved against on-chain values
+   *  (rollupVersion fetched from `nodeInfo`, l2Portal populated for remote). */
+  portalContext: PortalContext
   /** L1 RPC URL — used when constructing the remote signer's viem client. */
   l1RpcUrl: string
   /** L1 chain definition — same. */
   l1Chain: Chain
   /** L1 `TEEPortal` contract address. */
   portalAddress: Hex
-  /** Whether the resolved `l2Bridge` is the placeholder
+  /** Whether the resolved `l2Portal` is the placeholder
    *  (`AztecAddress.ZERO`); used to gate the remote path. */
   l2BridgeIsPlaceholder: boolean
   /** Enclave /rpc endpoint from the oxide manifest tuple — REQUIRED for the
@@ -82,7 +82,7 @@ export interface ResolveTeeSignerArgs {
  *
  * Switch shape:
  *   - `TEE_BACKEND=local` (default) → existing
- *     `LocalTEESignerClient.fromEnv(bridgeContext)`. Requires `TEE_SECP_SK`
+ *     `LocalTEESignerClient.fromEnv(portalContext)`. Requires `TEE_SECP_SK`
  *     env var (32-byte hex); throws if missing. Warns (but doesn't throw)
  *     if the obsolete `TEE_GRUMPKIN_SK` is still set in env — that variable
  *     became dead code when oxide commit 38f4ee0 dropped Grumpkin Schnorr
@@ -90,7 +90,7 @@ export interface ResolveTeeSignerArgs {
  *   - `TEE_BACKEND=remote` → `RemoteTEESignerClient.connect(...)`.
  *     Requires `args.enclaveUrl` (resolved from the oxide manifest tuple —
  *     no env var; the IP rolls on every oxide redeploy) AND a resolved
- *     `L2_BRIDGE_ADDRESS` (not the placeholder) — remote `withBridgeContext`
+ *     `L2_BRIDGE_ADDRESS` (not the placeholder) — remote `withPortalContext`
  *     is non-rebindable, so the context must be final before construction.
  *     Rejects `TEE_SECP_SK` being set alongside (mixed signals).
  *     Warns on `TEE_GRUMPKIN_SK` being set (now-obsolete; remote enclave
@@ -102,7 +102,7 @@ export interface ResolveTeeSignerArgs {
 export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEESigner> {
   const {
     configTeeSigner,
-    bridgeContext,
+    portalContext,
     l1RpcUrl,
     l1Chain,
     portalAddress,
@@ -143,7 +143,7 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
           `assertedToken.<network> slot via ContractService.getContractAddress("assertedToken"); ` +
           `make sure (a) the address-registry service is reachable (ADDRESS_REGISTRY_URL), and ` +
           `(b) deployed-contracts.json has assertedToken.<network> populated. ` +
-          `The remote signer's bridgeContext is baked at enclave boot and cannot be rebound, ` +
+          `The remote signer's portalContext is baked at enclave boot and cannot be rebound, ` +
           `so the L2 bridge must be known before connect.`,
       )
     }
@@ -171,16 +171,16 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
 
     const signer = await RemoteTEESignerClient.connect(
       url,
-      bridgeContext,
+      portalContext,
       viemClient as any,
       portalAddress,
     )
 
     logger.info(
       `Using remote TEE signer at ${url}: ethAddress=${signer.ethAddress.toString()} ` +
-        `chainId=${bridgeContext.l1ChainId} portal=${portalAddress} ` +
-        `l2Bridge=${bridgeContext.l2Bridge.toString().slice(0, 10)}... ` +
-        `rollupVersion=${bridgeContext.rollupVersion}`,
+        `chainId=${portalContext.l1ChainId} portal=${portalAddress} ` +
+        `l2Portal=${portalContext.l2Portal.toString().slice(0, 10)}... ` +
+        `rollupVersion=${portalContext.rollupVersion}`,
     )
     return signer
   }
@@ -188,9 +188,9 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
   // local
   logger.info(
     `Using local TEE signer from env key (TEE_SECP_SK); ` +
-      `bridgeContext.rollupVersion=${bridgeContext.rollupVersion}`,
+      `portalContext.rollupVersion=${portalContext.rollupVersion}`,
   )
-  return await LocalTEESignerClient.fromEnv(bridgeContext, env)
+  return await LocalTEESignerClient.fromEnv(portalContext, env)
 }
 
 /**
@@ -266,7 +266,7 @@ export interface RelayerBackendResult {
   contractService: ContractService
   store: IRelayerStore
   /** Present only on the remote TEE path: swap the signer to a new enclave
-   *  URL (same bridgeContext — valid ONLY for enclaveUrl/pcr0-only rolls;
+   *  URL (same portalContext — valid ONLY for enclaveUrl/pcr0-only rolls;
    *  portal/l2Token rolls must drain-and-exit instead). Reaches both the
    *  claim and withdraw paths via BridgeService.setTeeSigner. */
   reconnectRemoteTeeSigner?: (enclaveUrl: string) => Promise<void>
@@ -443,25 +443,25 @@ export async function createRelayerBackend(
   // TEE signer: caller-supplied (test/setup scripts) or env-resolved
   // (production). Two paths via `TEE_BACKEND` (see `resolveTeeSigner`):
   //   - `local`  : LocalTEESignerClient.fromEnv(...) — sandbox / tests.
-  //                bridgeContext can be a draft (l2Bridge=ZERO, rollupVersion=0n)
+  //                portalContext can be a draft (l2Portal=ZERO, rollupVersion=0n)
   //                because LocalTEESignerClient is rebound later via
-  //                `bridgeService.setTeeSigner(signer.withBridgeContext({...}))`
+  //                `bridgeService.setTeeSigner(signer.withPortalContext({...}))`
   //                once the real L2 bridge is deployed.
   //   - `remote` : RemoteTEESignerClient.connect(...) — testnet / prod.
-  //                bridgeContext MUST be fully resolved (real l2Bridge,
+  //                portalContext MUST be fully resolved (real l2Portal,
   //                real rollupVersion) because the remote wrapper's
-  //                withBridgeContext is non-rebindable.
+  //                withPortalContext is non-rebindable.
   // Fetch rollupVersion from the node so both paths get a real value.
   const rollupVersion = await fetchRollupVersion(aztecNode)
-  const draftBridgeContext: BridgeContext = {
+  const draftPortalContext: PortalContext = {
     l1Portal: EthAddress.fromString(config.portalAddress),
     l1ChainId: config.l1ChainId,
-    l2Bridge: config.l2BridgeAddress ?? l2BridgePlaceholder,
+    l2Portal: config.l2BridgeAddress ?? l2BridgePlaceholder,
     rollupVersion,
   }
   const teeSigner = await resolveTeeSigner({
     configTeeSigner: config.teeSigner,
-    bridgeContext: draftBridgeContext,
+    portalContext: draftPortalContext,
     l1RpcUrl: config.l1RpcUrl,
     l1Chain: config.l1Chain,
     portalAddress: config.portalAddress,
@@ -480,7 +480,7 @@ export async function createRelayerBackend(
   )
 
   // Remote path only: in-place signer swap for enclaveUrl/pcr0-only rolls.
-  // The bridgeContext is the SAME (portal/l2Bridge/rollupVersion unchanged by
+  // The portalContext is the SAME (portal/l2Portal/rollupVersion unchanged by
   // definition of a reconnect-class roll); the fresh connect re-verifies the
   // new enclave's attestation against the on-chain portal binding.
   let reconnectRemoteTeeSigner: ((enclaveUrl: string) => Promise<void>) | undefined
@@ -492,7 +492,7 @@ export async function createRelayerBackend(
       })
       const signer = await RemoteTEESignerClient.connect(
         newEnclaveUrl,
-        draftBridgeContext,
+        draftPortalContext,
         viemClient as any,
         config.portalAddress,
       )

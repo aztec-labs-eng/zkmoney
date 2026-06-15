@@ -317,13 +317,13 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     // `registerTeeSigner` after portals are deployed. Same instance is reused
     // by the SDK-side services in test 3 so the same approved key validates
     // both the relayer claim and the user-driven transfer/withdraw.
-    const draftBridgeContext = {
+    const draftPortalContext = {
       l1Portal: TeeEthAddress.ZERO,
       l1ChainId: L1_CHAIN_ID,
-      l2Bridge: AztecAddress.ZERO,
+      l2Portal: AztecAddress.ZERO,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     }
-    const teeSigner = await LocalTEESignerClient.ephemeral(draftBridgeContext)
+    const teeSigner = await LocalTEESignerClient.ephemeral(draftPortalContext)
 
     // Fixture timestamp must use L1 block time, not wall clock — the rollup
     // setup may warp L1 forward, so a wall-clock timestamp would trip
@@ -409,10 +409,10 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     // Reify the signer with the real bridge context now that the L2 bridge
     // address is known. Re-init the claimer so it picks up the new signer.
-    const reifiedSigner = teeSigner.withBridgeContext({
+    const reifiedSigner = teeSigner.withPortalContext({
       l1Portal: TeeEthAddress.fromString(portalAddress),
       l1ChainId: L1_CHAIN_ID,
-      l2Bridge: l2BridgeAddress,
+      l2Portal: l2BridgeAddress,
       rollupVersion: BigInt(nodeInfo.rollupVersion),
     })
     await bridgeService.setTeeSigner(reifiedSigner)

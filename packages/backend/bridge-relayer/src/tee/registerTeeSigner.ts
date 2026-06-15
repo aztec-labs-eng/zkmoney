@@ -3,28 +3,37 @@
  *
  * Drives the L1 → L2 round trip that takes a `LocalTEESignerClient` from
  * "key material exists in process" to "approved on L2 and ready to attest
- * notes / exits":
+ * notes / withdrawals":
  *
- *   1. `nitroValidator.decodeAttestationTbs(fixture.attestationCose)`
- *      — pure read against the on-chain validator; splits COSE_Sign1 into
- *      the (tbs, signature) pair `registerTee` expects.
- *   2. `portal.setApprovedTeePcr0(hashPcr0(pcr0), true)`
- *      — owner-only; allowlists the fixture's PCR0 so the validator accepts.
- *   3. `portal.registerTee(tbs, signature, pubX, pubY, x25519)`
+ *   1. `decodeAttestationTbs(fixture.attestationCose)` — pure-TS split of the
+ *      COSE_Sign1 doc into the (Sig_structure bytes, keccak, signature) triple
+ *      that `registerTee` + the attestation-staging entry points expect.
+ *   2. `portal.approveTeePcr0(hashPcr0(pcr0))` — owner-only; allowlists the
+ *      fixture's PCR0 so the validator accepts.
+ *   3. Stage the Nitro CA intermediates + leaf cert + COSE-Sign1 verify
+ *      (SHA-384, then ECDSA-P384) on the portal's cert manager / validator via
+ *      `verifyTeeCACert` / `verifyTeeClientCert` / `verifyTeeAttestationHash` /
+ *      `verifyTeeAttestationSig`. Under EIP-7883 (osaka) per-tx gas limits the
+ *      attestation can't be verified inline in `registerTee`, so the verify is
+ *      split across these staging calls first; `registerTee` then only does
+ *      CBOR parsing + storage writes (it still validates the attestation, but
+ *      against the pre-staged cert + COSE state).
+ *   4. `portal.registerTee(tbs, signature, pubX, pubY, encX, encY)`
  *      — permissionless; validates attestation, emits `TEEAdded`, enqueues
  *      an L1→L2 `register_signer` message in the inbox. The portal derives
  *      the eth address from the secp256k1 pubkey on-chain — callers no
- *      longer pass it explicitly.
- *   4. Wait for the L1→L2 message to be consumable (sandbox: advance blocks
+ *      longer pass it explicitly. The encryption key is a P-256 `(X, Y)` pair
+ *      sourced from the signer's `encryptionPublicKey`.
+ *   5. Wait for the L1→L2 message to be consumable (sandbox: advance blocks
  *      by submitting empty txs; testnet: poll readiness).
- *   5. `bridge.consume_signer_registration(xHi, xLo, yHi, yLo, leafIndex)` from
+ *   6. `bridge.consume_signer_registration(xHi, xLo, yHi, yLo, leafIndex)` from
  *      the relayer L2 account — writes `approved_signers[poseidon2(x,y)] = true`
  *      at storage slot 4. The secp256k1 coordinates are split into (hi, lo)
  *      128-bit-bounded field halves via `splitSecpCoord`.
  *
- * Transplanted from
- * `vendor/oxide/yarn-project/end-to-end-oxide/src/test_utils/bridge_factory.ts:200-300`.
- * Differs in two places: (a) we use `waitForMessageConsumable` rather than
+ * Mirrors the staging sequence in
+ * `vendor/oxide/yarn-project/end-to-end-oxide/src/test_utils/portal_factory.ts`.
+ * Differs in two places: (a) we use `waitForL1ToL2MessageConsumable` rather than
  * oxide's rollup-aware `makeInboxMessageConsumable` because obsidion's
  * sandbox infra is RollupSetup-free; (b) the relayer account, not a
  * test-fixture deployer, sends the L2 consume tx.
@@ -37,14 +46,14 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Hex } from "viem"
-import { getContract } from "viem"
 import { isL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 
 import type { TEEPortalContract } from "@oxide/l1-contracts"
-import { NitroValidatorAbi } from "@oxide/l1-contracts"
 import { splitSecpCoord } from "@oxide/oxide-lib/types.js"
-import type { TestAttestationFixture } from "@oxide/tee-attestation/fixtures/gen_test_attestation.js"
-import { hashPcr0 } from "@oxide/tee-attestation/pcr0.js"
+import { decodeAttestationTbs } from "@oxide/oxide-lib/attestation/attestation_tbs.js"
+import { getCertStagingEntries } from "@oxide/oxide-lib/attestation/cabundle.js"
+import { hashPcr0 } from "@oxide/oxide-lib/attestation/pcr0.js"
+import type { TestAttestationFixture } from "@obsidion/l1-bridge"
 
 import { AssertedTokenContract, sendEmptyTxs, Network, type NetworkType } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -54,8 +63,8 @@ import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import type { ITEESigner } from "./ITEESigner.js"
 
 export interface RegisterTeeSignerParams {
-  /** The signer whose keys get registered. Must already have its bridge context
-   *  pointing at the deployed (portal, l2Bridge, rollupVersion) tuple. */
+  /** The signer whose keys get registered. Must already have its portal context
+   *  pointing at the deployed (portal, l2Portal, rollupVersion) tuple. */
   signer: ITEESigner
   /** Typed portal wrapper returned by `deployBridgeContractsWithRealNitro`. */
   portal: TEEPortalContract
@@ -71,7 +80,8 @@ export interface RegisterTeeSignerParams {
   wallet: ObsidionWalletBackend
   /** L2 account that submits the `consume_signer_registration` tx. */
   relayerAccount: BaseAccount
-  /** Extended viem client used for the L1 reads + writes. */
+  /** Extended viem client retained for caller compatibility; the L1 portal
+   *  reads + writes now go through the typed `portal` wrapper's own client. */
   l1Client: ExtendedViemWalletClient
   /** Network kind — drives the sandbox-mode block advancement loop. */
   network: NetworkType
@@ -86,8 +96,8 @@ export interface RegisterTeeSignerParams {
 /**
  * Run the full L1+L2 registration sequence for `signer`. Idempotent on the
  * L1 side: re-running against an already-approved PCR0 / already-registered
- * TEE will revert at step 3 with `TeeAlreadyRegistered`. Callers that need
- * resumability should check `portal.read.$bindings(...)` first.
+ * TEE will revert at the `registerTee` step with `TeeAlreadyRegistered`.
+ * Callers that need resumability should check `portal.read.$bindings(...)` first.
  */
 export async function registerTeeSigner(params: RegisterTeeSignerParams): Promise<void> {
   const logger = params.logger ?? createLogger("registerTeeSigner")
@@ -96,29 +106,40 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const { signer, portal, fixture, l2BridgeAddress } = params
   const pcr0 = fixture.summary.pcr0
 
-  // Step 1: split COSE_Sign1 into (tbs, signature) via NitroValidator read.
-  // `decodeAttestationTbs` is a pure view — no state change.
-  logger.info(`Decoding attestation TBS via NitroValidator at ${params.nitroValidatorAddress}`)
-  const nitroValidator = getContract({
-    address: params.nitroValidatorAddress,
-    abi: NitroValidatorAbi,
-    client: params.l1Client,
-  })
-  const [tbsHex, signatureHex] = (await nitroValidator.read.decodeAttestationTbs([
-    `0x${fixture.attestationCose.toString("hex")}`,
-  ])) as [Hex, Hex]
-  const attestationTbs = Buffer.from(tbsHex.slice(2), "hex")
-  const signature = Buffer.from(signatureHex.slice(2), "hex")
+  // Step 1: split COSE_Sign1 into (Sig_structure bytes, keccak, signature) in
+  // pure TS — mirrors `NitroValidator.decodeAttestationTbs` byte-for-byte, so
+  // the staging-map key the portal recomputes agrees. No L1 round trip.
+  const { attestationTbs, attestationTbsKeccak, signature } = decodeAttestationTbs(
+    fixture.attestationCose,
+  )
 
   // Step 2: PCR0 allowlist entry. `hashPcr0` is keccak256 of the 48-byte PCR0;
   // matches what `TEERegistrationLib._verifyAttestationTbs` recomputes.
   const pcr0Hash = hashPcr0(pcr0)
   logger.info(`Allowlisting PCR0 ${pcr0Hash.toString()} on portal ${portal.address.toString()}`)
-  await portal.setApprovedTeePcr0(pcr0Hash, true, { waitForReceipt: true })
+  await portal.approveTeePcr0(pcr0Hash, { waitForReceipt: true })
 
-  // Step 3: register on L1. Decoded TEEAdded event carries the inbox key+leaf
+  // Step 3: stage the Nitro CA intermediates + leaf cert + COSE-Sign1 verify
+  // (SHA-384, then ECDSA-P384) before `registerTee`. Under EIP-7883 (osaka)
+  // per-tx gas limits the leaf P-384 verify (~9M gas) + COSE verify don't fit
+  // inline in `registerTee`, so they're pre-staged in the cert manager /
+  // validator here; `registerTee` then only does CBOR parsing + storage writes
+  // (it still validates the attestation, against this staged state).
+  logger.info(`Staging attestation cert chain + COSE verify on portal ${portal.address.toString()}`)
+  const { ca, client, leafCertHash } = getCertStagingEntries(fixture.attestationCose)
+  for (const { cert, parentCertHash } of ca) {
+    await portal.verifyTeeCACert(cert, parentCertHash, { waitForReceipt: true })
+  }
+  await portal.verifyTeeClientCert(client.cert, client.parentCertHash, { waitForReceipt: true })
+  await portal.verifyTeeAttestationHash(attestationTbs, { waitForReceipt: true })
+  await portal.verifyTeeAttestationSig(attestationTbsKeccak, signature, leafCertHash, {
+    waitForReceipt: true,
+  })
+
+  // Step 4: register on L1. Decoded TEEAdded event carries the inbox key+leaf
   // we need to consume on L2. The portal derives the eth address on-chain
-  // from the secp256k1 pubkey — `registerTee` takes 5 args, not 6.
+  // from the secp256k1 pubkey, and binds the enclave's P-256 encryption key
+  // as an `(X, Y)` coordinate pair.
   logger.info(
     `Registering TEE: eth=${signer.ethAddress.toString()}, pubKeyX=${signer.publicKey.x.toString()}`,
   )
@@ -127,7 +148,8 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     signature,
     signer.publicKey.x,
     signer.publicKey.y,
-    signer.encryptionPublicKey,
+    signer.encryptionPublicKey.x,
+    signer.encryptionPublicKey.y,
     { waitForReceipt: true },
   )
   if (!teeAdded) {
@@ -136,7 +158,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
   const { messageKey, leafIndex } = teeAdded
   logger.info(`TEEAdded: messageKey=${messageKey.toString()}, leafIndex=${leafIndex}`)
 
-  // Step 4: wait for the L1→L2 register_signer message to be consumable.
+  // Step 5: wait for the L1→L2 register_signer message to be consumable.
   // `messageKey` from the TEEAdded event is what `Inbox.sendL2Message`
   // returned — i.e. the inbox leaf hash (the "message hash" in
   // `isL1ToL2MessageReady` terminology). Pass it directly; do NOT rebuild
@@ -153,7 +175,7 @@ export async function registerTeeSigner(params: RegisterTeeSignerParams): Promis
     logger,
   })
 
-  // Step 5: consume on L2 — flips `approved_signers[poseidon2(x,y)]` to true.
+  // Step 6: consume on L2 — flips `approved_signers[poseidon2(x,y)]` to true.
   logger.info("Consuming registration message on L2")
   const bridge = AssertedTokenContract.at(
     l2BridgeAddress,

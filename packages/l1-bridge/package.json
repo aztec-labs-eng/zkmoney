@@ -61,7 +61,6 @@
     "@obsidion/core": "workspace:*",
     "@oxide/l1-contracts": "workspace:*",
     "@oxide/oxide-lib": "workspace:*",
-    "@oxide/tee-attestation": "workspace:*",
     "@scure/bip32": "^1.4.0",
     "@scure/bip39": "^1.3.0",
     "viem": "npm:@aztec/viem@2.38.2"

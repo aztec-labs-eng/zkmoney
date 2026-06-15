@@ -245,7 +245,9 @@ describe("TokenService (AssertedToken)", () => {
               .transfer_private_to_private!(op.from, op.to, op.amount, 0)
               .with({ capsules })
           case "withdraw":
-            return tokenC.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
+            return tokenC.methods
+              .withdraw!(op.from, op.l1Recipient, op.amount, op.processorTip, op.proverTip)
+              .with({ capsules })
           default:
             throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
         }
@@ -354,6 +356,8 @@ describe("TokenService (AssertedToken)", () => {
             from: deployerAccount.getAddress(),
             l1Recipient: EthAddress.random(),
             amount,
+            processorTip: 0n,
+            proverTip: 0n,
           },
         ],
         deployerAccount,

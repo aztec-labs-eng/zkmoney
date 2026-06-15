@@ -79,3 +79,20 @@ export {
   MOCK_TOKEN_DECIMALS,
   type DeploymentResult,
 } from "./deploy.js"
+
+// Vendored test-only attestation utilities (oxide@bd42c7c, formerly the
+// un-exported @oxide/end-to-end-oxide package). Consumed by deploy.ts here and
+// by bridge-relayer's registerTeeSigner via @obsidion/l1-bridge.
+export {
+  generateTestAttestation,
+  generateTestCertChain,
+  signCoseAttestation,
+  LOCAL_DEV_PCR0,
+  type TestAttestationFixture,
+  type RootArgs,
+  type TestCertChain,
+} from "./testAttestation/gen_test_attestation.js"
+export {
+  deployTestCertManager,
+  type TestCertManagerRootArgs,
+} from "./testAttestation/deploy_test_cert_manager.js"

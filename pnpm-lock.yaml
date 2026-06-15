@@ -213,9 +213,6 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/oxide-lib
-      '@oxide/tee-attestation':
-        specifier: workspace:*
-        version: link:../../../vendor/oxide/yarn-project/tee-attestation
       '@oxide/tee-enclave':
         specifier: workspace:*
         version: link:../../../vendor/oxide/yarn-project/tee-enclave
@@ -849,9 +846,6 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:*
         version: link:../../vendor/oxide/yarn-project/oxide-lib
-      '@oxide/tee-attestation':
-        specifier: workspace:*
-        version: link:../../vendor/oxide/yarn-project/tee-attestation
       '@scure/bip32':
         specifier: ^1.4.0
         version: 1.7.0
@@ -1197,37 +1191,6 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@edge-runtime/vm@3.2.0)(@types/node@20.19.42)(jsdom@25.0.1)
 
-  vendor/oxide/yarn-project/escape-door-proof:
-    dependencies:
-      '@aztec/aztec.js':
-        specifier: 4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@aztec/bb.js':
-        specifier: 4.3.0
-        version: 4.3.0
-      '@aztec/constants':
-        specifier: 4.3.0
-        version: 4.3.0
-      '@aztec/foundation':
-        specifier: 4.3.0
-        version: 4.3.0
-      '@aztec/noir-noir_js':
-        specifier: 4.3.0
-        version: 4.3.0
-      '@aztec/stdlib':
-        specifier: 4.3.0
-        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@oxide/oxide-lib':
-        specifier: workspace:^
-        version: link:../oxide-lib
-    devDependencies:
-      '@types/node':
-        specifier: ^22.15.17
-        version: 22.19.20
-      typescript:
-        specifier: ^5.3.3
-        version: 5.7.3
-
   vendor/oxide/yarn-project/l1-contracts:
     dependencies:
       '@aztec/ethereum':
@@ -1239,9 +1202,6 @@ importers:
       '@aztec/l1-artifacts':
         specifier: 4.3.0
         version: 4.3.0
-      '@oxide/tee-attestation':
-        specifier: workspace:^
-        version: link:../tee-attestation
       viem:
         specifier: npm:@aztec/viem@2.38.2
         version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
@@ -1291,18 +1251,18 @@ importers:
       '@aztec/stdlib':
         specifier: 4.3.0
         version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@oxide/escape-door-proof':
-        specifier: workspace:^
-        version: link:../escape-door-proof
       '@oxide/l1-contracts':
         specifier: workspace:^
         version: link:../l1-contracts
       '@oxide/oxide-lib':
         specifier: workspace:^
         version: link:../oxide-lib
-      '@oxide/tee-attestation':
+      '@oxide/refund-proof':
         specifier: workspace:^
-        version: link:../tee-attestation
+        version: link:../refund-proof
+      viem:
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.25.76)'
     devDependencies:
       '@types/node':
         specifier: ^22.15.17
@@ -1328,15 +1288,9 @@ importers:
       '@aztec/stdlib':
         specifier: 4.3.0
         version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
-      '@hpke/chacha20poly1305':
-        specifier: ^1.8.0
-        version: 1.8.0
       '@hpke/core':
         specifier: ^1.9.0
         version: 1.9.0
-      '@oxide/tee-attestation':
-        specifier: workspace:^
-        version: link:../tee-attestation
       zod:
         specifier: ^3.23.8
         version: 3.25.76
@@ -1363,33 +1317,33 @@ importers:
         specifier: ^5.3.3
         version: 5.7.3
 
-  vendor/oxide/yarn-project/tee-attestation:
+  vendor/oxide/yarn-project/refund-proof:
     dependencies:
+      '@aztec/aztec.js':
+        specifier: 4.3.0
+        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
+      '@aztec/bb.js':
+        specifier: 4.3.0
+        version: 4.3.0
+      '@aztec/constants':
+        specifier: 4.3.0
+        version: 4.3.0
       '@aztec/foundation':
         specifier: 4.3.0
         version: 4.3.0
-      zod:
-        specifier: ^3.23.8
-        version: 3.25.76
+      '@aztec/noir-noir_js':
+        specifier: 4.3.0
+        version: 4.3.0
+      '@aztec/stdlib':
+        specifier: 4.3.0
+        version: 4.3.0(@types/pg@8.20.0)(typescript@5.7.3)
+      '@oxide/oxide-lib':
+        specifier: workspace:^
+        version: link:../oxide-lib
     devDependencies:
-      '@jest/globals':
-        specifier: ^30.0.0
-        version: 30.4.1
-      '@swc/core':
-        specifier: ^1.10.12
-        version: 1.15.40
-      '@swc/jest':
-        specifier: ^0.2.36
-        version: 0.2.39(@swc/core@1.15.40)
-      '@types/jest':
-        specifier: ^30.0.0
-        version: 30.0.0
       '@types/node':
         specifier: ^22.15.17
         version: 22.19.20
-      jest:
-        specifier: ^30.0.0
-        version: 30.4.2(@types/node@22.19.20)(esbuild-register@3.6.0(esbuild@0.28.0))(ts-node@10.9.2(@swc/core@1.15.40)(@types/node@22.19.20)(typescript@5.7.3))
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -1417,9 +1371,6 @@ importers:
       '@oxide/oxide-lib':
         specifier: workspace:^
         version: link:../oxide-lib
-      '@oxide/tee-attestation':
-        specifier: workspace:^
-        version: link:../tee-attestation
       secp256k1:
         specifier: '=5.0.1'
         version: 5.0.1
@@ -2824,10 +2775,6 @@ packages:
 
   '@harperfast/extended-iterable@1.0.3':
     resolution: {integrity: sha512-sSAYhQca3rDWtQUHSAPeO7axFIUJOI6hn1gjRC5APVE1a90tuyT8f5WIgRsFhhWA7htNkju2veB9eWL6YHi/Lw==}
-
-  '@hpke/chacha20poly1305@1.8.0':
-    resolution: {integrity: sha512-FcBfAQ+Y99vMNJP2yrZ9wpL8V0GOwp1+zMyzvc6alasrBygfFjFm1yeUtyADJCu/27C3Lm5mJzx6u7pwg+cX5w==}
-    engines: {node: '>=16.0.0'}
 
   '@hpke/common@1.10.1':
     resolution: {integrity: sha512-moJwhmtLtuxiUzzNp1jpfBfx8yefKoO9D/RCR9dmwrnc7qjJqId1rEtQz+lSlU5cabX8daToMSx/7HayXOiaFw==}
@@ -12210,10 +12157,6 @@ snapshots:
 
   '@harperfast/extended-iterable@1.0.3': {}
 
-  '@hpke/chacha20poly1305@1.8.0':
-    dependencies:
-      '@hpke/common': 1.10.1
-
   '@hpke/common@1.10.1': {}
 
   '@hpke/core@1.9.0':
@@ -19178,7 +19121,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
+      abitype: 1.2.4(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -19207,7 +19150,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
+      abitype: 1.2.4(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3

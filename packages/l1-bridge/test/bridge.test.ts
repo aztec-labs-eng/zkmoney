@@ -210,9 +210,9 @@ describe("L1 Bridge", () => {
   }
 
   describe("Portal ABI parity with oxide", () => {
-    it("TEEPortalAbi exposes deposit(bytes32,uint256,bytes) matching oxide", () => {
+    it("TEEPortalAbi exposes deposit(bytes32,uint256) matching oxide", () => {
       const deposit = findFn("deposit")
-      expect(toFunctionSelector(deposit)).toBe("0x1acc8486")
+      expect(toFunctionSelector(deposit)).toBe("0x1de26e16")
     })
 
     it("TEEPortalAbi exposes Deposit event with oxide topic0", () => {
@@ -243,26 +243,32 @@ describe("L1 Bridge", () => {
       )
     })
 
-    it("TEEPortalAbi exposes withdraw with the 8-arg oxide signature", () => {
+    it("TEEPortalAbi exposes withdraw with the WithdrawArgs struct shape", () => {
       const withdraw = findFn("withdraw")
 
-      // Trailing parameter must be `bytes` (the TEE attestation seam).
-      const lastParam = withdraw.inputs[withdraw.inputs.length - 1]
-      expect(lastParam.type).toBe("bytes")
+      // Single struct arg (ITEEPortal.WithdrawArgs) — no flat positional args.
+      expect(withdraw.inputs.length).toBe(1)
+      const args = withdraw.inputs[0] as {
+        type: string
+        components: { name: string; type: string; components?: { name: string }[] }[]
+      }
+      expect(args.type).toBe("tuple")
 
-      // `_withdrawalDigest` (bytes32) sits immediately before the signature.
-      const digestParam = withdraw.inputs[withdraw.inputs.length - 2]
-      expect(digestParam.type).toBe("bytes32")
+      // Trailing field is `bytes teeSignature` (the TEE attestation seam);
+      // `bytes32 withdrawalId` sits immediately before it.
+      const last = args.components[args.components.length - 1]
+      expect(last.type).toBe("bytes")
+      expect(last.name).toBe("teeSignature")
+      const idParam = args.components[args.components.length - 2]
+      expect(idParam.type).toBe("bytes32")
+      expect(idParam.name).toBe("withdrawalId")
 
-      // Eight args total: recipient, amount, epochNumber, leafIndex, path,
-      // checkpointNumber, withdrawalDigest, teeSignature.
-      expect(withdraw.inputs.length).toBe(8)
-
-      // `bool withCaller` must be absent.
-      const hasWithCaller = withdraw.inputs.some(
-        (input) => input.type === "bool" && input.name === "withCaller",
-      )
-      expect(hasWithCaller).toBe(false)
+      // The nested content tuple carries the tipped fields.
+      const content = args.components.find((c) => c.name === "content")!
+      const contentNames = (content.components ?? []).map((c) => c.name)
+      expect(contentNames).toContain("processorTip")
+      expect(contentNames).toContain("proverTip")
+      expect(contentNames).toContain("randomness")
     })
   })
 })

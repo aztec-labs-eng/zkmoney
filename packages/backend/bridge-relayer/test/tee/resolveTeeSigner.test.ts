@@ -25,16 +25,16 @@ vi.mock("../../src/tee/RemoteTEESignerClient.js", () => ({
 import { LocalTEESignerClient } from "../../src/tee/LocalTEESignerClient.js"
 import { RemoteTEESignerClient } from "../../src/tee/RemoteTEESignerClient.js"
 import { resolveTeeSigner } from "../../src/createRelayerBackend.js"
-import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { PortalContext } from "@oxide/oxide-lib/types.js"
 import { sepolia } from "viem/chains"
 
 const FAKE_PORTAL = "0x10c20f5ec11aa51de97edd0cfb01bfcb11e8fbf3" as const
 
-function makeBridgeContext(overrides: Partial<BridgeContext> = {}): BridgeContext {
+function makePortalContext(overrides: Partial<PortalContext> = {}): PortalContext {
   return {
     l1Portal: { toString: () => FAKE_PORTAL } as any,
     l1ChainId: 11155111n,
-    l2Bridge: {
+    l2Portal: {
       toString: () => "0x0179ec8d15e0c2714a598fe64207275a9233dfff43e6e6da6c6ad4f6e2b23c83",
     } as any,
     rollupVersion: 1n,
@@ -59,7 +59,7 @@ const fakeLogger = {
 
 function baseArgs(extra: Partial<Parameters<typeof resolveTeeSigner>[0]> = {}) {
   return {
-    bridgeContext: makeBridgeContext(),
+    portalContext: makePortalContext(),
     l1RpcUrl: "http://l1.rpc",
     l1Chain: sepolia,
     portalAddress: FAKE_PORTAL,
@@ -90,10 +90,10 @@ describe("resolveTeeSigner", () => {
     const signer = { __tag: "local-signer" } as any
     vi.mocked(LocalTEESignerClient.fromEnv).mockResolvedValueOnce(signer)
 
-    const ctx = makeBridgeContext()
+    const ctx = makePortalContext()
     const result = await resolveTeeSigner(
       baseArgs({
-        bridgeContext: ctx,
+        portalContext: ctx,
         env: { TEE_SECP_SK: "0x02" },
       }),
     )
@@ -120,10 +120,10 @@ describe("resolveTeeSigner", () => {
     const signer = { __tag: "remote-signer", ethAddress: { toString: () => "0xenclave" } } as any
     vi.mocked(RemoteTEESignerClient.connect).mockResolvedValueOnce(signer)
 
-    const ctx = makeBridgeContext()
+    const ctx = makePortalContext()
     const result = await resolveTeeSigner(
       baseArgs({
-        bridgeContext: ctx,
+        portalContext: ctx,
         enclaveUrl: "http://enclave/rpc",
         env: { TEE_BACKEND: "remote" },
       }),

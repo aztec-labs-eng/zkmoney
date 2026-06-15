@@ -176,7 +176,6 @@ export async function l1DepositAndClaimPrivateBalance(params: {
   const { event } = await l1Deployment.portal.deposit(
     recipientHashFr,
     params.amount,
-    Buffer.alloc(0),
     { waitForReceipt: true },
   )
   if (!event) {
@@ -212,7 +211,7 @@ export async function l1DepositAndClaimPrivateBalance(params: {
           kind: "claim",
           recipient: params.recipient,
           amount: params.amount,
-          sharedSecret: params.sharedSecretFr,
+          messageSecret: params.sharedSecretFr,
           messageLeafIndex: event.leafIndex,
           messageKey: event.messageKey,
         },
@@ -277,7 +276,7 @@ export type AssertedTokenSandbox = {
   accounts: BaseAccount[]
   tokenService: TokenService
   tokenContract: AssertedTokenContract
-  /** TEE signer already `withBridgeContext`-ed against the deployed token. */
+  /** TEE signer already `withPortalContext`-ed against the deployed token. */
   teeSigner: LocalTeeSigner
   oxideStack: SandboxTeePortalStack
   /** Spend-metadata resolver bound to the Schnorr fixture keys. */
@@ -350,7 +349,7 @@ export async function setupAssertedTokenSandbox(
   let teeSigner = await LocalTeeSigner.random({
     l1Portal: TeeEthAddress.ZERO,
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: AztecAddress.ZERO,
+    l2Portal: AztecAddress.ZERO,
     rollupVersion,
   })
 
@@ -386,10 +385,10 @@ export async function setupAssertedTokenSandbox(
     { deployerAccount: relayerAccount },
   )
 
-  teeSigner = teeSigner.withBridgeContext({
+  teeSigner = teeSigner.withPortalContext({
     l1Portal: TeeEthAddress.fromString(oxideStack.l1Deployment.tokenPortal),
     l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
-    l2Bridge: tokenContract.address,
+    l2Portal: tokenContract.address,
     rollupVersion,
   })
   tokenService.setTeeSigner(teeSigner)

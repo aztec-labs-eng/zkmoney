@@ -105,8 +105,8 @@ decimals: {
     /** balance_of_private(owner: struct) */
     balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim(recipient: struct, amount: integer, shared_secret: field, message_leaf_index: field) */
-    claim: ((recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(recipient: struct, amount: integer, message_secret: field, message_leaf_index: field) */
+    claim: ((recipient: AztecAddressLike, amount: (bigint | number), message_secret: FieldLike, message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(portal_address: struct, name: string, symbol: string, decimals: integer) */
     constructor: ((portal_address: EthAddressLike, name: string, symbol: string, decimals: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -129,8 +129,8 @@ decimals: {
     /** publish_da() */
     publish_da: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** reset_note_index() */
-    reset_note_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** reset_randomness_index() */
+    reset_randomness_index: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** symbol() */
     symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -141,8 +141,8 @@ decimals: {
     /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
     transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** withdraw(from: struct, l1_recipient: struct, amount: integer) */
-    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** withdraw(from: struct, l1_recipient: struct, amount: integer, processor_tip: integer, prover_tip: integer) */
+    withdraw: ((from: AztecAddressLike, l1_recipient: EthAddressLike, amount: (bigint | number), processor_tip: (bigint | number), prover_tip: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

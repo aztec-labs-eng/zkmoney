@@ -298,30 +298,39 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // `@oxide/tee-attestation` is a mixed package: some subpaths are pure
-    // Zod / foundation code that the mobile runtime legitimately needs
-    // (e.g. `attestation_data.js`, which `oxide-lib/codec.js` references
-    // as the result schema for the `getAttestation` RPC — without it
-    // `RPC_METHODS.getAttestation.result` is `undefined` and
-    // `RemoteTeeSigner.connect` throws "Cannot read property 'parseAsync'
-    // of undefined" before reaching the enclave). Other subpaths use Node
-    // stdlib (`node:crypto`, `node:child_process`, `node:fs`) and would
-    // crash the bundle:
-    //   - `fixtures/*` — used by `@obsidion/l1-bridge`'s `deploy.ts` to
-    //     generate test Nitro attestations from a local AWS Nitro CLI
-    //     install. Deploy code path only.
-    //   - `nitro_attestation/verify_nitro_attestation.js` — uses
-    //     `node:crypto`'s X509Certificate / verify. Re-exported by the
-    //     package barrel (`verify_tee_attestation.js` → `verifyTeeAttestation`),
+    // Attestation now lives under `@oxide/oxide-lib/attestation/*` (the
+    // standalone `@oxide/tee-attestation` package was folded into oxide-lib
+    // on oxide `main`). Most of these subpaths are pure Zod / foundation
+    // code the mobile runtime legitimately needs and must resolve to the
+    // vendored `dest/`:
+    //   - `attestation/attestation_data.js` — the result schema
+    //     `oxide-lib/codec.js` references for the `getAttestation` RPC.
+    //     Without it `RPC_METHODS.getAttestation.result` is `undefined`
+    //     and `RemoteTeeSigner.connect` throws "Cannot read property
+    //     'parseAsync' of undefined" before reaching the enclave.
+    //   - `attestation/{pcr0,user_data,cabundle}.js` and
+    //     `attestation/nitro_attestation/parsers.js` — pure
+    //     foundation/Zod parsers (no Node stdlib); they resolve via the
+    //     general `@oxide/*` handler below, no special case.
+    // Exactly one subpath pulls Node stdlib and must be gated:
+    //   - `attestation/nitro_attestation/verify_nitro_attestation.js` —
+    //     uses `node:crypto`'s X509Certificate / verify. Re-exported via
+    //     `attestation/verify_tee_attestation.js` → `verifyTeeAttestation`,
     //     but no mobile-reachable code calls it; the wallet trusts the
     //     on-chain TEE binding instead of re-verifying COSE_Sign1
-    //     attestations client-side.
-    // Mock only the Node-using subpaths; let everything else fall through
-    // to the general `@oxide/*` resolver below so it maps to vendored
-    // `dest/`. See mocks/oxide-tee-attestation-mock.js for the rationale.
+    //     attestations client-side. Mock it so a bare import builds and a
+    //     stray runtime call fails loudly.
+    // (The test-attestation generator that used `node:crypto`/`fs`/
+    // `child_process` is no longer here — it moved to oxide's private
+    // `end-to-end-oxide` package; obsidion vendors its own copy under
+    // l1-bridge for deploy/registration. The `attestation/fixtures/` dir
+    // is now data files only, imported solely by oxide's own tests, so
+    // there's no importable module to gate.)
+    // See mocks/oxide-tee-attestation-mock.js for the rationale.
     if (
-      moduleName.startsWith("@oxide/tee-attestation/fixtures") ||
-      moduleName.startsWith("@oxide/tee-attestation/nitro_attestation/verify_nitro_attestation")
+      moduleName.startsWith(
+        "@oxide/oxide-lib/attestation/nitro_attestation/verify_nitro_attestation",
+      )
     ) {
       const mockPath = path.resolve(__dirname, "../mocks/oxide-tee-attestation-mock.js")
       if (DEBUG) console.log(`[resolver:oxide-tee-attestation-mock] ${moduleName} -> ${mockPath}`)

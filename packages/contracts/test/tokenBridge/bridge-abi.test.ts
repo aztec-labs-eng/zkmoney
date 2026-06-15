@@ -143,7 +143,7 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[3].type.width).toBe(8)
     })
 
-    it("claim(recipient, amount, shared_secret, message_leaf_index)", () => {
+    it("claim(recipient, amount, message_secret, message_leaf_index)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "claim")
       expect(fn, "claim missing").toBeDefined()
@@ -151,7 +151,7 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params.map((p) => p.name)).toEqual([
         "recipient",
         "amount",
-        "shared_secret",
+        "message_secret",
         "message_leaf_index",
       ])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
@@ -161,16 +161,26 @@ describe("AssertedToken artifact — oxide surface", () => {
       expect(params[3].type.kind).toBe("field")
     })
 
-    it("withdraw(from, l1_recipient, amount)", () => {
+    it("withdraw(from, l1_recipient, amount, processor_tip, prover_tip)", () => {
       const a = loadArtifact()
       const fn = findFn(a, "withdraw")
       expect(fn, "withdraw missing").toBeDefined()
       const params = userVisibleParams(fn!)
-      expect(params.map((p) => p.name)).toEqual(["from", "l1_recipient", "amount"])
+      expect(params.map((p) => p.name)).toEqual([
+        "from",
+        "l1_recipient",
+        "amount",
+        "processor_tip",
+        "prover_tip",
+      ])
       expect(params[0].type.path).toMatch(/AztecAddress$/)
       expect(params[1].type.path).toMatch(/EthAddress$/)
       expect(params[2].type.kind).toBe("integer")
       expect(params[2].type.width).toBe(128)
+      expect(params[3].type.kind).toBe("integer")
+      expect(params[3].type.width).toBe(128)
+      expect(params[4].type.kind).toBe("integer")
+      expect(params[4].type.width).toBe(128)
     })
 
     it("transfer_private_to_private(from, to, amount, _nonce)", () => {
