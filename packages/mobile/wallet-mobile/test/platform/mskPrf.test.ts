@@ -80,6 +80,7 @@ describe("pickPrfSlot", () => {
     expect(pickPrfSlot("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")).toBe("first")
     expect(pickPrfSlot("cb69481e-8ff7-4039-93ec-0a2729a154a8")).toBe("first") // YubiKey 5 USB-A
     expect(pickPrfSlot("fa2b99dc-9e39-4257-8f92-4a30d23c4118")).toBe("first") // YubiKey 5 series
+    expect(pickPrfSlot("d7781e5d-e353-46aa-afe2-3ca49f13332a")).toBe("first") // YubiKey 5 NFC (empirically proven)
     expect(pickPrfSlot("bada5566-a7aa-401f-bd96-45619a55120d")).toBe("first") // 1Password
   })
 
@@ -98,6 +99,8 @@ describe("pickPrfSlot", () => {
     )
     // Bitwarden / Dashlane / etc. — any unmeasured provider must throw.
     expect(() => pickPrfSlot("01020304-0506-0708-090a-0b0c0d0e0f10")).toThrow()
+    // "Security Key by Yubico" (f8a011f3) — dropped from the YubiKey-5-family set; now fails closed.
+    expect(() => pickPrfSlot("f8a011f3-8c0a-4d15-8006-17111f9edc7d")).toThrow()
   })
 
   it("normalizes case/hyphens before deciding", () => {

@@ -112,12 +112,22 @@ export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 // must fall through to the fail-closed throw until measured. Do not add it to
 // the trusted set without empirical confirmation.
 
-/** Hardware security keys whose Apple-path PRF blends like iCloud → slot `first`. */
+/**
+ * Recognized YubiKey 5–family security keys (FIDO MDS `hmac-secret`). Apple's
+ * security-key path contextualizes `K` internally like iCloud, so the
+ * browser-reproducible value lands in slot `first`. Only `d7781e5d…` is
+ * iOS-measured (prf-compat loud-ember 2026-06-10); the rest are FIDO-MDS family
+ * (the slot is uniform via Apple's OS layer, and R10 verify-before-commit
+ * catches a mismatch at recovery). This is a device-ACCEPTANCE set: the
+ * security-key slot is ultimately fixed by the authenticator TYPE (we dispatched
+ * `createSecurityKey`), not by this AAGUID, which `attestation:"none"` may zero.
+ * Other FIDO2 devices are a separate workstream — each needs its own measurement.
+ */
 export const SECURITY_KEY_AAGUIDS: ReadonlySet<string> = new Set([
+  "d7781e5d-e353-46aa-afe2-3ca49f13332a", // YubiKey 5 Series with NFC — empirically proven (prf-compat 2026-06-10)
   "cb69481e-8ff7-4039-93ec-0a2729a154a8", // YubiKey 5 USB-A (FIDO2)
   "ee882879-721c-4913-9775-3dfcce97072a", // YubiKey 5 USB-C (FIDO2)
   "2fc0579f-8113-47ea-b116-bb5a8db9202a", // YubiKey 5 NFC
-  "f8a011f3-8c0a-4d15-8006-17111f9edc7d", // Security Key by Yubico
   "fa2b99dc-9e39-4257-8f92-4a30d23c4118", // YubiKey 5 series (newer)
 ])
 
