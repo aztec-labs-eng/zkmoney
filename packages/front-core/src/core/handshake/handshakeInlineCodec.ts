@@ -24,8 +24,8 @@
  * scan hook, the bot, and any future consumer get the same guarantee.
  *
  * Lives in `@obsidion/front-core` (it is a pure transform, no contract calls) —
- * NOT in `@obsidion/sdk`. It replaces the old sdk `HandshakeConnectPayload` /
- * `CreatedConnect` types (which were defined inside the soon-removed
+ * NOT in `@obsidion/sdk`. It replaced the old sdk `HandshakeConnectPayload` /
+ * `CreatedConnect` types (which lived in the now-removed
  * `HandshakeConnectService`).
  */
 

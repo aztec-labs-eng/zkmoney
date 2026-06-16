@@ -2,37 +2,34 @@ import { ISSUED_CONNECT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
 /**
- * IssuedConnectStorage — the sharer-side local ledger of handshake connects this
- * device has minted.
+ * IssuedConnectStorage — the sharer-side local ledger of handshake codes this
+ * device has minted (serverless QR / link contact handshake).
  *
- * When the sharer mints a connect (`HandshakeConnectService.create`), the per-share
- * UUID goes inside the encrypted connect, and the device keeps the
- * `uuid → { handle, deletionKey }` mapping here. Later, a scanner's XMTP
- * connect-back echoes the UUID back; the receiver looks it up here to
- * (a) confirm the connect-back corresponds to a connect *this* device issued and
- * (b) recover the `deletionKey` needed to revoke the connect on the server.
+ * When the sharer mints a code, the per-share UUID is encoded into the inline
+ * packet, and the device records the UUID here. Later, a scanner's XMTP
+ * connect-back echoes the UUID back; the receiver looks it up to confirm the
+ * connect-back corresponds to a code *this* device issued, then removes it
+ * (single-use auto-add). There is no server blob and nothing to revoke — the
+ * UUID is purely the local matching token.
  *
- * The `deletionKey` is the sensitive value — it lets the holder revoke the
- * connect. It lives device-only and never leaves except as a delete proof to the
- * server. A reinstall loses this store; the orphaned connect is then reclaimed by
- * the server TTL.
+ * A reinstall loses this store; a replayed link then simply can't be matched
+ * (graceful no-add).
  *
  * Entries carry `createdAt`; on every load we prune anything older than the
- * client-side max age so a stale device store doesn't grow unbounded. The prune
- * window is intentionally generous relative to the server TTL — the local entry
- * only needs to outlive the connect-back delivery window.
+ * max age so a stale device store doesn't grow unbounded. The window only needs
+ * to outlive the connect-back delivery window (a scanner that scans offline may
+ * not deliver its connect-back until it next reconnects).
  */
 export interface IssuedConnectRecord {
-  /** The connect's public handle (server id). */
-  handle: string
-  /** Raw deletion-key hex — the revoke proof. Device-only. */
-  deletionKey: string
   /** Epoch ms at mint time; drives prune-on-load. */
   createdAt: number
 }
 
-// TODO: ask others about this, may not be ideal.
-/** Default local prune horizon (7 days) — matches the server TTL ceiling. */
+/**
+ * Default local prune horizon (7 days). Bounds how long after minting a code a
+ * connect-back can still be matched — generous so an offline scanner's
+ * eventually-delivered connect-back still lands.
+ */
 const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 type IssuedConnectMap = Record<string, IssuedConnectRecord>
@@ -132,12 +129,7 @@ export class IssuedConnectStorage {
   private isValidRecord(value: unknown): value is IssuedConnectRecord {
     if (typeof value !== "object" || value === null) return false
     const v = value as Record<string, unknown>
-    return (
-      typeof v.handle === "string" &&
-      typeof v.deletionKey === "string" &&
-      typeof v.createdAt === "number" &&
-      Number.isFinite(v.createdAt)
-    )
+    return typeof v.createdAt === "number" && Number.isFinite(v.createdAt)
   }
 
   private async saveToStorage(): Promise<void> {
@@ -145,32 +137,14 @@ export class IssuedConnectStorage {
   }
 
   /**
-   * Record a freshly-minted connect keyed by its per-share UUID. `createdAt`
-   * defaults to now; overridable for tests.
-   */
-  public async record(
-    uuid: string,
-    handle: string,
-    deletionKey: string,
-    createdAt: number = Date.now(),
-  ): Promise<void> {
-    await this.ensureLoaded()
-    this.entries[uuid] = { handle, deletionKey, createdAt }
-    await this.saveToStorage()
-  }
-
-  /**
-   * Record a freshly-minted *serverless* handshake keyed by its per-share UUID.
-   *
-   * In the serverless (inline-CBOR) design there is no server blob, so there is
-   * no `handle` / `deletionKey` to keep — the uuid is purely the local
-   * connect-back matching token. We still persist empty-string `handle` /
-   * `deletionKey` so the record satisfies the existing `isValidRecord` validator
-   * (those vestigial fields are dropped in the server-removal unit). `createdAt`
-   * defaults to now; overridable for tests.
+   * Record a freshly-minted handshake code keyed by its per-share UUID — the
+   * local connect-back matching token. `createdAt` defaults to now; overridable
+   * for tests.
    */
   public async recordHandshake(uuid: string, createdAt: number = Date.now()): Promise<void> {
-    await this.record(uuid, "", "", createdAt)
+    await this.ensureLoaded()
+    this.entries[uuid] = { createdAt }
+    await this.saveToStorage()
   }
 
   /**

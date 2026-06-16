@@ -10,15 +10,15 @@ const okResponse = (body: Record<string, unknown> = {}) =>
     text: vi.fn(async () => JSON.stringify(body)),
   }) as unknown as Response
 
-describe("PaylinkStorageClient handshake routes", () => {
+describe("PaylinkStorageClient paylink routes", () => {
   afterEach(() => {
     vi.unstubAllGlobals()
   })
 
-  it("uses /paylink/connect for handshake connect upload, fetch, and delete", async () => {
+  it("stores via POST /paylink/store and fetches via GET /paylink/:hash", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
-      if (url.endsWith("/paylink/connect/abc123")) {
+      if (url.endsWith("/paylink/abc123")) {
         return okResponse({ encryptedData: "ciphertext" })
       }
       return okResponse()
@@ -27,24 +27,29 @@ describe("PaylinkStorageClient handshake routes", () => {
 
     const client = new PaylinkStorageClient("http://storage.test")
 
-    await client.storeConnect({
-      handle: "abc123",
-      encryptedData: "ciphertext",
-      commitment: "00".repeat(32),
-    })
-    await expect(client.fetchConnect("abc123")).resolves.toBe("ciphertext")
-    await client.deleteConnect("abc123", "11".repeat(16))
+    await client.storePaylink("abc123", "ciphertext")
+    await expect(client.fetchPaylink("abc123")).resolves.toBe("ciphertext")
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "http://storage.test/paylink/connect",
+      "http://storage.test/paylink/store",
       expect.objectContaining({ method: "POST" }),
     )
-    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://storage.test/paylink/connect/abc123")
-    expect(fetchMock).toHaveBeenNthCalledWith(
-      3,
-      "http://storage.test/paylink/connect/abc123",
-      expect.objectContaining({ method: "DELETE" }),
-    )
+    expect(fetchMock).toHaveBeenNthCalledWith(2, "http://storage.test/paylink/abc123")
+  })
+
+  it("throws on a non-ok store / fetch", async () => {
+    const failResponse = {
+      ok: false,
+      status: 500,
+      statusText: "Server Error",
+      json: vi.fn(async () => ({})),
+      text: vi.fn(async () => ""),
+    } as unknown as Response
+    vi.stubGlobal("fetch", vi.fn(async () => failResponse))
+
+    const client = new PaylinkStorageClient("http://storage.test")
+    await expect(client.storePaylink("h", "c")).rejects.toThrow(/Failed to store paylink/)
+    await expect(client.fetchPaylink("h")).rejects.toThrow(/Failed to fetch paylink/)
   })
 })

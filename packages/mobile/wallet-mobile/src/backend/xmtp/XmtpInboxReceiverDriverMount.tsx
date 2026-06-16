@@ -38,9 +38,7 @@ import {
   type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
-import { HandshakeConnectService } from "@obsidion/sdk"
-
-import { ENS_GATEWAY_URL, PAYLINK_STORAGE_URL } from "../../config"
+import { ENS_GATEWAY_URL } from "../../config"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
@@ -227,15 +225,12 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // ── Connect-back (QR / link handshake) receiver ───────────────────────
       // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
       // We look it up in the local issued-connect ledger, reverse-resolve the
-      // sender for display, add them as a `qr-scan` contact, then revoke the
-      // connect (single-use). All collaborators injected so front-core stays free
-      // of the mobile gateway client.
+      // sender for display, add them as a `qr-scan` contact, then remove the
+      // local uuid (single-use). Serverless — there is no blob to revoke. All
+      // collaborators injected so front-core stays free of the mobile gateway client.
       const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
       const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
-      const handshakeConnectService = new HandshakeConnectService({
-        paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
-      })
 
       // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
       // onto the front-core `XmtpReverseResolver` port. Use the live Aztec

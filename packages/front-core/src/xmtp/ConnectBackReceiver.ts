@@ -67,15 +67,6 @@ export interface IssuedConnectLookup {
 }
 
 /**
- * Server-side connect revoke surface. Structural subset of the sdk
- * `HandshakeConnectService`. `delete` is idempotent server-side (already-gone →
- * success); it throws only on a bad proof (403) or a transient/network error.
- */
-export interface HandshakeConnectDeleter {
-  delete(handle: string, deletionKey: string): Promise<void>
-}
-
-/**
  * Contact add surface. Wraps `ContactStorage.addOrMergeContact` — the
  * no-op-on-duplicate path (keyed on L2 address). We never call the throwing
  * `addEntry` from here. Optional consent hook lets the mount mark the
@@ -114,10 +105,7 @@ export type ConnectBackStatus =
   | { status: "accepted"; added: boolean }
   | { status: "deferred"; reason: ConnectBackDeferReason }
 
-export type ConnectBackDeferReason =
-  | "reverse-resolver-unavailable"
-  | "connect-delete-failed"
-  | "unexpected-throw"
+export type ConnectBackDeferReason = "reverse-resolver-unavailable" | "unexpected-throw"
 
 export class ConnectBackReceiver {
   constructor(

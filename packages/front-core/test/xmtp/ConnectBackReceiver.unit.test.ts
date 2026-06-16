@@ -18,12 +18,9 @@ const SENDER_XMTP = "0xAbCdef0000000000000000000000000000001234"
 const OWN_XMTP = "0x0000000000000000000000000000000000000000"
 const RESOLVED = { tag: "scanner.zk.eth", l2: "0x" + "11".repeat(32) }
 
-// Serverless record: the vestigial handle/deletionKey are empty strings
-// (recordHandshake writes them so the validator still passes; they are unused
-// by the receiver, which no longer revokes a server blob).
+// Serverless record: just the mint time — the uuid (the map key) is the only
+// load-bearing value; there is no server blob to revoke.
 const SAMPLE_RECORD: IssuedConnectRecord = {
-  handle: "",
-  deletionKey: "",
   createdAt: 1_700_000_000_000,
 }
 

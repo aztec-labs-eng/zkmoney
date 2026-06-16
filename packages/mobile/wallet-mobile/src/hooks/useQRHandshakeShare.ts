@@ -58,10 +58,10 @@ export interface UseQRHandshakeShareArgs {
 }
 
 /**
- * React wrapper: mints a fresh connect the first time the sheet becomes visible
- * (and on `retry`), wiring the real `HandshakeConnectService` + `IssuedConnectStorage`
- * + own-XMTP handle. Resets to `idle` when the sheet closes so the next show
- * mints a new single-use code.
+ * React wrapper: mints a fresh inline packet the first time the sheet becomes
+ * visible (and on `retry`), wiring `IssuedConnectStorage` + own-XMTP handle.
+ * Resets to `idle` when the sheet closes so the next show mints a new
+ * single-use code.
  */
 export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshakeShareArgs): QRHandshakeShareState {
   const [status, setStatus] = useState<QRHandshakeShareStatus>("idle")
