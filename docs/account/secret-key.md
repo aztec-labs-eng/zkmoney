@@ -311,9 +311,19 @@ PRF support can only be known by **attempting creation** — so by the time you 
 (usable) PRF, the passkey **already exists** in the user's authenticator, and WebAuthn has **no
 client-side delete**.
 
-- The wallet **fails fast**: it reads the PRF result right after create, chains one assertion as a
-  fallback (some authenticators only return PRF on assertion), and treats a still-missing output as
-  fatal ("the wallet master key requires WebAuthn PRF — iOS 18+").
+- **An iOS 18 floor gates a fresh create (before minting a credential) and recover (before prompting
+  for an assertion).** Platform WebAuthn PRF first ships in iOS 18; below it, `create`/`get` still
+  succeed but return no PRF — so `createNewWebauthnCredential` / `recoverWebauthnCredential` throw up
+  front (`assertPlatformPrfSupported` in `src/platform/passkey/prfOsFloor.ts`, floor
+  `MIN_IOS_MAJOR_FOR_PRF = 18`) rather than mint a passkey the wallet can never derive a key from.
+  This is the primary defense against the orphan below. An unknown/unparseable OS version is treated
+  as supported (the post-create PRF-absent check is the backstop); security keys are exempt (their own
+  higher native floor, iOS 26.4); and signing-key **rotation** is exempt (it reuses the existing MSK
+  and ignores the new credential's PRF, so it passes `requirePlatformPrf:false`).
+- The wallet **also fails fast** if PRF is somehow absent on a supported OS: it reads the PRF result
+  right after create, chains one assertion as a fallback (some authenticators only return PRF on
+  assertion), and treats a still-missing output as fatal ("the wallet master key requires WebAuthn
+  PRF — iOS 18+").
 - A fail-closed `pickPrfSlot` throw, or a missing-PRF throw, leaves an **orphan passkey** for
   `obsidion.xyz` in the user's manager. It is harmless and removable by the user in their password
   manager; onboarding copy should say so, and a retry should pass `excludeCredentials` so the user

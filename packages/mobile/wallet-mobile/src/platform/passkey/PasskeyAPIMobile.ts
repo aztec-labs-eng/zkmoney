@@ -16,6 +16,7 @@ import {
   normalizeAaguid,
   type PrfSlot,
 } from "./mskPrf"
+import { assertPlatformPrfSupported } from "./prfOsFloor"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
@@ -142,6 +143,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async createNewWebauthnCredential(
     name: string,
     authenticatorType: PasskeyAuthenticatorType = "platform",
+    options?: { requirePlatformPrf?: boolean },
   ): Promise<{
     userId: string
     credentialId: string
@@ -150,6 +152,23 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     prfSlot?: PrfSlot
     prfAaguid?: string
   }> {
+    // Gate BEFORE minting a credential. Below iOS 18 the platform authenticator
+    // silently ignores the PRF extension and returns no output — the passkey
+    // would be created with no derivable MSK and no client-side way to delete it
+    // (an orphan). Two carve-outs:
+    //  - Security keys have a separate, higher native floor (iOS 26.4, enforced
+    //    in the react-native-passkey patch), so the platform PRF floor doesn't
+    //    apply to them.
+    //  - Signing-key ROTATION reuses the existing MSK and ignores the new
+    //    credential's PRF (see MobileAlphaAuthService.createPasskey), so the
+    //    caller passes requirePlatformPrf:false to mint a replacement signer
+    //    even below the floor. (Unreachable below iOS 18 today — a warm MSK
+    //    needs a prior gated create/recover — but this keeps the gate scoped to
+    //    PRF-consuming creates instead of leaning on that invariant.)
+    if (authenticatorType === "platform" && options?.requirePlatformPrf !== false) {
+      assertPlatformPrfSupported()
+    }
+
     const challenge = generateRandomChallenge()
 
     // Random user ID — carries no secret material.
@@ -249,6 +268,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     credentialId?: string,
     expectedPublicKey?: string,
   ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }> {
+    // Same floor as create: recovery regenerates the MSK from the platform PRF,
+    // which is unavailable below iOS 18 (recovery is platform-only today).
+    assertPlatformPrfSupported()
+
     // All assertions evaluate the MSK PRF (dual-salt); both slots come back and
     // are identical for the same credential + salt. The caller selects the slot
     // by the persisted record (an assertion carries no AAGUID).

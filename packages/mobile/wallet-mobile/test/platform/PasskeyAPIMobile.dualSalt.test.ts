@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Minimal Fr for the transitive mskPrf import — createNewWebauthnCredential
 // returns raw PRF bytes and never derives, so this is never exercised.
@@ -24,6 +24,7 @@ vi.mock("react-native-passkey", () => ({
   },
 }))
 
+import { Platform } from "react-native"
 import { PasskeyAPIMobile } from "../../src/platform/passkey/PasskeyAPIMobile"
 
 const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
@@ -204,5 +205,73 @@ describe("PasskeyAPIMobile — security-key dispatch (U6)", () => {
     await expect(api.createNewWebauthnCredential("@alice", "security-key")).rejects.toThrow(
       /Security-key PRF assertion failed/i,
     )
+  })
+})
+
+describe("PasskeyAPIMobile — iOS 18 PRF floor (gate at the create/recover entry points)", () => {
+  const YUBIKEY_AAGUID = "cb69481e-8ff7-4039-93ec-0a2729a154a8"
+  const ORIGINAL_OS = Platform.OS
+  const ORIGINAL_VERSION = (Platform as { Version?: unknown }).Version
+  let api: PasskeyAPIMobile
+
+  beforeEach(() => {
+    api = new PasskeyAPIMobile()
+    createPlatformKeyMock.mockReset()
+    getPlatformKeyMock.mockReset()
+    createSecurityKeyMock.mockReset()
+    getSecurityKeyMock.mockReset()
+  })
+
+  afterEach(() => {
+    ;(Platform as { OS: string }).OS = ORIGINAL_OS
+    ;(Platform as { Version?: unknown }).Version = ORIGINAL_VERSION
+  })
+
+  function setIosVersion(version: string): void {
+    ;(Platform as { OS: string }).OS = "ios"
+    ;(Platform as { Version?: unknown }).Version = version
+  }
+
+  it("platform create on iOS 17 throws BEFORE minting — createPlatformKey is never called", async () => {
+    setIosVersion("17.5")
+    await expect(api.createNewWebauthnCredential("@alice")).rejects.toThrow(/iOS 18/)
+    expect(createPlatformKeyMock).not.toHaveBeenCalled()
+  })
+
+  it("recover on iOS 17 throws BEFORE any assertion — getPlatformKey is never called", async () => {
+    setIosVersion("17.5")
+    await expect(api.recoverWebauthnCredential("cred-1")).rejects.toThrow(/iOS 18/)
+    expect(getPlatformKeyMock).not.toHaveBeenCalled()
+  })
+
+  it("rotation (requirePlatformPrf:false) is exempt — mints a replacement signer on iOS 17", async () => {
+    setIosVersion("17.5")
+    createPlatformKeyMock.mockResolvedValue({
+      id: "cred-rot",
+      rawId: "cred-rot",
+      response: { attestationObject: buildAttestationObject(ZERO_AAGUID) },
+      clientExtensionResults: { prf: { results: { first: PRF_FIRST } } },
+    })
+
+    const result = await api.createNewWebauthnCredential("@alice", "platform", {
+      requirePlatformPrf: false,
+    })
+
+    expect(createPlatformKeyMock).toHaveBeenCalledTimes(1)
+    expect(result.credentialId).toBe("cred-rot")
+  })
+
+  it("security-key create is exempt from the platform floor on iOS 17 (its own 26.4 native floor applies)", async () => {
+    setIosVersion("17.5")
+    createSecurityKeyMock.mockResolvedValue({
+      id: "cred-yk",
+      rawId: "cred-yk",
+      response: { attestationObject: buildAttestationObject(YUBIKEY_AAGUID) },
+      clientExtensionResults: { prf: { results: { first: PRF_FIRST } } },
+    })
+
+    await expect(api.createNewWebauthnCredential("@alice", "security-key")).resolves.toBeDefined()
+    expect(createSecurityKeyMock).toHaveBeenCalledTimes(1)
+    expect(createPlatformKeyMock).not.toHaveBeenCalled()
   })
 })

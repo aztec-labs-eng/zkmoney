@@ -213,7 +213,12 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     const existingMSK = this.cachedMSK
 
     updateStatus?.("Creating passkey...")
-    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName)
+    // Rotation (existingMSK warm) reuses the MSK and ignores the new
+    // credential's PRF, so it is exempt from the iOS-18 platform-PRF floor; a
+    // fresh root create requires PRF and is gated before the passkey is minted.
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, "platform", {
+      requirePlatformPrf: !existingMSK,
+    })
 
     let effectiveSecret: Fr
     if (existingMSK) {
