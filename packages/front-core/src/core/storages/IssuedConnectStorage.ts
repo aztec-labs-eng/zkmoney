@@ -160,6 +160,20 @@ export class IssuedConnectStorage {
   }
 
   /**
+   * Record a freshly-minted *serverless* handshake keyed by its per-share UUID.
+   *
+   * In the serverless (inline-CBOR) design there is no server blob, so there is
+   * no `handle` / `deletionKey` to keep — the uuid is purely the local
+   * connect-back matching token. We still persist empty-string `handle` /
+   * `deletionKey` so the record satisfies the existing `isValidRecord` validator
+   * (those vestigial fields are dropped in the server-removal unit). `createdAt`
+   * defaults to now; overridable for tests.
+   */
+  public async recordHandshake(uuid: string, createdAt: number = Date.now()): Promise<void> {
+    await this.record(uuid, "", "", createdAt)
+  }
+
+  /**
    * Look up the local record for a UUID (the connect-back match). Returns
    * `null` when this device never issued (or has pruned/removed) that UUID —
    * the receiver treats that as "no match", not an error.

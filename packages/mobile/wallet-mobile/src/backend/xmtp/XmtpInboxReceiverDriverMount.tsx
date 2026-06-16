@@ -260,7 +260,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         issuedConnectStorage,
         reverseResolver,
         connectBackContacts,
-        handshakeConnectService,
         receiverLogger,
       )
 

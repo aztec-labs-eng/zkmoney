@@ -60,6 +60,30 @@ describe("IssuedConnectStorage", () => {
     expect(got).toEqual({ handle: "handle-a", deletionKey: "delkey-a", createdAt: 1000 })
   })
 
+  it("recordHandshake → lookup round-trips with empty-string handle/deletionKey", async () => {
+    const { storage } = setup()
+    await storage.recordHandshake(UUID_A, 1000)
+
+    const got = await storage.lookup(UUID_A)
+    // Serverless: the vestigial fields are empty strings (uuid is the only
+    // load-bearing value); the record still validates + persists.
+    expect(got).toEqual({ handle: "", deletionKey: "", createdAt: 1000 })
+  })
+
+  it("recordHandshake entry survives a restart (single-add across relaunch)", async () => {
+    const { adapter, storage } = setup()
+    const createdAt = Date.now()
+    await storage.recordHandshake(UUID_A, createdAt)
+
+    IssuedConnectStorage.resetForTests()
+    const reloaded = IssuedConnectStorage.get(adapter)
+    expect(await reloaded.lookup(UUID_A)).toEqual({
+      handle: "",
+      deletionKey: "",
+      createdAt,
+    })
+  })
+
   it("lookup of an unknown UUID returns null (no match, not an error)", async () => {
     const { storage } = setup()
     await storage.record(UUID_A, "handle-a", "delkey-a")

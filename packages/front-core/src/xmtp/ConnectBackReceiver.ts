@@ -17,30 +17,25 @@
  *      is self-contained). A `null` here means the scanner simply has no gateway
  *      tag yet (404, COMMON) — NOT a failure; we still add them handle-only.
  *   3. Adds the scanner as a contact (provenance `"qr-scan"`), idempotent.
- *   4. Deletes the connect on the server (single-use) and removes the local entry.
+ *   4. Removes the local ledger entry (single-use). There is NO server blob to
+ *      revoke in the serverless design — the uuid match + removal IS the
+ *      single-add guard.
  *
  * **Never throws.** Like `TransferReceiver`, every checked path returns a
  * discriminated status. Cursor semantics on the driver side:
  *   - `accepted` / `rejected` / `duplicate` → terminal, cursor advances.
- *   - `deferred` → transient failure (reverse-resolve 5xx, connect-delete network
- *     error); cursor holds, the connect-back is re-presented next poll. The
- *     connect is NOT deleted and the local entry is NOT removed on a defer, so a
- *     retry re-attempts cleanly.
+ *   - `deferred` → transient failure (reverse-resolve 5xx); cursor holds, the
+ *     connect-back is re-presented next poll. The local entry is NOT removed on
+ *     a defer, so a retry re-attempts cleanly.
  *
- * A connect-delete 403 (`ConnectDeleteForbiddenError` — corrupt/wrong deletion key)
- * is PERMANENT, not transient: the contact was already added, so we return a
- * terminal `accepted(true)`, drop the local ledger entry (the corrupt mapping
- * is useless), and rely on the server TTL to reclaim the un-revokable connect. A
- * permanent add conflict likewise returns a terminal `accepted(false)`. Neither
- * may re-loop.
+ * A permanent add conflict returns a terminal `accepted(false)` and may not
+ * re-loop.
  *
  * Depends only on injected structural collaborators — no React Native, no XMTP
  * SDK, no mobile gateway client. front-core cannot import the mobile
  * `EnsGatewayXmtpClient`; the mount injects an adapter that satisfies
  * `XmtpReverseResolver`.
  */
-
-import { ConnectDeleteForbiddenError } from "@obsidion/sdk"
 
 import type { Contact } from "../core/storages/ContactStorage.js"
 import type { IssuedConnectRecord } from "../core/storages/IssuedConnectStorage.js"
@@ -129,7 +124,6 @@ export class ConnectBackReceiver {
     private readonly issued: IssuedConnectLookup,
     private readonly resolver: XmtpReverseResolver,
     private readonly contacts: ConnectBackContacts,
-    private readonly connect: HandshakeConnectDeleter,
     private readonly logger: ConnectBackReceiverLogger = noopLogger,
   ) {}
 
@@ -204,38 +198,11 @@ export class ConnectBackReceiver {
       return accepted(false)
     }
 
-    // 4. Revoke the connect (single-use) and clear the local ledger entry. Delete
-    //    is idempotent server-side: an already-gone connect (404) is success — so a
-    //    partial-failure replay (add-ok-then-remove-failed → re-poll → dup no-op
-    //    add → delete 404 = success → remove) drains cleanly. Only a transient /
-    //    network delete error defers; the local entry is kept so the retry can
-    //    re-attempt the revoke.
-    try {
-      await this.connect.delete(record.handle, record.deletionKey)
-    } catch (cause) {
-      // A 403 (ConnectDeleteForbiddenError) is a PERMANENT bad-proof failure: the
-      // stored deletion key is corrupt/wrong, so re-presenting it will 403
-      // forever. The contact WAS added (step 3), so this is terminal-success —
-      // we can't revoke the connect programmatically, but the server TTL backstops
-      // it. Drop the local ledger entry too: the mapping is useless if the key
-      // is corrupt, and keeping it would only re-trigger the same doomed delete.
-      if (cause instanceof ConnectDeleteForbiddenError) {
-        this.logger.warn("[ConnectBackReceiver] connect delete forbidden (403) — terminal, TTL backstop", {
-          handle: record.handle,
-          cause: describeCause(cause),
-        })
-        await this.issued.remove(uuid)
-        return accepted(true)
-      }
-      // Transient / network error → defer. The local entry is kept so the retry
-      // can re-attempt the revoke.
-      this.logger.warn("[ConnectBackReceiver] connect delete failed", {
-        handle: record.handle,
-        cause: describeCause(cause),
-      })
-      return { status: "deferred", reason: "connect-delete-failed" }
-    }
-
+    // 4. Clear the local ledger entry (single-use). There is no server blob to
+    //    revoke in the serverless design — removing the local uuid IS the
+    //    single-add guard. A partial-failure replay (add-ok-then-remove-failed →
+    //    re-poll → lookup hits the still-present uuid → dup no-op add → remove)
+    //    drains cleanly because `addOrMergeContact` is idempotent.
     await this.issued.remove(uuid)
 
     // 5. Optional consent bump — best-effort, never blocks the terminal status.
