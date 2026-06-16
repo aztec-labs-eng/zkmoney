@@ -1,8 +1,26 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import {
+  NO_WAIT,
+  getGasLimits,
+  type ContractFunctionInteraction,
+} from "@aztec/aztec.js/contracts"
+import { waitForTx } from "@aztec/aztec.js/node"
+import type { TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
+import type { Capsule } from "@aztec/stdlib/tx"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { AssertedTokenContract, ContractService, TokenService } from "../../src/index.js"
+import type { LocalTeeSigner } from "@oxide/tee-enclave/signer.js"
+import {
+  AssertedTokenContract,
+  ContractService,
+  TokenService,
+  buildTeeOperation,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "../../src/index.js"
+import type { Operation } from "../../src/oxide/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
@@ -22,6 +40,7 @@ describe("TokenService (AssertedToken)", () => {
   let recipientAccount: BaseAccount
 
   let tokenContract: AssertedTokenContract
+  let teeSigner: LocalTeeSigner
   let tokenDecimals: number
   let fundPrivateBalance: Awaited<
     ReturnType<typeof setupAssertedTokenSandbox>
@@ -38,6 +57,7 @@ describe("TokenService (AssertedToken)", () => {
       sponsoredFeePaymentMethod,
       tokenService,
       tokenContract,
+      teeSigner,
       resolveSpendMetadata,
       tokenDecimals,
       fundPrivateBalance,
@@ -150,7 +170,7 @@ describe("TokenService (AssertedToken)", () => {
 
   describe("Additional coverage tests", () => {
     it("should expose USDC token info via TokenService.create", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "USDC")
+      const tempService = await TokenService.create(wallet, userAccount)
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
       expect(tokenInfo.name).toBe("USD Coin")
@@ -191,6 +211,201 @@ describe("TokenService (AssertedToken)", () => {
 
       const finalPrivateBalance = await tokenService.getBalance(deployerAccount)
       expect(finalPrivateBalance - initialPrivateBalance).toBe(rawAmount)
+    })
+  })
+
+  describe("Staged TEE dispatch — gas estimation accuracy", () => {
+    // The staged path runs ONE wallet-side simulation per dispatch; the
+    // finalizer declares the publish_da emissions and the wallet prices them
+    // into the gas limits. These tests verify the staged estimate
+    // `getGasLimits(preSim, 0) + priceDeclaredEffectDeltas(declaredDeltas)`
+    // is BIT-IDENTICAL to what the pre-staging flow estimated (a second
+    // simulation of the finalized payload with estimateGas), and that the tx
+    // then lands under those limits. The wallet's own pre-submission guard
+    // (`assertProvenGasWithinLimits`) additionally pins estimate ≥ proven on
+    // every send in this suite — the last test proves that guard is live by
+    // under-declaring on purpose.
+
+    interface StagedCapture {
+      sim: TxSimulationResultWithAppOffset
+      finalized: FinalizedPayload
+      legacySim: TxSimulationResultWithAppOffset
+    }
+
+    /** Builds the staged op exactly like TokenService does, exposing the sidecar. */
+    async function prepareStagedOp(operations: Operation[], sender: BaseAccount) {
+      const tokenC = await tokenService.getTokenContract()
+      const buildOperationCall = (
+        op: Operation,
+        capsules: Capsule[],
+      ): ContractFunctionInteraction => {
+        switch (op.kind) {
+          case "transfer":
+            return tokenC.methods
+              .transfer_private_to_private!(op.from, op.to, op.amount, 0)
+              .with({ capsules })
+          case "withdraw":
+            return tokenC.methods.withdraw!(op.from, op.l1Recipient, op.amount).with({ capsules })
+          default:
+            throw new Error(`unsupported op kind in staged gas test: ${op.kind}`)
+        }
+      }
+      return await buildTeeOperation(
+        { wallet, node: wallet.node, paymentMethod: sponsoredFeePaymentMethod },
+        sender.getAddress(),
+        {
+          tokenContract: tokenC,
+          signer: teeSigner,
+          operations,
+          buildOperationCall,
+          resolveSpendMetadata,
+        },
+      )
+    }
+
+    /**
+     * Dispatches through the real staged path with a finalize spy that also
+     * runs the LEGACY estimate — a second simulation of the finalized
+     * payload — at the only moment it is still valid (before the tx is
+     * proven and mined, while PXE note state matches what the staged
+     * simulation saw).
+     */
+    async function dispatchStagedWithCapture(operations: Operation[], sender: BaseAccount) {
+      const { batchCall, sendOpts } = await prepareStagedOp(operations, sender)
+
+      let capture: StagedCapture | undefined
+      const finalize: PayloadFinalizer = async (sim) => {
+        const finalized = await sendOpts.finalize(sim)
+        const legacySim = await wallet.simulateTx(finalized.payload, {
+          from: sender.getAddress(),
+          additionalScopes: sendOpts.additionalScopes,
+          skipTxValidation: true,
+          skipFeeEnforcement: true,
+          fee: { estimateGas: true },
+        })
+        capture = { sim, finalized, legacySim }
+        return finalized
+      }
+
+      const sendOptions = {
+        from: sender.getAddress(),
+        fee: sendOpts.fee,
+        additionalScopes: sendOpts.additionalScopes,
+        finalize,
+        wait: NO_WAIT,
+      }
+      const { txHash } = await batchCall.send(sendOptions)
+      const receipt = await waitForTx(wallet.node, txHash)
+      if (!capture) {
+        throw new Error("finalize spy never ran — the staged path is not wired through sendTx")
+      }
+      return { capture, receipt }
+    }
+
+    function expectStagedEqualsLegacy(capture: StagedCapture) {
+      const stagedSim = getGasLimits(capture.sim, 0)
+      const declared = capture.finalized.gasDelta
+      expect(declared).toBeDefined()
+      const staged = stagedSim.gasLimits.add(declared!)
+      const legacy = getGasLimits(capture.legacySim, 0)
+      // The delta is load-bearing: publish_da is absent from the staged
+      // pre-simulation, so a zero delta would under-estimate.
+      expect(declared!.daGas).toBeGreaterThan(0)
+      expect(declared!.l2Gas).toBeGreaterThan(0)
+      // Gas conservation: single staged simulation + priced declaration
+      // reproduces the legacy double-simulation estimate exactly.
+      expect(staged.daGas).toBe(legacy.gasLimits.daGas)
+      expect(staged.l2Gas).toBe(legacy.gasLimits.l2Gas)
+      // Teardown is the same FPC leg in both shapes — conserved with no delta.
+      expect(stagedSim.teardownGasLimits.daGas).toBe(legacy.teardownGasLimits.daGas)
+      expect(stagedSim.teardownGasLimits.l2Gas).toBe(legacy.teardownGasLimits.l2Gas)
+    }
+
+    it("transfer: staged single-sim estimate equals the legacy double-sim estimate and the tx lands", async () => {
+      const amount = 7n
+      const fromBefore = await tokenService.getBalance(deployerAccount)
+      const toBefore = await tokenService.getBalance(recipientAccount)
+
+      const { capture } = await dispatchStagedWithCapture(
+        [
+          {
+            kind: "transfer",
+            from: deployerAccount.getAddress(),
+            to: recipientAccount.getAddress(),
+            amount,
+          },
+        ],
+        deployerAccount,
+      )
+
+      expectStagedEqualsLegacy(capture)
+      expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore - amount)
+      expect(await tokenService.getBalance(recipientAccount)).toBe(toBefore + amount)
+    })
+
+    it("withdraw: estimate stays exact with an exit message + withdrawal publishing log", async () => {
+      const amount = 5n
+      const fromBefore = await tokenService.getBalance(deployerAccount)
+
+      const { capture } = await dispatchStagedWithCapture(
+        [
+          {
+            kind: "withdraw",
+            from: deployerAccount.getAddress(),
+            l1Recipient: EthAddress.random(),
+            amount,
+          },
+        ],
+        deployerAccount,
+      )
+
+      expectStagedEqualsLegacy(capture)
+      expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore - amount)
+    })
+
+    it("under-declared finalize deltas fail locally before submission", async () => {
+      const amount = 3n
+      const fromBefore = await tokenService.getBalance(deployerAccount)
+      const { batchCall, sendOpts } = await prepareStagedOp(
+        [
+          {
+            kind: "transfer",
+            from: deployerAccount.getAddress(),
+            to: recipientAccount.getAddress(),
+            amount,
+          },
+        ],
+        deployerAccount,
+      )
+
+      // Tamper: keep the real finalized payload but omit the gas delta, so
+      // the gas limits stay at the pre-simulation's estimate while the
+      // payload emits publish_da's logs on top.
+      const tampered: PayloadFinalizer = async (sim) => {
+        const finalized = await sendOpts.finalize(sim)
+        return { payload: finalized.payload }
+      }
+
+      const sendOptions = {
+        from: deployerAccount.getAddress(),
+        fee: sendOpts.fee,
+        additionalScopes: sendOpts.additionalScopes,
+        finalize: tampered,
+        wait: NO_WAIT,
+      }
+      // Two acceptable local failure modes, both pre-submission:
+      //   - the private kernel tail asserts gasUsed <= gasLimits in-circuit,
+      //     so proveTx throws "Circuit execution failed: The gas used
+      //     exceeds the gas limits" (what 4.3.0 does today);
+      //   - the wallet's own pre-submission guard throws the typed
+      //     ProvenGasExceedsLimitsError (defense-in-depth backstop, fires if
+      //     a proven tx ever materializes over-limit).
+      await expect(batchCall.send(sendOptions)).rejects.toThrow(
+        /gas used exceeds the gas limits|ProvenGasExceedsLimitsError/i,
+      )
+
+      // Failure happened BEFORE node submission — nothing landed on-chain.
+      expect(await tokenService.getBalance(deployerAccount)).toBe(fromBefore)
     })
   })
 })

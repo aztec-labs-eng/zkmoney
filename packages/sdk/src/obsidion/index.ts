@@ -9,11 +9,38 @@ export {
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
 export * from "./ObsidionAlphaTestWallet.js"
+// Staged execution: the generic finalize-against-simulation primitive
+// consumed by `ObsidionWallet.sendTx` and produced by `buildTeeOperation`
+export {
+  InvalidEffectDeltasError,
+  ProvenGasExceedsLimitsError,
+  assertProvenGasWithinLimits,
+  priceDeclaredEffectDeltas,
+  type DeclaredEffectDeltas,
+  type FinalizedPayload,
+  type PayloadFinalizer,
+} from "./stagedExecution.js"
 // Typed error raised by `getDefaultSendOptions` / `ClientFeeService` when
 // sponsor-zk fee payment cannot be served. Mobile dispatches on `reason`.
 export { FeeUnavailableError, type FeeUnavailableReason } from "./FeeUnavailableError.js"
 // Public proving-progress helper (PerfBucketAccumulator stays internal).
-export { proveTxWithProgress } from "./proving-progress-helpers.js"
+export { proveTxWithProgress, readTimingBenchFlag } from "./proving-progress-helpers.js"
+
+// Time-performance benchmark (docs/plans/2026-06-03-001). The registry sink API
+// is consumed by the front-core driver + accumulator; flag-gated and inert
+// unless EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH is set.
+export {
+  benchmarkRegistry,
+  type BenchmarkSampleSink,
+  type TeeLegContribution,
+  type ProveLegContribution,
+} from "./benchmark/benchmarkRegistry.js"
+export { extractProveTimings, type ProveTimingScalars } from "./benchmark/proveTimingExtract.js"
+export {
+  extractSimFunctions,
+  normalizeFunctionName,
+  NON_ALLOWLISTED,
+} from "./benchmark/simFunctionExtract.js"
 // Cancel + Speed Up race types — re-exported from proving-progress
 // where the emit boundary owns them. See packages/proving-progress/src/race.ts.
 export type {

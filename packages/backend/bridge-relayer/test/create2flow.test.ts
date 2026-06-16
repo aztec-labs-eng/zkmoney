@@ -843,7 +843,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const aliceTokenService = await TokenService.create(
       obsidionWallet,
       aliceSigningAccount as unknown as Account,
-      DEFAULT_CONTRACTS.assertedToken,
       l2BridgeAddress,
       teeSignerForSdk,
     )
@@ -888,7 +887,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     const bobTokenService = await TokenService.create(
       obsidionWallet,
       bobSigningAccount as unknown as Account,
-      DEFAULT_CONTRACTS.assertedToken,
       l2BridgeAddress,
       teeSignerForSdk,
     )

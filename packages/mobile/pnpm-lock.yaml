@@ -16,6 +16,9 @@ overrides:
   valtio: 2.1.8
 
 patchedDependencies:
+  '@aztec/pxe@4.3.0':
+    hash: oyivxr5ogbvcasuyy4ivu47ghu
+    path: ../../patches/@aztec__pxe@4.3.0.patch
   react-native-passkey@3.4.0:
     hash: oyyrnkzlcyqghphcynqdwh3awi
     path: patches/react-native-passkey@3.4.0.patch
@@ -483,7 +486,7 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -538,7 +541,7 @@ importers:
         version: link:../../aztec/foundation
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)
       '@aztec/simulator':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -577,7 +580,7 @@ importers:
         version: 4.3.0(typescript@5.9.3)
       '@aztec/pxe':
         specifier: v4.3.0
-        version: 4.3.0(typescript@5.9.3)(zod@3.25.76)
+        version: 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)
       '@aztec/stdlib':
         specifier: v4.3.0
         version: 4.3.0(typescript@5.9.3)
@@ -10629,7 +10632,7 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/pxe@4.3.0(typescript@5.9.3)':
+  '@aztec/pxe@4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)':
     dependencies:
       '@aztec/bb-prover': 4.3.0(typescript@5.9.3)
       '@aztec/bb.js': link:aztec/bb-rn.js
@@ -10661,7 +10664,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/pxe@4.3.0(typescript@5.9.3)(zod@3.25.76)':
+  '@aztec/pxe@4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)':
     dependencies:
       '@aztec/bb-prover': 4.3.0(typescript@5.9.3)(zod@3.25.76)
       '@aztec/bb.js': link:aztec/bb-rn.js
@@ -10917,7 +10920,7 @@ snapshots:
       '@aztec/constants': 4.3.0
       '@aztec/entrypoints': 4.3.0(typescript@5.9.3)
       '@aztec/foundation': link:aztec/foundation
-      '@aztec/pxe': 4.3.0(typescript@5.9.3)(zod@3.25.76)
+      '@aztec/pxe': 4.3.0(patch_hash=oyivxr5ogbvcasuyy4ivu47ghu)(typescript@5.9.3)(zod@3.25.76)
       '@aztec/stdlib': 4.3.0(typescript@5.9.3)
     transitivePeerDependencies:
       - '@types/pg'

@@ -590,57 +590,84 @@ export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
 export type OnboardingV3Phase =
   | "idle"
   | "chooseAccount"
+  | "introCreate"
   | "creatingAccount"
   | "preparingWallet"
   | "loggingIn"
+  | "typeTag"
+  | "noAccountFound"
+
+/**
+ * Which welcome screen to show. Selected (in future) by whether the user has a
+ * usertag claimed from their X handle: claimed → "createAccount"; not claimed →
+ * "waitlist".
+ */
+export type OnboardingV3WelcomeVariant = "createAccount" | "waitlist"
 
 export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
-  /** Tag without leading `@`; rendered as `@<usertag>.zk.money`. */
+  /** Welcome variant. Defaults to "createAccount". */
+  variant?: OnboardingV3WelcomeVariant
+  /**
+   * Tag without leading `@`. No longer shown on the welcome screen itself;
+   * surfaced in the create-account explainer ("Welcome @<usertag>") and the
+   * progress sheet ("You're almost in @<usertag>").
+   */
   usertag: string
   /**
+   * Tag of the account being logged into, when known (a picked saved account
+   * or a manually-typed tag). Shown on the "You're almost in" progress sheet
+   * during `loggingIn`.
+   */
+  loginUsertag?: string
+  /**
    * Usertags saved in the Keychain passkey-identity map, newest first.
-   * Non-empty hides the tag pill and populates the log-in account picker;
-   * "Let's go" then logs in (React opens the picker) instead of creating.
+   * Non-empty makes "Get started" open the log-in account picker instead of
+   * the create-account explainer sheet.
    */
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
-  /**
-   * Whether to offer the "use a hardware security key (YubiKey)" option
-   * (`isSecurityKeyPrfSupported()` — iOS 26.4+). Hidden when false/absent.
-   */
-  securityKeySupported?: boolean
   /**
    * Drives the post-detect no-backup warning sheet. React sets this true when a
    * fresh create resolves to a security key (front-core's `onSecurityKeyDetected`)
    * BEFORE the on-chain deploy; the user's ack/decline resolves the gate.
    */
   showSecurityKeyWarning?: boolean
+  /** Fired by "Get started" (createAccount variant) — React opens the picker (saved logins) or the explainer sheet. */
   onLetsGo?: () => void
-  /** Fired when a row in the "Choose your account" sheet is tapped. */
+  /** Fired by the explainer sheet's "Create account" button — starts passkey creation. */
+  onCreateAccount?: () => void
+  /** Fired by "Join waitlist" (waitlist variant) — React opens the external waitlist signup. */
+  onJoinWaitlist?: () => void
+  /** Fired by the waitlist variant's "I already have an account / Log in" link — opens the manual-tag entry sheet. */
+  onLogIn?: () => void
+  /** Fired when a saved-account row in the "Pick an account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
-  /** Fired when the dimmed backdrop behind the account picker is tapped. */
+  /**
+   * Fired by the picker's "Type @tag manually" row — opens the manual-entry
+   * sheet for logging into an account that isn't in the saved list.
+   */
+  onTypeTagManually?: () => void
+  /**
+   * Fired by the manual-entry sheet's "Continue" button with the typed tag
+   * (without the leading "@"). React looks up a passkey for it (stubbed for
+   * now) and either logs in or shows the "No account found" sheet.
+   */
+  onSubmitTag?: (event: { nativeEvent: { tag: string } }) => void
+  /** Fired by the "No account found" sheet's "Claim your tag" button — starts account creation. */
+  onClaimTag?: () => void
+  /**
+   * Fired when the dimmed backdrop behind a dismissible sheet (account picker,
+   * create-account explainer, manual-tag entry, or no-account-found) is tapped.
+   */
   onDismissAccountPicker?: () => void
   /**
-   * Fired by the picker's "Show all passkeys" footer — the escape hatch for
-   * credentials missing from the identity map (and therefore from
+   * Fired by the picker's "Show passkeys" footer — the last-resort escape
+   * hatch for credentials missing from the identity map (and therefore from
    * `savedUsertags`). React responds with an unconstrained passkey login, so
    * the iOS sheet lists every passkey registered to the app.
    */
   onShowAllPasskeys?: () => void
-  /**
-   * Fired by the "Use a hardware security key (YubiKey)" fallback affordance.
-   * React forces a security-key create; the no-backup warning is shown
-   * post-detect (see `showSecurityKeyWarning`), not before the ceremony.
-   */
-  onCreateWithSecurityKey?: () => void
-  /**
-   * Fired by "Recover an existing security-key wallet" — the fresh-device entry
-   * (the synced map may be empty on a new/different Apple ID). React runs a
-   * combined-get recovery and reads the type back from the credential; the
-   * same-Apple-ID case recovers straight from the account picker.
-   */
-  onRecoverWithSecurityKey?: () => void
   /** Fired when the user taps "I understand, continue" on the no-backup warning. */
   onSecurityKeyWarningAck?: () => void
   /** Fired when the user cancels/dismisses the no-backup warning (aborts the create). */
@@ -650,7 +677,9 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
 
 export interface NativeOnboardingV3TutorialViewProps extends ViewProps {
-  /** Fired by "Get started!" on the last slide AND by "Skip". */
+  /** Tag without leading `@`; named on the first slide ("Anyone can send to @<usertag>.zk.money…"). */
+  usertag: string
+  /** Fired by "Let's go!" on the last slide. */
   onComplete?: () => void
 }
 

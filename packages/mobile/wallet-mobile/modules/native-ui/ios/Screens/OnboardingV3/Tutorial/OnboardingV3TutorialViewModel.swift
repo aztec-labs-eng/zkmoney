@@ -1,6 +1,9 @@
 import SwiftUI
 
-/// Nothing is pushed from React yet — slides are static — but the screen keeps
-/// a ViewModel per the native-ui 5-file convention (and so the PreviewApp and
-/// the ExpoView share one instantiation pattern with every other screen).
-final class OnboardingV3TutorialViewModel: ObservableObject {}
+/// Slide copy is static, but React pushes the freshly-claimed `usertag` so the
+/// first slide can name the user's public address ("Anyone can send to
+/// @<tag>.zk.money…"). Kept as a ViewModel per the native-ui 5-file convention
+/// (so the PreviewApp and the ExpoView share one instantiation pattern).
+final class OnboardingV3TutorialViewModel: ObservableObject {
+    @Published var usertag: String = ""
+}

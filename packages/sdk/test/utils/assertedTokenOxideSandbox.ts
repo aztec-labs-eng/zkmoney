@@ -38,7 +38,6 @@ import { foundry } from "viem/chains"
 
 import {
   type AssertedTokenContract,
-  type ContractName,
   type ContractService,
   DEFAULT_CONTRACTS,
   Network,
@@ -304,8 +303,6 @@ export type AssertedTokenSandboxOptions = {
   relayerAccountIndex?: number
   /** Human-readable amount to seed the relayer's private balance with via L1 deposit + L2 claim. Default `"1000"`. */
   initialFundHuman?: string
-  /** Token metadata-table key (also the `ContractService` slot the bridge address is bound to). Default `"USDC"`. */
-  tokenSymbol?: ContractName
   /** On-chain `name()` value passed to `deployToken`. Default `"USD Coin"`. */
   tokenName?: string
   /** On-chain `symbol()` value passed to `deployToken`. Default `"USDC"`. */
@@ -332,7 +329,6 @@ export async function setupAssertedTokenSandbox(
     holderAccountIndex = 2,
     relayerAccountIndex = 0,
     initialFundHuman = "1000",
-    tokenSymbol = "USDC" as ContractName,
     tokenName = "USD Coin",
     tokenSymbolOnChain = "USDC",
     tokenDecimals = 6,
@@ -380,7 +376,7 @@ export async function setupAssertedTokenSandbox(
     })
   }
 
-  const tokenService = await TokenService.create(wallet, holderAccount, tokenSymbol, undefined, teeSigner)
+  const tokenService = await TokenService.create(wallet, holderAccount, undefined, teeSigner)
   const portalEth = EthAddress.fromString(oxideStack.l1Deployment.tokenPortal)
   const tokenContract = await tokenService.deployToken(
     portalEth,

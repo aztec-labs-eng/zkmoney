@@ -257,7 +257,7 @@ export class BridgeService extends ServiceContractBase {
     await this.contractService.registerContractWithAddress(bridgeAddress, "assertedToken")
 
     if (this.tokenAddress) {
-      await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
+      await this.contractService.registerContractWithAddress(this.tokenAddress, "assertedToken")
     }
   }
 
@@ -300,11 +300,18 @@ export class BridgeService extends ServiceContractBase {
 
   /** Override the TEE signer. Useful after bridge deployment to swap in a
    *  signer bound to the freshly-known `BridgeContext` (l1Portal + l2Bridge
-   *  +rollupVersion). Re-initializes the claimer to pick up the new signer. */
+   *  +rollupVersion), and on enclave reconnects (manifest enclaveUrl roll).
+   *  Re-initializes the claimer AND — when already initialized — the
+   *  withdrawer, so both the claim and withdraw paths pick up the new
+   *  signer; a reconnect that only reached the claimer would leave
+   *  withdrawals signing against the dead enclave. */
   async setTeeSigner(signer: ITEESigner): Promise<void> {
     this.teeSigner = signer
     if (this.tokenAddress) {
       await this.initializeL2Claimer()
+    }
+    if (this.l1Withdrawer) {
+      await this.initializeL1Withdrawer()
     }
   }
 

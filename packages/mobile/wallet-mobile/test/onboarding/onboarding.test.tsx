@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => {
   })
   const getSecretKey = vi.fn(async () => fakeSecret)
   const routerReplace = vi.fn()
+  const openURL = vi.fn(async () => undefined)
+  const waitlistUrl = "https://waitlist.test"
   const prepareXmtpIdentity = vi.fn(async () => ({
     status: "ready" as const,
     identity: { xmtpAddress },
@@ -67,6 +69,8 @@ const mocks = vi.hoisted(() => {
     createAccount,
     getSecretKey,
     routerReplace,
+    openURL,
+    waitlistUrl,
     prepareXmtpIdentity,
     recordCurrentWalletIdentityTag,
     signTagRegistration,
@@ -108,8 +112,10 @@ vi.mock("react-native", async () => {
       absoluteFill: {},
       create: <T extends Record<string, unknown>>(styles: T) => styles,
     },
+    Linking: { openURL: mocks.openURL },
     // isSecurityKeyPrfSupported() (via prfOsFloor) reads Platform; below 26.4 it
-    // returns false, so the security-key onboarding affordance stays hidden here.
+    // returns false, so the create flow defaults to the platform passkey path.
+    // The combined-mode tests bump Version to "26.4" to exercise the iOS 26.4 path.
     Platform: {
       OS: "ios",
       Version: "18.0",
@@ -151,31 +157,57 @@ vi.mock("@obsidion/sdk", () => ({
 }))
 
 vi.mock("../../modules/native-ui", () => ({
-  NativeOnboardingV3WelcomeView: (props: Record<string, any>) => (
-    <div data-testid="onboarding-welcome">
-      <span data-testid="welcome-usertag">{props.usertag}</span>
-      <span data-testid="welcome-phase">{props.phase}</span>
-      {props.errorMessage ? <span data-testid="welcome-error">{props.errorMessage}</span> : null}
-      <button data-testid="lets-go" onClick={props.onLetsGo}>
-        lets go
-      </button>
-      <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
-        dismiss
-      </button>
-      <button data-testid="show-all-passkeys" onClick={props.onShowAllPasskeys}>
-        show all passkeys
-      </button>
-      {(props.savedUsertags ?? []).map((tag: string) => (
-        <button
-          key={tag}
-          data-testid={`account-${tag}`}
-          onClick={() => props.onSelectAccount?.({ nativeEvent: { usertag: tag } })}
-        >
-          {tag}
+  NativeOnboardingV3WelcomeView: (props: Record<string, any>) => {
+    let tagInput: HTMLInputElement | null = null
+    return (
+      <div data-testid="onboarding-welcome">
+        <span data-testid="welcome-usertag">{props.usertag}</span>
+        <span data-testid="welcome-login-usertag">{props.loginUsertag}</span>
+        <span data-testid="welcome-phase">{props.phase}</span>
+        {props.errorMessage ? <span data-testid="welcome-error">{props.errorMessage}</span> : null}
+        <button data-testid="lets-go" onClick={props.onLetsGo}>
+          lets go
         </button>
-      ))}
-    </div>
-  ),
+        <button data-testid="create-account" onClick={props.onCreateAccount}>
+          create account
+        </button>
+        <button data-testid="join-waitlist" onClick={props.onJoinWaitlist}>
+          join waitlist
+        </button>
+        <button data-testid="log-in" onClick={props.onLogIn}>
+          log in
+        </button>
+        <button data-testid="type-tag" onClick={props.onTypeTagManually}>
+          type tag
+        </button>
+        <input data-testid="tag-input" ref={(el) => (tagInput = el)} />
+        <button
+          data-testid="submit-tag"
+          onClick={() => props.onSubmitTag?.({ nativeEvent: { tag: tagInput?.value ?? "" } })}
+        >
+          submit tag
+        </button>
+        <button data-testid="claim-tag" onClick={props.onClaimTag}>
+          claim tag
+        </button>
+        <button data-testid="dismiss-picker" onClick={props.onDismissAccountPicker}>
+          dismiss
+        </button>
+        <button data-testid="show-all-passkeys" onClick={props.onShowAllPasskeys}>
+          show all passkeys
+        </button>
+        {(props.savedUsertags ?? []).map((tag: string) => (
+          <button
+            key={tag}
+            data-testid={`account-${tag}`}
+            onClick={() => props.onSelectAccount?.({ nativeEvent: { usertag: tag } })}
+          >
+            {tag}
+          </button>
+        ))}
+      </div>
+    )
+  },
   NativeOnboardingV3TutorialView: (props: Record<string, any>) => (
     <div data-testid="onboarding-tutorial">
       <button data-testid="get-started" onClick={props.onComplete}>
@@ -188,6 +220,7 @@ vi.mock("../../modules/native-ui", () => ({
 vi.mock("../../src/config", () => ({
   ENS_GATEWAY_URL: mocks.ensGatewayUrl,
   IS_SIMULATOR: true,
+  WAITLIST_URL: mocks.waitlistUrl,
 }))
 
 vi.mock("../../src/platform/TagAttestService", () => ({
@@ -337,11 +370,17 @@ describe("OnboardingScreen tag registration", () => {
     render(<OnboardingScreen />)
     expect(screen.getByTestId("welcome-usertag").textContent).toBe("honk-goose")
 
+    // "Get started" first opens the explainer sheet; "Create account" there
+    // starts the real passkey + claim flow.
     fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
     // The passkey is labeled with the tag — it's what the system sheet shows.
+    // On iOS < 26.4 the create dispatches the platform passkey path; the
+    // no-backup acknowledgement gate is wired in via onSecurityKeyDetected.
     expect(mocks.createAccount).toHaveBeenCalledWith(
       false,
       "WEB_AUTHN",
@@ -408,6 +447,7 @@ describe("OnboardingScreen tag registration", () => {
     expect(screen.getByTestId("welcome-usertag").textContent).toBe("used-tag")
 
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
@@ -453,6 +493,7 @@ describe("OnboardingScreen tag registration", () => {
 
     render(<OnboardingScreen />)
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() =>
       expect(screen.getByTestId("welcome-error").textContent).toBe(
@@ -464,6 +505,7 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
 
     // A tag frees up; retrying claims it WITHOUT a second passkey creation.
+    // The half-finished passkey is resumed directly, skipping the explainer.
     mocks.lookupResults.set("used-tag", false)
     fireEvent.click(screen.getByTestId("lets-go"))
 
@@ -471,6 +513,33 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({ tag: "used-tag" })
+  })
+
+  it("on iOS 26.4+, the create flow dispatches a COMBINED create (passkey + security key in one sheet)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      mocks.generate.mockReturnValueOnce(["honk", "goose"])
+      render(<OnboardingScreen />)
+
+      fireEvent.click(screen.getByTestId("lets-go"))
+      fireEvent.click(screen.getByTestId("create-account"))
+
+      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+      // The COMBINED sheet offers both a platform passkey and a security key in
+      // one popup; the chosen authenticator is detected post-ceremony in
+      // useAccount, which gates a security key behind onSecurityKeyDetected.
+      expect(mocks.createAccount).toHaveBeenCalledWith(
+        false,
+        "WEB_AUTHN",
+        expect.any(Function),
+        "@honk-goose",
+        undefined,
+        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
+      )
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
   })
 })
 
@@ -534,6 +603,9 @@ describe("OnboardingScreen login flow", () => {
       l2Address: mocks.l2Address,
       usertag: "honk-goose",
     })
+    // The selected tag drives the "You're almost in @<tag>" progress label
+    // (shared loginToSavedAccount path, same as manual entry).
+    expect(screen.getByTestId("welcome-login-usertag").textContent).toBe("honk-goose")
     // Login never registers a tag and never shows the tutorial.
     expect(registerCalls()).toHaveLength(0)
     expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
@@ -672,6 +744,7 @@ describe("OnboardingScreen login flow", () => {
     render(<OnboardingScreen />)
 
     fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
 
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
     expect(mocks.createAccount).toHaveBeenCalledWith(
@@ -684,24 +757,37 @@ describe("OnboardingScreen login flow", () => {
     )
   })
 
-  it("on iOS 26.4+, Let's go dispatches a COMBINED create (both passkey + security key in one sheet)", async () => {
-    const original = (Platform as { Version?: unknown }).Version
-    ;(Platform as { Version?: unknown }).Version = "26.4"
-    try {
-      render(<OnboardingScreen />)
-      fireEvent.click(screen.getByTestId("lets-go"))
-      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
-      expect(mocks.createAccount).toHaveBeenCalledWith(
-        false,
-        "WEB_AUTHN",
-        expect.any(Function),
-        "@honk-goose",
-        undefined,
-        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
-      )
-    } finally {
-      ;(Platform as { Version?: unknown }).Version = original
-    }
+  it("dismissing the create-account explainer returns to the welcome screen and re-arms it", async () => {
+    render(<OnboardingScreen />)
+
+    // No saved accounts: "Get started" opens the explainer, not the picker.
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+
+    // Backdrop tap dismisses the explainer without creating a passkey.
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // ...and "Get started" still re-opens it.
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("ignores a second Create account tap once creation is underway", async () => {
+    render(<OnboardingScreen />)
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    // Two taps back-to-back: the first advances to creatingAccount, the second
+    // is a no-op (handleCreateAccount only fires while phase === introCreate,
+    // and the synchronous inFlightCreateRef fences a re-entrant startCreationFlow),
+    // so exactly one passkey is minted.
+    fireEvent.click(screen.getByTestId("create-account"))
+    fireEvent.click(screen.getByTestId("create-account"))
+
+    await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+    expect(mocks.createAccount).toHaveBeenCalledTimes(1)
   })
 
   it("never creates a passkey while saved accounts exist; dismissing the picker re-arms it", async () => {
@@ -748,7 +834,7 @@ describe("OnboardingScreen login flow", () => {
     expect(mocks.shakeOverride.handler).toBeNull()
   })
 
-  it("shake-to-create on iOS 26.4+ dispatches a COMBINED create (same as Let's go)", async () => {
+  it("shake-to-create on iOS 26.4+ dispatches a COMBINED create (same as the create flow)", async () => {
     const original = (Platform as { Version?: unknown }).Version
     ;(Platform as { Version?: unknown }).Version = "26.4"
     try {
@@ -805,5 +891,155 @@ describe("OnboardingScreen login flow", () => {
     // Let the saved-accounts load effect settle; no override must appear.
     await act(async () => {})
     expect(mocks.shakeOverride.handler).toBeNull()
+  })
+
+  it("opens the manual-tag entry sheet from the picker", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("chooseAccount")
+
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("logs in when the manually-typed tag matches a saved account", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "honk-goose" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      true,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+      "cred-1",
+    )
+    // The typed tag drives the "You're almost in @<tag>" progress label.
+    expect(screen.getByTestId("welcome-login-usertag").textContent).toBe("honk-goose")
+    expect(registerCalls()).toHaveLength(0)
+  })
+
+  it("shows No account found when the typed tag has no passkey on this device", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "stranger" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("noAccountFound"),
+    )
+    // Stubbed lookup: an unknown tag never reaches a passkey prompt.
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // "Claim your tag" pivots to account creation, seeded with the typed tag.
+    fireEvent.click(screen.getByTestId("claim-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("introCreate")
+    expect(screen.getByTestId("welcome-usertag").textContent).toBe("stranger")
+  })
+
+  it("ignores an empty typed tag and strips a leading @ before matching", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+
+    // Whitespace-only input is a no-op: stays on the entry sheet, no login.
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "   " } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+
+    // A leading "@" is stripped, so "@honk-goose" still matches the saved account.
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "@honk-goose" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    expect(mocks.createAccount).toHaveBeenCalledWith(
+      true,
+      "WEB_AUTHN",
+      expect.any(Function),
+      "@honk-goose",
+      "cred-1",
+    )
+  })
+
+  it("shows all passkeys from the manual-tag sheet (unconstrained login)", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+
+    fireEvent.click(screen.getByTestId("show-all-passkeys"))
+
+    await waitFor(() => expect(mocks.routerReplace).toHaveBeenCalledWith("/(tabs)"))
+    // No credentialId: the iOS sheet lists every passkey for the app.
+    expect(mocks.createAccount).toHaveBeenCalledWith(true, "WEB_AUTHN", expect.any(Function))
+  })
+
+  it("dismisses the manual-tag and no-account sheets back to the welcome screen", async () => {
+    seedSavedAccounts()
+
+    render(<OnboardingScreen />)
+    await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+    // typeTag -> dismiss -> idle
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+
+    // noAccountFound -> dismiss -> idle
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("type-tag"))
+    fireEvent.change(screen.getByTestId("tag-input"), { target: { value: "stranger" } })
+    fireEvent.click(screen.getByTestId("submit-tag"))
+    await waitFor(() =>
+      expect(screen.getByTestId("welcome-phase").textContent).toBe("noAccountFound"),
+    )
+    fireEvent.click(screen.getByTestId("dismiss-picker"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("waitlist: Log in opens the manual-tag sheet directly (no picker)", async () => {
+    render(<OnboardingScreen />)
+    await act(async () => {})
+
+    fireEvent.click(screen.getByTestId("log-in"))
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("typeTag")
+    expect(mocks.createAccount).not.toHaveBeenCalled()
+  })
+
+  it("waitlist: Join waitlist opens the external waitlist URL", async () => {
+    render(<OnboardingScreen />)
+    await act(async () => {})
+
+    fireEvent.click(screen.getByTestId("join-waitlist"))
+    expect(mocks.openURL).toHaveBeenCalledWith(mocks.waitlistUrl)
   })
 })

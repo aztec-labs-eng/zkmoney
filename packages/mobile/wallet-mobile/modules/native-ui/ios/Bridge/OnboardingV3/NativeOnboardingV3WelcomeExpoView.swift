@@ -6,11 +6,15 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     private var hostingController: UIHostingController<OnboardingV3WelcomeContentView>?
 
     let onLetsGo = EventDispatcher()
+    let onCreateAccount = EventDispatcher()
+    let onJoinWaitlist = EventDispatcher()
+    let onLogIn = EventDispatcher()
     let onSelectAccount = EventDispatcher()
+    let onTypeTagManually = EventDispatcher()
+    let onSubmitTag = EventDispatcher()
+    let onClaimTag = EventDispatcher()
     let onDismissAccountPicker = EventDispatcher()
     let onShowAllPasskeys = EventDispatcher()
-    let onCreateWithSecurityKey = EventDispatcher()
-    let onRecoverWithSecurityKey = EventDispatcher()
     let onSecurityKeyWarningAck = EventDispatcher()
     let onSecurityKeyWarningDecline = EventDispatcher()
 
@@ -20,11 +24,15 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
             let contentView = OnboardingV3WelcomeContentView(
                 viewModel: viewModel,
                 onLetsGo: { [weak self] in self?.onLetsGo() },
+                onCreateAccount: { [weak self] in self?.onCreateAccount() },
+                onJoinWaitlist: { [weak self] in self?.onJoinWaitlist() },
+                onLogIn: { [weak self] in self?.onLogIn() },
                 onSelectAccount: { [weak self] tag in self?.onSelectAccount(["usertag": tag]) },
+                onTypeTagManually: { [weak self] in self?.onTypeTagManually() },
+                onSubmitTag: { [weak self] tag in self?.onSubmitTag(["tag": tag]) },
+                onClaimTag: { [weak self] in self?.onClaimTag() },
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() },
                 onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() },
-                onCreateWithSecurityKey: { [weak self] in self?.onCreateWithSecurityKey() },
-                onRecoverWithSecurityKey: { [weak self] in self?.onRecoverWithSecurityKey() },
                 onSecurityKeyWarningAck: { [weak self] in self?.onSecurityKeyWarningAck() },
                 onSecurityKeyWarningDecline: { [weak self] in self?.onSecurityKeyWarningDecline() }
             )

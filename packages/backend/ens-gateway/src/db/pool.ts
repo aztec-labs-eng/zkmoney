@@ -14,11 +14,14 @@ export function createPool(): pg.Pool {
 
   if (connectionString) {
     // RDS cert is Amazon-CA-signed (rejected by Node's default trust store);
-    // private subnet, so encrypt without verifying. Local: ssl off.
+    // private subnet, so encrypt without verifying. Plaintext-local hosts —
+    // localhost, loopback, and dotless compose service names (postgres,
+    // postgres-bridge on the dev host) — get ssl off; compose postgres
+    // doesn't speak SSL at all.
     return new Pool({
       connectionString,
       max: 10,
-      ssl: /@(localhost|127\.0\.0\.1)/.test(connectionString)
+      ssl: /@(localhost|127\.0\.0\.1|postgres[^.:/]*)[:/]/.test(connectionString)
         ? false
         : { rejectUnauthorized: false },
     })

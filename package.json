@@ -31,6 +31,9 @@
     "overrides": {
       "react": "19.2.0",
       "react-dom": "19.2.0"
+    },
+    "patchedDependencies": {
+      "@aztec/pxe@4.3.0": "patches/@aztec__pxe@4.3.0.patch"
     }
   }
 }

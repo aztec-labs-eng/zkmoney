@@ -18,11 +18,14 @@ function ensureInit(): ReturnType<typeof drizzle<typeof schema>> {
     process.env.DATABASE_URL || "postgresql://postgres:postgres@localhost:5433/email_registry"
   // RDS presents an Amazon-CA cert that Node's default trust store rejects
   // (SELF_SIGNED_CERT_IN_CHAIN). The DB is in a private subnet, so encrypt
-  // without verifying; local plaintext postgres gets ssl off.
+  // without verifying; plaintext-local hosts (localhost, loopback, dotless
+  // compose service names like postgres) get ssl off.
   _pool = new Pool({
     connectionString,
     max: 10,
-    ssl: /@(localhost|127\.0\.0\.1)/.test(connectionString) ? false : { rejectUnauthorized: false },
+    ssl: /@(localhost|127\.0\.0\.1|postgres[^.:/]*)[:/]/.test(connectionString)
+      ? false
+      : { rejectUnauthorized: false },
   })
   _db = drizzle(_pool, { schema })
   return _db

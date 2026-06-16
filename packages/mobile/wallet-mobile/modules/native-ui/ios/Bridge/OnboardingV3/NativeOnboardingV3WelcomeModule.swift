@@ -7,25 +7,29 @@ public class NativeOnboardingV3WelcomeModule: Module {
         View(NativeOnboardingV3WelcomeExpoView.self) {
             Events(
                 "onLetsGo",
+                "onCreateAccount",
+                "onJoinWaitlist",
+                "onLogIn",
                 "onSelectAccount",
+                "onTypeTagManually",
+                "onSubmitTag",
+                "onClaimTag",
                 "onDismissAccountPicker",
                 "onShowAllPasskeys",
-                "onCreateWithSecurityKey",
-                "onRecoverWithSecurityKey",
                 "onSecurityKeyWarningAck",
                 "onSecurityKeyWarningDecline"
             )
+
+            Prop("variant") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.variant = OnboardingV3WelcomeVariant(rawValue: value) ?? .createAccount
+            }
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.usertag = value
             }
 
-            Prop("securityKeySupported") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
-                view.viewModel.securityKeySupported = value
-            }
-
-            Prop("showSecurityKeyWarning") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
-                view.viewModel.showSecurityKeyWarning = value
+            Prop("loginUsertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
+                view.viewModel.loginUsertag = value
             }
 
             Prop("savedUsertags") { (view: NativeOnboardingV3WelcomeExpoView, value: [String]) in
@@ -38,6 +42,10 @@ public class NativeOnboardingV3WelcomeModule: Module {
 
             Prop("errorMessage") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.errorMessage = value
+            }
+
+            Prop("showSecurityKeyWarning") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
+                view.viewModel.showSecurityKeyWarning = value
             }
         }
     }
