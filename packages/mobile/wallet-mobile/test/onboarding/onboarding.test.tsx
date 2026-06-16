@@ -748,6 +748,32 @@ describe("OnboardingScreen login flow", () => {
     expect(mocks.shakeOverride.handler).toBeNull()
   })
 
+  it("shake-to-create on iOS 26.4+ dispatches a COMBINED create (same as Let's go)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      seedSavedAccounts()
+      render(<OnboardingScreen />)
+      await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+      await act(async () => {
+        mocks.shakeOverride.handler?.()
+      })
+
+      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+      expect(mocks.createAccount).toHaveBeenCalledWith(
+        false,
+        "WEB_AUTHN",
+        expect.any(Function),
+        "@honk-goose",
+        undefined,
+        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
+      )
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
+  })
+
   it("shake-to-create also works while the account picker is open", async () => {
     seedSavedAccounts()
 

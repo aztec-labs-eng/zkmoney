@@ -231,6 +231,11 @@ export default function OnboardingScreen() {
   // the creation flow and switch between multiple passkeys.
   const handleShakeToCreate = useCallback(() => {
     if (phase !== "idle" && phase !== "chooseAccount") return
+    // Same dispatch as "Let's go": a fresh create on iOS 26.4+ presents the
+    // combined sheet (passkey + security key). Without this, shake-to-create fell
+    // back to the stale default mode ("platform") and never offered the combined
+    // chooser — the only create path when saved logins exist.
+    createModeRef.current = isSecurityKeyPrfSupported() ? "combined" : "platform"
     void startCreationFlow()
   }, [phase, startCreationFlow])
 
