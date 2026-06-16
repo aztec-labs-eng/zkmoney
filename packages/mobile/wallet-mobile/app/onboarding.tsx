@@ -68,6 +68,15 @@ export default function OnboardingScreen() {
     securityKeyAckResolverRef.current?.(ok)
     securityKeyAckResolverRef.current = undefined
   }, [])
+  // If the screen unmounts while the gate is pending, treat teardown as a decline
+  // so the suspended createAccount aborts cleanly instead of hanging on a
+  // never-resolved promise (orphan passkey only — harmless).
+  useEffect(() => {
+    return () => {
+      securityKeyAckResolverRef.current?.(false)
+      securityKeyAckResolverRef.current = undefined
+    }
+  }, [])
 
   // Saved logins from the iCloud-synced Keychain passkey-identity map,
   // newest first. Non-empty hides the tag pill and enables the picker.

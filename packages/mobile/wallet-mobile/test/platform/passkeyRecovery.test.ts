@@ -91,6 +91,26 @@ describe("PasskeyAPIMobile.recoverWebauthnCredential — assertion count", () =>
     }
   })
 
+  it("fresh-discovery recover (no credentialId, iOS 26.4) dispatches COMBINED and threads the detected class (U4)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { OS: string }).OS = "ios"
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      guess
+        .mockResolvedValueOnce({ ...assertionPair([PUBKEY_A, PUBKEY_B]), authenticatorType: "security-key" })
+        .mockResolvedValueOnce({ ...assertionPair([PUBKEY_B]), authenticatorType: "security-key" })
+
+      const result = await api.recoverWebauthnCredential(undefined, undefined, "combined")
+
+      // Discovery dispatches the COMBINED controller (not forced platform/security-key).
+      expect(guess).toHaveBeenNthCalledWith(1, undefined, true, "combined")
+      // The detected class flows out for the caller's no-anchor / signer decision.
+      expect(result.authenticatorType).toBe("security-key")
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
+  })
+
   it("security-key recover below iOS 26.4 throws the 26.4 floor BEFORE any assertion", async () => {
     const original = (Platform as { Version?: unknown }).Version
     ;(Platform as { OS: string }).OS = "ios"

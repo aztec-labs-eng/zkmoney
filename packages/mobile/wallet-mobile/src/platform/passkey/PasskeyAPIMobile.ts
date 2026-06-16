@@ -288,7 +288,13 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
 
     // The wallet learns which authenticator was used by reading the class the
     // delegate matched — NOT the input mode, NOT the client `authenticatorAttachment`.
-    // Fail closed on an absent/unknown class (R8).
+    // Fail closed on an absent/unknown class (R8). NOTE: this is STRICT for EVERY
+    // create (platform included), so it hard-depends on the rebuilt native patch
+    // emitting `obsidionAuthenticatorClass`. If the react-native-passkey patch is
+    // not re-resolved + rebuilt (the documented `pod install` step after the patch
+    // hash changed), EVERY create throws here — by design (an unknown class must
+    // not default to platform and mis-slot), so a missing native rebuild is an
+    // operational outage, not a logic bug.
     const authenticatorType = detectAuthenticatorType(result.obsidionAuthenticatorClass)
 
     // Parse the attestationObject to extract the public key

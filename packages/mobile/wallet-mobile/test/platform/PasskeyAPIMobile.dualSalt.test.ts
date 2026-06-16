@@ -276,6 +276,16 @@ describe("PasskeyAPIMobile — combined dispatch (iOS 26.4+) + detect-from-class
       /Unsupported security key/i,
     )
   })
+
+  it("mode:'combined' get dispatches the combined Passkey.get controller (not a forced variant)", async () => {
+    getMock.mockResolvedValue(getAssertionResult("cred-x", { first: PRF_FIRST }))
+
+    await api.sign("0x" + "12".repeat(32), "cred-x", { mode: "combined" })
+
+    expect(getMock).toHaveBeenCalledTimes(1)
+    expect(getPlatformKeyMock).not.toHaveBeenCalled()
+    expect(getSecurityKeyMock).not.toHaveBeenCalled()
+  })
 })
 
 describe("PasskeyAPIMobile — forced dispatch (gated fallback button)", () => {
