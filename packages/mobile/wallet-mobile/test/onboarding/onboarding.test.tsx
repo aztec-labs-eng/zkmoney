@@ -107,6 +107,13 @@ vi.mock("react-native", async () => {
       absoluteFill: {},
       create: <T extends Record<string, unknown>>(styles: T) => styles,
     },
+    // isSecurityKeyPrfSupported() (via prfOsFloor) reads Platform; below 26.4 it
+    // returns false, so the security-key onboarding affordance stays hidden here.
+    Platform: {
+      OS: "ios",
+      Version: "18.0",
+      select: (options: Record<string, unknown>) => options.ios ?? options.default,
+    },
   }
 })
 
@@ -339,6 +346,8 @@ describe("OnboardingScreen tag registration", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { authenticatorType: "platform" },
     )
     expect(mocks.attestForAccount).toHaveBeenCalledWith(
       mocks.l2Address,
@@ -414,6 +423,8 @@ describe("OnboardingScreen tag registration", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@fresh-tag",
+      undefined,
+      { authenticatorType: "platform" },
     )
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledTimes(1)
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledWith(mocks.fakeSecret)
@@ -667,6 +678,8 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { authenticatorType: "platform" },
     )
   })
 
@@ -706,6 +719,8 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { authenticatorType: "platform" },
     )
     expect(registerCalls()).toHaveLength(1)
     // Off the welcome screen the override is gone — shake resets again.
@@ -732,6 +747,8 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { authenticatorType: "platform" },
     )
   })
 
