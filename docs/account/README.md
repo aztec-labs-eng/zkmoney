@@ -14,11 +14,14 @@ nullifiers, master keys). For protocol background see the
 [Aztec docs](https://docs.aztec.network/) and the
 [accounts page](https://docs.aztec.network/developers/docs/foundational-topics/accounts).
 
-This doc is the unified, current source of truth. It links out to two focused deep-dives rather
+This doc is the unified, current source of truth. It links out to three focused deep-dives rather
 than repeating them:
 
+- [`secret-key.md`](./secret-key.md) — how the MSK is **derived from the passkey's WebAuthn PRF**
+  (dual-salt, provider/AAGUID slot pick, cross-device determinism, supported providers). Authoritative
+  for the secret-key model and **supersedes** the [MSK section](#the-secret-key-msk) below.
 - [`cancel-retry.md`](./cancel-retry.md) — the full cancel / speed-up transaction lifecycle.
-- [`private-state-security-analysis.md`](./private-state-security-analysis.md) — the private-state
+- [`private-state-security.md`](./private-state-security.md) — the private-state
   threat model behind the "keys are append-only, never disabled" decision.
 
 > This file supersedes the former `alpha_account.md`, whose claims had drifted from the code
@@ -55,7 +58,7 @@ key material** that controls it. Two distinct keys do two different jobs:
 
 | Key | What it is | What it does | Where it lives |
 | --- | --- | --- | --- |
-| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates recovery & cancel | iOS Keychain (device-local today) |
+| **Master Secret Key (MSK)** | A single Aztec `Fr` scalar | Root of all Aztec keys; derives the account address; decrypts/nullifies your notes; authenticates recovery & cancel | Derived from the passkey PRF; cached in the iOS Keychain ([`secret-key.md`](./secret-key.md)) |
 | **Signing key (passkey)** | A WebAuthn P-256 credential | Authorizes transactions (signs each tx) | Secure Enclave / platform authenticator |
 
 The split matters: **the passkey signs transactions, the MSK *is* your identity and private
@@ -113,12 +116,14 @@ CompleteAddress = fromSecretKeyAndInstance(MSK, instance)
 
 - `DEFAULT_ACCOUNT_SALT = Fr(1)` and the derivation live in
   [`ObsidionAccountContractManager.ts:21,112-131`](../../packages/sdk/src/obsidion/alpha/account/ObsidionAccountContractManager.ts).
-- The MSK is generated once, at account creation, as `Fr.random()`
-  ([`packages/front-core/src/hooks/useAccount.ts:178`](../../packages/front-core/src/hooks/useAccount.ts)).
+- The MSK is **derived from the account passkey's WebAuthn PRF output** under a fixed salt — not a
+  random scalar. Full mechanism (dual-salt, provider/AAGUID slot pick, determinism) in
+  [`secret-key.md`](./secret-key.md).
 
 Because the address is a pure function of the MSK (plus the fixed salt and artifact), the **same MSK
-always reproduces the same account** — which is what makes MSK-based recovery and cross-device
-restore possible in principle.
+always reproduces the same account** — which is exactly what makes the PRF-derived secret-key model's
+recovery and cross-device restore work: the same passkey re-derives the same MSK (see
+[`secret-key.md`](./secret-key.md)).
 
 ### What each derived key can do
 
@@ -131,7 +136,7 @@ restore possible in principle.
 
 The full threat analysis (why "signing key only" can't construct proofs, why `nsk` is the real
 lock on funds) is in
-[`private-state-security-analysis.md`](./private-state-security-analysis.md#key-hierarchy-and-attack-surface).
+[`private-state-security.md`](./private-state-security.md#key-hierarchy-and-attack-surface).
 Recovery and cancel exploit the fact that `ovsk_m`/`tsk_m` can only be derived from the MSK — see
 [Recovery](#recovery).
 
@@ -139,46 +144,46 @@ Recovery and cancel exploit the fact that `ovsk_m`/`tsk_m` can only be derived f
 
 ## The secret key (MSK)
 
-The MSK is the root credential. How it is stored is the single most important — and most
-**in-flux** — part of the account model.
+> **Authoritative deep-dive: [`secret-key.md`](./secret-key.md).** The MSK is **derived from the
+> passkey's WebAuthn PRF output**, not `Fr.random()`. This section covers only **where the MSK lives
+> at rest**; the derivation, the dual-salt / provider-AAGUID slot pick, the supported-provider matrix,
+> and cross-device determinism are all in [`secret-key.md`](./secret-key.md).
 
-### Today: device-local
+The MSK is the root credential — derived from the passkey PRF (above link), then held at rest as
+described below. How it is held is one of the most security-sensitive parts of the account model.
 
-On iOS the MSK is stored in the Keychain via the native `SecureKeys` JSI module
-([`packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift`](../../packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift)):
+### Source of truth: the passkey PRF
+
+The MSK is **regenerated from the account passkey's WebAuthn PRF output** at login / on a new device.
+Cross-device reach comes from the **synced passkey** — the same credential re-derives the same MSK —
+**not** from syncing the raw secret; the "flip on `kSecAttrSynchronizable` and sync the raw MSK"
+alternative was considered and **not** taken. See [`secret-key.md`](./secret-key.md) for the
+derivation, dual-salt slot pick, supported providers, and cross-device determinism.
+
+### At rest: the device-local Keychain cache
+
+The PRF-derived MSK is cached at rest in the iOS Keychain via the native `SecureKeys` JSI module
+([`packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift`](../../packages/mobile/obsidion/react-native-keys/ios/SecureKeysBridge.swift)),
+reseeded from the PRF on recovery / a cold cache:
 
 - Single Keychain entry — service `"obsidion.aztec"`, account `"aztec_master_secret"`
   (`SecureKeysBridge.swift:184-185`).
 - **Biometric-gated** on real devices (`.biometryAny`) and accessible only while the device is
   unlocked (`kSecAttrAccessibleWhenUnlocked`) (`SecureKeysBridge.swift:627,632`).
 - **Not synced.** The Keychain query deliberately omits `kSecAttrSynchronizable`
-  (`masterSecretQueryBase`, `SecureKeysBridge.swift:606-615`) to avoid `errSecNotAvailable` on
-  devices without iCloud Keychain enabled.
+  (`masterSecretQueryBase`, `SecureKeysBridge.swift:606-615`). The cache is device-local; cross-device
+  continuity comes from re-deriving via the passkey PRF, not from syncing this entry.
 
-> **Correction.** Native code comments at `SecureKeysBridge.swift:183` (and `:356`) still read
-> *"…synced via iCloud Keychain"*, and the old `alpha_account.md` claimed
-> the MSK is *"stored in iCloud Keychain (synced across Apple devices)."* **Both are stale.** The
-> actual query omits `kSecAttrSynchronizable`, so today the MSK is device-local and does **not**
-> sync across devices.
+> **Note.** This entry is the at-rest **cache** of the PRF-derived MSK; it is device-local — the
+> `masterSecretQueryBase` query deliberately omits `kSecAttrSynchronizable`. Cross-device continuity
+> comes from re-deriving the MSK via the passkey PRF, not from syncing this entry. (Earlier native
+> comments and the now-deleted `alpha_account.md` described this entry as iCloud-synced — stale.)
 
 At runtime the MSK is cached in-process for the lifetime of the process by the singleton
 `MobileAlphaAuthService`
 ([`packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts)),
 cleared only on explicit logout — so biometric unlock is prompted once per process, not per
 transaction.
-
-### Intended: cross-device
-
-Device-local storage limits a user to a single device. The trajectory is **cross-device sync of the
-MSK** so the same account is usable from multiple devices. Two candidate mechanisms:
-
-1. **iCloud Keychain sync** — flip on `kSecAttrSynchronizable`. Simple, but ties the user to Apple
-   and syncs the raw secret.
-2. **Passkey PRF-derived secret** — derive/wrap the MSK from a WebAuthn PRF output so the secret
-   rides the passkey's own sync rather than a second synced blob. This is the preferred direction
-   but is **not yet proven** — see [Future directions](#future-directions).
-
-This "current vs intended" gap is real and deliberate: document and reason about both.
 
 ---
 
@@ -551,9 +556,9 @@ Two facts shape the security model:
 
 The complete analysis — stale-read attacks, the nullifier-query privacy leak, the per-key
 capability matrix — is in
-[`private-state-security-analysis.md`](./private-state-security-analysis.md).
+[`private-state-security.md`](./private-state-security.md).
 
-> `private-state-security-analysis.md` has been updated to the alpha `enabled_keys` model (a
+> `private-state-security.md` has been updated to the alpha `enabled_keys` model (a
 > `BoolNote` keyed by `key_id`, `main.nr:50-54`). It also notes where the non-modular design
 > *changes* the threat model — most importantly, inline verification removes the "compromised
 > authenticator module" attack class that existed in the old modular design. Its core conclusions —
@@ -579,7 +584,7 @@ was dropped for the alpha rollup phase for two reasons:
 The modular architecture may **return** in a later rollup phase. (Intent, per internal direction.)
 
 > ⚠️ **Benchmarks are outdated — re-benchmarking is a TODO.** The figures in the old
-> [`alpha_account.md`](./alpha_account.md) (e.g. a module call ≈ one `private_kernel_inner`
+> `alpha_account.md` (now deleted; e.g. a module call ≈ one `private_kernel_inner`
 > ≈ ~107k gates; ~57k net savings per tx) and `benchmark_new.txt` predate two changes:
 >
 > - **Oxide.** zk.money actions now go through Oxide, which adds ~2 more kernel calls not reflected
@@ -594,45 +599,19 @@ The modular architecture may **return** in a later rollup phase. (Intent, per in
 
 ## Future directions
 
-> Everything in this section is **forward-looking and unproven**. None of it ships today.
+> Most of this section is **forward-looking**. The exception is **PRF-derived MSK**, which now ships
+> (see [`secret-key.md`](./secret-key.md)) — summarized here only as the foundation the rest builds on.
 
-### Cross-device MSK sync via passkey PRF (~70% confidence, unproven)
+### Cross-device MSK sync via passkey PRF — SHIPPED (see [`secret-key.md`](./secret-key.md))
 
-The goal: stop relying on syncing the raw MSK (iCloud Keychain) and instead **derive/wrap the MSK
-from a WebAuthn PRF** output, so the secret rides the passkey's own sync.
+Deriving the MSK from the passkey's WebAuthn PRF (instead of syncing a raw secret) is **implemented**
+on the `tm/new-onboarding-ux` branch — dual-salt, provider/AAGUID slot pick, fail-closed on unverified
+providers, and verify-before-commit recovery. The full mechanism, the supported-provider matrix, and
+the cross-device determinism caveats (the Apple `CredRandom` macOS-Tahoe regression window;
+QR-to-phone as the robust recovery path; the "PRF is flaky/absent on some providers" surface) all live
+in [`secret-key.md`](./secret-key.md). What remains genuinely future is the *consequence* below.
 
-The [`prf-compat`](https://github.com/obsidionlabs/prf-compat) harness tested whether this actually
-works across devices. Key empirical findings
-(`prf-compat/docs/prf-cross-device-divergence.md`):
-
-- **PRF output is *not* byte-equal across devices** for the same synced iCloud Keychain credential
-  when each device answers via its own local platform authenticator. This is a **confirmed Apple
-  bug class, not an architecture flaw** — CTAP2 v2.1 §12.5 says `CredRandom` is per-credential and
-  constant, and two Apple engineers (forum threads 764730, 822523) confirmed the PRF "should be
-  identical" across devices.
-- The divergence is **gated on macOS minor version**: an M1 on macOS 26.3.1 diverges, while an
-  M5 Max on 26.4.1 and an iPhone on iOS 26.4.2 match byte-for-byte. No documented Apple fix appears
-  in the 26.4 release notes (verified negative).
-
-Three mitigation patterns the harness identified:
-
-1. **Pin minimum OS** (macOS 26.4+ / iOS equivalent), pending confirmation of what shipped.
-2. **Hybrid-transport-only** — every PRF ceremony goes through the registered phone via QR, so one
-   physical device answers both ceremonies. Stable but UX-painful.
-3. **First-device-wraps + sync-encrypted-blob** — derive the key once via PRF on the first device,
-   persist a wrapped key over a separate E2EE channel (the 1Password/Bitwarden pattern).
-
-**Open risk surface (project context, not a `prf-compat` finding):** PRF support is flaky or absent
-on several providers — Proton, 1Password, Google Password Manager, YubiKey. A candidate mitigation
-is to **restrict passkey creation to iCloud Keychain only**, detecting/rejecting other
-authenticators by AAGUID after creation (`prf-compat` ships an AAGUID map at
-`packages/probe/src/aaguids.ts`). Note that `react-native-passkeys` — the library we use — does
-**not** support YubiKey, so YubiKey support would need a different solution entirely. If PRF-based
-sync ships, it would **replace the need to sync the raw MSK** (the iCloud-Keychain-sync candidate
-above) — not anything that exists today, since the MSK is device-local right now. A dedicated PRF
-design doc is itself a TODO; this section is a summary and pointer.
-
-### If PRF is proven: collapse to an immutable signing key (speculative)
+### If cross-device PRF is proven: collapse to an immutable signing key (speculative)
 
 > **Contingent and unbuilt.** This only makes sense in the *optimistic* PRF outcome below. It is a
 > design sketch, not a plan.
@@ -674,8 +653,8 @@ exists to solve a problem that no longer exists, and the account could be simpli
   the initializer transaction entirely (the forum post cites a ~110,925-gate lower-bound saving at
   initialization, against ~1,098 extra gates per benchmarked immutable access).
 - **Security/privacy wins** — removing the per-tx `enabled_keys` note read eliminates the
-  [nullifier-query linkability leak](./private-state-security-analysis.md#the-nullifier-query-privacy-leak)
-  and the [stale-read attack surface](./private-state-security-analysis.md#the-data-integrity-problem)
+  [nullifier-query linkability leak](./private-state-security.md#the-nullifier-query-privacy-leak)
+  and the [stale-read attack surface](./private-state-security.md#the-data-integrity-problem)
   outright (no mutable key state to read stale), and removes the simulated-stub's
   [`verify_private_authwit` read-request caveat](#contract-variants).
 
@@ -715,8 +694,8 @@ factor**, likely **email ownership proven via zkJWT** — the same primitive use
 - Aztec docs: <https://docs.aztec.network/> · accounts:
   <https://docs.aztec.network/developers/docs/foundational-topics/accounts>
 - Aztec source: <https://github.com/AztecProtocol/aztec-packages>
-- Sibling deep-dives: [`cancel-retry.md`](./cancel-retry.md) ·
-  [`private-state-security-analysis.md`](./private-state-security-analysis.md)
+- Sibling deep-dives: [`secret-key.md`](./secret-key.md) · [`cancel-retry.md`](./cancel-retry.md) ·
+  [`private-state-security.md`](./private-state-security.md)
 - PRF research: [`prf-compat`](https://github.com/obsidionlabs/prf-compat) (esp.
   `docs/prf-cross-device-divergence.md`)
 - Contract: [`packages/contracts/contracts/alpha/`](../../packages/contracts/contracts/alpha/)

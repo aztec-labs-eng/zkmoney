@@ -180,7 +180,7 @@ struct BigUInt: Comparable {
     
     // MARK: - Constants for Master Secret Key (MSK) storage
 
-    // Single global MSK entry, synced via iCloud Keychain
+    // Single global MSK entry — device-local biometric-gated cache of the PRF-derived MSK, NOT iCloud-synced (see the MSK APIs section below).
     private let mskService = "obsidion.aztec"
     private let mskAccount = "aztec_master_secret"
 
