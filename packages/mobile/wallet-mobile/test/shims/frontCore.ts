@@ -9,6 +9,21 @@ export type { IStorageAdapter } from "../../../../front-core/src/core/storages/a
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
 
+// Serverless handshake inline-CBOR codec (pure transform, no runtime deps).
+export {
+  CHAIN_TO_CBOR,
+  FORMAT_TO_CBOR,
+  KIND_TO_CBOR,
+  HandshakeDecodeError,
+  HandshakeEncodeError,
+  decodeInline,
+  encodeInline,
+} from "../../../../front-core/src/core/handshake/handshakeInlineCodec"
+export type {
+  HandshakeInlinePacket,
+  HandshakeKind,
+} from "../../../../front-core/src/core/handshake/handshakeInlineCodec"
+
 export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
 
 export type { TokenTransaction, Transaction } from "../../../../front-core/src/types/transactions"

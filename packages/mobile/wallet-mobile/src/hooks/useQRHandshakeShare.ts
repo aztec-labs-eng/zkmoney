@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { HandshakeConnectService } from "@obsidion/sdk"
 import type { Address } from "viem"
 import { IssuedConnectStorage } from "@obsidion/front-core"
 import { asyncStorageAdapter } from "../platform"
-import { NETWORK, PAYLINK_STORAGE_URL } from "../config"
+import { NETWORK } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import { freshUuid, mintQRHandshakeShare } from "./useQRHandshakeShare.core"
 
@@ -17,26 +16,24 @@ export {
 /**
  * useQRHandshakeShare — the generate-side of the QR / link contact.
  *
- * "Show my QR" mints a FRESH encrypted connect per display, uploads only the
- * ciphertext (+ a deletion-key commitment) to the extended `paylinkStorage`,
- * records the `uuid → { handle, deletionKey }` mapping locally, and renders
- * the `{name}.zk.money/connect#<handle>.<key>` link as the QR payload.
+ * "Show my QR" mints a FRESH inline packet per display (serverless: no upload,
+ * no encryption), records the per-share `uuid` locally for connect-back
+ * matching, and renders the `{name}.zk.money/connect#<packet>` link as the QR
+ * payload. The packet is built and encoded entirely offline.
  *
- * The QR cannot render until the upload completes (the link carries the
- * server-assigned handle), so the hook exposes a small state machine the
- * screen layers over `NativeQRView`:
+ * The hook keeps a small state machine the screen layers over `NativeQRView`:
  *
- *   • `"minting"` — upload in flight; the screen shows a spinner in place of
- *     the QR. The sheet stays dismissable: closing mid-upload simply abandons
- *     the (still-uploading or uploaded-but-unscanned) connect to the server TTL —
- *     no explicit cleanup, and `record()` only runs on a confirmed upload so a
- *     dismissed-mid-upload sheet never leaves a dangling local record.
- *   • `"ready"` — `payload` holds the connect link; render the QR.
- *   • `"error"` — upload failed / offline; the screen shows retry copy and
- *     calls `retry()`.
+ *   • `"minting"` — transient: building the packet + the local `record()` write
+ *     (AsyncStorage). No network, so this resolves to `"ready"` almost
+ *     immediately. The sheet stays dismissable: closing mid-mint simply
+ *     abandons the code, and `record()` only runs on a successful encode so a
+ *     dismissed sheet never leaves a dangling local record.
+ *   • `"ready"` — `payload` holds the handshake link; render the QR.
+ *   • `"error"` — XMTP identity not ready yet (or a malformed packet); the
+ *     screen shows retry copy and calls `retry()`.
  *
- * Single-use (decided): one fresh connect per display, redeemed once. We mint on
- * first show (and on explicit `retry`), not on every render.
+ * Single-use (decided): one fresh packet per display. We mint on first show
+ * (and on explicit `retry`), not on every render.
  */
 
 export type QRHandshakeShareStatus = "idle" | "minting" | "ready" | "error"
@@ -100,9 +97,6 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
         if (!ownXmtpHandle) {
           throw new Error("XMTP identity not ready")
         }
-        const service = new HandshakeConnectService({
-          paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
-        })
         const store = IssuedConnectStorage.get(asyncStorageAdapter)
         const link = await mintQRHandshakeShare({
           name: name || undefined,
@@ -111,8 +105,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
           l2Address,
           uuid: freshUuid,
           now: Date.now,
-          create: (p) => service.create(p),
-          record: (uuid, handle, deletionKey) => store.record(uuid, handle, deletionKey),
+          record: (uuid) => store.recordHandshake(uuid),
         })
         if (runIdRef.current !== runId) return // sheet re-opened / closed; discard
         setPayload(link)
@@ -120,7 +113,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
       } catch (err) {
         if (runIdRef.current !== runId) return
         console.warn("[useQRHandshakeShare] mint failed", err)
-        setError("Couldn't generate code — check your connection")
+        setError("Couldn't generate code — try again in a moment")
         setStatus("error")
       }
     })()
