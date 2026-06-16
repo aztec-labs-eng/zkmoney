@@ -191,7 +191,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // The MSK comes out of credential creation, never in: mobile derives
         // it from the passkey's PRF output (regenerable at login from the
         // credential itself); the test-mode service mints its own.
-        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid } =
+        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
           await authService.createPasskey(accountName, updateStatus)
 
         obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
@@ -213,11 +213,12 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           prfSlot,
           prfAaguid,
           isMskRoot: true,
+          authenticatorType,
         })
         updateStatus("Securing your master key...")
         await authService.commitSecret({ secretKey, authProvider })
 
-        await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
+        await storeAccount(obsidionAccount, accountName, credentialId, pubkey, authenticatorType)
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
@@ -232,12 +233,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     accountName: string,
     credentialId: string,
     pubkey: string,
+    authenticatorType?: "platform" | "security-key",
   ) => {
     console.log("addWebauthnAccount...")
     await AccountStorage.get().addWebauthnAccount(
       accountName,
       obsidionAccount.getCompleteAddress().toString(),
-      { credentialId, pubkey },
+      { credentialId, pubkey, ...(authenticatorType ? { authenticatorType } : {}) },
     )
   }
 

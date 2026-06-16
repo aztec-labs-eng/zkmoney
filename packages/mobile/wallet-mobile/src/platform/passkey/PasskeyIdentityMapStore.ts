@@ -26,6 +26,12 @@ export interface PasskeyIdentityEntry {
    * MSK recovery.
    */
   isMskRoot?: boolean
+  /**
+   * Which authenticator created this credential. Drives recovery dispatch
+   * (`getSecurityKey` vs `getPlatformKey`) and the slot decision. Absent on
+   * credentials written before it existed (treated as `"platform"`).
+   */
+  authenticatorType?: "platform" | "security-key"
   updatedAt: number
 }
 
@@ -96,6 +102,7 @@ export class PasskeyIdentityMapStore {
       prfSlot?: PrfSlot
       prfAaguid?: string
       isMskRoot?: boolean
+      authenticatorType?: "platform" | "security-key"
     },
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
@@ -105,6 +112,7 @@ export class PasskeyIdentityMapStore {
       const prfSlot = patch.prfSlot ?? previous?.prfSlot
       const prfAaguid = patch.prfAaguid ?? previous?.prfAaguid
       const isMskRoot = patch.isMskRoot ?? previous?.isMskRoot
+      const authenticatorType = patch.authenticatorType ?? previous?.authenticatorType
       doc.entries[credentialId] = {
         usertag: patch.usertag ?? previous?.usertag ?? "",
         l2Address: (patch.l2Address ?? previous?.l2Address ?? "").toLowerCase(),
@@ -112,6 +120,7 @@ export class PasskeyIdentityMapStore {
         ...(prfSlot ? { prfSlot } : {}),
         ...(prfAaguid ? { prfAaguid } : {}),
         ...(isMskRoot !== undefined ? { isMskRoot } : {}),
+        ...(authenticatorType ? { authenticatorType } : {}),
         updatedAt: Date.now(),
       }
       await this.backend.storePasskeyIdentityMap(JSON.stringify(doc))

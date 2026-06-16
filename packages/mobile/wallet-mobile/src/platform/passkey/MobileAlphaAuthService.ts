@@ -197,6 +197,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   async createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
+    opts?: { authenticatorType?: "platform" | "security-key" },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
@@ -204,6 +205,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     secretKey: Fr
     prfSlot?: PrfSlot
     prfAaguid?: string
+    authenticatorType?: "platform" | "security-key"
   }> {
     // Snapshot before any await: rotation (recoverSigningKey) re-keys the
     // signing credential of the EXISTING account, so the MSK must not change
@@ -211,14 +213,19 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // the cache first (see the caller-invariant note above) — a cold cache
     // always means a fresh account.
     const existingMSK = this.cachedMSK
+    const authenticatorType = opts?.authenticatorType ?? "platform"
 
     updateStatus?.("Creating passkey...")
     // Rotation (existingMSK warm) reuses the MSK and ignores the new
     // credential's PRF, so it is exempt from the iOS-18 platform-PRF floor; a
     // fresh root create requires PRF and is gated before the passkey is minted.
-    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, "platform", {
-      requirePlatformPrf: !existingMSK,
-    })
+    // (Rotation is platform-only; a security-key root always requires PRF and is
+    // gated at the iOS 26.4 floor inside createNewWebauthnCredential.)
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(
+      accountName,
+      authenticatorType,
+      { requirePlatformPrf: !existingMSK },
+    )
 
     let effectiveSecret: Fr
     if (existingMSK) {
@@ -258,6 +265,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       secretKey: effectiveSecret,
       prfSlot: credential.prfSlot,
       prfAaguid: credential.prfAaguid,
+      authenticatorType,
     }
   }
 

@@ -10,13 +10,15 @@ import type {
 } from "react-native-passkey"
 import {
   MSK_PRF_SALT,
+  ZERO_AAGUID,
+  SECURITY_KEY_AAGUIDS,
   contextualize,
   decodePrfOutput,
   pickPrfSlot,
   normalizeAaguid,
   type PrfSlot,
 } from "./mskPrf"
-import { assertPlatformPrfSupported } from "./prfOsFloor"
+import { assertPlatformPrfSupported, assertSecurityKeyPrfSupported } from "./prfOsFloor"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
@@ -167,6 +169,11 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     //    PRF-consuming creates instead of leaning on that invariant.)
     if (authenticatorType === "platform" && options?.requirePlatformPrf !== false) {
       assertPlatformPrfSupported()
+    } else if (authenticatorType === "security-key") {
+      // Security-key PRF symbols exist only on iOS 26.4+; gate before the
+      // (two-gesture) ceremony so the user gets a clear message instead of an
+      // opaque native failure after touching the key.
+      assertSecurityKeyPrfSupported()
     }
 
     const challenge = generateRandomChallenge()
@@ -207,12 +214,27 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     // Parse the attestationObject to extract the public key
     const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
-    // Decide the PRF slot from the provider AAGUID. FAIL CLOSED: an unrecognized
-    // or malformed provider throws here and aborts wallet creation, rather than
-    // binding the MSK to a slot no browser could reproduce. (An orphaned passkey
-    // is recoverable; an unrecoverable wallet is not.)
+    // Decide the PRF slot. A SECURITY KEY's slot is fixed by the authenticator
+    // TYPE — Apple's security-key path contextualizes K internally → "first" —
+    // NOT by the AAGUID, which `attestation:"none"` may zero. The AAGUID, when
+    // surfaced, is only a best-effort device-acceptance gate (reject a hardware
+    // key we haven't measured as YubiKey-5-family). A PLATFORM passkey's slot IS
+    // decided by its provider AAGUID, FAIL CLOSED on an unrecognized/malformed
+    // provider (binding an unverified slot risks a wallet no browser could
+    // reproduce — an orphaned passkey is recoverable, an unrecoverable wallet is
+    // not).
     const prfAaguid = parseAaguidFromAttestation(result.response.attestationObject)
-    const prfSlot = pickPrfSlot(prfAaguid)
+    let prfSlot: PrfSlot
+    if (authenticatorType === "security-key") {
+      if (prfAaguid !== ZERO_AAGUID && !SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
+        throw new Error(
+          `Unsupported security key (AAGUID ${prfAaguid}). Only YubiKey 5 series keys are supported today.`,
+        )
+      }
+      prfSlot = "first"
+    } else {
+      prfSlot = pickPrfSlot(prfAaguid)
+    }
 
     // Read the CHOSEN slot's PRF output. Some authenticators don't return PRF at
     // registration even when supported (prf-compat's finding — its probe always

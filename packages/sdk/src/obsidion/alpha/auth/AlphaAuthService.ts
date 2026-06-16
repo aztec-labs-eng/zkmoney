@@ -29,6 +29,12 @@ export type RecoverPasskeyResult = {
   candidateSource: "webauthn" | "test"
   /** Canonical L2 address recorded at create, for verify-before-commit. */
   expectedAddress?: string
+  /**
+   * Which authenticator roots this credential. A `"security-key"` has a single
+   * deterministic PRF slot, so the caller may commit without an `expectedAddress`
+   * (guarded by "no current wallet"); `"platform"` ALWAYS requires the match.
+   */
+  authenticatorType?: "platform" | "security-key"
 }
 
 /** Recovery breadcrumb persisted at create (and on rotation, with `isMskRoot:false`). */
@@ -40,6 +46,8 @@ export type RecoveryMetadata = {
   prfAaguid?: string
   /** Only the root onboarding credential's PRF reproduces the account MSK. */
   isMskRoot: boolean
+  /** Which authenticator created the credential (mobile; default `"platform"` when absent). */
+  authenticatorType?: "platform" | "security-key"
 }
 
 /** Input to the commit step — reseeds the Keychain and seeds the caches. */
@@ -99,6 +107,7 @@ export interface AlphaAuthService {
   createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
+    opts?: { authenticatorType?: "platform" | "security-key" },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
@@ -109,6 +118,8 @@ export interface AlphaAuthService {
     prfSlot?: PrfSlot
     /** Provider AAGUID the slot was chosen from (mobile only). */
     prfAaguid?: string
+    /** Which authenticator created the credential (mobile; default `"platform"`). */
+    authenticatorType?: "platform" | "security-key"
   }>
 
   /**
@@ -141,7 +152,10 @@ export interface AlphaAuthService {
    * authenticator to that credential (WebAuthn `allowCredentials`) so the OS
    * sheet doesn't offer unrelated passkeys.
    */
-  recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult>
+  recoverPasskey(
+    credentialId?: string,
+    authenticatorTypeHint?: "platform" | "security-key",
+  ): Promise<RecoverPasskeyResult>
 
   /** Clear any cached auth provider (e.g. when switching accounts). */
   clear(): void

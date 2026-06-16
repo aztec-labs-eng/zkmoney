@@ -197,6 +197,36 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       const fr = await svc.getSecretKey()
       expect(fr?.toString()).toBe(MSK_HEX_A)
     })
+
+    it("defaults authenticatorType to 'platform' and returns it", async () => {
+      createNewWebauthnCredentialMock.mockResolvedValue({
+        credentialId: "test-credential-id",
+        pubkey: Buffer.alloc(64, 0xaa),
+        prfOutput: PRF_BYTES,
+        prfSlot: "first",
+        prfAaguid: AAGUID_ICLOUD,
+      })
+      const svc = new MobileAlphaAuthService()
+
+      const result = await svc.createPasskey("Account 1")
+      expect(result.authenticatorType).toBe("platform")
+    })
+
+    it("threads and returns authenticatorType 'security-key' from the options object", async () => {
+      createNewWebauthnCredentialMock.mockResolvedValue({
+        credentialId: "test-credential-id",
+        pubkey: Buffer.alloc(64, 0xaa),
+        prfOutput: PRF_BYTES,
+        prfSlot: "first",
+        prfAaguid: AAGUID_ICLOUD,
+      })
+      const svc = new MobileAlphaAuthService()
+
+      const result = await svc.createPasskey("Account 1", undefined, {
+        authenticatorType: "security-key",
+      })
+      expect(result.authenticatorType).toBe("security-key")
+    })
   })
 
   describe("commitSecret", () => {

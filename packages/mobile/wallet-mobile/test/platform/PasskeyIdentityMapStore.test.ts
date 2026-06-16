@@ -62,6 +62,24 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry?.usertag).toBe("alice")
   })
 
+  it("round-trips authenticatorType and preserves it across a later partial upsert (R4/R11)", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("cred-yk", {
+      authenticatorType: "security-key",
+      prfSlot: "first",
+      l2Address: "0xACC",
+      isMskRoot: true,
+    })
+    expect((await store.lookup("cred-yk"))?.authenticatorType).toBe("security-key")
+
+    // A later breadcrumb upsert with no authenticatorType must NOT erase it —
+    // else recovery would dispatch to the platform sheet, never the key.
+    await store.upsert("cred-yk", { usertag: "alice" })
+    expect((await store.lookup("cred-yk"))?.authenticatorType).toBe("security-key")
+  })
+
   it("records a rotated credential as isMskRoot:false and preserves the flag", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)

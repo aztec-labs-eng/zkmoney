@@ -168,6 +168,8 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick", () => {
 
 describe("PasskeyAPIMobile — security-key dispatch (U6)", () => {
   const YUBIKEY_AAGUID = "cb69481e-8ff7-4039-93ec-0a2729a154a8"
+  const ORIGINAL_OS = Platform.OS
+  const ORIGINAL_VERSION = (Platform as { Version?: unknown }).Version
   let api: PasskeyAPIMobile
 
   beforeEach(() => {
@@ -176,6 +178,15 @@ describe("PasskeyAPIMobile — security-key dispatch (U6)", () => {
     getPlatformKeyMock.mockReset()
     createSecurityKeyMock.mockReset()
     getSecurityKeyMock.mockReset()
+    // Security-key create requires iOS 26.4 (the U3 floor); satisfy it for these
+    // dispatch tests — the floor itself is covered separately below.
+    ;(Platform as { OS: string }).OS = "ios"
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+  })
+
+  afterEach(() => {
+    ;(Platform as { OS: string }).OS = ORIGINAL_OS
+    ;(Platform as { Version?: unknown }).Version = ORIGINAL_VERSION
   })
 
   it("default routes to the PLATFORM authenticator, not the security key", async () => {
@@ -277,17 +288,13 @@ describe("PasskeyAPIMobile — iOS 18 PRF floor (gate at the create/recover entr
     expect(result.credentialId).toBe("cred-rot")
   })
 
-  it("security-key create is exempt from the platform floor on iOS 17 (its own 26.4 native floor applies)", async () => {
+  it("security-key create on iOS 17 throws the 26.4 floor BEFORE minting — createSecurityKey is never called", async () => {
     setIosVersion("17.5")
-    createSecurityKeyMock.mockResolvedValue({
-      id: "cred-yk",
-      rawId: "cred-yk",
-      response: { attestationObject: buildAttestationObject(YUBIKEY_AAGUID) },
-      clientExtensionResults: { prf: { results: { first: PRF_FIRST } } },
-    })
-
-    await expect(api.createNewWebauthnCredential("@alice", "security-key")).resolves.toBeDefined()
-    expect(createSecurityKeyMock).toHaveBeenCalledTimes(1)
+    // Security keys have their own, higher floor (iOS 26.4) — they do NOT fall
+    // through the platform-18 floor; below 26.4 they fail fast before the key
+    // is ever touched.
+    await expect(api.createNewWebauthnCredential("@alice", "security-key")).rejects.toThrow(/26\.4/)
+    expect(createSecurityKeyMock).not.toHaveBeenCalled()
     expect(createPlatformKeyMock).not.toHaveBeenCalled()
   })
 })
