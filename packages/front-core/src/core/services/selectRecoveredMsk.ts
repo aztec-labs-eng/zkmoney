@@ -34,8 +34,22 @@ export async function selectRecoveredMsk(
     throw new Error("Test recovery returned no MSK candidate")
   }
 
-  // "webauthn" — an address match is mandatory, even with a single candidate.
+  // "webauthn" — an address match is mandatory WHENEVER an expected address is
+  // available (both authenticator types). The one exception is a SECURITY-KEY
+  // recover with NO available address: a hardware key has a single deterministic,
+  // cross-device-stable slot (no wrong-slot ambiguity), so it commits the
+  // preferred-slot candidate under the explicit "open the wallet this key roots"
+  // semantic. (The orchestrator guards this path so it only runs when the device
+  // has no current wallet — `commitSecret` overwrites the single MSK slot.) A
+  // PLATFORM recover still fails closed without an address.
   if (!expectedAddress) {
+    if (result.authenticatorType === "security-key") {
+      for (const slot of order) {
+        const cand = candidates[slot]
+        if (cand) return cand
+      }
+      throw new Error("Security-key recovery returned no MSK candidate")
+    }
     throw new Error(
       "Cannot verify the recovered wallet: no stored account address (the recovery " +
         "record has not synced to this device yet). Retry once iCloud sync completes, " +

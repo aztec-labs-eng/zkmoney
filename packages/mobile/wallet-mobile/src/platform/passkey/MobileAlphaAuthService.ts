@@ -301,22 +301,33 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     }
   }
 
-  async recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult> {
-    // The synced identity map may already know this credential's pubkey
-    // (recorded at creation / previous logins). Passing it lets the recovery
-    // resolve the pubkey from a SINGLE passkey assertion instead of two —
-    // one Face ID sheet at login, not two. Best-effort: a missing entry just
-    // falls back to two-assertion recovery.
+  async recoverPasskey(
+    credentialId?: string,
+    authenticatorTypeHint?: "platform" | "security-key",
+  ): Promise<RecoverPasskeyResult> {
+    // Resolve the authenticator type BEFORE the assertion — the dispatch picks
+    // getSecurityKey vs getPlatformKey up front, and the post-assertion
+    // resolved-id lookup (below) is too late. Read it (and the pubkey for
+    // single-prompt login) from the INPUT credentialId's map entry when present
+    // (account-picker), else the explicit UI hint (fresh discovery). Best-effort:
+    // a missing entry just falls back to two-assertion recovery.
     let expectedPubkey: string | undefined
+    let inputEntry: PasskeyIdentityEntry | null = null
     if (credentialId) {
       try {
-        expectedPubkey = (await PasskeyIdentityMapStore.get().lookup(credentialId))?.pubkey
+        inputEntry = await PasskeyIdentityMapStore.get().lookup(credentialId)
+        expectedPubkey = inputEntry?.pubkey
       } catch {
         // tolerated — recovery works without it
       }
     }
+    const authenticatorType = inputEntry?.authenticatorType ?? authenticatorTypeHint ?? "platform"
 
-    const credential = await this.passkeyAPI.recoverWebauthnCredential(credentialId, expectedPubkey)
+    const credential = await this.passkeyAPI.recoverWebauthnCredential(
+      credentialId,
+      expectedPubkey,
+      authenticatorType,
+    )
     // The slot/address are read by the RESOLVED credentialId — the input arg is
     // undefined in the discovery flow, and a wrong-slot default there would
     // strand funds.
@@ -344,7 +355,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       : credential.publicKey
     const pubkeyBuf = Buffer.from(pubHex, "hex")
 
-    const signFn = this.createSignFn(resolvedId)
+    const signFn = this.createSignFn(resolvedId, authenticatorType)
     const authProvider = new WebAuthnAlphaAuthProvider(
       pubkeyBuf.subarray(0, 32),
       pubkeyBuf.subarray(32, 64),
@@ -384,6 +395,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       hasPersistedSlot: !!entry?.prfSlot,
       candidateSource: "webauthn",
       expectedAddress: entry?.l2Address,
+      authenticatorType,
     }
   }
 

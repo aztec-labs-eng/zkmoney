@@ -152,6 +152,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     updateStatus: (status: string) => void,
     accountName?: string,
     credentialId?: string,
+    recoverOpts?: { authenticatorTypeHint?: "platform" | "security-key"; replaceCurrentWallet?: boolean },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
@@ -163,7 +164,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const recovered = await authService.recoverPasskey(credentialId)
+      const recovered = await authService.recoverPasskey(
+        credentialId,
+        recoverOpts?.authenticatorTypeHint,
+      )
 
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —
@@ -173,6 +177,21 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
         (await obsidionWallet.deriveAccountAddress(msk)).toString(),
       )
+
+      // No-anchor guard: a security-key recover with no expected address commits
+      // "the wallet this key roots" and OVERWRITES the single MSK Keychain slot.
+      // Only allow it when the device has no current wallet (or with an explicit
+      // replace flag from the UI), so it can't silently switch the active wallet.
+      if (recovered.authenticatorType === "security-key" && !recovered.expectedAddress) {
+        const deviceHasWallet = await AccountStorage.get().hasAccount()
+        if (deviceHasWallet && !recoverOpts?.replaceCurrentWallet) {
+          throw new Error(
+            "This device already has a wallet. Recovering a different security key here would " +
+              "replace it — confirm 'replace this device's wallet' to proceed.",
+          )
+        }
+      }
+
       await authService.commitSecret({ secretKey, authProvider: recovered.authProvider })
 
       updateStatus(`Creating imported account...`)
@@ -183,7 +202,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         { register: true },
       )
 
-      await storeAccount(obsidionAccount, accountName, recovered.credentialId, recovered.pubkey)
+      await storeAccount(
+        obsidionAccount,
+        accountName,
+        recovered.credentialId,
+        recovered.pubkey,
+        recovered.authenticatorType,
+      )
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {

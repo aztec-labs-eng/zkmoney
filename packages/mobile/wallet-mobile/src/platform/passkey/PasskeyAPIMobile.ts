@@ -289,15 +289,22 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
+    authenticatorType: PasskeyAuthenticatorType = "platform",
   ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }> {
-    // Same floor as create: recovery regenerates the MSK from the platform PRF,
-    // which is unavailable below iOS 18 (recovery is platform-only today).
-    assertPlatformPrfSupported()
+    // Same floor as create, branched by authenticator type — platform needs
+    // iOS 18, a security key needs iOS 26.4. (This replaces the previous
+    // UNCONDITIONAL platform assertion, which would throw "iOS 18 required" on a
+    // security-key recover running iOS 26.4.)
+    if (authenticatorType === "security-key") {
+      assertSecurityKeyPrfSupported()
+    } else {
+      assertPlatformPrfSupported()
+    }
 
     // All assertions evaluate the MSK PRF (dual-salt); both slots come back and
     // are identical for the same credential + salt. The caller selects the slot
     // by the persisted record (an assertion carries no AAGUID).
-    const firstPair = await this.guessPublicKeys(credentialId, true)
+    const firstPair = await this.guessPublicKeys(credentialId, true, authenticatorType)
     credentialId = credentialId ?? firstPair.signature.raw.id
 
     if (expectedPublicKey) {
@@ -317,7 +324,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       )
     }
 
-    const secondPair = await this.guessPublicKeys(credentialId, true)
+    const secondPair = await this.guessPublicKeys(credentialId, true, authenticatorType)
 
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
@@ -343,6 +350,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf = false,
+    authenticatorType: PasskeyAuthenticatorType = "platform",
   ): Promise<{
     signature: SignReturnType
     publicKeys: string[]
@@ -350,7 +358,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
     prfOutputs?: PrfOutputs
   }> {
     const challenge = generateRandomChallenge()
-    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf })
+    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf, authenticatorType })
     const publicKeys = await this.recoverSecp256r1PublicKeys(signature)
 
     return {

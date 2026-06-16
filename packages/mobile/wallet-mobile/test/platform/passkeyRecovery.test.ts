@@ -14,6 +14,7 @@ vi.mock("@aztec/aztec.js/fields", () => {
 // which these tests stub out via guessPublicKeys.
 vi.mock("react-native-passkey", () => ({ Passkey: {} }))
 
+import { Platform } from "react-native"
 import { PasskeyAPIMobile } from "../../src/platform/passkey/PasskeyAPIMobile"
 
 const PUBKEY_A = "0x" + "aa".repeat(64)
@@ -46,7 +47,7 @@ describe("PasskeyAPIMobile.recoverWebauthnCredential — assertion count", () =>
     const result = await api.recoverWebauthnCredential("cred-1", "AA".repeat(64))
 
     expect(guess).toHaveBeenCalledTimes(1)
-    expect(guess).toHaveBeenCalledWith("cred-1", true) // MSK PRF evaluated
+    expect(guess).toHaveBeenCalledWith("cred-1", true, "platform") // MSK PRF evaluated, platform dispatch
     expect(result.publicKey).toBe(PUBKEY_A)
     expect(result.id).toBe("cred-1")
     expect(result.prfOutputs?.first).toBe(PRF)
@@ -71,9 +72,36 @@ describe("PasskeyAPIMobile.recoverWebauthnCredential — assertion count", () =>
     const result = await api.recoverWebauthnCredential()
 
     expect(guess).toHaveBeenCalledTimes(2)
-    expect(guess).toHaveBeenNthCalledWith(1, undefined, true)
-    expect(guess).toHaveBeenNthCalledWith(2, "cred-1", true)
+    expect(guess).toHaveBeenNthCalledWith(1, undefined, true, "platform")
+    expect(guess).toHaveBeenNthCalledWith(2, "cred-1", true, "platform")
     expect(result.publicKey).toBe(PUBKEY_B)
     expect(result.id).toBe("cred-1")
+  })
+
+  it("'security-key' recover (iOS 26.4) dispatches getSecurityKey via guessPublicKeys", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { OS: string }).OS = "ios"
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      guess.mockResolvedValueOnce(assertionPair([PUBKEY_A, PUBKEY_B]))
+      await api.recoverWebauthnCredential("cred-1", "aa".repeat(64), "security-key")
+      expect(guess).toHaveBeenCalledWith("cred-1", true, "security-key")
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
+  })
+
+  it("security-key recover below iOS 26.4 throws the 26.4 floor BEFORE any assertion", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { OS: string }).OS = "ios"
+    ;(Platform as { Version?: unknown }).Version = "18.0"
+    try {
+      await expect(api.recoverWebauthnCredential("cred-1", undefined, "security-key")).rejects.toThrow(
+        /26\.4/,
+      )
+      expect(guess).not.toHaveBeenCalled()
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
   })
 })

@@ -101,4 +101,35 @@ describe("selectRecoveredMsk (R10 verify-before-commit)", () => {
     )
     expect(chosen).toBe(mskFirst)
   })
+
+  it("security-key no-anchor: commits the preferred-slot candidate WITHOUT an address when no record exists", async () => {
+    // A hardware key has a single deterministic slot, so "open the wallet this
+    // key roots" is safe — no wrong-slot ambiguity. (The orchestrator guards
+    // this against overwriting an existing wallet.)
+    const derive = vi.fn()
+    const chosen = await selectRecoveredMsk(
+      result({
+        authenticatorType: "security-key",
+        candidates: { first: mskFirst },
+        expectedAddress: undefined,
+      }),
+      derive,
+    )
+    expect(chosen).toBe(mskFirst)
+    expect(derive).not.toHaveBeenCalled()
+  })
+
+  it("security-key WITH an address still requires the match (mandatory when anchored)", async () => {
+    const derive = vi.fn(async () => "0xnope")
+    await expect(
+      selectRecoveredMsk(
+        result({
+          authenticatorType: "security-key",
+          candidates: { first: mskFirst },
+          expectedAddress: "0xacct",
+        }),
+        derive,
+      ),
+    ).rejects.toThrow(/does not match the stored account address/i)
+  })
 })
