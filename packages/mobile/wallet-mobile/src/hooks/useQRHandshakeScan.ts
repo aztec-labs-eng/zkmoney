@@ -1,8 +1,8 @@
 import { useCallback, useRef, useState } from "react"
 import { useRouter } from "expo-router"
-import { HandshakeConnectService, CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { ContactStorage, TagService, useAztecContext } from "@obsidion/front-core"
-import { ENS_GATEWAY_URL, PAYLINK_STORAGE_URL } from "../config"
+import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
+import { ContactStorage, TagService, decodeInline, useAztecContext } from "@obsidion/front-core"
+import { ENS_GATEWAY_URL } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import {
   ERR_SCAN_IN_FLIGHT,
@@ -17,10 +17,7 @@ export {
   buildScannedContact,
   navigateIdFor,
   isSupportedConnectVersion,
-  mapResolveError,
   matchesRegistry,
-  ERR_CODE_USED,
-  ERR_CODE_EXPIRED,
   ERR_INVALID,
   ERR_TAG_MISMATCH,
   type QRHandshakeScanResult,
@@ -33,14 +30,15 @@ export {
  *
  * On scan we try `parseConnectLink` FIRST (inside `runQRHandshakeScan`); only a
  * non-connect payload falls back to the legacy bare-tag `openTag` add path. For a
- * handshake link we fetch + decrypt the connect, validate its version, ignore
- * self-scans, add the sharer to contacts (provenance `"qr-scan"`), kick off a
- * fire-and-forget XMTP connect-back, and navigate to the new contact's chat.
+ * handshake link we decode the inline packet locally (no network), validate its
+ * version, ignore self-scans, add the sharer to contacts (provenance
+ * `"qr-scan"`), kick off a fire-and-forget XMTP connect-back, and navigate to
+ * the new contact's chat.
  *
  * Blocking vs fire-and-forget:
- *   • The connect fetch + decrypt + add MUST complete before we navigate (the
- *     contact isn't added otherwise) — `scan()` awaits them and exposes a
- *     `busy` flag the screen layers an inline loader over.
+ *   • The decode + add MUST complete before we navigate (the contact isn't
+ *     added otherwise) — `scan()` awaits them and exposes a `busy` flag the
+ *     screen layers an inline loader over.
  *   • Only `sendConnectBack` is fire-and-forget; a `recipient-not-reachable`
  *     result (or any rejection) never errors the flow.
  *
@@ -94,9 +92,6 @@ export function useQRHandshakeScan({
     async (payload: string): Promise<QRHandshakeScanResult> => {
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
-        const service = new HandshakeConnectService({
-          paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
-        })
         const contacts = ContactStorage.get()
         // Authoritative forward resolver — hit TagService (the registry)
         // DIRECTLY, never the local-cache-first TagForwardResolverAdapter, so a
@@ -106,7 +101,7 @@ export function useQRHandshakeScan({
         setBusy(true)
         try {
           return await runQRHandshakeScan(payload, {
-            resolve: (handle, key) => service.resolve(handle, key),
+            decodeInline: (packet) => decodeInline(packet),
             addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
             sendConnectBack: (peer, content) =>
               XmtpClientManager.getInstance().sendConnectBack(peer, content),

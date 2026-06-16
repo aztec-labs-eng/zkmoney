@@ -1,16 +1,16 @@
-import type { Contact } from "@obsidion/front-core"
-import type { HandshakeConnectPayload } from "@obsidion/sdk"
+import type { Contact, HandshakeInlinePacket } from "@obsidion/front-core"
 import { parseConnectLink, parseUserTagFromQRPayload } from "../utils/qrPayload"
 import { CONNECT_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 
 /**
- * Pure scanner-side core for the QR / link contact handshake.
+ * Pure scanner-side core for the serverless QR / link contact handshake.
  *
  * Split out from the React `useQRHandshakeScan` hook so the
- * parse→resolve→add→connect-back orchestration is unit-testable without the
+ * parse→decode→add→connect-back orchestration is unit-testable without the
  * native crypto / storage / XMTP / expo-router import chain. This module
  * imports only TYPES from the workspace packages plus the two leaf qrPayload
- * parsers.
+ * parsers; the packet is decoded by an injected `decodeInline` (the front-core
+ * codec) — no server fetch.
  *
  * The scanner is the SINGLE owner of a scan: it tries `parseConnectLink` FIRST
  * and only falls back to the legacy bare-tag `openTag` path when that returns
@@ -22,19 +22,7 @@ import { CONNECT_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 /*  Error copy (distinct, user-facing)                                        */
 /* -------------------------------------------------------------------------- */
 
-/**
- * 404 / revoked (single-use code already redeemed). The U1 backend returns
- * `404` for BOTH a deleted (redeemed) connect and a TTL-expired one, so the
- * service can't tell them apart on the wire — the only signal is HTTP 404.
- * We therefore map a fetch 404 to the "already used" copy (the common case
- * for single-use codes); a genuine TTL-expiry surfaces the same message. This
- * is an accepted limitation of the indistinguishable-404 backend contract,
- * not an invented signal.
- */
-export const ERR_CODE_USED = "This code has already been used"
-/** TTL-expired. Reserved for when the backend can distinguish expiry (it can't today). */
-export const ERR_CODE_EXPIRED = "This code has expired — ask for a new one"
-/** Decrypt / parse / MAC failure / unknown version → opaque "invalid". */
+/** Malformed packet / decode failure / unknown version or kind → opaque "invalid". */
 export const ERR_INVALID = "Invalid QR code"
 /**
  * The link's tag IS registered, but the connect's claimed address(es) don't
@@ -58,8 +46,8 @@ export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
  *   • `handshake`    — resolved + sharer added; `navigateId` is the contact id
  *                       to open the chat for. `connectBack` was kicked off
  *                       fire-and-forget (its result does not gate this status).
- *   • `error`        — clean failure (404/expired/decrypt/unknown-version);
- *                       NO partial contact was added and NO connect-back fired.
+ *   • `error`        — clean failure (malformed/tampered packet, unknown
+ *                       version/kind); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
@@ -69,8 +57,11 @@ export type QRHandshakeScanResult =
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
 export interface QRHandshakeScanDeps {
-  /** Fetch + decrypt the connect. Throws cleanly on 404/expired/tampered/wrong-key. */
-  resolve: (handle: string, key: string) => Promise<HandshakeConnectPayload>
+  /**
+   * Decode the inline packet locally (no network). Throws fail-closed on a
+   * malformed / tampered packet or an unknown format/chain/kind.
+   */
+  decodeInline: (packet: string) => HandshakeInlinePacket
   /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
   addOrMergeContact: (entry: Contact) => Promise<Contact>
   /**
@@ -122,7 +113,7 @@ export function isSupportedConnectVersion(version: string): boolean {
 /*  Self-scan detection                                                       */
 /* -------------------------------------------------------------------------- */
 
-function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps): boolean {
+function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): boolean {
   const handle = payload.xmtpHandle?.toLowerCase()
   const l2 = payload.l2Address?.toLowerCase()
   if (deps.ownXmtpHandle && handle && deps.ownXmtpHandle.toLowerCase() === handle) return true
@@ -146,7 +137,7 @@ function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps)
  * `Contact` shape). `provenance: "qr-scan"` tags how it entered the book.
  */
 export function buildScannedContact(
-  payload: HandshakeConnectPayload,
+  payload: HandshakeInlinePacket,
   linkName: string | undefined,
   verified = false,
 ): Contact {
@@ -182,7 +173,7 @@ export type RegistryMatch = "match" | "mismatch" | "indeterminate"
  * sufficient — no `@aztec/stdlib` runtime import needed here.
  */
 export function matchesRegistry(
-  payload: HandshakeConnectPayload,
+  payload: HandshakeInlinePacket,
   record: { l2Address?: string; xmtpAddress?: string },
 ): RegistryMatch {
   const lc = (s: string) => s.toLowerCase()
@@ -220,8 +211,8 @@ export function navigateIdFor(contact: Contact): string {
  *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
  *      caller falls back to the bare-tag path. A `/connect#…` link never reaches
  *      the bare-tag parser, so the two paths can't both fire for one scan.
- *   2. resolve → version-check → self-scan → add (ALL must complete before the
- *      caller navigates; the contact isn't added otherwise).
+ *   2. decode → kind-check → version-check → self-scan → add (ALL must complete
+ *      before the caller navigates; the contact isn't added otherwise).
  *   3. connect-back is kicked off fire-and-forget and does NOT gate the result.
  */
 export async function runQRHandshakeScan(
@@ -236,11 +227,24 @@ export async function runQRHandshakeScan(
     return { kind: "not-a-connect", bareTag: parseUserTagFromQRPayload(payload) }
   }
 
-  let resolved: HandshakeConnectPayload
+  let resolved: HandshakeInlinePacket
   try {
-    resolved = await deps.resolve(connect.handle, connect.key)
+    resolved = deps.decodeInline(connect.packet)
   } catch (err) {
-    return { kind: "error", message: mapResolveError(err) }
+    // Fail-closed: a malformed / tampered packet (or an unknown
+    // format/chain/kind) surfaces as the opaque "Invalid QR code". No add,
+    // no connect-back.
+    log("[useQRHandshakeScan] inline decode failed", err)
+    return { kind: "error", message: ERR_INVALID }
+  }
+
+  // Only the handshake kind is handled today; a known-but-unsupported future
+  // kind (payment-request / privacy) is rejected here. (The codec already
+  // rejects an UNKNOWN kind int — this guards a kind the codec knows but the
+  // scanner doesn't yet handle.)
+  if (resolved.kind !== "handshake") {
+    log("[useQRHandshakeScan] unsupported connect kind", resolved.kind)
+    return { kind: "error", message: ERR_INVALID }
   }
 
   // Reject an unknown wire format (R2/R11) — no add, no connect-back.
@@ -355,23 +359,4 @@ export async function withReentrancyGuard(
   } finally {
     guard.inFlight = false
   }
-}
-
-/**
- * Map a thrown `resolve` error to user-facing copy. The U1 backend returns
- * `404` for both a redeemed (deleted) and a TTL-expired connect — they are
- * indistinguishable on the wire — so a fetch 404 maps to the "already used"
- * copy (the common single-use case). MAC / decrypt / wrong-key / parse
- * failures map to the opaque "Invalid QR code".
- */
-export function mapResolveError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err)
-  // `PaylinkStorageClient.fetchConnect` throws with the HTTP status in the
-  // message on a non-2xx; a 404 means the connect is gone (redeemed or expired).
-  if (/\b404\b/.test(message) || /not found/i.test(message)) {
-    return ERR_CODE_USED
-  }
-  // Everything else (MAC auth failure, wrong key, malformed JSON, too-short
-  // connect) is an integrity / parse failure — opaque to the user.
-  return ERR_INVALID
 }
