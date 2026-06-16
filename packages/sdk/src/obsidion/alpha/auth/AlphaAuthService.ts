@@ -107,7 +107,7 @@ export interface AlphaAuthService {
   createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
-    opts?: { authenticatorType?: "platform" | "security-key" },
+    opts?: { mode?: "combined" | "platform" | "security-key" },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string

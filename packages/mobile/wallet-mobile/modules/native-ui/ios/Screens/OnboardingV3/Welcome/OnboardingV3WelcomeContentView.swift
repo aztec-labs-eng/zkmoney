@@ -18,8 +18,8 @@ struct OnboardingV3WelcomeContentView: View {
     var onShowAllPasskeys: (() -> Void)?
     var onCreateWithSecurityKey: (() -> Void)?
     var onRecoverWithSecurityKey: (() -> Void)?
-
-    @State private var showSecurityKeyWarning = false
+    var onSecurityKeyWarningAck: (() -> Void)?
+    var onSecurityKeyWarningDecline: (() -> Void)?
 
     private var isBusy: Bool {
         switch viewModel.phase {
@@ -92,11 +92,25 @@ struct OnboardingV3WelcomeContentView: View {
                     ) { onLetsGo?() }
                         .frame(width: 354)
 
-                    // Hardware-key path: only offered on a fresh-create screen
+                    // Pre-ceremony expectation: on iOS 26.4+ "Let's go" offers both a
+                    // passkey AND a security key in one sheet, so set the no-backup
+                    // expectation up front (the hard acknowledgement gate still fires
+                    // post-detect, before any on-chain deploy).
+                    if viewModel.securityKeySupported && viewModel.savedUsertags.isEmpty {
+                        Text("Use a passkey or a security key. A security key has no backup.")
+                            .font(.scaledSen(12, weight: .regular, relativeTo: .caption2))
+                            .foregroundColor(AppTheme.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // Hardware-key fallback: only offered on a fresh-create screen
                     // (no saved logins) and only when the OS supports security-key
                     // PRF (iOS 26.4+), pushed from React via `securityKeySupported`.
+                    // Starts a FORCED security-key create directly; the no-backup
+                    // warning is shown post-detect, not before the ceremony.
                     if viewModel.securityKeySupported && viewModel.savedUsertags.isEmpty {
-                        Button(action: { showSecurityKeyWarning = true }) {
+                        Button(action: { onCreateWithSecurityKey?() }) {
                             Text("Use a hardware security key (YubiKey)")
                                 .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
                                 .foregroundColor(.white)
@@ -168,22 +182,22 @@ struct OnboardingV3WelcomeContentView: View {
                 }
             }
 
-            // Acknowledgement-gated device-bound warning, shown before a
-            // security-key create begins (independent of `phase`).
-            if showSecurityKeyWarning && viewModel.phase == .idle {
-                Color.black.opacity(0.75)
+            // Post-detect no-backup warning: React (front-core's
+            // `onSecurityKeyDetected`) raises `showSecurityKeyWarning` AFTER a create
+            // resolves to a security key and BEFORE the on-chain deploy. Ack proceeds
+            // to commit; cancel/backdrop aborts (only an orphan passkey remains).
+            // Overlays the progress sheet, so it is NOT gated on `phase == .idle`.
+            if viewModel.showSecurityKeyWarning {
+                Color.black.opacity(0.85)
                     .ignoresSafeArea()
                     .transition(.opacity)
-                    .onTapGesture { showSecurityKeyWarning = false }
+                    .onTapGesture { onSecurityKeyWarningDecline?() }
 
                 VStack {
                     Spacer()
                     SecurityKeyWarningSheet(
-                        onContinue: {
-                            showSecurityKeyWarning = false
-                            onCreateWithSecurityKey?()
-                        },
-                        onCancel: { showSecurityKeyWarning = false }
+                        onContinue: { onSecurityKeyWarningAck?() },
+                        onCancel: { onSecurityKeyWarningDecline?() }
                     )
                     .padding(.horizontal, 24)
                     .padding(.bottom, 32)
@@ -192,7 +206,7 @@ struct OnboardingV3WelcomeContentView: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: viewModel.phase)
-        .animation(.easeInOut(duration: 0.25), value: showSecurityKeyWarning)
+        .animation(.easeInOut(duration: 0.25), value: viewModel.showSecurityKeyWarning)
         .colorScheme(.dark)
     }
 
@@ -549,4 +563,17 @@ private struct SecurityKeyWarningSheet: View {
         }
     }
     .colorScheme(.dark)
+}
+
+#Preview("Security-key warning (post-detect, over progress)") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.securityKeySupported = true
+    vm.phase = .creatingAccount
+    vm.showSecurityKeyWarning = true
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onSecurityKeyWarningAck: { print("ack") },
+        onSecurityKeyWarningDecline: { print("decline") }
+    )
 }

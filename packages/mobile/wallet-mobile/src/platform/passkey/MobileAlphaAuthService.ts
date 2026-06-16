@@ -197,7 +197,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   async createPasskey(
     accountName: string,
     updateStatus?: (status: string) => void,
-    opts?: { authenticatorType?: "platform" | "security-key" },
+    opts?: { mode?: "combined" | "platform" | "security-key" },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
@@ -213,11 +213,11 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // the cache first (see the caller-invariant note above) — a cold cache
     // always means a fresh account.
     const existingMSK = this.cachedMSK
-    // INPUT dispatch mode (which authenticator to offer). Today this is "platform"
-    // or "security-key" (the fallback button); "combined" becomes reachable once
-    // the onboarding flip enables it (plan 003 U3). The OUTPUT authenticator type
-    // is read back from the credential below, never from this input.
-    const mode = opts?.authenticatorType ?? "platform"
+    // INPUT dispatch mode (which authenticator to offer): "combined" presents both
+    // on iOS 26.4+ ("Let's go"), "security-key" forces the YubiKey (fallback
+    // button), "platform" forces iCloud/etc. The OUTPUT authenticator type is read
+    // back from the credential below, never from this input.
+    const mode = opts?.mode ?? "platform"
 
     updateStatus?.("Creating passkey...")
     // Rotation (existingMSK warm) reuses the MSK and ignores the new

@@ -11,6 +11,8 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
     let onShowAllPasskeys = EventDispatcher()
     let onCreateWithSecurityKey = EventDispatcher()
     let onRecoverWithSecurityKey = EventDispatcher()
+    let onSecurityKeyWarningAck = EventDispatcher()
+    let onSecurityKeyWarningDecline = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -22,7 +24,9 @@ public final class NativeOnboardingV3WelcomeExpoView: ExpoView {
                 onDismissAccountPicker: { [weak self] in self?.onDismissAccountPicker() },
                 onShowAllPasskeys: { [weak self] in self?.onShowAllPasskeys() },
                 onCreateWithSecurityKey: { [weak self] in self?.onCreateWithSecurityKey() },
-                onRecoverWithSecurityKey: { [weak self] in self?.onRecoverWithSecurityKey() }
+                onRecoverWithSecurityKey: { [weak self] in self?.onRecoverWithSecurityKey() },
+                onSecurityKeyWarningAck: { [weak self] in self?.onSecurityKeyWarningAck() },
+                onSecurityKeyWarningDecline: { [weak self] in self?.onSecurityKeyWarningDecline() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

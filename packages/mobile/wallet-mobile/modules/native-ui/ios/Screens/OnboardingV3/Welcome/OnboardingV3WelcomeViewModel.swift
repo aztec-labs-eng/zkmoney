@@ -29,4 +29,8 @@ final class OnboardingV3WelcomeViewModel: ObservableObject {
     /// React sets this from `isSecurityKeyPrfSupported()` (iOS 26.4+) so the
     /// option is hidden on devices where security-key PRF is unavailable.
     @Published var securityKeySupported: Bool = false
+    /// Drives the post-detect no-backup warning sheet. React sets this true when a
+    /// fresh create resolves to a security key (front-core's `onSecurityKeyDetected`)
+    /// BEFORE the on-chain deploy; the ack/decline events resolve the gate.
+    @Published var showSecurityKeyWarning: Bool = false
 }

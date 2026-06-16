@@ -43,9 +43,31 @@ export default function OnboardingScreen() {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
-  // Which authenticator the next fresh create uses; set by the create
-  // affordances ("Let's go" → platform, the YubiKey button → security-key).
-  const createAuthTypeRef = useRef<"platform" | "security-key">("platform")
+  // Which dispatch the next fresh create uses; set by the create affordances
+  // ("Let's go" → combined on iOS 26.4+ else platform; the YubiKey button →
+  // forced security-key). The actual authenticator type is detected from the
+  // resulting credential, not from this input.
+  const createModeRef = useRef<"combined" | "platform" | "security-key">("platform")
+
+  // No-backup acknowledgement gate. front-core (useAccount) calls
+  // `onSecurityKeyDetected` AFTER a create resolves to a security key and BEFORE
+  // the on-chain deploy; we surface the SwiftUI warning sheet and resolve the
+  // promise on the user's ack/decline. A decline aborts the create (orphan only).
+  const [showSecurityKeyWarning, setShowSecurityKeyWarning] = useState(false)
+  const securityKeyAckResolverRef = useRef<((ok: boolean) => void) | undefined>(undefined)
+  const onSecurityKeyDetected = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        securityKeyAckResolverRef.current = resolve
+        setShowSecurityKeyWarning(true)
+      }),
+    [],
+  )
+  const resolveSecurityKeyWarning = useCallback((ok: boolean) => {
+    setShowSecurityKeyWarning(false)
+    securityKeyAckResolverRef.current?.(ok)
+    securityKeyAckResolverRef.current = undefined
+  }, [])
 
   // Saved logins from the iCloud-synced Keychain passkey-identity map,
   // newest first. Non-empty hides the tag pill and enables the picker.
@@ -98,7 +120,8 @@ export default function OnboardingScreen() {
         })
         if (tagToClaim !== usertag) setUsertag(tagToClaim)
         account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`, undefined, {
-          authenticatorType: createAuthTypeRef.current,
+          mode: createModeRef.current,
+          onSecurityKeyDetected,
         })
         if (!account) {
           setPhase("idle")
@@ -143,11 +166,17 @@ export default function OnboardingScreen() {
 
       setStep("tutorial")
     } catch (err) {
+      if (err instanceof Error && err.name === "SecurityKeyWarningDeclined") {
+        // User declined the no-backup warning — silent reset; the un-committed
+        // passkey is a harmless orphan (recoverable by logging in).
+        setPhase("idle")
+        return
+      }
       const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
       setErrorMessage(err instanceof Error ? err.message : fallback)
       setPhase("idle")
     }
-  }, [createAccount, registerAvailableTag, usertag])
+  }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
 
   const handleLetsGo = useCallback(async () => {
     if (phase !== "idle") return
@@ -161,14 +190,18 @@ export default function OnboardingScreen() {
       setPhase("chooseAccount")
       return
     }
-    createAuthTypeRef.current = "platform"
+    // "Let's go" presents the COMBINED sheet (platform passkey + security key) on
+    // iOS 26.4+, so the user can pick either in one popup; platform-only below.
+    createModeRef.current = isSecurityKeyPrfSupported() ? "combined" : "platform"
     await startCreationFlow()
   }, [phase, savedAccounts, startCreationFlow])
 
   const handleCreateWithSecurityKey = useCallback(async () => {
     if (phase !== "idle") return
     setErrorMessage("")
-    createAuthTypeRef.current = "security-key"
+    // Explicit fallback: force the security-key controller (kept until the
+    // combined-create chooser is hardware-confirmed).
+    createModeRef.current = "security-key"
     await startCreationFlow()
   }, [phase, startCreationFlow])
 
@@ -296,9 +329,10 @@ export default function OnboardingScreen() {
     setErrorMessage("")
     setPhase("loggingIn")
     try {
-      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, undefined, undefined, {
-        authenticatorType: "security-key",
-      })
+      // Recovery presents a combined sheet and reads the type back from the
+      // resolved credential (U4) — no input hint needed; this entry is just the
+      // fresh-device path when the synced map is empty.
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
       if (!account) throw new Error("Could not recover with this security key")
 
       const l2Address = account.getAddress().toString()
@@ -343,12 +377,15 @@ export default function OnboardingScreen() {
           phase={phase}
           errorMessage={errorMessage}
           securityKeySupported={isSecurityKeyPrfSupported()}
+          showSecurityKeyWarning={showSecurityKeyWarning}
           onLetsGo={handleLetsGo}
           onSelectAccount={handleSelectAccount}
           onDismissAccountPicker={handleDismissAccountPicker}
           onShowAllPasskeys={handleShowAllPasskeys}
           onCreateWithSecurityKey={handleCreateWithSecurityKey}
           onRecoverWithSecurityKey={handleRecoverWithSecurityKey}
+          onSecurityKeyWarningAck={() => resolveSecurityKeyWarning(true)}
+          onSecurityKeyWarningDecline={() => resolveSecurityKeyWarning(false)}
         />
       )}
 

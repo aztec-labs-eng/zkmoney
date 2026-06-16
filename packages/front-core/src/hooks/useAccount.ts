@@ -152,7 +152,16 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     updateStatus: (status: string) => void,
     accountName?: string,
     credentialId?: string,
-    opts?: { authenticatorType?: "platform" | "security-key"; replaceCurrentWallet?: boolean },
+    opts?: {
+      /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
+       * back the fallback button. Default platform. */
+      mode?: "combined" | "platform" | "security-key"
+      replaceCurrentWallet?: boolean
+      /** Post-detect/pre-deploy hook: when a fresh CREATE resolves to a security
+       * key, await acknowledgement of the no-backup warning before any on-chain
+       * deploy. Returning false aborts (only an orphan passkey remains). */
+      onSecurityKeyDetected?: () => Promise<boolean>
+    },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
@@ -215,8 +224,22 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // credential itself); the test-mode service mints its own.
         const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
           await authService.createPasskey(accountName, updateStatus, {
-            authenticatorType: opts?.authenticatorType,
+            mode: opts?.mode,
           })
+
+        // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
+        // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
+        // so a decline leaves only an orphan passkey — no on-chain account, no
+        // recovery record, no committed MSK. (Below 26.4 a security key is never
+        // offered, so this never triggers there; a caller with no callback proceeds.)
+        if (authenticatorType === "security-key") {
+          const acknowledged = (await opts?.onSecurityKeyDetected?.()) ?? true
+          if (!acknowledged) {
+            const declined = new Error("Security-key wallet creation was cancelled")
+            declined.name = "SecurityKeyWarningDeclined"
+            throw declined
+          }
+        }
 
         obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
           timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,

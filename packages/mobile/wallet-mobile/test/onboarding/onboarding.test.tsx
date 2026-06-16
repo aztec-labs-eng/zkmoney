@@ -3,6 +3,7 @@
 import React from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Platform } from "react-native"
 
 const mocks = vi.hoisted(() => {
   const ensGatewayUrl = "https://ens-gateway.test"
@@ -347,7 +348,7 @@ describe("OnboardingScreen tag registration", () => {
       expect.any(Function),
       "@honk-goose",
       undefined,
-      { authenticatorType: "platform" },
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(mocks.attestForAccount).toHaveBeenCalledWith(
       mocks.l2Address,
@@ -424,7 +425,7 @@ describe("OnboardingScreen tag registration", () => {
       expect.any(Function),
       "@fresh-tag",
       undefined,
-      { authenticatorType: "platform" },
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledTimes(1)
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledWith(mocks.fakeSecret)
@@ -679,8 +680,28 @@ describe("OnboardingScreen login flow", () => {
       expect.any(Function),
       "@honk-goose",
       undefined,
-      { authenticatorType: "platform" },
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
+  })
+
+  it("on iOS 26.4+, Let's go dispatches a COMBINED create (both passkey + security key in one sheet)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      render(<OnboardingScreen />)
+      fireEvent.click(screen.getByTestId("lets-go"))
+      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+      expect(mocks.createAccount).toHaveBeenCalledWith(
+        false,
+        "WEB_AUTHN",
+        expect.any(Function),
+        "@honk-goose",
+        undefined,
+        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
+      )
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
   })
 
   it("never creates a passkey while saved accounts exist; dismissing the picker re-arms it", async () => {
@@ -720,7 +741,7 @@ describe("OnboardingScreen login flow", () => {
       expect.any(Function),
       "@honk-goose",
       undefined,
-      { authenticatorType: "platform" },
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(registerCalls()).toHaveLength(1)
     // Off the welcome screen the override is gone — shake resets again.
@@ -748,7 +769,7 @@ describe("OnboardingScreen login flow", () => {
       expect.any(Function),
       "@honk-goose",
       undefined,
-      { authenticatorType: "platform" },
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
   })
 

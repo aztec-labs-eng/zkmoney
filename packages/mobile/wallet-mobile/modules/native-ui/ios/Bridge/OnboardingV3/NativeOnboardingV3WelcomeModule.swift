@@ -11,7 +11,9 @@ public class NativeOnboardingV3WelcomeModule: Module {
                 "onDismissAccountPicker",
                 "onShowAllPasskeys",
                 "onCreateWithSecurityKey",
-                "onRecoverWithSecurityKey"
+                "onRecoverWithSecurityKey",
+                "onSecurityKeyWarningAck",
+                "onSecurityKeyWarningDecline"
             )
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
@@ -20,6 +22,10 @@ public class NativeOnboardingV3WelcomeModule: Module {
 
             Prop("securityKeySupported") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
                 view.viewModel.securityKeySupported = value
+            }
+
+            Prop("showSecurityKeyWarning") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
+                view.viewModel.showSecurityKeyWarning = value
             }
 
             Prop("savedUsertags") { (view: NativeOnboardingV3WelcomeExpoView, value: [String]) in

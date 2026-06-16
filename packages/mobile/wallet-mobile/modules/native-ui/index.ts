@@ -610,6 +610,12 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    * (`isSecurityKeyPrfSupported()` — iOS 26.4+). Hidden when false/absent.
    */
   securityKeySupported?: boolean
+  /**
+   * Drives the post-detect no-backup warning sheet. React sets this true when a
+   * fresh create resolves to a security key (front-core's `onSecurityKeyDetected`)
+   * BEFORE the on-chain deploy; the user's ack/decline resolves the gate.
+   */
+  showSecurityKeyWarning?: boolean
   onLetsGo?: () => void
   /** Fired when a row in the "Choose your account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
@@ -623,18 +629,22 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    */
   onShowAllPasskeys?: () => void
   /**
-   * Fired by the "Use a hardware security key (YubiKey)" affordance, after the
-   * user acknowledges the device-bound warning. React responds with a
-   * security-key create flow.
+   * Fired by the "Use a hardware security key (YubiKey)" fallback affordance.
+   * React forces a security-key create; the no-backup warning is shown
+   * post-detect (see `showSecurityKeyWarning`), not before the ceremony.
    */
   onCreateWithSecurityKey?: () => void
   /**
    * Fired by "Recover an existing security-key wallet" — the fresh-device entry
    * (the synced map may be empty on a new/different Apple ID). React runs a
-   * recovery with the `security-key` hint; the same-Apple-ID case recovers a
-   * security-key account straight from the account picker.
+   * combined-get recovery and reads the type back from the credential; the
+   * same-Apple-ID case recovers straight from the account picker.
    */
   onRecoverWithSecurityKey?: () => void
+  /** Fired when the user taps "I understand, continue" on the no-backup warning. */
+  onSecurityKeyWarningAck?: () => void
+  /** Fired when the user cancels/dismisses the no-backup warning (aborts the create). */
+  onSecurityKeyWarningDecline?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
