@@ -288,6 +288,47 @@ export default function OnboardingScreen() {
     }
   }, [phase, createAccount, savedAccounts, router])
 
+  // Fresh-device security-key recovery (welcome screen, empty synced map). Like
+  // "Show all passkeys" but routes the assertion to the hardware key via the
+  // security-key hint. The same-Apple-ID case recovers from the picker instead.
+  const handleRecoverWithSecurityKey = useCallback(async () => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    setPhase("loggingIn")
+    try {
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {}, undefined, undefined, {
+        authenticatorType: "security-key",
+      })
+      if (!account) throw new Error("Could not recover with this security key")
+
+      const l2Address = account.getAddress().toString()
+      let usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
+      if (!usertag) {
+        try {
+          const tagService = new TagService(ENS_GATEWAY_URL)
+          usertag = (await tagService.resolveOwner(l2Address)).tag ?? undefined
+        } catch (err) {
+          console.warn("[Onboarding] reverse tag lookup failed:", err)
+        }
+      }
+      if (usertag) {
+        await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })
+        try {
+          const storage = AccountStorage.get()
+          const stored = await storage.getAccount()
+          if (stored) await storage.updateAccount({ ...stored, name: `@${usertag}` })
+        } catch (err) {
+          console.warn("[Onboarding] failed to rename account after recovery:", err)
+        }
+      }
+      await recordPasskeyIdentityMapping({ l2Address, usertag })
+      router.replace("/(tabs)")
+    } catch (err) {
+      setErrorMessage(err instanceof Error ? err.message : "Could not recover with your security key")
+      setPhase("idle")
+    }
+  }, [phase, createAccount, savedAccounts, router])
+
   const handleComplete = useCallback(() => {
     router.replace("/(tabs)")
   }, [router])
@@ -307,6 +348,7 @@ export default function OnboardingScreen() {
           onDismissAccountPicker={handleDismissAccountPicker}
           onShowAllPasskeys={handleShowAllPasskeys}
           onCreateWithSecurityKey={handleCreateWithSecurityKey}
+          onRecoverWithSecurityKey={handleRecoverWithSecurityKey}
         />
       )}
 

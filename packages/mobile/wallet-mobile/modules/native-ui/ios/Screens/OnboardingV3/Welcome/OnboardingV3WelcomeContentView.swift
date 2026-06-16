@@ -17,6 +17,7 @@ struct OnboardingV3WelcomeContentView: View {
     var onDismissAccountPicker: (() -> Void)?
     var onShowAllPasskeys: (() -> Void)?
     var onCreateWithSecurityKey: (() -> Void)?
+    var onRecoverWithSecurityKey: (() -> Void)?
 
     @State private var showSecurityKeyWarning = false
 
@@ -103,6 +104,20 @@ struct OnboardingV3WelcomeContentView: View {
                         }
                         .buttonStyle(.plain)
                         .frame(minHeight: 44)
+                        .disabled(isBusy)
+
+                        // Fresh-device recovery: the synced map may be empty (new
+                        // / different Apple ID), so offer an explicit entry that
+                        // re-asserts against the key. (Same-Apple-ID devices recover
+                        // the security-key account straight from the picker.)
+                        Button(action: { onRecoverWithSecurityKey?() }) {
+                            Text("Recover an existing security-key wallet")
+                                .font(.scaledSen(13, weight: .regular, relativeTo: .caption))
+                                .foregroundColor(AppTheme.secondaryText)
+                                .underline()
+                        }
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 36)
                         .disabled(isBusy)
                     }
                 }

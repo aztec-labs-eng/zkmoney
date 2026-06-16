@@ -10,7 +10,8 @@ public class NativeOnboardingV3WelcomeModule: Module {
                 "onSelectAccount",
                 "onDismissAccountPicker",
                 "onShowAllPasskeys",
-                "onCreateWithSecurityKey"
+                "onCreateWithSecurityKey",
+                "onRecoverWithSecurityKey"
             )
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in

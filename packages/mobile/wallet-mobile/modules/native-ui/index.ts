@@ -628,6 +628,13 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    * security-key create flow.
    */
   onCreateWithSecurityKey?: () => void
+  /**
+   * Fired by "Recover an existing security-key wallet" — the fresh-device entry
+   * (the synced map may be empty on a new/different Apple ID). React runs a
+   * recovery with the `security-key` hint; the same-Apple-ID case recovers a
+   * security-key account straight from the account picker.
+   */
+  onRecoverWithSecurityKey?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
