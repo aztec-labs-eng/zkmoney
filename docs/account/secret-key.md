@@ -59,8 +59,8 @@ harness context.
   salts** and the wallet binds the MSK to the slot a browser would reproduce, chosen by the
   credential's **provider AAGUID**. Unrecognized providers **fail closed** (wallet creation is
   refused) rather than risk an unrecoverable wallet.
-- **Supported today:** iCloud Keychain, Google Password Manager, recognized FIDO2 security keys
-  (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — 1Password, Proton Pass,
+- **Supported today:** iCloud Keychain, Google Password Manager, 1Password, recognized FIDO2
+  security keys (YubiKey, iOS 26.4+). **Refused (fail-closed):** everything else — Proton Pass,
   LastPass, Bitwarden, Dashlane, NordPass, Samsung Pass, Windows Hello, … .
 
 ---
@@ -155,11 +155,12 @@ before the authenticator HMACs the salt.
 | iCloud Keychain | **Yes** | `eval.first = C` (raw) → `HMAC(K(C)) = X` |
 | Google Password Manager | **No** | `eval.second = K(C)` (pre-hashed) → `HMAC(K(C)) = X` |
 | Apple security-key path (YubiKey) | **Yes** | `eval.first = C` (raw) → `HMAC(K(C)) = X` |
+| 1Password | **Yes** | `eval.first = C` (raw) → `HMAC(K(C)) = X` |
 
 So **no single iOS salt matches a browser for all providers.** The fix (proven empirically in
 `prf-compat`, verified 2026-06-04/06-10) is **dual-salt**: send **both** `eval.first = C` and
 `eval.second = K(C)` in one ceremony, get both outputs, and bind the MSK to the slot that equals
-`X` — `first` for iCloud / security keys, `second` for GPM. Exactly one of the two slots is `X`; the
+`X` — `first` for iCloud / security keys / 1Password, `second` for GPM. Exactly one of the two slots is `X`; the
 other is a genuinely different value (a different salt is a different HMAC input).
 
 This is **one passkey, one `CredRandom`, evaluated at two inputs** — not two passkeys.
@@ -174,16 +175,16 @@ reused at every later login/recovery.
 
 ```
 slot = pickPrfSlot(aaguid):
-  zeros / fbfc3007 (iCloud) / ∈ SECURITY_KEY_AAGUIDS  → "first"
-  ea9b8d66 (Google Password Manager)                  → "second"
-  anything else                                       → THROW  (fail closed)
+  zeros / fbfc3007 (iCloud) / ∈ SECURITY_KEY_AAGUIDS / bada5566 (1Password)  → "first"
+  ea9b8d66 (Google Password Manager)                                         → "second"
+  anything else                                                              → THROW  (fail closed)
 ```
 
 - **Fail closed is the safety property.** Binding the MSK to an unverified provider's slot risks a
   wallet no browser can ever reproduce — silent, unrecoverable fund loss. So `pickPrfSlot` throws on
   any AAGUID it hasn't empirically verified (including the unverified Apple-managed AAGUID), and the
-  wallet refuses to create. Only iCloud (`first`), GPM (`second`), and Apple's security-key path
-  (`first`) are verified.
+  wallet refuses to create. Only iCloud (`first`), GPM (`second`), Apple's security-key path
+  (`first`), and 1Password (`first`) are verified.
 - **Why the AAGUID is trustworthy enough here:** on **iOS native** under `attestation: "none"`, only
   iCloud Keychain zeros its AAGUID — third-party providers (GPM, 1Password, …) surface their real
   one. (This is **iOS-native-only**: on the *web*, Safari zeros *all* platform authenticators, so the
@@ -253,13 +254,13 @@ only **steer + detect-and-fail-closed**.
 | **iCloud Keychain** | ✅ Supported | `first` | The default Apple path. Cross-device subject to the Tahoe bug (Layer 2). |
 | **Google Password Manager** | ✅ Supported | `second` | iOS-native PRF works. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag) — so a GPM passkey is *not* reliably usable on an arbitrary desktop; QR-to-phone is the robust path. |
 | **FIDO2 security keys (YubiKey)** | ⚠️ In progress | `first` | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Wallet support is create-side infrastructure only — see [below](#security-keys-yubikey). |
-| **1Password** | ❌ Refused (fail-closed) | — | PRF *works on iOS*, but the **desktop extension returns no PRF** (a cross-device gap), and its slot is unverified — so `pickPrfSlot` throws. |
+| **1Password** | ✅ Supported | `first` | Contextualizes `K` internally on iOS native (like iCloud) → verified slot `first` (prf-compat live telemetry, 2026-06-16). Recover via the **native app** or 1Password's own cross-device sync — **not** a QR/hybrid surface (yields `second`) or the desktop browser extension (may return no PRF); R10 verify-before-commit is the backstop. |
 | **Proton Pass / LastPass** | ❌ Refused (fail-closed) | — | Reported not to produce a usable/reproducible PRF. |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass** | ❌ Refused (fail-closed) | — | Software managers; unverified slot → fail closed. |
 | **Windows Hello, Chrome-profile, Apple-managed (MDM), any unknown** | ❌ Refused (fail-closed) | — | Unverified → fail closed. |
 
 > **Product consequence (open).** Fail-closed means a user whose **default** credential manager is
-> one of the refused ones (e.g. a 1Password / Bitwarden default) **cannot create a wallet** and today
+> one of the refused ones (e.g. a Bitwarden / Dashlane default) **cannot create a wallet** and today
 > hits a raw error. Before real-user ship, onboarding needs copy that names the supported providers
 > and steers the user to one (or to iCloud) — see [`README.md`](./README.md) follow-ups. This is a UX
 > gap, not a safety gap (the fail-closed itself is correct).

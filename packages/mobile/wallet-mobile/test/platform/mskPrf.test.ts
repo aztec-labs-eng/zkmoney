@@ -75,11 +75,12 @@ describe("normalizeAaguid", () => {
 })
 
 describe("pickPrfSlot", () => {
-  it("iCloud zeros, Apple iCloud AAGUID, and recognized security keys → first", () => {
+  it("iCloud, Apple iCloud AAGUID, recognized security keys, and 1Password → first", () => {
     expect(pickPrfSlot("00000000-0000-0000-0000-000000000000")).toBe("first")
     expect(pickPrfSlot("fbfc3007-154e-4ecc-8c0b-6e020557d7bd")).toBe("first")
     expect(pickPrfSlot("cb69481e-8ff7-4039-93ec-0a2729a154a8")).toBe("first") // YubiKey 5 USB-A
     expect(pickPrfSlot("fa2b99dc-9e39-4257-8f92-4a30d23c4118")).toBe("first") // YubiKey 5 series
+    expect(pickPrfSlot("bada5566-a7aa-401f-bd96-45619a55120d")).toBe("first") // 1Password
   })
 
   it("Google Password Manager → second", () => {
@@ -95,12 +96,13 @@ describe("pickPrfSlot", () => {
     expect(() => pickPrfSlot("ffffffff-ffff-ffff-ffff-ffffffffffff")).toThrow(
       /unrecognized passkey provider/i,
     )
-    // 1Password / Bitwarden / etc. — any unmeasured provider must throw.
+    // Bitwarden / Dashlane / etc. — any unmeasured provider must throw.
     expect(() => pickPrfSlot("01020304-0506-0708-090a-0b0c0d0e0f10")).toThrow()
   })
 
   it("normalizes case/hyphens before deciding", () => {
     expect(pickPrfSlot("EA9B8D664D011D213CE4B6B48CB575D4")).toBe("second")
+    expect(pickPrfSlot("BADA5566A7AA401FBD9645619A55120D")).toBe("first") // 1Password
   })
 })
 

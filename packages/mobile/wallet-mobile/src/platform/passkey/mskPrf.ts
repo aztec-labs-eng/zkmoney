@@ -20,15 +20,16 @@ export const MSK_PRF_SALT_LABEL = "obsidion.wallet.msk.prf.salt.v1"
  * inputs that aren't (hash vs pad vs pass-through). Pre-hashing client-side
  * removes that variance.
  *
- * Browser byte-compatibility holds ONLY for iCloud Keychain. A browser always
- * applies the WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖
- * 0x00 ‖ x)` before the authenticator, producing `HMAC(CredRandom, K(C))`. On
- * iOS native, only iCloud Keychain applies `K` internally — so for iCloud the
- * browser value lands in `eval.first` (raw `C`). Google Password Manager does
- * NOT apply `K`, so the browser value lands in `eval.second` (pre-hashed
- * `K(C)`). We therefore send BOTH salts at every ceremony and pick the slot by
- * the credential's provider AAGUID (`pickPrfSlot`); deriving from `first`
- * unconditionally would bind a GPM wallet to a value no browser can reproduce.
+ * Browser byte-compatibility is provider-dependent. A browser always applies the
+ * WebAuthn PRF contextualization `K(x) = SHA-256("WebAuthn PRF" ‖ 0x00 ‖ x)`
+ * before the authenticator, producing `HMAC(CredRandom, K(C))`. On iOS native,
+ * some providers apply `K` internally — iCloud Keychain, the Apple security-key
+ * path, and 1Password — so the browser value lands in `eval.first` (raw `C`).
+ * Google Password Manager does NOT apply `K`, so the browser value lands in
+ * `eval.second` (pre-hashed `K(C)`). We therefore send BOTH salts at every
+ * ceremony and pick the slot by the credential's provider AAGUID (`pickPrfSlot`);
+ * deriving from `first` unconditionally would bind a GPM wallet to a value no
+ * browser can reproduce.
  *
  * The MSK is `PRF(credential, MSK_PRF_SALT)` reduced into the BN254 scalar
  * field, so anyone holding the (iCloud-synced) passkey can regenerate the
@@ -82,11 +83,14 @@ export async function contextualize(canonical: Uint8Array): Promise<Uint8Array> 
 
 // ── AAGUID → PRF slot (the unrecoverable-wallet decision; fail closed) ──────
 //
-// Empirically verified (prf-compat, 2026-06-10): iCloud Keychain and Apple's
-// security-key path land the browser-reproducible value in `first`; Google
-// Password Manager lands it in `second`. Every other provider's
-// contextualization behavior is UNMEASURED, so it must fail closed — binding an
-// MSK to an unverified slot risks a wallet no browser can ever recover.
+// Empirically verified (prf-compat): iCloud Keychain and Apple's security-key
+// path (2026-06-10), and 1Password (live telemetry 2026-06-16), land the
+// browser-reproducible value in `first`; Google Password Manager lands it in
+// `second`. 1Password contextualizes `K` internally on iOS native like iCloud,
+// and our recovery is iOS-native-only, so the cross-platform `second` case never
+// applies to us. Every other provider's contextualization behavior is UNMEASURED,
+// so it must fail closed — binding an MSK to an unverified slot risks a wallet no
+// browser can ever recover.
 
 /** All-zeros AAGUID — iCloud Keychain reports this on iOS native. */
 export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
@@ -94,6 +98,14 @@ export const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 export const APPLE_ICLOUD_AAGUID = "fbfc3007-154e-4ecc-8c0b-6e020557d7bd"
 /** Google Password Manager — does NOT contextualize → slot `second`. */
 export const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+
+/**
+ * 1Password — contextualizes `K` internally on iOS native (like iCloud), so the
+ * browser-reproducible value lands in slot `first`. Verified via prf-compat live
+ * telemetry 2026-06-16 (all 7 testers, native recovery → `first`, 0 exceptions).
+ * Recovery is iOS-native-only; the cross-platform path (→ `second`) is unsupported.
+ */
+export const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 
 // NOTE: Apple "managed" AAGUID dd4ec289-e01d-41c9-bb89-70fa845d4bf2 is
 // deliberately NOT trusted here. Its contextualization is unverified, so it
@@ -135,6 +147,7 @@ export function pickPrfSlot(aaguidHex: string): PrfSlot {
   if (aaguid === ZERO_AAGUID) return "first" // iCloud Keychain (zeros on iOS)
   if (aaguid === APPLE_ICLOUD_AAGUID) return "first"
   if (SECURITY_KEY_AAGUIDS.has(aaguid)) return "first" // Apple security-key path blends
+  if (aaguid === ONEPASSWORD_AAGUID) return "first" // 1Password contextualizes K internally on iOS native (like iCloud)
   if (aaguid === GPM_AAGUID) return "second" // GPM does NOT blend
   throw new Error(
     `Refusing to create wallet: unrecognized passkey provider AAGUID ${aaguid}. ` +

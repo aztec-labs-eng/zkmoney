@@ -52,7 +52,7 @@ type DualSaltEval = { first: Uint8Array; second: Uint8Array }
 
 // WebAuthn PRF extension input. We send BOTH salts in one ceremony so the MSK
 // can be bound to whichever slot a browser would reproduce (chosen by provider
-// AAGUID at create — see pickPrfSlot): `eval.first = C` (iCloud) and
+// AAGUID at create — see pickPrfSlot): `eval.first = C` (iCloud, 1Password) and
 // `eval.second = K(C)` (Google Password Manager). Both salts MUST cross the
 // bridge as Uint8Arrays: the iOS path JSON.stringifys the request verbatim, and
 // the Swift decoder expects the `{"0":n,...}` shape a Uint8Array serializes to

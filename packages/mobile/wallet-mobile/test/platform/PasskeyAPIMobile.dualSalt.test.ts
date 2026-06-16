@@ -29,6 +29,7 @@ import { PasskeyAPIMobile } from "../../src/platform/passkey/PasskeyAPIMobile"
 
 const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
+const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 
 // ── Minimal WebAuthn attestationObject fixture ──────────────────────────────
 // CBOR map { "authData": <bytes>, "fmt": "none", "attStmt": {} } where authData
@@ -106,6 +107,21 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick", () => {
 
     expect(result.prfSlot).toBe("first")
     expect(result.prfAaguid).toBe(ZERO_AAGUID)
+    expect(result.prfOutput).toEqual(PRF_FIRST)
+  })
+
+  it("1Password AAGUID → slot 'first', returns the first slot's PRF output", async () => {
+    createPlatformKeyMock.mockResolvedValue({
+      id: "cred-1p",
+      rawId: "cred-1p",
+      response: { attestationObject: buildAttestationObject(ONEPASSWORD_AAGUID) },
+      clientExtensionResults: { prf: { results: { first: PRF_FIRST, second: PRF_SECOND } } },
+    })
+
+    const result = await api.createNewWebauthnCredential("@alice")
+
+    expect(result.prfSlot).toBe("first")
+    expect(result.prfAaguid).toBe(ONEPASSWORD_AAGUID)
     expect(result.prfOutput).toEqual(PRF_FIRST)
   })
 
