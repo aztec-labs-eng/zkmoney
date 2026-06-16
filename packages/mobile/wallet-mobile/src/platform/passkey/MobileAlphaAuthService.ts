@@ -95,7 +95,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     if (!webauthnData) return undefined
 
     const pubkey = Buffer.from(webauthnData.pubkey, "hex")
-    const signFn = this.createSignFn(webauthnData.credentialId)
+    const signFn = this.createSignFn(webauthnData.credentialId, webauthnData.authenticatorType)
     this.cachedProvider = new WebAuthnAlphaAuthProvider(
       pubkey.subarray(0, 32),
       pubkey.subarray(32, 64),
@@ -246,7 +246,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     }
 
     const pubkeyBuf: Buffer = credential.pubkey as Buffer
-    const signFn = this.createSignFn(credential.credentialId)
+    const signFn = this.createSignFn(credential.credentialId, authenticatorType)
     const authProvider = new WebAuthnAlphaAuthProvider(
       pubkeyBuf.subarray(0, 32),
       pubkeyBuf.subarray(32, 64),
@@ -408,10 +408,17 @@ export class MobileAlphaAuthService implements AlphaAuthService {
    *
    * PasskeyAPIMobile returns hex strings; the alpha provider needs raw bytes.
    */
-  private createSignFn(credentialId: string): (challenge: Buffer) => Promise<WebAuthnSignResult> {
+  private createSignFn(
+    credentialId: string,
+    authenticatorType: "platform" | "security-key" = "platform",
+  ): (challenge: Buffer) => Promise<WebAuthnSignResult> {
     return async (challenge: Buffer): Promise<WebAuthnSignResult> => {
       const challengeHex = "0x" + Buffer.from(challenge).toString("hex")
-      const result = await this.passkeyAPI.sign(challengeHex, credentialId)
+      // A security-key account must sign via getSecurityKey, not the platform
+      // sheet. The type is captured per-credential (the in-memory type at
+      // create/recover, or local WebAuthnData on the restart path) so it
+      // survives an app restart.
+      const result = await this.passkeyAPI.sign(challengeHex, credentialId, { authenticatorType })
 
       const stripHex = (s: string) => (s.startsWith("0x") ? s.slice(2) : s)
 
