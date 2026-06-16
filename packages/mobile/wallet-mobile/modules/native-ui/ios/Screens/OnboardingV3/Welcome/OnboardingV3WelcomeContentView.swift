@@ -16,6 +16,9 @@ struct OnboardingV3WelcomeContentView: View {
     var onSelectAccount: ((String) -> Void)?
     var onDismissAccountPicker: (() -> Void)?
     var onShowAllPasskeys: (() -> Void)?
+    var onCreateWithSecurityKey: (() -> Void)?
+
+    @State private var showSecurityKeyWarning = false
 
     private var isBusy: Bool {
         switch viewModel.phase {
@@ -80,12 +83,29 @@ struct OnboardingV3WelcomeContentView: View {
 
                 Spacer(minLength: 0)
 
-                PrimaryGradientButton(
-                    title: "Let's go",
-                    trailingIcon: "arrow.right",
-                    isLoading: isBusy
-                ) { onLetsGo?() }
-                    .frame(width: 354)
+                VStack(spacing: 16) {
+                    PrimaryGradientButton(
+                        title: "Let's go",
+                        trailingIcon: "arrow.right",
+                        isLoading: isBusy
+                    ) { onLetsGo?() }
+                        .frame(width: 354)
+
+                    // Hardware-key path: only offered on a fresh-create screen
+                    // (no saved logins) and only when the OS supports security-key
+                    // PRF (iOS 26.4+), pushed from React via `securityKeySupported`.
+                    if viewModel.securityKeySupported && viewModel.savedUsertags.isEmpty {
+                        Button(action: { showSecurityKeyWarning = true }) {
+                            Text("Use a hardware security key (YubiKey)")
+                                .font(.scaledSen(14, weight: .medium, relativeTo: .footnote))
+                                .foregroundColor(.white)
+                                .underline()
+                        }
+                        .buttonStyle(.plain)
+                        .frame(minHeight: 44)
+                        .disabled(isBusy)
+                    }
+                }
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 32)
@@ -132,8 +152,32 @@ struct OnboardingV3WelcomeContentView: View {
                         .padding(.bottom, 140)
                 }
             }
+
+            // Acknowledgement-gated device-bound warning, shown before a
+            // security-key create begins (independent of `phase`).
+            if showSecurityKeyWarning && viewModel.phase == .idle {
+                Color.black.opacity(0.75)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture { showSecurityKeyWarning = false }
+
+                VStack {
+                    Spacer()
+                    SecurityKeyWarningSheet(
+                        onContinue: {
+                            showSecurityKeyWarning = false
+                            onCreateWithSecurityKey?()
+                        },
+                        onCancel: { showSecurityKeyWarning = false }
+                    )
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 32)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .animation(.easeInOut(duration: 0.25), value: viewModel.phase)
+        .animation(.easeInOut(duration: 0.25), value: showSecurityKeyWarning)
         .colorScheme(.dark)
     }
 
@@ -343,6 +387,67 @@ private struct OnboardingV3AccountPickerSheet: View {
     }
 }
 
+// MARK: - Security-key device-bound warning sheet
+
+/// Acknowledgement-gated warning shown before creating a security-key-rooted
+/// wallet: the key is the ONLY key (no iCloud backup), so losing it loses the
+/// funds. The user must explicitly tap "I understand, continue" to proceed —
+/// tapping the backdrop or "Cancel" aborts.
+private struct SecurityKeyWarningSheet: View {
+    let onContinue: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Capsule()
+                .fill(Color.white.opacity(0.3))
+                .frame(width: 64, height: 4)
+
+            VStack(spacing: 12) {
+                ZStack {
+                    Circle()
+                        .fill(AppTheme.purpleCyanGradient)
+                        .frame(width: 64, height: 64)
+                    Image(systemName: "exclamationmark.shield.fill")
+                        .font(.system(size: 26, weight: .medium))
+                        .foregroundColor(.white)
+                }
+
+                Text("Your security key is the only key")
+                    .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                    .tracking(0.3)
+                    .foregroundColor(.white)
+                    .multilineTextAlignment(.center)
+
+                Text(
+                    "There is no backup and no way to recover this wallet without your security key. If you lose it, these funds are gone forever."
+                )
+                .font(.scaledSen(14, weight: .regular, relativeTo: .footnote))
+                .foregroundColor(AppTheme.secondaryText)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            VStack(spacing: 8) {
+                PrimaryGradientButton(title: "I understand, continue") { onContinue() }
+
+                Button(action: onCancel) {
+                    Text("Cancel")
+                        .font(.scaledSen(16, weight: .medium, relativeTo: .body))
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity, minHeight: 44)
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity)
+        .background(Color(hex: "#212121"))
+        .clipShape(RoundedRectangle(cornerRadius: 24))
+        .shadow(color: Color.black.opacity(0.25), radius: 50, x: 0, y: 4)
+    }
+}
+
 // MARK: - Previews
 
 #Preview("Idle") {
@@ -404,4 +509,29 @@ private struct OnboardingV3AccountPickerSheet: View {
     vm.savedUsertags = ["honktheg00se"]
     vm.phase = .loggingIn
     return OnboardingV3WelcomeContentView(viewModel: vm)
+}
+
+#Preview("Security-key option") {
+    let vm = OnboardingV3WelcomeViewModel()
+    vm.usertag = "honktheg00se"
+    vm.securityKeySupported = true
+    return OnboardingV3WelcomeContentView(
+        viewModel: vm,
+        onLetsGo: { print("lets_go") },
+        onCreateWithSecurityKey: { print("create_with_security_key") }
+    )
+}
+
+#Preview("Security-key warning") {
+    ZStack {
+        PurpleBlueGradientBackground()
+        Color.black.opacity(0.75).ignoresSafeArea()
+        VStack {
+            Spacer()
+            SecurityKeyWarningSheet(onContinue: { print("continue") }, onCancel: { print("cancel") })
+                .padding(.horizontal, 24)
+                .padding(.bottom, 32)
+        }
+    }
+    .colorScheme(.dark)
 }

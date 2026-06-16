@@ -152,7 +152,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     updateStatus: (status: string) => void,
     accountName?: string,
     credentialId?: string,
-    recoverOpts?: { authenticatorTypeHint?: "platform" | "security-key"; replaceCurrentWallet?: boolean },
+    opts?: { authenticatorType?: "platform" | "security-key"; replaceCurrentWallet?: boolean },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
@@ -164,10 +164,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const recovered = await authService.recoverPasskey(
-        credentialId,
-        recoverOpts?.authenticatorTypeHint,
-      )
+      const recovered = await authService.recoverPasskey(credentialId, opts?.authenticatorType)
 
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —
@@ -184,7 +181,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // replace flag from the UI), so it can't silently switch the active wallet.
       if (recovered.authenticatorType === "security-key" && !recovered.expectedAddress) {
         const deviceHasWallet = await AccountStorage.get().hasAccount()
-        if (deviceHasWallet && !recoverOpts?.replaceCurrentWallet) {
+        if (deviceHasWallet && !opts?.replaceCurrentWallet) {
           throw new Error(
             "This device already has a wallet. Recovering a different security key here would " +
               "replace it — confirm 'replace this device's wallet' to proceed.",
@@ -217,7 +214,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         // it from the passkey's PRF output (regenerable at login from the
         // credential itself); the test-mode service mints its own.
         const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
-          await authService.createPasskey(accountName, updateStatus)
+          await authService.createPasskey(accountName, updateStatus, {
+            authenticatorType: opts?.authenticatorType,
+          })
 
         obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
           timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,

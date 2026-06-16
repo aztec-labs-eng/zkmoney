@@ -12,6 +12,7 @@ import { ENS_GATEWAY_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
 import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
 import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
+import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
 import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
@@ -42,6 +43,9 @@ export default function OnboardingScreen() {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
+  // Which authenticator the next fresh create uses; set by the create
+  // affordances ("Let's go" → platform, the YubiKey button → security-key).
+  const createAuthTypeRef = useRef<"platform" | "security-key">("platform")
 
   // Saved logins from the iCloud-synced Keychain passkey-identity map,
   // newest first. Non-empty hides the tag pill and enables the picker.
@@ -93,7 +97,9 @@ export default function OnboardingScreen() {
           generateTag: generateRandomTag,
         })
         if (tagToClaim !== usertag) setUsertag(tagToClaim)
-        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`)
+        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`, undefined, {
+          authenticatorType: createAuthTypeRef.current,
+        })
         if (!account) {
           setPhase("idle")
           return
@@ -155,8 +161,16 @@ export default function OnboardingScreen() {
       setPhase("chooseAccount")
       return
     }
+    createAuthTypeRef.current = "platform"
     await startCreationFlow()
   }, [phase, savedAccounts, startCreationFlow])
+
+  const handleCreateWithSecurityKey = useCallback(async () => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    createAuthTypeRef.current = "security-key"
+    await startCreationFlow()
+  }, [phase, startCreationFlow])
 
   // Private-beta escape hatch: with saved logins the welcome screen only
   // offers login, so fresh passkey creation is unreachable from the UI.
@@ -287,10 +301,12 @@ export default function OnboardingScreen() {
           savedUsertags={savedAccounts.map((a) => a.usertag)}
           phase={phase}
           errorMessage={errorMessage}
+          securityKeySupported={isSecurityKeyPrfSupported()}
           onLetsGo={handleLetsGo}
           onSelectAccount={handleSelectAccount}
           onDismissAccountPicker={handleDismissAccountPicker}
           onShowAllPasskeys={handleShowAllPasskeys}
+          onCreateWithSecurityKey={handleCreateWithSecurityKey}
         />
       )}
 

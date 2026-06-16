@@ -5,10 +5,20 @@ public class NativeOnboardingV3WelcomeModule: Module {
         Name("NativeOnboardingV3Welcome")
 
         View(NativeOnboardingV3WelcomeExpoView.self) {
-            Events("onLetsGo", "onSelectAccount", "onDismissAccountPicker", "onShowAllPasskeys")
+            Events(
+                "onLetsGo",
+                "onSelectAccount",
+                "onDismissAccountPicker",
+                "onShowAllPasskeys",
+                "onCreateWithSecurityKey"
+            )
 
             Prop("usertag") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.usertag = value
+            }
+
+            Prop("securityKeySupported") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
+                view.viewModel.securityKeySupported = value
             }
 
             Prop("savedUsertags") { (view: NativeOnboardingV3WelcomeExpoView, value: [String]) in

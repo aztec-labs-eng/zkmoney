@@ -605,6 +605,11 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
+  /**
+   * Whether to offer the "use a hardware security key (YubiKey)" option
+   * (`isSecurityKeyPrfSupported()` — iOS 26.4+). Hidden when false/absent.
+   */
+  securityKeySupported?: boolean
   onLetsGo?: () => void
   /** Fired when a row in the "Choose your account" sheet is tapped. */
   onSelectAccount?: (event: { nativeEvent: { usertag: string } }) => void
@@ -617,6 +622,12 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    * the iOS sheet lists every passkey registered to the app.
    */
   onShowAllPasskeys?: () => void
+  /**
+   * Fired by the "Use a hardware security key (YubiKey)" affordance, after the
+   * user acknowledges the device-bound warning. React responds with a
+   * security-key create flow.
+   */
+  onCreateWithSecurityKey?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────

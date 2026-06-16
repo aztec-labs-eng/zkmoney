@@ -25,4 +25,8 @@ final class OnboardingV3WelcomeViewModel: ObservableObject {
     @Published var savedUsertags: [String] = []
     @Published var phase: OnboardingV3Phase = .idle
     @Published var errorMessage: String = ""
+    /// Whether to offer the "use a hardware security key (YubiKey)" option.
+    /// React sets this from `isSecurityKeyPrfSupported()` (iOS 26.4+) so the
+    /// option is hidden on devices where security-key PRF is unavailable.
+    @Published var securityKeySupported: Bool = false
 }
