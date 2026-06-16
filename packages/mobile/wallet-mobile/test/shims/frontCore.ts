@@ -24,6 +24,17 @@ export type {
   HandshakeKind,
 } from "../../../../front-core/src/core/handshake/handshakeInlineCodec"
 
+// Serverless connect-back retry outbox (pure storage + flusher).
+export {
+  PendingConnectBackStorage,
+  flushPendingConnectBacks,
+} from "../../../../front-core/src/core/storages/PendingConnectBackStorage"
+export type {
+  ConnectBackSender,
+  FlushConnectBacksOptions,
+  PendingConnectBack,
+} from "../../../../front-core/src/core/storages/PendingConnectBackStorage"
+
 export { globalEventEmitter } from "../../../../front-core/src/core/services/GlobalEventEmitter"
 
 export type { TokenTransaction, Transaction } from "../../../../front-core/src/types/transactions"

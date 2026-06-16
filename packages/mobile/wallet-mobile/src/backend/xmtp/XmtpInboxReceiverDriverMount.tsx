@@ -23,9 +23,11 @@ import {
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
+  PendingConnectBackStorage,
   TagService,
   TransactionStorage,
   TransferReceiver,
+  flushPendingConnectBacks,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -296,6 +298,19 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         await driver.start()
         console.log("[XmtpDriverMount] driver started")
 
+        // Drain the connect-back retry outbox now that XMTP is ready — an
+        // offline scan may have queued a connect-back whose send failed — and
+        // again on each foreground transition below. Idempotent on the sharer's
+        // side, so resending a since-delivered entry is a harmless no-op.
+        const flushOutbox = (): void => {
+          void flushPendingConnectBacks(
+            PendingConnectBackStorage.get(asyncStorage),
+            { sendConnectBack: (peer, content) => manager.sendConnectBack(peer, content) },
+            { log: (m, ...a) => console.warn(m, ...a) },
+          ).catch((err) => console.warn("[XmtpDriverMount] connect-back flush failed", err))
+        }
+        flushOutbox()
+
         // The effect may have torn down while we awaited `driver.start()`;
         // bail before registering so a stopped driver's closure never leaks
         // into the module-level registry (cleanup already ran / will run, and
@@ -313,7 +328,10 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         // `inactive` (Control Center, call banners — transient).
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
           if (status === "background") driver.stop()
-          else if (status === "active") void driver.start()
+          else if (status === "active") {
+            void driver.start()
+            flushOutbox()
+          }
         })
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.

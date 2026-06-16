@@ -365,6 +365,55 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(result.kind).toBe("handshake")
   })
 
+  it("outbox: a successful (ok:true) send does NOT enqueue", async () => {
+    const enqueueFailedConnectBack = vi.fn(async () => {})
+    const { deps } = makeDeps({ enqueueFailedConnectBack })
+
+    await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(enqueueFailedConnectBack).not.toHaveBeenCalled()
+  })
+
+  it("outbox: a recipient-not-reachable send enqueues {peerXmtp, content}", async () => {
+    const sendConnectBack = vi.fn(async () => ({ ok: false, reason: "recipient-not-reachable" }))
+    const enqueueFailedConnectBack = vi.fn(async () => {})
+    const { deps } = makeDeps({
+      sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
+      enqueueFailedConnectBack,
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result.kind).toBe("handshake") // scan still succeeds
+    expect(enqueueFailedConnectBack).toHaveBeenCalledTimes(1)
+    expect(enqueueFailedConnectBack).toHaveBeenCalledWith({
+      peerXmtp: SHARER_XMTP,
+      content: { version: CONNECT_BACK_VERSION, uuid: FIXED_UUID },
+    })
+  })
+
+  it("outbox: a throwing send enqueues for retry", async () => {
+    const sendConnectBack = vi.fn(async () => {
+      throw new Error("dm.send blew up")
+    })
+    const enqueueFailedConnectBack = vi.fn(async () => {})
+    const { deps } = makeDeps({
+      sendConnectBack: sendConnectBack as unknown as QRHandshakeScanDeps["sendConnectBack"],
+      enqueueFailedConnectBack,
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(result.kind).toBe("handshake")
+    expect(enqueueFailedConnectBack).toHaveBeenCalledWith({
+      peerXmtp: SHARER_XMTP,
+      content: { version: CONNECT_BACK_VERSION, uuid: FIXED_UUID },
+    })
+  })
+
   it("name-less link: display name + address fall back to the xmtp handle, no tag", async () => {
     const { deps, addOrMergeContact } = makeDeps({
       decodeInline: (() =>

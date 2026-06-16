@@ -74,6 +74,16 @@ export interface QRHandshakeScanDeps {
   ) => Promise<unknown>
   /** Connect-back wire schema version (sdk `CONNECT_BACK_VERSION`). */
   connectBackVersion: number
+  /**
+   * Persist a connect-back whose send FAILED (peer unreachable at scan time, or
+   * a `dm.send` throw) so a later foreground/connectivity flush can resend it.
+   * Optional — when absent, a failed send is simply logged-and-dropped (the
+   * pre-outbox behaviour). A successful send never enqueues.
+   */
+  enqueueFailedConnectBack?: (entry: {
+    peerXmtp: string
+    content: { version: number; uuid: string }
+  }) => Promise<void>
   /** Own XMTP handle (lowercased compare) for self-scan detection; may be undefined. */
   ownXmtpHandle?: string
   /** Own L2 address (lowercased compare) for self-scan detection; may be undefined. */
@@ -198,6 +208,15 @@ export function navigateIdFor(contact: Contact): string {
   return contact.tag ?? contact.address
 }
 
+/**
+ * A connect-back send is "undeliverable" only when it returns an explicit
+ * `{ ok: false }` (e.g. `recipient-not-reachable`). Anything else — `{ ok: true }`,
+ * or a non-discriminated truthy result from a test fake — counts as delivered.
+ */
+function isUndeliverable(res: unknown): boolean {
+  return typeof res === "object" && res !== null && (res as { ok?: unknown }).ok === false
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Orchestration                                                             */
 /* -------------------------------------------------------------------------- */
@@ -311,13 +330,29 @@ export async function runQRHandshakeScan(
   })
 
   // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
-  // rejection) must NOT error the flow or block navigation.
+  // rejection) must NOT error the flow or block navigation. But a FAILED send
+  // (peer offline at scan, or a throw) is enqueued to the retry outbox so the
+  // mutual-add isn't silently dropped; a later flush resends it. The recipient
+  // simply being offline is already handled by XMTP mailbox delivery (a
+  // successful send), so only a non-`ok` / throwing send enqueues.
+  const content = { version: deps.connectBackVersion, uuid: resolved.uuid }
+  const peerXmtp = resolved.xmtpHandle
   void deps
-    .sendConnectBack(resolved.xmtpHandle, {
-      version: deps.connectBackVersion,
-      uuid: resolved.uuid,
+    .sendConnectBack(peerXmtp, content)
+    .then(async (res) => {
+      if (isUndeliverable(res)) {
+        log("[useQRHandshakeScan] connect-back undeliverable — enqueuing for retry", res)
+        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+      }
     })
-    .catch((err) => log("[useQRHandshakeScan] sendConnectBack failed (ignored)", err))
+    .catch(async (err) => {
+      log("[useQRHandshakeScan] sendConnectBack threw — enqueuing for retry", err)
+      try {
+        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+      } catch (enqErr) {
+        log("[useQRHandshakeScan] enqueue failed (dropped)", enqErr)
+      }
+    })
 
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
 }

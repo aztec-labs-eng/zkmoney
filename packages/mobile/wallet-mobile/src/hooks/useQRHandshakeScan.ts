@@ -1,8 +1,15 @@
 import { useCallback, useRef, useState } from "react"
 import { useRouter } from "expo-router"
 import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { ContactStorage, TagService, decodeInline, useAztecContext } from "@obsidion/front-core"
+import {
+  ContactStorage,
+  PendingConnectBackStorage,
+  TagService,
+  decodeInline,
+  useAztecContext,
+} from "@obsidion/front-core"
 import { ENS_GATEWAY_URL } from "../config"
+import { asyncStorageAdapter } from "../platform"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import {
   ERR_SCAN_IN_FLIGHT,
@@ -105,6 +112,15 @@ export function useQRHandshakeScan({
             addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
             sendConnectBack: (peer, content) =>
               XmtpClientManager.getInstance().sendConnectBack(peer, content),
+            // A failed send (peer offline at scan) is persisted to the outbox so
+            // a later foreground/connectivity flush resends it — the mutual-add
+            // isn't dropped.
+            enqueueFailedConnectBack: (entry) =>
+              PendingConnectBackStorage.get(asyncStorageAdapter).enqueue({
+                uuid: entry.content.uuid,
+                peerXmtp: entry.peerXmtp,
+                content: entry.content,
+              }),
             connectBackVersion: CONNECT_BACK_VERSION,
             ownXmtpHandle: ownXmtpHandle ?? undefined,
             ownL2Address,
