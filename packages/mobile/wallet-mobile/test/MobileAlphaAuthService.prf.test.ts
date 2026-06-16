@@ -60,9 +60,11 @@ const createNewWebauthnCredentialMock = vi.fn(
     prfOutput?: Uint8Array
     prfSlot?: "first" | "second"
     prfAaguid?: string
+    authenticatorType?: "platform" | "security-key"
   }> => ({
     credentialId: "test-credential-id",
     pubkey: Buffer.alloc(64, 0xaa),
+    authenticatorType: "platform",
   }),
 )
 const recoverWebauthnCredentialMock = vi.fn(
@@ -135,6 +137,7 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
     createNewWebauthnCredentialMock.mockResolvedValue({
       credentialId: "test-credential-id",
       pubkey: Buffer.alloc(64, 0xaa),
+      authenticatorType: "platform",
     })
     recoverWebauthnCredentialMock.mockReset()
     recoverWebauthnCredentialMock.mockResolvedValue({
@@ -198,13 +201,14 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(fr?.toString()).toBe(MSK_HEX_A)
     })
 
-    it("defaults authenticatorType to 'platform' and returns it", async () => {
+    it("returns the DETECTED authenticatorType 'platform' from the credential", async () => {
       createNewWebauthnCredentialMock.mockResolvedValue({
         credentialId: "test-credential-id",
         pubkey: Buffer.alloc(64, 0xaa),
         prfOutput: PRF_BYTES,
         prfSlot: "first",
         prfAaguid: AAGUID_ICLOUD,
+        authenticatorType: "platform",
       })
       const svc = new MobileAlphaAuthService()
 
@@ -212,19 +216,21 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(result.authenticatorType).toBe("platform")
     })
 
-    it("threads and returns authenticatorType 'security-key' from the options object", async () => {
+    it("returns the DETECTED authenticatorType from the credential, NOT the input mode", async () => {
+      // The credential reports security-key even though no input requested it —
+      // createPasskey must surface the detected type (it drives the no-backup
+      // warning + the signer dispatch), never a "platform" input default.
       createNewWebauthnCredentialMock.mockResolvedValue({
         credentialId: "test-credential-id",
         pubkey: Buffer.alloc(64, 0xaa),
         prfOutput: PRF_BYTES,
         prfSlot: "first",
         prfAaguid: AAGUID_ICLOUD,
+        authenticatorType: "security-key",
       })
       const svc = new MobileAlphaAuthService()
 
-      const result = await svc.createPasskey("Account 1", undefined, {
-        authenticatorType: "security-key",
-      })
+      const result = await svc.createPasskey("Account 1")
       expect(result.authenticatorType).toBe("security-key")
     })
   })

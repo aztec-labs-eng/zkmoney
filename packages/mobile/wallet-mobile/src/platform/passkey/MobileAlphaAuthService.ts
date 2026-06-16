@@ -213,7 +213,11 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // the cache first (see the caller-invariant note above) — a cold cache
     // always means a fresh account.
     const existingMSK = this.cachedMSK
-    const authenticatorType = opts?.authenticatorType ?? "platform"
+    // INPUT dispatch mode (which authenticator to offer). Today this is "platform"
+    // or "security-key" (the fallback button); "combined" becomes reachable once
+    // the onboarding flip enables it (plan 003 U3). The OUTPUT authenticator type
+    // is read back from the credential below, never from this input.
+    const mode = opts?.authenticatorType ?? "platform"
 
     updateStatus?.("Creating passkey...")
     // Rotation (existingMSK warm) reuses the MSK and ignores the new
@@ -221,11 +225,14 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // fresh root create requires PRF and is gated before the passkey is minted.
     // (Rotation is platform-only; a security-key root always requires PRF and is
     // gated at the iOS 26.4 floor inside createNewWebauthnCredential.)
-    const credential = await this.passkeyAPI.createNewWebauthnCredential(
-      accountName,
-      authenticatorType,
-      { requirePlatformPrf: !existingMSK },
-    )
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, {
+      mode,
+      requirePlatformPrf: !existingMSK,
+    })
+
+    // The authenticator type is what the ceremony actually PRODUCED (detected from
+    // the credential class), not the requested mode.
+    const authenticatorType = credential.authenticatorType
 
     let effectiveSecret: Fr
     if (existingMSK) {
