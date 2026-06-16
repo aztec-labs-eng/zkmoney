@@ -253,7 +253,7 @@ only **steer + detect-and-fail-closed**.
 | --- | --- | --- | --- |
 | **iCloud Keychain** | ✅ Supported | `first` | The default Apple path. Cross-device subject to the Tahoe bug (Layer 2). |
 | **Google Password Manager** | ✅ Supported | `second` | iOS-native PRF works. **Desktop availability is doubly-gated** (the Google sync-passphrase + iOS→desktop propagation lag) — so a GPM passkey is *not* reliably usable on an arbitrary desktop; QR-to-phone is the robust path. |
-| **FIDO2 security keys (YubiKey)** | ⚠️ In progress | `first` | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Wallet support is create-side infrastructure only — see [below](#security-keys-yubikey). |
+| **FIDO2 security keys (YubiKey 5)** | ⚠️ Wired, pending hardware smoke | `first` | Proven in `prf-compat` (YubiKey 5, iOS 26.4+). Create + sign + recover are wired end-to-end; not yet verified on a physical key — see [below](#security-keys-yubikey). |
 | **1Password** | ✅ Supported | `first` | Contextualizes `K` internally on iOS native (like iCloud) → verified slot `first` (prf-compat live telemetry, 2026-06-16). Recover via the **native app** or 1Password's own cross-device sync — **not** a QR/hybrid surface (yields `second`) or the desktop browser extension (may return no PRF); R10 verify-before-commit is the backstop. |
 | **Proton Pass / LastPass** | ❌ Refused (fail-closed) | — | Reported not to produce a usable/reproducible PRF. |
 | **Bitwarden, Dashlane, NordPass, Samsung Pass** | ❌ Refused (fail-closed) | — | Software managers; unverified slot → fail closed. |
@@ -290,19 +290,31 @@ What's true about the security-key path:
 - **UV must stay `required`.** `hmac-secret` keeps two secrets keyed on whether the assertion did
   user verification — same key + different UV ⇒ different PRF. Every ceremony pins
   `userVerification: "required"`; never relax it.
-- **The key IS the credential.** No sync. Lose the key, lose the root. A security-key-rooted account
-  must enroll a backup (a second key, or a platform passkey) from day one.
+- **Slot from the authenticator TYPE, not the AAGUID.** The wallet creates with `attestation:"none"`,
+  under which Apple may zero/anonymize the AAGUID (as iCloud's is on iOS native). So the security-key
+  slot (`first`) is fixed by *knowing the ceremony dispatched `createSecurityKey`*, never by
+  `pickPrfSlot(aaguid)`. The `SECURITY_KEY_AAGUIDS` set is a best-effort **device-acceptance** gate
+  (reject a recognized non-YubiKey-5 when a real AAGUID surfaces), not the fund-safety oracle.
+- **The key IS the credential — single source of truth, by design.** No sync, no backup, no escrow.
+  Lose the key, lose the funds — *intended* (the deliberate hardware-wallet model; the counterpart to
+  the platform path, where iCloud sync **is** the backup). An acknowledgement-gated warning at create
+  states this plainly. (Whether `recover_account` / signing-key rotation should be removed now the MSK
+  Keychain item is device-local is an open question, deferred.)
 
-**Wallet status:** the native PRF wiring (a checked-in `react-native-passkey@3.4.0` patch) and the JS
-dispatch (`createSecurityKey`/`getSecurityKey`) are **in place but not yet wired end-to-end** — no
-production caller selects `"security-key"` yet, and a security-key account's ongoing sign/recover
-would need the authenticator type persisted and threaded. It is infrastructure for a follow-up, and
-requires iOS 26.4 + a physical key to verify at runtime.
+**Wallet status:** **wired end-to-end** — create + sign + recover. A "use a hardware security key" /
+"recover an existing security-key wallet" affordance (iOS-26.4-gated, with the acknowledgement-gated
+device-bound warning) threads `authenticatorType` through create → sign (`getSecurityKey`, surviving an
+app restart) → recover (key-alone on a fresh device, guarded so it can't silently overwrite an existing
+wallet). **NOT yet hardware-verified:** the create/recover flow is build- and SwiftUI-Preview-verified
+only; the on-device smoke (iOS 26.4 + a physical YubiKey) is the remaining gate.
 
-> **Known gap:** the shipped `SECURITY_KEY_AAGUIDS` allowlist is narrow (five Yubico AAGUIDs) and does
-> **not** include the one empirically-proven YubiKey 5 NFC AAGUID (`d7781e5d-e353-46aa-afe2-3ca49f13332a`).
-> Until that AAGUID (and other certified `hmac-secret` keys per FIDO MDS) are added, those keys would
-> hit the fail-closed throw.
+> **AAGUID note (blocking precondition):** the empirically-proven YubiKey 5 NFC AAGUID
+> (`d7781e5d-e353-46aa-afe2-3ca49f13332a`) is now in `SECURITY_KEY_AAGUIDS` (and the non-YubiKey-5
+> "Security Key by Yubico" was dropped); the set is the YubiKey 5 family used as a best-effort
+> acceptance gate. Because the slot comes from the authenticator **type** (above), a zeroed/absent
+> AAGUID does **not** break fund safety — but the first on-device smoke must still log what
+> `attestation:"none"` actually surfaces (real AAGUID vs zeros) before the acceptance gate is relied on.
+> Other FIDO2 devices are a separate workstream.
 
 ---
 
