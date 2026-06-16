@@ -229,6 +229,46 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
     })
   })
 
+  describe("recordRecoveryMetadata", () => {
+    it("persists authenticatorType to the synced identity map (U0 — previously dropped)", async () => {
+      const svc = new MobileAlphaAuthService()
+
+      await svc.recordRecoveryMetadata({
+        credentialId: "test-credential-id",
+        pubkey: "aa".repeat(64),
+        l2Address: "0xabc",
+        prfSlot: "first",
+        prfAaguid: AAGUID_ICLOUD,
+        isMskRoot: true,
+        authenticatorType: "security-key",
+      })
+
+      expect(identityMapUpsertMock).toHaveBeenCalledWith(
+        "test-credential-id",
+        expect.objectContaining({ authenticatorType: "security-key" }),
+      )
+    })
+
+    it("forwards a platform authenticatorType too", async () => {
+      const svc = new MobileAlphaAuthService()
+
+      await svc.recordRecoveryMetadata({
+        credentialId: "test-credential-id",
+        pubkey: "aa".repeat(64),
+        l2Address: "0xabc",
+        prfSlot: "first",
+        prfAaguid: AAGUID_ICLOUD,
+        isMskRoot: true,
+        authenticatorType: "platform",
+      })
+
+      expect(identityMapUpsertMock).toHaveBeenCalledWith(
+        "test-credential-id",
+        expect.objectContaining({ authenticatorType: "platform" }),
+      )
+    })
+  })
+
   describe("commitSecret", () => {
     it("persists the MSK to the Keychain and seeds the cache (the only commit point)", async () => {
       createNewWebauthnCredentialMock.mockResolvedValue({

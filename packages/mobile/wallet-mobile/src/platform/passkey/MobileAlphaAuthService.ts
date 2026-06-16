@@ -282,6 +282,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       prfSlot: meta.prfSlot,
       prfAaguid: meta.prfAaguid,
       isMskRoot: meta.isMskRoot,
+      authenticatorType: meta.authenticatorType,
     })
   }
 
