@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "73BA60C367EBD5B86856698B"
+               BlueprintIdentifier = "A5ED93E3D7C414DAB1A6969C"
                BuildableName = "PreviewApp.app"
                BlueprintName = "PreviewApp"
                ReferencedContainer = "container:PreviewApp.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "73BA60C367EBD5B86856698B"
+            BlueprintIdentifier = "A5ED93E3D7C414DAB1A6969C"
             BuildableName = "PreviewApp.app"
             BlueprintName = "PreviewApp"
             ReferencedContainer = "container:PreviewApp.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "73BA60C367EBD5B86856698B"
+            BlueprintIdentifier = "A5ED93E3D7C414DAB1A6969C"
             BuildableName = "PreviewApp.app"
             BlueprintName = "PreviewApp"
             ReferencedContainer = "container:PreviewApp.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "73BA60C367EBD5B86856698B"
+            BlueprintIdentifier = "A5ED93E3D7C414DAB1A6969C"
             BuildableName = "PreviewApp.app"
             BlueprintName = "PreviewApp"
             ReferencedContainer = "container:PreviewApp.xcodeproj">

@@ -189,6 +189,14 @@ struct BigUInt: Comparable {
     private let grumpkinService = "obsidion.aztec"
     private let grumpkinAccount = "grumpkin_priv_key"
 
+    // MARK: - Constants for Passkey Identity Map storage
+
+    // Single JSON entry mapping passkey credentialId -> { usertag, l2Address }.
+    // Synced via iCloud Keychain so it survives reinstall and reaches the
+    // user's other devices on the same Apple account.
+    private let identityMapService = "obsidion.aztec"
+    private let identityMapAccount = "passkey_identity_map"
+
     // MARK: - Public Methods (callable from ObjC++)
 
     @objc public func createKeyPair(accountName: String, completion: @escaping (String?, NSError?) -> Void) {
@@ -353,10 +361,12 @@ struct BigUInt: Comparable {
     
     // MARK: - Master Secret Key (MSK) APIs (callable from ObjC++)
     //
-    // The MSK is stored as a generic password item in the Keychain and
-    // synced via iCloud Keychain. Access is gated by biometrics on device,
-    // but on simulator we skip biometric requirements since there is no
-    // real Secure Enclave / Face ID.
+    // The MSK is stored as a device-local generic password item in the
+    // Keychain, gated by biometrics via SecAccessControl. Deliberately NOT
+    // synced: iCloud Keychain cannot sync access-control-protected items, and
+    // we prefer the biometric gate. Other devices re-derive the MSK from the
+    // passkey PRF on login instead. On simulator we skip the biometric flags
+    // since there is no real Secure Enclave / Face ID.
     
     /// Store MSK as UTF-8 data (caller passes hex string or any opaque string representation)
     @objc public func storeMasterSecret(value: String, completion: @escaping (Bool, NSError?) -> Void) {
@@ -516,6 +526,83 @@ struct BigUInt: Comparable {
 
             do {
                 try self.deleteGrumpkinKeyInternal()
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    // MARK: - Passkey Identity Map APIs (callable from ObjC++)
+    //
+    // Stores one JSON string mapping passkey credentialIds to the usertag and
+    // L2 address claimed with that passkey. kSecAttrSynchronizable = true
+    // (iCloud Keychain) with kSecAttrAccessibleAfterFirstUnlock —
+    // synchronizable items cannot use *ThisDeviceOnly accessibility and cannot
+    // carry biometric access control (access-control-protected items never
+    // sync). The payload is not secret: tag <-> L2 address is public
+    // registry data.
+
+    @objc public func storePasskeyIdentityMap(value: String, completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                let data = value.data(using: .utf8) ?? Data()
+                try self.storePasskeyIdentityMapData(data)
+                DispatchQueue.main.async {
+                    completion(true, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(false, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func loadPasskeyIdentityMap(completion: @escaping (String?, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(nil, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                guard let data = try self.loadPasskeyIdentityMapData() else {
+                    DispatchQueue.main.async {
+                        completion(nil, nil)
+                    }
+                    return
+                }
+                let value = String(data: data, encoding: .utf8)
+                DispatchQueue.main.async {
+                    completion(value, nil)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    completion(nil, SecureKeysNSError.fromError(error))
+                }
+            }
+        }
+    }
+
+    @objc public func deletePasskeyIdentityMap(completion: @escaping (Bool, NSError?) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else {
+                completion(false, SecureKeysNSError.fromError(NSError(domain: "SecureKeys", code: -1, userInfo: nil)))
+                return
+            }
+
+            do {
+                try self.deletePasskeyIdentityMapInternal()
                 DispatchQueue.main.async {
                     completion(true, nil)
                 }
@@ -813,6 +900,71 @@ struct BigUInt: Comparable {
             return
         default:
             throw KeyStoreError("Unable to delete grumpkin key: \(status.message)")
+        }
+    }
+
+    // MARK: - Private helpers for Passkey Identity Map storage
+
+    /// kSecAttrSynchronizableAny so reads and deletes match both the synced
+    /// item and a local fallback item written when iCloud Keychain was
+    /// unavailable at store time.
+    private func identityMapQueryBase() -> [String: Any] {
+        return [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: identityMapService,
+            kSecAttrAccount as String: identityMapAccount,
+            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+        ]
+    }
+
+    private func storePasskeyIdentityMapData(_ data: Data) throws {
+        try deletePasskeyIdentityMapInternal()
+
+        var query = identityMapQueryBase()
+        query[kSecAttrSynchronizable as String] = kCFBooleanTrue
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        query[kSecValueData as String] = data
+
+        var status = SecItemAdd(query as CFDictionary, nil)
+        if status == errSecNotAvailable {
+            // iCloud Keychain unavailable on this device — fall back to a
+            // local (non-synced) item so the mapping still survives in this
+            // install. Reads use kSecAttrSynchronizableAny and find it.
+            NSLog("[SecureKeys] identity map: synced add failed (\(status.message)), retrying without sync")
+            query[kSecAttrSynchronizable as String] = kCFBooleanFalse
+            status = SecItemAdd(query as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else {
+            throw KeyStoreError("Unable to store passkey identity map: \(status.message)")
+        }
+    }
+
+    private func loadPasskeyIdentityMapData() throws -> Data? {
+        var query = identityMapQueryBase()
+        query[kSecReturnData as String] = kCFBooleanTrue
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+
+        switch status {
+        case errSecSuccess:
+            return item as? Data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw KeyStoreError("Unable to load passkey identity map: \(status.message)")
+        }
+    }
+
+    private func deletePasskeyIdentityMapInternal() throws {
+        let query = identityMapQueryBase()
+        let status = SecItemDelete(query as CFDictionary)
+        switch status {
+        case errSecSuccess, errSecItemNotFound:
+            return
+        default:
+            throw KeyStoreError("Unable to delete passkey identity map: \(status.message)")
         }
     }
 }

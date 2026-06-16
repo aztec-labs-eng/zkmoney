@@ -193,15 +193,28 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async createPasskey(
-    secretKey: string,
     _accountName: string,
     updateStatus?: (status: string) => void,
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
     pubkey: string
+    secretKey: Fr
   }> {
     updateStatus?.("Generating test key...")
+
+    // Reuse the vault MSK when present (signing-key-rotation parity with the
+    // production service: the MSK must never change for an existing account).
+    // Otherwise mint a random MSK — TEST-ONLY: the production WebAuthn
+    // service derives the MSK from the passkey's PRF output, but this class
+    // has no credential to derive from.
+    let secretKey = await this.getSecretKey()
+    if (!secretKey) {
+      const mskBytes = new Uint8Array(32)
+      globalThis.crypto.getRandomValues(mskBytes)
+      secretKey = Fr.fromBufferReduce(Buffer.from(mskBytes))
+      await this.vault.store(secretKey.toString())
+    }
 
     // Generate random 32-byte K256 private key
     const k256Bytes = new Uint8Array(32)
@@ -210,14 +223,13 @@ export class TestAlphaAuthService implements AlphaAuthService {
 
     // K256 stays in plain AsyncStorage; MSK goes through the injected vault.
     await this.storage.setItem(TEST_K256_KEY, k256Key.toString("hex"))
-    await this.vault.store(secretKey)
 
     const authProvider = new EcdsaK256AlphaAuthProvider(k256Key)
     const [pubX, pubY] = await authProvider.getPubkeys()
     const pubkey = Buffer.concat([pubX, pubY]).toString("hex")
 
     this.cachedProvider = authProvider
-    return { authProvider, credentialId: "test-ecdsa-k256", pubkey }
+    return { authProvider, credentialId: "test-ecdsa-k256", pubkey, secretKey }
   }
 
   async recoverPasskey(): Promise<{

@@ -40,6 +40,7 @@ import {
   computeSecurityHasIssues,
 } from "../../src/profile/useUserProfile"
 import { recordCurrentWalletIdentityTag } from "../../src/profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../../src/profile/profileReducer"
 import { sanitizeRecoveryStatus } from "../../src/profile/sanitizeRecoveryStatus"
 import { maskedEmail } from "../../src/profile/maskedEmail"
@@ -335,6 +336,7 @@ function ProfileTabContent() {
         )
 
         await recordCurrentWalletIdentityTag({ l2Address, tag: newTag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: newTag })
         submitStartedAtRef.current = null
         dispatch({ type: "TAG_SUBMIT_SUCCESS" })
         Alert.alert("Tag updated", `Your tag is now @${newTag}`)

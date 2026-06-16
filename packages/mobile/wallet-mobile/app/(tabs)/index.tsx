@@ -231,7 +231,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openForLinkedWallet(params)
     })
     return () => {
-      setWithdrawFlowStartForLinkedWalletHandler(() => {})
+      setWithdrawFlowStartForLinkedWalletHandler(() => { })
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
@@ -240,7 +240,7 @@ function HomeWithAccount() {
       withdrawRef.current?.openSendToL1()
     })
     return () => {
-      setWithdrawFlowStartHandler(() => {})
+      setWithdrawFlowStartHandler(() => { })
     }
   }, [setWithdrawFlowStartHandler])
 
@@ -1034,10 +1034,10 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
     state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : isTerminal && tx.highLevelStatus === "cancelled"
-      ? { kind: "cancelled" }
-      : isTerminal && tx.highLevelStatus === "replaced"
-      ? { kind: "replaced" }
-      : { kind: "completed" },
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     highLevelStatus: tx.highLevelStatus,
     paylink: tx.paylink,
