@@ -123,19 +123,14 @@ program
 program
   .command("handshake-generate")
   .description(
-    "Act as the QR-handshake sharer: mint a connect, render its QR in the terminal, " +
-      "and wait for the scanner's connect-back (revoking the connect on redeem)",
+    "Act as the QR-handshake sharer: build an inline-packet connect, render its " +
+      "QR in the terminal, and wait for the scanner's connect-back",
   )
   .option("--no-wait", "mint + print the QR and exit immediately (don't wait for the connect-back)")
   .option("--no-qr", "print the link only (don't render the QR code)")
-  .option("--ttl <ms>", "connect TTL hint in milliseconds (server clamps to [1min, 7d])")
-  .action(async (cmdOpts: { wait: boolean; qr: boolean; ttl?: string }) => {
+  .action(async (cmdOpts: { wait: boolean; qr: boolean }) => {
     const { tag, config } = await buildConfig(program, { needsRollupId: false })
-    const ttlMs = cmdOpts.ttl !== undefined ? Number(cmdOpts.ttl) : undefined
-    if (ttlMs !== undefined && !Number.isFinite(ttlMs)) {
-      throw new Error(`Invalid --ttl "${cmdOpts.ttl}" — expected a number of milliseconds`)
-    }
-    await runHandshakeGenerate({ tag, config, wait: cmdOpts.wait, qr: cmdOpts.qr, ttlMs })
+    await runHandshakeGenerate({ tag, config, wait: cmdOpts.wait, qr: cmdOpts.qr })
   })
 
 program

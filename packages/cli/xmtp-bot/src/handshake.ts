@@ -1,70 +1,354 @@
 /**
- * QR / link contact-handshake leaf helpers for the CLI.
+ * QR / link contact-handshake leaf helpers for the CLI (serverless v2).
  *
- * These mirror the canonical mobile helpers in
- * `packages/mobile/wallet-mobile/src/utils/qrPayload.ts` (`buildConnectLink` /
- * `parseConnectLink`) and the format constant from
- * `packages/mobile/wallet-mobile/src/hooks/useQRHandshakeShare.core.ts`
- * (`CONNECT_FORMAT_VERSION`). They are duplicated here — not imported — because the
- * mobile workspace isn't a dependency of the CLI; keep the two in sync if the
- * wire format ever changes. The CLI only needs the pure string plumbing, so the
- * copy is small and dependency-free.
+ * These MIRROR the canonical implementations:
+ *   - link plumbing  → `packages/mobile/wallet-mobile/src/utils/qrPayload.ts`
+ *     (`buildHandshakeLink` / `parseConnectLink`)
+ *   - the inline codec → `packages/front-core/src/core/handshake/handshakeInlineCodec.ts`
+ *     (`encodeInline` / `decodeInline`)
+ *
+ * They are duplicated here — not imported — because the front-core package root
+ * pulls a React stack the Node CLI must not import, and front-core exposes no
+ * `exports` map to cherry-pick the codec. A committed golden vector
+ * (`packages/front-core/test/handshake/fixtures/inline-golden-vector.json`,
+ * read by BOTH this package's test and front-core's) guards the two copies
+ * against drift — keep them byte-for-byte identical if the wire format changes.
  */
+
+import { encode as cborEncode, decode as cborDecode } from "cbor-x"
+import { Buffer } from "buffer"
+import { bytesToHex, getAddress, hexToBytes } from "viem"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 /** The connect format version this build mints. Coupled with the chain segment. */
 export const CONNECT_FORMAT_VERSION = "1.0"
 
-/** Both halves of a connect fragment draw from this alphabet, so `.` is an
- * unambiguous delimiter between `<handle>` and `<key>`. */
+/* -------------------------------------------------------------------------- */
+/*  Packet type                                                               */
+/* -------------------------------------------------------------------------- */
+
+export type HandshakeKind = "handshake"
+
+export interface HandshakeInlinePacket {
+  version: string
+  kind: HandshakeKind
+  xmtpHandle: string
+  uuid: string
+  stealthAddress?: string
+  l2Address?: string
+  time?: number
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Pinned maps (mirror handshakeInlineCodec.ts)                              */
+/* -------------------------------------------------------------------------- */
+
+const FORMAT_TO_CBOR: Readonly<Record<string, number>> = { "1.0": 1 }
+const CHAIN_TO_CBOR: Readonly<Record<string, number>> = { sandbox: 0, testnet: 1, mainnet: 2 }
+const KIND_TO_CBOR: Readonly<Record<HandshakeKind, number>> = { handshake: 0 }
+
+const CBOR_TO_FORMAT = invert(FORMAT_TO_CBOR)
+const CBOR_TO_CHAIN = invert(CHAIN_TO_CBOR)
+const CBOR_TO_KIND = invert(KIND_TO_CBOR) as Readonly<Record<number, HandshakeKind>>
+
+const KEY_FORMAT = 1
+const KEY_CHAIN = 2
+const KEY_KIND = 3
+const KEY_XMTP = 4
+const KEY_UUID = 5
+const KEY_STEALTH = 6
+const KEY_L2 = 7
+const KEY_TIME = 8
+const KNOWN_KEYS = new Set<number>([
+  KEY_FORMAT,
+  KEY_CHAIN,
+  KEY_KIND,
+  KEY_XMTP,
+  KEY_UUID,
+  KEY_STEALTH,
+  KEY_L2,
+  KEY_TIME,
+])
+
+const EVM_SIZE = 20
+const UUID_SIZE = 16
+const AZTEC_SIZE = 32
+
+export class HandshakeDecodeError extends Error {
+  constructor() {
+    super("Invalid handshake packet")
+    this.name = "HandshakeDecodeError"
+  }
+}
+
+export class HandshakeEncodeError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "HandshakeEncodeError"
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Encode / decode (mirror handshakeInlineCodec.ts)                          */
+/* -------------------------------------------------------------------------- */
+
+export function encodeInline(packet: HandshakeInlinePacket): string {
+  const { format, chain } = splitVersion(packet.version)
+  const formatUint = FORMAT_TO_CBOR[format]
+  if (formatUint === undefined) throw new HandshakeEncodeError(`Unknown format: ${format}`)
+  const chainUint = CHAIN_TO_CBOR[chain]
+  if (chainUint === undefined) throw new HandshakeEncodeError(`Unknown chain: ${chain}`)
+  const kindUint = KIND_TO_CBOR[packet.kind]
+  if (kindUint === undefined) throw new HandshakeEncodeError(`Unknown kind: ${packet.kind}`)
+
+  const map = new Map<number, unknown>()
+  map.set(KEY_FORMAT, formatUint)
+  map.set(KEY_CHAIN, chainUint)
+  map.set(KEY_KIND, kindUint)
+  map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, HandshakeEncodeError))
+  map.set(KEY_UUID, uuidHexToBytes(packet.uuid, HandshakeEncodeError))
+  if (packet.stealthAddress !== undefined) {
+    map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, HandshakeEncodeError))
+  }
+  if (packet.l2Address !== undefined) {
+    map.set(KEY_L2, aztecToBytes(packet.l2Address, HandshakeEncodeError))
+  }
+  if (packet.time !== undefined) {
+    if (!isWireTime(packet.time)) throw new HandshakeEncodeError("Invalid time")
+    map.set(KEY_TIME, packet.time)
+  }
+
+  return toBase64Url(cborEncode(map))
+}
+
+export function decodeInline(b64url: string): HandshakeInlinePacket {
+  try {
+    return decodeStrict(b64url)
+  } catch (err) {
+    if (err instanceof HandshakeDecodeError) throw err
+    throw new HandshakeDecodeError()
+  }
+}
+
+function decodeStrict(b64url: string): HandshakeInlinePacket {
+  const bytes = fromBase64Url(b64url)
+
+  let decoded: unknown
+  try {
+    decoded = cborDecode(bytes)
+  } catch {
+    throw new HandshakeDecodeError()
+  }
+
+  for (const k of allKeys(decoded)) {
+    if (!KNOWN_KEYS.has(k)) throw new HandshakeDecodeError()
+  }
+
+  const format = CBOR_TO_FORMAT[asUint(readRequired(decoded, KEY_FORMAT))]
+  const chain = CBOR_TO_CHAIN[asUint(readRequired(decoded, KEY_CHAIN))]
+  const kind = CBOR_TO_KIND[asUint(readRequired(decoded, KEY_KIND))]
+  if (format === undefined || chain === undefined || kind === undefined) {
+    throw new HandshakeDecodeError()
+  }
+
+  const packet: HandshakeInlinePacket = {
+    version: `${format}:${chain}`,
+    kind,
+    xmtpHandle: bytesToEvm(readRequired(decoded, KEY_XMTP)),
+    uuid: bytesToUuidHex(readRequired(decoded, KEY_UUID)),
+  }
+
+  const stealth = readOptional(decoded, KEY_STEALTH)
+  if (stealth !== undefined) packet.stealthAddress = bytesToEvm(stealth)
+  const l2 = readOptional(decoded, KEY_L2)
+  if (l2 !== undefined) packet.l2Address = bytesToAztec(l2)
+  const time = readOptional(decoded, KEY_TIME)
+  if (time !== undefined) {
+    if (!isWireTime(time)) throw new HandshakeDecodeError()
+    packet.time = time
+  }
+
+  return packet
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Link plumbing (mirror qrPayload.ts)                                       */
+/* -------------------------------------------------------------------------- */
+
 const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 
 /**
- * Build the encrypted-connect handshake link.
- *
- * Shape: `{name}.zk.money/connect#<handle>.<key>` (or `zk.money/connect#…` when
- * name-less). The fragment carries `<handle>.<key>`; the `<key>` lives ONLY in
- * the `#` fragment so it never reaches the server on a fetch.
+ * Build the inline handshake link: `{name}.zk.money/connect#<packet>` (or
+ * `zk.money/connect#…` when name-less). The whole base64url-CBOR packet rides
+ * in the `#` fragment.
  */
-export function buildConnectLink(name: string | undefined, handle: string, key: string): string {
+export function buildHandshakeLink(name: string | undefined, packet: string): string {
   const host = name ? `${name}.zk.money` : "zk.money"
-  return `${host}/connect#${handle}.${key}`
+  return `${host}/connect#${packet}`
 }
 
 /**
- * Parse an encrypted-connect handshake link into its parts, or `null` for anything
- * that is not a well-formed `/connect#<handle>.<key>` link. Strict on purpose:
- * a plain `{tag}.zk.money` user link returns `null` here.
+ * Parse an inline handshake link into `{ name?, packet }`, or `null` for
+ * anything that is not a well-formed `/connect#<packet>` link.
  */
-export function parseConnectLink(
-  payload: string,
-): { name?: string; handle: string; key: string } | null {
+export function parseConnectLink(payload: string): { name?: string; packet: string } | null {
   if (!payload) return null
-
   const cleaned = payload.trim().replace(/^@/, "")
   const match = cleaned.match(/^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/connect#(.+)$/i)
   if (!match) return null
-
-  const name = match[1] // undefined for the name-less form
-  const fragment = match[2]
-
-  // Split `<handle>.<key>` on the single `.` delimiter (both tokens are dot-free).
-  const dot = fragment.indexOf(".")
-  if (dot <= 0) return null
-
-  const handle = fragment.slice(0, dot)
-  const key = fragment.slice(dot + 1)
-  if (!handle || !key) return null
-  if (!CONNECT_TOKEN.test(handle) || !CONNECT_TOKEN.test(key)) return null
-
-  return name ? { name, handle, key } : { handle, key }
+  const name = match[1]
+  const packet = match[2]
+  if (!packet || !CONNECT_TOKEN.test(packet)) return null
+  return name ? { name, packet } : { packet }
 }
 
 /**
- * The connect `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). Accept a connect
- * only when its FORMAT part matches the format this build mints; the chain part
- * is intentionally not gated (cross-chain handling is a richer concern).
+ * The connect `version` is `{format}:{chain}` (e.g. `"1.0:testnet"`). Accept only
+ * when the FORMAT part matches the format this build mints.
  */
 export function isSupportedConnectVersion(version: string): boolean {
   if (typeof version !== "string" || version.length === 0) return false
   return version.split(":")[0] === CONNECT_FORMAT_VERSION
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Internals (mirror handshakeInlineCodec.ts)                                */
+/* -------------------------------------------------------------------------- */
+
+type ErrCtor = new (message: string) => Error
+
+function allKeys(decoded: unknown): number[] {
+  if (decoded instanceof Map) return [...decoded.keys()].map(toKeyNumber)
+  if (decoded !== null && typeof decoded === "object" && !Array.isArray(decoded)) {
+    return Object.keys(decoded).map(toKeyNumber)
+  }
+  throw new HandshakeDecodeError()
+}
+
+function toKeyNumber(k: unknown): number {
+  const n = Number(k)
+  if (!Number.isInteger(n)) throw new HandshakeDecodeError()
+  return n
+}
+
+function readField(decoded: unknown, key: number): unknown {
+  if (decoded instanceof Map) return decoded.get(key)
+  if (decoded !== null && typeof decoded === "object") {
+    return (decoded as Record<string, unknown>)[String(key)]
+  }
+  throw new HandshakeDecodeError()
+}
+
+function readRequired(decoded: unknown, key: number): unknown {
+  const value = readField(decoded, key)
+  if (value === undefined || value === null) throw new HandshakeDecodeError()
+  return value
+}
+
+function readOptional(decoded: unknown, key: number): unknown {
+  const value = readField(decoded, key)
+  return value === null ? undefined : value
+}
+
+function evmToBytes(addr: string, Err: ErrCtor): Uint8Array {
+  let checked: `0x${string}`
+  try {
+    checked = getAddress(addr)
+  } catch {
+    throw new Err("Invalid EVM address")
+  }
+  const bytes = hexToBytes(checked)
+  if (bytes.length !== EVM_SIZE || isAllZero(bytes)) throw new Err("Invalid EVM address")
+  return bytes
+}
+
+function bytesToEvm(value: unknown): string {
+  const bytes = asBytes(value, EVM_SIZE)
+  if (isAllZero(bytes)) throw new HandshakeDecodeError()
+  return getAddress(bytesToHex(bytes))
+}
+
+function aztecToBytes(addr: string, Err: ErrCtor): Uint8Array {
+  let a: AztecAddress
+  try {
+    a = AztecAddress.fromString(addr)
+  } catch {
+    throw new Err("Invalid L2 address")
+  }
+  if (a.isZero()) throw new Err("Invalid L2 address")
+  return Uint8Array.from(a.toBuffer())
+}
+
+function bytesToAztec(value: unknown): string {
+  const bytes = asBytes(value, AZTEC_SIZE)
+  let a: AztecAddress
+  try {
+    a = AztecAddress.fromBuffer(Buffer.from(bytes))
+  } catch {
+    throw new HandshakeDecodeError()
+  }
+  if (a.isZero()) throw new HandshakeDecodeError()
+  return a.toString()
+}
+
+function uuidHexToBytes(uuid: string, Err: ErrCtor): Uint8Array {
+  if (typeof uuid !== "string" || !/^[0-9a-fA-F]{32}$/.test(uuid)) {
+    throw new Err("Invalid uuid (expected 16-byte hex)")
+  }
+  return hexToBytes(`0x${uuid.toLowerCase()}`)
+}
+
+function bytesToUuidHex(value: unknown): string {
+  return bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
+}
+
+function asBytes(value: unknown, expectedLen: number): Uint8Array {
+  if (!(value instanceof Uint8Array)) throw new HandshakeDecodeError()
+  if (value.length !== expectedLen) throw new HandshakeDecodeError()
+  return value
+}
+
+function asUint(value: unknown): number {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    throw new HandshakeDecodeError()
+  }
+  return value
+}
+
+function isWireTime(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+}
+
+function isAllZero(bytes: Uint8Array): boolean {
+  for (const b of bytes) if (b !== 0) return false
+  return true
+}
+
+function splitVersion(version: string): { format: string; chain: string } {
+  if (typeof version !== "string") throw new HandshakeEncodeError("Invalid version")
+  const idx = version.indexOf(":")
+  if (idx <= 0 || idx === version.length - 1) throw new HandshakeEncodeError("Invalid version")
+  return { format: version.slice(0, idx), chain: version.slice(idx + 1) }
+}
+
+function invert(map: Readonly<Record<string, number>>): Readonly<Record<number, string>> {
+  const out: Record<number, string> = {}
+  for (const [k, v] of Object.entries(map)) out[v] = k
+  return out
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  return Buffer.from(bytes)
+    .toString("base64")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "")
+}
+
+function fromBase64Url(b64url: string): Uint8Array {
+  if (typeof b64url !== "string" || b64url.length === 0) throw new HandshakeDecodeError()
+  if (!/^[A-Za-z0-9_-]+$/.test(b64url)) throw new HandshakeDecodeError()
+  let b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
+  while (b64.length % 4) b64 += "="
+  return Uint8Array.from(Buffer.from(b64, "base64"))
 }

@@ -1,59 +1,92 @@
 import { describe, expect, test } from "vitest"
 import {
   CONNECT_FORMAT_VERSION,
-  buildConnectLink,
-  parseConnectLink,
+  HandshakeDecodeError,
+  buildHandshakeLink,
+  decodeInline,
+  encodeInline,
   isSupportedConnectVersion,
+  parseConnectLink,
+  type HandshakeInlinePacket,
 } from "../src/handshake.ts"
+// The SAME golden vector the front-core codec test reads — the shared drift
+// guard. If the bot's mirror diverges from front-core's codec, this fails.
+import golden from "../../../front-core/test/handshake/fixtures/inline-golden-vector.json"
 
-// These mirror the canonical mobile leaf
-// (wallet-mobile/src/utils/qrPayload.ts). Keep the two in sync — a drift here
-// would mint links the app's scanner can't parse (or vice-versa).
-describe("handshake link helpers", () => {
-  // A realistic mint: 32-hex handle, base64url key (exercises `-` and `_`).
-  const handle = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
-  const key = "Zm9vYmFy-_Qk"
+// These mirror the canonical mobile leaf (wallet-mobile/src/utils/qrPayload.ts)
+// and the front-core inline codec. Keep them in sync — drift here would mint
+// links / packets the app's scanner can't read (or vice-versa).
+describe("handshake link helpers (inline)", () => {
+  const packet = "owEBAgEDAEQ1quYF-_Quux42AAA-_BBB" // an opaque base64url packet token
 
-  test("buildConnectLink → parseConnectLink round-trips a named link", () => {
-    const link = buildConnectLink("sandbox-bot", handle, key)
-    expect(link).toBe(`sandbox-bot.zk.money/connect#${handle}.${key}`)
-    expect(parseConnectLink(link)).toEqual({ name: "sandbox-bot", handle, key })
+  test("buildHandshakeLink → parseConnectLink round-trips a named link", () => {
+    const link = buildHandshakeLink("sandbox-bot", packet)
+    expect(link).toBe(`sandbox-bot.zk.money/connect#${packet}`)
+    expect(parseConnectLink(link)).toEqual({ name: "sandbox-bot", packet })
   })
 
-  test("buildConnectLink → parseConnectLink round-trips the name-less form", () => {
-    const link = buildConnectLink(undefined, handle, key)
-    expect(link).toBe(`zk.money/connect#${handle}.${key}`)
-    expect(parseConnectLink(link)).toEqual({ handle, key })
+  test("buildHandshakeLink → parseConnectLink round-trips the name-less form", () => {
+    const link = buildHandshakeLink(undefined, packet)
+    expect(link).toBe(`zk.money/connect#${packet}`)
+    expect(parseConnectLink(link)).toEqual({ packet })
   })
 
   test("parseConnectLink tolerates an https:// prefix and a leading @", () => {
-    const link = buildConnectLink("sandbox-bot", handle, key)
-    const expected = { name: "sandbox-bot", handle, key }
+    const link = buildHandshakeLink("sandbox-bot", packet)
+    const expected = { name: "sandbox-bot", packet }
     expect(parseConnectLink(`https://${link}`)).toEqual(expected)
     expect(parseConnectLink(`@${link}`)).toEqual(expected)
   })
 
-  test("parseConnectLink rejects unknown handshake-style paths", () => {
-    expect(parseConnectLink(`sandbox-bot.zk.money/legacy#${handle}.${key}`)).toBeNull()
-  })
-
-  test("parseConnectLink rejects non-connect links (so the bare-tag path can take over)", () => {
+  test("parseConnectLink rejects unknown paths / non-connect / out-of-charset fragments", () => {
+    expect(parseConnectLink(`sandbox-bot.zk.money/legacy#${packet}`)).toBeNull()
     expect(parseConnectLink("sandbox-bot.zk.money")).toBeNull()
-    expect(parseConnectLink("https://foo.zk.money/")).toBeNull()
-    expect(parseConnectLink("garbage")).toBeNull()
+    expect(parseConnectLink("x.zk.money/connect#")).toBeNull()
+    expect(parseConnectLink("x.zk.money/connect#has.dot")).toBeNull()
     expect(parseConnectLink("")).toBeNull()
-  })
-
-  test("parseConnectLink rejects a malformed fragment", () => {
-    // empty key after the delimiter, and a fragment with no delimiter at all
-    expect(parseConnectLink(`x.zk.money/connect#${handle}.`)).toBeNull()
-    expect(parseConnectLink("x.zk.money/connect#nodothere")).toBeNull()
   })
 
   test("isSupportedConnectVersion gates on the FORMAT part only", () => {
     expect(isSupportedConnectVersion(`${CONNECT_FORMAT_VERSION}:sandbox`)).toBe(true)
-    expect(isSupportedConnectVersion(`${CONNECT_FORMAT_VERSION}:testnet`)).toBe(true)
     expect(isSupportedConnectVersion("2.0:sandbox")).toBe(false)
     expect(isSupportedConnectVersion("")).toBe(false)
+  })
+})
+
+describe("handshake inline codec (bot mirror)", () => {
+  const packet: HandshakeInlinePacket = {
+    version: "1.0:sandbox",
+    kind: "handshake",
+    xmtpHandle: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
+    uuid: "0123456789abcdef0123456789abcdef",
+    l2Address: "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb",
+    time: 1_750_000_000_000,
+  }
+
+  test("encode → decode round-trips a full packet", () => {
+    expect(decodeInline(encodeInline(packet))).toEqual(packet)
+  })
+
+  test("the bot reads back an inline link it built itself", () => {
+    const link = buildHandshakeLink("bot", encodeInline(packet))
+    const parsed = parseConnectLink(link)
+    expect(parsed).not.toBeNull()
+    expect(decodeInline(parsed!.packet)).toEqual(packet)
+  })
+
+  test("decode fails closed on a tampered packet", () => {
+    const good = encodeInline(packet)
+    expect(() => decodeInline(good.slice(0, good.length - 4))).toThrow(HandshakeDecodeError)
+    expect(() => decodeInline("!!not base64url!!")).toThrow(HandshakeDecodeError)
+  })
+})
+
+describe("golden vector (app ↔ bot wire-format lockstep)", () => {
+  test("decodeInline(fixture.encoded) deep-equals fixture.packet", () => {
+    expect(decodeInline(golden.encoded)).toEqual(golden.packet)
+  })
+
+  test("encodeInline(fixture.packet) === fixture.encoded (byte-for-byte with front-core)", () => {
+    expect(encodeInline(golden.packet as HandshakeInlinePacket)).toBe(golden.encoded)
   })
 })
