@@ -10,7 +10,7 @@ import {
 } from "@obsidion/sdk"
 import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
-import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
+import { PasskeyAPIMobile, type GetDispatchMode } from "./PasskeyAPIMobile"
 import { PasskeyIdentityMapStore, type PasskeyIdentityEntry } from "./PasskeyIdentityMapStore"
 import { deriveMskFromPrfOutput, type PrfSlot } from "./mskPrf"
 
@@ -309,18 +309,19 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     }
   }
 
-  async recoverPasskey(
-    credentialId?: string,
-    authenticatorTypeHint?: "platform" | "security-key",
-  ): Promise<RecoverPasskeyResult> {
-    // Resolve the authenticator type BEFORE the assertion — the dispatch picks
-    // getSecurityKey vs getPlatformKey up front, and the post-assertion
-    // resolved-id lookup (below) is too late. Read it (and the pubkey for
-    // single-prompt login) from the INPUT credentialId's map entry when present
-    // (account-picker), else the explicit UI hint (fresh discovery). Best-effort:
-    // a missing entry just falls back to two-assertion recovery.
+  async recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult> {
+    // Recovery splits by whether a credentialId is known:
+    //  - PICKER (credentialId present): pre-resolve the authenticator type + the
+    //    stored pubkey from the synced entry BEFORE the assertion, so the get is
+    //    FORCE-dispatched to the right authenticator with allowCredentials (account
+    //    binding + single-prompt login). The dispatch must be chosen up front; the
+    //    post-assertion resolved-id lookup (below) is too late.
+    //  - DISCOVERY (no credentialId): present a COMBINED sheet and read the type
+    //    back from the resolved credential's class. iOS resolves either kind.
+    // Best-effort: a missing entry just falls back to two-assertion recovery.
     let expectedPubkey: string | undefined
     let inputEntry: PasskeyIdentityEntry | null = null
+    let mode: GetDispatchMode
     if (credentialId) {
       try {
         inputEntry = await PasskeyIdentityMapStore.get().lookup(credentialId)
@@ -328,13 +329,15 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       } catch {
         // tolerated — recovery works without it
       }
+      mode = inputEntry?.authenticatorType ?? "platform"
+    } else {
+      mode = "combined"
     }
-    const authenticatorType = inputEntry?.authenticatorType ?? authenticatorTypeHint ?? "platform"
 
     const credential = await this.passkeyAPI.recoverWebauthnCredential(
       credentialId,
       expectedPubkey,
-      authenticatorType,
+      mode,
     )
     // The slot/address are read by the RESOLVED credentialId — the input arg is
     // undefined in the discovery flow, and a wrong-slot default there would
@@ -357,6 +360,21 @@ export class MobileAlphaAuthService implements AlphaAuthService {
           "Recover with the original onboarding passkey.",
       )
     }
+
+    // Class-match guard: when the synced record names an authenticator type AND the
+    // ceremony reported one (combined get / forced get), they MUST agree — a mismatch
+    // means the wrong key (or a native/class plumbing bug) and must not commit.
+    const detected = credential.authenticatorType
+    if (entry?.authenticatorType && detected && detected !== entry.authenticatorType) {
+      throw new Error(
+        "Recovered credential class does not match the persisted authenticator type — " +
+          "refusing to commit (wrong key?).",
+      )
+    }
+    // Authoritative type: the persisted record (written at create), else the detected
+    // class (fresh discovery with no synced entry), else platform. Drives the ongoing
+    // signer dispatch and the no-anchor commit guard in useAccount.
+    const authenticatorType = entry?.authenticatorType ?? detected ?? "platform"
 
     const pubHex = credential.publicKey.startsWith("0x")
       ? credential.publicKey.slice(2)
@@ -437,8 +455,11 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       // A security-key account must sign via getSecurityKey, not the platform
       // sheet. The type is captured per-credential (the in-memory type at
       // create/recover, or local WebAuthnData on the restart path) so it
-      // survives an app restart.
-      const result = await this.passkeyAPI.sign(challengeHex, credentialId, { authenticatorType })
+      // survives an app restart. The ongoing signer always FORCES the account's
+      // authenticator (never a combined sheet).
+      const result = await this.passkeyAPI.sign(challengeHex, credentialId, {
+        mode: authenticatorType,
+      })
 
       const stripHex = (s: string) => (s.startsWith("0x") ? s.slice(2) : s)
 

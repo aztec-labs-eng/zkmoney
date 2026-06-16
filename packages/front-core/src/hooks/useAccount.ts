@@ -164,7 +164,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const recovered = await authService.recoverPasskey(credentialId, opts?.authenticatorType)
+      const recovered = await authService.recoverPasskey(credentialId)
 
       // R10 verify-before-commit: pick the candidate whose derived account
       // address matches the stored one (fail closed otherwise), then commit —

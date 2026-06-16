@@ -101,7 +101,8 @@ describe("MobileAlphaAuthService — sign dispatch (U4)", () => {
     await signFn(Buffer.alloc(32, 0x11))
 
     expect(signMock).toHaveBeenCalledTimes(1)
-    expect(signMock.mock.calls[0][2]).toEqual({ authenticatorType: "security-key" })
+    // The ongoing signer FORCES the account's authenticator via `mode`.
+    expect(signMock.mock.calls[0][2]).toEqual({ mode: "security-key" })
     expect(signMock.mock.calls[0][1]).toBe("cred-yk")
   })
 
@@ -111,7 +112,7 @@ describe("MobileAlphaAuthService — sign dispatch (U4)", () => {
 
     await signFn(Buffer.alloc(32, 0x22))
 
-    expect(signMock.mock.calls[0][2]).toEqual({ authenticatorType: "platform" })
+    expect(signMock.mock.calls[0][2]).toEqual({ mode: "platform" })
   })
 
   it("a legacy account with no stored authenticatorType defaults to platform", async () => {
@@ -120,6 +121,6 @@ describe("MobileAlphaAuthService — sign dispatch (U4)", () => {
 
     await signFn(Buffer.alloc(32, 0x33))
 
-    expect(signMock.mock.calls[0][2]).toEqual({ authenticatorType: "platform" })
+    expect(signMock.mock.calls[0][2]).toEqual({ mode: "platform" })
   })
 })

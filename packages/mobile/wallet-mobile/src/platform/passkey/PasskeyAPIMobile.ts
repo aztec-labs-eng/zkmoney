@@ -46,6 +46,15 @@ export type PasskeyAuthenticatorType = "platform" | "security-key"
  */
 export type CreateDispatchMode = "combined" | "platform" | "security-key"
 
+/**
+ * How a GET (assertion) ceremony is dispatched. Same INPUT-vs-OUTPUT split as
+ * CreateDispatchMode: "combined" is the non-forced `Passkey.get` (iOS 26.4+;
+ * degrades to platform-only below) used for fresh-discovery recovery; the forced
+ * variants are used by the account-picker recover, the ongoing per-tx signer, and
+ * the chained PRF assertion — each of which already KNOWS the credential's type.
+ */
+export type GetDispatchMode = "combined" | "platform" | "security-key"
+
 // Dispatch a create/get. The platform/security-key variants force a single
 // authenticator; `Passkey.create`/`Passkey.get` (non-forced) present the combined
 // sheet. Platform PRF is upstream in 3.4.0; the security-key PRF wiring + the
@@ -53,8 +62,11 @@ export type CreateDispatchMode = "combined" | "platform" | "security-key"
 function dispatchCreate(request: PasskeyCreateRequest, type: PasskeyAuthenticatorType) {
   return type === "security-key" ? Passkey.createSecurityKey(request) : Passkey.createPlatformKey(request)
 }
-function dispatchGet(request: PasskeyGetRequest, type: PasskeyAuthenticatorType) {
-  return type === "security-key" ? Passkey.getSecurityKey(request) : Passkey.getPlatformKey(request)
+function dispatchGet(request: PasskeyGetRequest, mode: GetDispatchMode) {
+  // "combined" only presents both authenticators on iOS 26.4+; below that it
+  // degrades to the platform-only controller (a security key is never offered).
+  if (mode === "combined" && isSecurityKeyPrfSupported()) return Passkey.get(request)
+  return mode === "security-key" ? Passkey.getSecurityKey(request) : Passkey.getPlatformKey(request)
 }
 
 /**
@@ -62,7 +74,8 @@ function dispatchGet(request: PasskeyGetRequest, type: PasskeyAuthenticatorType)
  * The class is set per-handler from the matched ASAuthorization*Credential
  * subclass (U1 patch) — NOT the client-influenceable `authenticatorAttachment`.
  * An absent/unknown value must NOT default to "platform" (that would mis-slot a
- * security key and skip the no-backup warning) — it throws.
+ * security key and skip the no-backup warning) — it throws. Used at CREATE, where
+ * the slot is bound.
  */
 function detectAuthenticatorType(obsidionAuthenticatorClass?: string): PasskeyAuthenticatorType {
   if (obsidionAuthenticatorClass === "platform") return "platform"
@@ -72,6 +85,21 @@ function detectAuthenticatorType(obsidionAuthenticatorClass?: string): PasskeyAu
       `(${JSON.stringify(obsidionAuthenticatorClass)}); refusing to bind an MSK. ` +
       `The native react-native-passkey patch must report obsidionAuthenticatorClass.`,
   )
+}
+
+/**
+ * Lenient variant for ASSERTIONS (get): returns the detected class or `undefined`.
+ * At recover/sign time the slot comes from the PERSISTED record, not the class, so
+ * an absent class is not fatal — the caller falls back to the persisted type and
+ * fails closed at the R10 address check. (Only the no-synced-entry fresh-discovery
+ * case leans on this; a missing class there yields "platform", which fails closed.)
+ */
+function detectAuthenticatorTypeLenient(
+  obsidionAuthenticatorClass?: string,
+): PasskeyAuthenticatorType | undefined {
+  if (obsidionAuthenticatorClass === "platform") return "platform"
+  if (obsidionAuthenticatorClass === "security-key") return "security-key"
+  return undefined
 }
 
 /** Dual-salt REQUEST eval — both salts are always sent, so both are required. */
@@ -124,15 +152,24 @@ export interface IWebAuthnAPI {
   recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }>
+    mode?: GetDispatchMode,
+  ): Promise<{
+    publicKey: string
+    id: string
+    userHandle: string
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
+  }>
   guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf?: boolean,
+    mode?: GetDispatchMode,
   ): Promise<{
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
     prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
   }>
   /**
    * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
@@ -142,8 +179,14 @@ export interface IWebAuthnAPI {
   sign?(
     challenge: string,
     credentialId?: string,
-    options?: { evaluateMskPrf?: boolean },
-  ): Promise<SignReturnType & { userHandle: string; prfOutputs?: PrfOutputs }>
+    options?: { evaluateMskPrf?: boolean; mode?: GetDispatchMode },
+  ): Promise<
+    SignReturnType & {
+      userHandle: string
+      prfOutputs?: PrfOutputs
+      authenticatorType?: PasskeyAuthenticatorType
+    }
+  >
 }
 
 /**
@@ -293,7 +336,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
         const assertion = await this.sign(challenge, result.id, {
           evaluateMskPrf: true,
-          authenticatorType,
+          mode: authenticatorType, // FORCE the detected authenticator, never combined
         })
         prfOutput = assertion.prfOutputs?.[prfSlot]
       } catch (err) {
@@ -335,22 +378,30 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-    authenticatorType: PasskeyAuthenticatorType = "platform",
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutputs?: PrfOutputs }> {
-    // Same floor as create, branched by authenticator type — platform needs
-    // iOS 18, a security key needs iOS 26.4. (This replaces the previous
-    // UNCONDITIONAL platform assertion, which would throw "iOS 18 required" on a
-    // security-key recover running iOS 26.4.)
-    if (authenticatorType === "security-key") {
+    mode: GetDispatchMode = "platform",
+  ): Promise<{
+    publicKey: string
+    id: string
+    userHandle: string
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
+  }> {
+    // Floor, branched by dispatch — platform needs iOS 18, a security key needs
+    // iOS 26.4. A "combined" get on 26.4+ has both available; below 26.4 it
+    // degrades to platform-only, so the iOS-18 floor applies. (Replaces the
+    // previous unconditional platform assertion that would throw "iOS 18 required"
+    // on a security-key recover running iOS 26.4.)
+    const useCombined = mode === "combined" && isSecurityKeyPrfSupported()
+    if (mode === "security-key") {
       assertSecurityKeyPrfSupported()
-    } else {
+    } else if (!useCombined) {
       assertPlatformPrfSupported()
     }
 
     // All assertions evaluate the MSK PRF (dual-salt); both slots come back and
     // are identical for the same credential + salt. The caller selects the slot
     // by the persisted record (an assertion carries no AAGUID).
-    const firstPair = await this.guessPublicKeys(credentialId, true, authenticatorType)
+    const firstPair = await this.guessPublicKeys(credentialId, true, mode)
     credentialId = credentialId ?? firstPair.signature.raw.id
 
     if (expectedPublicKey) {
@@ -362,6 +413,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
           id: credentialId,
           userHandle: firstPair.userHandle,
           prfOutputs: firstPair.prfOutputs,
+          authenticatorType: firstPair.authenticatorType,
         }
       }
       console.warn(
@@ -370,7 +422,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       )
     }
 
-    const secondPair = await this.guessPublicKeys(credentialId, true, authenticatorType)
+    const secondPair = await this.guessPublicKeys(credentialId, true, mode)
 
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
@@ -386,6 +438,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         first: firstPair.prfOutputs?.first ?? secondPair.prfOutputs?.first,
         second: firstPair.prfOutputs?.second ?? secondPair.prfOutputs?.second,
       },
+      authenticatorType: firstPair.authenticatorType ?? secondPair.authenticatorType,
     }
   }
 
@@ -396,15 +449,16 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf = false,
-    authenticatorType: PasskeyAuthenticatorType = "platform",
+    mode: GetDispatchMode = "platform",
   ): Promise<{
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
     prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
   }> {
     const challenge = generateRandomChallenge()
-    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf, authenticatorType })
+    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf, mode })
     const publicKeys = await this.recoverSecp256r1PublicKeys(signature)
 
     return {
@@ -412,6 +466,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       publicKeys,
       userHandle: signature.userHandle,
       prfOutputs: signature.prfOutputs,
+      authenticatorType: signature.authenticatorType,
     }
   }
 
@@ -425,8 +480,14 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async sign(
     challenge: string,
     credentialId?: string,
-    options?: { evaluateMskPrf?: boolean; authenticatorType?: PasskeyAuthenticatorType },
-  ): Promise<SignReturnType & { userHandle: string; prfOutputs?: PrfOutputs }> {
+    options?: { evaluateMskPrf?: boolean; mode?: GetDispatchMode },
+  ): Promise<
+    SignReturnType & {
+      userHandle: string
+      prfOutputs?: PrfOutputs
+      authenticatorType?: PasskeyAuthenticatorType
+    }
+  > {
     // Convert hex challenge to base64url - WebAuthn expects base64url encoded challenges
     // This matches how webauthn-p256's getCredentialSignRequestOptions handles it
     const challengeBytes = hexToBytes(challenge)
@@ -441,7 +502,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       extensions: options?.evaluateMskPrf ? await getMskPrfExtension() : undefined,
     }
 
-    const result: PasskeyGetResult = await dispatchGet(request, options?.authenticatorType ?? "platform")
+    const result: PasskeyGetResult = await dispatchGet(request, options?.mode ?? "platform")
 
     // Parse the response
     const clientDataJSON = base64UrlDecode(result.response.clientDataJSON)
@@ -485,6 +546,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         first: decodePrfOutput(result.clientExtensionResults?.prf?.results?.first),
         second: decodePrfOutput(result.clientExtensionResults?.prf?.results?.second),
       },
+      // Lenient: the class is what the delegate matched (combined get tells us which
+      // kind the user picked); absent on an unrebuilt patch → undefined, caller falls
+      // back to the persisted type and fails closed at R10.
+      authenticatorType: detectAuthenticatorTypeLenient(result.obsidionAuthenticatorClass),
     }
   }
 

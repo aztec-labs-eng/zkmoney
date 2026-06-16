@@ -71,11 +71,13 @@ const recoverWebauthnCredentialMock = vi.fn(
   async (
     _credentialId?: string,
     _expectedPublicKey?: string,
+    _mode?: "combined" | "platform" | "security-key",
   ): Promise<{
     id: string
     publicKey: string
     userHandle: string
     prfOutputs?: { first?: Uint8Array; second?: Uint8Array }
+    authenticatorType?: "platform" | "security-key"
   }> => ({
     id: "recovered-credential-id",
     publicKey: "0x" + "bb".repeat(64),
@@ -86,8 +88,11 @@ vi.mock("../src/platform/passkey/PasskeyAPIMobile", () => ({
   PasskeyAPIMobile: class {
     createNewWebauthnCredential = (accountName: string) =>
       createNewWebauthnCredentialMock(accountName)
-    recoverWebauthnCredential = (credentialId?: string, expectedPublicKey?: string) =>
-      recoverWebauthnCredentialMock(credentialId, expectedPublicKey)
+    recoverWebauthnCredential = (
+      credentialId?: string,
+      expectedPublicKey?: string,
+      mode?: "combined" | "platform" | "security-key",
+    ) => recoverWebauthnCredentialMock(credentialId, expectedPublicKey, mode)
   },
 }))
 
@@ -394,9 +399,11 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       await svc.recoverPasskey("recovered-credential-id")
 
       expect(identityMapLookupMock).toHaveBeenCalledWith("recovered-credential-id")
+      // Picker with no persisted authenticatorType → forced "platform" dispatch.
       expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith(
         "recovered-credential-id",
         storedPubkey,
+        "platform",
       )
     })
 
@@ -426,6 +433,49 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       await expect(svc.recoverPasskey()).rejects.toThrow("did not return a PRF output")
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
       expect(loadMasterSecretMock).toHaveBeenCalledTimes(0)
+    })
+
+    it("PICKER fails closed when the returned class disagrees with the persisted type (U4)", async () => {
+      // A native/class-plumbing disagreement after a forced dispatch must not commit.
+      identityMapLookupMock.mockResolvedValue({
+        authenticatorType: "security-key",
+        prfSlot: "first",
+        l2Address: "0xabc",
+        isMskRoot: true,
+      })
+      recoverWebauthnCredentialMock.mockResolvedValue({
+        id: "recovered-credential-id",
+        publicKey: "0x" + "bb".repeat(64),
+        userHandle: "0x",
+        prfOutputs: { first: PRF_BYTES },
+        authenticatorType: "platform",
+      })
+      const svc = new MobileAlphaAuthService()
+
+      await expect(svc.recoverPasskey("recovered-credential-id")).rejects.toThrow(
+        /does not match the persisted authenticator type/i,
+      )
+    })
+
+    it("DISCOVERY (no credentialId) reads the detected type from the combined-get response (U4)", async () => {
+      // No synced entry → the type comes from the response class; a security-key
+      // with no expectedAddress is the guarded no-anchor commit case.
+      identityMapLookupMock.mockResolvedValue(null)
+      recoverWebauthnCredentialMock.mockResolvedValue({
+        id: "discovered-id",
+        publicKey: "0x" + "bb".repeat(64),
+        userHandle: "0x",
+        prfOutputs: { first: PRF_BYTES },
+        authenticatorType: "security-key",
+      })
+      const svc = new MobileAlphaAuthService()
+
+      const result = await svc.recoverPasskey(undefined)
+
+      // Discovery dispatches the COMBINED get (no forced type).
+      expect(recoverWebauthnCredentialMock).toHaveBeenCalledWith(undefined, undefined, "combined")
+      expect(result.authenticatorType).toBe("security-key")
+      expect(result.expectedAddress).toBeUndefined()
     })
   })
 })

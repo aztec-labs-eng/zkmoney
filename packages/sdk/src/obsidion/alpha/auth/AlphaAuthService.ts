@@ -148,14 +148,14 @@ export interface AlphaAuthService {
    * wherever the credential is available. The caller selects and commits the
    * candidate whose derived address matches `expectedAddress`.
    *
-   * When `credentialId` is provided, implementations MUST constrain the platform
-   * authenticator to that credential (WebAuthn `allowCredentials`) so the OS
-   * sheet doesn't offer unrelated passkeys.
+   * When `credentialId` is provided (account-picker), implementations MUST
+   * pre-resolve the authenticator type + pubkey from the synced record and
+   * constrain the assertion to that credential (WebAuthn `allowCredentials`) so
+   * the OS sheet doesn't offer unrelated passkeys. With no `credentialId`
+   * (fresh-discovery), the implementation may present a combined sheet and read
+   * the type back from the resolved credential's class.
    */
-  recoverPasskey(
-    credentialId?: string,
-    authenticatorTypeHint?: "platform" | "security-key",
-  ): Promise<RecoverPasskeyResult>
+  recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult>
 
   /** Clear any cached auth provider (e.g. when switching accounts). */
   clear(): void
