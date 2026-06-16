@@ -268,12 +268,13 @@ private struct OnboardingV3ProgressSheet: View {
 
                 VStack(spacing: 2) {
                     Text("You're almost in")
+                        .tracking(0.3)
                     if !displayedUsertag.isEmpty {
                         Text("@\(displayedUsertag)")
+                            .tracking(0.3)
                     }
                 }
                 .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
-                .tracking(0.3)
                 .foregroundStyle(titleGradient)
                 .multilineTextAlignment(.center)
             }
