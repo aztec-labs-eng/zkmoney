@@ -313,10 +313,13 @@ via `Passkey.create`); below 26.4 it is platform-only. The wallet detects which 
 from the credential class and feeds the existing slot/persistence/recover path. Sign uses
 `getSecurityKey` (surviving an app restart); recovery splits into **account-picker** (forced dispatch +
 `allowCredentials` + mandatory R10 match) vs **fresh-discovery** (combined `get`, type read back). A
-secondary "use a hardware security key" button is kept as an explicit forced fallback until the
-combined-create chooser is hardware-confirmed. **NOT yet hardware-verified:** build- and
-SwiftUI-Preview-verified only; the on-device smoke (iOS 26.4 + a physical YubiKey) confirms the
-combined-*create* chooser actually renders and the chained PRF assertion completes.
+secondary "use a hardware security key" button is kept as an explicit forced fallback. **Partly
+hardware-confirmed:** the combined-*create* chooser **renders on iOS 26.5** (on-device smoke 2026-06-16 —
+the create sheet shows platform providers + a Security-key/QR option via "Save on Other Device"). Still
+**NOT verified** (needs a physical YubiKey): *completing* a security-key create + the chained PRF
+assertion. (Note: iOS's platform-create sheet also surfaces that escape hatch, so a security-key
+selection must route through the combined controller, `mode:"combined"`, to be classed correctly — a
+forced-platform create's escape-hatch security key fails closed via the R8 AAGUID gate.)
 
 > **AAGUID note:** the empirically-proven YubiKey 5 NFC AAGUID (`d7781e5d-e353-46aa-afe2-3ca49f13332a`)
 > is in `SECURITY_KEY_AAGUIDS` (the non-YubiKey-5 "Security Key by Yubico" was dropped); the set is the
@@ -324,8 +327,9 @@ combined-*create* chooser actually renders and the chained PRF assertion complet
 > **class** (above), and under `attestation:"none"` only Apple's iCloud authenticator zeros its AAGUID —
 > third-party providers and security keys surface the real one (prf-compat) — so the earlier
 > "does `attestation:"none"` strip the security-key AAGUID?" precondition is **resolved (it doesn't)**.
-> The honest residual caveats are the slot evidence (n=1 tester / one firmware) and the unverified
-> combined-*create* chooser. Other FIDO2 devices are a separate workstream.
+> The honest residual caveats are the slot evidence (n=1 tester / one firmware) and the not-yet-completed
+> security-key *create* ceremony (the chooser renders on iOS 26.5; finishing a key-backed create needs a
+> physical YubiKey). Other FIDO2 devices are a separate workstream.
 
 ---
 
