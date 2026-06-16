@@ -116,7 +116,7 @@ describe("resolveTeeSigner", () => {
     expect(RemoteTEESignerClient.connect).not.toHaveBeenCalled()
   })
 
-  it("uses remote path for TEE_BACKEND=remote with URL set + local keys unset + L2 bridge resolved", async () => {
+  it("uses remote path for TEE_BACKEND=remote with a tuple enclaveUrl + local keys unset + L2 bridge resolved", async () => {
     const signer = { __tag: "remote-signer", ethAddress: { toString: () => "0xenclave" } } as any
     vi.mocked(RemoteTEESignerClient.connect).mockResolvedValueOnce(signer)
 
@@ -124,10 +124,8 @@ describe("resolveTeeSigner", () => {
     const result = await resolveTeeSigner(
       baseArgs({
         bridgeContext: ctx,
-        env: {
-          TEE_BACKEND: "remote",
-          TEE_ENCLAVE_HTTP_URL: "http://enclave/rpc",
-        },
+        enclaveUrl: "http://enclave/rpc",
+        env: { TEE_BACKEND: "remote" },
       }),
     )
 
@@ -142,10 +140,21 @@ describe("resolveTeeSigner", () => {
     expect(LocalTEESignerClient.fromEnv).not.toHaveBeenCalled()
   })
 
-  it("throws when TEE_BACKEND=remote AND TEE_ENCLAVE_HTTP_URL is unset", async () => {
+  it("throws when TEE_BACKEND=remote AND no manifest tuple supplied an enclave URL", async () => {
     await expect(
       resolveTeeSigner(baseArgs({ env: { TEE_BACKEND: "remote" } })),
-    ).rejects.toThrow(/TEE_ENCLAVE_HTTP_URL/)
+    ).rejects.toThrow(/oxide manifest tuple/)
+  })
+
+  it("ignores a legacy TEE_ENCLAVE_HTTP_URL env var (no longer read)", async () => {
+    await expect(
+      resolveTeeSigner(
+        baseArgs({
+          env: { TEE_BACKEND: "remote", TEE_ENCLAVE_HTTP_URL: "http://stale/rpc" },
+        }),
+      ),
+    ).rejects.toThrow(/oxide manifest tuple/)
+    expect(RemoteTEESignerClient.connect).not.toHaveBeenCalled()
   })
 
   it("throws when TEE_BACKEND=remote AND the L2 bridge address is unresolved (placeholder)", async () => {
@@ -153,7 +162,8 @@ describe("resolveTeeSigner", () => {
       resolveTeeSigner(
         baseArgs({
           l2BridgeIsPlaceholder: true,
-          env: { TEE_BACKEND: "remote", TEE_ENCLAVE_HTTP_URL: "http://e/rpc" },
+          enclaveUrl: "http://e/rpc",
+          env: { TEE_BACKEND: "remote" },
         }),
       ),
     ).rejects.toThrow(/L2 bridge address to be resolved/)
@@ -166,9 +176,9 @@ describe("resolveTeeSigner", () => {
 
     const result = await resolveTeeSigner(
       baseArgs({
+        enclaveUrl: "http://e/rpc",
         env: {
           TEE_BACKEND: "remote",
-          TEE_ENCLAVE_HTTP_URL: "http://e/rpc",
           TEE_GRUMPKIN_SK: "0x01",
         },
       }),
@@ -184,9 +194,9 @@ describe("resolveTeeSigner", () => {
     await expect(
       resolveTeeSigner(
         baseArgs({
+          enclaveUrl: "http://e/rpc",
           env: {
             TEE_BACKEND: "remote",
-            TEE_ENCLAVE_HTTP_URL: "http://e/rpc",
             TEE_SECP_SK: "0x02",
           },
         }),

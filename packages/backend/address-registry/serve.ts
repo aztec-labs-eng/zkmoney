@@ -5,6 +5,7 @@ import type { ContractInfoByVersion } from "../src/deploy.types.js"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
+// Before deploying, refresh oxide-owned addresses (fail-closed): pnpm sync — see sync-from-oxide.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
 
 function serve() {

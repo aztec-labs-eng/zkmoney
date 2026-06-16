@@ -21,14 +21,34 @@ function malformedResponse(status = 200): Response {
   } as unknown as Response
 }
 
-// Two-step registry fetch: latest.json → <version>.json.
-function mockRegistry(version: string, token: string) {
+const L2_TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
+const PORTAL = "0xd0f9d0c24acd6374a654c61cb2662e6250cdb4f1"
+
+// A full, valid `current` tuple — the faucet now shares the runtime's strict
+// `extractOxideEnvTuple`, which validates every load-bearing field (timestamp,
+// portal, token, l2Token, enclaveUrl), not just `token`.
+function currentTuple(overrides: Record<string, unknown> = {}) {
+  return {
+    version: "v4",
+    timestamp: "2026-06-12T19:38:53.989Z",
+    portal: PORTAL,
+    token: SEED_TOKEN,
+    l2Token: L2_TOKEN,
+    enclaveUrl: "http://3.80.68.113:8080/rpc",
+    ...overrides,
+  }
+}
+
+// Single-GET oxide manifest fetch: staging.json → versions.v4.current tuple.
+function mockManifest(overrides: Record<string, unknown> = {}, stream = "v4") {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string) => {
-      if (url.endsWith("latest.json")) return jsonResponse({ version })
-      if (url.endsWith(`${version}.json`)) {
-        return jsonResponse({ l1Addresses: { testnet: { token } } })
+      if (url.endsWith("staging.json")) {
+        return jsonResponse({
+          schemaVersion: "2",
+          versions: { [stream]: { current: currentTuple(overrides) } },
+        })
       }
       throw new Error(`unexpected url ${url}`)
     }),
@@ -38,86 +58,48 @@ function mockRegistry(version: string, token: string) {
 describe("resolveTokenAddress", () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it("returns the lowercased address from the registry pair", async () => {
-    mockRegistry("0.0.1", SEED_TOKEN)
+  it("returns the lowercased address from the manifest's pinned stream", async () => {
+    mockManifest()
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
   })
 
-  it("returns whatever address the registry publishes (no pinned allowlist)", async () => {
+  it("returns whatever address the manifest publishes (no pinned allowlist)", async () => {
     const rotated = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
-    mockRegistry("0.0.2", rotated)
+    mockManifest({ token: rotated })
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(rotated)
   })
 
-  it("accepts a mixed-case registry address and normalizes it", async () => {
-    mockRegistry("0.0.1", SEED_TOKEN.toUpperCase().replace("0X", "0x"))
+  it("accepts a mixed-case manifest address and normalizes it", async () => {
+    mockManifest({ token: SEED_TOKEN.toUpperCase().replace("0X", "0x") })
     const { resolveTokenAddress } = await import("./registry")
     expect(await resolveTokenAddress()).toBe(SEED_TOKEN)
   })
 
-  it("throws when latest.json is missing .version", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({})))
+  it("throws when the pinned stream is absent from the manifest", async () => {
+    mockManifest({}, "vtest")
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow(
-      "registry latest.json version is missing or malformed",
-    )
+    await expect(resolveTokenAddress()).rejects.toThrow(/no entry for pinned version/)
   })
 
-  it.each(["../x", "0.0.1-rc.1", "0.0", ".."])(
-    "throws when .version is malformed: %s",
-    async (version) => {
-      vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({ version })))
-      const { resolveTokenAddress } = await import("./registry")
-      await expect(resolveTokenAddress()).rejects.toThrow(
-        "registry latest.json version is missing or malformed",
-      )
-    },
-  )
-
-  it("throws when latest.json GET returns 5xx", async () => {
+  it("throws when the manifest GET returns 5xx", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => jsonResponse({}, false, 503)))
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow("latest.json fetch failed: HTTP 503")
+    await expect(resolveTokenAddress()).rejects.toThrow("oxide manifest fetch failed: HTTP 503")
   })
 
-  it("throws when latest.json returns malformed JSON", async () => {
+  it("throws when the manifest returns malformed JSON", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => malformedResponse()))
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow("latest.json returned malformed JSON")
-  })
-
-  it("throws when <version>.json GET returns 4xx/5xx", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) =>
-        url.endsWith("latest.json") ? jsonResponse({ version: "0.0.1" }) : jsonResponse({}, false, 500),
-      ),
-    )
-    const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow("registry 0.0.1.json fetch failed: HTTP 500")
-  })
-
-  it("throws when <version>.json returns malformed JSON", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (url: string) =>
-        url.endsWith("latest.json") ? jsonResponse({ version: "0.0.1" }) : malformedResponse(),
-      ),
-    )
-    const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow("registry 0.0.1.json returned malformed JSON")
+    await expect(resolveTokenAddress()).rejects.toThrow("oxide manifest returned malformed JSON")
   })
 
   it("throws when the token field is missing or not a 20-byte hex address", async () => {
-    mockRegistry("0.0.1", "0x1234")
+    mockManifest({ token: "0x1234" })
     const { resolveTokenAddress } = await import("./registry")
-    await expect(resolveTokenAddress()).rejects.toThrow(
-      "registry 0.0.1.json missing l1Addresses.testnet.token",
-    )
+    await expect(resolveTokenAddress()).rejects.toThrow(/token is missing or malformed/)
   })
-
 })
 
 // Build minimal Vercel req/res doubles.

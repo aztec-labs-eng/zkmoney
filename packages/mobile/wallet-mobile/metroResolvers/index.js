@@ -188,10 +188,13 @@ const createCustomResolver = (defaultResolver) => {
       "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
       "@obsidion/l1-bridge-impl": "../../../l1-bridge/src/index.ts",
       // @obsidion/core subpath exports — leaf workspace package with no
-      // mobile-specific override needed. Map both subpaths to source so
+      // mobile-specific override needed. Map all subpaths to source so
       // Metro doesn't fall through to the package.json exports map (dist/).
+      // `oxide` is reached transitively via @obsidion/contracts'
+      // OxideEnvRegistryClient (the canonical manifest extractor).
       "@obsidion/core/types": "../../../core/src/types/index.ts",
       "@obsidion/core/constants": "../../../core/src/constants/index.ts",
+      "@obsidion/core/oxide": "../../../core/src/oxide/index.ts",
     }
     if (obsidionPackages[moduleName]) {
       const resolved = path.resolve(__dirname, obsidionPackages[moduleName])

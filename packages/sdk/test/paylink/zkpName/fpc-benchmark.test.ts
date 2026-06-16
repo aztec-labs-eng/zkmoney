@@ -118,7 +118,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     // ── 3. Token from sandbox, patch+compile paylink ──
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
-    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
 
@@ -160,7 +160,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     receiverTokenService = await TokenService.create(
       receiverWallet,
       recipientAccount,
-      "USDC",
       token,
       teeSigner,
     )

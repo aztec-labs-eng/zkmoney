@@ -10,7 +10,7 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { Gas, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { stubSimulateTx } from "../utils/stubSimulateTx.js"
 
@@ -47,10 +47,7 @@ function deferred<T>(): {
  * Used to wait for the wallet's `sendTx` to reach a known synchronous seam
  * (e.g. `pxe.proveTx` having been called) without artificial timing.
  */
-async function settleUntil(
-  predicate: () => boolean,
-  maxTicks = 20,
-): Promise<void> {
+async function settleUntil(predicate: () => boolean, maxTicks = 20): Promise<void> {
   for (let i = 0; i < maxTicks; i++) {
     if (predicate()) return
     await Promise.resolve()
@@ -86,12 +83,16 @@ function buildStubWallet(opts?: {
   const stubProvenTx = {
     getOffchainEffects: () => [],
     publicInputs: {
+      gasUsed: Gas.empty(),
       constants: { anchorBlockHeader: { globalVariables: { timestamp: 0 } } },
     },
     toTx: async () => stubTx,
   }
 
   const stubPxe: any = {
+    // Manual-sync discipline: wallet sync points call `pxe.sync()` (patched
+    // @aztec/pxe). Stubs provide a no-op so wallet methods can run.
+    sync: vi.fn(async () => {}),
     proveTx: vi.fn(async () => {
       if (opts?.proveTxThrowsSync) throw opts.proveTxThrowsSync
       const d = deferred<any>()
@@ -122,7 +123,7 @@ function buildStubWallet(opts?: {
     walletFeePaymentMethod: undefined,
     accountFeePaymentMethodOptions: 0,
   }))
-  ;(wallet as any).simulateTx = stubSimulateTx
+  ;(wallet as any).simulateTxAssumingSynced = stubSimulateTx
   ;(wallet as any).getAccountFromAddress = vi.fn(async () => ({
     createTxExecutionRequest: vi.fn(async () => ({ _stub: "txRequest" })),
   }))

@@ -87,7 +87,6 @@ const EXPECTED_DEPLOYED: ContractName[] = [
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.emailRegistry,
-  DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.assertedToken,
 ]
 

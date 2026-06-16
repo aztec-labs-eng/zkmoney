@@ -25,6 +25,7 @@ import {
   type ITEESigner,
 } from "./tee/index.js"
 import type { BridgeContext } from "@oxide/oxide-lib/types.js"
+import type { OxideEnvProfile, OxideEnvTuple } from "@obsidion/core/types"
 import { EthAddress } from "@aztec/foundation/eth-address"
 import {
   ContractService,
@@ -62,6 +63,11 @@ export interface ResolveTeeSignerArgs {
   /** Whether the resolved `l2Bridge` is the placeholder
    *  (`AztecAddress.ZERO`); used to gate the remote path. */
   l2BridgeIsPlaceholder: boolean
+  /** Enclave /rpc endpoint from the oxide manifest tuple — REQUIRED for the
+   *  remote path. No env var anymore: the enclave IP rolls on every oxide
+   *  redeploy, so it must come from the same tuple snapshot as
+   *  `portalAddress` (attestation couples the two). */
+  enclaveUrl?: string
   /** Logger for the chosen-path INFO line. */
   logger: Logger
   /** Env source. Defaults to `process.env`; tests inject. */
@@ -82,9 +88,10 @@ export interface ResolveTeeSignerArgs {
  *     became dead code when oxide commit 38f4ee0 dropped Grumpkin Schnorr
  *     signing from the enclave.
  *   - `TEE_BACKEND=remote` → `RemoteTEESignerClient.connect(...)`.
- *     Requires `TEE_ENCLAVE_HTTP_URL` AND a resolved `L2_BRIDGE_ADDRESS`
- *     (not the placeholder) — remote `withBridgeContext` is
- *     non-rebindable, so the context must be final before construction.
+ *     Requires `args.enclaveUrl` (resolved from the oxide manifest tuple —
+ *     no env var; the IP rolls on every oxide redeploy) AND a resolved
+ *     `L2_BRIDGE_ADDRESS` (not the placeholder) — remote `withBridgeContext`
+ *     is non-rebindable, so the context must be final before construction.
  *     Rejects `TEE_SECP_SK` being set alongside (mixed signals).
  *     Warns on `TEE_GRUMPKIN_SK` being set (now-obsolete; remote enclave
  *     supplies its own identity regardless).
@@ -100,6 +107,7 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
     l1Chain,
     portalAddress,
     l2BridgeIsPlaceholder,
+    enclaveUrl,
     logger,
     env = process.env,
   } = args
@@ -113,16 +121,19 @@ export async function resolveTeeSigner(args: ResolveTeeSignerArgs): Promise<ITEE
   if (backend !== "local" && backend !== "remote") {
     throw new Error(
       `TEE_BACKEND must be "local" or "remote" (got "${backendRaw}"). ` +
-        `Default is "local"; set "remote" + TEE_ENCLAVE_HTTP_URL to use the oxide enclave.`,
+        `Default is "local"; set "remote" to use the oxide enclave (its URL ` +
+        `resolves at runtime from the oxide env-registry manifest).`,
     )
   }
 
   if (backend === "remote") {
-    const url = (env.TEE_ENCLAVE_HTTP_URL ?? "").trim()
+    const url = (enclaveUrl ?? "").trim()
     if (!url) {
       throw new Error(
-        `TEE_BACKEND=remote requires TEE_ENCLAVE_HTTP_URL to be set ` +
-          `(e.g. http://54.235.34.228:8080/rpc for testnet).`,
+        `TEE_BACKEND=remote requires an oxide manifest tuple (live or cached) to supply the ` +
+          `enclave URL — none resolved. Check manifest reachability and the profile selection ` +
+          `(OXIDE_ENV_REGISTRY_URL + OXIDE_VERSION env pair, else the OXIDE_ENV_PROFILES ` +
+          `default for this network in @obsidion/core).`,
       )
     }
     if (l2BridgeIsPlaceholder) {
@@ -232,6 +243,18 @@ export interface RelayerBackendConfig {
    *  in tests). If omitted, falls back to `LocalTEESignerClient.fromEnv` which
    *  requires `TEE_GRUMPKIN_SK` and `TEE_SECP_SK` env vars. */
   teeSigner?: ITEESigner
+  /** Address-registry URL for the inner ContractService. Falls back to
+   *  process.env.ADDRESS_REGISTRY_URL for callers (tests/scripts) that rely
+   *  on env config; app.ts passes its resolved config value. */
+  addressRegistryUrl?: string
+  /** Oxide env-profile override for the inner ContractService (deployment-level
+   *  selection via OXIDE_ENV_REGISTRY_URL/OXIDE_VERSION; see manifestRoll.ts). */
+  oxideEnvProfile?: OxideEnvProfile | null
+  /** The oxide tuple the caller's boot reads were derived from (app.ts reads
+   *  portal/token/l2 through the overlay, then hands the SAME tuple here).
+   *  Supplies the remote signer's enclave URL and is asserted against this
+   *  instance's resolved tuple so one boot can never mix snapshots (R3). */
+  oxideTupleSnapshot?: OxideEnvTuple
 }
 
 export interface RelayerBackendResult {
@@ -242,6 +265,11 @@ export interface RelayerBackendResult {
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
   store: IRelayerStore
+  /** Present only on the remote TEE path: swap the signer to a new enclave
+   *  URL (same bridgeContext — valid ONLY for enclaveUrl/pcr0-only rolls;
+   *  portal/l2Token rolls must drain-and-exit instead). Reaches both the
+   *  claim and withdraw paths via BridgeService.setTeeSigner. */
+  reconnectRemoteTeeSigner?: (enclaveUrl: string) => Promise<void>
 }
 
 export async function createRelayerBackend(
@@ -317,8 +345,9 @@ export async function createRelayerBackend(
     {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
+      ...(config.oxideEnvProfile !== undefined ? { oxideEnvProfile: config.oxideEnvProfile } : {}),
     },
-    process.env.ADDRESS_REGISTRY_URL,
+    config.addressRegistryUrl ?? process.env.ADDRESS_REGISTRY_URL,
   )
   // app.ts fetches the registry then resetInstance()s the singleton, so this
   // fresh instance starts EMPTY. Load the full registry now — resolvePasswordFpc
@@ -327,14 +356,38 @@ export async function createRelayerBackend(
   // because they run after this fetch.
   await contractService.fetchAddressesForRegistry()
 
-  // Override contract addresses from config (registry may have stale addresses)
+  // One tuple per boot (R3): the portal/token/l2 values in `config` were read
+  // through the FIRST ContractService instance's overlay (app.ts) and arrive
+  // here alongside that instance's tuple snapshot. This fresh instance
+  // re-resolves the manifest (its in-memory storage has no cache); if it
+  // applied a DIFFERENT tuple, the boot would mix snapshots — abort instead
+  // (app.ts's bounded retry, then the supervisor, re-resolves consistently).
+  // A null live tuple (manifest blipped between the two fetches) is fine:
+  // the snapshot stays authoritative for this boot.
+  if (config.oxideTupleSnapshot) {
+    const oxideClient = contractService.getOxideClient()
+    await oxideClient?.initialize()
+    const live = oxideClient?.getCurrentTuple()
+    if (
+      live &&
+      (live.portal !== config.oxideTupleSnapshot.portal ||
+        live.l2Token !== config.oxideTupleSnapshot.l2Token ||
+        live.enclaveUrl !== config.oxideTupleSnapshot.enclaveUrl)
+    ) {
+      throw new Error(
+        `oxide manifest tuple changed during boot (snapshot ts ${config.oxideTupleSnapshot.timestamp} ` +
+          `vs live ts ${live.timestamp}) — boot-time roll; aborting so the retry/supervisor ` +
+          `re-resolves one consistent snapshot.`,
+      )
+    }
+  }
+
+  // Override contract addresses from config (registry may have stale addresses).
+  // Token and bridge are the same consolidated assertedToken contract — the
+  // legacy separate "USDC" registry write is gone with that contract identity.
   if (config.l2BridgeAddress) {
     await storage.setContractAddress("assertedToken", config.l2BridgeAddress)
     logger.info(`Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
-  }
-  if (config.l2TokenAddress) {
-    await storage.setContractAddress("USDC", config.l2TokenAddress)
-    logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
   // testnet+ pays L2 claim fees via the PasswordFPC (fail closed — never the drainable
@@ -414,6 +467,7 @@ export async function createRelayerBackend(
     portalAddress: config.portalAddress,
     l2BridgeIsPlaceholder:
       !config.l2BridgeAddress || config.l2BridgeAddress.equals(l2BridgePlaceholder),
+    enclaveUrl: config.oxideTupleSnapshot?.enclaveUrl,
     logger,
   })
 
@@ -424,6 +478,28 @@ export async function createRelayerBackend(
     teeSigner,
     relayerAccount as BaseAccount,
   )
+
+  // Remote path only: in-place signer swap for enclaveUrl/pcr0-only rolls.
+  // The bridgeContext is the SAME (portal/l2Bridge/rollupVersion unchanged by
+  // definition of a reconnect-class roll); the fresh connect re-verifies the
+  // new enclave's attestation against the on-chain portal binding.
+  let reconnectRemoteTeeSigner: ((enclaveUrl: string) => Promise<void>) | undefined
+  if ((process.env.TEE_BACKEND ?? "").trim() === "remote" && !config.teeSigner) {
+    reconnectRemoteTeeSigner = async (newEnclaveUrl: string) => {
+      const viemClient = createPublicClient({
+        chain: config.l1Chain,
+        transport: http(config.l1RpcUrl, { timeout: 10_000 }),
+      })
+      const signer = await RemoteTEESignerClient.connect(
+        newEnclaveUrl,
+        draftBridgeContext,
+        viemClient as any,
+        config.portalAddress,
+      )
+      await bridgeService.setTeeSigner(signer)
+      logger.info(`Remote TEE signer reconnected at ${newEnclaveUrl}`)
+    }
+  }
 
   // Register L2 contract artifacts on PXE so public function simulation works.
   // When the relayer processes a sweep, the PXE needs to resolve public_dispatch
@@ -448,7 +524,9 @@ export async function createRelayerBackend(
   if (config.l2TokenAddress) {
     try {
       const tokenAddr = config.l2TokenAddress!
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+      const tokenArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.assertedToken,
+      )
       const tokenInstance = await aztecNode.getContract(tokenAddr)
       if (tokenInstance) {
         await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
@@ -475,5 +553,6 @@ export async function createRelayerBackend(
     sponsoredFeePaymentMethod,
     contractService,
     store,
+    reconnectRemoteTeeSigner,
   }
 }

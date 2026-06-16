@@ -66,8 +66,11 @@ export {
   ObsidionStealthResolverAbi,
 } from "./contracts/index.js"
 
-// Deployment utilities
+// Deployment utilities. deployStealthDepositFactory is the PRODUCTION deploy
+// surface (the only obsidion-owned L1 contract); the full-stack helpers are
+// local/test harness only — token + portal are oxide-owned on shared networks.
 export {
+  deployStealthDepositFactory,
   deployBridgeContracts,
   deployBridgeContractsWithRealNitro,
   initializePortal,
