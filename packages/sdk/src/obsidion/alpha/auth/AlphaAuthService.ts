@@ -29,24 +29,44 @@ export interface AlphaAuthService {
   getDerivedKey(domain: string): Promise<Uint8Array>
 
   /**
-   * Create a new passkey credential and persist the MSK.
-   * Returns an auth provider plus credential metadata for AccountStorage.
+   * Create a new signing credential and return the MSK bound to it.
+   *
+   * The implementation OWNS the MSK's origin — callers never supply one:
+   * - Mobile derives it from the credential's WebAuthn PRF output (and
+   *   throws when the authenticator doesn't support PRF), so the secret is
+   *   always regenerable from the passkey itself.
+   * - The test-mode service mints a random MSK internally (no credential
+   *   exists to derive from) — test-only.
+   *
+   * Rotation: when an MSK is already cached (signing-key recovery), the
+   * existing MSK is kept and returned; the new credential only replaces
+   * the signer. Rotation callers MUST warm the MSK cache first (via
+   * `getSecretKey()`) — a cold cache always means a fresh account.
    */
   createPasskey(
-    secretKey: string,
     accountName: string,
     updateStatus?: (status: string) => void,
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
     pubkey: string // hex-encoded x||y (64 bytes = 128 hex chars)
+    /** The MSK the implementation derived and persisted. */
+    secretKey: Fr
   }>
 
   /**
-   * Recover an existing passkey and retrieve the MSK.
+   * Recover an existing passkey and regenerate the MSK from it.
    * Returns an auth provider, the secret key, and credential metadata.
+   *
+   * The MSK MUST be regenerated from the credential itself (WebAuthn PRF
+   * with the fixed salt on mobile) — never from local state alone — so
+   * login works wherever the credential is available.
+   *
+   * When `credentialId` is provided, implementations MUST constrain the
+   * platform authenticator to that credential (WebAuthn `allowCredentials`)
+   * so the OS sheet doesn't offer unrelated passkeys.
    */
-  recoverPasskey(): Promise<{
+  recoverPasskey(credentialId?: string): Promise<{
     authProvider: AlphaAuthProvider
     secretKey: Fr
     credentialId: string

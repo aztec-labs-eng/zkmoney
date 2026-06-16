@@ -69,8 +69,7 @@ export const IS_SIMULATOR = !Device.isDevice
  * Implicitly true on the simulator (App Attest doesn't work there at all).
  * Set `EXPO_PUBLIC_USE_SPONSOR_FPC=true` in `.env` to enable on device.
  */
-export const USE_SPONSOR_FPC =
-  IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
+export const USE_SPONSOR_FPC = IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
 
 export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
 
@@ -94,7 +93,9 @@ export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_S
 // the phone at itself. Testnet leaves "" so the SDK default registry applies.
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(
   (process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "") ||
-    (NETWORK === Network.SANDBOX ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses` : ""),
+    (NETWORK === Network.SANDBOX
+      ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
+      : ""),
 )
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
@@ -102,8 +103,12 @@ export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? ""
 // URL, so no toDeviceUrl. Bundled default points at the live Vercel deploy;
 // override via EXPO_PUBLIC_FAUCET_URL, or set to "" to hide the in-app "Dev
 // faucet" row (see AddFundsSheetNative).
-export const FAUCET_URL =
-  process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
+export const FAUCET_URL = process.env.EXPO_PUBLIC_FAUCET_URL ?? "https://obsidion-faucet.vercel.app"
+
+// External waitlist signup, opened from the onboarding "Join waitlist" button
+// (shown to users without an X-handle-claimed usertag). TODO: point at the real
+// waitlist URL once it exists; override via EXPO_PUBLIC_WAITLIST_URL.
+export const WAITLIST_URL = process.env.EXPO_PUBLIC_WAITLIST_URL ?? "https://zk.money"
 
 // The TEE enclave URL is intentionally NOT config: the enclave IP rolls on
 // every oxide redeploy, so a bundle-inlined value goes stale by design. It is
@@ -141,13 +146,13 @@ export const RELAYER_HEADERS: Record<string, string> = RELAYER_CLIENT_SECRET
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
-    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
+    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL)
+    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
-    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
+    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL)
+    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
 )
 
 // Set on process.env so SDK constants pick them up
@@ -190,7 +195,11 @@ const ALLOW_DEV_MANIFEST_IN_RELEASE =
 // installed copy would silently start reading the wrong environment. Flip the
 // OXIDE_ENV_PROFILES constant to staging.json at cutover; until then, release
 // builds crash loudly here instead of shipping the time bomb.
-if (!__DEV__ && !ALLOW_DEV_MANIFEST_IN_RELEASE && oxideEnvProfile?.manifestUrl.includes("dev.json")) {
+if (
+  !__DEV__ &&
+  !ALLOW_DEV_MANIFEST_IN_RELEASE &&
+  oxideEnvProfile?.manifestUrl.includes("dev.json")
+) {
   throw new Error(
     `Release build resolves the oxide manifest to ${oxideEnvProfile.manifestUrl} — ` +
       "dev.json must never ship in a released binary. Pin staging.json in " +
@@ -248,10 +257,10 @@ export const PROFILE_REFERRAL = {
 } as const
 
 export const PROFILE_EXTERNAL_URLS: Record<OpenExternalUrlKind, string> = {
-  twitter: "https://twitter.com/obsidionlabs",
+  "twitter": "https://twitter.com/obsidionlabs",
   "app-store": "https://apps.apple.com/app/obsidion",
-  support: "https://obsidion.xyz/support",
+  "support": "https://obsidion.xyz/support",
   "report-bug": "https://github.com/obsidionlabs/obsidion-wallet/issues",
   "suggest-feature": "https://obsidion.xyz/feedback",
-  about: "https://obsidion.xyz/about",
+  "about": "https://obsidion.xyz/about",
 }

@@ -9,6 +9,7 @@ import {
   hydrateCurrentWalletIdentity,
 } from "./currentWalletIdentity"
 import { UserProfileStorage } from "./UserProfileStorage"
+import { PasskeyIdentityMapStore } from "../platform/passkey/PasskeyIdentityMapStore"
 import {
   CurrentWalletIdentity,
   PersistedUserProfile,
@@ -88,7 +89,13 @@ export function UserProfileProvider({ children, securityLevelOverride }: UserPro
     })
 
     void (async () => {
-      await hydrateCurrentWalletIdentity({ l2Address, storage, tagService })
+      await hydrateCurrentWalletIdentity({
+        l2Address,
+        storage,
+        tagService,
+        keychainTagResolver: async (addr) =>
+          (await PasskeyIdentityMapStore.get().findByL2Address(addr))?.usertag ?? null,
+      })
     })()
 
     return () => {

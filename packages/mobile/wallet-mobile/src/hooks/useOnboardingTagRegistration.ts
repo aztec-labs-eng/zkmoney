@@ -1,6 +1,6 @@
 import { useCallback } from "react"
 import assert from "assert"
-import { TagService, useAccountContext, useAztecContext } from "@obsidion/front-core"
+import { TagService, normalizeTag, useAccountContext, useAztecContext } from "@obsidion/front-core"
 import {
   deriveStealthKeys,
   deriveRefundBaseKeys,
@@ -10,6 +10,7 @@ import {
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../config"
 import { XmtpIdentityService } from "../backend/xmtp/XmtpIdentityService"
 import { recordCurrentWalletIdentityTag } from "../profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../platform/passkey/passkeyIdentityMapping"
 import { computeRegisterMessage, signTagRegistration } from "../utils/tagAuth"
 import { TagAttestService } from "../platform/TagAttestService"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
@@ -18,12 +19,21 @@ export type OnboardingTagRegistrationResult =
   | { status: "registered"; tag: string }
   | { status: "taken" }
 
+/** Minimal account shape needed for registration — lets callers pass a freshly
+ * created account before the context state has propagated to this closure. */
+interface RegistrationAccount {
+  getAddress(): { toString(): string }
+}
+
 export function useOnboardingTagRegistration() {
   const { obsidionAccount, getSecretKey } = useAccountContext()
   const { rollupAddress } = useAztecContext()
 
   return useCallback(
-    async (tag: string): Promise<OnboardingTagRegistrationResult> => {
+    async (
+      tag: string,
+      accountOverride?: RegistrationAccount,
+    ): Promise<OnboardingTagRegistrationResult> => {
       const tagService = new TagService(ENS_GATEWAY_URL)
       const lookup = await tagService.lookupTag(tag)
       if (lookup.exists) {
@@ -33,7 +43,8 @@ export function useOnboardingTagRegistration() {
       const secretKey = await getSecretKey()
       if (!secretKey) throw new Error("Secret key not available")
 
-      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+      const account: RegistrationAccount | undefined = accountOverride ?? obsidionAccount
+      const l2Address = account?.getAddress().toString() ?? ""
       if (!l2Address) throw new Error("Account address not available")
 
       const xmtpIdentityService = new XmtpIdentityService()
@@ -97,6 +108,7 @@ export function useOnboardingTagRegistration() {
         stealthKeys,
       )
       await recordCurrentWalletIdentityTag({ l2Address, tag })
+      await recordPasskeyIdentityMapping({ l2Address, usertag: normalizeTag(tag) })
 
       return { status: "registered", tag }
     },
