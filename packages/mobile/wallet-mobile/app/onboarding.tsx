@@ -43,6 +43,9 @@ export default function OnboardingScreen() {
   const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
   // Survives a failed tag claim so retrying "Let's go" skips passkey creation.
   const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
+  // Synchronous re-entry guard for the create flow — `phase` is async React state,
+  // so a fast double-tap could otherwise start two creates.
+  const inFlightCreateRef = useRef(false)
   // Which dispatch the next fresh create uses; set by the create affordances
   // ("Let's go" → combined on iOS 26.4+ else platform; the YubiKey button →
   // forced security-key). The actual authenticator type is detected from the
@@ -109,6 +112,11 @@ export default function OnboardingScreen() {
   // attempt (passkey created, claim failed) resumes through accountRef instead
   // of minting a second passkey.
   const startCreationFlow = useCallback(async () => {
+    // Synchronous re-entry guard: `phase` is async React state, so two fast taps
+    // could both pass the handlers' phase check and start two creates (two passkeys
+    // + a clobbered single-slot warning-gate resolver). Fence them deterministically.
+    if (inFlightCreateRef.current) return
+    inFlightCreateRef.current = true
     setErrorMessage("")
     try {
       let account = accountRef.current
@@ -184,6 +192,8 @@ export default function OnboardingScreen() {
       const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
       setErrorMessage(err instanceof Error ? err.message : fallback)
       setPhase("idle")
+    } finally {
+      inFlightCreateRef.current = false
     }
   }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
 

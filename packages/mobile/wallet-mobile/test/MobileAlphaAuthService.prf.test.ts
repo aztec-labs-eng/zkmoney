@@ -477,5 +477,36 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(result.authenticatorType).toBe("security-key")
       expect(result.expectedAddress).toBeUndefined()
     })
+
+    it("PICKER preserves the pre-assertion anchor when the post-assertion lookup misses (Codex MUST-FIX)", async () => {
+      // A picker recover (credentialId supplied) whose second lookup (by resolvedId)
+      // transiently fails must NOT lose its expectedAddress and slip into the
+      // no-anchor security-key commit. inputEntry (by credentialId) is the anchor.
+      identityMapLookupMock
+        .mockResolvedValueOnce({
+          authenticatorType: "security-key",
+          prfSlot: "first",
+          l2Address: "0xanchor",
+          isMskRoot: true,
+          pubkey: "cc".repeat(64),
+        })
+        .mockResolvedValueOnce(null) // resolvedId lookup misses transiently
+      recoverWebauthnCredentialMock.mockResolvedValue({
+        id: "recovered-credential-id",
+        publicKey: "0x" + "bb".repeat(64),
+        userHandle: "0x",
+        prfOutputs: { first: PRF_BYTES },
+        authenticatorType: "security-key",
+      })
+      const svc = new MobileAlphaAuthService()
+
+      const result = await svc.recoverPasskey("input-cred")
+
+      // The anchor (and its slot/type) survive the missed second lookup → R10 still
+      // has an address to verify against; no slide into the no-anchor commit.
+      expect(result.expectedAddress).toBe("0xanchor")
+      expect(result.preferredSlot).toBe("first")
+      expect(result.authenticatorType).toBe("security-key")
+    })
   })
 })

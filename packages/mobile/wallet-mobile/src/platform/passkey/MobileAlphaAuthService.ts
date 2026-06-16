@@ -353,7 +353,17 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     } catch {
       // tolerated
     }
-    if (entry?.isMskRoot === false) {
+    // PICKER ANCHOR: when a credentialId was supplied (account-picker), the
+    // pre-assertion `inputEntry` (looked up by that credentialId) is the
+    // authoritative anchor. The forced allowCredentials dispatch makes resolvedId
+    // === credentialId, so the post-assertion lookup should match — but if it
+    // transiently fails (the read above tolerates errors) or the id normalizes
+    // differently, fall back to inputEntry so a PICKER recovery NEVER loses its
+    // expectedAddress and slips into the no-anchor security-key commit. For
+    // fresh-discovery (no credentialId) inputEntry is null, so this is just `entry`.
+    const anchorEntry = entry ?? inputEntry
+
+    if (anchorEntry?.isMskRoot === false) {
       // A rotated signing credential's PRF does not reproduce the account MSK.
       throw new Error(
         "This passkey was a rotated signing credential, not the wallet's root. " +
@@ -365,7 +375,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // ceremony reported one (combined get / forced get), they MUST agree — a mismatch
     // means the wrong key (or a native/class plumbing bug) and must not commit.
     const detected = credential.authenticatorType
-    if (entry?.authenticatorType && detected && detected !== entry.authenticatorType) {
+    if (anchorEntry?.authenticatorType && detected && detected !== anchorEntry.authenticatorType) {
       throw new Error(
         "Recovered credential class does not match the persisted authenticator type — " +
           "refusing to commit (wrong key?).",
@@ -374,7 +384,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     // Authoritative type: the persisted record (written at create), else the detected
     // class (fresh discovery with no synced entry), else platform. Drives the ongoing
     // signer dispatch and the no-anchor commit guard in useAccount.
-    const authenticatorType = entry?.authenticatorType ?? detected ?? "platform"
+    const authenticatorType = anchorEntry?.authenticatorType ?? detected ?? "platform"
 
     const pubHex = credential.publicKey.startsWith("0x")
       ? credential.publicKey.slice(2)
@@ -417,10 +427,10 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       credentialId: resolvedId,
       pubkey: pubkeyBuf.toString("hex"),
       candidates,
-      preferredSlot: entry?.prfSlot ?? "first",
-      hasPersistedSlot: !!entry?.prfSlot,
+      preferredSlot: anchorEntry?.prfSlot ?? "first",
+      hasPersistedSlot: !!anchorEntry?.prfSlot,
       candidateSource: "webauthn",
-      expectedAddress: entry?.l2Address,
+      expectedAddress: anchorEntry?.l2Address,
       authenticatorType,
     }
   }
