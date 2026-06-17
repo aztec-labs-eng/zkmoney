@@ -1,6 +1,6 @@
 /**
  * Test utility for email registry admin operations (deploy, add JWKs/AUDs).
- * Uses direct contract calls — no EmailRegistryServer import needed.
+ * Uses direct contract calls — no OidcKeyRegistryServer import needed.
  */
 import { Contract, BatchCall } from "@aztec/aztec.js/contracts"
 import type { Account } from "@aztec/aztec.js/account"

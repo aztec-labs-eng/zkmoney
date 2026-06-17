@@ -42,7 +42,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
+import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
@@ -76,7 +76,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let emailRegistryAddress: AztecAddress
+  let oidcKeyRegistryAddress: AztecAddress
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
@@ -146,22 +146,22 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     // Deploy email registry via server (same pattern as happy-path-zk)
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     emailRegistryInstance = (await node.getContract(
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
 
@@ -169,7 +169,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       emailRegistryServer,
       contractService,
       wallet,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       emailRegistryArtifact,
       deployerAccount,
       fixture,
@@ -178,7 +178,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // Patch PaylinkEmail (zkJWT variant) with actual token + registry addresses and recompile.
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
+      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)
@@ -198,7 +198,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       senderAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       undefined,
       teeSigner,
     )
@@ -238,7 +238,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       undefined,
       teeSigner,
     )
@@ -290,7 +290,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           amount: 1000000n,
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
@@ -395,7 +395,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           amount: 1000000n,
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
           vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
           until_claimable: BigInt((await getChainTimestamp(node)) + 86500),

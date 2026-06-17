@@ -1,15 +1,15 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractService, DEFAULT_CONTRACTS, EmailRegistryService } from "@obsidion/sdk"
+import { ContractService, DEFAULT_CONTRACTS, OidcKeyRegistryService } from "@obsidion/sdk"
 import { NetworkStorage } from "src/core"
 import { useAccountContext } from "./useAccountContext"
 import { useAztecContext } from "./useAztecContext"
 
 interface PaylinkRegistryContextProps {
   registryUrl: string
-  emailRegistryService: EmailRegistryService | null
-  emailRegistryAddress: AztecAddress | null
+  oidcKeyRegistryService: OidcKeyRegistryService | null
+  oidcKeyRegistryAddress: AztecAddress | null
   paylinkStorageUrl?: string
 }
 
@@ -32,10 +32,10 @@ export const PaylinkRegistryProvider = ({
 }) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
+  const [oidcKeyRegistryService, setOidcKeyRegistryService] = useState<OidcKeyRegistryService | null>(
     null,
   )
-  const [emailRegistryAddress, setEmailRegistryAddress] = useState<AztecAddress | null>(null)
+  const [oidcKeyRegistryAddress, setOidcKeyRegistryAddress] = useState<AztecAddress | null>(null)
 
   useEffect(() => {
     const init = async () => {
@@ -47,13 +47,13 @@ export const PaylinkRegistryProvider = ({
           DEFAULT_CONTRACTS.oidcKeyRegistry,
         )
 
-        const service = new EmailRegistryService(
+        const service = new OidcKeyRegistryService(
           obsidionWallet,
           registryUrl,
           networkId,
           contractAddress || undefined,
         )
-        setEmailRegistryService(service)
+        setOidcKeyRegistryService(service)
       } catch (err) {
         console.log("Error initializing PaylinkRegistry email service", err)
       }
@@ -63,18 +63,18 @@ export const PaylinkRegistryProvider = ({
 
   useEffect(() => {
     const fetchAddress = async () => {
-      if (!emailRegistryService) return
-      const address = await emailRegistryService.getContractAddress()
+      if (!oidcKeyRegistryService) return
+      const address = await oidcKeyRegistryService.getContractAddress()
       if (!address) return
-      setEmailRegistryAddress(address)
+      setOidcKeyRegistryAddress(address)
     }
     fetchAddress()
-  }, [emailRegistryService])
+  }, [oidcKeyRegistryService])
 
   const value: PaylinkRegistryContextProps = {
     registryUrl,
-    emailRegistryService,
-    emailRegistryAddress,
+    oidcKeyRegistryService,
+    oidcKeyRegistryAddress,
     paylinkStorageUrl,
   }
 

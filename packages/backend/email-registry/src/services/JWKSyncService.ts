@@ -1,4 +1,4 @@
-import { EmailRegistryServer } from "./EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "./OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "@obsidion/sdk"
 import RegistryStore from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -14,9 +14,9 @@ type ProviderJwkSets = {
 }
 
 export class JWKSyncService {
-  private emailRegistryServer: EmailRegistryServer
+  private emailRegistryServer: OidcKeyRegistryServer
 
-  constructor(emailRegistryServer: EmailRegistryServer) {
+  constructor(emailRegistryServer: OidcKeyRegistryServer) {
     this.emailRegistryServer = emailRegistryServer
   }
 

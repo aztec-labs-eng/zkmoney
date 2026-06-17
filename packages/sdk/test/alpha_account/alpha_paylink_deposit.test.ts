@@ -47,7 +47,7 @@ import {
   getChainTimestamp,
 } from "../utils/index.js"
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
-import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
@@ -58,7 +58,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
   let tokenService: TokenService
   let paylinkService: PaylinkService
   let token: AztecAddress
-  let emailRegistryAddress: AztecAddress
+  let oidcKeyRegistryAddress: AztecAddress
   let restorePatch: (() => void) | undefined
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
@@ -96,17 +96,17 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     setupJwtMocking(jwtPayload)
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
 
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
@@ -118,7 +118,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     //    so the contract's hard-coded constants line up with our deployment.
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
+      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
     const artifactJsonPath = resolve(
       __dirname,
@@ -141,7 +141,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       alphaAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       undefined,
       teeSigner,
     )
@@ -162,7 +162,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
       console.log("[Test] Creating paylink contract with alpha account...")
       console.log("[Test] Token:", token.toString())
-      console.log("[Test] EmailRegistry:", emailRegistryAddress.toString())
+      console.log("[Test] EmailRegistry:", oidcKeyRegistryAddress.toString())
       console.log("[Test] Sender (alpha):", alphaAccount.getAddress().toString())
 
       // Alpha-account-owned notes are nullified by the deposit's inner
@@ -176,7 +176,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           amount: 1000000n, // 1 USDC (6 decimals)
           hash: commitment,
           token: token,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
         },

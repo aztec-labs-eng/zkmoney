@@ -1,6 +1,6 @@
-// Remove a specific JWK ID from the Email Registry contract
+// Remove a specific JWK ID from the OidcKeyRegistry contract
 
-import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "../services/OidcKeyRegistryServer.js"
 import { placeholder } from "./placeholder.js"
 
 async function main(): Promise<void> {
@@ -16,7 +16,7 @@ async function main(): Promise<void> {
 
   const { wallet, adminAccount } = await placeholder()
 
-  const emailRegistry = new EmailRegistryServer(
+  const emailRegistry = new OidcKeyRegistryServer(
     wallet,
     adminAccount,
     networkId,

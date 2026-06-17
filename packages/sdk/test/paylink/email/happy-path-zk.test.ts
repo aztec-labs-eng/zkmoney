@@ -46,9 +46,9 @@ import {
 import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
-import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
+import { OidcKeyRegistryService } from "../../../src/services/OidcKeyRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
+import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")
@@ -63,7 +63,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let emailRegistryAddress: AztecAddress
+  let oidcKeyRegistryAddress: AztecAddress
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
   let receiverPaylinkService: PaylinkService
@@ -73,7 +73,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let emailRegistryArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
-  let emailRegistryService: EmailRegistryService
+  let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
@@ -109,22 +109,22 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryServer = new EmailRegistryServer(
+    const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
       contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+    const emailRegistryContract = await emailRegistryServer.deployOidcKeyRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
     )
-    emailRegistryAddress = emailRegistryContract.address
+    oidcKeyRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     emailRegistryInstance = (await node.getContract(
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
 
@@ -132,25 +132,25 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       emailRegistryServer,
       contractService,
       wallet,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       emailRegistryArtifact,
       deployerAccount,
       fixture,
     })
 
-    emailRegistryService = new EmailRegistryService(
+    oidcKeyRegistryService = new OidcKeyRegistryService(
       // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
       wallet,
       "",
       "",
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
     )
-    const jwkValid = await emailRegistryService.isValidJwk(
+    const jwkValid = await oidcKeyRegistryService.isValidJwk(
       fixture.public_inputs[5]!,
       deployerAccount,
       fixture.public_inputs[6]!,
     )
-    const audValid = await emailRegistryService.isAudAllowed(
+    const audValid = await oidcKeyRegistryService.isAudAllowed(
       fixture.public_inputs[3]!,
       deployerAccount,
     )
@@ -162,7 +162,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      emailRegistryAddress: emailRegistryAddress.toString(),
+      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
 
     const artifactJsonPath = resolve(
@@ -181,7 +181,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       senderAccount,
       tokenService,
       contractService,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       undefined,
       teeSigner,
     )
@@ -210,7 +210,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       undefined,
       teeSigner,
     )
@@ -231,7 +231,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        registry_address: emailRegistryAddress,
+        registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
         from_claimable: 0n,
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
@@ -247,12 +247,12 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     expect(fixture.public_inputs).toHaveLength(7)
-    const preClaimJwkValid = await emailRegistryService.isValidJwk(
+    const preClaimJwkValid = await oidcKeyRegistryService.isValidJwk(
       fixture.public_inputs[5]!,
       recipientAccount,
       fixture.public_inputs[6]!,
     )
-    const preClaimAudValid = await emailRegistryService.isAudAllowed(
+    const preClaimAudValid = await oidcKeyRegistryService.isAudAllowed(
       fixture.public_inputs[3]!,
       recipientAccount,
     )

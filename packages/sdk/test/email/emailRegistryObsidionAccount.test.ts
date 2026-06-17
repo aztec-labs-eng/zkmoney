@@ -21,7 +21,7 @@ import {
   EmailRegistryContract,
 } from "../../src"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { computeNonce, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -45,7 +45,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let deployerAccount: BaseAccount
   let jwt: string
   let publicKeyRegistry: PublicKeyRegistry
-  let emailRegistryService: EmailRegistryService
+  let oidcKeyRegistryService: OidcKeyRegistryService
   let contractService: ContractService
   let obsidionAccount: Account
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -103,8 +103,8 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     )
     console.log("Deployed email registry at:", emailRegistryContract.address.toString())
 
-    // Initialize EmailRegistryService for client operations (requires running email-registry server)
-    emailRegistryService = new EmailRegistryService(
+    // Initialize OidcKeyRegistryService for client operations (requires running email-registry server)
+    oidcKeyRegistryService = new OidcKeyRegistryService(
       wallet,
       EMAIL_REGISTRY_URL,
       networkID.toString(),

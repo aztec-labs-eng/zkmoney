@@ -79,7 +79,7 @@ export const usePaylink = () => {
           obsidionAccount,
           tokenService,
           ContractService.getInstance(),
-          paylinkRegistry.emailRegistryAddress ?? undefined,
+          paylinkRegistry.oidcKeyRegistryAddress ?? undefined,
           paylinkRegistry.paylinkStorageUrl,
         )
 
@@ -91,7 +91,7 @@ export const usePaylink = () => {
     }
 
     initService()
-  }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.emailRegistryAddress])
+  }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.oidcKeyRegistryAddress])
 
   // Fan the TEE signer from `AssetContext` into the local `PaylinkService`.
   // `useAsset` owns the single connect call (background, off the asset-

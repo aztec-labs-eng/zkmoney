@@ -6,7 +6,7 @@
  * transient failure (e.g. RPC error). The service treats thrown errors as
  * invalid-but-retain — the cached bundle stays for a later retry.
  *
- * The sdk's `EmailRegistryService` implements this structurally; tests can
+ * The sdk's `OidcKeyRegistryService` implements this structurally; tests can
  * supply any object with the same two methods.
  */
 export interface IZkJwtRegistryCheck {

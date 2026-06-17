@@ -1,4 +1,4 @@
-// Server-side admin operations for the Email Registry contract.
+// Server-side admin operations for the OidcKeyRegistry contract.
 // Only the backend should instantiate this — handles deployment, JWK/AUD management.
 
 import type { Account } from "@aztec/aztec.js/account"
@@ -18,7 +18,7 @@ export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
 export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
 const MAX_KEYS_PER_ISSUER = 10
 
-export class EmailRegistryServer extends ServiceContractBase {
+export class OidcKeyRegistryServer extends ServiceContractBase {
   public networkId: string
 
   constructor(
@@ -31,7 +31,7 @@ export class EmailRegistryServer extends ServiceContractBase {
     this.networkId = networkId
   }
 
-  public async getEmailRegistry(): Promise<OidcKeyRegistryContract> {
+  public async getOidcKeyRegistry(): Promise<OidcKeyRegistryContract> {
     return (await this.getContract()) as OidcKeyRegistryContract
   }
 
@@ -52,7 +52,7 @@ export class EmailRegistryServer extends ServiceContractBase {
     jwkId: bigint,
     issuerOrHash: string | bigint = GOOGLE_OIDC_ISSUER,
   ): Promise<boolean> {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getOidcKeyRegistry()
     const hIss = this.issuerToHash(issuerOrHash)
     const { result } = await emailRegistry.methods
       .is_valid_jwk(hIss, jwkId)
@@ -66,7 +66,7 @@ export class EmailRegistryServer extends ServiceContractBase {
     options?: SendInteractionOptions,
   ) {
     try {
-      const emailRegistry = await this.getEmailRegistry()
+      const emailRegistry = await this.getOidcKeyRegistry()
       const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
       const hIss = this.issuerToHash(issuerOrHash)
       const paddedJwkIds = this.padJwkIds(jwkIds)
@@ -125,7 +125,7 @@ export class EmailRegistryServer extends ServiceContractBase {
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {
     console.log("addAudToContract...")
     const audHash = processAud(aud)
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getOidcKeyRegistry()
 
     try {
       const { result: isAudInContract } = await emailRegistry.methods
@@ -145,7 +145,7 @@ export class EmailRegistryServer extends ServiceContractBase {
   }
 
   public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getOidcKeyRegistry()
     const audHash = processAud(aud)
 
     try {
@@ -157,7 +157,7 @@ export class EmailRegistryServer extends ServiceContractBase {
     }
   }
 
-  async deployEmailRegistry(options?: SendInteractionOptions): Promise<OidcKeyRegistryContract> {
+  async deployOidcKeyRegistry(options?: SendInteractionOptions): Promise<OidcKeyRegistryContract> {
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
     const contract = (await this.deployContract(
       [this.getDeployer(), this.getDeployer()],
@@ -166,9 +166,9 @@ export class EmailRegistryServer extends ServiceContractBase {
     return contract
   }
 
-  async deployEmailRegistryAndInitialize(aud: string, options?: SendInteractionOptions) {
-    console.log("Deploying and initializing Email Registry contract...")
-    const emailRegistry = await this.deployEmailRegistry(options)
+  async deployOidcKeyRegistryAndInitialize(aud: string, options?: SendInteractionOptions) {
+    console.log("Deploying and initializing OidcKeyRegistry contract...")
+    const emailRegistry = await this.deployOidcKeyRegistry(options)
 
     console.log("Adding audience to contract...")
     await this.addAudToContract(aud, options)
@@ -190,7 +190,7 @@ export class EmailRegistryServer extends ServiceContractBase {
     appleJwkIds: bigint[],
     options?: SendInteractionOptions,
   ) {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getOidcKeyRegistry()
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
     const paddedGoogleJwkIds = this.padJwkIds(googleJwkIds)
     const paddedAppleJwkIds = this.padJwkIds(appleJwkIds)

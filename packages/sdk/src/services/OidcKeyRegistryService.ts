@@ -13,26 +13,26 @@ import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 
-export class EmailRegistryService extends ServiceContractBase {
+export class OidcKeyRegistryService extends ServiceContractBase {
   private emailRegistryStoreClient: EmailRegistryStoreClient
 
   constructor(
     wallet: ObsidionWallet,
     emailRegistryUrl: string,
     networkId: string,
-    emailRegistryAddress?: AztecAddress,
+    oidcKeyRegistryAddress?: AztecAddress,
   ) {
-    super(DEFAULT_CONTRACTS.oidcKeyRegistry, wallet, emailRegistryAddress)
+    super(DEFAULT_CONTRACTS.oidcKeyRegistry, wallet, oidcKeyRegistryAddress)
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(emailRegistryUrl, networkId)
   }
 
-  public async getEmailRegistryContract(): Promise<OidcKeyRegistryContract> {
+  public async getOidcKeyRegistryContract(): Promise<OidcKeyRegistryContract> {
     return (await this.getContract()) as OidcKeyRegistryContract
   }
 
   /**
    * Check if a JWK id (Poseidon2 hash of the RSA public key modulus) is on
-   * the EmailRegistry allowlist. Cached zkJWT proofs should be validated
+   * the OidcKeyRegistry allowlist. Cached zkJWT proofs should be validated
    * against this before being reused to avoid on-chain reverts from
    * PaylinkEmail.claim's registry check.
    */
@@ -42,7 +42,7 @@ export class EmailRegistryService extends ServiceContractBase {
     issHash?: string | bigint,
   ): Promise<boolean> {
     assert(issHash !== undefined, "Issuer hash is required for OIDC JWK validation")
-    const emailRegistry = await this.getEmailRegistryContract()
+    const emailRegistry = await this.getOidcKeyRegistryContract()
     const issuerField = Fr.fromString(issHash.toString())
     const jwkField = Fr.fromString(jwkId.toString())
     const simResult = await emailRegistry.methods
@@ -53,11 +53,11 @@ export class EmailRegistryService extends ServiceContractBase {
 
   /**
    * Check if an `aud` hash (Poseidon2 hash of the OAuth client id field) is
-   * on the EmailRegistry allowlist. Counterpart of `isValidJwk` — both must
+   * on the OidcKeyRegistry allowlist. Counterpart of `isValidJwk` — both must
    * pass before a cached zkJWT proof may be reused.
    */
   public async isAudAllowed(audHash: string | bigint, account: Account): Promise<boolean> {
-    const emailRegistry = await this.getEmailRegistryContract()
+    const emailRegistry = await this.getOidcKeyRegistryContract()
     const audField = Fr.fromString(audHash.toString())
     const simResult = await emailRegistry.methods
       .is_aud_allowed(audField)
@@ -68,7 +68,7 @@ export class EmailRegistryService extends ServiceContractBase {
   public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
     try {
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-      const emailRegistry = (await this.getEmailRegistryContract()) as any
+      const emailRegistry = (await this.getOidcKeyRegistryContract()) as any
       const simResult = await emailRegistry.methods
         .get_associated_address(emailHash)
         .simulate({ from: account.getAddress() })

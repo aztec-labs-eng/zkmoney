@@ -85,20 +85,20 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment, paylinkService } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
-  const { emailRegistryService } = usePaylinkRegistryContext()
+  const { oidcKeyRegistryService } = usePaylinkRegistryContext()
 
   const zkJwtService = useMemo(() => {
-    if (!emailRegistryService || !obsidionAccount) {
+    if (!oidcKeyRegistryService || !obsidionAccount) {
       return createZkJwtService()
     }
     const account = obsidionAccount
     return createZkJwtService({
       registry: {
-        isValidJwk: (jwkId, issHash) => emailRegistryService.isValidJwk(jwkId, account, issHash),
-        isAudAllowed: (audHash) => emailRegistryService.isAudAllowed(audHash, account),
+        isValidJwk: (jwkId, issHash) => oidcKeyRegistryService.isValidJwk(jwkId, account, issHash),
+        isAudAllowed: (audHash) => oidcKeyRegistryService.isAudAllowed(audHash, account),
       },
     })
-  }, [emailRegistryService, obsidionAccount])
+  }, [oidcKeyRegistryService, obsidionAccount])
 
   // Tracks current step for the visibility-reset effect — reads the latest
   // value without needing to subscribe step as a dep.

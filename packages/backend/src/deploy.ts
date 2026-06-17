@@ -57,7 +57,7 @@ import type { OxideEnvProfile } from "@obsidion/core/types"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { EmailRegistryServer } from "../email-registry/src/services/EmailRegistryServer.js"
+import { OidcKeyRegistryServer } from "../email-registry/src/services/OidcKeyRegistryServer.js"
 import { FPCManager } from "../fees/src/FPCManager.js"
 import {
   DeployOptions,
@@ -1855,7 +1855,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // )
 
   // OIDC key registry
-  let emailRegistryAddress: AztecAddress | null = null
+  let oidcKeyRegistryAddress: AztecAddress | null = null
   await deployIfNeeded(
     DEFAULT_CONTRACTS.oidcKeyRegistry,
     async () => {
@@ -1866,15 +1866,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const networkId =
         (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
 
-      const emailRegistryServer = new EmailRegistryServer(
+      const emailRegistryServer = new OidcKeyRegistryServer(
         wallet,
         adminAccount,
         networkId,
         contractService,
       )
 
-      const contract = await emailRegistryServer.deployEmailRegistry()
-      emailRegistryAddress = contract.address
+      const contract = await emailRegistryServer.deployOidcKeyRegistry()
+      oidcKeyRegistryAddress = contract.address
 
       // Batch add all AUDs + JWKs in a single tx
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
@@ -1899,18 +1899,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   )
 
   // Get email registry address if not deployed but needed for paylink
-  if (!emailRegistryAddress) {
+  if (!oidcKeyRegistryAddress) {
     const storedAddress = await contractService.getContractAddress(
       DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
-    emailRegistryAddress = storedAddress ?? null
+    oidcKeyRegistryAddress = storedAddress ?? null
   }
 
   // // SendToEmail (needs email registry address)
   // await deployIfNeeded(
   //   DEFAULT_CONTRACTS.sendToEmail,
   //   async () => {
-  //     if (!emailRegistryAddress) {
+  //     if (!oidcKeyRegistryAddress) {
   //       throw new Error("Email registry address required for sendToEmail")
   //     }
 
@@ -1927,7 +1927,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //       amount,
   //       emailHash,
   //       AztecAddress.ZERO,
-  //       emailRegistryAddress,
+  //       oidcKeyRegistryAddress,
   //     )
 
   //     await escrow.register({ skipClassPublication: false })
@@ -2324,7 +2324,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     return shouldDeploy(contractName, options)
   })
 
-  const shouldBuildPaylink = contractDirs.length > 0 && (emailRegistryAddress || usdcAddress)
+  const shouldBuildPaylink = contractDirs.length > 0 && (oidcKeyRegistryAddress || usdcAddress)
 
   if (shouldBuildPaylink) {
     console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
@@ -2338,7 +2338,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
       const { classIds } = await patchAndCompilePaylinks(
         usdcAddress?.toString(),
-        emailRegistryAddress?.toString(),
+        oidcKeyRegistryAddress?.toString(),
         contractDirs,
       )
 
@@ -2430,7 +2430,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
     await patchAndCompilePaylinks(
       usdcAddress?.toString(),
-      emailRegistryAddress?.toString(),
+      oidcKeyRegistryAddress?.toString(),
       allPaylinks,
     )
     await refreshPaylinkClassIdSnapshot()

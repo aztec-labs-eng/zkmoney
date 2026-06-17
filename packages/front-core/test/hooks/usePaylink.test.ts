@@ -95,10 +95,10 @@ vi.mock("src/contexts/useAztecContext", () => ({
 }))
 vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
   usePaylinkRegistryContext: () => ({
-    emailRegistryAddress: { _aztecAddress: true },
+    oidcKeyRegistryAddress: { _aztecAddress: true },
     paylinkStorageUrl: "https://paylink-storage",
     registryUrl: "https://registry",
-    emailRegistryService: null,
+    oidcKeyRegistryService: null,
   }),
   PaylinkRegistryProvider: ({ children }: { children: unknown }) => children,
 }))

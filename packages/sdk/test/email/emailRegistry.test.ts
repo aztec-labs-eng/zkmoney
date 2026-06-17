@@ -17,7 +17,7 @@ import {
   getChainTimestamp,
   writeZkJwtProverToml,
 } from "../utils"
-import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { OidcKeyRegistryService } from "../../src/services/OidcKeyRegistryService"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { computeNonce, encodeJwtInput, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
@@ -52,14 +52,14 @@ type SafeRegistrationResult =
  * `add_email`, mirroring the deleted SDK method.
  */
 const expectEmailRegistrationToFail = async (
-  emailRegistryService: EmailRegistryService,
+  oidcKeyRegistryService: OidcKeyRegistryService,
   account: Account,
   input: JwtInput,
   _preEmailHash: bigint,
   _subHash: bigint,
 ): Promise<SafeRegistrationResult> => {
   try {
-    const emailRegistry = await emailRegistryService.getEmailRegistryContract()
+    const emailRegistry = await oidcKeyRegistryService.getOidcKeyRegistryContract()
     const { receipt: result } = await emailRegistry.methods
       .add_email(encodeJwtInput(input))
       .send({ from: account.getAddress() })
@@ -85,7 +85,7 @@ describe("EmailRegistryContract", () => {
   let jwtStaleIat: string
   let mockApple: any
   let publicKeyRegistry: PublicKeyRegistry
-  let emailRegistryService: EmailRegistryService
+  let oidcKeyRegistryService: OidcKeyRegistryService
   let processedJwt: any
   let processedJwt2: any
   let processedJwt3: any
@@ -187,8 +187,8 @@ describe("EmailRegistryContract", () => {
     )
     console.log("deployed email registry", emailRegistryContract.address)
 
-    // Initialize EmailRegistryService for client operations (requires running email-registry server)
-    emailRegistryService = new EmailRegistryService(
+    // Initialize OidcKeyRegistryService for client operations (requires running email-registry server)
+    oidcKeyRegistryService = new OidcKeyRegistryService(
       wallet,
       EMAIL_REGISTRY_URL,
       networkID.toString(),
@@ -284,7 +284,7 @@ describe("EmailRegistryContract", () => {
     // it actually uses: email_hash = poseidon2(sub_hash, pre_email_hash).
     // `processedAppleJwt.emailHash` is the pre-email hash (a misnomer in
     // prepareJwtFromProvider). The deleted registerEmail wrapper used to push
-    // subHash -> backend so EmailRegistryService.getRegisteredAddress could
+    // subHash -> backend so OidcKeyRegistryService.getRegisteredAddress could
     // recover this composition; that backend write is out of scope here.
     const fullEmailHash = poseidon2Hash([
       processedAppleJwt.subHash,
@@ -301,7 +301,7 @@ describe("EmailRegistryContract", () => {
     // processedJwt was created with userAccount's address baked into the nonce.
     // Calling with deployerAccount should fail the nonce check.
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
+      oidcKeyRegistryService,
       deployerAccount,
       processedJwt,
       preEmailHash1,
@@ -324,7 +324,7 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
+      oidcKeyRegistryService,
       deployerAccount,
       updatedProcessedJwt,
       preEmailHash1,
@@ -344,7 +344,7 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail with padded_sha256_hash error
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
+      oidcKeyRegistryService,
       deployerAccount,
       updatedProcessedJwt,
       preEmailHash1,
@@ -368,7 +368,7 @@ describe("EmailRegistryContract", () => {
     }
 
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
+      oidcKeyRegistryService,
       userAccount,
       updatedProcessedJwt,
       preEmailHash1,
@@ -389,7 +389,7 @@ describe("EmailRegistryContract", () => {
     // This assertion fires in public execution, not the private side, so we simulate
     // (rather than send) — public revert reasons are intentionally opaque on receipts
     // for privacy, but the simulator surfaces the assertion message.
-    const emailRegistry = await emailRegistryService.getEmailRegistryContract()
+    const emailRegistry = await oidcKeyRegistryService.getOidcKeyRegistryContract()
     let error: any
     try {
       await emailRegistry.methods
@@ -418,7 +418,7 @@ describe("EmailRegistryContract", () => {
 
     // Use safe registration helper - expected to fail
     const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
+      oidcKeyRegistryService,
       deployerAccount,
       updatedProcessedJwt,
       preEmailHash1,

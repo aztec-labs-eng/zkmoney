@@ -14,7 +14,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractService } from "../../src/index.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import type { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+import type { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 
 const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
 
@@ -76,10 +76,10 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
  * through `processAud` would re-hash a string that doesn't exist.
  */
 export async function registerFixtureRegistryEntries(params: {
-  emailRegistryServer: EmailRegistryServer
+  emailRegistryServer: OidcKeyRegistryServer
   contractService: ContractService
   wallet: ObsidionWalletTest
-  emailRegistryAddress: AztecAddress
+  oidcKeyRegistryAddress: AztecAddress
   emailRegistryArtifact: ContractArtifact
   deployerAccount: BaseAccount
   fixture: ZkJwtFixture
@@ -88,7 +88,7 @@ export async function registerFixtureRegistryEntries(params: {
     emailRegistryServer,
     contractService,
     wallet,
-    emailRegistryAddress,
+    oidcKeyRegistryAddress,
     emailRegistryArtifact,
     deployerAccount,
     fixture,
@@ -99,7 +99,7 @@ export async function registerFixtureRegistryEntries(params: {
   ])
 
   const emailRegistry = await contractService.getContractWithArtifactAndAddress(
-    emailRegistryAddress,
+    oidcKeyRegistryAddress,
     wallet,
     emailRegistryArtifact,
   )

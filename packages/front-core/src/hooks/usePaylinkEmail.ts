@@ -58,7 +58,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
-  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
+  const { registryUrl, oidcKeyRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -67,7 +67,7 @@ export const usePaylinkEmail = () => {
 
   useEffect(() => {
     const initService = async () => {
-      if (!obsidionWallet || !tokenService || !obsidionAccount || !emailRegistryAddress) return
+      if (!obsidionWallet || !tokenService || !obsidionAccount || !oidcKeyRegistryAddress) return
 
       try {
         const service = new PaylinkService(
@@ -75,7 +75,7 @@ export const usePaylinkEmail = () => {
           obsidionAccount,
           tokenService,
           ContractService.getInstance(),
-          emailRegistryAddress,
+          oidcKeyRegistryAddress,
           paylinkStorageUrl,
         )
 
@@ -87,7 +87,7 @@ export const usePaylinkEmail = () => {
     }
 
     initService()
-  }, [obsidionWallet, tokenService, obsidionAccount, emailRegistryAddress])
+  }, [obsidionWallet, tokenService, obsidionAccount, oidcKeyRegistryAddress])
 
   // Fan the TEE signer from `AssetContext` into this hook's own
   // `PaylinkService` instance — the exact mirror of the effect in
@@ -180,7 +180,7 @@ export const usePaylinkEmail = () => {
         onPreDispatchAbortTerminalized?: () => void
       },
     ): Promise<EmailPaymentResult> => {
-      if (!paylinkService || !obsidionWallet || !obsidionAccount || !emailRegistryAddress) {
+      if (!paylinkService || !obsidionWallet || !obsidionAccount || !oidcKeyRegistryAddress) {
         return { success: false, error: "Payment service not initialized" }
       }
 
@@ -209,7 +209,7 @@ export const usePaylinkEmail = () => {
           token: AztecAddress.fromString(selectedAsset.address),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
-          registry_address: emailRegistryAddress,
+          registry_address: oidcKeyRegistryAddress,
         }
 
         const usedToken = {
@@ -370,7 +370,7 @@ export const usePaylinkEmail = () => {
       paylinkService,
       obsidionWallet,
       obsidionAccount,
-      emailRegistryAddress,
+      oidcKeyRegistryAddress,
       txLifecycleService,
     ],
   )
