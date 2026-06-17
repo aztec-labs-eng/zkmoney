@@ -1,9 +1,8 @@
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { EmailRegistryContract, DEFAULT_CONTRACTS } from "@obsidion/contracts"
+import { DEFAULT_CONTRACTS, OidcKeyRegistryContract } from "@obsidion/contracts"
 import {
   EmailRegistryStoreClient,
-  stringToFixedByteArray,
-  bytesToFields,
+  poseidon2HashPackedString,
   EMAIL_LEN,
   JwtInput,
 } from "../email/index.js"
@@ -23,25 +22,31 @@ export class EmailRegistryService extends ServiceContractBase {
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
-    super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress)
+    super(DEFAULT_CONTRACTS.oidcKeyRegistry, wallet, emailRegistryAddress)
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(emailRegistryUrl, networkId)
   }
 
-  public async getEmailRegistryContract(): Promise<EmailRegistryContract> {
-    return (await this.getContract()) as EmailRegistryContract
+  public async getEmailRegistryContract(): Promise<OidcKeyRegistryContract> {
+    return (await this.getContract()) as OidcKeyRegistryContract
   }
 
   /**
    * Check if a JWK id (Poseidon2 hash of the RSA public key modulus) is on
    * the EmailRegistry allowlist. Cached zkJWT proofs should be validated
    * against this before being reused to avoid on-chain reverts from
-   * PaylinkEmail.claim's `assert_aud_and_jwk_id`.
+   * PaylinkEmail.claim's registry check.
    */
-  public async isValidJwk(jwkId: string | bigint, account: Account): Promise<boolean> {
+  public async isValidJwk(
+    jwkId: string | bigint,
+    account: Account,
+    issHash?: string | bigint,
+  ): Promise<boolean> {
+    assert(issHash !== undefined, "Issuer hash is required for OIDC JWK validation")
     const emailRegistry = await this.getEmailRegistryContract()
+    const issuerField = Fr.fromString(issHash.toString())
     const jwkField = Fr.fromString(jwkId.toString())
     const simResult = await emailRegistry.methods
-      .is_valid_jwk(jwkField)
+      .is_valid_jwk(issuerField, jwkField)
       .simulate({ from: account.getAddress() })
     return simResult.result !== 0n
   }
@@ -63,7 +68,7 @@ export class EmailRegistryService extends ServiceContractBase {
   public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
     try {
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-      const emailRegistry = await this.getEmailRegistryContract()
+      const emailRegistry = (await this.getEmailRegistryContract()) as any
       const simResult = await emailRegistry.methods
         .get_associated_address(emailHash)
         .simulate({ from: account.getAddress() })
@@ -115,9 +120,6 @@ export class EmailRegistryService extends ServiceContractBase {
   }
 
   private async getPreEmailHash(email: string) {
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const preEmailHash = poseidon2Hash(emailFields)
-    return preEmailHash
+    return poseidon2HashPackedString(email, EMAIL_LEN)
   }
 }

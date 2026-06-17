@@ -28,6 +28,7 @@ const CONTRACT_SRC = resolve(
 const CONTRACT_BACKUP = CONTRACT_SRC + ".bak"
 
 interface PatchAddresses {
+  /** @deprecated PaylinkEmail now binds the OIDC registry at deposit. */
   emailRegistryAddress?: string
   tokenAddress?: string
 }
@@ -86,17 +87,6 @@ export async function patchAndCompilePaylinkEmailZk(
     }
     if (Object.keys(libGlobals).length > 0) {
       patchFile(LIB_SRC, libGlobals)
-    }
-
-    const contractGlobals: Record<string, GlobalDef> = {}
-    if (addresses.emailRegistryAddress) {
-      contractGlobals.EMAIL_REGISTRY_ADDRESS = {
-        type: "AztecAddress",
-        value: addresses.emailRegistryAddress,
-      }
-    }
-    if (Object.keys(contractGlobals).length > 0) {
-      patchFile(CONTRACT_SRC, contractGlobals)
     }
 
     const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[

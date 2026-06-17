@@ -1,6 +1,6 @@
 /**
  * Narrow registry-check interface consumed by ZkJwtService to validate a
- * cached proof against the on-chain EmailRegistry allowlists before reuse.
+ * cached proof against the on-chain OIDC registry allowlists before reuse.
  *
  * Implementations return `true`/`false` for allowlist status, or throw on
  * transient failure (e.g. RPC error). The service treats thrown errors as
@@ -10,6 +10,6 @@
  * supply any object with the same two methods.
  */
 export interface IZkJwtRegistryCheck {
-  isValidJwk(jwkId: string): Promise<boolean>
+  isValidJwk(jwkId: string, issHash: string): Promise<boolean>
   isAudAllowed(audHash: string): Promise<boolean>
 }

@@ -28,6 +28,7 @@ import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
+  fixtureVkeyHash,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
@@ -37,7 +38,6 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
-import { PublicKeyRegistry } from "../../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -158,17 +158,12 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     )
     emailRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.emailRegistry,
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
     )
     emailRegistryInstance = (await node.getContract(
       emailRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
 
     await registerFixtureRegistryEntries({
       emailRegistryServer,
@@ -296,6 +291,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
+          vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
@@ -400,6 +396,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
+          vkey_hash: fixtureVkeyHash(fixture),
           from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
           until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },

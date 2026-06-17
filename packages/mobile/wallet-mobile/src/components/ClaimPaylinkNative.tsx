@@ -13,12 +13,7 @@ import {
   useAztecContext,
   usePaylinkRegistryContext,
 } from "@obsidion/front-core"
-import {
-  nextOperationId,
-  PaylinkActionEnum,
-  PaylinkService,
-  QueueStatus,
-} from "@obsidion/sdk"
+import { nextOperationId, PaylinkActionEnum, PaylinkService, QueueStatus } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
@@ -99,7 +94,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     const account = obsidionAccount
     return createZkJwtService({
       registry: {
-        isValidJwk: (jwkId) => emailRegistryService.isValidJwk(jwkId, account),
+        isValidJwk: (jwkId, issHash) => emailRegistryService.isValidJwk(jwkId, account, issHash),
         isAudAllowed: (audHash) => emailRegistryService.isAudAllowed(audHash, account),
       },
     })
@@ -316,13 +311,8 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       // aborted prove. Stay in cleaning-up; surface the failure inline as
       // an "error" step with a `"Cancel failed:"` prefix so `handleRetry`
       // can route into `retryWriteback` instead of the normal reset path.
-      console.warn(
-        "[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:",
-        err,
-      )
-      setErrorMessage(
-        `Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`,
-      )
+      console.warn("[ClaimPaylink] cancelPreSubmitByQueueId failed; showing retry surface:", err)
+      setErrorMessage(`Cancel failed: ${err instanceof Error ? err.message : "unknown error"}`)
       setStep("error")
     }, []),
     onWalletMissing: useCallback(() => {
@@ -474,9 +464,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // AFTER the post-await Symbol check. Returns null on mint failure or
   // Symbol mismatch (the latter case closes the orphan queue entry first).
   const mintAndStoreClaimIds = useCallback(
-    async (
-      capturedSymbol: symbol,
-    ): Promise<{ queueId: string; operationId: string } | null> => {
+    async (capturedSymbol: symbol): Promise<{ queueId: string; operationId: string } | null> => {
       if (!paylinkService) {
         setErrorMessage("Payment service not initialized")
         setStep("input")
@@ -493,9 +481,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         )
       } catch (mintErr) {
         console.log("[ClaimPaylink] startTrackingTx failed:", mintErr)
-        setErrorMessage(
-          mintErr instanceof Error ? mintErr.message : "Failed to start claim",
-        )
+        setErrorMessage(mintErr instanceof Error ? mintErr.message : "Failed to start claim")
         setStep("input")
         inFlightAttemptRef.current = null
         return null
@@ -588,8 +574,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         }
       } catch (error) {
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
         console.error("[ClaimPaylink] Claim failed:", error)
         claimIdsRef.current = null
@@ -707,8 +692,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         }
       } catch (error) {
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) return
         console.error("[ClaimPaylink] ZK claim failed:", error)
         claimIdsRef.current = null
@@ -777,8 +761,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       }
     } catch (error) {
       const isAbort =
-        error instanceof Error &&
-        (error.name === "AbortError" || error.message === "AbortError")
+        error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
       if (isAbort) return
       console.error("[ClaimPaylink] Direct claim failed:", error)
       claimIdsRef.current = null

@@ -36,7 +36,7 @@ async function main() {
   // real client IP from X-Forwarded-For instead of the CF edge address. Value
   // of 1 (not `true`) prevents downstream callers from spoofing the header.
   app.set("trust proxy", 1)
-  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.emailRegistry
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.oidcKeyRegistry
 
   app.use(
     cors({

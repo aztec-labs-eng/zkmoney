@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { EMAIL_LEN, poseidon2HashPackedString } from "../../src/email/utils.js"
 import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/index.js"
+import { ZKJWT_VKEY_HASH } from "../../../core/src/constants/index.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -119,7 +119,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
       const url = await service.generatePaymentLink(mockPaylinkParams)
 
-      expect(url).toContain("claim.zk.money/")
+      expect(url).toContain("paylink.zk.money/")
       expect(url).toContain("#")
 
       // Verify client was called
@@ -149,10 +149,10 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const service = new PaylinkService(null as any, null as any, null as any, null as any)
       const url = await service.generatePaymentLink(mockPaylinkParams)
 
-      // URL format: claim.zk.money/{hash}#{aesKey}
+      // URL format: paylink.zk.money/{hash}#{aesKey}
       const parts = url.split("#")
       expect(parts).toHaveLength(2)
-      expect(parts[0]).toContain("claim.zk.money/")
+      expect(parts[0]).toContain("paylink.zk.money/")
       expect(parts[1]).toBeTruthy() // AES key part
     })
   })
@@ -307,9 +307,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(commitmentHash).toBeDefined()
 
       // reconstruct the commitment by hand
-      const emailBytes = stringToFixedByteArray(input.email, EMAIL_LEN)
-      const emailFields = bytesToFields(emailBytes)
-      const emailHash = poseidon2Hash(emailFields)
+      const emailHash = poseidon2HashPackedString(input.email, EMAIL_LEN)
       expect(emailHash).toBe(commitmentHash)
     })
 
@@ -624,6 +622,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       from_claimable: BigInt(1718582400),
       until_claimable: BigInt(1718582400) + BigInt(86400),
       registry_address: await AztecAddress.random(),
+      vkey_hash: Fr.fromHexString(ZKJWT_VKEY_HASH),
     }
 
     beforeEach(() => {
@@ -634,6 +633,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput)
       expect(args).toEqual([
         mockEmailInput.amount,
+        mockEmailInput.registry_address,
+        mockEmailInput.vkey_hash,
         mockEmailInput.hash,
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,

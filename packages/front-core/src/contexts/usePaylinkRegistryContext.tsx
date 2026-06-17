@@ -44,7 +44,7 @@ export const PaylinkRegistryProvider = ({
       try {
         const networkId = (await NetworkStorage.get().getNetwork()).id
         const contractAddress = await ContractService.getInstance().getContractAddress(
-          DEFAULT_CONTRACTS.emailRegistry,
+          DEFAULT_CONTRACTS.oidcKeyRegistry,
         )
 
         const service = new EmailRegistryService(

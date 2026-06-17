@@ -291,8 +291,7 @@ export const EXPECTED_TOKEN_CLASS_ID =
 // paylink (ULT-79); the SDK reads it to supply the deposit `vkey_hash` arg. Do NOT edit by hand.
 // NOTE: the value below is a STALE PLACEHOLDER from the pre-h_iss circuit — the next deploy
 // regenerates it for the 7-output circuit (VK length stays 115, but the hash value changes).
-export const ZKJWT_VKEY_HASH =
-  "0x087857df6c96ea020aa19605c76973fab235c0b3622087821fe2de8b126649da"
+export const ZKJWT_VKEY_HASH = "0x29c9ec8551e135bd9e3e7c390cf03ed982674864b4edc31e5ecaefeb7230a417"
 // ── END AUTO-GEN: zkjwt vkey hash ──
 
 // ── Test fixtures ────────────────────────────────────────────────────

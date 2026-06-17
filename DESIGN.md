@@ -160,12 +160,14 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 | Flavor                      | Identity → commitment                                                          | Claim proof                                          | Registry contract?       |
 | --------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------- | ------------------------ |
-| **Email** (`sendToEmail`)   | `poseidon2(email_bytes)`, `EMAIL_LEN = 64`                                     | Google JWT (signed by Google JWK; rotated ~6h)       | Yes (`emailRegistry`)    |
+| **Email** (`sendToEmail`)   | `poseidon2(31-byte little-endian packed email bytes)`, fixed 3-field domain for `EMAIL_LEN = 64` | Google/Apple zkJWT; packed `iss`/`sub`/`email`/`aud` commitments | Yes (`OidcKeyRegistry`)  |
 | **zkpName** (`zkpEscrow`)   | `getDiscloseParameterCommitment(mask, "LASTNAME<<FIRSTNAME")` (zkPassport MRZ) | zkPassport outer-circuit proof bundle                | Yes (`identityRegistry`) |
 | **Twitter** (`twitter_tls`) | `sha256("\"username\"")`                                                       | zkTLS attestation over a signed Twitter API response | No                       |
 | Direct                      | 0                                                                              | N/A                                                  | No                       |
 
 **Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the recipient never claims, the sender can claim back after `until_claimable`.
+
+**Email commitment migration:** zkJWT email claims now hash bounded strings by packing bytes into 31-byte little-endian field chunks and hashing the fixed max chunk count for each claim (`iss`: 2, `sub`/`email`: 3, `aud`: 5). Bytes at or beyond the actual JWT claim length are ignored while packing. This deliberately changes `pre_email_hash`, `sub_hash`, `email_hash`, `aud_hash`, and `h_iss`, so old email paylinks, zkJWT proof caches, registry `sub_hash` mappings, and allowlist entries must be reseeded rather than migrated in place.
 
 **Claim status model:** "claimed" is *not* a stored bit. It's `nullifierExists(paylinkNullifier)` — derived from the nullifier tree. This prevents double-claim trivially.
 
@@ -245,7 +247,7 @@ This path is *not* private from the gateway operator — it directly maps `@alic
 | ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | ens-gateway               | L2 address, viewing key node, spending pubkey, deposit cadence | Censor / serve wrong stealth address → user notices (no funds arrive) | Move funds (`recipientHash` and L2 contract binding prevent it).                |
 | paylinkStorage            | Existence of links                                             | Refuse to serve                                                       | Decrypt payload (AES key lives in URL fragment).                                |
-| email-registry            | Email ↔ proof events                                           | Censor JWK refresh → email paylinks become unclaimable                | Forge JWTs (Google signs them).                                                 |
+| email/OIDC registry       | Email proof events, allowed issuers/clients/keys               | Censor JWK/AUD refresh → email paylinks become unclaimable            | Forge JWTs (Google/Apple sign them).                                            |
 | bridge-relayer            | Deposit/withdraw patterns                                      | Delay, censor, front-run                                              | Steal: any tampered hash fails consume on L2; users can self-serve sweep/claim. |
 | fees (App-Attest backend) | Device approval requests                                       | Forge approvals up to 20/day on-chain cap                             | Drain FPC beyond contract limits; bypass nullifier replay.                      |
 | ObsidionFPC operator      | FPC accounting                                                 | Pause sponsorship, rotate trusted roots/vkeys                         | Forge UltraHonk proofs.                                                         |

@@ -46,6 +46,10 @@ export function vkeyHash(vkey: Fr[]): bigint {
   return poseidon2Hash(vkey.map((f) => f.toBigInt()))
 }
 
+export function fixtureVkeyHash(fixture: ZkJwtFixture): bigint {
+  return vkeyHash(vkBase64ToFields(fixture.vk_base64))
+}
+
 /**
  * Build the zkProof argument that `claimPaylink` expects. Fr-encodes vkey +
  * proof; public_inputs stay as hex strings (what the contract ABI expects).
@@ -63,9 +67,9 @@ export function toZkProofClaimInput(fixture: ZkJwtFixture): {
 }
 
 /**
- * Registers the fixture's jwk_id (public_inputs[5]) and aud_hash
- * (public_inputs[3]) against the on-chain EmailRegistry so is_valid_jwk_id
- * and is_allowed_aud pass during the zkProof claim.
+ * Registers the fixture's issuer-scoped jwk_id (public_inputs[6], public_inputs[5])
+ * and aud_hash (public_inputs[3]) against the on-chain OidcKeyRegistry so
+ * is_valid_jwk and is_aud_allowed pass during the zkProof claim.
  *
  * `add_aud` is called directly with the poseidon2 hash (not a string) because
  * the fixture already exposes the hash via public_inputs[3] — running it back
@@ -90,7 +94,9 @@ export async function registerFixtureRegistryEntries(params: {
     fixture,
   } = params
 
-  await emailRegistryServer.addJWK(BigInt(fixture.public_inputs[5]!))
+  await emailRegistryServer.setIssuerJwks(fixture.public_inputs[6]!, [
+    BigInt(fixture.public_inputs[5]!),
+  ])
 
   const emailRegistry = await contractService.getContractWithArtifactAndAddress(
     emailRegistryAddress,

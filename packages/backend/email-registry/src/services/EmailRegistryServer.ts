@@ -6,11 +6,17 @@ import { BatchCall, type SendInteractionOptions } from "@aztec/aztec.js/contract
 import {
   ContractService,
   DEFAULT_CONTRACTS,
-  EmailRegistryContract,
+  OidcKeyRegistryContract,
+  PublicKeyRegistry,
   ServiceContractBase,
   processAud,
+  processIssuer,
 } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+
+export const GOOGLE_OIDC_ISSUER = "https://accounts.google.com"
+export const APPLE_OIDC_ISSUER = "https://appleid.apple.com"
+const MAX_KEYS_PER_ISSUER = 10
 
 export class EmailRegistryServer extends ServiceContractBase {
   public networkId: string
@@ -21,52 +27,99 @@ export class EmailRegistryServer extends ServiceContractBase {
     networkId: string,
     contractService?: ContractService,
   ) {
-    super(DEFAULT_CONTRACTS.emailRegistry, wallet, undefined, admin, contractService)
+    super(DEFAULT_CONTRACTS.oidcKeyRegistry, wallet, undefined, admin, contractService)
     this.networkId = networkId
   }
 
-  public async getEmailRegistry(): Promise<EmailRegistryContract> {
-    return (await this.getContract()) as EmailRegistryContract
+  public async getEmailRegistry(): Promise<OidcKeyRegistryContract> {
+    return (await this.getContract()) as OidcKeyRegistryContract
   }
 
-  public async simulatePublicIsValidJwk(jwkId: bigint): Promise<boolean> {
+  private issuerToHash(issuerOrHash: string | bigint): bigint {
+    if (typeof issuerOrHash === "bigint") return issuerOrHash
+    if (issuerOrHash.startsWith("0x")) return BigInt(issuerOrHash)
+    return BigInt(processIssuer(issuerOrHash))
+  }
+
+  private padJwkIds(jwkIds: bigint[]): bigint[] {
+    if (jwkIds.length > MAX_KEYS_PER_ISSUER) {
+      throw new Error(`Too many JWKs for issuer: ${jwkIds.length} > ${MAX_KEYS_PER_ISSUER}`)
+    }
+    return [...jwkIds, ...Array(MAX_KEYS_PER_ISSUER - jwkIds.length).fill(0n)]
+  }
+
+  public async simulatePublicIsValidJwk(
+    jwkId: bigint,
+    issuerOrHash: string | bigint = GOOGLE_OIDC_ISSUER,
+  ): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistry()
+    const hIss = this.issuerToHash(issuerOrHash)
     const { result } = await emailRegistry.methods
-      .is_valid_jwk(jwkId)
+      .is_valid_jwk(hIss, jwkId)
       .simulate({ from: this.getDeployer() })
     return result
   }
 
-  public async addJWK(jwkId: bigint, options?: SendInteractionOptions) {
+  public async setIssuerJwks(
+    issuerOrHash: string | bigint,
+    jwkIds: bigint[],
+    options?: SendInteractionOptions,
+  ) {
     try {
       const emailRegistry = await this.getEmailRegistry()
       const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
+      const hIss = this.issuerToHash(issuerOrHash)
+      const paddedJwkIds = this.padJwkIds(jwkIds)
 
-      await emailRegistry.withWallet(this.wallet).methods.add_jwk(jwkId).send(sendOptions)
+      await emailRegistry.methods
+        .set_issuer_jwks(hIss, paddedJwkIds, jwkIds.length)
+        .send(sendOptions)
 
-      console.log("JWK added to contract", jwkId.toString())
+      console.log(`Issuer JWK set updated`, {
+        hIss: `0x${hIss.toString(16)}`,
+        count: jwkIds.length,
+      })
     } catch (error) {
       // Rethrow: a swallowed failure here lets JWKSyncService record the key in the DB anyway
       // (the DB write follows this call), desyncing the registry from on-chain. The caller must
       // see the failure and abort the run — especially once fees are paid via the PasswordFPC.
-      console.error("Error adding JWK to contract:", error)
+      console.error("Error updating issuer JWK set:", error)
       throw error
     }
   }
 
-  public async removeJWK(jwkId: bigint, options?: SendInteractionOptions): Promise<void> {
-    try {
-      const emailRegistry = await this.getEmailRegistry()
-      const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
+  public async setGoogleJwks(jwkIds: bigint[], options?: SendInteractionOptions) {
+    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, jwkIds, options)
+  }
 
-      await emailRegistry.withWallet(this.wallet).methods.remove_jwk(jwkId).send(sendOptions)
+  public async setAppleJwks(jwkIds: bigint[], options?: SendInteractionOptions) {
+    await this.setIssuerJwks(APPLE_OIDC_ISSUER, jwkIds, options)
+  }
 
-      console.log(`Removed JWK ID: ${jwkId.toString()}`)
-    } catch (error) {
-      // Rethrow so the caller aborts the run rather than desyncing the DB (see addJWK).
-      console.error("Error removing JWK ID from contract:", error)
-      throw error
-    }
+  public async syncProviderJwksToContract(options?: SendInteractionOptions) {
+    const pkr = new PublicKeyRegistry()
+    const [googleKeys, appleKeys] = await Promise.all([
+      pkr.getGooglePublicKeys(),
+      pkr.getApplePublicKeys(),
+    ])
+    await this.setGoogleJwks(
+      googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
+      options,
+    )
+    await this.setAppleJwks(
+      appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
+      options,
+    )
+  }
+
+  /** @deprecated OIDC JWK rotation is issuer-scoped; prefer setIssuerJwks. */
+  public async addJWK(jwkId: bigint, options?: SendInteractionOptions) {
+    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, [jwkId], options)
+  }
+
+  /** @deprecated OIDC JWK rotation invalidates/replaces an issuer set, not a single key. */
+  public async removeJWK(_jwkId: bigint, options?: SendInteractionOptions): Promise<void> {
+    await this.setIssuerJwks(GOOGLE_OIDC_ISSUER, [], options)
   }
 
   public async addAudToContract(aud: string, options?: SendInteractionOptions) {
@@ -104,12 +157,12 @@ export class EmailRegistryServer extends ServiceContractBase {
     }
   }
 
-  async deployEmailRegistry(options?: SendInteractionOptions): Promise<EmailRegistryContract> {
+  async deployEmailRegistry(options?: SendInteractionOptions): Promise<OidcKeyRegistryContract> {
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
     const contract = (await this.deployContract(
-      [this.getDeployer()],
+      [this.getDeployer(), this.getDeployer()],
       sendOptions,
-    )) as EmailRegistryContract
+    )) as OidcKeyRegistryContract
     return contract
   }
 
@@ -128,15 +181,37 @@ export class EmailRegistryServer extends ServiceContractBase {
     jwkIds: bigint[],
     options?: SendInteractionOptions,
   ) {
+    await this.batchAddAudsAndIssuerJwks(auds, jwkIds, jwkIds, options)
+  }
+
+  public async batchAddAudsAndIssuerJwks(
+    auds: string[],
+    googleJwkIds: bigint[],
+    appleJwkIds: bigint[],
+    options?: SendInteractionOptions,
+  ) {
     const emailRegistry = await this.getEmailRegistry()
     const sendOptions = await this.getSendOptions(this.getDeployer(), { sendOptions: options })
+    const paddedGoogleJwkIds = this.padJwkIds(googleJwkIds)
+    const paddedAppleJwkIds = this.padJwkIds(appleJwkIds)
+    const googleIssuerHash = this.issuerToHash(GOOGLE_OIDC_ISSUER)
+    const appleIssuerHash = this.issuerToHash(APPLE_OIDC_ISSUER)
 
     const calls = [
       ...auds.map((aud) => emailRegistry.methods.add_aud(BigInt(processAud(aud)))),
-      ...jwkIds.map((id) => emailRegistry.methods.add_jwk(id)),
+      emailRegistry.methods.set_issuer_jwks(
+        googleIssuerHash,
+        paddedGoogleJwkIds,
+        googleJwkIds.length,
+      ),
+      emailRegistry.methods.set_issuer_jwks(
+        appleIssuerHash,
+        paddedAppleJwkIds,
+        appleJwkIds.length,
+      ),
     ]
 
-    if (calls.length === 0) {
+    if (auds.length === 0 && googleJwkIds.length === 0 && appleJwkIds.length === 0) {
       console.log("No AUDs or JWKs to add")
       return
     }
@@ -144,11 +219,15 @@ export class EmailRegistryServer extends ServiceContractBase {
     // Aztec account entrypoint allows max 5 function calls per tx (including fee payment).
     // So we can fit at most 4 calls per batch.
     const MAX_CALLS_PER_BATCH = 4
-    console.log(`Batch adding ${auds.length} AUDs and ${jwkIds.length} JWKs...`)
+    console.log(
+      `Batch adding ${auds.length} AUDs, ${googleJwkIds.length} Google JWKs, and ${appleJwkIds.length} Apple JWKs...`,
+    )
 
     for (let i = 0; i < calls.length; i += MAX_CALLS_PER_BATCH) {
       const chunk = calls.slice(i, i + MAX_CALLS_PER_BATCH)
-      console.log(`  Sending batch ${Math.floor(i / MAX_CALLS_PER_BATCH) + 1} (${chunk.length} calls)...`)
+      console.log(
+        `  Sending batch ${Math.floor(i / MAX_CALLS_PER_BATCH) + 1} (${chunk.length} calls)...`,
+      )
       await new BatchCall(this.wallet, chunk).send(sendOptions)
     }
 

@@ -26,7 +26,7 @@ how the recipient proves they are allowed to claim.
 | Flavour          | Contract        | Identity bound      | Claim proof                        | Registry                         |
 | ---------------- | --------------- | ------------------- | ---------------------------------- | -------------------------------- |
 | `paylinkDirect`  | `PaylinkDirect` | none (bearer)       | none — anyone with the link claims | no                               |
-| `paylinkEmail`   | `PaylinkEmail`  | email address       | zkJWT (Google / Apple sign-in)     | yes — `EmailRegistry`            |
+| `paylinkEmail`   | `PaylinkEmail`  | email address       | zkJWT (Google / Apple sign-in)     | yes — `OidcKeyRegistry`          |
 | `paylinkZKPName` | `PaylinkZKPName`| legal name          | zkPassport proof bundle            | yes — `ZKPassportRegistry` (TBD) |
 | `paylinkTwitter` | `PaylinkTwitter`| X / Twitter handle  | zkTLS attestation                  | no                               |
 
@@ -105,7 +105,7 @@ it into the contract:
 
 - **`paylinkDirect`** — no proof; bearer claim.
 - **`paylinkEmail`** — zkJWT derived from a Google/Apple sign-in; verified against
-  the committed email hash and the `EmailRegistry`.
+  the committed packed email hash and issuer-scoped `OidcKeyRegistry`.
 - **`paylinkZKPName`** — zkPassport outer-circuit proof bundle; verified against
   the committed name disclosure commitment.
 - **`paylinkTwitter`** — zkTLS attestation over the handle; verified against the
@@ -121,8 +121,10 @@ with shared submit helpers in `paylinkClaimSubmit.ts` / `paylinkDepositSubmit.ts
 
 ## 7. Known gaps & caveats
 
-- **`PaylinkEmail` hardcodes its verification key and registry address**, and does
-  not yet enforce a freshness window on the JWT's `iat` (open product decision).
+- **`PaylinkEmail` does not yet enforce a freshness window on the JWT's `iat`**
+  (open product decision). Email/JWT commitments use the packed-hash migration
+  described in [`zkjwt-proof-caching.md`](zkjwt-proof-caching.md), so old email
+  links and cached proofs are not compatible.
 
 ## 8. Key files
 

@@ -7,8 +7,7 @@ import {
   isZkProofClaimInput,
   ZkProofClaimInput,
 } from "../types.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../../email/utils.js"
+import { EMAIL_LEN, poseidon2HashPackedString } from "../../../email/utils.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import assert from "assert"
 
@@ -38,12 +37,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const emailByteLength = new TextEncoder().encode(email).length
     assert(emailByteLength <= EMAIL_LEN, `Email exceeds ${EMAIL_LEN} byte limit`)
 
-    // Hash the email using poseidon
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const emailHash = poseidon2Hash(emailFields)
-
-    return emailHash
+    return poseidon2HashPackedString(email, EMAIL_LEN)
   }
 
   /**
@@ -60,7 +54,10 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
     // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
     // from_claimable, until_claimable) (ULT-79: registry + vkey are now per-paylink init args).
-    assert(args.registry_address !== undefined, "email paylink requires an oidc_key_registry address")
+    assert(
+      args.registry_address !== undefined,
+      "email paylink requires an oidc_key_registry address",
+    )
     assert(args.vkey_hash !== undefined, "email paylink requires a vkey_hash")
     return [
       args.amount,

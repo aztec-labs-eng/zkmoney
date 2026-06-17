@@ -1854,10 +1854,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
   // )
 
-  // Email Registry
+  // OIDC key registry
   let emailRegistryAddress: AztecAddress | null = null
   await deployIfNeeded(
-    DEFAULT_CONTRACTS.emailRegistry,
+    DEFAULT_CONTRACTS.oidcKeyRegistry,
     async () => {
       if (!googleClientId || !emailRegistryUrl) {
         throw new Error("GOOGLE_CLIENT_ID or EMAIL_REGISTRY_URL is not set")
@@ -1880,19 +1880,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
       console.log("   Adding AUDs and JWKs to email registry...")
       const pkr = new PublicKeyRegistry()
-      const publicKeys = await pkr.getPublicKeys()
-      const jwkIds = publicKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
+      const [googleKeys, appleKeys] = await Promise.all([
+        pkr.getGooglePublicKeys(),
+        pkr.getApplePublicKeys(),
+      ])
+      const googleJwkIds = googleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
+      const appleJwkIds = appleKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
 
-      await emailRegistryServer.batchAddAudsAndJWKs([googleClientId, appleAud], jwkIds)
+      await emailRegistryServer.batchAddAudsAndIssuerJwks(
+        [googleClientId, appleAud],
+        googleJwkIds,
+        appleJwkIds,
+      )
 
       return { address: contract.address }
     },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry),
+    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.oidcKeyRegistry),
   )
 
   // Get email registry address if not deployed but needed for paylink
   if (!emailRegistryAddress) {
-    const storedAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
+    const storedAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.oidcKeyRegistry,
+    )
     emailRegistryAddress = storedAddress ?? null
   }
 
@@ -2400,7 +2410,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // ─────────────────────────────────────────────────────────────
   // Post-deploy: auto-refresh paylink class ids when the token
-  // (assertedToken) or emailRegistry was redeployed. Both bake into
+  // (assertedToken) or oidcKeyRegistry was redeployed. Both bake into
   // paylink bytecode (TOKEN_ADDRESS in paylink_note lib,
   // EMAIL_REGISTRY_ADDRESS in paylink_email/main.nr), so a redeploy of
   // either changes every paylink class id. Skipping this leaves
@@ -2409,12 +2419,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
   const triggerNames = [
     DEFAULT_CONTRACTS.assertedToken,
-    DEFAULT_CONTRACTS.emailRegistry,
+    DEFAULT_CONTRACTS.oidcKeyRegistry,
   ] as string[]
   const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
   if (trigger && !options.allowStalePaylinkClassIds) {
     console.log(
-      "\n🔁 Auto-refresh: token/emailRegistry was redeployed; refreshing paylink class ids...",
+      "\n🔁 Auto-refresh: token/oidcKeyRegistry was redeployed; refreshing paylink class ids...",
     )
     await refreshZkJwtVkeyHash()
     const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]

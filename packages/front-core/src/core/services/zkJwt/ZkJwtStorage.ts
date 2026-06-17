@@ -4,12 +4,15 @@ const KEY_STATE = "@obsidion/zkjwt/state"
 const KEY_PROOF_CACHE = "@obsidion/zkjwt/proof-cache"
 
 const MAX_CACHED_PROOFS = 10
+export const ZKJWT_EMAIL_HASH_VERSION = 2
 
 export type ZkJwtState = "idle" | "proving" | "cached" | "error"
 
 export interface ZkJwtCacheMetadata {
+  hashVersion: number // email/JWT commitment hash version
   iat: number // unix timestamp
   jwkId: string // identifier for the keys used to sign the jwt
+  issHash: string // issuer hash from public_inputs[6]
   audHash: string // registry-allowlisted aud_hash that the proof was bound to
   commitment: string // hash of the commitment to the identity
   callerAddress: string // address of the caller
