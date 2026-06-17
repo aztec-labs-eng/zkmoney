@@ -353,9 +353,38 @@ client-side delete**.
   assertion), and treats a still-missing output as fatal ("the wallet master key requires WebAuthn
   PRF — iOS 18+").
 - A fail-closed `pickPrfSlot` throw, or a missing-PRF throw, leaves an **orphan passkey** for
-  `obsidion.xyz` in the user's manager. It is harmless and removable by the user in their password
-  manager; onboarding copy should say so, and a retry should pass `excludeCredentials` so the user
-  doesn't trip over it.
+  `obsidion.xyz` in the user's manager. It is harmless, removable by the user (in their password
+  manager, or with YubiKey Manager / a FIDO2 tool for a hardware key), and recoverable-from by simply
+  retrying. The create-side error copy says so (see below). De-duping orphans on retry via
+  `excludeCredentials` is a deferred follow-up — it would cross the sdk `createPasskey` interface, so
+  it isn't mobile-only.
+
+### Provider-failure steering (create-side error copy)
+
+Every create-path failure throws a typed `PasskeyCreateError`
+([`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts))
+carrying a discriminant `kind`, the provider `aaguid` when one was parsed, and the orphan
+`credentialId` — the last is **diagnostic only and never rendered or logged**. `app/onboarding.tsx`'s
+create catch maps it to kind-specific copy via `providerSteering.messageFor` (a pure, tested mapper);
+the wrapper `resolveCreateError` leaves every non-passkey error untouched (a cancelled sheet stays
+silent; the iOS-floor "iOS 18+/26.4+ required" message, account-deploy errors, and the tag-claim error
+pass through verbatim), so only passkey-provider failures are re-pointed at the steering copy. This is
+deliberately **not** a blanket "any error → generic" mapper — comprehensive typing at the throw sites
+(every passkey-internal failure is a `PasskeyCreateError`) is what keeps raw provider strings from
+leaking, so the actionable non-passkey messages can be left intact.
+
+| `kind` | When | Steer |
+| ------ | ---- | ----- |
+| `unsupported-provider` | a platform passkey from a provider `pickPrfSlot` fails closed on | **Switch** — names the provider when the AAGUID resolves ("Bitwarden passkeys aren't supported yet"; generic otherwise) + the supported-options list + a password-manager orphan-removal line. |
+| `unsupported-security-key` | a hardware key outside the YubiKey-5 acceptance set | **Switch** — "only YubiKey 5 series" + the supported-options list + a "YubiKey Manager / FIDO2 tool" orphan line. |
+| `no-prf` | an **already-accepted** authenticator returned no PRF (even after the chained assertion) | **Retry** — the provider was accepted, so a retry reuses the slot; no provider-switch list, no orphan line. |
+| `unexpected` | an internal/parse/class-detection failure after the credential minted | **Retry** — safe generic copy; never the raw internal string. |
+
+The switch-to-supported list (iCloud Keychain / Google Password Manager / 1Password / a YubiKey 5
+security key) is **derived from `mskPrf.ts`'s accepted constants** — a drift-guard test keeps it in
+sync, so it can never list a provider `pickPrfSlot` rejects nor omit one it accepts. The AAGUID→name
+map is best-effort (ported from `prf-compat`): an unrecognized AAGUID yields generic copy and is logged
+device-local (never forwarded) so the map can be extended from real data; LastPass is not yet in it.
 
 ---
 
@@ -408,7 +437,9 @@ cache** of the derived MSK:
   a *lost* one. A recovery second factor (email/zkJWT) is planned ([`README.md`](./README.md#recovery-second-factor-todo)).
 - **Layer-2 cross-device divergence is outside our control** — an Apple sync bug, mitigated (not
   fixed) by QR-to-phone + an OS floor + verify-before-commit.
-- **Provider fail-closed is a UX cliff** for non-supported defaults (see the table callout).
+- **Provider fail-closed is a UX cliff** for non-supported defaults (see the table callout) — softened
+  (not removed) by the create-side provider-failure steering, which names the provider and steers to a
+  supported option instead of surfacing a raw error.
 - **The AAGUID is a self-reported hint** under `attestation: "none"` — adequate as a provider signal
   on iOS native, not a cryptographic control; `attestation: "direct"` (x5c chain) is the lever if it
   ever needs to be one.
@@ -428,6 +459,7 @@ cache** of the derived MSK:
 | Dual-salt request, AAGUID parse, slot pick at create, both-slot returns, security-key dispatch | [`PasskeyAPIMobile.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyAPIMobile.ts) |
 | Create/recover orchestration, commit-after-verify, MSK cache | [`MobileAlphaAuthService.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/MobileAlphaAuthService.ts) |
 | Persisted slot/AAGUID/address (iCloud-synced) | [`PasskeyIdentityMapStore.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/PasskeyIdentityMapStore.ts) |
+| Typed create error + AAGUID→name + steering copy; onboarding catch decision | [`passkeyCreateError.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/passkeyCreateError.ts), [`providerSteering.ts`](../../packages/mobile/wallet-mobile/src/platform/passkey/providerSteering.ts), [`resolveCreateError.ts`](../../packages/mobile/wallet-mobile/src/onboarding/resolveCreateError.ts) |
 | R10 verify-before-commit selection | [`selectRecoveredMsk.ts`](../../packages/front-core/src/core/services/selectRecoveredMsk.ts) |
 | `AlphaAuthService` contract, pure `deriveAccountAddress` | [`AlphaAuthService.ts`](../../packages/sdk/src/obsidion/alpha/auth/AlphaAuthService.ts), [`ObsidionWallet.ts`](../../packages/sdk/src/obsidion/ObsidionWallet.ts) |
 | Security-key native PRF patch | [`patches/react-native-passkey@3.4.0.patch`](../../packages/mobile/patches/) |
