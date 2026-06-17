@@ -58,7 +58,18 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [args.amount, args.hash, args.from_claimable, args.until_claimable]
+    // Matches PaylinkEmail.deposit(amount, oidc_key_registry, vkey_hash, emailhash,
+    // from_claimable, until_claimable) (ULT-79: registry + vkey are now per-paylink init args).
+    assert(args.registry_address !== undefined, "email paylink requires an oidc_key_registry address")
+    assert(args.vkey_hash !== undefined, "email paylink requires a vkey_hash")
+    return [
+      args.amount,
+      args.registry_address,
+      args.vkey_hash,
+      args.hash,
+      args.from_claimable,
+      args.until_claimable,
+    ]
   }
 
   /**
@@ -71,7 +82,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
     const input = proof
     assert(input.zkProof.vkey?.length === 115, "vkey must have 115 fields")
     assert(input.zkProof.proof?.length === 500, "proof must have 500 fields")
-    assert(input.zkProof.public_inputs?.length === 6, "public_inputs must have 6 entries")
+    assert(input.zkProof.public_inputs?.length === 7, "public_inputs must have 7 entries")
     return input
   }
 }
