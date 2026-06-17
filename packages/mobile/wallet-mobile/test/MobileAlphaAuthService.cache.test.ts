@@ -129,6 +129,7 @@ vi.mock("../src/platform/passkey/PasskeyIdentityMapStore", () => ({
 // ---------------------------------------------------------------------------
 
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { PasskeyCreateError } from "../src/platform/passkey/passkeyCreateError"
 
 const MSK_HEX_A = "0x" + "11".repeat(32)
 const MSK_HEX_B = "0x" + "22".repeat(32)
@@ -552,7 +553,16 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     })
     const svc = new MobileAlphaAuthService()
 
-    await expect(svc.createPasskey("Account 1")).rejects.toThrow("did not return a PRF output")
+    // The create no-PRF throw is the typed PasskeyCreateError("no-prf") (retryable —
+    // the provider was already accepted upstream), not a bare Error.
+    const err = await svc.createPasskey("Account 1").then(
+      () => {
+        throw new Error("expected createPasskey to reject")
+      },
+      (e) => e,
+    )
+    expect(err).toBeInstanceOf(PasskeyCreateError)
+    expect((err as PasskeyCreateError).kind).toBe("no-prf")
     expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
 
     // Cache stays empty.
