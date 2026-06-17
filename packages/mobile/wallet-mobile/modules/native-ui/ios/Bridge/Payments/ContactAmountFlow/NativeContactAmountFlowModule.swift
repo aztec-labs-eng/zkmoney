@@ -90,6 +90,12 @@ public class NativeContactAmountFlowModule: Module {
                 }
             }
 
+            Prop("cancelCountdown") { (view, seconds: Int?) in
+                DispatchQueue.main.async {
+                    view.viewModel.cancelCountdown = seconds ?? 0
+                }
+            }
+
             Prop("successTitle") { (view, title: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.successTitle = title ?? "Funds sent!"

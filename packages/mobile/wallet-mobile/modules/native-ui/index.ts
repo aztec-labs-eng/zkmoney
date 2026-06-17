@@ -474,6 +474,8 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   errorMessage?: string
   provingStage?: string
   provingElapsed?: number
+  /** Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10). */
+  cancelCountdown?: number
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
   successSubtitle?: string

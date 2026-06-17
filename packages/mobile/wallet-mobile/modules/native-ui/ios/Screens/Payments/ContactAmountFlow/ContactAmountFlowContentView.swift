@@ -115,6 +115,7 @@ struct ContactAmountFlowContentView: View {
                 provingElapsed: viewModel.provingElapsed,
                 errorMessage: viewModel.errorMessage,
                 failureKind: viewModel.failureKind,
+                cancelCountdown: viewModel.cancelCountdown,
                 onClose: { onCancelConfirm() },
                 onConfirm: { onConfirmTap() },
                 onCancel: { onRequestLocalCancel() },
@@ -512,6 +513,8 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
+    /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
+    @Published var cancelCountdown: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
     /// failure discriminator for the `.failed` mode of

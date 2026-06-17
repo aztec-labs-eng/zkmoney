@@ -42,6 +42,10 @@ struct ContactConfirmationSheet: View {
     /// "generic" | "submitted-tracking-failed" | "cancel-failed". Drives the
     /// `.failed` mode's primary CTA copy + behavior.
     var failureKind: String = "generic"
+    /// Request-only: seconds left in the "Cancel (Ns)" undo window (frame 10).
+    var cancelCountdown: Int = 0
+
+    @State private var dateLabel: String = ""
 
     var onClose: () -> Void = {}
     var onConfirm: () -> Void = {}
@@ -68,16 +72,23 @@ struct ContactConfirmationSheet: View {
             // of Confirm then throws `LocalProvingInFlight`. So we render
             // the title-only variant (no `onClose`) during proving.
             ConfirmationSheetHeader(
-                title: "Transaction confirmation",
+                title: mode == .request ? "Confirm request" : "Transaction confirmation",
                 onClose: sheetState == .sending ? nil : onClose
             )
 
             VStack(alignment: .leading, spacing: 24) {
-                fromToBlock
-                Divider().background(Color.white.opacity(0.1))
-                detailsBlock
+                if mode == .request {
+                    requestBody
+                } else {
+                    fromToBlock
+                    Divider().background(Color.white.opacity(0.1))
+                    detailsBlock
+                }
             }
             .padding(.top, 8)
+            .onAppear {
+                if dateLabel.isEmpty { dateLabel = Self.formattedNow() }
+            }
 
             primaryActionArea
         }
@@ -100,12 +111,44 @@ struct ContactConfirmationSheet: View {
     private var primaryActionArea: some View {
         switch sheetState {
         case .confirm:
-            PrimaryGradientButton(title: "Confirm", action: onConfirm)
+            PrimaryGradientButton(
+                title: mode == .request ? "Confirm & request" : "Confirm",
+                action: onConfirm
+            )
         case .sending:
-            sendingArea
+            if mode == .request {
+                requestCancelWindowArea
+            } else {
+                sendingArea
+            }
         case .failed:
             failedArea
         }
+    }
+
+    // Frame-10: the request undo window — a gradient button with twin spinners
+    // and a live "Cancel (Ns)" countdown. Tapping it aborts the window
+    // (onCancel → onRequestLocalCancel → abortRequestWindow on the React side).
+    private var requestCancelWindowArea: some View {
+        Button(action: onCancel) {
+            HStack(spacing: 12) {
+                RotatingSpinnerIcon(size: 24, color: .white)
+                Spacer(minLength: 0)
+                Text("Cancel (\(cancelCountdown)s)")
+                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(.white)
+                Spacer(minLength: 0)
+                RotatingSpinnerIcon(size: 24, color: .white)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(AppTheme.purpleCyanGradient)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("request-cancel-window")
+        .accessibilityLabel("Cancel request, \(cancelCountdown) seconds remaining")
     }
 
     private var sendingArea: some View {
@@ -202,6 +245,67 @@ struct ContactConfirmationSheet: View {
         .frame(maxWidth: .infinity)
     }
 
+    // MARK: - Request confirm body (frame 9)
+
+    private var requestBody: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                Text("Request from")
+                    .font(.scaledSen(14, weight: .bold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                Spacer(minLength: 8)
+                Text(contact.tag)
+                    .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            .padding(24)
+            .background(requestCardBackground)
+
+            VStack(spacing: 20) {
+                requestDetailRow("Date", dateLabel)
+                requestDetailRow("Fees", "Free")
+                requestDetailRow("Estimated time", "Instant")
+                Divider().background(Color.white.opacity(0.1))
+                requestDetailRow("Amount", formattedAmount, emphasized: true)
+            }
+            .padding(24)
+            .background(requestCardBackground)
+        }
+    }
+
+    private var requestCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
+            )
+    }
+
+    private func requestDetailRow(
+        _ label: String,
+        _ value: String,
+        emphasized: Bool = false
+    ) -> some View {
+        HStack {
+            Text(label)
+                .font(.scaledSen(emphasized ? 16 : 14, weight: .regular, relativeTo: .body))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.scaledSen(emphasized ? 16 : 14, weight: .semibold, relativeTo: .body))
+                .foregroundColor(AppTheme.primaryText)
+        }
+    }
+
+    private static func formattedNow() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return "Today, \(formatter.string(from: Date()))"
+    }
+
     private struct Party {
         let name: String
         let handle: String
@@ -289,6 +393,22 @@ private let previewContactConfirmation = PaymentContact(
             currentUserHandle: "@honktheg00se",
             onClose: { print("close") },
             onConfirm: { print("confirm") }
+        )
+    }
+}
+
+#Preview("Request - Cancel window") {
+    ZStack {
+        AppTheme.background.ignoresSafeArea()
+        ContactConfirmationSheet(
+            mode: .request,
+            sheetState: .sending,
+            contact: previewContactConfirmation,
+            amount: 10,
+            currentUserName: "Honk",
+            currentUserHandle: "@honktheg00se",
+            cancelCountdown: 5,
+            onCancel: { print("cancel-window") }
         )
     }
 }
