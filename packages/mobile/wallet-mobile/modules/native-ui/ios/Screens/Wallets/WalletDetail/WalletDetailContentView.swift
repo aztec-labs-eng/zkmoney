@@ -100,7 +100,7 @@ struct WalletDetailContentView: View {
                 }
             }
         }
-        .sheet(isPresented: $showDepositConfirmation) {
+        .floatingSheet(isPresented: $showDepositConfirmation) {
             DepositConfirmationSheet(
                 fromPerson: fromPerson,
                 toPerson: toPerson,
@@ -109,7 +109,6 @@ struct WalletDetailContentView: View {
                 onClose: { showDepositConfirmation = false },
                 onConfirm: submitDeposit
             )
-            .appSheetPresentation(detentHeight: 565)
         }
         .onChange(of: viewModel.visible) { isVisible in
             if isVisible {

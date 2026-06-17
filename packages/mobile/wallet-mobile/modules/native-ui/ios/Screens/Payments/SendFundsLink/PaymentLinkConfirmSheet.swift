@@ -28,11 +28,9 @@ struct PaymentLinkConfirmSheet: View {
                 .accessibilityIdentifier("paylink-confirm-create-cta")
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        // Anchor content to the top of the sheet so the drag handle's
-        // y-position stays fixed and the layout doesn't shift if the
-        // detent has spare room (same pattern as `ContactConfirmationSheet`).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.bottom, 24)
+        // Hug content so the floating card (see `floatingSheet`) sizes to it.
+        .frame(maxWidth: .infinity)
         .colorScheme(.dark)
         .accessibilityIdentifier("paylink-confirm-sheet")
     }

@@ -315,6 +315,13 @@ extension View {
     /// system drag indicator hidden (these sheets render their own
     /// `SheetDragHandle`). Detents and dismiss-lock are per-sheet.
     ///
+    /// NOTE: these surfaces *dock* flush to the bottom. A floating system sheet
+    /// is not achievable on iOS 26 — the OS keeps a Liquid-Glass platter behind
+    /// every `.sheet` that `presentationBackground(.clear)` only reveals (it
+    /// composites in front of, not instead of, the glass). Sheets that must
+    /// float are drawn as custom overlays instead (see `SheetSurface` + the
+    /// confirm modal in `ContactAmountFlowContentView`).
+    ///
     /// - Parameters:
     ///   - detentHeight: fixed sheet height; `nil` → `.large`. (CGFloat rather
     ///     than `PresentationDetent` so the signature stays available on iOS 15.)
@@ -340,5 +347,106 @@ extension View {
             self
                 .interactiveDismissDisabled(interactiveDismissDisabled)
         }
+    }
+}
+
+// MARK: - Floating sheet (custom overlay)
+
+extension View {
+    /// Presents `content` as a *floating* bottom card over a dimmed scrim, with
+    /// swipe-down-to-dismiss — the app's floating-sheet pattern. Use this rather
+    /// than a system `.sheet` + `appSheetPresentation` when the sheet must float
+    /// (inset card, rounded on all sides) like the onboarding sheets: iOS 26
+    /// keeps a Liquid-Glass platter behind every `.sheet` that a clear
+    /// `presentationBackground` only reveals, so floating has to be drawn by us.
+    ///
+    /// The card surface (`AppTheme.sheetSurface` + 28pt corners + side/bottom
+    /// margins) is drawn here, so `content` must NOT paint its own full-bleed
+    /// background and should hug its height (no `maxHeight: .infinity`) so the
+    /// card sizes to its content.
+    ///
+    /// The host must be (effectively) full-screen — the scrim is drawn as an
+    /// overlay sized to the host.
+    ///
+    /// - Parameters:
+    ///   - isPresented: drives presentation; the scrim tap and a downward drag
+    ///     past threshold set it back to `false`.
+    ///   - dismissible: when `false` the scrim tap and drag are inert (e.g.
+    ///     while a step must not be torn off). Defaults to `true`.
+    func floatingSheet<SheetContent: View>(
+        isPresented: Binding<Bool>,
+        dismissible: Bool = true,
+        @ViewBuilder content: @escaping () -> SheetContent
+    ) -> some View {
+        modifier(
+            FloatingSheetModifier(
+                isPresented: isPresented,
+                dismissible: dismissible,
+                sheetContent: content
+            )
+        )
+    }
+}
+
+private struct FloatingSheetModifier<SheetContent: View>: ViewModifier {
+    @Binding var isPresented: Bool
+    var dismissible: Bool
+    @ViewBuilder var sheetContent: () -> SheetContent
+
+    /// Live downward drag of the card; reset to 0 whenever the sheet (re)appears.
+    @State private var dragOffset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            ZStack {
+                if isPresented {
+                    // Scrim dims a little less as the card is dragged down, for
+                    // the "pulling it off" feel.
+                    Color.black.opacity(0.6 * (1 - min(dragOffset / 500, 0.6)))
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                        .onTapGesture { if dismissible { isPresented = false } }
+
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 0)
+                        sheetContent()
+                            .frame(maxWidth: .infinity)
+                            .background(AppTheme.sheetSurface)
+                            .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 12)
+                            .offset(y: dragOffset)
+                            .gesture(dragGesture)
+                    }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+            .colorScheme(.dark)
+            .animation(.easeOut(duration: 0.25), value: isPresented)
+            // Reset the swipe offset whenever the sheet (re)appears so a fresh
+            // present always starts seated; on dismiss the offset is left where
+            // the finger released it and the removal transition carries the card
+            // the rest of the way down.
+            .onChange(of: isPresented) { shown in if shown { dragOffset = 0 } }
+        }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard dismissible else { return }
+                dragOffset = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                guard dismissible else { return }
+                if value.translation.height > 140
+                    || value.predictedEndTranslation.height > 320 {
+                    isPresented = false
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        dragOffset = 0
+                    }
+                }
+            }
     }
 }

@@ -27,6 +27,10 @@ struct ContactDetailContentView: View {
     /// dismiss the detail sheet (clear `selectedMessage`) and re-open the
     /// profile sheet from the `.sheet(onDismiss:)` callback.
     @State private var pendingShowProfile: Bool = false
+    /// The message the detail overlay renders. Held separately from
+    /// `selectedMessage` so the card keeps its content through the slide-down
+    /// dismiss transition after `selectedMessage` clears to nil.
+    @State private var lastDetailMessage: ContactChatMessage? = nil
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -62,6 +66,7 @@ struct ContactDetailContentView: View {
                             } else {
                                 // Declined requests are now tappable too (frame
                                 // 7579-5613 → declined detail sheet 7579-5675).
+                                lastDetailMessage = message
                                 selectedMessage = message
                             }
                         }
@@ -97,25 +102,23 @@ struct ContactDetailContentView: View {
         // delay on every UIScrollView in the hierarchy makes button taps
         // register immediately.
         .disableScrollViewTouchDelay()
-        .opacity(viewModel.visible ? 1 : 0)
-        .sheet(
-            item: $selectedMessage,
-            onDismiss: {
-                if pendingShowProfile {
-                    pendingShowProfile = false
-                    // Tiny delay so the system has a frame to clean up the
-                    // first sheet's host before mounting the next; without
-                    // it, iOS occasionally cancels the second presentation.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-                        profileSheetVisible = true
-                    }
-                }
+        // Floating overlays, not system `.sheet`s (see `floatingSheet`). The
+        // detail sheet is item-driven via `selectedMessage`; `lastDetailMessage`
+        // keeps the card painted through the slide-out after it clears. Applied
+        // *before* `.opacity` so the scrim + card fade with the screen if it
+        // hides while a sheet is open (an overlay isn't window-level like a
+        // system `.sheet`).
+        .floatingSheet(
+            isPresented: Binding(
+                get: { selectedMessage != nil },
+                set: { if !$0 { selectedMessage = nil } }
+            )
+        ) {
+            if let message = lastDetailMessage {
+                detailSheet(for: message)
             }
-        ) { message in
-            detailSheet(for: message)
-                .appSheetPresentation()
         }
-        .sheet(isPresented: $profileSheetVisible) {
+        .floatingSheet(isPresented: $profileSheetVisible) {
             ContactProfileSheet(
                 contact: viewModel.contact,
                 onClose: { profileSheetVisible = false },
@@ -124,7 +127,19 @@ struct ContactDetailContentView: View {
                     onDeleteContact()
                 }
             )
-            .appSheetPresentation()
+        }
+        .opacity(viewModel.visible ? 1 : 0)
+        // Chain detail → profile: tapping the in-sheet identity hero clears
+        // `selectedMessage` (dismissing the detail overlay) with
+        // `pendingShowProfile` latched; once it lands on nil, open the profile
+        // overlay after the slide-out so the two don't visually overlap.
+        .onChange(of: selectedMessage?.id) { id in
+            if id == nil && pendingShowProfile {
+                pendingShowProfile = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    profileSheetVisible = true
+                }
+            }
         }
     }
 

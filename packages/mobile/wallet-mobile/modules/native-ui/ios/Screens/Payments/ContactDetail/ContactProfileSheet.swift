@@ -43,18 +43,17 @@ struct ContactProfileSheet: View {
             .padding(.top, 8)
             .frame(maxWidth: .infinity)
 
-            Spacer(minLength: 0)
-
             DestructiveActionButton(
                 title: "Delete contact",
                 identifier: "contact-profile-delete",
                 action: { showDeleteConfirm = true }
             )
+            .padding(.top, 8)
             .padding(.bottom, 24)
         }
         .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.sheetSurface.ignoresSafeArea())
+        // Hug content so the floating card (see `floatingSheet`) sizes to it.
+        .frame(maxWidth: .infinity)
         .colorScheme(.dark)
         .sheet(isPresented: $showDeleteConfirm) {
             ContactDeleteConfirmSheet(

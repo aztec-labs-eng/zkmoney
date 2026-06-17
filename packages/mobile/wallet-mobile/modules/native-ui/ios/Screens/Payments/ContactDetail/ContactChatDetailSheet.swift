@@ -84,14 +84,13 @@ struct ContactChatDetailSheet: View {
                 ConfirmationSheetDetailRow(label: "Date", value: date)
             }
 
-            Spacer(minLength: 0)
-
             bottomAction
                 .padding(.bottom, 24)
         }
         .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.sheetSurface.ignoresSafeArea())
+        // Hug content so the floating card (see `floatingSheet`) sizes to it;
+        // the card surface is drawn by the modifier, so no self-drawn bg here.
+        .frame(maxWidth: .infinity)
         .colorScheme(.dark)
     }
 
@@ -141,17 +140,16 @@ struct ContactChatDetailSheet: View {
             .background(requestDetailCardBackground)
 
             if case .outgoingRequest = variant {
-                Spacer(minLength: 0)
                 cancelRequestButton
                     .padding(.bottom, 24)
             } else {
                 seeAllButton
-                Spacer(minLength: 0)
+                    .padding(.bottom, 24)
             }
         }
         .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.sheetSurface.ignoresSafeArea())
+        // Hug content so the floating card (see `floatingSheet`) sizes to it.
+        .frame(maxWidth: .infinity)
         .colorScheme(.dark)
     }
 

@@ -98,14 +98,18 @@ struct ContactConfirmationSheet: View {
             primaryActionArea
         }
         .padding(.horizontal, 24)
-        .padding(.bottom, 48)
-        // Anchor the VStack to the top of the sheet so the drag handle's
-        // y-position stays fixed as `primaryActionArea` swaps between the
-        // shorter `.confirm` CTA (~56pt) and the taller `.sending` /
-        // `.failed` variants (~104pt). Without this, iOS centers the
-        // smaller content inside the 600pt detent and the whole stack
-        // visibly shifts up by ~25pt when the user taps Confirm.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.bottom, 24)
+        // Hug the content height, then draw the card surface here (sheetSurface
+        // + 28pt corners). Presented as a custom overlay (see
+        // `ContactAmountFlowContentView`), NOT a system `.sheet` — on iOS 26 a
+        // `.sheet` wraps content in a Liquid-Glass platter that a clear
+        // `presentationBackground` can't suppress. As `primaryActionArea` swaps
+        // between the shorter `.confirm` CTA and the taller `.sending` /
+        // `.failed` variants the card grows upward from a fixed bottom edge,
+        // animated by `.animation(value: sheetState)`.
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.sheetSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         .colorScheme(.dark)
         .animation(.easeOut(duration: 0.2), value: sheetState)
     }
@@ -282,25 +286,28 @@ struct ContactConfirmationSheet: View {
         }
     }
 
-    /// Frame 7458-3118: circular back chevron (top-left) + left-aligned title.
+    /// Frame 7458-3118: circular back chevron pinned top-left, title centered.
     private var requestHeader: some View {
-        HStack(spacing: 12) {
-            GlassCircleButton(
-                action: { if sheetState != .sending { onClose() } },
-                accessibilityLabel: "Back"
-            ) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 13, height: 11.25)
-            }
-            .opacity(sheetState == .sending ? 0.4 : 1)
-
+        ZStack {
             Text("Confirm request")
                 .font(.appTitleSmall)
                 .tracking(0.3)
                 .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
 
-            Spacer(minLength: 0)
+            HStack {
+                GlassCircleButton(
+                    action: { if sheetState != .sending { onClose() } },
+                    accessibilityLabel: "Back"
+                ) {
+                    BackArrowShape()
+                        .fill(Color.white)
+                        .frame(width: 13, height: 11.25)
+                }
+                .opacity(sheetState == .sending ? 0.4 : 1)
+
+                Spacer(minLength: 0)
+            }
         }
     }
 

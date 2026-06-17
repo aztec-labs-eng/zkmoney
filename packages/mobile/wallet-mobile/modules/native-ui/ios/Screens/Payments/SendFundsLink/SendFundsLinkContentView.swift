@@ -84,9 +84,8 @@ struct SendFundsLinkContentView: View {
                 }
                 .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
             }
-            .sheet(isPresented: confirmBinding) {
+            .floatingSheet(isPresented: confirmBinding) {
                 confirmView()
-                    .appSheetPresentation(detentHeight: 560)
             }
         }
     }

@@ -36,6 +36,9 @@ struct ContactAmountFlowContentView: View {
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
+    /// Live downward drag of the confirm overlay card (swipe-to-dismiss). Reset
+    /// to 0 whenever the modal (re)appears.
+    @State private var dragOffset: CGFloat = 0
 
     private var amountValue: Double { Double(amountText) ?? 0 }
     private var canSubmit: Bool { amountValue > 0 }
@@ -74,7 +77,35 @@ struct ContactAmountFlowContentView: View {
                     onDone: onDone
                 )
             }
+
+            // Confirm modal — a floating custom overlay rather than a system
+            // `.sheet`: on iOS 26 every `.sheet` keeps a Liquid-Glass platter
+            // behind it that a clear `presentationBackground` only reveals, so
+            // floating sheets are drawn as overlays over a dimmed scrim (the
+            // onboarding pattern). Stays mounted across confirm → sending →
+            // failed; the scrim only dismisses while on the confirm step.
+            if confirmBinding.wrappedValue {
+                // Scrim dims a little less as the card is dragged down, for the
+                // "pulling it off" feel.
+                Color.black.opacity(0.6 * (1 - min(dragOffset / 500, 0.6)))
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture {
+                        if viewModel.step == "confirm" { onCancelConfirm() }
+                    }
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    confirmCard
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                        .offset(y: dragOffset)
+                        .gesture(confirmDismissDrag)
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
+        .animation(.easeOut(duration: 0.25), value: confirmBinding.wrappedValue)
         // Without this gate the aurora background covers NewPayment underneath
         // even while React's `pointerEvents` correctly disables touches. Match
         // ContactDetailContentView's pattern.
@@ -102,36 +133,64 @@ struct ContactAmountFlowContentView: View {
             guard viewModel.visible else { return }
             isAmountFocused = (newStep == "amount")
         }
-        .sheet(isPresented: confirmBinding) {
-            ContactConfirmationSheet(
-                mode: mode,
-                sheetState: sheetState,
-                contact: viewModel.contact,
-                amount: amountValue,
-                currentUserName: viewModel.currentUserName,
-                currentUserHandle: viewModel.currentUserHandle,
-                currentUserAvatarColors: viewModel.currentUserAvatarColors,
-                provingStage: viewModel.provingStage,
-                provingElapsed: viewModel.provingElapsed,
-                errorMessage: viewModel.errorMessage,
-                failureKind: viewModel.failureKind,
-                cancelCountdown: viewModel.cancelCountdown,
-                onClose: { onCancelConfirm() },
-                onConfirm: { onConfirmTap() },
-                onCancel: { onRequestLocalCancel() },
-                onRetry: { onRetry() },
-                onViewActivity: { onViewActivity() },
-                onRetryCancel: { onRetryCancel() }
-            )
-            // 600pt detent fits the tallest variant (.sending / .failed, which
-            // add a spinner row + Cancel button or an error banner + Try-again
-            // button). Dismiss is locked during sending so a swipe-down can't
-            // tear the modal off mid-prove (the modal-stays-mounted contract).
-            .appSheetPresentation(
-                detentHeight: 600,
-                interactiveDismissDisabled: viewModel.step == "sending"
-            )
+        // Reset the swipe offset whenever the modal (re)appears so a fresh
+        // present always starts seated. On dismiss the offset is left where the
+        // finger released it and the `.move(edge: .bottom)` removal transition
+        // carries the card the rest of the way down.
+        .onChange(of: confirmBinding.wrappedValue) { isShown in
+            if isShown { dragOffset = 0 }
         }
+    }
+
+    /// Swipe-to-dismiss for the confirm overlay. Only the confirm step is
+    /// dismissible (sending is locked so a prove can't be torn off; failed
+    /// flows through its CTAs). Downward only; past a distance/velocity
+    /// threshold it dismisses, otherwise it springs back.
+    private var confirmDismissDrag: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard viewModel.step == "confirm" else { return }
+                dragOffset = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                guard viewModel.step == "confirm" else { return }
+                if value.translation.height > 140
+                    || value.predictedEndTranslation.height > 320 {
+                    onCancelConfirm()
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+
+    /// The confirm modal card, presented as a custom overlay in `body`. Stays
+    /// mounted from Confirm tap through `result.txHash` resolution; `sheetState`
+    /// swaps the rendering between confirm / sending / failed. The card draws
+    /// its own surface (`ContactConfirmationSheet` → sheetSurface + 28pt
+    /// corners); the overlay only adds the scrim, bottom anchoring, and margins.
+    private var confirmCard: some View {
+        ContactConfirmationSheet(
+            mode: mode,
+            sheetState: sheetState,
+            contact: viewModel.contact,
+            amount: amountValue,
+            currentUserName: viewModel.currentUserName,
+            currentUserHandle: viewModel.currentUserHandle,
+            currentUserAvatarColors: viewModel.currentUserAvatarColors,
+            provingStage: viewModel.provingStage,
+            provingElapsed: viewModel.provingElapsed,
+            errorMessage: viewModel.errorMessage,
+            failureKind: viewModel.failureKind,
+            cancelCountdown: viewModel.cancelCountdown,
+            onClose: { onCancelConfirm() },
+            onConfirm: { onConfirmTap() },
+            onCancel: { onRequestLocalCancel() },
+            onRetry: { onRetry() },
+            onViewActivity: { onViewActivity() },
+            onRetryCancel: { onRetryCancel() }
+        )
     }
 
     /// the modal stays mounted across confirm/sending/
@@ -415,7 +474,10 @@ struct ContactAmountFlowContentView: View {
         .foregroundColor(amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
         .tint(AppTheme.purpleAccent)
         .lineLimit(1)
-        .minimumScaleFactor(0.5)
+        // No `minimumScaleFactor`: it maps to `adjustsFontSizeToFitWidth` on the
+        // focused `TextField`, which — combined with `.fixedSize(horizontal:)` —
+        // shrinks the typed value below the 50pt the unfocused `Text` renders at.
+        // Dropping it keeps the amount the same size focused and unfocused.
     }
 
     // MARK: - Bottom bar (CTA + chips)
@@ -469,7 +531,7 @@ struct ContactAmountFlowContentView: View {
             // can fire in the same frame as a chip tap (see comment below),
             // and removing the row mid-touch cancels the chip Button before
             // touch-up, silently dropping the selected amount.
-            AmountChipRow(values: [10, 25, 50, 250]) { value in
+            AmountChipRow(values: [10, 25, 50, 250], glass: mode != .request) { value in
                 amountText = String(value)
                 // Defer the focus assignment by one runloop tick so it
                 // survives the body-level tap-outside gesture, which may
@@ -489,11 +551,11 @@ struct ContactAmountFlowContentView: View {
         .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
         .padding(.horizontal, 24)
         .padding(.top, 12)
-        // Push the chips/CTA well clear of the iPhone home-indicator gesture
-        // zone (~34pt safe-area inset that iOS extends into for ~10–15pt).
-        // With only 12pt below, the bottom half of the buttons and the entire
-        // chip row sit inside that interactive zone and feel unresponsive.
-        .padding(.bottom, 40)
+        // Focused (keyboard up): a small gap so the chips sit just above the
+        // numpad. Unfocused: a modest gap above the home-indicator safe area —
+        // the large inset the chip row used to need is gone now that the row is
+        // collapsed and the panel is hidden.
+        .padding(.bottom, isAmountFocused ? 16 : 12)
         // The bar is an action tray: swallow taps on its dead space (gaps
         // between the chips, paddings) so a near-miss doesn't fall through to
         // the ScrollView's tap-outside gesture and yank the numpad (and the
@@ -501,18 +563,26 @@ struct ContactAmountFlowContentView: View {
         // can fire alongside a chip Button's action; that's harmless.
         .contentShape(Rectangle())
         .onTapGesture {}
-        // No solid fill per Figma 3717:19267, but when the numpad lifts the
-        // bar mid-screen the form scrolls underneath it and visually collides
-        // with the Send/Request CTA and the chips. The masked aurora backdrop
-        // fades from clear at the top into the screen background below, so
-        // content slips under the bar without a hard surface edge (same
-        // treatment as the ContactDetail action bar).
+        // Request (frames 7458-2881/2991): while the numpad is up, the CTA +
+        // chips ride a rounded-top solid panel that rises from the keyboard;
+        // when the field is unfocused the panel fades out so the CTA floats on
+        // the screen with no surface behind it. Send keeps the masked aurora
+        // backdrop (its own redesign lands later).
         .background(alignment: .bottom) {
-            AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
-                // `.container` only: extend under the home indicator, but
-                // never stretch down behind the raised keyboard.
-                .ignoresSafeArea(.container, edges: .bottom)
-                .allowsHitTesting(false)
+            Group {
+                if mode == .request {
+                    TopRoundedRectangle(radius: 24)
+                        .fill(AppTheme.background)
+                        .opacity(isAmountFocused ? 1 : 0)
+                        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
+                } else {
+                    AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
+                }
+            }
+            // `.container` only: extend under the home indicator, but
+            // never stretch down behind the raised keyboard.
+            .ignoresSafeArea(.container, edges: .bottom)
+            .allowsHitTesting(false)
         }
     }
 
@@ -653,5 +723,13 @@ private func makePreviewContactAmountVM(
     return ContactAmountFlowContentView(
         viewModel: vm,
         onDone: { print("done") }
+    )
+}
+
+#Preview("Request - Confirm") {
+    ContactAmountFlowContentView(
+        viewModel: makePreviewContactAmountVM(mode: "request", step: "confirm"),
+        onConfirmTap: { print("confirm") },
+        onCancelConfirm: { print("cancel_confirm") }
     )
 }
