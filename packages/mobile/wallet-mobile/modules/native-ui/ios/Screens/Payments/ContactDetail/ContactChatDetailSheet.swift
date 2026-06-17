@@ -28,6 +28,17 @@ struct ContactChatDetailSheet: View {
     var onShowProfile: () -> Void = {}
 
     var body: some View {
+        switch variant {
+        case .outgoingRequest:
+            // Frame 12 — distinct layout (pill + avatar + @tag + amount +
+            // details card + "Cancel request"), not the From/To party-card view.
+            requestDetailBody
+        default:
+            legacyBody
+        }
+    }
+
+    private var legacyBody: some View {
         VStack(spacing: 24) {
             // Custom drag handle (system one is hidden via the parent's
             // `SheetPresentationModifier`). Matches the pattern used by
@@ -62,6 +73,114 @@ struct ContactChatDetailSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(AppTheme.background.ignoresSafeArea())
         .colorScheme(.dark)
+    }
+
+    // MARK: - Request detail (frame 12)
+
+    private var requestDetailBody: some View {
+        VStack(spacing: 16) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            // Close affordance, top-left (the "Requested" pill carries the label).
+            HStack {
+                GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                }
+                Spacer()
+            }
+
+            VStack(spacing: 12) {
+                LiquidGlassPill(
+                    label: "Requested",
+                    icon: "",
+                    customIcon: AnyView(
+                        ShareForwardFillIconShape()
+                            .fill(Color.white)
+                            .frame(width: 12, height: 12)
+                    )
+                )
+                Button(action: onShowProfile) {
+                    VStack(spacing: 12) {
+                        GradientInitialAvatar(
+                            name: contact.name,
+                            colors: contact.avatarColors,
+                            size: 80
+                        )
+                        Text(contact.displayHandle)
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.primaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(contact.name)'s profile")
+
+                Text(amount)
+                    .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+
+            VStack(spacing: 20) {
+                requestDetailRow("Date", date)
+                requestDetailRow("Fees", "Free")
+                // Transaction ID is intentionally omitted while Pending: a
+                // request that hasn't been paid has no on-chain artifact yet.
+                // It surfaces (linking to the explorer) only once fulfilled.
+                Divider().background(Color.white.opacity(0.1))
+                HStack {
+                    Text("Status")
+                        .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                        .foregroundColor(AppTheme.secondaryText)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(AppTheme.accentGold)
+                            .frame(width: 8, height: 8)
+                        Text("Pending")
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentGold)
+                    }
+                }
+            }
+            .padding(24)
+            .background(requestDetailCardBackground)
+
+            Spacer(minLength: 0)
+
+            DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
+                .padding(.bottom, 24)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(AppTheme.background.ignoresSafeArea())
+        .colorScheme(.dark)
+    }
+
+    private var requestDetailCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
+            )
+    }
+
+    private func requestDetailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                .foregroundColor(AppTheme.primaryText)
+        }
     }
 
     // MARK: - Resolved labels
