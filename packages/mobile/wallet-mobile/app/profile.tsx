@@ -4,11 +4,11 @@ import { useRouter } from "expo-router"
 import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
-import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
-import { resetApp } from "../../src/utils/resetApp"
-import { TagAttestService } from "../../src/platform/TagAttestService"
-import { classifyTagError } from "../../src/profile/classifyTagError"
-import { ENS_GATEWAY_URL } from "../../src/config"
+import { signTagUpdate, computeUpdateMessage } from "../src/utils/tagAuth"
+import { resetApp } from "../src/utils/resetApp"
+import { TagAttestService } from "../src/platform/TagAttestService"
+import { classifyTagError } from "../src/profile/classifyTagError"
+import { ENS_GATEWAY_URL } from "../src/config"
 
 import {
   NativeProfileTabView,
@@ -16,28 +16,28 @@ import {
   NativeAccountPrivacyView,
   NativeEditTagSheetView,
   NativeQRView,
-} from "../../modules/native-ui"
+} from "../modules/native-ui"
 import {
   buildUserQRPayload,
   parseUserTagFromQRPayload,
   qrPayloadDisplayLabel,
-} from "../../src/utils/qrPayload"
+} from "../src/utils/qrPayload"
 import type {
   ProfileOpenExternalUrlKind,
   SecurityItemKey,
-} from "../../modules/native-ui"
+} from "../modules/native-ui"
 import {
   useUserProfile,
   computeSecurityHasIssues,
-} from "../../src/profile/useUserProfile"
-import { recordCurrentWalletIdentityTag } from "../../src/profile/currentWalletIdentity"
-import { recordPasskeyIdentityMapping } from "../../src/platform/passkey/passkeyIdentityMapping"
-import { INITIAL_PROFILE_STATE, profileReducer } from "../../src/profile/profileReducer"
-import { sanitizeRecoveryStatus } from "../../src/profile/sanitizeRecoveryStatus"
-import { maskedEmail } from "../../src/profile/maskedEmail"
-import { PROFILE_EXTERNAL_URLS } from "../../src/config"
-import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import type { UserProfileSettings } from "../../src/profile/types"
+} from "../src/profile/useUserProfile"
+import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
+import { INITIAL_PROFILE_STATE, profileReducer } from "../src/profile/profileReducer"
+import { sanitizeRecoveryStatus } from "../src/profile/sanitizeRecoveryStatus"
+import { maskedEmail } from "../src/profile/maskedEmail"
+import { PROFILE_EXTERNAL_URLS } from "../src/config"
+import { useBottomSheet } from "../src/contexts/BottomSheetContext"
+import type { UserProfileSettings } from "../src/profile/types"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
 // `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
@@ -388,6 +388,7 @@ function ProfileTabContent() {
         notificationsEnabled={notificationsEnabled}
         appVersion={appVersion}
         securityHasIssues={securityHasIssues}
+        onBack={() => router.back()}
         onShowTagQR={handleShowTagQR}
         onReferralTap={handleReferralTap}
         onAccountPrivacyTap={handleAccountPrivacyTap}

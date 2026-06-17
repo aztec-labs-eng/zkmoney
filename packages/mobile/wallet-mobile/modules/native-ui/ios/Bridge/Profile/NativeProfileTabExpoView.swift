@@ -5,6 +5,7 @@ public final class NativeProfileTabExpoView: ExpoView {
     private var hostingController: UIHostingController<ProfileTabContentView>?
     let viewModel = ProfileTabViewModel()
 
+    let onBack = EventDispatcher()
     let onShowTagQR = EventDispatcher()
     let onReferralTap = EventDispatcher()
     let onAccountPrivacyTap = EventDispatcher()
@@ -19,6 +20,7 @@ public final class NativeProfileTabExpoView: ExpoView {
         if window != nil && hostingController == nil {
             let contentView = ProfileTabContentView(
                 viewModel: viewModel,
+                onBack: { [weak self] in self?.onBack() },
                 onShowTagQR: { [weak self] in self?.onShowTagQR() },
                 onReferralTap: { [weak self] in self?.onReferralTap() },
                 onAccountPrivacyTap: { [weak self] in self?.onAccountPrivacyTap() },

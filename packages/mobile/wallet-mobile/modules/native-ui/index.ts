@@ -295,6 +295,10 @@ export interface NativeNewPaymentViewProps extends ViewProps {
    *  when rendering as a tab root (Payments tab) so there's no dead back
    *  affordance. */
   showBack?: boolean
+  /** `"send"` (default) or `"receive"`. Switches the nav title ("New payment"
+   *  vs "Receive money") and the "other ways" cards. The contact picker is
+   *  shared — Send and Receive are the same screen in a different frame. */
+  variant?: "send" | "receive"
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
@@ -762,6 +766,8 @@ export interface NativeProfileTabViewProps extends ViewProps {
   notificationsEnabled: boolean
   appVersion: string
   securityHasIssues: boolean
+  /** Pops the Profile stack screen (back chevron in the nav bar). */
+  onBack?: () => void
   onShowTagQR?: () => void
   onReferralTap?: () => void
   onAccountPrivacyTap?: () => void

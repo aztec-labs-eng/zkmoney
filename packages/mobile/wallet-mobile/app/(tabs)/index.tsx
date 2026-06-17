@@ -54,7 +54,7 @@ import {
   transformTransactions,
   transformWithdrawals,
   useBridgeTerminalFlashTick,
-} from "./activity"
+} from "../activity"
 import { asyncStorageAdapter } from "../../src/platform"
 import { runReceiveCatchUp } from "../../src/backend/receiveCatchUp"
 import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
@@ -518,10 +518,11 @@ function HomeWithAccount() {
   }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    // The Home "Receive funds" card opens the Receive-options sheet (frame 2),
-    // the same destination as the Receive tab.
-    setSheetVisible(true)
-  }, [setSheetVisible])
+    // The Home "Receive funds" card navigates to the Receive tab/page (Figma
+    // frame 2 is now a real screen, not a modal) — same destination as the
+    // Receive tab.
+    router.navigate("/(tabs)/receive")
+  }, [router])
 
   const handleStubbedTap = useCallback((label: string) => {
     console.warn(`[stubbed] ${label}`)

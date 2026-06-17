@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
-import { useNavigation, useFocusEffect, useRouter } from "expo-router"
+import { useFocusEffect, useRouter } from "expo-router"
 import * as Clipboard from "expo-clipboard"
 import type { Address } from "viem"
 import {
@@ -25,7 +25,7 @@ import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 // that CI doesn't run.
 import { QueueStatus } from "@obsidion/core/constants"
 import { useAztecContext, validateAddress } from "@obsidion/front-core"
-import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
+import { useActivityRowRemediation } from "../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
   NativeManualTransferView,
@@ -35,17 +35,17 @@ import {
   type NativeHomeTransactionAvatar,
   type NativeHomeTransactionDTO,
   type NativeTxDetailDTO,
-} from "../../modules/native-ui"
+} from "../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import { avatarColorsForTag } from "../../src/utils/avatarColors"
+import { avatarColorsForTag } from "../src/utils/avatarColors"
 import { buildPaylinkHistoryDetail } from "@/utils/paylinkHistoryDetail"
-import { asyncStorageAdapter } from "../../src/platform"
+import { asyncStorageAdapter } from "../src/platform"
 import {
   bridgePhaseSubline,
   buildBridgeTxDetailDTO,
   enrichTxDetailWithContact,
   resolveContactByCounterparty,
-} from "../../src/platform/bridge"
+} from "../src/platform/bridge"
 import {
   ActivityFeed,
   DepositStorage,
@@ -57,13 +57,13 @@ import {
   type WithdrawalRecord,
   PendingTxStore,
 } from "@obsidion/front-core"
-import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
-import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
-import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { USE_SPONSOR_FPC } from "../../src/config"
-import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
-import { useUserProfile } from "../../src/profile/useUserProfile"
+import { useWalletConnect } from "../src/contexts/WalletConnectContext"
+import { useBottomSheet } from "../src/contexts/BottomSheetContext"
+import { getL1TokenAddress, TARGET_CHAIN } from "../src/wallet/config"
+import { buildErc20TransferUriWithoutAmount } from "../src/wallet/eip681"
+import { USE_SPONSOR_FPC } from "../src/config"
+import { useContactsDirectory } from "../src/hooks/useContactsDirectory"
+import { useUserProfile } from "../src/profile/useUserProfile"
 
 /**
  * Resolve a counterparty field to a display string for the activity feed.
@@ -1175,7 +1175,6 @@ export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
   const { obsidionWallet } = useAztecContext()
-  const navigation = useNavigation()
   const router = useRouter()
   const walletConnect = useWalletConnect()
   const { setTabBarHidden } = useBottomSheet()
@@ -1425,8 +1424,10 @@ export default function ActivityTab() {
   // ── Callbacks ─────────────────────────────────────────────────────────
 
   const handleBack = useCallback(() => {
-    navigation.navigate("index" as never)
-  }, [navigation])
+    // Activity is a stack screen pushed over the tabs (reached from the Home
+    // header's history icon) — pop back to wherever we came from.
+    router.back()
+  }, [router])
 
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {

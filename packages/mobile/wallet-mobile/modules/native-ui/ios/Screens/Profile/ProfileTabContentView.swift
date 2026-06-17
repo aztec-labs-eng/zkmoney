@@ -14,6 +14,9 @@ class ProfileTabViewModel: ObservableObject {
 struct ProfileTabContentView: View {
     @ObservedObject var viewModel: ProfileTabViewModel
 
+    /// Pops the Profile screen. Profile is a stack screen pushed over the tabs
+    /// (reached from the Home avatar), so the nav bar shows a back chevron.
+    var onBack: (() -> Void)?
     var onShowTagQR: (() -> Void)?
     var onReferralTap: (() -> Void)?
     var onAccountPrivacyTap: (() -> Void)?
@@ -40,7 +43,7 @@ struct ProfileTabContentView: View {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
                     VStack(spacing: 16) {
-                        ScreenNavBar(title: "Profile", onLeading: nil)
+                        ScreenNavBar(title: "Profile", onLeading: onBack)
                             .padding(.top, 8)
 
                         profileHeader

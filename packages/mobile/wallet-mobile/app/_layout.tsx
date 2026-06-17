@@ -84,6 +84,8 @@ import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 import { XmtpInboxReceiverDriverMount } from "../src/backend/xmtp/XmtpInboxReceiverDriverMount"
 import { PendingHintPollerMount } from "../src/backend/transactions/pendingHintPollerWiring"
+import { BottomSheetProvider } from "../src/contexts/BottomSheetContext"
+import { UserProfileProvider } from "../src/profile/useUserProfile"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -629,10 +631,23 @@ export default function RootLayout() {
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="onboarding" />
-          </Stack>
+          {/* UserProfile + BottomSheet providers live here (not in
+              (tabs)/_layout) so the screens promoted out of the tab group —
+              Activity / Profile / Settings, now pushed over the tabs because
+              NativeTabs can't host hidden-but-navigable tabs — can still read
+              them. Both no-op without an active account, so onboarding is
+              unaffected. */}
+          <UserProfileProvider>
+            <BottomSheetProvider>
+              <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Screen name="(tabs)" />
+                <Stack.Screen name="activity" />
+                <Stack.Screen name="profile" />
+                <Stack.Screen name="settings" />
+                <Stack.Screen name="onboarding" />
+              </Stack>
+            </BottomSheetProvider>
+          </UserProfileProvider>
           <StatusBar style="light" />
         </PXEInitializer>
       </ObsidionCoreProvider>

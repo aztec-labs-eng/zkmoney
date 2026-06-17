@@ -80,7 +80,12 @@ struct NewPaymentContentView: View {
                     searchBar
                     contactsSection
                     otherPaymentMethodsSection
-                    comingSoonSection
+                    // Receive frame shows only the two "other ways to receive"
+                    // cards — the send-only payment methods (Bank transfer, Pay
+                    // to email) don't apply.
+                    if viewModel.variant != "receive" {
+                        comingSoonSection
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
@@ -91,7 +96,7 @@ struct NewPaymentContentView: View {
             .scrollDismissesKeyboardCompat(.immediately)
 
             ScreenNavBar(
-                title: "New payment",
+                title: viewModel.variant == "receive" ? "Receive money" : "New payment",
                 onLeading: viewModel.showBack
                     ? {
                         isSearchFocused = false
@@ -570,7 +575,51 @@ struct NewPaymentContentView: View {
 
     // MARK: - Other Payment Methods
 
+    @ViewBuilder
     private var otherPaymentMethodsSection: some View {
+        if viewModel.variant == "receive" {
+            receiveOtherWaysSection
+        } else {
+            sendOtherMethodsSection
+        }
+    }
+
+    // Receive frame: "Other ways to receive" — two cards. Icons + copy mirror
+    // the (now-retired-for-this-entry) AddFundsSheet so the look is identical.
+    private var receiveOtherWaysSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Other ways to receive")
+                .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
+                .foregroundColor(AppTheme.secondaryText)
+
+            paymentMethodCard(
+                id: "ethereum-address",
+                customIcon: {
+                    Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 22, height: 22)
+                },
+                title: "From an Ethereum address",
+                description: "Receive from MetaMask, Coinbase, or any Ethereum wallet."
+            )
+
+            paymentMethodCard(
+                id: "payment-link",
+                customIcon: {
+                    ChainLinkIconShape()
+                        .fill(Color.white)
+                        .frame(width: 20, height: 20)
+                },
+                title: "Via payment link",
+                description: "Generate a shareable link. Anyone can pay you, no app needed."
+            )
+        }
+    }
+
+    private var sendOtherMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Other payment methods")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
@@ -721,11 +770,13 @@ private struct NewPaymentContentViewPreviewHost: View {
     var resolveStatus: String? = nil
     var isSavingContact: Bool = false
     var saveErrorMessage: String? = nil
+    var variant: String = "send"
 
     var body: some View {
         let vm = NewPaymentViewModel()
         vm.visible = true
         vm.showBack = true
+        vm.variant = variant
         vm.contacts = contacts
         vm.resolvedTag = resolvedTag
         vm.resolveStatus = resolveStatus
@@ -793,6 +844,35 @@ private struct NewPaymentContentViewPreviewHost: View {
             addressKind: "tag"
         ),
     ])
+}
+
+#Preview("Receive money") {
+    NewPaymentContentViewPreviewHost(
+        contacts: [
+            ContactOption(
+                id: "1",
+                name: "cyphergirl",
+                tag: "@cyphergirl",
+                address: "0x1234abcd",
+                addressKind: "tag"
+            ),
+            ContactOption(
+                id: "2",
+                name: "theo",
+                tag: "@theo",
+                address: "0xdeadbeef",
+                addressKind: "tag"
+            ),
+            ContactOption(
+                id: "3",
+                name: "niall",
+                tag: "@niall",
+                address: "0xfeedface",
+                addressKind: "tag"
+            ),
+        ],
+        variant: "receive"
+    )
 }
 
 // MARK: Resolve-flow previews
