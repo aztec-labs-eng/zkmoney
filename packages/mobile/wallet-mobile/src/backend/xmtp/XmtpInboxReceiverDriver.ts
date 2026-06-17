@@ -923,6 +923,11 @@ export class XmtpInboxReceiverDriver {
       // skipped. Uses its OWN per-cycle budget — never the verifier budget.
       if (msg.contentTypeId === CONNECT_BACK_TYPE_ID) {
         if (!this.opts.connectBackReceiver) {
+          this.info("connect-back received but no receiver is wired", {
+            convId: shortenId(convId),
+            msgId: shortenId(msg.id),
+            sentNs: msg.sentNs,
+          })
           // No handler wired — treat like any other non-transfer content:
           // advance the cursor and move on (no re-loop).
           advancedTo = msg.sentNs
@@ -945,6 +950,11 @@ export class XmtpInboxReceiverDriver {
           const content = msg.content() as { uuid?: unknown }
           if (typeof content?.uuid !== "string" || content.uuid.length === 0) {
             // Malformed / un-decodable connect-back — skip it (advance).
+            this.warn("malformed connect-back skipped", {
+              convId: shortenId(convId),
+              msgId: shortenId(msg.id),
+              content,
+            })
             advancedTo = msg.sentNs
             continue
           }
@@ -964,6 +974,14 @@ export class XmtpInboxReceiverDriver {
           this.warn("getDmPeerAddress threw for connect-back", { convId, msgId: msg.id, err })
           senderXmtpAddress = null
         }
+
+        this.info("connect-back received", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          ownXmtpAddress: this.opts.ownXmtpAddress ?? null,
+        })
 
         connectBackBudgetRemaining -= 1
 
@@ -986,6 +1004,13 @@ export class XmtpInboxReceiverDriver {
           convId: shortenId(convId),
           msgId: shortenId(msg.id),
           status: cbResult.status,
+        })
+        this.info("connect-back processed", {
+          convId: shortenId(convId),
+          msgId: shortenId(msg.id),
+          uuid,
+          senderXmtpAddress,
+          result: cbResult,
         })
 
         if (cbResult.status === "deferred") {
@@ -1132,6 +1157,11 @@ export class XmtpInboxReceiverDriver {
   private warn(...args: unknown[]): void {
     if (this.opts.logger) this.opts.logger.warn("[XmtpInboxReceiverDriver]", ...args)
     else console.warn("[XmtpInboxReceiverDriver]", ...args)
+  }
+
+  private info(...args: unknown[]): void {
+    if (this.opts.logger) this.opts.logger.log("[XmtpInboxReceiverDriver]", ...args)
+    else console.log("[XmtpInboxReceiverDriver]", ...args)
   }
 
   /** No-op when `opts.debug` is false. */

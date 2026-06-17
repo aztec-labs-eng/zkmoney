@@ -1,6 +1,9 @@
 #!/usr/bin/env -S node --import tsx
 import { Command } from "commander"
 import dotenv from "dotenv"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   resolveConfig,
   fetchRollupIdFromNode,
@@ -17,7 +20,24 @@ import { runBalance } from "./commands/balance.ts"
 import { runHandshakeGenerate } from "./commands/handshakeGenerate.ts"
 import { runHandshakeScan } from "./commands/handshakeScan.ts"
 
-dotenv.config()
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(__dirname, "../../../..")
+const shellEnvKeys = new Set(Object.keys(process.env))
+
+for (const path of [
+  resolve(repoRoot, ".env"),
+  resolve(repoRoot, "packages/mobile/wallet-mobile/.env"),
+  resolve(repoRoot, "packages/wallet-web/.env"),
+  resolve(repoRoot, "packages/wallet-web/.env.local"),
+  resolve(process.cwd(), ".env"),
+]) {
+  if (!existsSync(path)) continue
+
+  const parsed = dotenv.parse(readFileSync(path))
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!shellEnvKeys.has(key)) process.env[key] = value
+  }
+}
 
 interface GlobalOpts {
   tag?: string

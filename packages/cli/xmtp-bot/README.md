@@ -57,19 +57,18 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
 
+The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
+
 When `--network testnet` is set, the Aztec node URL defaults to
 `https://rpc.testnet.aztec-labs.com` (override with `--aztec-node-url` /
-`AZTEC_NODE_URL` if you run a private node). The backends (`ens-gateway`,
-`address-registry`, `bridge-relayer`) are still expected to run locally — start
-them with `packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
+`AZTEC_NODE_URL` if you run a private node). Backend URLs come from the env fallbacks above; without them, the CLI falls back to local development services.
 
 ## Testnet quickstart
 
 ```shell
-# 1. From repo root, start the backend services in testnet mode.
-./packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh
+# 1. Make sure the repo / wallet-web env points at the desired staging services.
 
-# 2. In another terminal, register the bot against testnet. Use a distinct
+# 2. Register the bot against testnet. Use a distinct
 #    --tag so identity files for sandbox vs testnet stay separate.
 cd packages/cli/xmtp-bot
 pnpm start --network testnet --tag testnet-bot register
