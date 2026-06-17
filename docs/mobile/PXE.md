@@ -1,3 +1,6 @@
+---
+title: PXE
+---
 # PXE
 
 `@aztec/pxe` (Private Execution Environment) is consumed straight from upstream npm — there is no
@@ -83,6 +86,6 @@ UI components (`ProvingProgressToast`, `TransactionCompletionModal`, `ClaimPayli
 
 ## Related documentation
 
-- [PROVER.md](./PROVER.md) — React Native prover implementation
-- [STORE.md](./STORE.md) — SQLite store implementation
-- [SIMULATOR.md](./SIMULATOR.md) — ACVMRNSimulator details
+- [native-prover.md](native-prover.md) — React Native prover implementation
+- [sqlite-store.md](sqlite-store.md) — SQLite store implementation
+- [circuit-simulator.md](circuit-simulator.md) — ACVMRNSimulator details

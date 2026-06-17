@@ -52,23 +52,33 @@ describe("IssuedConnectStorage", () => {
     expect(ISSUED_CONNECT_STORAGE_KEY).toBe("obsidion_issued_connects")
   })
 
-  it("record → lookup round-trips the handle + deletionKey", async () => {
+  it("recordHandshake → lookup round-trips the uuid record (createdAt only)", async () => {
     const { storage } = setup()
-    await storage.record(UUID_A, "handle-a", "delkey-a", 1000)
+    await storage.recordHandshake(UUID_A, 1000)
 
     const got = await storage.lookup(UUID_A)
-    expect(got).toEqual({ handle: "handle-a", deletionKey: "delkey-a", createdAt: 1000 })
+    expect(got).toEqual({ createdAt: 1000 })
+  })
+
+  it("recordHandshake entry survives a restart (single-add across relaunch)", async () => {
+    const { adapter, storage } = setup()
+    const createdAt = Date.now()
+    await storage.recordHandshake(UUID_A, createdAt)
+
+    IssuedConnectStorage.resetForTests()
+    const reloaded = IssuedConnectStorage.get(adapter)
+    expect(await reloaded.lookup(UUID_A)).toEqual({ createdAt })
   })
 
   it("lookup of an unknown UUID returns null (no match, not an error)", async () => {
     const { storage } = setup()
-    await storage.record(UUID_A, "handle-a", "delkey-a")
+    await storage.recordHandshake(UUID_A)
     expect(await storage.lookup(UUID_B)).toBeNull()
   })
 
   it("remove deletes the entry; subsequent lookup is null", async () => {
     const { storage } = setup()
-    await storage.record(UUID_A, "handle-a", "delkey-a")
+    await storage.recordHandshake(UUID_A)
     await storage.remove(UUID_A)
     expect(await storage.lookup(UUID_A)).toBeNull()
   })
@@ -81,16 +91,12 @@ describe("IssuedConnectStorage", () => {
   it("persists across instances (reload reads back the entry)", async () => {
     const { adapter, storage } = setup()
     const createdAt = Date.now()
-    await storage.record(UUID_A, "handle-a", "delkey-a", createdAt)
+    await storage.recordHandshake(UUID_A, createdAt)
 
     // New instance over the same adapter — simulates a fresh app launch.
     IssuedConnectStorage.resetForTests()
     const reloaded = IssuedConnectStorage.get(adapter)
-    expect(await reloaded.lookup(UUID_A)).toEqual({
-      handle: "handle-a",
-      deletionKey: "delkey-a",
-      createdAt,
-    })
+    expect(await reloaded.lookup(UUID_A)).toEqual({ createdAt })
   })
 
   it("prunes expired entries on load and persists the pruned map", async () => {
@@ -102,8 +108,8 @@ describe("IssuedConnectStorage", () => {
     adapter.seed(
       ISSUED_CONNECT_STORAGE_KEY,
       JSON.stringify({
-        [UUID_A]: { handle: "fresh", deletionKey: "k1", createdAt: now - 100 },
-        [UUID_B]: { handle: "stale", deletionKey: "k2", createdAt: now - 5000 },
+        [UUID_A]: { createdAt: now - 100 },
+        [UUID_B]: { createdAt: now - 5000 },
       }),
     )
 
@@ -123,8 +129,8 @@ describe("IssuedConnectStorage", () => {
     adapter.seed(
       ISSUED_CONNECT_STORAGE_KEY,
       JSON.stringify({
-        [UUID_A]: { handle: "ok", deletionKey: "k", createdAt: Date.now() },
-        [UUID_B]: { handle: 123, deletionKey: "k" }, // bad: handle not string, no createdAt
+        [UUID_A]: { createdAt: Date.now() },
+        [UUID_B]: { createdAt: "nope" }, // bad: createdAt not a number
       }),
     )
 

@@ -23,9 +23,11 @@ import {
   ConnectBackReceiver,
   ContactStorage,
   IssuedConnectStorage,
+  PendingConnectBackStorage,
   TagService,
   TransactionStorage,
   TransferReceiver,
+  flushPendingConnectBacks,
   useAccountContext,
   useAssetContext,
   useAztecContext,
@@ -36,9 +38,7 @@ import {
   type TransactionStoreWrites,
   type XmtpReverseResolver,
 } from "@obsidion/front-core"
-import { HandshakeConnectService } from "@obsidion/sdk"
-
-import { ENS_GATEWAY_URL, PAYLINK_STORAGE_URL } from "../../config"
+import { ENS_GATEWAY_URL } from "../../config"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
@@ -149,11 +149,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
       // address-keyed lookup, so we filter the entries list. L2 contacts
       // (addressKind unset or "aztec-l2") are the only ones with a `tag`.
-      //
-      // Read-only by design. The former testing-only `registerL2` auto-add
-      // (which silently wrote a contact for every verified incoming transfer)
-      // was removed (plan Unit 9 / R13). The deliberate add path is now the QR
-      // / link contact handshake via `ConnectBackReceiver` below.
+      // `registerL2` keeps the current testing/dev auto-add behavior for a
+      // verified first-time transfer sender.
       const contacts = {
         findByL2Address: async (addr: string): Promise<{ tag: string } | null> => {
           try {
@@ -168,6 +165,19 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
             return match?.tag ? { tag: match.tag } : null
           } catch {
             return null
+          }
+        },
+        registerL2: async ({ tag, l2Address }: { tag: string; l2Address: string }) => {
+          try {
+          await contactStorage.addEntry({
+            name: tag,
+            address: l2Address,
+            addressKind: "aztec-l2",
+            tag,
+            verified: true,
+          })
+          } catch {
+            // duplicate etc, no op
           }
         },
       }
@@ -225,15 +235,12 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // ── Connect-back (QR / link handshake) receiver ───────────────────────
       // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
       // We look it up in the local issued-connect ledger, reverse-resolve the
-      // sender for display, add them as a `qr-scan` contact, then revoke the
-      // connect (single-use). All collaborators injected so front-core stays free
-      // of the mobile gateway client.
+      // sender for display, add them as a `qr-scan` contact, then remove the
+      // local uuid (single-use). Serverless — there is no blob to revoke. All
+      // collaborators injected so front-core stays free of the mobile gateway client.
       const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
       const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
       const ownXmtpAddress = manager.getState().xmtpAddress ?? null
-      const handshakeConnectService = new HandshakeConnectService({
-        paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
-      })
 
       // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
       // onto the front-core `XmtpReverseResolver` port. Use the live Aztec
@@ -260,7 +267,6 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         issuedConnectStorage,
         reverseResolver,
         connectBackContacts,
-        handshakeConnectService,
         receiverLogger,
       )
 
@@ -295,7 +301,21 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         })
 
         await driver.start()
+        void driver.startStream()
         console.log("[XmtpDriverMount] driver started")
+
+        // Drain the connect-back retry outbox now that XMTP is ready — an
+        // offline scan may have queued a connect-back whose send failed — and
+        // again on each foreground transition below. Idempotent on the sharer's
+        // side, so resending a since-delivered entry is a harmless no-op.
+        const flushOutbox = (): void => {
+          void flushPendingConnectBacks(
+            PendingConnectBackStorage.get(asyncStorage),
+            { sendConnectBack: (peer, content) => manager.sendConnectBack(peer, content) },
+            { log: (m, ...a) => console.warn(m, ...a) },
+          ).catch((err) => console.warn("[XmtpDriverMount] connect-back flush failed", err))
+        }
+        flushOutbox()
 
         // The effect may have torn down while we awaited `driver.start()`;
         // bail before registering so a stopped driver's closure never leaks
@@ -310,11 +330,17 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         // gesture a no-op. order 0: runs before the hint poller in a pass.
         unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
 
-        // Pause polling while backgrounded; resume on foreground. Ignore
-        // `inactive` (Control Center, call banners — transient).
+        // Pause polling + stream while backgrounded; resume on foreground. Ignore
+        // `inactive` (Control Center, call banners — transient). driver.stop() also
+        // tears down the stream + any reconnect timer.
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-          if (status === "background") driver.stop()
-          else if (status === "active") void driver.start()
+          if (status === "background") {
+            driver.stop()
+          } else if (status === "active") {
+            void driver.start()
+            void driver.startStream()
+            flushOutbox()
+          }
         })
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.

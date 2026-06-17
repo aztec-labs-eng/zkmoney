@@ -26,10 +26,12 @@
     "@obsidion/sdk": "workspace:*",
     "@xmtp/content-type-primitives": "^2.0.2",
     "@xmtp/node-sdk": "^4.5.0",
+    "cbor-x": "^1.6.4",
     "commander": "^12.1.0",
     "dotenv": "^16.4.7",
     "qrcode": "^1.5.4",
     "tsx": "^4.19.3",
+    "uuid": "^11.1.0",
     "viem": "npm:@aztec/viem@2.38.2",
     "zod": "^3.25.76"
   },

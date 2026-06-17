@@ -4,14 +4,8 @@ import {
   encryptedDataSchema,
   storePaylinkSchema,
   getPaylinkParamsSchema,
-  handleSchema,
-  commitmentSchema,
-  deletionKeySchema,
-  storeConnectSchema,
-  deleteConnectBodySchema,
 } from "../validation/schemas.js"
 import { ZodError } from "zod"
-import * as crypto from "crypto"
 
 describe("Validation Schemas", () => {
   describe("hashSchema", () => {
@@ -193,127 +187,6 @@ describe("Validation Schemas", () => {
 
     it("should reject missing hash", () => {
       expect(() => getPaylinkParamsSchema.parse({})).toThrow(ZodError)
-    })
-  })
-
-  /* ---------------------------------------------------------------------- */
-  /*  Handshake-connect schemas (Unit 1)                                       */
-  /* ---------------------------------------------------------------------- */
-
-  const randomHex = (bytes: number) => crypto.randomBytes(bytes).toString("hex")
-
-  describe("handleSchema", () => {
-    it("accepts a 128-bit (32 hex) handle", () => {
-      const h = randomHex(16)
-      expect(handleSchema.parse(h)).toBe(h)
-    })
-
-    it("normalizes to lowercase", () => {
-      const h = randomHex(16).toUpperCase()
-      expect(handleSchema.parse(h)).toBe(h.toLowerCase())
-    })
-
-    it("rejects a handle below 128 bits", () => {
-      expect(() => handleSchema.parse(randomHex(8))).toThrow(ZodError)
-    })
-
-    it("rejects a non-hex handle", () => {
-      expect(() => handleSchema.parse("z".repeat(32))).toThrow(ZodError)
-    })
-  })
-
-  describe("commitmentSchema", () => {
-    it("accepts a 64-hex SHA-256 commitment", () => {
-      const c = randomHex(32)
-      expect(commitmentSchema.parse(c)).toBe(c)
-    })
-
-    it("rejects a wrong-length commitment", () => {
-      expect(() => commitmentSchema.parse(randomHex(16))).toThrow(ZodError)
-    })
-
-    it("rejects a non-hex commitment", () => {
-      expect(() => commitmentSchema.parse("z".repeat(64))).toThrow(ZodError)
-    })
-  })
-
-  describe("deletionKeySchema", () => {
-    it("accepts a 128-bit deletion key", () => {
-      const k = randomHex(16)
-      expect(deletionKeySchema.parse(k)).toBe(k)
-    })
-
-    it("rejects a too-short deletion key", () => {
-      expect(() => deletionKeySchema.parse(randomHex(8))).toThrow(ZodError)
-    })
-  })
-
-  describe("storeConnectSchema", () => {
-    const valid = () => {
-      const handle = randomHex(16)
-      const deletionKey = randomHex(16)
-      const commitment = crypto
-        .createHash("sha256")
-        .update(Buffer.from(deletionKey, "hex"))
-        .update(Buffer.from(handle, "hex"))
-        .digest("hex")
-      return {
-        handle,
-        encryptedData: Buffer.from("A".repeat(50)).toString("base64"),
-        commitment,
-      }
-    }
-
-    it("accepts a valid store-connect body", () => {
-      expect(() => storeConnectSchema.parse(valid())).not.toThrow()
-    })
-
-    it("rejects a legacy extra device id field", () => {
-      expect(() =>
-        storeConnectSchema.parse({
-          ...valid(),
-          deviceId: "device-aaaaaaaa",
-        }),
-      ).toThrow(ZodError)
-    })
-
-    it("rejects unknown extra fields", () => {
-      expect(() =>
-        storeConnectSchema.parse({
-          ...valid(),
-          extra: "nope",
-        }),
-      ).toThrow(ZodError)
-    })
-
-    it("accepts an optional ttlMs", () => {
-      expect(() => storeConnectSchema.parse({ ...valid(), ttlMs: 60_000 })).not.toThrow()
-    })
-
-    it("rejects a negative ttlMs", () => {
-      expect(() => storeConnectSchema.parse({ ...valid(), ttlMs: -1 })).toThrow(ZodError)
-    })
-
-    it("rejects ciphertext exceeding the 1MB schema cap", () => {
-      expect(() =>
-        storeConnectSchema.parse({ ...valid(), encryptedData: "A".repeat(1000001) }),
-      ).toThrow(/maximum size/)
-    })
-
-    it("rejects a missing commitment", () => {
-      const body = valid() as Record<string, unknown>
-      delete body.commitment
-      expect(() => storeConnectSchema.parse(body)).toThrow(ZodError)
-    })
-  })
-
-  describe("deleteConnectBodySchema", () => {
-    it("accepts a valid deletion key", () => {
-      expect(() => deleteConnectBodySchema.parse({ deletionKey: randomHex(16) })).not.toThrow()
-    })
-
-    it("rejects a missing deletion key", () => {
-      expect(() => deleteConnectBodySchema.parse({})).toThrow(ZodError)
     })
   })
 })

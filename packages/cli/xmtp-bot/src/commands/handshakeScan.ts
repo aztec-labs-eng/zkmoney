@@ -1,33 +1,38 @@
-import { HandshakeConnectService, CONNECT_BACK_VERSION, type HandshakeConnectPayload } from "@obsidion/sdk"
+import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
 
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
 import { createXmtpClient, sendConnectBack } from "../xmtp.ts"
-import { parseConnectLink, isSupportedConnectVersion } from "../handshake.ts"
+import {
+  decodeInline,
+  isSupportedConnectVersion,
+  parseConnectLink,
+  type HandshakeInlinePacket,
+} from "../handshake.ts"
 
 export interface HandshakeScanOptions {
   tag: string
   config: ResolvedConfig
-  /** The `…zk.money/connect#<handle>.<key>` link shown by the app. */
+  /** The `…zk.money/connect#<packet>` link shown by the app. */
   link: string
 }
 
 /**
- * Act as the *scanner* in the QR contact handshake: resolve + decrypt a link the
- * app generated, then send the connect-back over XMTP to the sharer's handle —
- * exactly what the mobile scanner does. This lets you test the phone's
- * *generate* path + `ConnectBackReceiver` (the phone should add this bot as a
- * contact and revoke its connect) with no second device.
+ * Act as the *scanner* in the QR contact handshake: decode a link the app
+ * generated (locally — no server), then send the connect-back over XMTP to the
+ * sharer's handle — exactly what the mobile scanner does. This lets you test the
+ * phone's *generate* path + `ConnectBackReceiver` (the phone should add this bot
+ * as a contact) with no second device.
  *
  * Get the link off the phone from the app's debug logs (it logs the minted
- * `buildConnectLink` output), or by decoding the on-screen QR with any reader.
+ * `buildHandshakeLink` output), or by decoding the on-screen QR with any reader.
  */
 export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void> {
   const connect = parseConnectLink(opts.link)
   if (!connect) {
     throw new Error(
-      `Not a handshake link: "${opts.link}". Expected {name}.zk.money/connect#<handle>.<key>`,
+      `Not a handshake link: "${opts.link}". Expected {name}.zk.money/connect#<packet>`,
     )
   }
 
@@ -37,20 +42,15 @@ export async function runHandshakeScan(opts: HandshakeScanOptions): Promise<void
     home: opts.config.home,
   })
 
-  const service = new HandshakeConnectService({
-    paylinkStorageUrl: opts.config.paylinkStorageUrl || undefined,
-  })
-
-  let payload: HandshakeConnectPayload
+  let payload: HandshakeInlinePacket
   try {
-    payload = await service.resolve(connect.handle, connect.key)
+    payload = decodeInline(connect.packet)
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    if (/\b404\b/.test(message) || /not found/i.test(message)) {
-      throw new Error(`Connect not found — already redeemed (single-use) or expired. ${message}`)
-    }
-    // MAC / decrypt / wrong-key / malformed-JSON all surface opaquely.
-    throw new Error(`Failed to resolve connect (integrity/decrypt failure). ${message}`)
+    // Fail-closed: a malformed / tampered packet (or unknown format/chain/kind).
+    throw new Error(
+      `Failed to decode handshake packet (invalid / tampered). ` +
+        `${err instanceof Error ? err.message : String(err)}`,
+    )
   }
 
   log.raw({

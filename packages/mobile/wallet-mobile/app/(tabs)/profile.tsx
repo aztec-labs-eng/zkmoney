@@ -16,6 +16,7 @@ import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
 import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
+import { resetApp } from "../../src/utils/resetApp"
 import { TagAttestService } from "../../src/platform/TagAttestService"
 import { classifyTagError } from "../../src/profile/classifyTagError"
 import { ENS_GATEWAY_URL } from "../../src/config"
@@ -39,6 +40,7 @@ import {
   computeSecurityHasIssues,
 } from "../../src/profile/useUserProfile"
 import { recordCurrentWalletIdentityTag } from "../../src/profile/currentWalletIdentity"
+import { recordPasskeyIdentityMapping } from "../../src/platform/passkey/passkeyIdentityMapping"
 import { INITIAL_PROFILE_STATE, profileReducer } from "../../src/profile/profileReducer"
 import { sanitizeRecoveryStatus } from "../../src/profile/sanitizeRecoveryStatus"
 import { maskedEmail } from "../../src/profile/maskedEmail"
@@ -187,6 +189,14 @@ function ProfileTabContent() {
     dispatch({ type: "NAVIGATE", to: "security" })
   }, [])
 
+  const handleSecretKeyTap = useCallback(() => {
+    Alert.alert("Coming soon", "Account backup isn't available yet")
+  }, [])
+
+  // Wipes all local data and reloads. `resetApp` shows its own confirmation
+  // prompt before doing anything destructive. (Moved here from the Home tab.)
+  const handleResetApp = useCallback(() => resetApp(), [])
+
   const handleBack = useCallback(() => {
     dispatch({ type: "NAVIGATE", to: "root" })
   }, [])
@@ -326,6 +336,7 @@ function ProfileTabContent() {
         )
 
         await recordCurrentWalletIdentityTag({ l2Address, tag: newTag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: newTag })
         submitStartedAtRef.current = null
         dispatch({ type: "TAG_SUBMIT_SUCCESS" })
         Alert.alert("Tag updated", `Your tag is now @${newTag}`)
@@ -408,8 +419,10 @@ function ProfileTabContent() {
         onReferralTap={handleReferralTap}
         onAccountPrivacyTap={handleAccountPrivacyTap}
         onSecurityPrivacyTap={handleSecurityPrivacyTap}
+        onSecretKeyTap={handleSecretKeyTap}
         onNotificationsToggle={handleNotificationsToggle}
         onOpenExternalUrl={handleOpenExternalUrl}
+        onResetTap={handleResetApp}
       />
 
       <NativeSecurityPrivacyView

@@ -19,6 +19,7 @@ import {
   type PublicClient,
   type Chain,
   type Account,
+  type LocalAccount,
   Hex,
 } from "viem"
 import { Address, privateKeyToAccount } from "viem/accounts"
@@ -120,10 +121,20 @@ export class SweepManager {
   }
 
   /**
-   * Set the relayer account for submitting transactions
+   * Set the relayer account for submitting transactions from a raw private
+   * key. Dev tier path.
    */
   setRelayer(privateKey: Hex, chain: Chain): void {
-    const account = privateKeyToAccount(privateKey)
+    this.setRelayerAccount(privateKeyToAccount(privateKey), chain)
+  }
+
+  /**
+   * Set the relayer account from a pre-constructed viem LocalAccount —
+   * used by staging/prod where the signer is KMS-backed and the private
+   * material never leaves the HSM. The two helpers share the same wallet
+   * client construction; the only difference is how the Account is built.
+   */
+  setRelayerAccount(account: LocalAccount, chain: Chain): void {
     this.relayerAccount = account
     this.relayerChain = chain
     this.relayerClient = createWalletClient({

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, NetworkStorage } from "src/core"
+import { AccountStorage, NetworkStorage, selectRecoveredMsk } from "src/core"
 import {
   TESTNET_TIMEOUT,
   ObsidionAccount,
@@ -151,6 +151,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     _authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
+    credentialId?: string,
+    opts?: {
+      /** CREATE dispatch: "combined" presents both (iOS 26.4+), the forced variants
+       * back the fallback button. Default platform. */
+      mode?: "combined" | "platform" | "security-key"
+      replaceCurrentWallet?: boolean
+      /** Post-detect/pre-deploy hook: when a fresh CREATE resolves to a security
+       * key, await acknowledgement of the no-backup warning before any on-chain
+       * deploy. Returning false aborts (only an orphan passkey remains). */
+      onSecurityKeyDetected?: () => Promise<boolean>
+    },
   ): Promise<ObsidionAccount> => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
@@ -162,36 +173,99 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const { authProvider, secretKey, credentialId, pubkey } = await authService.recoverPasskey()
+      const recovered = await authService.recoverPasskey(credentialId)
+
+      // R10 verify-before-commit: pick the candidate whose derived account
+      // address matches the stored one (fail closed otherwise), then commit —
+      // the ONLY Keychain reseed point. `deriveAccountAddress` is the pure,
+      // side-effect-free derivation, so it never registers a wrong account.
+      updateStatus(`Verifying recovered key...`)
+      const secretKey = await selectRecoveredMsk(recovered, async (msk) =>
+        (await obsidionWallet.deriveAccountAddress(msk)).toString(),
+      )
+
+      // No-anchor guard: a security-key recover with no expected address commits
+      // "the wallet this key roots" and OVERWRITES the single MSK Keychain slot.
+      // Only allow it when the device has no current wallet (or with an explicit
+      // replace flag from the UI), so it can't silently switch the active wallet.
+      if (recovered.authenticatorType === "security-key" && !recovered.expectedAddress) {
+        const deviceHasWallet = await AccountStorage.get().hasAccount()
+        if (deviceHasWallet && !opts?.replaceCurrentWallet) {
+          throw new Error(
+            "This device already has a wallet. Recovering a different security key here would " +
+              "replace it — confirm 'replace this device's wallet' to proceed.",
+          )
+        }
+      }
+
+      await authService.commitSecret({ secretKey, authProvider: recovered.authProvider })
 
       updateStatus(`Creating imported account...`)
 
-      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(secretKey, authProvider, {
-        register: true,
-      })
+      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
+        secretKey,
+        recovered.authProvider,
+        { register: true },
+      )
 
-      await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
+      await storeAccount(
+        obsidionAccount,
+        accountName,
+        recovered.credentialId,
+        recovered.pubkey,
+        recovered.authenticatorType,
+      )
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
       try {
-        const secretKey = Fr.random()
-        console.log("secretKey in createSecretKey: ", secretKey.toString())
+        // The MSK comes out of credential creation, never in: mobile derives
+        // it from the passkey's PRF output (regenerable at login from the
+        // credential itself); the test-mode service mints its own.
+        const { authProvider, credentialId, pubkey, secretKey, prfSlot, prfAaguid, authenticatorType } =
+          await authService.createPasskey(accountName, updateStatus, {
+            mode: opts?.mode,
+          })
 
-        const { authProvider, credentialId, pubkey } = await authService.createPasskey(
-          secretKey.toString(),
-          accountName,
-          updateStatus,
-        )
+        // No-backup acknowledgement gate (R4): a security-key wallet has no iCloud
+        // backup. Fire AFTER the class is detected and BEFORE the on-chain deploy,
+        // so a decline leaves only an orphan passkey — no on-chain account, no
+        // recovery record, no committed MSK. (Below 26.4 a security key is never
+        // offered, so this never triggers there; a caller with no callback proceeds.)
+        if (authenticatorType === "security-key") {
+          const acknowledged = (await opts?.onSecurityKeyDetected?.()) ?? true
+          if (!acknowledged) {
+            const declined = new Error("Security-key wallet creation was cancelled")
+            declined.name = "SecurityKeyWarningDeclined"
+            throw declined
+          }
+        }
 
         obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
           timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
           updateStatus,
         })
 
-        console.log("Account created at:", obsidionAccount.getAddress().toString())
+        const l2Address = obsidionAccount.getAddress().toString()
+        console.log("Account created at:", l2Address)
 
-        await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
+        // REQUIRED before committing the MSK: persist the recovery record so a
+        // fresh-device recover has an address to verify against. A failure
+        // aborts onboarding (retryable) — never an account without a record.
+        updateStatus("Securing recovery info...")
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address,
+          prfSlot,
+          prfAaguid,
+          isMskRoot: true,
+          authenticatorType,
+        })
+        updateStatus("Securing your master key...")
+        await authService.commitSecret({ secretKey, authProvider })
+
+        await storeAccount(obsidionAccount, accountName, credentialId, pubkey, authenticatorType)
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
@@ -206,12 +280,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     accountName: string,
     credentialId: string,
     pubkey: string,
+    authenticatorType?: "platform" | "security-key",
   ) => {
     console.log("addWebauthnAccount...")
     await AccountStorage.get().addWebauthnAccount(
       accountName,
       obsidionAccount.getCompleteAddress().toString(),
-      { credentialId, pubkey },
+      { credentialId, pubkey, ...(authenticatorType ? { authenticatorType } : {}) },
     )
   }
 
@@ -232,7 +307,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     assert(obsidionAccount, "account not found")
 
     try {
-      // 1. Load master secret key
+      // 1. Load master secret key. Beyond the availability check, this warms
+      // the auth service's MSK cache — the rotation contract of
+      // `createPasskey` (keep the existing MSK, ignore the new credential's
+      // PRF) is keyed off that warm cache.
       updateStatus?.("Loading master secret key...")
       const secretKey = await authService.getSecretKey()
       if (!secretKey) throw new Error("Master secret key not available")
@@ -242,7 +320,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       const currentAccount = await AccountStorage.get().getAccount()
       const accountName = currentAccount?.name ?? "Recovered Account"
       const { authProvider, credentialId, pubkey } = await authService.createPasskey(
-        secretKey.toString(),
         accountName,
         updateStatus,
       )
@@ -291,9 +368,17 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 5. Submit directly to PXE (no signing key needed)
       updateStatus?.("Proving recovery transaction...")
-      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, {
-        scopes: [txRequest.origin],
-      })
+      const provenTx = await proveTxWithProgress(
+        obsidionWallet.pxe,
+        txRequest,
+        {
+          scopes: [txRequest.origin],
+        },
+        // Recovery proves outside `wallet.sendTx`, so the prove owns its
+        // sync: the recovery circuit reads the account's settled init
+        // nullifier, which needs a fresh anchor block.
+        { sync: true },
+      )
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
@@ -303,11 +388,28 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       await waitForTx(obsidionWallet.node, txHash)
       provingProgress.emitStageComplete(ProvingStage.Mining)
 
-      // 6. Switch to the new auth provider
+      // 6. Switch to the new auth provider, and refresh the service's cached
+      // signer + MSK. The MSK is unchanged (rotation keeps it); createPasskey no
+      // longer commits, so commitSecret re-seeds it and swaps cachedProvider to
+      // the new signing key.
       updateStatus?.("Updating account...")
       obsidionAccount.setAuthProvider(authProvider)
+      await authService.commitSecret({ secretKey, authProvider })
 
-      // 7. Update stored credentials
+      // 7. Record the rotated credential as a NON-root signer (its PRF does not
+      // reproduce the account MSK, so recovery must refuse it). Best-effort: the
+      // on-chain recovery already succeeded, and R10's address check fails closed
+      // on this credential even without the record. Then update stored creds.
+      try {
+        await authService.recordRecoveryMetadata({
+          credentialId,
+          pubkey,
+          l2Address: obsidionAccount.getAddress().toString(),
+          isMskRoot: false,
+        })
+      } catch (err) {
+        console.warn("[recoverSigningKey] failed to record rotated credential metadata:", err)
+      }
       if (currentAccount) {
         currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
         await AccountStorage.get().updateAccount(currentAccount)

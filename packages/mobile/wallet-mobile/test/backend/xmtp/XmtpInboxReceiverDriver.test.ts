@@ -51,41 +51,134 @@ interface FakeConversation {
   peerAddress?: string | null
 }
 
+/**
+ * Test-only controls layered onto the faked manager: drive the scripted stream
+ * (push a message into the registered callback, close it) and read per-method
+ * call counts (for the probe's flat-cost assertions in Unit 5). Existing poll
+ * tests ignore these extra members; streaming/probe tests use them.
+ */
+interface FakeXmtpControls {
+  /** Fire the registered streamAllMessages callback with a scripted message. */
+  pushStreamMessage(message: any): void
+  /** Fire the registered onClose callback and tear the stream down. */
+  closeStream(): void
+  /** Whether a stream subscription is currently live. */
+  streamActive(): boolean
+  counts: {
+    listConversations: number
+    syncAllConversations: number
+    messagesAfter: number
+    messagesAfterLocal: number
+    findConversation: number
+    subscribeAllMessages: number
+  }
+}
+
 function buildFakeXmtp(opts: {
   installationId?: string | null
   conversations?: FakeConversation[]
   isReady?: boolean
   listConversationsThrows?: boolean
   messagesAfterThrowsFor?: Set<string>
-}): XmtpClientManagerLike {
+  syncAllConversationsThrows?: boolean
+}): XmtpClientManagerLike & FakeXmtpControls {
   const conversations = opts.conversations ?? []
+
+  // Identity-stable SDK Conversation handles, memoized by id — mirrors the real
+  // SDK where list()/findConversation() hand back stable references (the
+  // list-derived topic->id map and messagesAfterLocal(conv) rely on this).
+  // Lazy so a conversation added to the array after construction is still
+  // resolvable, preserving the original fresh-map behavior for existing tests.
+  const sdkConvById = new Map<string, any>()
+  const getSdkConv = (c: FakeConversation) => {
+    let sdk = sdkConvById.get(c.id)
+    if (!sdk) {
+      sdk = toSdkConversation(c)
+      sdkConvById.set(c.id, sdk)
+    }
+    return sdk
+  }
+
+  const counts = {
+    listConversations: 0,
+    syncAllConversations: 0,
+    messagesAfter: 0,
+    messagesAfterLocal: 0,
+    findConversation: 0,
+    subscribeAllMessages: 0,
+  }
+
+  let streamCb: ((message: any) => void) | null = null
+  let streamOnClose: (() => void) | undefined
+
+  const readAfter = (conv: any, sentNs: number) => {
+    const cid = (conv as any).id as string
+    if (opts.messagesAfterThrowsFor?.has(cid)) throw new Error("messagesAfter boom")
+    const fake = conversations.find((c) => c.id === cid)
+    if (!fake) return []
+    return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
+  }
+
   return {
     isReady: () => opts.isReady ?? true,
     get installationId() {
       return opts.installationId ?? "install-A"
     },
     listConversations: async () => {
+      counts.listConversations++
       if (opts.listConversationsThrows) throw new Error("boom")
-      return conversations.map(toSdkConversation)
+      return conversations.map(getSdkConv)
     },
     messagesAfter: async (conv, sentNs) => {
-      const cid = (conv as any).id as string
-      if (opts.messagesAfterThrowsFor?.has(cid)) throw new Error("messagesAfter boom")
-      const fake = conversations.find((c) => c.id === cid)
-      if (!fake) return []
-      return fake.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage)
+      counts.messagesAfter++
+      return readAfter(conv, sentNs)
     },
     getDmPeerAddress: async (conv) => {
       const cid = (conv as any).id as string
       const fake = conversations.find((c) => c.id === cid)
       return fake?.peerAddress ?? "0xpeer"
     },
+    messagesAfterLocal: async (conv, sentNs) => {
+      counts.messagesAfterLocal++
+      return readAfter(conv, sentNs)
+    },
+    syncAllConversations: async () => {
+      counts.syncAllConversations++
+      if (opts.syncAllConversationsThrows) throw new Error("syncAllConversations boom")
+      const eligible = conversations.filter((c) => (c.consent ?? "allowed") !== "denied")
+      const synced = eligible.filter((c) => c.messages.length > 0)
+      return { numEligible: eligible.length, numSynced: synced.length }
+    },
+    findConversation: async (id: string) => {
+      counts.findConversation++
+      const fake = conversations.find((c) => c.id === id)
+      return fake ? getSdkConv(fake) : undefined
+    },
+    subscribeAllMessages: async (onMessage, onClose) => {
+      counts.subscribeAllMessages++
+      streamCb = onMessage
+      streamOnClose = onClose
+      return () => {
+        streamCb = null
+        streamOnClose = undefined
+      }
+    },
+    // ── test-only controls (not part of XmtpClientManagerLike) ──
+    pushStreamMessage: (message: any) => streamCb?.(message),
+    closeStream: () => {
+      streamOnClose?.()
+      streamCb = null
+      streamOnClose = undefined
+    },
+    streamActive: () => streamCb !== null,
+    counts,
   }
 }
 
 function toSdkConversation(fake: FakeConversation): any {
   return {
     id: fake.id,
+    topic: `/xmtp/mls/1/g-${fake.id}/proto`,
     consentState: async () => fake.consent ?? "allowed",
   }
 }
@@ -207,7 +300,10 @@ describe("XmtpInboxReceiverDriver", () => {
       let processCalls = 0
 
       const conv: FakeConversation = { id: "convA", messages: [transferMsg("m1", 100)] }
-      const xmtp: XmtpClientManagerLike = {
+      // Minimal hand-rolled manager: only the methods pollOnce's full sweep
+      // touches. Cast through `unknown` (the streaming methods on the interface
+      // aren't exercised here), matching the partial-fake pattern below.
+      const xmtp = {
         isReady: () => true,
         get installationId() {
           return "install-A"
@@ -216,10 +312,10 @@ describe("XmtpInboxReceiverDriver", () => {
           listCalls += 1
           return [toSdkConversation(conv)]
         },
-        messagesAfter: async (c, sentNs) =>
+        messagesAfter: async (_c: any, sentNs: number) =>
           conv.messages.filter((m) => m.sentNs > sentNs).map(toSdkMessage),
         getDmPeerAddress: async () => "0xpeer",
-      }
+      } as unknown as XmtpClientManagerLike
       const receiver: TransferReceiverLike = {
         processMessage: async () => {
           processCalls += 1
@@ -600,7 +696,7 @@ describe("XmtpInboxReceiverDriver", () => {
     })
 
     it("treats consentState throw as unknown (eligible)", async () => {
-      const xmtp: XmtpClientManagerLike = {
+      const xmtp = {
         isReady: () => true,
         get installationId() {
           return "install-A"
@@ -615,7 +711,7 @@ describe("XmtpInboxReceiverDriver", () => {
         ],
         messagesAfter: async () => [toSdkMessage(transferMsg("m1", 100))],
         getDmPeerAddress: async () => "0xpeer",
-      }
+      } as unknown as XmtpClientManagerLike
       const receiver: TransferReceiverLike = {
         processMessage: vi.fn(async () => ({
           status: "accepted" as const,
@@ -1081,5 +1177,430 @@ describe("XmtpInboxReceiverDriver", () => {
       const stored = JSON.parse(storage.store.get("@obsidion/xmtp-inbox-driver/cursors/v1")!)
       expect(stored.cursors.convA ?? 0).toBe(0)
     })
+  })
+})
+
+describe("streaming/probe fake surface (Unit 1)", () => {
+  it("registers a stream callback and fires it on pushStreamMessage", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const received: any[] = []
+    const cancel = await xmtp.subscribeAllMessages((m) => received.push(m))
+
+    expect(xmtp.streamActive()).toBe(true)
+    xmtp.pushStreamMessage({ id: "m1", topic: "/xmtp/mls/1/g-convA/proto" })
+    expect(received).toHaveLength(1)
+    expect(received[0].id).toBe("m1")
+
+    cancel()
+    expect(xmtp.streamActive()).toBe(false)
+    // After cancel, a push is a no-op (no registered callback).
+    xmtp.pushStreamMessage({ id: "m2", topic: "/xmtp/mls/1/g-convA/proto" })
+    expect(received).toHaveLength(1)
+  })
+
+  it("closeStream fires onClose and tears the subscription down", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [] })
+    let closed = false
+    await xmtp.subscribeAllMessages(
+      () => {},
+      () => {
+        closed = true
+      },
+    )
+    xmtp.closeStream()
+    expect(closed).toBe(true)
+    expect(xmtp.streamActive()).toBe(false)
+  })
+
+  it("syncAllConversations returns a {numEligible, numSynced} summary and is counted", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "a", messages: [transferMsg("m1", 100)] }, // eligible + unread
+        { id: "b", messages: [] }, // eligible, no unread
+        { id: "c", messages: [transferMsg("m2", 50)], consent: "denied" }, // excluded
+      ],
+    })
+    const summary = await xmtp.syncAllConversations()
+    expect(summary).toEqual({ numEligible: 2, numSynced: 1 })
+    expect(xmtp.counts.syncAllConversations).toBe(1)
+  })
+
+  it("messagesAfterLocal reads after a cursor, counted separately from messagesAfter", async () => {
+    const conv = { id: "a", messages: [transferMsg("m1", 100), transferMsg("m2", 200)] }
+    const xmtp = buildFakeXmtp({ conversations: [conv] })
+    const handle = await xmtp.findConversation("a")
+
+    const local = await xmtp.messagesAfterLocal(handle!, 100)
+    expect(local.map((m: any) => m.id)).toEqual(["m2"])
+    expect(xmtp.counts.messagesAfterLocal).toBe(1)
+    expect(xmtp.counts.messagesAfter).toBe(0)
+  })
+
+  it("findConversation returns identity-stable handles shared with listConversations", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "a", messages: [] }] })
+    const fromList = (await xmtp.listConversations())[0]
+    const fromFind = await xmtp.findConversation("a")
+    expect(fromFind).toBe(fromList) // same reference
+    expect(await xmtp.findConversation("missing")).toBeUndefined()
+  })
+})
+
+describe("dirty-signal drain (Unit 3)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("drains only the dirty conversations, not the whole consented set", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convA", messages: [transferMsg("m1", 100)] },
+        { id: "convB", messages: [transferMsg("m2", 150)] },
+      ],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage })
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+    expect(stored.cursors.convB ?? 0).toBe(0) // convB never touched
+    // Targeted drain resolves via findConversation — no full-sweep listConversations.
+    expect(xmtp.counts.listConversations).toBe(0)
+  })
+
+  it("skips an unresolvable dirty id without throwing", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("ghost")
+
+    await expect((driver as any).drainDirty()).resolves.toBeUndefined()
+    expect(receiver.processMessage).not.toHaveBeenCalled()
+  })
+
+  it("drops a denied conversation at the drain-time consent re-check", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)], consent: "denied" }],
+    })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+    expect(receiver.processMessage).not.toHaveBeenCalled()
+  })
+
+  it("drains allowed-consent before unknown under budget pressure", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convU", messages: [transferMsg("mu", 100)], consent: "unknown" },
+        { id: "convA", messages: [transferMsg("ma", 100)], consent: "allowed" },
+      ],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage, verifierBudgetPerCycle: 1 })
+    ;(driver as any).dirtyIds.add("convU")
+    ;(driver as any).dirtyIds.add("convA")
+
+    await (driver as any).drainDirty()
+
+    // The single budget slot went to the ALLOWED conversation; the unknown one
+    // was re-queued.
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+    expect(stored.cursors.convU ?? 0).toBe(0)
+    expect((driver as any).dirtyIds.has("convU")).toBe(true)
+  })
+
+  it("caps a drain at the per-drain batch limit and re-queues the overflow", async () => {
+    const convs = Array.from({ length: 25 }, (_, i) => ({
+      id: `c${i}`,
+      messages: [transferMsg(`m${i}`, 100)],
+    }))
+    const xmtp = buildFakeXmtp({ conversations: convs })
+    const receiver = acceptingReceiver()
+    // Budget = batch cap so it ends at 0 and won't auto re-drain (deterministic).
+    const driver = buildDriver({ xmtp, receiver, verifierBudgetPerCycle: 20 })
+    for (const c of convs) (driver as any).dirtyIds.add(c.id)
+
+    await (driver as any).drainDirty()
+
+    // Cap = 20: only 20 synced this drain; the 5 overflow stay dirty.
+    expect(receiver.processMessage).toHaveBeenCalledTimes(20)
+    expect((driver as any).dirtyIds.size).toBe(5)
+  })
+
+  it("coalesces a markDirty burst into one debounced drain", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({
+        conversations: [
+          { id: "a", messages: [transferMsg("ma", 100)] },
+          { id: "b", messages: [transferMsg("mb", 100)] },
+        ],
+      })
+      const receiver = acceptingReceiver()
+      const driver = buildDriver({ xmtp, receiver })
+
+      driver.markDirty("a")
+      driver.markDirty("a") // duplicate within the window
+      driver.markDirty("b")
+      expect(receiver.processMessage).not.toHaveBeenCalled() // debounced, not yet
+
+      await vi.runAllTimersAsync()
+
+      // One drain processed both distinct conversations.
+      expect(receiver.processMessage).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("re-runs once after an in-flight drain when a mark arrives mid-drain (trailing edge)", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [
+        { id: "convA", messages: [transferMsg("ma", 100)] },
+        { id: "convB", messages: [transferMsg("mb", 100)] },
+      ],
+    })
+    // First processMessage signals it has started, then blocks on `gate` so a
+    // mark can be injected after the first drain's snapshot but before it finishes.
+    let openGate!: () => void
+    const gate = new Promise<void>((r) => (openGate = r))
+    let signalStarted!: () => void
+    const started = new Promise<void>((r) => (signalStarted = r))
+    let calls = 0
+    const receiver: TransferReceiverLike = {
+      processMessage: vi.fn(async (input) => {
+        calls += 1
+        if (calls === 1) {
+          signalStarted()
+          await gate
+        }
+        return { status: "accepted" as const, txHash: input.xmtpMessageId, transaction: {} as any }
+      }),
+    }
+    const driver = buildDriver({ xmtp, receiver })
+    ;(driver as any).dirtyIds.add("convA")
+
+    const first = (driver as any).drainDirty() // starts; blocks inside processMessage(convA)
+    await started // snapshot of {convA} is done
+
+    // A mark arrives mid-drain -> deferred via the trailing-edge flag.
+    ;(driver as any).dirtyIds.add("convB")
+    ;(driver as any).requestDrain()
+    expect((driver as any).pendingDrain).toBe(true)
+
+    openGate()
+    await first
+    await new Promise((r) => setTimeout(r, 0)) // let the trailing drain settle
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(2) // convA then convB
+  })
+})
+
+describe("tiered backstop probe (Unit 5)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const CURSOR_KEY = "@obsidion/xmtp-inbox-driver/cursors/v1"
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("syncs once and reads locally — no per-conversation network sync", async () => {
+    const convs = Array.from({ length: 5 }, (_, i) => ({
+      id: `c${i}`,
+      messages: [transferMsg(`m${i}`, 100)],
+    }))
+    const xmtp = buildFakeXmtp({ conversations: convs })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    await driver.probeOnce()
+
+    // One batched network sync; conversations read from the LOCAL DB (no
+    // per-conversation messagesAfter network sync).
+    expect(xmtp.counts.syncAllConversations).toBe(1)
+    expect(xmtp.counts.messagesAfter).toBe(0)
+    expect(xmtp.counts.messagesAfterLocal).toBe(5)
+  })
+
+  it("keeps network-call count flat in conversation count when idle", async () => {
+    const network: number[] = []
+    for (const n of [1, 50, 200]) {
+      const xmtp = buildFakeXmtp({
+        conversations: Array.from({ length: n }, (_, i) => ({ id: `c${i}`, messages: [] })),
+      })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+      await driver.probeOnce()
+      XmtpInboxReceiverDriver.resetInstance()
+      // Count the FULL per-tick network surface: syncAllConversations (1) +
+      // listConversations (1, the local sweep's enumerate) + per-conversation
+      // network syncs (0 — the sweep reads messagesAfterLocal). Summing all three
+      // is what makes this a real O(1) guard: a regression that reintroduced a
+      // per-conversation network sync (messagesAfter) would push the total to N.
+      expect(xmtp.counts.messagesAfter).toBe(0)
+      network.push(
+        xmtp.counts.syncAllConversations +
+          xmtp.counts.listConversations +
+          xmtp.counts.messagesAfter,
+      )
+    }
+    expect(network).toEqual([2, 2, 2])
+  })
+
+  it("ingests a new message via the probe and advances the cursor", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+    })
+    const receiver = acceptingReceiver()
+    const storage = new InMemoryStorage()
+    const driver = buildDriver({ xmtp, receiver, storage })
+
+    await driver.probeOnce()
+
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1)
+    const stored = JSON.parse(storage.store.get(CURSOR_KEY)!)
+    expect(stored.cursors.convA).toBe(100)
+  })
+
+  it("tolerates a syncAllConversations failure and still runs the local sweep", async () => {
+    const xmtp = buildFakeXmtp({
+      conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      syncAllConversationsThrows: true,
+    })
+    const receiver = acceptingReceiver()
+    const driver = buildDriver({ xmtp, receiver })
+
+    await expect(driver.probeOnce()).resolves.toBeUndefined()
+    expect(receiver.processMessage).toHaveBeenCalledTimes(1) // local sweep still ran
+  })
+})
+
+describe("stream fast-path (Unit 4)", () => {
+  beforeEach(() => {
+    XmtpInboxReceiverDriver.resetInstance()
+  })
+
+  const acceptingReceiver = (): TransferReceiverLike => ({
+    processMessage: vi.fn(async (input) => ({
+      status: "accepted" as const,
+      txHash: input.xmtpMessageId,
+      transaction: {} as any,
+    })),
+  })
+
+  it("marks the right conversation dirty from a streamed message's topic", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({
+        conversations: [{ id: "convA", messages: [transferMsg("m1", 100)] }],
+      })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+      await driver.startStream()
+      expect(xmtp.streamActive()).toBe(true)
+
+      // toSdkConversation builds topic `/xmtp/mls/1/g-<id>/proto`.
+      xmtp.pushStreamMessage({ id: "sm", topic: "/xmtp/mls/1/g-convA/proto" })
+      expect((driver as any).dirtyIds.has("convA")).toBe(true)
+
+      driver.stopStream()
+      expect(xmtp.streamActive()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("reconnects with backoff after onClose, and stopStream halts reconnection", async () => {
+    vi.useFakeTimers()
+    try {
+      const xmtp = buildFakeXmtp({ conversations: [] })
+      const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+      await driver.startStream()
+      expect(xmtp.streamActive()).toBe(true)
+
+      xmtp.closeStream() // fires onClose -> schedules a reconnect
+      expect(xmtp.streamActive()).toBe(false)
+      expect((driver as any).reconnectTimer).not.toBeNull()
+
+      await vi.advanceTimersByTimeAsync(1_000) // RECONNECT_BASE_MS (first attempt)
+      expect(xmtp.streamActive()).toBe(true) // reconnected
+
+      driver.stopStream()
+      xmtp.closeStream() // onClose after stop -> no reconnect (streamWanted false)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(xmtp.streamActive()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("drops a streamed message with an unresolved topic without throwing", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    await driver.startStream()
+    xmtp.pushStreamMessage({ id: "x", topic: "/xmtp/mls/1/g-ghost/proto" })
+    await new Promise((r) => setTimeout(r, 0)) // let the async miss-refresh settle
+
+    expect((driver as any).dirtyIds.size).toBe(0)
+    driver.stopStream()
+  })
+
+  it("stop during the startStream await leaves no dangling subscription", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    // Kick off a start but DON'T await it, then synchronously stop before the
+    // async subscribeAllMessages resolves. The post-await guard in startStream
+    // must cancel the just-opened subscription instead of installing one nobody
+    // wants — otherwise a background transition mid-start leaks a live stream.
+    const starting = driver.startStream()
+    driver.stopStream()
+    await starting
+
+    expect(xmtp.streamActive()).toBe(false)
+    expect((driver as any).streamCancel).toBeNull()
+    expect((driver as any).streamStarting).toBe(false)
+  })
+
+  it("ignores a re-entrant startStream while one is already starting", async () => {
+    const xmtp = buildFakeXmtp({ conversations: [{ id: "convA", messages: [] }] })
+    const driver = buildDriver({ xmtp, receiver: acceptingReceiver() })
+
+    // Two overlapping starts (e.g. AppState `active` racing the reconnect timer)
+    // must open exactly one subscription — the streamStarting guard drops the
+    // second while the first is mid-await.
+    const a = driver.startStream()
+    const b = driver.startStream()
+    await Promise.all([a, b])
+
+    expect(xmtp.streamActive()).toBe(true)
+    expect(xmtp.counts.subscribeAllMessages).toBe(1)
+    driver.stopStream()
   })
 })

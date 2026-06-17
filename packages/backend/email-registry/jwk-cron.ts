@@ -4,6 +4,7 @@
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
@@ -18,8 +19,10 @@ async function runOnce(syncFn: () => Promise<{ added: unknown[]; removed: unknow
       added: result.added.length,
       removed: result.removed.length,
     })
+    return true
   } catch (err) {
     logger.error("JWK sync failed:", err)
+    return false
   }
 }
 
@@ -38,9 +41,13 @@ async function main() {
   // Pull ADMIN_SECRET_KEY from AWS Secrets Manager when running as a deployed
   // worker. No-op when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev).
   if (process.env.OBSIDION_TIER) {
+    // Load the email-registry bundle (not a separate jwk one): the cron
+    // shares the EmailRegistry Postgres DB with the HTTP service, so it
+    // needs the same DATABASE_URL. Without it, db/index.ts falls back to
+    // localhost:5433 and the JWK read fails with ECONNREFUSED.
     await loadSecretsIntoEnv({
       environment: process.env.OBSIDION_TIER as SecretsEnvironment,
-      service: "email-registry-jwk",
+      service: "email-registry",
     })
   }
 
@@ -68,12 +75,29 @@ async function main() {
 
   const node = createAztecNodeClient(AZTEC_NODE_URL)
   const proverEnabled = NETWORK !== Network.SANDBOX
-  const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
-
-  const adminAccount = await wallet.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
-
-  const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
-  const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
+  // ObsidionWalletBackend.create + getAdminAccount + node.getBlock all hit
+  // the Aztec node — retry the whole boot sequence so a transient node
+  // outage at task startup doesn't crashloop. The cron is one-shot in
+  // staging (ONE_SHOT=true), so a 10x exponential-backoff retry that
+  // totals up to ~5 min still completes inside EventBridge's window.
+  const { wallet, adminAccount, networkId } = await retryWithBackoff(
+    async () => {
+      const w = await ObsidionWalletBackend.create(node, { proverEnabled })
+      const acc = await w.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
+      const blockHash = await (await w.node.getBlock(BlockNumber(1)))?.hash()
+      const id = blockHash ? BigInt(blockHash.toString()).toString() : ""
+      return { wallet: w, adminAccount: acc, networkId: id }
+    },
+    {
+      description: "ObsidionWalletBackend.create + getAdminAccount",
+      onRetry: (err, attempt, nextDelayMs) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        logger.warn(
+          `Aztec node boot attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+        )
+      },
+    },
+  )
 
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
   const contractService = ContractService.getInstance(
@@ -85,6 +109,10 @@ async function main() {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     },
+    // Tier registry URL. Without it ContractService falls back to the
+    // @obsidion/core constants default and silently syncs JWKs into the
+    // WRONG tier's EmailRegistry contract.
+    process.env.ADDRESS_REGISTRY_URL,
   )
 
   await contractService.fetchAddressesForRegistry()
@@ -126,7 +154,16 @@ async function main() {
   }
 
   logger.log("Running initial JWK sync...")
-  await runOnce(sync)
+  const ok = await runOnce(sync)
+
+  // ONE_SHOT contract (iac/modules/eventbridge-cron-task): EventBridge
+  // Scheduler fires a fresh task every hour, so the process must exit after
+  // a single sync — otherwise each fire leaves a resident task behind and
+  // they pile up. Long-lived node-cron mode remains for docker-compose dev.
+  if (process.env.ONE_SHOT === "true") {
+    logger.log(`ONE_SHOT=true — exiting after single sync (${ok ? "success" : "failure"})`)
+    process.exit(ok ? 0 : 1)
+  }
 
   cron.schedule("0 * * * *", async () => {
     logger.log("Running scheduled JWK sync...")

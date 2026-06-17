@@ -6,6 +6,7 @@ import {
   Network,
   CONTRACT_SERVICE_VERSION,
   NetworkMap,
+  type CachedOxideTuple,
 } from "@obsidion/sdk"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -16,6 +17,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     ARTIFACT_HASH: "obsidion_contracts_artifact_hash",
     ADDRESSES: "obsidion_contracts_addresses",
     VERSION: "obsidion_contracts_version",
+    OXIDE_TUPLE: "obsidion_oxide_tuple_cache",
   }
 
   // Memory fallback for when AsyncStorage is not available
@@ -203,6 +205,18 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     await this.saveMap("ARTIFACT_HASH", obj)
   }
 
+  //––– Oxide env-registry tuple cache (whole-tuple, atomic) –––
+  // The middle tier of the runtime fallback chain (live manifest → cached
+  // tuple → registry values): a launch that can't reach the manifest still
+  // boots on the last-good tuple. Stored per network, like the address map.
+  async getOxideTupleCache(): Promise<CachedOxideTuple | null> {
+    const obj = await this.loadMap<CachedOxideTuple>("OXIDE_TUPLE")
+    return obj.cache ?? null
+  }
+  async setOxideTupleCache(cache: CachedOxideTuple): Promise<void> {
+    await this.saveMap<CachedOxideTuple>("OXIDE_TUPLE", { cache })
+  }
+
   async removeContract(name: ContractName): Promise<void> {
     const address = await this.getContractAddress(name)
     if (!address) return
@@ -226,6 +240,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     try {
       await this.saveMap<string>("ARTIFACT_HASH", {})
       await this.clearContractAddressMap()
+      await this.saveMap<CachedOxideTuple>("OXIDE_TUPLE", {})
       this.artifactCache.clear()
 
       if (this.useMemoryFallback) {
@@ -256,6 +271,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ARTIFACT_HASH)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.ADDRESSES)
       await AsyncStorage.removeItem(this.STORAGE_KEYS.VERSION)
+      await AsyncStorage.removeItem(this.STORAGE_KEYS.OXIDE_TUPLE)
     } catch (error) {
       console.warn("Error clearing all storage, falling back to memory:", error)
       this.useMemoryFallback = true

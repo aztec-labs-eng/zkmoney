@@ -1,8 +1,15 @@
 import { useCallback, useRef, useState } from "react"
 import { useRouter } from "expo-router"
-import { HandshakeConnectService, CONNECT_BACK_VERSION } from "@obsidion/sdk"
-import { ContactStorage, TagService, useAztecContext } from "@obsidion/front-core"
-import { ENS_GATEWAY_URL, PAYLINK_STORAGE_URL } from "../config"
+import { CONNECT_BACK_VERSION } from "@obsidion/sdk"
+import {
+  ContactStorage,
+  PendingConnectBackStorage,
+  TagService,
+  decodeInline,
+  useAztecContext,
+} from "@obsidion/front-core"
+import { ENS_GATEWAY_URL } from "../config"
+import { asyncStorageAdapter } from "../platform"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
 import {
   ERR_SCAN_IN_FLIGHT,
@@ -17,10 +24,7 @@ export {
   buildScannedContact,
   navigateIdFor,
   isSupportedConnectVersion,
-  mapResolveError,
   matchesRegistry,
-  ERR_CODE_USED,
-  ERR_CODE_EXPIRED,
   ERR_INVALID,
   ERR_TAG_MISMATCH,
   type QRHandshakeScanResult,
@@ -28,19 +32,21 @@ export {
 } from "./useQRHandshakeScan.core"
 
 /**
- * useQRHandshakeScan — the scanner-side of the QR / link contact handshake (plan:
- * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 8).
+ * useQRHandshakeScan — the scanner-side of the QR / link contact handshake
  *
  * On scan we try `parseConnectLink` FIRST (inside `runQRHandshakeScan`); only a
  * non-connect payload falls back to the legacy bare-tag `openTag` add path. For a
- * handshake link we fetch + decrypt the connect, validate its version, ignore
- * self-scans, add the sharer to contacts (provenance `"qr-scan"`), kick off a
- * fire-and-forget XMTP connect-back, and navigate to the new contact's chat.
+ * handshake link we decode the inline packet locally (no network), validate its
+ * version, ignore self-scans, add the sharer to contacts when an L2 address is
+ * available (provenance `"qr-scan"`), kick off a fire-and-forget XMTP
+ * connect-back, and navigate to the new contact's chat. If the packet and
+ * registry have no L2 address, we store a pending handshake row but do not
+ * navigate to a payment chat until a real L2 identity arrives.
  *
  * Blocking vs fire-and-forget:
- *   • The connect fetch + decrypt + add MUST complete before we navigate (the
- *     contact isn't added otherwise) — `scan()` awaits them and exposes a
- *     `busy` flag the screen layers an inline loader over.
+ *   • The decode + add MUST complete before we navigate (the contact isn't
+ *     added otherwise) — `scan()` awaits them and exposes a `busy` flag the
+ *     screen layers an inline loader over.
  *   • Only `sendConnectBack` is fire-and-forget; a `recipient-not-reachable`
  *     result (or any rejection) never errors the flow.
  *
@@ -94,9 +100,6 @@ export function useQRHandshakeScan({
     async (payload: string): Promise<QRHandshakeScanResult> => {
       const result = await withReentrancyGuard(guardRef.current, async () => {
         const ownXmtpHandle = XmtpClientManager.getInstance().getState().xmtpAddress
-        const service = new HandshakeConnectService({
-          paylinkStorageUrl: PAYLINK_STORAGE_URL || undefined,
-        })
         const contacts = ContactStorage.get()
         // Authoritative forward resolver — hit TagService (the registry)
         // DIRECTLY, never the local-cache-first TagForwardResolverAdapter, so a
@@ -106,10 +109,19 @@ export function useQRHandshakeScan({
         setBusy(true)
         try {
           return await runQRHandshakeScan(payload, {
-            resolve: (handle, key) => service.resolve(handle, key),
+            decodeInline: (packet) => decodeInline(packet),
             addOrMergeContact: (entry) => contacts.addOrMergeContact(entry),
             sendConnectBack: (peer, content) =>
               XmtpClientManager.getInstance().sendConnectBack(peer, content),
+            // A failed send (peer offline at scan) is persisted to the outbox so
+            // a later foreground/connectivity flush resends it — the mutual-add
+            // isn't dropped.
+            enqueueFailedConnectBack: (entry) =>
+              PendingConnectBackStorage.get(asyncStorageAdapter).enqueue({
+                uuid: entry.content.uuid,
+                peerXmtp: entry.peerXmtp,
+                content: entry.content,
+              }),
             connectBackVersion: CONNECT_BACK_VERSION,
             ownXmtpHandle: ownXmtpHandle ?? undefined,
             ownL2Address,
@@ -162,6 +174,11 @@ export function useQRHandshakeScan({
             pathname: "/(tabs)/payments",
             params: { openContactId: result.navigateId },
           })
+          break
+        case "handshake-pending":
+          // Successful mutual-add attempt, but we do not have a payment address
+          // yet. Keep the pending row hidden from payment routing until a real
+          // L2 identity arrives.
           break
         case "error":
           // A duplicate same-tick scan that the re-entrancy guard short-

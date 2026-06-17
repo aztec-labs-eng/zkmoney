@@ -65,71 +65,61 @@ export function parseUserTagFromQRPayload(payload: string): string | null {
 }
 
 /**
- * Encrypted-connect handshake link (QR / contact handshake, v4).
+ * Serverless inline-CBOR handshake link (QR / contact handshake, v2).
  *
- * Shape: `{name}.zk.money/connect#<handle>.<key>`
+ * Shape: `{name}.zk.money/connect#<packet>`
  *
- *   • `<handle>` — the ≥128-bit-random connect locator the server stores the
- *     ciphertext under. base64url / hex; never contains a `.`.
- *   • `<key>` — the AEAD decryption key, base64url-encoded. Lives ONLY in
- *     the hash fragment so it never reaches the server (the fragment is
- *     not sent on an HTTP request). Never contains a `.`.
+ *   • `<packet>` — the WHOLE handshake packet, base64url-encoded CBOR
+ *     (see `@obsidion/front-core` `encodeInline`). It rides ONLY in the
+ *     hash fragment so it never reaches any web server (the fragment is
+ *     not sent on an HTTP request); the scanner decodes it locally. The
+ *     base64url alphabet (`A-Za-z0-9_-`) excludes `.` and `#`.
  *
- * The fragment carries `<handle>.<key>` joined by a single `.`. Because
- * both halves draw from the base64url/hex alphabet (`A-Za-z0-9_-`) which
- * excludes `.`, the dot is an unambiguous delimiter — first-`.` and
- * last-`.` coincide since neither side can contain one. We split on the
- * first (== only) `.` and treat everything after it as the key, so the
- * decryption key is never truncated or dropped.
- *
- * `name` is optional for forward-compat with the v5 name-less /
- * non-discoverable form; when absent the host collapses to a bare
- * `zk.money` (the scanner reads identity from the connect, not the host).
+ * There is no server, no handle/key split, and no decryption step anymore —
+ * the fragment is a single self-contained token. `name` is optional for the
+ * name-less / non-discoverable form; when absent the host collapses to a
+ * bare `zk.money` (the scanner reads identity from the decoded packet, not
+ * the host).
  */
 const CONNECT_TOKEN = /^[A-Za-z0-9_-]+$/
 
-export function buildConnectLink(name: string | undefined, handle: string, key: string): string {
+export function buildHandshakeLink(name: string | undefined, packet: string): string {
   const host = name ? `${name}.zk.money` : "zk.money"
-  return `${host}/connect#${handle}.${key}`
+  return `${host}/connect#${packet}`
 }
 
 /**
- * Parse an encrypted-connect handshake link into its parts, or `null` for
- * anything that is not a well-formed `/connect#<handle>.<key>` link.
+ * Parse an inline handshake link into its `{ name?, packet }`, or `null` for
+ * anything that is not a well-formed `/connect#<packet>` link.
  *
  * Strict on purpose: a plain `{tag}.zk.money` user link returns `null`
  * here (it has no `/connect` path and no fragment), so the scan handler can
  * try `parseConnectLink` first and only fall back to the legacy bare-tag
  * parser — which otherwise greedily matches ANY `*.zk.money` URL — when
- * this returns `null`. Foreign hosts, a missing fragment, a missing
- * `.` delimiter, or out-of-charset tokens all yield `null`.
- *
+ * this returns `null`. Foreign hosts, a missing fragment, an empty
+ * fragment, or out-of-charset tokens all yield `null`. The packet itself is
+ * NOT decoded here (that's the front-core codec's job); we only validate the
+ * link shape and the fragment charset.
  */
 export function parseConnectLink(
   payload: string,
-): { name?: string; handle: string; key: string } | null {
+): { name?: string; packet: string } | null {
   if (!payload) return null
 
   const cleaned = payload.trim().replace(/^@/, "")
 
   // Require the `/connect#<fragment>` shape. The optional leading
   // `https?://` and optional `<name>.` subdomain mirror the bare-tag
-  // parser's tolerance; the fragment is mandatory (the key lives there).
+  // parser's tolerance; the fragment is mandatory (the packet lives there).
   const match = cleaned.match(/^(?:https?:\/\/)?(?:([a-z0-9_-]+)\.)?zk\.money\/connect#(.+)$/i)
   if (!match) return null
 
   const name = match[1] // undefined for the name-less form
-  const fragment = match[2]
+  const packet = match[2]
 
-  // Split `<handle>.<key>` on the single `.` delimiter. Both tokens are
-  // dot-free base64url/hex, so the first dot is the only dot.
-  const dot = fragment.indexOf(".")
-  if (dot <= 0) return null
+  // The fragment is one base64url token (no dot-split anymore). Reject an
+  // out-of-charset fragment so the codec only ever sees plausible input.
+  if (!packet || !CONNECT_TOKEN.test(packet)) return null
 
-  const handle = fragment.slice(0, dot)
-  const key = fragment.slice(dot + 1)
-  if (!handle || !key) return null
-  if (!CONNECT_TOKEN.test(handle) || !CONNECT_TOKEN.test(key)) return null
-
-  return name ? { name, handle, key } : { handle, key }
+  return name ? { name, packet } : { packet }
 }

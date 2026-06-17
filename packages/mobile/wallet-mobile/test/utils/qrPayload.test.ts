@@ -1,51 +1,52 @@
 import { describe, expect, it } from "vitest"
 import {
-  buildConnectLink,
+  buildHandshakeLink,
   parseConnectLink,
   parseUserTagFromQRPayload,
 } from "../../src/utils/qrPayload"
 
-// A handle / key drawn from the base64url + hex alphabet (no `.`), as the
-// connect locator and AEAD key actually are at runtime.
-const HANDLE = "a1B2c3D4-_eFgH5"
-const KEY = "Zm9vYmFy_-Quux42"
+// A base64url(CBOR) packet fragment as produced by the front-core codec: one
+// dot-free, `#`-free token drawn from the base64url alphabet.
+const PACKET = "owEBAgEDAEQ1quYFT3vqdQ-Quux42AAA-_BBB"
 
-describe("buildConnectLink", () => {
-  it("builds `{name}.zk.money/connect#<handle>.<key>` with the key in the fragment", () => {
-    expect(buildConnectLink("alice", HANDLE, KEY)).toBe(`alice.zk.money/connect#${HANDLE}.${KEY}`)
+describe("buildHandshakeLink", () => {
+  it("builds `{name}.zk.money/connect#<packet>` with the packet in the fragment", () => {
+    expect(buildHandshakeLink("alice", PACKET)).toBe(`alice.zk.money/connect#${PACKET}`)
   })
 
-  it("collapses to a name-less host when no name is given (v5 forward-compat)", () => {
-    expect(buildConnectLink(undefined, HANDLE, KEY)).toBe(`zk.money/connect#${HANDLE}.${KEY}`)
+  it("collapses to a name-less host when no name is given (forward-compat)", () => {
+    expect(buildHandshakeLink(undefined, PACKET)).toBe(`zk.money/connect#${PACKET}`)
   })
 })
 
 describe("parseConnectLink", () => {
-  it("round-trips handle + key + name through build → parse", () => {
-    const link = buildConnectLink("alice", HANDLE, KEY)
-    expect(parseConnectLink(link)).toEqual({ name: "alice", handle: HANDLE, key: KEY })
+  it("round-trips packet + name through build → parse", () => {
+    const link = buildHandshakeLink("alice", PACKET)
+    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
   })
 
   it("round-trips the name-less form (no `name` key in the result)", () => {
-    const link = buildConnectLink(undefined, HANDLE, KEY)
-    expect(parseConnectLink(link)).toEqual({ handle: HANDLE, key: KEY })
+    const link = buildHandshakeLink(undefined, PACKET)
+    expect(parseConnectLink(link)).toEqual({ packet: PACKET })
   })
 
   it("accepts an explicit https:// scheme", () => {
-    expect(parseConnectLink(`https://alice.zk.money/connect#${HANDLE}.${KEY}`)).toEqual({
+    expect(parseConnectLink(`https://alice.zk.money/connect#${PACKET}`)).toEqual({
       name: "alice",
-      handle: HANDLE,
-      key: KEY,
+      packet: PACKET,
     })
   })
 
-  it("rejects unknown handshake-style paths", () => {
-    expect(parseConnectLink(`alice.zk.money/legacy#${HANDLE}.${KEY}`)).toBeNull()
+  it("parses a packet fragment fully (no dot-split anymore)", () => {
+    // A fragment that happens to contain base64url chars previously split on
+    // the first dot; there is no dot in base64url, but assert the whole token
+    // survives regardless.
+    const link = buildHandshakeLink("bob", PACKET)
+    expect(parseConnectLink(link)?.packet).toBe(PACKET)
   })
 
-  it("never drops the key when the key itself contains base64url chars", () => {
-    const trickyKey = "AAA-_BBB"
-    expect(parseConnectLink(buildConnectLink("bob", HANDLE, trickyKey))?.key).toBe(trickyKey)
+  it("rejects unknown handshake-style paths", () => {
+    expect(parseConnectLink(`alice.zk.money/legacy#${PACKET}`)).toBeNull()
   })
 
   it("returns null for an empty payload", () => {
@@ -53,21 +54,17 @@ describe("parseConnectLink", () => {
   })
 
   it("returns null for a foreign host", () => {
-    expect(parseConnectLink(`https://evil.com/connect#${HANDLE}.${KEY}`)).toBeNull()
+    expect(parseConnectLink(`https://evil.com/connect#${PACKET}`)).toBeNull()
   })
 
-  it("returns null when the fragment (key) is missing", () => {
-    expect(parseConnectLink(`alice.zk.money/connect#${HANDLE}`)).toBeNull()
+  it("returns null when the fragment (packet) is missing", () => {
     expect(parseConnectLink(`alice.zk.money/connect`)).toBeNull()
     expect(parseConnectLink(`alice.zk.money/connect#`)).toBeNull()
   })
 
-  it("returns null when the handle is missing (leading dot)", () => {
-    expect(parseConnectLink(`alice.zk.money/connect#.${KEY}`)).toBeNull()
-  })
-
-  it("returns null for out-of-charset tokens", () => {
-    expect(parseConnectLink(`alice.zk.money/connect#${HANDLE}.bad key!`)).toBeNull()
+  it("returns null for an out-of-charset fragment", () => {
+    expect(parseConnectLink(`alice.zk.money/connect#bad packet!`)).toBeNull()
+    expect(parseConnectLink(`alice.zk.money/connect#has.dot`)).toBeNull()
   })
 
   it("returns null for a plain user tag link (no /connect path)", () => {
@@ -78,10 +75,10 @@ describe("parseConnectLink", () => {
 
 describe("dispatch ordering safety (connect vs. legacy bare-tag parser)", () => {
   it("a /connect#… link IS parsed by parseConnectLink and is NOT a bare tag for the caller", () => {
-    const link = buildConnectLink("alice", HANDLE, KEY)
+    const link = buildHandshakeLink("alice", PACKET)
 
-    // parseConnectLink wins, recovering both halves.
-    expect(parseConnectLink(link)).toEqual({ name: "alice", handle: HANDLE, key: KEY })
+    // parseConnectLink wins, recovering the packet.
+    expect(parseConnectLink(link)).toEqual({ name: "alice", packet: PACKET })
 
     // Unknown path payloads are not bare user tags, so the fallback parser
     // will not reinterpret a handshake URL after the connect parser handles it.

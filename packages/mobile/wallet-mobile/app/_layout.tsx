@@ -37,7 +37,7 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { Network } from "@obsidion/sdk"
+import { ContractService, Network } from "@obsidion/sdk"
 
 import {
   AppNotificationStore,
@@ -51,6 +51,7 @@ import {
 } from "../src/platform"
 import { TransactionStorage } from "@obsidion/front-core"
 import { upsertDepositL1WalletContact } from "../src/platform/bridge"
+import { startBenchmarkRecorder } from "../src/platform/benchmark/startBenchmarkRecorder"
 import {
   handleWithdrawRaceTerminal,
   replayTerminalRaceRecords,
@@ -59,7 +60,7 @@ import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCrypt
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { TestModeAsyncStorageMasterKeyVault } from "../src/platform/passkey/TestModeAsyncStorageMasterKeyVault"
-import { useAuthenticator } from "../src/hooks"
+import { useAuthenticator, useShakeToReset } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -73,7 +74,6 @@ import {
   L1_RPC_URL,
   RELAYER_URL,
   RELAYER_HEADERS,
-  TEE_ENCLAVE_HTTP_URL,
 } from "../src/config"
 import { TARGET_CHAIN } from "../src/wallet/config"
 
@@ -92,7 +92,12 @@ const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Netwo
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
   useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
-  addressRegistryURL: ADDRESS_REGISTRY_URL,
+  // An unset EXPO_PUBLIC_ADDRESS_REGISTRY_URL means "use the default
+  // registry" — pass undefined so ContractService resolves its per-network
+  // default. NEVER pass "" from mobile: the empty string is the deploy
+  // script's local-source-of-truth sentinel and would disable both the
+  // registry fetch and the oxide manifest overlay.
+  addressRegistryURL: ADDRESS_REGISTRY_URL || undefined,
   onL1AddressesLoaded: setL1Addresses,
 }
 
@@ -183,6 +188,11 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
           setPxeStage("Restoring activity…")
+
+          // Ambient per-tx time-benchmark recorder (docs/plans/2026-06-03-001).
+          // No-op unless EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH is set; when on,
+          // every real tx appends to a report file in the document dir.
+          startBenchmarkRecorder()
 
           // Activity/bridge bootstrap: initialize singletons + start notification
           // observation before any resume path can emit terminal writes. Each
@@ -312,11 +322,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
         relayerHeaders: RELAYER_HEADERS,
-        // U2/U2b: when all three are set, useAsset background-connects
-        // a TeeSigner via @obsidion/sdk's loadTeeSigner and fans it into
-        // TokenService + PaylinkService (via AssetContext). Leaving any
-        // of the three unset keeps the sandbox path (teeSigner=undefined).
-        teeEnclaveUrl: TEE_ENCLAVE_HTTP_URL || undefined,
+        // The enclave URL is no longer an option: useAsset reads it from the
+        // oxide manifest tuple (ContractService.getOxideClient()) together
+        // with the portal — one atomic snapshot. With l1RpcUrl + l1Chain set
+        // and a tuple available, it background-connects a TeeSigner and fans
+        // it into TokenService + PaylinkService (via AssetContext). Sandbox
+        // has no manifest profile, so the connect is skipped there.
         l1RpcUrl: L1_RPC_URL || undefined,
         // Narrowed cast: mobile pulls `viem@2.47.12` while front-core
         // targets `@aztec/viem@2.38.2`. `sepolia` is identical at runtime;
@@ -571,9 +582,17 @@ function TxLifecycleBoot() {
   // 5. Foreground re-invocation: every `AppState.change → 'active'` triggers
   // another `resumeAll()` to pick up any record that arrived while the app
   // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
+  // Also fires a single-flight oxide-manifest refresh: the enclave may have
+  // rolled while backgrounded; if the applied tuple changes, the front-core
+  // subscriptions (useAsset reconnect / provider reset flow) react.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next !== "active") return
+      try {
+        void ContractService.getInstance().getOxideClient()?.refresh()
+      } catch {
+        // ContractService not constructed yet (early boot) — nothing to refresh.
+      }
       const lifecycle = lifecycleRef.current
       if (!lifecycle) return
       lifecycle.resumeAll().catch((err) => {
@@ -590,6 +609,11 @@ function TxLifecycleBoot() {
 
 export default function RootLayout() {
   console.log("[_layout.tsx] Root layout starting...")
+
+  // Release-build-only: shaking the device anywhere surfaces the
+  // reset-account confirmation. Mounted at the root so it's active even on the
+  // boot/loading screen, before the wallet has finished initializing.
+  useShakeToReset()
 
   return (
     <SafeAreaProvider>

@@ -182,6 +182,7 @@ struct PaymentLinkSheet: View {
                 title: "Request payment",
                 subtitle: "Create a link to request funds to anyone",
                 disabled: true,
+                floatingTrailing: true,
                 leading: { DimMethodIcon(systemName: "arrow.down.left", size: 18) },
                 trailing: { ComingSoonPill() }
             )

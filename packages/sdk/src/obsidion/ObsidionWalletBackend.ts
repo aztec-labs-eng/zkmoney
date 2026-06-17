@@ -64,6 +64,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
   ): Promise<ObsidionWalletBackend> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      autoSync: overridePXEConfig?.autoSync ?? false,
       ...overridePXEConfig,
     })
     const l1Contracts = await node.getL1ContractAddresses()

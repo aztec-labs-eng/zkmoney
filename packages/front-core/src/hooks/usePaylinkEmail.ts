@@ -57,7 +57,7 @@ export interface EmailRefundResult {
 export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
-  const { tokenService, assets } = useAssetContext()
+  const { tokenService, teeSigner, assets } = useAssetContext()
   const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
@@ -88,6 +88,18 @@ export const usePaylinkEmail = () => {
 
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, emailRegistryAddress])
+
+  // Fan the TEE signer from `AssetContext` into this hook's own
+  // `PaylinkService` instance — the exact mirror of the effect in
+  // `usePaylink.ts` (see the comment there for the clear-on-undefined
+  // semantics). This hook constructs a SEPARATE PaylinkService, so it
+  // needs its own fan-in; without it, paylink creation dies at submit
+  // with "[PaylinkService] TEE signer not wired" (found in the 2026-06
+  // dev-tier device smoke).
+  useEffect(() => {
+    if (!paylinkService) return
+    paylinkService.setTeeSigner(teeSigner)
+  }, [paylinkService, teeSigner])
 
   const matchesEmailPayment = (
     payToEmailSecret: string,

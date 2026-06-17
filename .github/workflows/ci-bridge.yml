@@ -33,14 +33,20 @@ jobs:
       - name: Install pnpm
         uses: pnpm/action-setup@v4
 
-      - name: Install Foundry
-        uses: foundry-rs/foundry-toolchain@v1
-        with:
-          # Use the authenticated GitHub API rate limit (1000 req/h) instead
-          # of anonymous 60 req/h. Without this, foundryup's "fetch latest
-          # release tag" curl returns HTTP 403 once the shared runner IP
-          # has spent its anonymous quota.
-          token: ${{ secrets.GITHUB_TOKEN }}
+      # Pinned direct download — no GitHub API call. foundryup's own
+      # "fetch release tags" curl is unauthenticated and rate-limits on
+      # shared runners (foundry-toolchain's token input doesn't reach it).
+      # Pin matches deploy-backend-staging.
+      - name: Install Foundry (pinned nightly)
+        run: |
+          set -euo pipefail
+          FOUNDRY_TAG=nightly-99634144b6c9371982dcfc551a7975c5dbf9fad8
+          curl -fsSL "https://github.com/foundry-rs/foundry/releases/download/${FOUNDRY_TAG}/foundry_nightly_linux_amd64.tar.gz" -o /tmp/foundry.tar.gz
+          sudo mkdir -p /opt/foundry/bin
+          sudo tar -xzf /tmp/foundry.tar.gz -C /opt/foundry/bin
+          rm /tmp/foundry.tar.gz
+          echo "/opt/foundry/bin" >> "$GITHUB_PATH"
+          /opt/foundry/bin/forge --version
 
       - name: Get pnpm store directory
         shell: bash

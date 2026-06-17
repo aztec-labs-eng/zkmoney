@@ -24,7 +24,8 @@
       "ENV": "production",
       "USE_HARDCODED_ARTIFACT": "false",
       "USE_LOCAL_ARTIFACT_FOR_TOKEN": "false",
-      "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false"
+      "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false",
+      "BENCHMARK_BUILD": "false"
     },
     "android": {
       "package": "xyz.obsidion.mobile"

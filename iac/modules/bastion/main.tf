@@ -84,7 +84,7 @@ resource "aws_iam_instance_profile" "this" {
 
 resource "aws_security_group" "this" {
   name_prefix = "${var.name_prefix}-bastion-"
-  description = "Bastion — egress only"
+  description = "Bastion - egress only"
   vpc_id      = var.vpc_id
 
   egress {

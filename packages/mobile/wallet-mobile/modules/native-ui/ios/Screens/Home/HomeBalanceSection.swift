@@ -32,10 +32,7 @@ struct HomeBalanceSection: View {
                     .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.secondaryText)
 
-                Image(systemName: isHidden ? "eye.slash.fill" : "eye.fill")
-                    .font(.system(size: 18))
-                    .foregroundColor(AppTheme.secondaryText)
-                    .frame(width: 24, height: 18, alignment: .center)
+                visibilityIcon
             }
 
             // Both texts are always laid out so the slot keeps the same size when
@@ -60,6 +57,27 @@ struct HomeBalanceSection: View {
         .accessibilityHint("Double-tap to show or hide balance")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("home-balance")
+    }
+
+    /// Balance visibility toggle glyph — the Remix `eye-fill` icon. When the
+    /// balance is hidden, a diagonal slash is cut through the eye (via a
+    /// `destinationOut` gap so it reads cleanly over any background) and drawn
+    /// on top, matching Remix `eye-off`.
+    private var visibilityIcon: some View {
+        ZStack {
+            EyeFillIconShape()
+                .fill(AppTheme.secondaryText)
+
+            if isHidden {
+                EyeSlashLineShape()
+                    .stroke(Color.black, style: StrokeStyle(lineWidth: 3.6, lineCap: .round))
+                    .blendMode(.destinationOut)
+                EyeSlashLineShape()
+                    .stroke(AppTheme.secondaryText, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+            }
+        }
+        .compositingGroup()
+        .frame(width: 18, height: 18)
     }
 
     /// Either the real amount text or — during cold start — a blurred

@@ -258,12 +258,22 @@ export class TransferReceiver {
       const contact = await this.contacts.findByL2Address(event.from)
       if (contact?.tag) {
         displayFrom = contact.tag
+      } else if (this.contacts.registerL2) {
+        // Testing-only auto-contact registration. The sender tag and L2
+        // address have already been resolved and verified against the
+        // on-chain event, so the auto-add is best-effort display metadata.
+        try {
+          await this.contacts.registerL2({
+            tag: senderTag,
+            l2Address: event.from,
+          })
+          displayFrom = senderTag
+        } catch (cause) {
+          this.logger.warn("[TransferReceiver] auto-register contact failed", {
+            cause: describeCause(cause),
+          })
+        }
       }
-      // NOTE: the former testing-only auto-contact registration was removed
-      // here (plan Unit 9 / R13). A verified receive no longer silently adds
-      // the sender to the address book — the deliberate add path is now the
-      // QR / link contact handshake (`ConnectBackReceiver`). When no local
-      // contact is known we simply attribute the row to the raw L2 address.
     } catch (cause) {
       // A contact lookup failure is not fatal — fall back to raw L2
       // address attribution. We DO log, because a healthy ContactStorage

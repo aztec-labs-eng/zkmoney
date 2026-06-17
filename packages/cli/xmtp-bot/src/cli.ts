@@ -1,6 +1,9 @@
 #!/usr/bin/env -S node --import tsx
 import { Command } from "commander"
 import dotenv from "dotenv"
+import { existsSync, readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import {
   resolveConfig,
   fetchRollupIdFromNode,
@@ -17,7 +20,24 @@ import { runBalance } from "./commands/balance.ts"
 import { runHandshakeGenerate } from "./commands/handshakeGenerate.ts"
 import { runHandshakeScan } from "./commands/handshakeScan.ts"
 
-dotenv.config()
+const __dirname = dirname(fileURLToPath(import.meta.url))
+const repoRoot = resolve(__dirname, "../../../..")
+const shellEnvKeys = new Set(Object.keys(process.env))
+
+for (const path of [
+  resolve(repoRoot, ".env"),
+  resolve(repoRoot, "packages/mobile/wallet-mobile/.env"),
+  resolve(repoRoot, "packages/wallet-web/.env"),
+  resolve(repoRoot, "packages/wallet-web/.env.local"),
+  resolve(process.cwd(), ".env"),
+]) {
+  if (!existsSync(path)) continue
+
+  const parsed = dotenv.parse(readFileSync(path))
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!shellEnvKeys.has(key)) process.env[key] = value
+  }
+}
 
 interface GlobalOpts {
   tag?: string
@@ -27,7 +47,6 @@ interface GlobalOpts {
   xmtpEnv?: XmtpEnv
   network?: string
   home?: string
-  paylinkStorageUrl?: string
 }
 
 async function buildConfig(
@@ -42,7 +61,6 @@ async function buildConfig(
     xmtpEnv: globals.xmtpEnv,
     network: globals.network,
     home: globals.home,
-    paylinkStorageUrl: globals.paylinkStorageUrl,
   }
   const config = resolveConfig(overrides)
   // The rollupId is only needed by commands that resolve tags via ens-gateway or
@@ -67,7 +85,6 @@ program
   .option("--xmtp-env <env>", "XMTP environment: dev | production | local")
   .option("--network <name>", "network label (e.g. sandbox, testnet)")
   .option("--home <dir>", "override XMTP_BOT_HOME identity directory")
-  .option("--paylink-storage-url <url>", "override paylink-storage URL (QR handshake connect store)")
 
 program
   .command("register")
@@ -123,19 +140,14 @@ program
 program
   .command("handshake-generate")
   .description(
-    "Act as the QR-handshake sharer: mint a connect, render its QR in the terminal, " +
-      "and wait for the scanner's connect-back (revoking the connect on redeem)",
+    "Act as the QR-handshake sharer: build an inline-packet connect, render its " +
+      "QR in the terminal, and wait for the scanner's connect-back",
   )
   .option("--no-wait", "mint + print the QR and exit immediately (don't wait for the connect-back)")
   .option("--no-qr", "print the link only (don't render the QR code)")
-  .option("--ttl <ms>", "connect TTL hint in milliseconds (server clamps to [1min, 7d])")
-  .action(async (cmdOpts: { wait: boolean; qr: boolean; ttl?: string }) => {
+  .action(async (cmdOpts: { wait: boolean; qr: boolean }) => {
     const { tag, config } = await buildConfig(program, { needsRollupId: false })
-    const ttlMs = cmdOpts.ttl !== undefined ? Number(cmdOpts.ttl) : undefined
-    if (ttlMs !== undefined && !Number.isFinite(ttlMs)) {
-      throw new Error(`Invalid --ttl "${cmdOpts.ttl}" — expected a number of milliseconds`)
-    }
-    await runHandshakeGenerate({ tag, config, wait: cmdOpts.wait, qr: cmdOpts.qr, ttlMs })
+    await runHandshakeGenerate({ tag, config, wait: cmdOpts.wait, qr: cmdOpts.qr })
   })
 
 program

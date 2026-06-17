@@ -41,7 +41,11 @@ struct ContactDetailContentView: View {
                         ContactDetailEmptyState()
                         Spacer(minLength: 0)
                     }
-                    .padding(.top, 100)
+                    // Center the illustration in the visible region between the
+                    // top bar and the bottom action bar — mirror the chat's own
+                    // top/bottom insets (124 / 120) so it doesn't sit low.
+                    .padding(.top, 124)
+                    .padding(.bottom, 120)
                 } else {
                     ContactChatHistoryView(
                         messages: viewModel.messages,

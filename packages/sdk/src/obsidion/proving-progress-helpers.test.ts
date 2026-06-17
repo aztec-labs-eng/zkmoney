@@ -1,17 +1,26 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import { ProvingStage, provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
-import { PerfBucketAccumulator, proveTxWithProgress, readPerfLogFlag } from "./proving-progress-helpers.js"
+import {
+  PerfBucketAccumulator,
+  proveTxWithProgress,
+  readPerfLogFlag,
+  readTimingBenchFlag,
+} from "./proving-progress-helpers.js"
 
 beforeEach(() => {
   provingProgress.removeAllListeners()
   delete process.env.OBSIDION_PROVE_TX_PERF_LOGS
   delete process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS
+  delete process.env.OBSIDION_TX_TIMING_BENCH
+  delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
 })
 
 afterEach(() => {
   provingProgress.removeAllListeners()
   delete process.env.OBSIDION_PROVE_TX_PERF_LOGS
   delete process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS
+  delete process.env.OBSIDION_TX_TIMING_BENCH
+  delete process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH
 })
 
 describe("proveTxWithProgress", () => {
@@ -55,6 +64,48 @@ describe("proveTxWithProgress", () => {
     }
     await expect(proveTxWithProgress(stubPxe, {} as any, { scopes: [] })).rejects.toThrow("circuit failed")
     expect(resetCount).toBe(1)
+  })
+
+  it("calls pxe.sync() before proveTx when opts.sync is set, and not otherwise", async () => {
+    const calls: string[] = []
+    const stubPxe = {
+      async sync() {
+        calls.push("sync")
+      },
+      async proveTx() {
+        calls.push("proveTx")
+        return { stub: true } as any
+      },
+    }
+
+    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] }, { sync: true })
+    expect(calls).toEqual(["sync", "proveTx"])
+
+    calls.length = 0
+    await proveTxWithProgress(stubPxe, {} as any, { scopes: [] })
+    expect(calls).toEqual(["proveTx"])
+  })
+
+  it("a failing opts.sync rejects, emits reset, and never reaches proveTx", async () => {
+    let resetCount = 0
+    provingProgress.on("reset", () => resetCount++)
+
+    let proveTxCalled = false
+    const stubPxe = {
+      async sync() {
+        throw new Error("PXE.sync() is missing")
+      },
+      async proveTx() {
+        proveTxCalled = true
+        return { stub: true } as any
+      },
+    }
+
+    await expect(
+      proveTxWithProgress(stubPxe, {} as any, { scopes: [] }, { sync: true }),
+    ).rejects.toThrow("PXE.sync() is missing")
+    expect(resetCount).toBe(1) // sync runs inside the try → catch clears the stage
+    expect(proveTxCalled).toBe(false)
   })
 })
 
@@ -140,5 +191,36 @@ describe("readPerfLogFlag", () => {
     expect(readPerfLogFlag()).toBe(false)
     process.env.OBSIDION_PROVE_TX_PERF_LOGS = "TRUE"
     expect(readPerfLogFlag()).toBe(false)
+  })
+})
+
+describe("readTimingBenchFlag", () => {
+  it("returns false by default", () => {
+    expect(readTimingBenchFlag()).toBe(false)
+  })
+
+  it("returns true when OBSIDION_TX_TIMING_BENCH=true", () => {
+    process.env.OBSIDION_TX_TIMING_BENCH = "true"
+    expect(readTimingBenchFlag()).toBe(true)
+  })
+
+  it("returns true when EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH=true", () => {
+    process.env.EXPO_PUBLIC_OBSIDION_TX_TIMING_BENCH = "true"
+    expect(readTimingBenchFlag()).toBe(true)
+  })
+
+  it("is independent of the perf-log flag", () => {
+    process.env.OBSIDION_PROVE_TX_PERF_LOGS = "true"
+    expect(readTimingBenchFlag()).toBe(false)
+    process.env.OBSIDION_TX_TIMING_BENCH = "true"
+    expect(readPerfLogFlag()).toBe(true)
+    expect(readTimingBenchFlag()).toBe(true)
+  })
+
+  it("does not match arbitrary truthy values like 'TRUE' or '1'", () => {
+    process.env.OBSIDION_TX_TIMING_BENCH = "1"
+    expect(readTimingBenchFlag()).toBe(false)
+    process.env.OBSIDION_TX_TIMING_BENCH = "TRUE"
+    expect(readTimingBenchFlag()).toBe(false)
   })
 })

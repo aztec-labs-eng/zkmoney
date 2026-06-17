@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// Quick-fill amount chip ("$10", "$25", …). Pill-shaped, faint white fill.
-/// Designed to sit in a horizontal row above the keyboard on amount-entry
-/// surfaces.
+/// Quick-fill amount chip ("$10", "$25", …). Pill-shaped liquid glass
+/// (Figma 3717:19269), with the faint white fill as the pre-iOS-26
+/// fallback. Designed to sit in a horizontal row above the keyboard on
+/// amount-entry surfaces.
 struct AmountChip: View {
     let value: Int
     let action: () -> Void
@@ -10,13 +11,15 @@ struct AmountChip: View {
     var body: some View {
         Button(action: action) {
             Text("$\(value)")
-                .font(.appBodySemibold)
+                // Sen SemiBold 14 per Figma 3717:19269 (matches the Activity
+                // filter pills, which also render their labels in Sen).
+                .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
                 .foregroundColor(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
-                .background(
-                    Capsule().fill(Color.white.opacity(0.05))
-                )
+                .modifier(LiquidGlassCapsuleModifier(
+                    fallbackColor: Color.white.opacity(0.05)
+                ))
         }
         .buttonStyle(ScaleButtonStyle())
     }

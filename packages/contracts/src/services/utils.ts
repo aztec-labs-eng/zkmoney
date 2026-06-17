@@ -34,11 +34,6 @@ export const getHardcodedArtifact = async (
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
     artifactJson = IdentityRegistryContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.USDC) {
-    // USDC resolves to the vendored AssertedTokenContract artifact;
-    // there is no separate token contract per asset.
-    artifactJson = AssertedTokenContractArtifactJson
-  }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }
@@ -68,6 +63,15 @@ export const getHardcodedArtifact = async (
   }
   if (contract === DEFAULT_CONTRACTS.passwordFPC) {
     artifactJson = PasswordFPCContractArtifactJson
+  }
+  if (!artifactJson) {
+    // Without this, loadContractArtifact(null) dies far away with an opaque
+    // "Cannot read properties of null (reading 'name')" — name the contract
+    // instead. (Historic trap: "USDC" stopped being a ContractName when the
+    // legacy token identity was removed; the token artifact is assertedToken.)
+    throw new Error(
+      `No hardcoded artifact for contract "${contract}" — is it a valid ContractName?`,
+    )
   }
   return loadContractArtifact(artifactJson as unknown as NoirCompiledContract)
 }

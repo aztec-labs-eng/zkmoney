@@ -33,9 +33,17 @@ export interface WithdrawRouterDeps {
   store: IRelayerStore
   bridgeService: BridgeService
   withdrawQueue: JobQueue
+  /** True while the relayer drains for an environment redeploy — new work is
+   *  rejected BEFORE any store write so no row exists to recover later. */
+  isDraining?: () => boolean
 }
 
-export function createWithdrawRouter({ store, bridgeService, withdrawQueue }: WithdrawRouterDeps): Router {
+export function createWithdrawRouter({
+  store,
+  bridgeService,
+  withdrawQueue,
+  isDraining,
+}: WithdrawRouterDeps): Router {
   const router = Router()
 
   /**
@@ -48,6 +56,10 @@ export function createWithdrawRouter({ store, bridgeService, withdrawQueue }: Wi
    * underlying partial unique index.
    */
   router.post("/", validateRequest(withdrawRequestSchema), async (req: Request, res: Response) => {
+    if (isDraining?.()) {
+      sendError(res, 503, "Relayer is draining for an environment redeploy — retry shortly")
+      return
+    }
     const { blockNumber, amount, recipient, l2TxHash } = req.body
 
     // Idempotency check: if there's already a non-terminal job for this

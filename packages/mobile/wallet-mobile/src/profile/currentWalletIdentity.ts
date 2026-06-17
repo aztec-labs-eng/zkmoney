@@ -18,6 +18,12 @@ interface LoadArgs {
 
 interface HydrateArgs extends LoadArgs {
   tagService?: OwnerResolver
+  /**
+   * Optional offline tag source — the synced-Keychain passkey identity map.
+   * Consulted after local profile storage and before the gateway, so a
+   * reinstalled app recovers its tag without a network round-trip.
+   */
+  keychainTagResolver?: (l2Address: string) => Promise<string | null>
 }
 
 export function emptyCurrentWalletIdentity(): CurrentWalletIdentity {
@@ -72,6 +78,7 @@ export async function hydrateCurrentWalletIdentity({
   l2Address,
   storage,
   tagService,
+  keychainTagResolver,
 }: HydrateArgs): Promise<CurrentWalletIdentity> {
   if (!l2Address) return emptyCurrentWalletIdentity()
 
@@ -80,7 +87,24 @@ export async function hydrateCurrentWalletIdentity({
   const profile = await profileStorage.load()
   const localIdentity = currentWalletIdentityFromProfile(normalizedAddress, profile)
 
-  if (localIdentity.tag || !tagService) return localIdentity
+  if (localIdentity.tag) return localIdentity
+
+  if (keychainTagResolver) {
+    try {
+      const keychainTag = normalizeTag((await keychainTagResolver(normalizedAddress)) ?? "")
+      if (keychainTag) {
+        await saveTagIfChanged(profileStorage, keychainTag)
+        return deriveCurrentWalletIdentity({
+          l2Address: normalizedAddress,
+          tag: keychainTag,
+        })
+      }
+    } catch {
+      // Keychain is a best-effort source — fall through to the gateway.
+    }
+  }
+
+  if (!tagService) return localIdentity
 
   try {
     const owner = await tagService.resolveOwner(normalizedAddress)

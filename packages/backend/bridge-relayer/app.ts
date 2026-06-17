@@ -11,14 +11,15 @@
  *
  * Environment Variables:
  *   RELAYER_PRIVATE_KEY - Relayer L1 private key (required)
- *   PORTAL_ADDRESS      - TEEPortal address (required)
- *   L1_TOKEN_ADDRESS    - L1 ERC20 token address (required)
  *   DATABASE_URL        - Postgres connection string (required, or PG* fallback vars)
  *   L1_RPC_URL          - L1 RPC URL (default: http://localhost:8545)
  *   AZTEC_NODE_URL      - Aztec node URL (default: http://localhost:8080)
  *   L1_CHAIN_ID         - L1 chain ID as bigint string (default: 31337)
  *   PORT                - Server port (default: 3457)
  *   IS_SANDBOX          - "true" for sandbox mode, "false" for testnet (default: true)
+ *   OXIDE_ENV_REGISTRY_URL / OXIDE_VERSION - optional manifest profile override
+ *                         (both or neither); addresses + enclave URL resolve from
+ *                         the manifest/registry, never from per-address env vars
  *
  * When OBSIDION_TIER is set, runtime keys are loaded from
  * `obsidion/<tier>/bridge-relayer/runtime` before process.env reads.
@@ -45,7 +46,10 @@ import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
+import { classifyTupleChange, resolveOxideProfileOverride } from "./src/tee/manifestRoll.js"
+import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -68,6 +72,7 @@ interface RelayerConfig {
   network: Network
   isSandbox: boolean
   relayerPrivateKey: Hex | undefined
+  l1EoaKmsKeyArn: string | undefined
   l1RpcUrl: string
   aztecNodeUrl: string
   l1ChainId: bigint
@@ -90,6 +95,7 @@ function loadConfig(): RelayerConfig {
       (isSandbox
         ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
         : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined,
+    l1EoaKmsKeyArn: process.env.L1_EOA_KMS_KEY_ARN,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
       (isSandbox ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
@@ -175,11 +181,55 @@ async function main() {
 
   if (!config.adminSecretKey) throw new Error("ADMIN_SECRET_KEY env var is required")
 
+  // L1 signing source check — staging uses KMS, dev uses raw key. Exactly
+  // one must be set when L1 signing is required (i.e. not pure sandbox).
+  if (!config.isSandbox && !config.relayerPrivateKey && !config.l1EoaKmsKeyArn) {
+    throw new Error(
+      "On non-sandbox tiers, one of RELAYER_PRIVATE_KEY or L1_EOA_KMS_KEY_ARN is required",
+    )
+  }
+
   // Fail closed before doing any work / listening: on testnet+ the relayer pays L2 claim fees
   // via the PasswordFPC and must have a valid FPC_PASSWORD. Sandbox uses the free default sponsor.
   const fpcPassword = config.network !== Network.SANDBOX ? assertFpcPassword() : undefined
 
+  // ── HTTP server: bind /health first so ECS sees the task as alive ────────
+  const app: Express = express()
+  app.set("trust proxy", 1)
+  app.use(
+    cors({
+      credentials: true,
+      origin: true,
+      methods: ["GET", "POST", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization"],
+      preflightContinue: false,
+      optionsSuccessStatus: 204,
+    }),
+  )
+  app.use(express.json())
+  // Shallow liveness — process is up. Independent of whether the Aztec
+  // node + DB + L1 connection have finished initializing.
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", service: "bridge-relayer" })
+  })
+  // Readiness — true once heavy init has completed. ECS uses /health;
+  // external monitoring + automated rollouts watch /ready.
+  let ready = false
+  app.get("/ready", (_req, res) => {
+    if (ready) res.json({ status: "ready" })
+    else res.status(503).json({ status: "initializing" })
+  })
+  const server = app.listen(config.port, () => {
+    logger.info(`HTTP server listening on http://localhost:${config.port} (initializing…)`)
+  })
+
   // ── L1/L2 addresses from ContractService (address registry) ───────────────
+
+  // Manifest profile selection is a deployment concern: env-pair override
+  // (OXIDE_ENV_REGISTRY_URL + OXIDE_VERSION, both-or-neither) beats the
+  // OXIDE_ENV_PROFILES core constant, so relayer cutovers (dev.json →
+  // staging.json) don't require a core rebuild. Throws on a half-set pair.
+  const oxideProfileOverride = resolveOxideProfileOverride()
 
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
   const cs = ContractService.getInstance(
@@ -187,10 +237,22 @@ async function main() {
     undefined,
     undefined,
     config.network,
-    undefined,
+    {
+      useHardcodedArtifact: false,
+      useLocalArtifactForToken: false,
+      ...(oxideProfileOverride ? { oxideEnvProfile: oxideProfileOverride } : {}),
+    },
     config.addressRegistryUrl,
   )
-  const l1 = await cs.getL1Addresses()
+  const l1 = await retryWithBackoff(() => cs.getL1Addresses(), {
+    description: "ContractService.getL1Addresses",
+    onRetry: (err, attempt, nextDelayMs) => {
+      const msg = err instanceof Error ? err.message : String(err)
+      logger.warn(
+        `getL1Addresses attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+      )
+    },
+  })
   logger.info(`L1 addresses loaded from ContractService (${config.network})`)
 
   const PORTAL_ADDRESS = l1.portal as Address
@@ -200,8 +262,15 @@ async function main() {
   // L2 addresses from ContractService (stored in versioned section of registry)
   await cs.fetchAddressesForRegistry()
   const l2BridgeAddr = await cs.getContractAddress("assertedToken")
-  const l2TokenAddr = await cs.getContractAddress("USDC")
+  // Token and bridge are the same consolidated assertedToken contract.
+  const l2TokenAddr = await cs.getContractAddress("assertedToken")
   const sponsoredFpcAddr = await cs.getContractAddress("sponsorFPC")
+  // One tuple per boot (R3): every oxide-owned value above was read through
+  // this instance's overlay; capture the SAME tuple so the signer wiring in
+  // createRelayerBackend uses a matching {enclaveUrl, portal} pair (the new
+  // instance there asserts against this snapshot). resetInstance() disposes
+  // this instance's manifest client — the frozen snapshot survives.
+  const oxideTupleSnapshot = cs.getOxideClient()?.getCurrentTuple() ?? undefined
   ContractService.resetInstance()
 
   const L2_BRIDGE_ADDRESS = l2BridgeAddr ?? undefined
@@ -221,28 +290,49 @@ async function main() {
 
   // ── BridgeService setup ────────────────────────────────────────────────────
 
-  const { bridgeService, sponsoredFeePaymentMethod } = await createRelayerBackend(
+  const {
+    bridgeService,
+    sponsoredFeePaymentMethod,
+    contractService: relayerContractService,
+    reconnectRemoteTeeSigner,
+  } = await retryWithBackoff(
+    () =>
+      createRelayerBackend(
+        {
+          aztecNodeUrl: config.aztecNodeUrl,
+          relayerPrivateKey: config.relayerPrivateKey,
+          l1EoaKmsKeyArn: config.l1EoaKmsKeyArn,
+          l1RpcUrl: config.l1RpcUrl,
+          l1ChainId: config.l1ChainId,
+          l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
+          portalAddress: PORTAL_ADDRESS,
+          tokenAddress: L1_TOKEN_ADDRESS,
+          l2BridgeAddress: L2_BRIDGE_ADDRESS,
+          l2TokenAddress: L2_TOKEN_ADDRESS,
+          l2TimeoutSeconds: 2400,
+          network: config.network,
+          factoryAddress: FACTORY_ADDRESS,
+          adminSecretKey: config.adminSecretKey,
+          relayerSecretKey: config.relayerSecretKey,
+          sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
+          fpcPassword,
+          logScanChunkBlocks: config.logScanChunkBlocks,
+          logScanLookbackBlocks: config.logScanLookbackBlocks,
+          addressRegistryUrl: config.addressRegistryUrl,
+          ...(oxideProfileOverride ? { oxideEnvProfile: oxideProfileOverride } : {}),
+          oxideTupleSnapshot,
+        },
+        store,
+      ),
     {
-      aztecNodeUrl: config.aztecNodeUrl,
-      relayerPrivateKey: config.relayerPrivateKey,
-      l1RpcUrl: config.l1RpcUrl,
-      l1ChainId: config.l1ChainId,
-      l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
-      portalAddress: PORTAL_ADDRESS,
-      tokenAddress: L1_TOKEN_ADDRESS,
-      l2BridgeAddress: L2_BRIDGE_ADDRESS,
-      l2TokenAddress: L2_TOKEN_ADDRESS,
-      l2TimeoutSeconds: 2400,
-      network: config.network,
-      factoryAddress: FACTORY_ADDRESS,
-      adminSecretKey: config.adminSecretKey,
-      relayerSecretKey: config.relayerSecretKey,
-      sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
-      fpcPassword,
-      logScanChunkBlocks: config.logScanChunkBlocks,
-      logScanLookbackBlocks: config.logScanLookbackBlocks,
+      description: "createRelayerBackend",
+      onRetry: (err, attempt, nextDelayMs) => {
+        const msg = err instanceof Error ? err.message : String(err)
+        logger.warn(
+          `createRelayerBackend attempt ${attempt} failed (${msg}) — retrying in ${nextDelayMs}ms`,
+        )
+      },
     },
-    store,
   )
 
   const relayerAddress = bridgeService.getRelayerAddress()
@@ -256,9 +346,27 @@ async function main() {
 
   // ── Queue setup ────────────────────────────────────────────────────────────
 
-  // Sweep concurrency is intentionally 1 — see createApp() comment.
-  const sweepQueue = new JobQueue(1, store)
-  const withdrawQueue = new JobQueue(50, store)
+  // Default 1 (shared EOA). Clamped [1, 20] to prevent RPC quota exhaustion.
+  // Warn if > 1 (in-process nonce allocator not yet implemented).
+  const sweepConcurrency = Math.max(
+    1,
+    Math.min(20, parseInt(process.env.SWEEP_CONCURRENCY ?? "1", 10) || 1),
+  )
+  if (sweepConcurrency !== 1) {
+    logger.warn(
+      `SWEEP_CONCURRENCY=${sweepConcurrency} — parallel sweeps require an in-process L1 nonce allocator that is not yet implemented; you may hit mempool collisions until that lands. Keep this at 1 unless you know what you're doing.`,
+    )
+  }
+  // Failure-triggered manifest refresh (R6): every TEE failure surfaces as a
+  // job failure, so this one seam covers claim AND withdraw paths. refresh()
+  // is single-flight and a no-op when the tuple is unchanged; if it applies a
+  // new tuple, the roll watcher below classifies and reacts.
+  const oxideClient = relayerContractService.getOxideClient()
+  const onJobFailure = () => {
+    void oxideClient?.refresh()
+  }
+  const sweepQueue = new JobQueue(sweepConcurrency, store, { onJobFailure })
+  const withdrawQueue = new JobQueue(50, store, { onJobFailure })
 
   await recoverIncompleteJobs(
     store,
@@ -269,24 +377,83 @@ async function main() {
     logger,
   )
 
-  // ── HTTP server ────────────────────────────────────────────────────────────
+  // ── Oxide manifest roll watcher (remote TEE only) ──────────────────────────
+  // BridgeService's L1 wiring and the remote signer's bridgeContext are baked
+  // at boot. When a NEWER applied tuple (the client's monotonic guard already
+  // discarded stale CloudFront edges) differs from the boot tuple:
+  //   - enclave-only roll → reconnect the remote signer in place
+  //   - portal/l2Token roll → environment redeployed: drain queues
+  //     (queued rows become terminal `failed` in the store so recovery can't
+  //     resume them against the new env), finish the running job, exit(1)
+  //     for the supervisor to restart against the fresh tuple.
+  const SHUTDOWN_TIMEOUT_MS = 30_000
+  let draining = false
+  const isDraining = () => draining
 
-  const app = createApp(bridgeService, store, sweepQueue, withdrawQueue, sponsoredFeePaymentMethod)
+  if (oxideClient && oxideTupleSnapshot && process.env.TEE_BACKEND?.trim() === "remote") {
+    const bootTuple = oxideTupleSnapshot
+    const drainAndExit = async (tuple: OxideEnvTuple): Promise<void> => {
+      draining = true
+      logger.error(
+        `oxide environment redeployed (portal ${bootTuple.portal} → ${tuple.portal}, ` +
+          `l2Token ${bootTuple.l2Token} → ${tuple.l2Token}, gitSha ${tuple.gitSha}, ` +
+          `ts ${tuple.timestamp}) — draining and exiting for supervisor restart`,
+      )
+      const reason =
+        "environment redeployed (oxide manifest roll) — job dropped; retry against the new environment"
+      await sweepQueue.drain(reason)
+      await withdrawQueue.drain(reason)
+      const deadline = Date.now() + SHUTDOWN_TIMEOUT_MS
+      while (
+        (sweepQueue.runningCount > 0 || withdrawQueue.runningCount > 0) &&
+        Date.now() < deadline
+      ) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 200))
+      }
+      server.close()
+      await store.close()
+      process.exit(1)
+    }
 
-  const server = app.listen(config.port, () => {
-    logger.info(`Server listening on http://localhost:${config.port}`)
-    logger.info("Endpoints:")
-    logger.info("  GET  /health               - Health check")
-    logger.info("  GET  /balance/:eoaAddress  - Check balance")
-    logger.info("  POST /sweep                - Queue stealth CREATE2 sweep+claim job")
-    logger.info("  GET  /sweep/:jobId         - Poll sweep job")
-    logger.info("  POST /withdraw             - Queue L2→L1 withdrawal job")
-    logger.info("  GET  /withdraw/:jobId      - Poll withdrawal job")
-  })
+    oxideClient.subscribe((tuple) => {
+      if (draining) return
+      const change = classifyTupleChange(bootTuple, tuple)
+      if (change === "redeploy") {
+        void drainAndExit(tuple)
+      } else if (change === "reconnect" && reconnectRemoteTeeSigner) {
+        logger.warn(`enclave rolled (${bootTuple.enclaveUrl} → ${tuple.enclaveUrl}) — reconnecting`)
+        void reconnectRemoteTeeSigner(tuple.enclaveUrl).catch((err) =>
+          logger.error("remote TEE signer reconnect failed", err),
+        )
+      }
+    })
+
+    // Interval re-check: a roll while the OLD enclave still answers would
+    // otherwise go undetected until a failure. 10 min default; the exact
+    // cadence is not load-bearing (failure + interval both funnel into the
+    // same single-flight refresh).
+    const ROLL_CHECK_INTERVAL_MS = 10 * 60_000
+    const rollTimer = setInterval(() => void oxideClient.refresh(), ROLL_CHECK_INTERVAL_MS)
+    rollTimer.unref?.()
+  }
+
+  // ── Mount full route surface (HTTP server already listening above) ────────
+  app.use(createHealthRouter({ bridgeService }))
+  app.use("/sweep", createSweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod: sponsoredFeePaymentMethod, isDraining }))
+  app.use("/withdraw", createWithdrawRouter({ store, bridgeService, withdrawQueue, isDraining }))
+
+  ready = true
+  logger.info("Relayer ready — full route surface live")
+  logger.info("Endpoints:")
+  logger.info("  GET  /health               - Liveness (always on)")
+  logger.info("  GET  /ready                - Readiness (true post-init)")
+  logger.info("  GET  /balance/:eoaAddress  - Check balance")
+  logger.info("  POST /sweep                - Queue stealth CREATE2 sweep+claim job")
+  logger.info("  GET  /sweep/:jobId         - Poll sweep job")
+  logger.info("  POST /withdraw             - Queue L2→L1 withdrawal job")
+  logger.info("  GET  /withdraw/:jobId      - Poll withdrawal job")
 
   // ── Graceful shutdown ──────────────────────────────────────────────────────
-
-  const SHUTDOWN_TIMEOUT_MS = 30_000
 
   async function shutdown(signal: string): Promise<void> {
     logger.info(`Received ${signal} — shutting down gracefully`)

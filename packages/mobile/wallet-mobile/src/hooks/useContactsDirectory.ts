@@ -15,15 +15,15 @@ export interface ContactRow {
 export function isPaymentContactEntry(entry: Contact): boolean {
   const addressKind = entry.addressKind ?? "aztec-l2"
   if (!entry.address) return false
-  return addressKind === "ethereum-l1" || !!entry.tag
+  return addressKind === "ethereum-l1" || (addressKind === "aztec-l2" && !!entry.tag)
 }
 
 export function contactRowFromEntry(entry: Contact): ContactRow {
   const isL1 = (entry.addressKind ?? "aztec-l2") === "ethereum-l1"
   // The payment directory only carries L1 wallets and tagged L2 contacts (see
-  // `isPaymentContactEntry`, which gates this map). Provisional `"xmtp-handle"`
-  // rows (tag-less QR scanners) are filtered out upstream, so a non-L1 entry
-  // here is always a routable L2 contact — collapse the kind accordingly.
+  // `isPaymentContactEntry`, which gates this map). Pending handshake rows are
+  // filtered out upstream, so a non-L1 entry here is always a routable L2
+  // contact — collapse the kind accordingly.
   const addressKind: "aztec-l2" | "ethereum-l1" = isL1 ? "ethereum-l1" : "aztec-l2"
   const tag = isL1 ? truncateAddress(entry.address) : entry.tag!
   const provider = entry.l1Wallet?.provider ?? "unknown"

@@ -21,7 +21,7 @@ export async function registerContracts(
   }
 
   // 2. the token contract
-  const tokenArtifact = await contractService.getArtifactForContract("USDC")
+  const tokenArtifact = await contractService.getArtifactForContract("assertedToken")
   const tokenAddress = process.env.TOKEN_ADDRESS
   assert(tokenAddress, "TOKEN_ADDRESS is not set")
   const tokenInstance = await wallet.node.getContract(AztecAddress.fromString(tokenAddress))

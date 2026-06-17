@@ -4,8 +4,8 @@
  * Usage:
  *   pnpm run:deploy -n sandbox --version 0.6.0
  *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
- *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
- *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
@@ -13,8 +13,8 @@
  *   --includes            Comma-separated list of contracts to deploy (default: all)
  *   --excludes            Comma-separated list of contracts to skip
  *   --force               Force redeploy even if contract exists
- *   --deployTokens        Deploy all local test tokens (bridge + USDC)
- *   --tokens              Comma-separated tokens to deploy (e.g., USDC)
+ *   --deployTokens        Deploy the local test token (consolidated bridge/assertedToken)
+ *   --tokens              Comma-separated tokens to deploy (e.g., assertedToken)
  *   --nodeUrl             Aztec node URL (default: http://localhost:8080)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
@@ -23,7 +23,7 @@
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
- *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when USDC/emailRegistry redeploy
+ *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when token/emailRegistry redeploy
  *   -h, --help            Show help
  *
  * Environment Variables:
@@ -40,8 +40,8 @@
  *   # Deploy only email registry on testnet
  *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
  *
- *   # Deploy only USDC token
- *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
+ *   # Deploy only the token contract
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
  *
  *   # Force redeploy specific contracts
  *   pnpm run:deploy -n sandbox --version 0.6.0 --includes sponsorFPC --force
@@ -75,6 +75,7 @@ const { values } = parseArgs({
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
     allowStalePaylinkClassIds: { type: "boolean", default: false },
+    dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -96,8 +97,8 @@ Options:
   --excludes <contracts>      Comma-separated contracts to skip
   --force                     Force redeploy even if contract exists
   --deployL1                  Deploy L1 bridge contracts (skipped by default)
-  --deployTokens              Deploy all local test tokens (bridge + USDC)
-  --tokens <tokens>           Deploy specific tokens (e.g., USDC)
+  --deployTokens              Deploy the local test token (consolidated bridge/assertedToken)
+  --tokens <tokens>           Deploy specific tokens (e.g., assertedToken)
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
@@ -106,13 +107,16 @@ Options:
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
-                              normally fires when USDC or emailRegistry is redeployed.
+                              normally fires when the token (assertedToken) or emailRegistry is redeployed.
                               Operator override only — leaves @obsidion/core/constants stale.
+  --dryRun                    Print the resolved deploy params and exit before any
+                              network calls or contract deployments. Use to verify
+                              workflow inputs before a real apply.
   -h, --help                  Show this help message
 
 Available Contracts:
   sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
-  obsidionAccount, USDC, paylinkEmail, paylinkDirect
+  obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
   ADMIN_SECRET_KEY        Secret key for admin account
@@ -127,11 +131,11 @@ Examples:
   # Deploy only email registry on testnet
   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
 
-  # Deploy only USDC
-  pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
+  # Deploy only the token contract
+  pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
 
   # Deploy all except tokens
-  pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC
+  pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
 
   # Skip paylink compile + class registration (useful when zkPassport deps drift)
   pnpm run:deploy -n sandbox --version 0.9.0 --excludes emailRegistry,paylinkEmail,paylinkDirect
@@ -165,6 +169,36 @@ const deployTokens = values.tokens?.flatMap((v) => String(v).split(","))
 
 // Run deployment
 async function main() {
+  if (values.dryRun) {
+    console.log("=".repeat(60))
+    console.log("DRY RUN — no contracts will be deployed.")
+    console.log("=".repeat(60))
+    console.log(JSON.stringify(
+      {
+        network,
+        version: values.version,
+        includes,
+        excludes,
+        forceRedeploy: Boolean(values.force),
+        deployL1: Boolean(values.deployL1),
+        deployLocalTokens: Boolean(values.deployTokens),
+        deployTokens,
+        nodeUrl: values.nodeUrl,
+        l1RpcUrl: values.l1RpcUrl,
+        l1ChainId: values.l1ChainId,
+        registryPath: values.registryPath,
+        recompilePaylinks: Boolean(values.recompilePaylinks),
+        allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
+        // Secrets intentionally redacted.
+        adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
+        adminSalt: values.adminSalt ? "<set>" : undefined,
+      },
+      null,
+      2,
+    ))
+    process.exit(0)
+  }
+
   try {
     const summary = await deployContracts({
       network,

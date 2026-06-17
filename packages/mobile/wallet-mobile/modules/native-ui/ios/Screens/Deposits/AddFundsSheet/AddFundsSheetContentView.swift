@@ -132,11 +132,14 @@ struct AddFundsSheetContentView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     TitleGradientText(
                         text: "Fund your account",
-                        font: .system(size: 32, weight: .semibold)
+                        font: .appDisplay
                     )
 
                     Text("Deposit USDC from your wallet to start sending privately")
-                        .font(.appBody)
+                        // Sen Regular per Figma 2778:11741 — this sheet renders
+                        // body copy in Sen, overriding the app-wide Inter body
+                        // token. Kept inline so the global vocabulary is unchanged.
+                        .font(.scaledSen(14, relativeTo: .body))
                         .foregroundColor(AppTheme.secondaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
@@ -162,7 +165,6 @@ struct AddFundsSheetContentView: View {
                     }
 
                     bankDepositRow
-                        .opacity(0.4)
                 }
             }
             .padding(.horizontal, 24)
@@ -187,10 +189,10 @@ struct AddFundsSheetContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 TitleGradientText(
                     text: "Onchain deposit",
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
                 Text("Transfer USDC from your wallet")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -222,10 +224,10 @@ struct AddFundsSheetContentView: View {
             VStack(alignment: .leading, spacing: 4) {
                 TitleGradientText(
                     text: "Dev faucet",
-                    font: .system(size: 16, weight: .medium)
+                    font: .appCardTitleMedium
                 )
                 Text("Mint test USDC for testing on Sepolia")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -243,36 +245,30 @@ struct AddFundsSheetContentView: View {
     // MARK: - Bank Deposit Row (disabled)
 
     private var bankDepositRow: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ZStack {
-                Image(systemName: "creditcard")
-                    .font(.appTitleSmall)
-                    .foregroundStyle(AppTheme.iconGradient)
+        HStack(spacing: 12) {
+            DimMethodIconChrome {
+                BankFillIconShape()
+                    .fill(Color(hex: "#565656"), style: FillStyle(eoFill: true))
+                    .frame(width: 18, height: 18)
             }
-            .frame(width: 44, height: 44)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: AppTheme.sendFundsButtonBackground
-            ))
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Bank transfer")
+                Text("Bank Transfer")
                     .font(.appCardTitleMedium)
                     .foregroundColor(Color(hex: "#565656"))
 
                 Text("Buy assets directly from your bank")
-                    .font(.appCaption)
+                    .font(.scaledSen(12, relativeTo: .caption))
                     .foregroundColor(Color(hex: "#565656"))
             }
 
-            Spacer()
-
-            Text("Coming soon")
-                .font(.appCaptionMedium)
-                .foregroundColor(.white)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(AppTheme.purpleCyanGradient)
-                .clipShape(Capsule())
+            Spacer(minLength: 8)
+        }
+        // "Coming soon" floats at the top-right corner so the title/subtitle
+        // use the full row width (matches Figma 2778:11741 and the New Payment
+        // + Payment Link sheets) instead of the badge squeezing the text.
+        .overlay(alignment: .topTrailing) {
+            ComingSoonPill()
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)

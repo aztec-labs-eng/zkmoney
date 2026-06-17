@@ -1,13 +1,16 @@
-import { HandshakeConnectService, type HandshakeConnectPayload } from "@obsidion/sdk"
-
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
 import { createXmtpClient, streamAllMessages } from "../xmtp.ts"
-import { CONNECT_FORMAT_VERSION, buildConnectLink } from "../handshake.ts"
+import {
+  CONNECT_FORMAT_VERSION,
+  buildHandshakeLink,
+  encodeInline,
+  type HandshakeInlinePacket,
+} from "../handshake.ts"
 import { renderQrToTerminal } from "../qr.ts"
-import { Fr } from "@aztec/aztec.js/fields"
 import type { Address } from "viem"
+import { v4 as uuidv4 } from "uuid"
 
 export interface HandshakeGenerateOptions {
   tag: string
@@ -16,31 +19,21 @@ export interface HandshakeGenerateOptions {
   wait: boolean
   /** Render the QR in the terminal (default true). `--no-qr` prints the link only. */
   qr: boolean
-  /** Optional connect TTL hint in ms (server clamps to [1min, 7d]). */
-  ttlMs?: number
 }
 
 /**
- * Act as the *sharer* in the QR contact handshake: mint a fresh encrypted connect,
- * print its `…zk.money/connect#<handle>.<key>` link, render a scannable QR in the
- * terminal, and (unless `--no-wait`) listen for the scanner's XMTP connect-back,
- * revoking the connect on redeem — exactly what the mobile generate-side does. This
- * lets you test the phone's *scanner* path (scan → add contact → connect back)
- * with no second device.
- *
- * `l2Address` is read from the persisted identity (populated once the wallet has
- * bootstrapped via `register` / `balance` / etc.); when absent the connect is
- * minted handle-only and the scanner adds the bot as an XMTP-handle contact.
+ * Act as the *sharer* in the QR contact handshake: build a fresh
+ * inline packet, print its `…zk.money/connect#<packet>` link, render a scannable
+ * QR in the terminal, and (unless `--no-wait`) listen for the scanner's XMTP
+ * connect-back — exactly what the mobile generate-side does. This lets you test
+ * the phone's *scanner* path (scan → add contact → connect back) with no second
+ * device.
  */
 export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Promise<void> {
   const identity = await loadExistingIdentity({
     tag: opts.tag,
     network: opts.config.network,
     home: opts.config.home,
-  })
-
-  const service = new HandshakeConnectService({
-    paylinkStorageUrl: opts.config.paylinkStorageUrl || undefined,
   })
 
   // Create the XMTP client BEFORE minting so the bot's inbox exists and is
@@ -51,25 +44,29 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
 
   const xmtpHandle = identity.persisted.xmtpAddress as Address
   const l2Address = identity.persisted.l2Address
-  const uuid = Fr.random().toString()
+  if (!l2Address) {
+    throw new Error(
+      `Identity for tag "${identity.persisted.tag}" is missing l2Address. ` +
+        `Run register before generating a handshake QR.`,
+    )
+  }
+  const uuid = uuidv4()
 
-  const payload: HandshakeConnectPayload = {
+  const packet: HandshakeInlinePacket = {
     version: `${CONNECT_FORMAT_VERSION}:${opts.config.network}`,
+    kind: "handshake",
     xmtpHandle,
+    l2Address,
     uuid,
     time: Date.now(),
   }
-  if (l2Address) payload.l2Address = l2Address
 
-  const { handle, key, deletionKey } = await service.create(payload, opts.ttlMs)
-  const link = buildConnectLink(identity.persisted.tag, handle, key)
+  const link = buildHandshakeLink(identity.persisted.tag, encodeInline(packet))
 
-  log.info("handshake connect minted", {
+  log.info("handshake packet minted", {
     uuid,
-    handle,
     xmtpHandle,
-    l2Address: l2Address ?? "(none — handle-only contact)",
-    paylinkStorageUrl: opts.config.paylinkStorageUrl || "(SDK default)",
+    l2Address,
     inboxId: client.inboxId,
   })
 
@@ -88,19 +85,15 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
   }
 
   if (!opts.wait) {
-    log.info(
-      "minted; not waiting for connect-back (--no-wait). Connect stays live until redeemed or TTL.",
-      {
-        handle,
-      },
-    )
+    log.info("minted; not waiting for connect-back (--no-wait). The link is self-contained.", {
+      uuid,
+    })
     return
   }
 
   log.info("waiting for connect-back — scan the QR with the app (Ctrl-C to stop)", { uuid })
 
   let settled = false
-  let redeemed = false
 
   await new Promise<void>((resolve) => {
     let dispose: (() => Promise<void>) | undefined
@@ -110,19 +103,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
       settled = true
       log.info("shutting down handshake-generate", { reason })
       if (dispose) await dispose().catch(() => {})
-      // Best-effort cleanup: revoke an un-redeemed connect on exit so we don't leave
-      // it dangling. Idempotent server-side (already-gone → success).
-      if (!redeemed) {
-        try {
-          await service.delete(handle, deletionKey)
-          log.info("revoked un-redeemed connect on exit", { handle })
-        } catch (err) {
-          log.warn("failed to revoke connect on exit (will expire via TTL)", {
-            handle,
-            message: err instanceof Error ? err.message : String(err),
-          })
-        }
-      }
       resolve()
     }
 
@@ -132,7 +112,6 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
           log.debug("connect-back for a different uuid (ignored)", { got: m.content.uuid })
           return
         }
-        redeemed = true
         log.raw({
           kind: "connect-back-received",
           senderInboxId: m.senderInboxId,
@@ -140,18 +119,9 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
           version: m.content.version,
           sentAt: m.sentAt.toISOString(),
         })
-        // Revoke the connect (single-use), mirroring the sharer-side
-        // ConnectBackReceiver, then shut down.
-        void service
-          .delete(handle, deletionKey)
-          .then(() => log.info("connect revoked — handshake complete", { handle }))
-          .catch((err) =>
-            log.warn("connect revoke failed after connect-back (will expire via TTL)", {
-              handle,
-              message: err instanceof Error ? err.message : String(err),
-            }),
-          )
-          .finally(() => void finish("connect-back-received"))
+        // Serverless: nothing to revoke — the mutual-add is complete. Shut down.
+        log.info("connect-back received — handshake complete", { uuid })
+        void finish("connect-back-received")
       },
       onText: (m) => log.debug("text", { senderInboxId: m.senderInboxId, body: m.body }),
       onPayment: (m) => log.debug("payment", { senderInboxId: m.senderInboxId }),

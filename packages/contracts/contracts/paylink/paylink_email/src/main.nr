@@ -11,7 +11,7 @@ pub contract PaylinkEmail {
     };
 
     global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(
-        0x27efac7f0151f8acc2464dfea00a051d70dc50a143cf97ae8246e7cb3050a5c6,
+        0x0647a30e900e46490da5a6b09336edb7dd9ab129d9bd7964875798cc17843241,
     );
     global VKEY_HASH: Field = 0x087857df6c96ea020aa19605c76973fab235c0b3622087821fe2de8b126649da;
 
@@ -81,10 +81,6 @@ pub contract PaylinkEmail {
         // Bind proof to caller - prevent proof transfer between addresses
         assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
 
-        // Compute vkey hash (Poseidon2 with separator = field count, matching obsidion_fpc)
-        // TODO: for production, store expected vkey hash in PublicImmutable and assert match
-        let vkey_hash = Poseidon2::hash(zkjwt_vkey, VKEY_HASH_SEP);
-
         // Recursively verify the zkJWT proof
         verify_proof_with_type(
             zkjwt_vkey,
@@ -93,6 +89,7 @@ pub contract PaylinkEmail {
             VKEY_HASH,
             HONK_IDENTIFIER,
         );
+
         // TODO: Check the iat is inside the allowed period.
         // We could allow this for paylinks under a certain amount.
         // Decide on what this period should be

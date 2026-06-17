@@ -23,6 +23,10 @@
       "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile",
       "zod": "^3.23.8",
       "valtio": "2.1.8"
+    },
+    "patchedDependencies": {
+      "react-native-passkey@3.4.0": "patches/react-native-passkey@3.4.0.patch",
+      "@aztec/pxe@4.3.0": "../../patches/@aztec__pxe@4.3.0.patch"
     }
   }
 }

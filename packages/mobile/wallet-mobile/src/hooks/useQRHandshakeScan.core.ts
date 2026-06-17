@@ -1,16 +1,16 @@
-import type { Contact } from "@obsidion/front-core"
-import type { HandshakeConnectPayload } from "@obsidion/sdk"
+import type { Contact, HandshakeInlinePacket } from "@obsidion/front-core"
 import { parseConnectLink, parseUserTagFromQRPayload } from "../utils/qrPayload"
 import { CONNECT_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 
 /**
- * Pure scanner-side core for the QR / link contact handshake.
+ * Pure scanner-side core for the serverless QR / link contact handshake.
  *
  * Split out from the React `useQRHandshakeScan` hook so the
- * parse→resolve→add→connect-back orchestration is unit-testable without the
+ * parse→decode→add→connect-back orchestration is unit-testable without the
  * native crypto / storage / XMTP / expo-router import chain. This module
  * imports only TYPES from the workspace packages plus the two leaf qrPayload
- * parsers.
+ * parsers; the packet is decoded by an injected `decodeInline` (the front-core
+ * codec) — no server fetch.
  *
  * The scanner is the SINGLE owner of a scan: it tries `parseConnectLink` FIRST
  * and only falls back to the legacy bare-tag `openTag` path when that returns
@@ -22,19 +22,7 @@ import { CONNECT_FORMAT_VERSION } from "./useQRHandshakeShare.core"
 /*  Error copy (distinct, user-facing)                                        */
 /* -------------------------------------------------------------------------- */
 
-/**
- * 404 / revoked (single-use code already redeemed). The U1 backend returns
- * `404` for BOTH a deleted (redeemed) connect and a TTL-expired one, so the
- * service can't tell them apart on the wire — the only signal is HTTP 404.
- * We therefore map a fetch 404 to the "already used" copy (the common case
- * for single-use codes); a genuine TTL-expiry surfaces the same message. This
- * is an accepted limitation of the indistinguishable-404 backend contract,
- * not an invented signal.
- */
-export const ERR_CODE_USED = "This code has already been used"
-/** TTL-expired. Reserved for when the backend can distinguish expiry (it can't today). */
-export const ERR_CODE_EXPIRED = "This code has expired — ask for a new one"
-/** Decrypt / parse / MAC failure / unknown version → opaque "invalid". */
+/** Malformed packet / decode failure / unknown version or kind → opaque "invalid". */
 export const ERR_INVALID = "Invalid QR code"
 /**
  * The link's tag IS registered, but the connect's claimed address(es) don't
@@ -58,19 +46,26 @@ export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
  *   • `handshake`    — resolved + sharer added; `navigateId` is the contact id
  *                       to open the chat for. `connectBack` was kicked off
  *                       fire-and-forget (its result does not gate this status).
- *   • `error`        — clean failure (404/expired/decrypt/unknown-version);
- *                       NO partial contact was added and NO connect-back fired.
+ *   • `handshake-pending` — resolved + pending handshake row stored, but no L2
+ *                       address was available from the packet or registry yet.
+ *                       `connectBack` was still kicked off fire-and-forget.
+ *   • `error`        — clean failure (malformed/tampered packet, unknown
+ *                       version/kind); NO partial contact, NO connect-back.
  */
 export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "handshake"; contact: Contact; navigateId: string }
+  | { kind: "handshake-pending"; contact: Contact }
   | { kind: "error"; message: string }
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
 export interface QRHandshakeScanDeps {
-  /** Fetch + decrypt the connect. Throws cleanly on 404/expired/tampered/wrong-key. */
-  resolve: (handle: string, key: string) => Promise<HandshakeConnectPayload>
+  /**
+   * Decode the inline packet locally (no network). Throws fail-closed on a
+   * malformed / tampered packet or an unknown format/chain/kind.
+   */
+  decodeInline: (packet: string) => HandshakeInlinePacket
   /** Add (or no-op-merge) the sharer as a contact. Returns the resulting contact. */
   addOrMergeContact: (entry: Contact) => Promise<Contact>
   /**
@@ -83,6 +78,16 @@ export interface QRHandshakeScanDeps {
   ) => Promise<unknown>
   /** Connect-back wire schema version (sdk `CONNECT_BACK_VERSION`). */
   connectBackVersion: number
+  /**
+   * Persist a connect-back whose send FAILED (peer unreachable at scan time, or
+   * a `dm.send` throw) so a later foreground/connectivity flush can resend it.
+   * Optional — when absent, a failed send is simply logged-and-dropped (the
+   * pre-outbox behaviour). A successful send never enqueues.
+   */
+  enqueueFailedConnectBack?: (entry: {
+    peerXmtp: string
+    content: { version: number; uuid: string }
+  }) => Promise<void>
   /** Own XMTP handle (lowercased compare) for self-scan detection; may be undefined. */
   ownXmtpHandle?: string
   /** Own L2 address (lowercased compare) for self-scan detection; may be undefined. */
@@ -102,7 +107,7 @@ export interface QRHandshakeScanDeps {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Version validation (R2 / R11)                                             */
+/*  Version validation                                                        */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -122,7 +127,7 @@ export function isSupportedConnectVersion(version: string): boolean {
 /*  Self-scan detection                                                       */
 /* -------------------------------------------------------------------------- */
 
-function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps): boolean {
+function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): boolean {
   const handle = payload.xmtpHandle?.toLowerCase()
   const l2 = payload.l2Address?.toLowerCase()
   if (deps.ownXmtpHandle && handle && deps.ownXmtpHandle.toLowerCase() === handle) return true
@@ -136,26 +141,27 @@ function isSelfScan(payload: HandshakeConnectPayload, deps: QRHandshakeScanDeps)
 
 /**
  * Build the `Contact` entry for a scanned sharer. The link `name` is the
- * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag in Unit
- * 7), so it doubles as the display name AND the L2 `tag` used to route
+ * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag
+ * , so it doubles as the display name AND the L2 `tag` used to route
  * payments / open the chat. When the link is name-less (v5 forward-compat) we
  * fall back to the handle as the display name and leave `tag` unset.
  *
- * `address` prefers the connect's `l2Address`; absent that we fall back to the
- * `xmtpHandle` so the contact still persists (an address is required by the
- * `Contact` shape). `provenance: "qr-scan"` tags how it entered the book.
+ * `address` is a real L2 address when one is known. If the packet omitted
+ * `l2Address`, the caller may pass a registry-resolved L2 address. If neither
+ * exists, the contact is stored as `pending-handshake`: its address is the XMTP
+ * handle used to finish the handshake, not a payment route.
  */
 export function buildScannedContact(
-  payload: HandshakeConnectPayload,
+  payload: HandshakeInlinePacket,
   linkName: string | undefined,
   verified = false,
+  resolvedL2Address = payload.l2Address,
 ): Contact {
   const tag = linkName?.toLowerCase()
-  const address = payload.l2Address ?? payload.xmtpHandle
   const contact: Contact = {
     name: tag ?? payload.xmtpHandle,
-    address,
-    addressKind: "aztec-l2",
+    address: resolvedL2Address ?? payload.xmtpHandle,
+    addressKind: (resolvedL2Address ? "aztec-l2" : "pending-handshake") as Contact["addressKind"],
     provenance: "qr-scan",
     verified,
   }
@@ -182,7 +188,7 @@ export type RegistryMatch = "match" | "mismatch" | "indeterminate"
  * sufficient — no `@aztec/stdlib` runtime import needed here.
  */
 export function matchesRegistry(
-  payload: HandshakeConnectPayload,
+  payload: HandshakeInlinePacket,
   record: { l2Address?: string; xmtpAddress?: string },
 ): RegistryMatch {
   const lc = (s: string) => s.toLowerCase()
@@ -207,6 +213,15 @@ export function navigateIdFor(contact: Contact): string {
   return contact.tag ?? contact.address
 }
 
+/**
+ * A connect-back send is "undeliverable" only when it returns an explicit
+ * `{ ok: false }` (e.g. `recipient-not-reachable`). Anything else — `{ ok: true }`,
+ * or a non-discriminated truthy result from a test fake — counts as delivered.
+ */
+function isUndeliverable(res: unknown): boolean {
+  return typeof res === "object" && res !== null && (res as { ok?: unknown }).ok === false
+}
+
 /* -------------------------------------------------------------------------- */
 /*  Orchestration                                                             */
 /* -------------------------------------------------------------------------- */
@@ -220,8 +235,8 @@ export function navigateIdFor(contact: Contact): string {
  *   1. `parseConnectLink` FIRST — a non-connect payload returns `not-a-connect` and the
  *      caller falls back to the bare-tag path. A `/connect#…` link never reaches
  *      the bare-tag parser, so the two paths can't both fire for one scan.
- *   2. resolve → version-check → self-scan → add (ALL must complete before the
- *      caller navigates; the contact isn't added otherwise).
+ *   2. decode → kind-check → version-check → self-scan → add (ALL must complete
+ *      before the caller navigates; the contact isn't added otherwise).
  *   3. connect-back is kicked off fire-and-forget and does NOT gate the result.
  */
 export async function runQRHandshakeScan(
@@ -236,11 +251,24 @@ export async function runQRHandshakeScan(
     return { kind: "not-a-connect", bareTag: parseUserTagFromQRPayload(payload) }
   }
 
-  let resolved: HandshakeConnectPayload
+  let resolved: HandshakeInlinePacket
   try {
-    resolved = await deps.resolve(connect.handle, connect.key)
+    resolved = deps.decodeInline(connect.packet)
   } catch (err) {
-    return { kind: "error", message: mapResolveError(err) }
+    // Fail-closed: a malformed / tampered packet (or an unknown
+    // format/chain/kind) surfaces as the opaque "Invalid QR code". No add,
+    // no connect-back.
+    log("[useQRHandshakeScan] inline decode failed", err)
+    return { kind: "error", message: ERR_INVALID }
+  }
+
+  // Only the handshake kind is handled today; a known-but-unsupported future
+  // kind (payment-request / privacy) is rejected here. (The codec already
+  // rejects an UNKNOWN kind int — this guards a kind the codec knows but the
+  // scanner doesn't yet handle.)
+  if (resolved.kind !== "handshake") {
+    log("[useQRHandshakeScan] unsupported connect kind", resolved.kind)
+    return { kind: "error", message: ERR_INVALID }
   }
 
   // Reject an unknown wire format (R2/R11) — no add, no connect-back.
@@ -262,6 +290,7 @@ export async function runQRHandshakeScan(
   // the gateway is off the handshake critical path by design. Only runs when
   // the link carries a tag AND a verifier is wired.
   let verified = false
+  let resolvedL2Address = resolved.l2Address
   if (connect.name && deps.verifyTag) {
     let record: { l2Address?: string; xmtpAddress?: string } | null = null
     try {
@@ -281,13 +310,17 @@ export async function runQRHandshakeScan(
         return { kind: "error", message: ERR_TAG_MISMATCH }
       }
       verified = match === "match"
+      resolvedL2Address ??= record.l2Address
     }
   }
 
-  // Add the sharer (blocking — the contact must exist before we navigate).
+  // Add the sharer. If no L2 address is known yet, this creates a pending row:
+  // the address is an XMTP transport handle and must not be treated as payment
+  // routing state.
+  const contactToAdd = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(buildScannedContact(resolved, connect.name, verified))
+    contact = await deps.addOrMergeContact(contactToAdd)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
@@ -307,14 +340,33 @@ export async function runQRHandshakeScan(
   })
 
   // Connect-back is fire-and-forget — a `recipient-not-reachable` (or any
-  // rejection) must NOT error the flow or block navigation.
+  // rejection) must NOT error the flow or block navigation. But a FAILED send
+  // (peer offline at scan, or a throw) is enqueued to the retry outbox so the
+  // mutual-add isn't silently dropped; a later flush resends it. The recipient
+  // simply being offline is already handled by XMTP mailbox delivery (a
+  // successful send), so only a non-`ok` / throwing send enqueues.
+  const content = { version: deps.connectBackVersion, uuid: resolved.uuid }
+  const peerXmtp = resolved.xmtpHandle
   void deps
-    .sendConnectBack(resolved.xmtpHandle, {
-      version: deps.connectBackVersion,
-      uuid: resolved.uuid,
+    .sendConnectBack(peerXmtp, content)
+    .then(async (res) => {
+      if (isUndeliverable(res)) {
+        log("[useQRHandshakeScan] connect-back undeliverable — enqueuing for retry", res)
+        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+      }
     })
-    .catch((err) => log("[useQRHandshakeScan] sendConnectBack failed (ignored)", err))
+    .catch(async (err) => {
+      log("[useQRHandshakeScan] sendConnectBack threw — enqueuing for retry", err)
+      try {
+        await deps.enqueueFailedConnectBack?.({ peerXmtp, content })
+      } catch (enqErr) {
+        log("[useQRHandshakeScan] enqueue failed (dropped)", enqErr)
+      }
+    })
 
+  if ((contact.addressKind as string | undefined) === "pending-handshake") {
+    return { kind: "handshake-pending", contact }
+  }
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
 }
 
@@ -355,23 +407,4 @@ export async function withReentrancyGuard(
   } finally {
     guard.inFlight = false
   }
-}
-
-/**
- * Map a thrown `resolve` error to user-facing copy. The U1 backend returns
- * `404` for both a redeemed (deleted) and a TTL-expired connect — they are
- * indistinguishable on the wire — so a fetch 404 maps to the "already used"
- * copy (the common single-use case). MAC / decrypt / wrong-key / parse
- * failures map to the opaque "Invalid QR code".
- */
-export function mapResolveError(err: unknown): string {
-  const message = err instanceof Error ? err.message : String(err)
-  // `PaylinkStorageClient.fetchConnect` throws with the HTTP status in the
-  // message on a non-2xx; a 404 means the connect is gone (redeemed or expired).
-  if (/\b404\b/.test(message) || /not found/i.test(message)) {
-    return ERR_CODE_USED
-  }
-  // Everything else (MAC auth failure, wrong key, malformed JSON, too-short
-  // connect) is an integrity / parse failure — opaque to the user.
-  return ERR_INVALID
 }

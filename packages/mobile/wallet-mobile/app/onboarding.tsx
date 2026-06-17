@@ -1,58 +1,165 @@
-import React, { useCallback, useState } from "react"
-import { View, StyleSheet, TouchableOpacity, Text } from "react-native"
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import { View, StyleSheet, Linking } from "react-native"
 import { useRouter } from "expo-router"
-import { useAccountContext } from "@obsidion/front-core"
+import { AccountStorage, TagService, useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import {
-  NativeOnboardingView,
-  NativeOnboardingV2VerifyView,
-  NativeOnboardingV2WelcomeView,
+  NativeOnboardingV3TutorialView,
+  NativeOnboardingV3WelcomeView,
+  OnboardingV3Phase,
+  OnboardingV3WelcomeVariant,
 } from "../modules/native-ui"
-import { ENS_GATEWAY_URL } from "../src/config"
+import { ENS_GATEWAY_URL, WAITLIST_URL } from "../src/config"
 import { TagAttestService } from "../src/platform/TagAttestService"
+import { recordPasskeyIdentityMapping } from "../src/platform/passkey/passkeyIdentityMapping"
+import { PasskeyIdentityMapStore } from "../src/platform/passkey/PasskeyIdentityMapStore"
+import { isSecurityKeyPrfSupported } from "../src/platform/passkey/prfOsFloor"
+import { recordCurrentWalletIdentityTag } from "../src/profile/currentWalletIdentity"
 import { generate } from "random-words"
-import { resetApp } from "../src/utils/resetApp"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
+import { useShakeOverride } from "../src/hooks/useShakeToReset"
+import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
+import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 
-const STEPS = ["splash", "verify", "claimTag", "welcome"] as const
-type Step = (typeof STEPS)[number]
+type Step = "welcome" | "tutorial"
+
+interface SavedAccount {
+  credentialId: string
+  usertag: string
+  l2Address: string
+}
+
+function generateRandomTag(): string {
+  const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
+  return words.join("-")
+}
 
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount } = useAccountContext()
   const registerAvailableTag = useOnboardingTagRegistration()
-  const [stepIndex, setStepIndex] = useState(0)
-  const [isCreating, setIsCreating] = useState(false)
-  const [creationStatus, setCreationStatus] = useState("")
-  const [creationError, setCreationError] = useState("")
-  const [tagInput, setTagInput] = useState("")
-  const [tagError, setTagError] = useState("")
-  const [isRegistering, setIsRegistering] = useState(false)
-  const [claimedTag, setClaimedTag] = useState("")
+  const [step, setStep] = useState<Step>("welcome")
+  const [phase, setPhase] = useState<OnboardingV3Phase>("idle")
+  // TODO: select "waitlist" when the user has no usertag claimed from their X
+  // handle (once usertags come from X instead of being randomly generated).
+  // Until then the create-account variant is always shown.
+  const [variant] = useState<OnboardingV3WelcomeVariant>("createAccount")
+  const [errorMessage, setErrorMessage] = useState("")
+  const [usertag, setUsertag] = useState(generateRandomTag)
+  // Tag of the account being logged into, shown on the "You're almost in"
+  // progress sheet (a picked saved account or a manually-typed tag).
+  const [loginUsertag, setLoginUsertag] = useState("")
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccount[]>([])
+  // Survives a failed tag claim so retrying "Get started" skips passkey creation.
+  const accountRef = useRef<Awaited<ReturnType<typeof createAccount>>>(undefined)
+  // Remembers the manually-typed tag so "Claim your tag" on the no-account
+  // sheet can seed creation with it.
+  const typedTagRef = useRef("")
+  // Synchronous re-entry guard for the create flow — `phase` is async React state,
+  // so a fast double-tap could otherwise start two creates (two passkeys + a
+  // clobbered single-slot warning-gate resolver).
+  const inFlightCreateRef = useRef(false)
 
-  const currentStep: Step = STEPS[stepIndex]
-
-  const goTo = useCallback((step: Step) => {
-    setStepIndex(STEPS.indexOf(step))
+  // No-backup acknowledgement gate. front-core (useAccount) calls
+  // `onSecurityKeyDetected` AFTER a create resolves to a security key and BEFORE
+  // the on-chain deploy; we surface the SwiftUI warning sheet and resolve the
+  // promise on the user's ack/decline. A decline aborts the create (orphan only).
+  const [showSecurityKeyWarning, setShowSecurityKeyWarning] = useState(false)
+  const securityKeyAckResolverRef = useRef<((ok: boolean) => void) | undefined>(undefined)
+  const onSecurityKeyDetected = useCallback(
+    () =>
+      new Promise<boolean>((resolve) => {
+        securityKeyAckResolverRef.current = resolve
+        setShowSecurityKeyWarning(true)
+      }),
+    [],
+  )
+  const resolveSecurityKeyWarning = useCallback((ok: boolean) => {
+    setShowSecurityKeyWarning(false)
+    securityKeyAckResolverRef.current?.(ok)
+    securityKeyAckResolverRef.current = undefined
+  }, [])
+  // If the screen unmounts while the gate is pending, treat teardown as a decline
+  // so the suspended createAccount aborts cleanly instead of hanging on a
+  // never-resolved promise (orphan passkey only — harmless).
+  useEffect(() => {
+    return () => {
+      securityKeyAckResolverRef.current?.(false)
+      securityKeyAckResolverRef.current = undefined
+    }
   }, [])
 
-  const handleNext = useCallback(() => {
-    setStepIndex((i) => Math.min(i + 1, STEPS.length - 1))
+  // Saved logins from the iCloud-synced Keychain passkey-identity map, newest
+  // first. Non-empty makes "Get started" open the log-in picker instead of the
+  // create-account explainer.
+  useEffect(() => {
+    let cancelled = false
+    PasskeyIdentityMapStore.get()
+      .entries()
+      .then((entries) => {
+        if (cancelled) return
+        const accounts = Object.entries(entries)
+          .filter(([, entry]) => entry.usertag)
+          .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+          .map(([credentialId, entry]) => ({
+            credentialId,
+            usertag: entry.usertag,
+            l2Address: entry.l2Address,
+          }))
+        setSavedAccounts(accounts)
+      })
+      .catch((err) => {
+        console.warn("[Onboarding] failed to load saved accounts:", err)
+      })
+    return () => {
+      cancelled = true
+    }
   }, [])
 
-  const handleCreateAccount = useCallback(async () => {
-    if (isCreating) return
-    setIsCreating(true)
-    setCreationError("")
-    setCreationStatus("Creating account...")
+  // Passkey creation + tag claim. Reached via the explainer sheet's "Create
+  // account" button on a fresh install, and via shake-to-create (below) when
+  // saved logins exist. A half-finished attempt (passkey created, claim failed)
+  // resumes through accountRef instead of minting a second passkey.
+  const startCreationFlow = useCallback(async () => {
+    // Synchronous re-entry guard: `phase` is async React state, so two fast taps
+    // could both pass the handlers' phase check and start two creates. Fence them
+    // deterministically.
+    if (inFlightCreateRef.current) return
+    inFlightCreateRef.current = true
+    setErrorMessage("")
     try {
-      const account = await createAccount(
-        false,
-        AUTH_TYPE.WEB_AUTHN,
-        setCreationStatus,
-        "Mobile Account",
-      )
-      if (account) {
+      let account = accountRef.current
+      // The tag the claim below will target. On a fresh creation it's
+      // re-resolved first; on a claim retry it's whatever the previous
+      // attempt settled on (state already updated).
+      let tagToClaim = usertag
+      if (!account) {
+        setPhase("creatingAccount")
+        // Settle on an available tag BEFORE creating the passkey: the
+        // credential is labeled "@<tag>" in the system sheet and iOS
+        // passkeys can't be renamed after creation.
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        tagToClaim = await resolveAvailableTag({
+          preferredTag: usertag,
+          isTaken: async (tag) => (await tagService.lookupTag(tag)).exists,
+          generateTag: generateRandomTag,
+        })
+        if (tagToClaim !== usertag) setUsertag(tagToClaim)
+        // Present the COMBINED sheet (platform passkey + security key) on iOS
+        // 26.4+ so the user can pick either in one popup; platform-only below.
+        // useAccount detects the chosen authenticator from the resulting
+        // credential and gates a security key behind onSecurityKeyDetected.
+        account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, () => {}, `@${tagToClaim}`, undefined, {
+          mode: isSecurityKeyPrfSupported() ? "combined" : "platform",
+          onSecurityKeyDetected,
+        })
+        if (!account) {
+          setPhase("idle")
+          return
+        }
+        accountRef.current = account
+
+        setPhase("preparingWallet")
         try {
           const taggingPubKey = account
             .getCompleteAddress()
@@ -66,155 +173,314 @@ export default function OnboardingScreen() {
         } catch (err) {
           console.warn("[TagAttest] attestation failed:", err)
         }
-        goTo("claimTag")
+        await recordPasskeyIdentityMapping({ l2Address: account.getAddress().toString() })
+      } else {
+        setPhase("preparingWallet")
       }
-    } catch (err) {
-      setCreationError(err instanceof Error ? err.message : "Account creation failed")
-    } finally {
-      setIsCreating(false)
-    }
-  }, [isCreating, createAccount, goTo])
 
-  const handleMaybeLater = useCallback(async () => {
-    setIsRegistering(true)
-    setCreationStatus("Assigning your tag...")
-    let assignedTag = ""
-    let failureReason = ""
-    try {
-      const maxRetries = 5
-      for (let i = 0; i < maxRetries; i++) {
-        const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
-        const randomTag = words.join("-")
-        const result = await registerAvailableTag(randomTag)
-        if (result.status === "taken") continue
-        assignedTag = result.tag
-        break
-      }
-      if (!assignedTag) {
+      // Claim the resolved tag (fresh random tags on "taken" — someone may
+      // still have raced us between resolution and here, leaving the passkey
+      // label stale; rare and harmless). Blocking: onboarding doesn't proceed
+      // without a claimed tag. The account is passed explicitly — this closure
+      // predates the context update that makes `obsidionAccount` visible to
+      // the registration hook.
+      const freshAccount = account
+      const result = await claimRandomTag({
+        preferredTag: tagToClaim,
+        register: (tag) => registerAvailableTag(tag, freshAccount),
+        generateTag: generateRandomTag,
+      })
+      if (result.status === "exhausted") {
         throw new Error("Could not find an available tag")
       }
-    } catch (err) {
-      failureReason = err instanceof Error ? err.message : "Auto-tag failed"
-      console.warn("[handleMaybeLater] auto-tag failed:", failureReason)
-    } finally {
-      setIsRegistering(false)
-      setCreationStatus("")
-    }
-    if (assignedTag) {
-      setClaimedTag(assignedTag)
-      goTo("welcome")
-    } else if (failureReason) {
-      setTagError(failureReason)
-    } else {
-      router.replace("/(tabs)")
-    }
-  }, [router, registerAvailableTag, goTo])
 
-  const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
-    setTagInput(event.nativeEvent.text)
-    setTagError("")
+      setStep("tutorial")
+    } catch (err) {
+      if (err instanceof Error && err.name === "SecurityKeyWarningDeclined") {
+        // User declined the no-backup warning — silent reset; the un-committed
+        // passkey is a harmless orphan (recoverable by logging in).
+        setPhase("idle")
+        return
+      }
+      // A PasskeyCreateError (unsupported provider / security key / no-PRF /
+      // internal) is mapped to kind-specific steering copy; a cancelled sheet is
+      // silent (mirrors the login/recover catches); the actionable iOS-floor /
+      // deploy / tag-claim messages pass through verbatim. (See resolveCreateError.)
+      const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
+      logUnknownProvider(err) // device-local breadcrumb for an unmapped provider AAGUID
+      const outcome = resolveCreateError(err, fallback)
+      if (outcome.kind === "message") setErrorMessage(outcome.text)
+      setPhase("idle")
+    } finally {
+      inFlightCreateRef.current = false
+    }
+  }, [createAccount, registerAvailableTag, usertag, onSecurityKeyDetected])
+
+  const handleLetsGo = useCallback(async () => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    // Saved logins exist: "Get started" means "log back in" — open the account
+    // picker instead of creating a fresh passkey. (accountRef is only set by
+    // the creation flow, which the button can't reach while accounts are
+    // saved, but guard anyway so a half-finished creation retry keeps
+    // creating.)
+    if (savedAccounts.length > 0 && !accountRef.current) {
+      setPhase("chooseAccount")
+      return
+    }
+    // Resume a half-finished creation (passkey already minted, claim failed)
+    // straight away — the explainer is only for the first attempt.
+    if (accountRef.current) {
+      await startCreationFlow()
+      return
+    }
+    // Fresh creation: show the explainer sheet first. Its "Create account"
+    // button (handleCreateAccount) is what actually starts passkey creation.
+    setPhase("introCreate")
+  }, [phase, savedAccounts, startCreationFlow])
+
+  const handleCreateAccount = useCallback(async () => {
+    if (phase !== "introCreate") return
+    await startCreationFlow()
+  }, [phase, startCreationFlow])
+
+  // Waitlist variant: "Join waitlist" opens the external signup page.
+  const handleJoinWaitlist = useCallback(() => {
+    void Linking.openURL(WAITLIST_URL).catch((err) => {
+      console.warn("[Onboarding] failed to open waitlist URL:", err)
+    })
   }, [])
 
-  const handleClaimTag = useCallback(
-    async (event: { nativeEvent: { tag: string } }) => {
-      const tag = event.nativeEvent.tag
-      setIsRegistering(true)
-      setTagError("")
+  // Waitlist variant: "I already have an account / Log in" opens the manual-tag
+  // entry sheet (there's no random tag to "Get started" with here).
+  const handleLogIn = useCallback(() => {
+    if (phase !== "idle") return
+    setErrorMessage("")
+    setPhase("typeTag")
+  }, [phase])
+
+  // Private-beta escape hatch: with saved logins the welcome screen only
+  // offers login, so fresh passkey creation is unreachable from the UI.
+  // Shaking the device here starts it anyway (pre-empting the global
+  // shake-to-reset prompt while this screen shows) so testers can exercise
+  // the creation flow and switch between multiple passkeys.
+  const handleShakeToCreate = useCallback(() => {
+    if (phase !== "idle" && phase !== "chooseAccount") return
+    void startCreationFlow()
+  }, [phase, startCreationFlow])
+
+  useShakeOverride(step === "welcome" && savedAccounts.length > 0 ? handleShakeToCreate : null)
+
+  // Backdrop tap on a dismissible sheet (account picker, create-account
+  // explainer, manual-tag entry, or no-account-found) returns to the bare
+  // welcome screen.
+  const handleDismissSheet = useCallback(() => {
+    if (
+      phase === "chooseAccount" ||
+      phase === "introCreate" ||
+      phase === "typeTag" ||
+      phase === "noAccountFound"
+    ) {
+      setPhase("idle")
+    }
+  }, [phase])
+
+  // Log in with a known saved account (credentialId + tag). Shared by the
+  // picker rows and the manual-tag entry. `cancelPhase` is where a cancelled
+  // passkey prompt returns (back to the originating sheet).
+  const loginToSavedAccount = useCallback(
+    async (acct: SavedAccount, cancelPhase: OnboardingV3Phase) => {
+      setErrorMessage("")
+      setLoginUsertag(acct.usertag)
+      setPhase("loggingIn")
       try {
-        const result = await registerAvailableTag(tag)
-        if (result.status === "taken") {
-          setTagError("Tag already taken, try another")
-          return
+        // "@<tag>" as account name: no passkey is created on login, but the
+        // stored name is what a future signing-key rotation labels its
+        // replacement passkey with.
+        const account = await createAccount(
+          true,
+          AUTH_TYPE.WEB_AUTHN,
+          () => {},
+          `@${acct.usertag}`,
+          acct.credentialId,
+        )
+        if (!account) throw new Error("Could not log in to this account")
+
+        // The MSK Keychain slot is single + device-local: a credential created
+        // under an older, since-overwritten MSK derives a different address.
+        // Block rather than landing the user in the wrong account.
+        const l2Address = account.getAddress().toString()
+        if (acct.l2Address && l2Address.toLowerCase() !== acct.l2Address) {
+          throw new Error("Couldn't log in to this account on this device")
         }
 
-        setClaimedTag(result.tag)
-        goTo("welcome")
+        await recordCurrentWalletIdentityTag({ l2Address, tag: acct.usertag })
+        await recordPasskeyIdentityMapping({ l2Address, usertag: acct.usertag })
+        router.replace("/(tabs)")
       } catch (err) {
-        setTagError(err instanceof Error ? err.message : "Registration failed")
-      } finally {
-        setIsRegistering(false)
+        const message = err instanceof Error ? err.message : "Could not log in"
+        if (/cancel/i.test(message)) {
+          setPhase(cancelPhase)
+          return
+        }
+        setErrorMessage(message)
+        setPhase("idle")
       }
     },
-    [registerAvailableTag, goTo],
+    [createAccount, router],
   )
 
-  const handleEnterApp = useCallback(() => {
+  const handleSelectAccount = useCallback(
+    async (event: { nativeEvent: { usertag: string } }) => {
+      const selected = savedAccounts.find((a) => a.usertag === event.nativeEvent.usertag)
+      if (!selected || phase !== "chooseAccount") return
+      await loginToSavedAccount(selected, "chooseAccount")
+    },
+    [savedAccounts, phase, loginToSavedAccount],
+  )
+
+  // "Type @tag manually" from the picker opens the manual-entry sheet.
+  const handleTypeTagManually = useCallback(() => {
+    if (phase !== "chooseAccount") return
+    setErrorMessage("")
+    setPhase("typeTag")
+  }, [phase])
+
+  // Manual-entry "Continue": look up a passkey for the typed tag, then log in
+  // or show "No account found".
+  const handleSubmitTag = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      if (phase !== "typeTag") return
+      const tag = event.nativeEvent.tag.trim().replace(/^@/, "")
+      if (!tag) return
+      typedTagRef.current = tag
+
+      // STUB: resolving a passkey for an ARBITRARY typed tag is handled later.
+      // For now we only match tags already known to this device's identity map;
+      // anything else falls through to the "No account found" sheet.
+      const match = savedAccounts.find((a) => a.usertag === tag)
+      if (!match) {
+        setErrorMessage("")
+        setPhase("noAccountFound")
+        return
+      }
+      await loginToSavedAccount(match, "typeTag")
+    },
+    [phase, savedAccounts, loginToSavedAccount],
+  )
+
+  // "Claim your tag" on the no-account sheet starts creation, seeding the
+  // create flow with the typed tag (it's re-checked for availability there).
+  const handleClaimTag = useCallback(() => {
+    if (phase !== "noAccountFound") return
+    setErrorMessage("")
+    if (typedTagRef.current) setUsertag(typedTagRef.current)
+    setPhase("introCreate")
+  }, [phase])
+
+  // Escape hatch under the account picker AND the manual-tag sheet: the
+  // identity map is a best-effort breadcrumb, so a credential can exist on the
+  // device without an entry (the Keychain write failed, or it predates the
+  // map). Logging in WITHOUT a credentialId leaves the WebAuthn
+  // allowCredentials list empty, which makes the iOS sheet list every passkey
+  // registered to the app — the user picks the missing one there. On iOS 26.4+
+  // useAccount presents the combined sheet and reads the authenticator type
+  // back from the resolved credential, so a security-key wallet recovers here
+  // too (no separate "recover with security key" affordance needed).
+  const handleShowAllPasskeys = useCallback(async () => {
+    // Reachable from both the picker ("chooseAccount") and the manual-tag
+    // entry ("typeTag"); a cancelled prompt returns to whichever opened it.
+    if (phase !== "chooseAccount" && phase !== "typeTag") return
+    const fromPhase = phase
+    setErrorMessage("")
+    // The picked passkey is unknown until the user chooses, so no tag yet.
+    setLoginUsertag("")
+    setPhase("loggingIn")
+    try {
+      const account = await createAccount(true, AUTH_TYPE.WEB_AUTHN, () => {})
+      if (!account) throw new Error("Could not log in to this account")
+
+      // Recover the picked credential's usertag: the saved list first (the
+      // map may know the ADDRESS under another credential), then a gateway
+      // reverse lookup. Best-effort — without a tag the user still lands
+      // home, where identity hydration retries the lookup.
+      const l2Address = account.getAddress().toString()
+      let usertag = savedAccounts.find((a) => a.l2Address === l2Address.toLowerCase())?.usertag
+      if (!usertag) {
+        try {
+          const tagService = new TagService(ENS_GATEWAY_URL)
+          usertag = (await tagService.resolveOwner(l2Address)).tag ?? undefined
+        } catch (err) {
+          console.warn("[Onboarding] reverse tag lookup failed:", err)
+        }
+      }
+
+      if (usertag) {
+        await recordCurrentWalletIdentityTag({ l2Address, tag: usertag })
+        // createAccount stored a placeholder account name (the tag wasn't
+        // known before the user picked a credential). Patch it so a future
+        // signing-key rotation labels its replacement passkey "@<tag>".
+        try {
+          const storage = AccountStorage.get()
+          const stored = await storage.getAccount()
+          if (stored) await storage.updateAccount({ ...stored, name: `@${usertag}` })
+        } catch (err) {
+          console.warn("[Onboarding] failed to rename account after login:", err)
+        }
+      }
+      // Heal the map — this credential missing from it is the reason this
+      // path exists.
+      await recordPasskeyIdentityMapping({ l2Address, usertag })
+      router.replace("/(tabs)")
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Could not log in"
+      if (/cancel/i.test(message)) {
+        setPhase(fromPhase)
+        return
+      }
+      setErrorMessage(message)
+      setPhase("idle")
+    }
+  }, [phase, createAccount, savedAccounts, router])
+
+  const handleComplete = useCallback(() => {
     router.replace("/(tabs)")
   }, [router])
 
   return (
     <View style={{ flex: 1 }}>
-      {currentStep === "splash" && (
-        <NativeOnboardingView
+      {step === "welcome" && (
+        <NativeOnboardingV3WelcomeView
           style={StyleSheet.absoluteFill}
-          step="splash"
-          isCreating={false}
-          creationStatus=""
-          creationError=""
-          onNext={handleNext}
-        />
-      )}
-
-      {currentStep === "verify" && (
-        <>
-          <NativeOnboardingV2VerifyView
-            style={StyleSheet.absoluteFill}
-            isLoading={isCreating}
-            onUsePasskey={handleCreateAccount}
-            onExit={handleEnterApp}
-          />
-          {!isCreating && !!creationError && (
-            <View style={styles.errorBanner} pointerEvents="none">
-              <Text style={styles.errorText}>{creationError}</Text>
-            </View>
-          )}
-        </>
-      )}
-
-      {currentStep === "claimTag" && (
-        <NativeOnboardingView
-          style={StyleSheet.absoluteFill}
-          step="claimTag"
-          isCreating={false}
-          creationStatus=""
-          creationError=""
-          tagInput={tagInput}
-          tagError={tagError}
-          isRegistering={isRegistering}
+          variant={variant}
+          usertag={usertag}
+          loginUsertag={loginUsertag}
+          savedUsertags={savedAccounts.map((a) => a.usertag)}
+          phase={phase}
+          errorMessage={errorMessage}
+          showSecurityKeyWarning={showSecurityKeyWarning}
+          onLetsGo={handleLetsGo}
+          onCreateAccount={handleCreateAccount}
+          onJoinWaitlist={handleJoinWaitlist}
+          onLogIn={handleLogIn}
+          onSelectAccount={handleSelectAccount}
+          onTypeTagManually={handleTypeTagManually}
+          onSubmitTag={handleSubmitTag}
           onClaimTag={handleClaimTag}
-          onTagInputChanged={handleTagInputChanged}
-          onMaybeLater={handleMaybeLater}
+          onDismissAccountPicker={handleDismissSheet}
+          onShowAllPasskeys={handleShowAllPasskeys}
+          onSecurityKeyWarningAck={() => resolveSecurityKeyWarning(true)}
+          onSecurityKeyWarningDecline={() => resolveSecurityKeyWarning(false)}
         />
       )}
 
-      {currentStep === "welcome" && (
-        <NativeOnboardingV2WelcomeView
+      {step === "tutorial" && (
+        <NativeOnboardingV3TutorialView
           style={StyleSheet.absoluteFill}
-          handle={claimedTag}
-          displayName={claimedTag}
-          onContinue={handleEnterApp}
-          onExit={handleEnterApp}
+          usertag={usertag}
+          onComplete={handleComplete}
         />
       )}
-
-      <TouchableOpacity style={styles.resetButton} onPress={resetApp}>
-        <Text style={styles.resetText}>Reset</Text>
-      </TouchableOpacity>
     </View>
   )
 }
-
-const styles = StyleSheet.create({
-  resetButton: { position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 },
-  resetText: { color: "rgba(255,255,255,0.4)", fontSize: 12 },
-  errorBanner: {
-    position: "absolute",
-    left: 24,
-    right: 24,
-    bottom: 120,
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: "rgba(255, 64, 64, 0.15)",
-  },
-  errorText: { color: "#ff8080", fontSize: 14, textAlign: "center" },
-})

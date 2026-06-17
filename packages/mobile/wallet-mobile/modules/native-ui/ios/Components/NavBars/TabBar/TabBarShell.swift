@@ -17,8 +17,13 @@ struct TabBarShell: View {
     @ObservedObject var viewModel: TabBarViewModel
     var onTabPress: ((String) -> Void)?
 
-    private let tabBarWidth: CGFloat = 340
-    private let bottomPadding: CGFloat = 10
+    /// Horizontal inset from the screen edges to the pill. Figma's
+    /// `menu` pill is 378pt wide on a 402pt frame → 12pt each side; the
+    /// pill stretches to fill `screen − 2·sidePadding`.
+    private let sidePadding: CGFloat = 12
+    /// Gap between the pill and the bottom of its slot. Matches Figma's
+    /// 24pt bottom margin under the `menu` pill.
+    private let bottomPadding: CGFloat = 24
     /// Slide distance for the hide transition — enough to clear the home
     /// indicator area even on devices with the largest safe-area inset.
     private let hideTranslation: CGFloat = 120
@@ -44,7 +49,7 @@ struct TabBarShell: View {
                 startPoint: .top,
                 endPoint: .bottom
             )
-            .frame(width: tabBarWidth)
+            .padding(.horizontal, sidePadding)
             .clipShape(RoundedRectangle(cornerRadius: pillCornerRadius))
             .padding(.bottom, bottomPadding)
             // Soft blur on the halo so the clip edge reads as a glow that
@@ -57,7 +62,7 @@ struct TabBarShell: View {
                        value: viewModel.isHidden)
 
             TabBarContentView(viewModel: viewModel, onTabPress: onTabPress)
-                .frame(width: tabBarWidth)
+                .padding(.horizontal, sidePadding)
                 .padding(.bottom, bottomPadding)
                 .offset(y: viewModel.isHidden ? hideTranslation : 0)
                 .opacity(viewModel.isHidden ? 0 : 1)
