@@ -19,7 +19,7 @@ struct ContactChatBubble: View {
         case .outgoingSend(let status):
             outgoingSendBubble(status: status)
         case .outgoingRequest:
-            outgoingRequestBubble(onCancel: onTap ?? {})
+            outgoingRequestBubble()
         case .incomingRequest:
             incomingRequestBubble(onView: onTap ?? {})
         case .declinedRequest:
@@ -52,7 +52,7 @@ struct ContactChatBubble: View {
             avatar(party: .contact)
             tappableBubble {
                 VStack(alignment: .leading, spacing: 8) {
-                    pill(label: "You receive", direction: .left, color: transferPillColor(status))
+                    pill(label: "Received", direction: .left, color: transferPillColor(status))
                     Text(message.amount)
                         .font(.appTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
@@ -75,7 +75,7 @@ struct ContactChatBubble: View {
             Spacer(minLength: 0)
             tappableBubble {
                 VStack(alignment: .trailing, spacing: 8) {
-                    pill(label: "You sent", direction: .right, color: transferPillColor(status))
+                    pill(label: "Sent", direction: .right, color: transferPillColor(status))
                     Text(message.amount)
                         .font(.appTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
@@ -91,42 +91,36 @@ struct ContactChatBubble: View {
         }
     }
 
-    // MARK: - Outgoing request (right, golden)
+    // MARK: - Outgoing request (right, purple→cyan gradient — frame 7458-3532)
 
-    private func outgoingRequestBubble(onCancel: @escaping () -> Void) -> some View {
+    /// Tappable (opens the request detail sheet). Per the revised Figma the
+    /// outgoing request bubble matches the Send-bubble treatment — a purple→cyan
+    /// gradient with a white "Requested" pill — and no longer carries an inline
+    /// Cancel button (cancel moved to the detail sheet).
+    private func outgoingRequestBubble() -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
-            VStack(alignment: .trailing, spacing: 8) {
-                pill(label: "You requested", direction: .right, color: AppTheme.accentGold)
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
-                Text(message.timeLabel)
-                    .font(.appMicro)
-                    .tracking(-0.121)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .padding(.horizontal, 4)
-
-                Button(action: onCancel) {
-                    Text("Cancel request")
-                        .font(.appBodySemibold)
-                        .foregroundColor(.white)
-                        .padding(.horizontal, 32)
-                        .padding(.vertical, 8)
-                        .background(
-                            Capsule().fill(AppTheme.primaryText.opacity(0.05))
-                        )
+            tappableBubble {
+                VStack(alignment: .trailing, spacing: 8) {
+                    pill(label: "Requested", direction: .right, color: .white)
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                    Text(message.timeLabel)
+                        .font(.appMicro)
+                        .tracking(-0.121)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .padding(.horizontal, 4)
                 }
-                .buttonStyle(ScaleButtonStyle())
-            }
-            .padding(12)
-            .background(
-                bubbleBackground(
-                    corners: .outgoingShape,
-                    fill: AppTheme.accentGold.opacity(0.1)
+                .padding(12)
+                .background(
+                    bubbleBackground(
+                        corners: .outgoingShape,
+                        fill: AppTheme.purpleCyanGradient
+                    )
                 )
-            )
+            }
             avatar(party: .currentUser)
         }
     }
@@ -173,44 +167,47 @@ struct ContactChatBubble: View {
         }
     }
 
-    // MARK: - Declined request (left, strikethrough — frame 13)
+    // MARK: - Declined request (left, strikethrough — frame 7579-5613)
 
+    /// Tappable (opens the declined request detail sheet, frame 7579-5675).
     private func declinedRequestBubble() -> some View {
         HStack(alignment: .bottom, spacing: 4) {
             avatar(party: .contact)
-            VStack(alignment: .leading, spacing: 8) {
-                LiquidGlassPill(
-                    label: "Rejected",
-                    icon: "",
-                    customIcon: AnyView(
-                        Image(systemName: "xmark")
-                            .font(.system(size: 8, weight: .bold))
-                            .foregroundColor(AppTheme.accentPink)
-                    ),
-                    iconLeading: true,
-                    foreground: AppTheme.accentPink,
-                    fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
-                    labelTracking: -0.11,
-                    shadowRadius: 10.9
+            tappableBubble {
+                VStack(alignment: .leading, spacing: 8) {
+                    LiquidGlassPill(
+                        label: "Declined",
+                        icon: "",
+                        customIcon: AnyView(
+                            Image(systemName: "xmark")
+                                .font(.system(size: 8, weight: .bold))
+                                .foregroundColor(AppTheme.accentPink)
+                        ),
+                        iconLeading: true,
+                        foreground: AppTheme.accentPink,
+                        fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                        labelTracking: -0.11,
+                        shadowRadius: 10.9
+                    )
+                    Text(message.amount)
+                        .font(.appTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
+                        .strikethrough(true, color: AppTheme.primaryText)
+                        .lineLimit(1)
+                    Text(message.timeLabel)
+                        .font(.appMicro)
+                        .tracking(-0.121)
+                        .foregroundColor(AppTheme.secondaryText)
+                        .padding(.horizontal, 4)
+                }
+                .padding(12)
+                .background(
+                    bubbleBackground(
+                        corners: .incomingShape,
+                        fill: AppTheme.primaryText.opacity(0.1)
+                    )
                 )
-                Text(message.amount)
-                    .font(.appTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                    .strikethrough(true, color: AppTheme.primaryText)
-                    .lineLimit(1)
-                Text(message.timeLabel)
-                    .font(.appMicro)
-                    .tracking(-0.121)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .padding(.horizontal, 4)
             }
-            .padding(12)
-            .background(
-                bubbleBackground(
-                    corners: .incomingShape,
-                    fill: AppTheme.primaryText.opacity(0.1)
-                )
-            )
             Spacer(minLength: 0)
         }
     }
@@ -496,9 +493,9 @@ struct ContactChatBubble: View {
 // MARK: - Preview
 
 private let previewChatContact = PaymentContact(
-    id: "alice",
-    name: "Alice Anderson",
-    tag: "@alice",
+    id: "cyphergirl",
+    name: "cyphergirl",
+    tag: "@cyphergirl.zk.money",
     address: nil,
     addressKind: "aztec-l2",
     provenance: nil,

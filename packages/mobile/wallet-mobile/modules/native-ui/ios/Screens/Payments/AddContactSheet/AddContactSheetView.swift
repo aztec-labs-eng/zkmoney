@@ -523,7 +523,7 @@ private struct AddContactSheetContentView: View {
                         onContactTap?(contact.id, contact.name, contact.tag)
                     }
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(tag: contact.tag)
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel(isDirectory ? "Add \(contact.name)" : "Open \(contact.name)")

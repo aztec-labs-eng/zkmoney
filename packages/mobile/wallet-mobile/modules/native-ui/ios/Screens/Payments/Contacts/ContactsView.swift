@@ -9,6 +9,10 @@ struct ContactsView: View {
     var onBack: (() -> Void)?
     var onContactTap: ((ContactOption) -> Void)?
     var onAddContactTap: (() -> Void)?
+    /// Top-right QR button (Figma 7446-*): the "show my QR / @tag" entry.
+    /// Optional — wired from the bridge when a destination exists; the button
+    /// renders regardless so the header matches the design.
+    var onShowMyCode: (() -> Void)?
 
     @State private var searchText: String = ""
     @State private var showingScanner: Bool = false
@@ -53,10 +57,35 @@ struct ContactsView: View {
             }
             .scrollDismissesKeyboardCompat(.immediately)
 
-            ScreenNavBar(title: "Contacts", onLeading: {
-                isSearchFocused = false
-                onBack?()
-            })
+            ScreenNavBar(
+                title: "Contacts",
+                onLeading: {
+                    isSearchFocused = false
+                    onBack?()
+                },
+                trailing: {
+                    // Figma 7446-*: 40pt purple→cyan gradient circle with the
+                    // qr-code-line glyph (exact Figma SVG → icon-qr-code-line).
+                    Button(action: {
+                        isSearchFocused = false
+                        onShowMyCode?()
+                    }) {
+                        Image("icon-qr-code-line", bundle: NativeUIBundle.bundle)
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .foregroundColor(.white)
+                            .frame(width: 24, height: 24)
+                            .frame(width: 40, height: 40)
+                            .background(Circle().fill(AppTheme.purpleCyanGradient))
+                            .clipShape(Circle())
+                            .shadow(color: .black.opacity(0.1), radius: 5.5)
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                    .accessibilityLabel("Show my QR code")
+                    .accessibilityIdentifier("contacts-my-qr")
+                }
+            )
             .padding(.horizontal, 16)
             .background(alignment: .top) {
                 AuroraTopBarBackdrop(maskFadeStart: 0.5)
@@ -80,7 +109,7 @@ struct ContactsView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text("Search @tag or name")
+                        Text("Search @tag")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -165,7 +194,7 @@ struct ContactsView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(tag: contact.tag)
                 }
                 .buttonStyle(ScaleButtonStyle())
                 .accessibilityLabel("Open \(contact.name)")

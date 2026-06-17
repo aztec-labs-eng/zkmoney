@@ -19,6 +19,18 @@ struct PaymentContact: Hashable {
     var displayHandle: String {
         isL1Address ? (address ?? tag) : tag
     }
+
+    /// Bold line for the stacked header / "Request from" card — the `@handle`
+    /// portion of the full handle (e.g. "@cyphergirl" from "@cyphergirl.zk.money").
+    var handleName: String {
+        splitContactHandle(displayHandle).name
+    }
+
+    /// Muted subtitle for the stacked header — the domain suffix (".zk.money").
+    /// Empty for L1 address contacts (whose handle has no dotted suffix).
+    var handleSuffix: String {
+        splitContactHandle(displayHandle).suffix
+    }
 }
 
 /// JSON shape used to bridge contact identity from TS into Swift. Hex strings
@@ -43,5 +55,72 @@ struct ContactPayloadDTO: Codable {
             provenance: provenance,
             avatarColors: avatarColorHex.map { Color(hex: $0) }
         )
+    }
+}
+
+// MARK: - Contact-identity helpers (receive/request flow)
+//
+// The revised Figma (7406-7619, 7446-*, 7453-6629, 7458-*) renders a contact's
+// identity the same way everywhere: the bold line is the `@handle` and the
+// muted line is the `.zk.money` domain suffix. The TS bridge delivers `tag` to
+// Swift in full `@<tag>.zk.money` form (see `paymentsChat.ts` /
+// `txDetailContact.ts`), so we split it the way `HomeTopBar` splits the user's
+// own handle.
+
+/// Splits a full handle ("@cyphergirl.zk.money") into the bold `@handle`
+/// ("@cyphergirl") and the muted domain suffix (".zk.money"). Splits at the
+/// first dot, matching `HomeTopBar`'s `tagName` / `tagSuffix`.
+func splitContactHandle(_ full: String) -> (name: String, suffix: String) {
+    guard let dot = full.firstIndex(of: ".") else { return (full, "") }
+    return (String(full[..<dot]), String(full[dot...]))
+}
+
+extension String {
+    /// "@cyphergirl.zk.money" / "@cyphergirl" / "cyphergirl" → display "@cyphergirl".
+    var asAtHandle: String {
+        var s = self
+        if s.hasPrefix("@") { s.removeFirst() }
+        if let dot = s.firstIndex(of: ".") { s = String(s[..<dot]) }
+        return "@" + s
+    }
+
+    /// "@cyphergirl.zk.money" / "@cyphergirl" / "cyphergirl" → bare lowercased
+    /// key "cyphergirl". Matches the key fed to `avatarColorsForTag` on the TS
+    /// side so avatars are colour-stable across surfaces.
+    var contactColorKey: String {
+        var s = self
+        if s.hasPrefix("@") { s.removeFirst() }
+        if let dot = s.firstIndex(of: ".") { s = String(s[..<dot]) }
+        return s.lowercased()
+    }
+}
+
+/// Deterministic two-colour avatar gradient derived from a contact tag — a
+/// Swift mirror of `src/utils/avatarColors.ts`. Same tag → same gradient on any
+/// device and on any surface (contacts list, recents, chat header), so a
+/// contact has one stable visual identity. Used to colour `ContactOption` rows
+/// (which, unlike `PaymentContact`, carry no bridge-supplied colours).
+enum AvatarPalette {
+    static let pairs: [[Color]] = [
+        [Color(hex: "#A000FF"), Color(hex: "#FE708B")], // purple → coral
+        [Color(hex: "#A000FF"), Color(hex: "#0099FF")], // purple → cyan
+        [Color(hex: "#0099FF"), Color(hex: "#56E79D")], // cyan → mint
+        [Color(hex: "#FF7A00"), Color(hex: "#FE708B")], // orange → coral
+        [Color(hex: "#EED04E"), Color(hex: "#FF7A00")], // gold → orange
+        [Color(hex: "#56E79D"), Color(hex: "#0099FF")], // mint → cyan
+        [Color(hex: "#FE708B"), Color(hex: "#A000FF")], // coral → purple
+        [Color(hex: "#9907FF"), Color(hex: "#2E6DFE")], // deep purple → deep blue
+    ]
+
+    /// Mirrors `hashString` + index modulo from `avatarColors.ts`. The 32-bit
+    /// wrapping arithmetic (`&<<`, `&-`, `&+` on `Int32`) reproduces JS's
+    /// `h |= 0` so the chosen index matches the TS hash exactly.
+    static func colors(forKey key: String) -> [Color] {
+        var h: Int32 = 0
+        for unit in key.lowercased().utf16 {
+            h = (h &<< 5) &- h &+ Int32(unit)
+        }
+        let idx = abs(Int(h)) % pairs.count
+        return pairs[idx]
     }
 }

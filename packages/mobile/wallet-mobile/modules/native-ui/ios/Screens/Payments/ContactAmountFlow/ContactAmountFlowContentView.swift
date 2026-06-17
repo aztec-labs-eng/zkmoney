@@ -170,8 +170,15 @@ struct ContactAmountFlowContentView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 4) {
-                    topCard
-                    bottomCard
+                    // Request (frames 7458-2881/2991): a single glass amount
+                    // card. Send keeps the two-party From/To layout (its own
+                    // redesign lands later).
+                    if mode == .request {
+                        requestAmountCard
+                    } else {
+                        topCard
+                        bottomCard
+                    }
                     if viewModel.step == "failed" && !viewModel.errorMessage.isEmpty {
                         errorBanner
                             .padding(.top, 16)
@@ -202,30 +209,51 @@ struct ContactAmountFlowContentView: View {
 
     // MARK: - Top bar
 
+    @ViewBuilder
     private var topBar: some View {
-        TopNavBar(
-            title: mode == .send ? "Send funds" : "Request funds",
-            leading: {
-                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
-                    // Drop focus *before* navigating back so the decimal-pad
-                    // keyboard dismisses immediately. Otherwise — if React
-                    // doesn't flip `viewModel.visible` to false right away or
-                    // the navigation transition starts before the focus
-                    // change propagates — the keyboard can stay on screen
-                    // after the amount surface is no longer focused.
-                    isAmountFocused = false
-                    onBack()
-                })
-            },
-            trailing: {
-                EmptyView()
+        Group {
+            if mode == .request {
+                // Request (frames 7458-2881/2991): the contact header — stacked
+                // "@handle" / ".zk.money" title + trailing contact avatar — like
+                // the contact-detail screen. No "Request funds" string title.
+                TopNavBar(
+                    title: {
+                        TopNavBarStackedTitle(
+                            name: viewModel.contact.handleName,
+                            handle: viewModel.contact.handleSuffix
+                        )
+                    },
+                    leading: { backButton },
+                    trailing: {
+                        GradientInitialAvatar(
+                            name: viewModel.contact.name,
+                            colors: viewModel.contact.avatarColors,
+                            size: 40
+                        )
+                    }
+                )
+            } else {
+                TopNavBar(
+                    title: "Send funds",
+                    leading: { backButton },
+                    trailing: { EmptyView() }
+                )
             }
-        )
+        }
         .background(alignment: .top) {
             AuroraTopBarBackdrop(maskFadeStart: 0.5)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
+    }
+
+    /// Back button. Drops focus *before* navigating so the decimal-pad keyboard
+    /// dismisses immediately even if React is slow to flip `visible`.
+    private var backButton: some View {
+        TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: {
+            isAmountFocused = false
+            onBack()
+        })
     }
 
     // MARK: - Cards
@@ -325,6 +353,69 @@ struct ContactAmountFlowContentView: View {
         .tint(AppTheme.purpleAccent)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
+    }
+
+    // MARK: - Request amount card (frames 7458-2881/2991)
+
+    /// Single glass card: a "Request" pill (mirrored share-forward arrow) over a
+    /// large signless amount — "$0" muted when empty, "$10" white once entered.
+    private var requestAmountCard: some View {
+        VStack(spacing: 12) {
+            LiquidGlassPill(
+                label: "Request",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .scaleEffect(x: -1, y: 1)
+                ),
+                foreground: .white,
+                fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                labelTracking: -0.11,
+                shadowRadius: 10.9
+            )
+
+            requestAmountField
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.1))
+        )
+        .shadow(color: .black.opacity(0.05), radius: 11.2)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if viewModel.step == "amount" { isAmountFocused = true }
+        }
+    }
+
+    /// Signless amount for the Request card. "$0" muted (frame 7458-2881),
+    /// "$10" white (frame 7458-2991). Mirrors `negativeAmountField`'s
+    /// focused/unfocused overlay so the value stays painted when the numpad
+    /// is dismissed.
+    private var requestAmountField: some View {
+        HStack(spacing: 0) {
+            Text("$")
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.leading)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .disabled(viewModel.step != "amount")
+            }
+        }
+        .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+        .foregroundColor(amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText)
+        .tint(AppTheme.purpleAccent)
+        .lineLimit(1)
+        .minimumScaleFactor(0.5)
     }
 
     // MARK: - Bottom bar (CTA + chips)
@@ -427,7 +518,7 @@ struct ContactAmountFlowContentView: View {
 
     private var ctaTitle: String {
         if viewModel.step == "failed" { return "Try again" }
-        return mode == .send ? "Send funds" : "Request funds"
+        return mode == .send ? "Send funds" : "Request money"
     }
 
     // MARK: - Error banner
@@ -506,16 +597,16 @@ private func makePreviewContactAmountVM(
     vm.modeKey = mode
     vm.step = step
     vm.contact = PaymentContact(
-        id: "alice",
-        name: "Alice Anderson",
-        tag: "@alice",
+        id: "cyphergirl",
+        name: "cyphergirl",
+        tag: "@cyphergirl.zk.money",
         address: nil,
         addressKind: "aztec-l2",
         provenance: nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
+    vm.currentUserHandle = "@honktheg00se.zk.money"
     vm.balance = 1234.56
     return vm
 }

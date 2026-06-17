@@ -97,7 +97,9 @@ struct NewPaymentContentView: View {
 
             ScreenNavBar(
                 title: viewModel.variant == "receive" ? "Receive money" : "New payment",
-                onLeading: viewModel.showBack
+                // Receive (frame 7406-7619) is a tab root with a centered title
+                // and NO back chevron; Send/New-payment keeps its back affordance.
+                onLeading: (viewModel.variant != "receive" && viewModel.showBack)
                     ? {
                         isSearchFocused = false
                         onBack?()
@@ -156,7 +158,7 @@ struct NewPaymentContentView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text("Search @tag, name or wallet")
+                        Text(viewModel.variant == "receive" ? "Search @tag" : "Search @tag, name or wallet")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -280,9 +282,11 @@ struct NewPaymentContentView: View {
                     isSearchFocused = false
                     onGoToContactsTap?()
                 }) {
-                    Text("See all")
-                        .font(.appCaption)
-                        .foregroundColor(AppTheme.secondaryText)
+                    // Figma 7406-7619: underlined, centered, white.
+                    Text("View all contacts")
+                        .font(.scaledSen(14, weight: .medium, relativeTo: .body))
+                        .underline()
+                        .foregroundColor(AppTheme.primaryText)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 4)
                 }
@@ -564,7 +568,7 @@ struct NewPaymentContentView: View {
                     isSearchFocused = false
                     onContactTap?(contact)
                 }) {
-                    ContactRowView(name: contact.name, tag: contact.tag)
+                    ContactRowView(tag: contact.tag)
                 }
                 .buttonStyle(ScaleButtonStyle())
             }
@@ -588,19 +592,22 @@ struct NewPaymentContentView: View {
     // the (now-retired-for-this-entry) AddFundsSheet so the look is identical.
     private var receiveOtherWaysSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Other ways to receive")
+            Text("Other ways to receive money")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
+            // Figma 7406-7619: the icon sits in a 48pt purple→cyan gradient
+            // circle (not the translucent-glass chrome the send cards use).
             paymentMethodCard(
                 id: "ethereum-address",
+                iconGradient: true,
                 customIcon: {
                     Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
                         .foregroundColor(.white)
-                        .frame(width: 22, height: 22)
+                        .frame(width: 24, height: 24)
                 },
                 title: "From an Ethereum address",
                 description: "Receive from MetaMask, Coinbase, or any Ethereum wallet."
@@ -608,10 +615,11 @@ struct NewPaymentContentView: View {
 
             paymentMethodCard(
                 id: "payment-link",
+                iconGradient: true,
                 customIcon: {
                     ChainLinkIconShape()
                         .fill(Color.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                 },
                 title: "Via payment link",
                 description: "Generate a shareable link. Anyone can pay you, no app needed."
@@ -715,8 +723,34 @@ struct NewPaymentContentView: View {
         .accessibilityLabel("\(title), coming soon")
     }
 
+    /// Icon chrome for `paymentMethodCard`. Send cards use the translucent
+    /// glass circle; receive cards (Figma 7406-7619) use a 48pt purple→cyan
+    /// gradient circle.
+    @ViewBuilder
+    private func methodIconChrome<Icon: View>(
+        gradient: Bool,
+        @ViewBuilder icon: () -> Icon
+    ) -> some View {
+        if gradient {
+            ZStack { icon() }
+                .frame(width: 48, height: 48)
+                .background(Circle().fill(AppTheme.purpleCyanGradient))
+                .clipShape(Circle())
+                .shadow(color: .black.opacity(0.1), radius: 8.6)
+        } else {
+            ZStack { icon() }
+                .frame(width: 44, height: 44)
+                .modifier(LiquidGlassCircleModifier(
+                    fallbackColor: Color.white.opacity(0.2),
+                    shadowColor: .black.opacity(0.1),
+                    shadowRadius: 8.6
+                ))
+        }
+    }
+
     private func paymentMethodCard<Icon: View>(
         id: String,
+        iconGradient: Bool = false,
         @ViewBuilder customIcon: () -> Icon,
         title: String,
         description: String
@@ -725,15 +759,7 @@ struct NewPaymentContentView: View {
             onPaymentMethodTap?(id)
         }) {
             HStack(spacing: 12) {
-                ZStack {
-                    customIcon()
-                }
-                .frame(width: 44, height: 44)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.2),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 8.6
-                ))
+                methodIconChrome(gradient: iconGradient, icon: customIcon)
 
                 VStack(alignment: .leading, spacing: 4) {
                     TitleGradientText(

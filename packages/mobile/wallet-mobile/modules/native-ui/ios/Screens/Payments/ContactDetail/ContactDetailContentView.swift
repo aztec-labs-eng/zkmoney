@@ -59,9 +59,9 @@ struct ContactDetailContentView: View {
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
-                            } else if case .declinedRequest = message.role {
-                                // Terminal "Rejected" bubble — no detail sheet.
                             } else {
+                                // Declined requests are now tappable too (frame
+                                // 7579-5613 → declined detail sheet 7579-5675).
                                 selectedMessage = message
                             }
                         }
@@ -132,7 +132,7 @@ struct ContactDetailContentView: View {
 
     private var topBar: some View {
         TopNavBar(
-            title: { TopNavBarStackedTitle(name: viewModel.contact.name, handle: viewModel.contact.displayHandle) },
+            title: { TopNavBarStackedTitle(name: viewModel.contact.handleName, handle: viewModel.contact.handleSuffix) },
             leading: {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
@@ -221,6 +221,9 @@ struct ContactDetailContentView: View {
                 amount: message.amount,
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
@@ -252,9 +255,27 @@ struct ContactDetailContentView: View {
                 onShowProfile: showProfile
             )
         case .declinedRequest:
-            // Terminal "Rejected" bubble — non-tappable (see onMessageTap), so
-            // no detail sheet is presented; this only satisfies exhaustiveness.
-            EmptyView()
+            // Frame 7579-5675: declined request detail — strikethrough amount,
+            // red "✕ Declined" status. Reuses the request-detail layout.
+            ContactChatDetailSheet(
+                variant: .declined,
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil },
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
+            )
         case .withdrawal:
             // Onchain withdrawal — reuse the outgoing transfer detail sheet.
             ContactChatDetailSheet(
@@ -308,16 +329,16 @@ private func makePreviewContactDetailVM(empty: Bool = false, l1: Bool = false) -
     let vm = ContactDetailViewModel()
     vm.visible = true
     vm.contact = PaymentContact(
-        id: "alice",
-        name: "Alice Anderson",
-        tag: "@alice",
+        id: "cyphergirl",
+        name: "cyphergirl",
+        tag: l1 ? "@cyphergirl.zk.money" : "@cyphergirl.zk.money",
         address: l1 ? "0x1234abcd5678ef90" : nil,
         addressKind: l1 ? "ethereum-l1" : "aztec-l2",
         provenance: nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
+    vm.currentUserHandle = "@honktheg00se.zk.money"
     if !empty {
         vm.messages = [
             ContactChatMessage(

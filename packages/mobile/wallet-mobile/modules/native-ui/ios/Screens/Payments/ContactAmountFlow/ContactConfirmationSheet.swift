@@ -71,10 +71,15 @@ struct ContactConfirmationSheet: View {
             // while BB native is still draining the prove, and a re-tap
             // of Confirm then throws `LocalProvingInFlight`. So we render
             // the title-only variant (no `onClose`) during proving.
-            ConfirmationSheetHeader(
-                title: mode == .request ? "Confirm request" : "Transaction confirmation",
-                onClose: sheetState == .sending ? nil : onClose
-            )
+            if mode == .request {
+                // Frame 7458-3118: back chevron (top-left) + left-aligned title.
+                requestHeader
+            } else {
+                ConfirmationSheetHeader(
+                    title: "Transaction confirmation",
+                    onClose: sheetState == .sending ? nil : onClose
+                )
+            }
 
             VStack(alignment: .leading, spacing: 24) {
                 if mode == .request {
@@ -138,7 +143,9 @@ struct ContactConfirmationSheet: View {
                     .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                     .foregroundColor(.white)
                 Spacer(minLength: 0)
-                RotatingSpinnerIcon(size: 24, color: .white)
+                // Balances the leading spinner so the label stays centered
+                // (frame 7458-3457 shows a single spinner on the left only).
+                Color.clear.frame(width: 24, height: 24)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 16)
@@ -254,14 +261,14 @@ struct ContactConfirmationSheet: View {
                     .font(.scaledSen(14, weight: .bold, relativeTo: .body))
                     .foregroundColor(AppTheme.primaryText)
                 Spacer(minLength: 8)
-                Text(contact.tag)
+                Text(contact.displayHandle)
                     .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
             .padding(24)
-            .background(requestCardBackground)
+            .background(requestFromCardBackground)
 
             VStack(spacing: 20) {
                 requestDetailRow("Date", dateLabel)
@@ -275,6 +282,39 @@ struct ContactConfirmationSheet: View {
         }
     }
 
+    /// Frame 7458-3118: circular back chevron (top-left) + left-aligned title.
+    private var requestHeader: some View {
+        HStack(spacing: 12) {
+            GlassCircleButton(
+                action: { if sheetState != .sending { onClose() } },
+                accessibilityLabel: "Back"
+            ) {
+                BackArrowShape()
+                    .fill(Color.white)
+                    .frame(width: 13, height: 11.25)
+            }
+            .opacity(sheetState == .sending ? 0.4 : 1)
+
+            Text("Confirm request")
+                .font(.appTitleSmall)
+                .tracking(0.3)
+                .foregroundColor(.white)
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// "Request from" card border — purple→cyan gradient (frame 7458-3118).
+    private var requestFromCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(AppTheme.purpleCyanGradient, lineWidth: 1)
+            )
+    }
+
+    /// Flat hairline card (details block).
     private var requestCardBackground: some View {
         RoundedRectangle(cornerRadius: 16)
             .fill(Color.white.opacity(0.05))
@@ -349,9 +389,11 @@ struct ContactConfirmationSheet: View {
         let formatter = NumberFormatter()
         formatter.numberStyle = .currency
         formatter.currencySymbol = "$"
-        formatter.minimumFractionDigits = 2
+        // Figma shows whole amounts without decimals ("$10"), cents only when
+        // present ("$10.50").
+        formatter.minimumFractionDigits = amount.rounded() == amount ? 0 : 2
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: amount)) ?? "$0.00"
+        return formatter.string(from: NSNumber(value: amount)) ?? "$0"
     }
 }
 

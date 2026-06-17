@@ -1,27 +1,31 @@
 import SwiftUI
 
-/// Slim purpose-built detail sheet for a contact-chat bubble tap. Handles only
-/// the three chat variants (transfer, outgoing request, incoming request).
-/// Intentionally avoids the broader Activity-tab `ActivityTransactionDetailSheet`
-/// to keep this rework scoped to the contact-detail surface.
+/// Slim purpose-built detail sheet for a contact-chat bubble tap. The request /
+/// transfer variants (outgoing request, received transfer, declined request)
+/// share one unified layout (frames 7458-4898 / 7458-5954 / 7579-5675); the
+/// legacy From/To party-card layout is kept for onchain deposit/withdrawal
+/// transfers and the incoming-request Accept/Decline sheet.
 struct ContactChatDetailSheet: View {
     enum Variant {
         case transfer(isSent: Bool)
-        /// Frame 14 — a received P2P transfer (distinct from the legacy
+        /// Frame 7458-5954 — a received P2P transfer (distinct from the legacy
         /// `.transfer` From/To layout, and from onchain deposits which keep it).
         case receivedTransfer
         case outgoingRequest
         case incomingRequest
+        /// Frame 7579-5675 — a declined outgoing request (strikethrough amount,
+        /// red "✕ Declined" status). Shares the request-detail layout.
+        case declined
     }
 
     let variant: Variant
     let amount: String
     let contact: PaymentContact
     let date: String
-    /// Pre-truncated tx identifier shown on `.receivedTransfer` (frame 14).
-    /// Empty hides the Transaction ID row.
+    /// Pre-truncated tx identifier shown on the unified detail bodies. Empty
+    /// hides the Transaction ID row.
     var transactionId: String = ""
-    /// Count for the `.receivedTransfer` "See all N transactions" footer.
+    /// Count for the "See all N transactions" footer.
     var transactionCount: Int = 0
     var currentUserName: String = "You"
     var currentUserHandle: String = ""
@@ -34,22 +38,24 @@ struct ContactChatDetailSheet: View {
     /// Tap on the hero (avatar + name + handle). Parent dismisses this
     /// sheet and presents `ContactProfileSheet`.
     var onShowProfile: () -> Void = {}
-    /// `.receivedTransfer` "See all N transactions" footer tap.
+    /// "See all N transactions" footer tap (received / declined).
     var onSeeAll: () -> Void = {}
 
     var body: some View {
         switch variant {
-        case .outgoingRequest:
-            // Frame 12 — distinct layout (pill + avatar + @tag + amount +
-            // details card + "Cancel request"), not the From/To party-card view.
-            requestDetailBody
-        case .receivedTransfer:
-            // Frame 14 — received P2P transfer (pill + amount + details card with
-            // Completed status + "See all N transactions").
-            receivedTransferBody
+        case .outgoingRequest, .receivedTransfer, .declined:
+            // Frames 7458-4898 / 7458-5954 / 7579-5675 — one unified layout:
+            // pill + amount + "Request from" gradient-border card + details
+            // card (Date / Fees / Transaction ID / Status) + footer.
+            unifiedDetailBody
         default:
             legacyBody
         }
+    }
+
+    private var isDeclined: Bool {
+        if case .declined = variant { return true }
+        return false
     }
 
     private var legacyBody: some View {
@@ -89,14 +95,18 @@ struct ContactChatDetailSheet: View {
         .colorScheme(.dark)
     }
 
-    // MARK: - Request detail (frame 12)
+    // MARK: - Unified request / transfer detail
+    //
+    // Frames 7458-4898 (outgoing request, Pending), 7458-5954 (received,
+    // Completed) and 7579-5675 (declined). One layout; the pill, the amount's
+    // strikethrough, the Status row, and the footer vary by variant.
 
-    private var requestDetailBody: some View {
+    private var unifiedDetailBody: some View {
         VStack(spacing: 16) {
             SheetDragHandle(opacity: 0.35)
                 .padding(.top, 16)
 
-            // Close affordance, top-left (the "Requested" pill carries the label).
+            // Close affordance, top-left (the pill carries the label).
             HStack {
                 GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
@@ -107,73 +117,203 @@ struct ContactChatDetailSheet: View {
             }
 
             VStack(spacing: 12) {
-                LiquidGlassPill(
-                    label: "Requested",
-                    icon: "",
-                    customIcon: AnyView(
-                        ShareForwardFillIconShape()
-                            .fill(Color.white)
-                            .frame(width: 12, height: 12)
-                    )
-                )
-                Button(action: onShowProfile) {
-                    VStack(spacing: 12) {
-                        GradientInitialAvatar(
-                            name: contact.name,
-                            colors: contact.avatarColors,
-                            size: 80
-                        )
-                        Text(contact.displayHandle)
-                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                            .foregroundColor(AppTheme.primaryText)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(contact.name)'s profile")
-
+                detailPill
                 Text(amount)
                     .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
                     .foregroundColor(.white)
+                    .strikethrough(isDeclined, color: .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
 
+            requestFromCard
+
             VStack(spacing: 20) {
                 requestDetailRow("Date", date)
                 requestDetailRow("Fees", "Free")
-                // Transaction ID is intentionally omitted while Pending: a
-                // request that hasn't been paid has no on-chain artifact yet.
-                // It surfaces (linking to the explorer) only once fulfilled.
-                Divider().background(Color.white.opacity(0.1))
-                HStack {
-                    Text("Status")
-                        .font(.scaledSen(14, weight: .regular, relativeTo: .body))
-                        .foregroundColor(AppTheme.secondaryText)
-                    Spacer()
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(AppTheme.accentGold)
-                            .frame(width: 8, height: 8)
-                        Text("Pending")
-                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                            .foregroundColor(AppTheme.accentGold)
-                    }
+                if !transactionId.isEmpty {
+                    transactionIdRow
                 }
+                Divider().background(Color.white.opacity(0.1))
+                statusRow
             }
             .padding(24)
             .background(requestDetailCardBackground)
 
-            Spacer(minLength: 0)
-
-            DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
-                .padding(.bottom, 24)
+            if case .outgoingRequest = variant {
+                Spacer(minLength: 0)
+                cancelRequestButton
+                    .padding(.bottom, 24)
+            } else {
+                seeAllButton
+                Spacer(minLength: 0)
+            }
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(AppTheme.sheetSurface.ignoresSafeArea())
         .colorScheme(.dark)
+    }
+
+    /// Centered pill: "Requested" (outgoing/declined) or "Received". Declined
+    /// tints the pill + arrow pink; received mirrors the arrow.
+    @ViewBuilder
+    private var detailPill: some View {
+        switch variant {
+        case .receivedTransfer:
+            LiquidGlassPill(
+                label: "Received",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .scaleEffect(x: -1, y: 1)
+                )
+            )
+        case .declined:
+            LiquidGlassPill(
+                label: "Requested",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(AppTheme.accentPink)
+                        .frame(width: 12, height: 12)
+                ),
+                foreground: AppTheme.accentPink,
+                fallbackFill: AppTheme.accentPink.opacity(0.03)
+            )
+        default:
+            LiquidGlassPill(
+                label: "Requested",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                )
+            )
+        }
+    }
+
+    /// "Request from | @cyphergirl.zk.money" with a purple→cyan gradient border.
+    private var requestFromCard: some View {
+        Button(action: onShowProfile) {
+            HStack {
+                Text("Request from")
+                    .font(.scaledSen(14, weight: .bold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                Spacer()
+                Text(contact.displayHandle)
+                    .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
+            .background(
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(Color.white.opacity(0.05))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16)
+                            .strokeBorder(AppTheme.purpleCyanGradient, lineWidth: 1)
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Open \(contact.name)'s profile")
+    }
+
+    private var transactionIdRow: some View {
+        HStack {
+            Text("Transaction ID")
+                .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            HStack(spacing: 8) {
+                Text(transactionId)
+                    .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                ShareBoxLineIconShape()
+                    .fill(AppTheme.secondaryText)
+                    .frame(width: 16, height: 16)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var statusRow: some View {
+        HStack {
+            Text("Status")
+                .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            switch variant {
+            case .declined:
+                HStack(spacing: 6) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(AppTheme.accentPink)
+                    Text("Declined")
+                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                        .foregroundColor(AppTheme.accentPink)
+                }
+            case .receivedTransfer:
+                HStack(spacing: 6) {
+                    Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
+                    Text("Completed")
+                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                        .foregroundColor(AppTheme.accentGreen)
+                }
+            default:
+                HStack(spacing: 6) {
+                    Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
+                    Text("Pending")
+                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                        .foregroundColor(AppTheme.accentGold)
+                }
+            }
+        }
+    }
+
+    /// Centered destructive "Cancel request" button. Frame 7458-4898 shows no
+    /// trailing trash icon, unlike the shared `DestructiveActionButton`.
+    private var cancelRequestButton: some View {
+        Button(action: onCancelRequest) {
+            Text("Cancel request")
+                .font(.appCardTitle)
+                .foregroundColor(AppTheme.accentPink)
+                .frame(maxWidth: .infinity)
+                .padding(16)
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(AppTheme.pinkSurface)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12)
+                                .strokeBorder(AppTheme.accentPink.opacity(0.2), lineWidth: 1)
+                        )
+                )
+        }
+        .buttonStyle(ScaleButtonStyle())
+    }
+
+    private var seeAllButton: some View {
+        Button(action: onSeeAll) {
+            HStack {
+                Text(seeAllLabel)
+                    .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                    .foregroundColor(AppTheme.primaryText)
+                Spacer()
+                ArrowRightShape()
+                    .fill(AppTheme.primaryText)
+                    .frame(width: 20, height: 20)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .background(requestDetailCardBackground)
+        }
+        .buttonStyle(.plain)
     }
 
     private var requestDetailCardBackground: some View {
@@ -197,126 +337,13 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    // MARK: - Received transfer detail (frame 14)
-
-    private var receivedTransferBody: some View {
-        VStack(spacing: 16) {
-            SheetDragHandle(opacity: 0.35)
-                .padding(.top, 16)
-
-            HStack {
-                GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(.white)
-                }
-                Spacer()
-            }
-
-            VStack(spacing: 12) {
-                LiquidGlassPill(
-                    label: "Received",
-                    icon: "",
-                    customIcon: AnyView(
-                        ShareForwardFillIconShape()
-                            .fill(Color.white)
-                            .frame(width: 12, height: 12)
-                            .scaleEffect(x: -1, y: 1)
-                    )
-                )
-                Button(action: onShowProfile) {
-                    VStack(spacing: 12) {
-                        GradientInitialAvatar(
-                            name: contact.name,
-                            colors: contact.avatarColors,
-                            size: 80
-                        )
-                        Text(contact.displayHandle)
-                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                            .foregroundColor(AppTheme.primaryText)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Open \(contact.name)'s profile")
-
-                Text(amount)
-                    .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
-            }
-
-            VStack(spacing: 20) {
-                requestDetailRow("Date", date)
-                requestDetailRow("Fees", "Free")
-                if !transactionId.isEmpty {
-                    HStack {
-                        Text("Transaction ID")
-                            .font(.scaledSen(14, weight: .regular, relativeTo: .body))
-                            .foregroundColor(AppTheme.secondaryText)
-                        Spacer()
-                        HStack(spacing: 8) {
-                            Text(transactionId)
-                                .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                                .foregroundColor(AppTheme.primaryText)
-                            ShareBoxLineIconShape()
-                                .fill(AppTheme.secondaryText)
-                                .frame(width: 16, height: 16)
-                        }
-                    }
-                }
-                Divider().background(Color.white.opacity(0.1))
-                HStack {
-                    Text("Status")
-                        .font(.scaledSen(14, weight: .regular, relativeTo: .body))
-                        .foregroundColor(AppTheme.secondaryText)
-                    Spacer()
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(AppTheme.accentGreen)
-                            .frame(width: 8, height: 8)
-                        Text("Completed")
-                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                            .foregroundColor(AppTheme.accentGreen)
-                    }
-                }
-            }
-            .padding(24)
-            .background(requestDetailCardBackground)
-
-            Button(action: onSeeAll) {
-                HStack {
-                    Text(seeAllLabel)
-                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
-                        .foregroundColor(AppTheme.primaryText)
-                    Spacer()
-                    ArrowRightShape()
-                        .fill(AppTheme.primaryText)
-                        .frame(width: 20, height: 20)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .background(requestDetailCardBackground)
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.sheetSurface.ignoresSafeArea())
-        .colorScheme(.dark)
-    }
-
     private var seeAllLabel: String {
         transactionCount > 0
             ? "See all \(transactionCount) transactions"
             : "See all transactions"
     }
 
-    // MARK: - Resolved labels
+    // MARK: - Resolved labels (legacy body)
 
     private var title: String {
         switch variant {
@@ -324,6 +351,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return "Your request"
         case .incomingRequest: return "Incoming request"
         case .receivedTransfer: return "Received"  // unused (own body)
+        case .declined: return "Declined"          // unused (own body)
         }
     }
 
@@ -333,15 +361,15 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return "You requested from"
         case .incomingRequest: return "Requested by"
         case .receivedTransfer: return "Received from"  // unused (own body)
+        case .declined: return "You requested from"     // unused (own body)
         }
     }
 
-    // MARK: - Hero
+    // MARK: - Hero (legacy body)
     //
     // Contact-centric hero: tappable avatar + name + handle, then the amount
-    // below. Replaces the prior up/down-arrow icon block. Tap on the upper
-    // half fires `onShowProfile` so the parent (`ContactDetailContentView`)
-    // can hand off to `ContactProfileSheet`.
+    // below. Tap on the upper half fires `onShowProfile` so the parent
+    // (`ContactDetailContentView`) can hand off to `ContactProfileSheet`.
 
     private var hero: some View {
         VStack(spacing: 12) {
@@ -379,7 +407,7 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    // MARK: - Parties
+    // MARK: - Parties (legacy body)
 
     private struct Party {
         let name: String
@@ -415,6 +443,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return contactParty   // contact would pay
         case .incomingRequest: return currentUserParty // current user would pay
         case .receivedTransfer: return contactParty  // unused (own body)
+        case .declined: return contactParty          // unused (own body)
         }
     }
 
@@ -424,6 +453,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return currentUserParty // requester receives
         case .incomingRequest: return contactParty     // contact receives
         case .receivedTransfer: return currentUserParty  // unused (own body)
+        case .declined: return currentUserParty          // unused (own body)
         }
     }
 
@@ -454,16 +484,18 @@ struct ContactChatDetailSheet: View {
             sign = forCurrentUser ? "-" : "+"
         case .receivedTransfer:
             sign = forCurrentUser ? "+" : "-"  // unused (own body)
+        case .declined:
+            sign = forCurrentUser ? "+" : "-"  // unused (own body)
         }
         return "\(sign)\(absAmount)"
     }
 
-    // MARK: - Bottom
+    // MARK: - Bottom (legacy body)
 
     @ViewBuilder
     private var bottomAction: some View {
         switch variant {
-        case .transfer, .receivedTransfer:
+        case .transfer, .receivedTransfer, .declined:
             EmptyView()
         case .outgoingRequest:
             DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
@@ -481,7 +513,7 @@ struct ContactChatDetailSheet: View {
 private let previewChatDetailContact = PaymentContact(
     id: "alice",
     name: "Alice Anderson",
-    tag: "@alice",
+    tag: "@cyphergirl.zk.money",
     address: nil,
     addressKind: "aztec-l2",
     provenance: nil,
@@ -502,26 +534,45 @@ private let previewChatDetailContact = PaymentContact(
 
 #Preview("Received transfer") {
     ContactChatDetailSheet(
-        variant: .transfer(isSent: false),
-        amount: "+$42.00",
+        variant: .receivedTransfer,
+        amount: "$10",
         contact: previewChatDetailContact,
-        date: "03 February, 11:15",
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
+        transactionCount: 2,
         currentUserName: "Honk",
         currentUserHandle: "@honktheg00se",
-        onClose: { print("close") }
+        onClose: { print("close") },
+        onSeeAll: { print("see_all") }
     )
 }
 
 #Preview("Outgoing request") {
     ContactChatDetailSheet(
         variant: .outgoingRequest,
-        amount: "$50.00",
+        amount: "$10",
         contact: previewChatDetailContact,
-        date: "03 February, 11:15",
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
         currentUserName: "Honk",
         currentUserHandle: "@honktheg00se",
         onClose: { print("close") },
         onCancelRequest: { print("cancel_request") }
+    )
+}
+
+#Preview("Declined request") {
+    ContactChatDetailSheet(
+        variant: .declined,
+        amount: "$10",
+        contact: previewChatDetailContact,
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
+        transactionCount: 2,
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") },
+        onSeeAll: { print("see_all") }
     )
 }
 
