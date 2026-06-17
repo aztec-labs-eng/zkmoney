@@ -152,6 +152,19 @@ export interface IContractServiceStorage {
 // Re-export the runtime AUTH_TYPE enum from constants for type identity.
 export { AUTH_TYPE } from "../constants/index.js"
 
+/**
+ * Which WebAuthn PRF output slot a credential's MSK is derived from.
+ *
+ * iOS native passkey providers contextualize the PRF salt differently:
+ * iCloud Keychain (and Apple's security-key path) produce the
+ * browser-reproducible value in `eval.first`; Google Password Manager
+ * produces it in `eval.second`. The slot is decided once at credential
+ * creation (from the attestation AAGUID) and persisted, because an
+ * assertion carries no AAGUID. Shared here so the SDK auth contract and
+ * the mobile PRF layer agree on the same union.
+ */
+export type PrfSlot = "first" | "second"
+
 // ── Cross-cutting transaction/UI enum types ──────────────────────────
 
 export {

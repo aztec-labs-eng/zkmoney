@@ -112,11 +112,24 @@ vi.mock("../src/platform/passkey/PasskeyAPIMobile", () => ({
   },
 }))
 
+// recoverPasskey + recordRecoveryMetadata consult the synced identity map.
+const identityMapLookupMock = vi.fn(async (_credentialId: string): Promise<unknown> => null)
+const identityMapUpsertMock = vi.fn(async (): Promise<void> => undefined)
+vi.mock("../src/platform/passkey/PasskeyIdentityMapStore", () => ({
+  PasskeyIdentityMapStore: {
+    get: () => ({
+      lookup: (credentialId: string) => identityMapLookupMock(credentialId),
+      upsert: (...args: unknown[]) => identityMapUpsertMock(...(args as [])),
+    }),
+  },
+}))
+
 // ---------------------------------------------------------------------------
 // SUT import (after mocks)
 // ---------------------------------------------------------------------------
 
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { PasskeyCreateError } from "../src/platform/passkey/passkeyCreateError"
 
 const MSK_HEX_A = "0x" + "11".repeat(32)
 const MSK_HEX_B = "0x" + "22".repeat(32)
@@ -496,18 +509,38 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
       pubkey: Buffer.alloc(64, 0xaa),
       prfOutput: new Uint8Array(32).fill(0x42),
     })
+    identityMapLookupMock.mockReset()
+    identityMapLookupMock.mockResolvedValue(null)
+    identityMapUpsertMock.mockReset()
+    identityMapUpsertMock.mockResolvedValue(undefined)
   })
 
-  it("cold-cache: derives the MSK from the credential PRF, stores it, seeds cachedMSK", async () => {
+  it("cold-cache: derives the chosen-slot MSK but does NOT store or seed (commit does)", async () => {
     const svc = new MobileAlphaAuthService()
 
     const result = await svc.createPasskey("Account 1")
 
-    expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
-    expect(storeMasterSecretMock).toHaveBeenCalledWith(PRF_DERIVED_HEX)
+    // createPasskey no longer persists — the caller records metadata then commits.
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     expect(result.secretKey.toString()).toBe(PRF_DERIVED_HEX)
 
-    // Subsequent getSecretKey hits the seeded cache — no loadMasterSecret call.
+    // Cache is NOT seeded by createPasskey, so getSecretKey reads the Keychain.
+    loadMasterSecretMock.mockResolvedValueOnce(MSK_HEX_B)
+    await svc.getSecretKey()
+    expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("commitSecret stores the MSK and seeds the cache (the only commit point)", async () => {
+    const svc = new MobileAlphaAuthService()
+
+    const { secretKey, authProvider } = await svc.createPasskey("Account 1")
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
+
+    await svc.commitSecret({ secretKey, authProvider })
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
+    expect(storeMasterSecretMock).toHaveBeenCalledWith(PRF_DERIVED_HEX)
+
+    // Now the cache is seeded — no Keychain read.
     const fr = await svc.getSecretKey()
     expect(fr?.toString()).toBe(PRF_DERIVED_HEX)
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(0)
@@ -520,7 +553,16 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     })
     const svc = new MobileAlphaAuthService()
 
-    await expect(svc.createPasskey("Account 1")).rejects.toThrow("did not return a PRF output")
+    // The create no-PRF throw is the typed PasskeyCreateError("no-prf") (retryable —
+    // the provider was already accepted upstream), not a bare Error.
+    const err = await svc.createPasskey("Account 1").then(
+      () => {
+        throw new Error("expected createPasskey to reject")
+      },
+      (e) => e,
+    )
+    expect(err).toBeInstanceOf(PasskeyCreateError)
+    expect((err as PasskeyCreateError).kind).toBe("no-prf")
     expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
 
     // Cache stays empty.
@@ -547,16 +589,16 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
   })
 
-  it("clear() racing the cold-cache store does NOT seed cachedMSK", async () => {
+  it("clear() racing the commit store does NOT seed cachedMSK", async () => {
     const svc = new MobileAlphaAuthService()
+    const { secretKey, authProvider } = await svc.createPasskey("Account 1")
 
     // Make storeMasterSecret synchronously call clear() inside its body —
-    // simulates a logout firing during the await.
+    // simulates a logout firing during the commit await.
     storeMasterSecretMock.mockImplementation(async () => {
       svc.clear()
     })
-
-    await svc.createPasskey("Account 1")
+    await svc.commitSecret({ secretKey, authProvider })
 
     // Cache must NOT be seeded since clear() fired during the await.
     loadMasterSecretMock.mockResolvedValueOnce(MSK_HEX_B)
@@ -566,14 +608,15 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
   })
 
-  it("storeMasterSecret rejection: cachedMSK stays undefined, error propagates", async () => {
-    storeMasterSecretMock.mockRejectedValueOnce(new Error("Keychain unavailable"))
+  it("commit store rejection: cachedMSK stays undefined, error propagates", async () => {
     const svc = new MobileAlphaAuthService()
+    const { secretKey, authProvider } = await svc.createPasskey("Account 1")
 
-    await expect(svc.createPasskey("Account 1")).rejects.toThrow("Keychain unavailable")
+    storeMasterSecretMock.mockRejectedValueOnce(new Error("Keychain unavailable"))
+    await expect(svc.commitSecret({ secretKey, authProvider })).rejects.toThrow(
+      "Keychain unavailable",
+    )
 
-    // No rollback delete: the store (which runs AFTER credential creation)
-    // is the last fallible step — nothing to roll back.
     expect(deleteMasterSecretMock).toHaveBeenCalledTimes(0)
 
     // Cache is empty — next getSecretKey hits the Keychain.
@@ -588,14 +631,15 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
 
     await expect(svc.createPasskey("Account 1")).rejects.toThrow("user cancelled")
 
-    // The store runs AFTER credential creation, so a creation failure leaves
-    // the Keychain untouched — no write, no rollback.
+    // createPasskey never writes the Keychain — a creation failure leaves it
+    // untouched, no rollback.
     expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     expect(deleteMasterSecretMock).toHaveBeenCalledTimes(0)
 
-    // Cache stays empty — the retry derives a fresh MSK from the new
-    // credential's PRF and stores it.
-    await svc.createPasskey("Account 2")
+    // The retry derives a fresh MSK from the new credential's PRF; the commit
+    // is what persists it.
+    const { secretKey, authProvider } = await svc.createPasskey("Account 2")
+    await svc.commitSecret({ secretKey, authProvider })
     expect(storeMasterSecretMock).toHaveBeenCalledTimes(1)
     expect(storeMasterSecretMock).toHaveBeenLastCalledWith(PRF_DERIVED_HEX)
   })
@@ -637,16 +681,19 @@ describe("MobileAlphaAuthService — createPasskey MSK gate", () => {
     passkeyApi.recoverWebauthnCredential = vi.fn(async () => ({
       id: "recovered-credential-id",
       publicKey: "0x" + "bb".repeat(64),
-      prfOutput: new Uint8Array(32).fill(0x42),
+      userHandle: "0x",
+      prfOutputs: { first: new Uint8Array(32).fill(0x42) },
     }))
 
     // First call populates cache.
     await svc.getSecretKey()
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
 
-    // recoverPasskey derives the MSK from the PRF — no second loadMasterSecret.
+    // recoverPasskey produces the candidate from the PRF — no reseed, no second
+    // loadMasterSecret.
     const result = await svc.recoverPasskey()
-    expect(result.secretKey.toString()).toBe(PRF_DERIVED_HEX)
+    expect(result.candidates.first?.toString()).toBe(PRF_DERIVED_HEX)
+    expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     expect(loadMasterSecretMock).toHaveBeenCalledTimes(1)
   })
 })

@@ -54,4 +54,8 @@ final class OnboardingV3WelcomeViewModel: ObservableObject {
     @Published var savedUsertags: [String] = []
     @Published var phase: OnboardingV3Phase = .idle
     @Published var errorMessage: String = ""
+    /// Drives the post-detect no-backup warning sheet. React sets this true when a
+    /// fresh create resolves to a security key (front-core's `onSecurityKeyDetected`)
+    /// BEFORE the on-chain deploy; the ack/decline events resolve the gate.
+    @Published var showSecurityKeyWarning: Bool = false
 }

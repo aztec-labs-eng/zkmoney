@@ -8,6 +8,10 @@ export const Linking = {
 
 export const Platform = {
   OS: "ios",
+  // A supported (>= 18) version so passkey create/recover tests run under the
+  // real "PRF-available" path rather than the unknown-version fallback. Tests
+  // that exercise the iOS-18 PRF floor mutate this per-case.
+  Version: "18.0",
   select: <T>(options: Partial<Record<string, T>>): T | undefined =>
     options.ios ?? options.default,
 }

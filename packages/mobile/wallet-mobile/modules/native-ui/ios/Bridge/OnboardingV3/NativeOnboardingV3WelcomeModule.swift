@@ -15,7 +15,9 @@ public class NativeOnboardingV3WelcomeModule: Module {
                 "onSubmitTag",
                 "onClaimTag",
                 "onDismissAccountPicker",
-                "onShowAllPasskeys"
+                "onShowAllPasskeys",
+                "onSecurityKeyWarningAck",
+                "onSecurityKeyWarningDecline"
             )
 
             Prop("variant") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
@@ -40,6 +42,10 @@ public class NativeOnboardingV3WelcomeModule: Module {
 
             Prop("errorMessage") { (view: NativeOnboardingV3WelcomeExpoView, value: String) in
                 view.viewModel.errorMessage = value
+            }
+
+            Prop("showSecurityKeyWarning") { (view: NativeOnboardingV3WelcomeExpoView, value: Bool) in
+                view.viewModel.showSecurityKeyWarning = value
             }
         }
     }

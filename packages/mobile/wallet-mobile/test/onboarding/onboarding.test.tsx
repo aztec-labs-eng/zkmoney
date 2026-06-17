@@ -3,6 +3,7 @@
 import React from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Platform } from "react-native"
 
 const mocks = vi.hoisted(() => {
   const ensGatewayUrl = "https://ens-gateway.test"
@@ -112,7 +113,27 @@ vi.mock("react-native", async () => {
       create: <T extends Record<string, unknown>>(styles: T) => styles,
     },
     Linking: { openURL: mocks.openURL },
+    // isSecurityKeyPrfSupported() (via prfOsFloor) reads Platform; below 26.4 it
+    // returns false, so the create flow defaults to the platform passkey path.
+    // The combined-mode tests bump Version to "26.4" to exercise the iOS 26.4 path.
+    Platform: {
+      OS: "ios",
+      Version: "18.0",
+      select: (options: Record<string, unknown>) => options.ios ?? options.default,
+    },
   }
+})
+
+// onboarding.tsx now transitively imports mskPrf (via resolveCreateError →
+// providerSteering), which loads Fr at module-eval — stub it so the suite doesn't
+// pull the real @aztec field module. Mirrors the other passkey-layer tests.
+vi.mock("@aztec/aztec.js/fields", () => {
+  class Fr {
+    static fromBufferReduce(_buf: Buffer | Uint8Array): Fr {
+      return new Fr()
+    }
+  }
+  return { Fr }
 })
 
 vi.mock("expo-router", () => ({
@@ -286,6 +307,7 @@ vi.mock("../../src/utils/resetApp", () => ({
 }))
 
 import OnboardingScreen from "../../app/onboarding"
+import { PasskeyCreateError } from "../../src/platform/passkey/passkeyCreateError"
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -370,11 +392,15 @@ describe("OnboardingScreen tag registration", () => {
     await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
 
     // The passkey is labeled with the tag — it's what the system sheet shows.
+    // On iOS < 26.4 the create dispatches the platform passkey path; the
+    // no-backup acknowledgement gate is wired in via onSecurityKeyDetected.
     expect(mocks.createAccount).toHaveBeenCalledWith(
       false,
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(mocks.attestForAccount).toHaveBeenCalledWith(
       mocks.l2Address,
@@ -451,6 +477,8 @@ describe("OnboardingScreen tag registration", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@fresh-tag",
+      undefined,
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledTimes(1)
     expect(mocks.prepareXmtpIdentity).toHaveBeenCalledWith(mocks.fakeSecret)
@@ -498,6 +526,56 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({ tag: "used-tag" })
+  })
+
+  it("an unsupported passkey provider surfaces kind-specific steering copy (not a raw error)", async () => {
+    mocks.generate.mockReturnValueOnce(["honk", "goose"])
+    // createAccount rethrows the typed PasskeyCreateError from the passkey layer.
+    mocks.createAccount.mockRejectedValueOnce(
+      new PasskeyCreateError("unsupported-provider", {
+        aaguid: "d548826e-79b4-db40-a3d8-11116f7e8349", // Bitwarden
+        credentialId: "orphan-cred",
+      }),
+    )
+
+    render(<OnboardingScreen />)
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
+
+    await waitFor(() => expect(screen.queryByTestId("welcome-error")).toBeTruthy())
+    const text = screen.getByTestId("welcome-error").textContent ?? ""
+    expect(text).toContain("Bitwarden")
+    expect(text).toContain("iCloud Keychain") // the switch-to-supported steer
+    expect(text).not.toContain("orphan-cred") // credentialId never rendered
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
+  })
+
+  it("on iOS 26.4+, the create flow dispatches a COMBINED create (passkey + security key in one sheet)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      mocks.generate.mockReturnValueOnce(["honk", "goose"])
+      render(<OnboardingScreen />)
+
+      fireEvent.click(screen.getByTestId("lets-go"))
+      fireEvent.click(screen.getByTestId("create-account"))
+
+      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+      // The COMBINED sheet offers both a platform passkey and a security key in
+      // one popup; the chosen authenticator is detected post-ceremony in
+      // useAccount, which gates a security key behind onSecurityKeyDetected.
+      expect(mocks.createAccount).toHaveBeenCalledWith(
+        false,
+        "WEB_AUTHN",
+        expect.any(Function),
+        "@honk-goose",
+        undefined,
+        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
+      )
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
   })
 })
 
@@ -710,6 +788,8 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
   })
 
@@ -736,7 +816,8 @@ describe("OnboardingScreen login flow", () => {
 
     fireEvent.click(screen.getByTestId("lets-go"))
     // Two taps back-to-back: the first advances to creatingAccount, the second
-    // is a no-op (handleCreateAccount only fires while phase === introCreate),
+    // is a no-op (handleCreateAccount only fires while phase === introCreate,
+    // and the synchronous inFlightCreateRef fences a re-entrant startCreationFlow),
     // so exactly one passkey is minted.
     fireEvent.click(screen.getByTestId("create-account"))
     fireEvent.click(screen.getByTestId("create-account"))
@@ -781,10 +862,38 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
     expect(registerCalls()).toHaveLength(1)
     // Off the welcome screen the override is gone — shake resets again.
     expect(mocks.shakeOverride.handler).toBeNull()
+  })
+
+  it("shake-to-create on iOS 26.4+ dispatches a COMBINED create (same as the create flow)", async () => {
+    const original = (Platform as { Version?: unknown }).Version
+    ;(Platform as { Version?: unknown }).Version = "26.4"
+    try {
+      seedSavedAccounts()
+      render(<OnboardingScreen />)
+      await waitFor(() => expect(screen.getByTestId("account-honk-goose")).toBeTruthy())
+
+      await act(async () => {
+        mocks.shakeOverride.handler?.()
+      })
+
+      await waitFor(() => expect(screen.getByTestId("onboarding-tutorial")).toBeTruthy())
+      expect(mocks.createAccount).toHaveBeenCalledWith(
+        false,
+        "WEB_AUTHN",
+        expect.any(Function),
+        "@honk-goose",
+        undefined,
+        { mode: "combined", onSecurityKeyDetected: expect.any(Function) },
+      )
+    } finally {
+      ;(Platform as { Version?: unknown }).Version = original
+    }
   })
 
   it("shake-to-create also works while the account picker is open", async () => {
@@ -807,6 +916,8 @@ describe("OnboardingScreen login flow", () => {
       "WEB_AUTHN",
       expect.any(Function),
       "@honk-goose",
+      undefined,
+      { mode: "platform", onSecurityKeyDetected: expect.any(Function) },
     )
   })
 
