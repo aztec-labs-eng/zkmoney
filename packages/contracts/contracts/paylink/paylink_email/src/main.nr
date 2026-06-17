@@ -3,43 +3,53 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::{external, initializer}, storage::storage},
+        macros::{functions::{external, initializer, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::{FromField, ToField}},
-        state_vars::{SinglePrivateImmutable, StateVariable},
+        state_vars::{PublicImmutable, SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
 
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(
-        0x0647a30e900e46490da5a6b09336edb7dd9ab129d9bd7964875798cc17843241,
-    );
-    global VKEY_HASH: Field = 0x087857df6c96ea020aa19605c76973fab235c0b3622087821fe2de8b126649da;
-
-    // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
+    // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name).
+    // VKEY_SIZE stays 115 after the ULT-79 circuit change (measured: VK length unchanged).
     global VKEY_SIZE: u32 = 115;
     global PROOF_SIZE: u32 = 500;
     global HONK_IDENTIFIER: u32 = 6;
-    global VKEY_HASH_SEP: u32 = 115;
 
     use std::verify_proof_with_type;
 
-    use email_registry::EmailRegistry;
+    use oidc_key_registry::OidcKeyRegistry;
     use paylink_note::{execute_claim, execute_refund, pack_data, PaylinkNote, transfer};
     use poseidon::poseidon2::Poseidon2;
     use public_checks::utils::privately_check_timestamp;
 
     #[storage]
     struct Storage<Context> {
+        // MUST stay the first storage field so the note keeps storage slot 1
+        // (PaylinkService.PAYLINK_NOTE_STORAGE_SLOT = 1n, used by isPaylinkClaimed).
         paylink_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
+        // Per-paylink binding (ULT-79): the OidcKeyRegistry and zkJWT vkey this paylink trusts.
+        // Set once at deposit, read at claim. PublicImmutable so the private claim can read them,
+        // and so they fold into the contract's initializationHash (binding the escrow address to a
+        // specific registry + circuit version). Declared AFTER the note to preserve slot 1.
+        oidc_key_registry: PublicImmutable<AztecAddress, Context>,
+        vkey_hash: PublicImmutable<Field, Context>,
     }
 
     // =============================================
-    // DEPOSIT (identical to paylink_email)
+    // DEPOSIT
     // =============================================
 
     #[external("private")]
     #[initializer]
-    fn deposit(amount: u128, emailhash: Field, from_claimable: u64, until_claimable: u64) {
+    fn deposit(
+        amount: u128,
+        oidc_key_registry: AztecAddress,
+        vkey_hash: Field,
+        emailhash: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+    ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
@@ -50,7 +60,19 @@ pub contract PaylinkEmail {
             MessageDelivery.OFFCHAIN,
         );
 
+        // Persist the per-paylink registry + vkey binding. Public state can't be written directly
+        // from a private initializer, so enqueue an only-self public call (mirrors the prior
+        // EmailRegistry enqueue_self pattern).
+        self.enqueue_self._init_config(oidc_key_registry, vkey_hash);
+
         transfer(sender, self.address, amount, self.context);
+    }
+
+    #[external("public")]
+    #[only_self]
+    fn _init_config(oidc_key_registry: AztecAddress, vkey_hash: Field) {
+        self.storage.oidc_key_registry.initialize(oidc_key_registry);
+        self.storage.vkey_hash.initialize(vkey_hash);
     }
 
     // =============================================
@@ -59,12 +81,11 @@ pub contract PaylinkEmail {
 
     /// Claim using a pre-generated UltraHonk proof of the zkJWT circuit.
     ///
-    /// The proof was generated off-device (or on mobile via bb-rn.js) from the
-    /// standalone zkJWT bin circuit. Public outputs from the proof:
-    ///   [caller, email_hash, pre_email_hash, aud_hash, iat_as_field, jwk_id]
+    /// Public outputs from the proof (ULT-79: 7 fields, h_iss appended at index 6):
+    ///   [caller, email_hash, pre_email_hash, aud_hash, iat_as_field, jwk_id, h_iss]
     ///
-    /// This avoids running the expensive JWT verification (RSA + SHA256 + JSON
-    /// parsing + base64 decode) inside the contract, and allows proof caching.
+    /// The vkey hash and registry address are read from the per-paylink binding set at deposit, so
+    /// a claimer cannot substitute a different circuit or a malicious registry.
     #[external("private")]
     fn claim(
         zkjwt_vkey: [Field; VKEY_SIZE],
@@ -75,18 +96,20 @@ pub contract PaylinkEmail {
         aud_hash: Field,
         iat: Field,
         jwk_id: Field,
+        h_iss: Field,
     ) {
         let sender = self.msg_sender();
 
         // Bind proof to caller - prevent proof transfer between addresses
         assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
 
-        // Recursively verify the zkJWT proof
+        // Recursively verify the zkJWT proof against the vkey this paylink was bound to at deposit.
+        let vkey_hash = self.storage.vkey_hash.read();
         verify_proof_with_type(
             zkjwt_vkey,
             zkjwt_proof,
-            [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id],
-            VKEY_HASH,
+            [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
+            vkey_hash,
             HONK_IDENTIFIER,
         );
 
@@ -103,14 +126,15 @@ pub contract PaylinkEmail {
             self.context,
         );
 
-        // Verify aud + jwk_id against on-chain registry
-        EmailRegistry::at(EMAIL_REGISTRY_ADDRESS)
-            .assert_aud_and_jwk_id(aud_hash, jwk_id)
+        // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation.
+        let registry = self.storage.oidc_key_registry.read();
+        OidcKeyRegistry::at(registry)
+            .assert_valid(h_iss, aud_hash, jwk_id)
             .enqueue_view_incognito(self.context);
     }
 
     // =============================================
-    // REFUND (identical to paylink_email)
+    // REFUND
     // =============================================
 
     #[external("private")]
@@ -130,5 +154,4 @@ pub contract PaylinkEmail {
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }
-
 }
