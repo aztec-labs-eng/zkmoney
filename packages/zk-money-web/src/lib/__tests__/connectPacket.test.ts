@@ -1,197 +1,102 @@
 import { describe, it, expect } from "vitest"
-import {
-  parseConnectLink,
-  isSupportedConnectVersion,
-  parseConnectPayload,
-  classifyConnectPayload,
-  type ConnectPayload,
-} from "../connectPacket"
+import { parseConnectLink, isSupportedHere, classifyConnectPayload } from "../connectPacket"
+import type { HandshakeInlinePacket } from "../handshakeInlineCodec"
 
-const ADDR = "0x3333333333333333333333333333333333333333"
-const ADDR_CHECKSUMMED = "0x3333333333333333333333333333333333333333"
+const ADDR = "0x3333333333333333333333333333333333333333" as const
 
-describe("parseConnectLink", () => {
-  it("parses /connect#handle.key", () => {
-    expect(parseConnectLink("/connect", "#h4ndle.k3y")).toEqual({
-      handle: "h4ndle",
-      key: "k3y",
+function packet(over: Partial<HandshakeInlinePacket> = {}): HandshakeInlinePacket {
+  return {
+    version: "1.0:testnet",
+    kind: "handshake",
+    xmtpHandle: "0x1111111111111111111111111111111111111111",
+    uuid: "01234567-89ab-4def-8123-456789abcdef",
+    ...over,
+  }
+}
+
+describe("parseConnectLink (single base64url token)", () => {
+  it("parses /connect#<token>", () => {
+    expect(parseConnectLink("/connect", "#aGVsbG8-_world")).toEqual({
+      packet: "aGVsbG8-_world",
       isRequest: false,
     })
   })
 
-  it("parses /request#handle.key with isRequest=true", () => {
-    expect(parseConnectLink("/request", "#h4ndle.k3y")).toEqual({
-      handle: "h4ndle",
-      key: "k3y",
+  it("parses /request#<token> with isRequest=true", () => {
+    expect(parseConnectLink("/request", "#aGVsbG8")).toEqual({
+      packet: "aGVsbG8",
       isRequest: true,
     })
   })
 
   it("tolerates one trailing slash", () => {
-    expect(parseConnectLink("/connect/", "#h.k")).toEqual({
-      handle: "h",
-      key: "k",
-      isRequest: false,
-    })
-  })
-
-  it("splits the fragment on the FIRST dot only", () => {
-    // The key token itself must be dot-free, so a second dot is invalid.
-    expect(parseConnectLink("/connect", "#h.k.x")).toBeNull()
+    expect(parseConnectLink("/connect/", "#abc")).toEqual({ packet: "abc", isRequest: false })
   })
 
   it.each([
-    ["nested path", "/x/connect", "#h.k"],
-    ["mixed case path", "/Connect", "#h.k"],
-    ["unrelated path", "/about", "#h.k"],
-    ["root path", "/", "#h.k"],
+    ["nested path", "/x/connect", "#abc"],
+    ["mixed case path", "/Connect", "#abc"],
+    ["unrelated path", "/about", "#abc"],
+    ["root path", "/", "#abc"],
     ["no hash", "/connect", ""],
     ["bare hash", "/connect", "#"],
-    ["fragment without a dot", "/connect", "#handleonly"],
-    ["leading dot (empty handle)", "/connect", "#.key"],
-    ["trailing dot (empty key)", "/connect", "#handle."],
-    ["handle with illegal chars", "/connect", "#han$dle.key"],
-    ["key with illegal chars", "/connect", "#handle.ke!y"],
+    ["fragment with a dot (old handle.key shape)", "/connect", "#h4ndle.k3y"],
+    ["fragment with illegal chars", "/connect", "#ab$cd"],
+    ["fragment with a slash", "/connect", "#ab/cd"],
   ])("rejects %s", (_name, pathname, hash) => {
     expect(parseConnectLink(pathname, hash)).toBeNull()
   })
 })
 
-describe("isSupportedConnectVersion", () => {
+describe("isSupportedHere (format AND chain)", () => {
   it.each([
     ["1.0:testnet", "testnet", true],
     ["1.0:mainnet", "testnet", false], // chain mismatch — cross-chain packet
     ["1.0", "testnet", false], // chain-less
-    ["1.0:testnet:extra", "testnet", false], // extra segments — outside the {format}:{chain} contract
+    ["1.0:testnet:extra", "testnet", false], // extra segments
     ["2.0:testnet", "testnet", false], // future format
     ["1.1:testnet", "testnet", false],
     ["", "testnet", false],
     ["1.0:sandbox", "sandbox", true],
   ])("(%s, %s) -> %s", (version, network, expected) => {
-    expect(isSupportedConnectVersion(version, network)).toBe(expected)
+    expect(isSupportedHere(version, network)).toBe(expected)
   })
 })
 
-describe("parseConnectPayload (fail-closed)", () => {
-  it("accepts a minimal {version} payload with no address", () => {
-    expect(parseConnectPayload({ version: "1.0:testnet" })).toEqual({
-      ok: true,
-      payload: { version: "1.0:testnet" },
-    })
-  })
-
-  it("accepts and checksums a valid stealthAddress; passes amount + memo through", () => {
-    const r = parseConnectPayload({
-      version: "1.0:testnet",
-      stealthAddress: ADDR,
-      amount: "1000000",
-      memo: "lunch",
-    })
-    expect(r).toEqual({
-      ok: true,
-      payload: {
-        version: "1.0:testnet",
-        stealthAddress: ADDR_CHECKSUMMED,
-        amount: "1000000",
-        memo: "lunch",
-      },
-    })
-  })
-
-  it("strips non-receive fields (xmtpHandle, l2Address, uuid, time) — R6", () => {
-    const r = parseConnectPayload({
-      version: "1.0:testnet",
-      stealthAddress: ADDR,
-      xmtpHandle: "0x1111111111111111111111111111111111111111",
-      l2Address: "0x" + "1".repeat(64),
-      uuid: "u",
-      time: 1,
-    })
-    expect(r.ok).toBe(true)
-    if (r.ok) {
-      expect(r.payload).not.toHaveProperty("xmtpHandle")
-      expect(r.payload).not.toHaveProperty("l2Address")
-      expect(r.payload).not.toHaveProperty("uuid")
-      expect(r.payload).not.toHaveProperty("time")
-    }
-  })
-
-  it("accepts amount '0' and a 78-digit max-uint256 amount", () => {
-    const max = (2n ** 256n - 1n).toString() // 78 digits
-    expect(parseConnectPayload({ version: "1.0:testnet", amount: "0" }).ok).toBe(true)
-    expect(parseConnectPayload({ version: "1.0:testnet", amount: max }).ok).toBe(true)
-  })
-
-  it.each([
-    ["missing version", {}],
-    ["empty version", { version: "" }],
-    ["non-string version", { version: 1 }],
-    ["null payload", null],
-    ["array payload", []],
-    ["string payload", "hi"],
-    ["invalid stealthAddress", { version: "1.0:testnet", stealthAddress: "0x123" }],
-    ["null stealthAddress", { version: "1.0:testnet", stealthAddress: null }],
-    ["decimal amount", { version: "1.0:testnet", amount: "1.5" }],
-    ["negative amount", { version: "1.0:testnet", amount: "-1" }],
-    ["hex amount", { version: "1.0:testnet", amount: "0x1" }],
-    ["leading-zeros amount", { version: "1.0:testnet", amount: "007" }],
-    ["numeric amount", { version: "1.0:testnet", amount: 5 }],
-    ["79-digit amount", { version: "1.0:testnet", amount: "9".repeat(79) }],
-    ["uint256 overflow amount", { version: "1.0:testnet", amount: (2n ** 256n).toString() }],
-    ["memo over 500 chars", { version: "1.0:testnet", memo: "x".repeat(501) }],
-    ["non-string memo", { version: "1.0:testnet", memo: 7 }],
-  ])("rejects %s", (_name, json) => {
-    expect(parseConnectPayload(json)).toEqual({ ok: false })
-  })
-})
-
-describe("classifyConnectPayload", () => {
+describe("classifyConnectPayload (name-less only)", () => {
   const NETWORK = "testnet"
-  const base: ConnectPayload = { version: "1.0:testnet" }
-  const withAddr: ConnectPayload = { ...base, stealthAddress: ADDR_CHECKSUMMED }
-  const withAddrAmount: ConnectPayload = { ...withAddr, amount: "42" }
 
-  function classify(payload: ConnectPayload, hasName: boolean, isRequest: boolean) {
-    return classifyConnectPayload(payload, { hasName, isRequest, network: NETWORK })
+  function classify(p: HandshakeInlinePacket, isRequest = false) {
+    return classifyConnectPayload(p, { isRequest, network: NETWORK })
   }
 
-  it("/request + addr + amount -> embedded(+amount), named or name-less", () => {
-    for (const hasName of [true, false]) {
-      expect(classify(withAddrAmount, hasName, true)).toEqual({
-        kind: "embedded",
-        stealthAddress: ADDR_CHECKSUMMED,
-        amount: "42",
-      })
-    }
-  })
-
-  it("/connect + addr + named -> gateway (fresh per-visit address wins)", () => {
-    expect(classify(withAddr, true, false)).toEqual({ kind: "gateway" })
-  })
-
-  it("/connect + addr + name-less -> embedded with NO amount even if the blob carries one", () => {
-    expect(classify(withAddrAmount, false, false)).toEqual({
+  it("supported version + stealthAddress -> embedded", () => {
+    expect(classify(packet({ stealthAddress: ADDR }))).toEqual({
       kind: "embedded",
-      stealthAddress: ADDR_CHECKSUMMED,
+      stealthAddress: ADDR,
     })
   })
 
-  it("no addr -> gateway (named) / download (name-less), both link kinds", () => {
-    for (const isRequest of [true, false]) {
-      expect(classify(base, true, isRequest)).toEqual({ kind: "gateway" })
-      expect(classify(base, false, isRequest)).toEqual({ kind: "download" })
-    }
+  it("embedded for both /connect and /request when an address is present", () => {
+    expect(classify(packet({ stealthAddress: ADDR }), true)).toEqual({
+      kind: "embedded",
+      stealthAddress: ADDR,
+    })
   })
 
-  it("unsupported format + addr -> degrades to gateway/download, amount dropped", () => {
-    const future: ConnectPayload = { ...withAddrAmount, version: "2.0:testnet" }
-    expect(classify(future, true, true)).toEqual({ kind: "gateway" })
-    expect(classify(future, false, true)).toEqual({ kind: "download" })
+  it("no stealthAddress -> download", () => {
+    expect(classify(packet())).toEqual({ kind: "download" })
   })
 
-  it("chain mismatch + addr -> degrades (never renders a cross-chain address)", () => {
-    const crossChain: ConnectPayload = { ...withAddrAmount, version: "1.0:mainnet" }
-    expect(classify(crossChain, true, true)).toEqual({ kind: "gateway" })
-    expect(classify(crossChain, false, true)).toEqual({ kind: "download" })
+  it("unsupported format + address -> download", () => {
+    expect(classify(packet({ version: "2.0:testnet", stealthAddress: ADDR }))).toEqual({
+      kind: "download",
+    })
+  })
+
+  it("chain mismatch + address -> download (never renders a cross-chain address)", () => {
+    expect(classify(packet({ version: "1.0:mainnet", stealthAddress: ADDR }))).toEqual({
+      kind: "download",
+    })
   })
 })

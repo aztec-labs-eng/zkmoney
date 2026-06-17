@@ -5,10 +5,12 @@ import { App, type AppDeps } from "../App"
 const TOKEN = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd"
 const DEPOSIT = "0x2222222222222222222222222222222222222222"
 const EMBEDDED = "0x3333333333333333333333333333333333333333"
+// A valid inline packet token (base64url, dot-free). The codec is stubbed via
+// the injected resolveConnect, so the bytes need not decode to anything real.
+const PACKET = "cGFja2V0LXRva2Vu"
 
 const config: AppDeps["config"] = {
   gatewayUrl: "https://ens.dev.zk.money",
-  paylinkStorageUrl: "https://paylink.dev.zk.money",
   baseDomain: "dev.zk.money",
   network: "testnet",
   chainId: 11155111,
@@ -22,7 +24,8 @@ function deps(over: Partial<AppDeps> = {}): AppDeps {
     pathname: "/",
     hash: "",
     resolve: vi.fn().mockResolvedValue({ kind: "ok", depositAddress: DEPOSIT }),
-    resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }),
+    // resolveConnect is SYNCHRONOUS under serverless v2 (offline decode).
+    resolveConnect: vi.fn().mockReturnValue({ kind: "download" }) as never,
     ...over,
   }
 }
@@ -92,12 +95,10 @@ describe("App state machine (subdomain → gateway path)", () => {
 })
 
 describe("App state machine (/connect packet path)", () => {
-  const connectLink = { pathname: "/connect", hash: "#h4ndle.k3y" }
+  const connectLink = { pathname: "/connect", hash: `#${PACKET}` }
 
   it("name-less /connect -> embedded success: handle-free render with the from-link hint", async () => {
-    const resolveConnect = vi
-      .fn()
-      .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED })
+    const resolveConnect = vi.fn().mockReturnValue({ kind: "embedded", stealthAddress: EMBEDDED })
     render(
       <App
         deps={deps({
@@ -115,29 +116,23 @@ describe("App state machine (/connect packet path)", () => {
       `ethereum:${TOKEN}@11155111/transfer?address=${EMBEDDED}`,
     )
     expect(screen.getByTestId("from-link-hint")).toHaveTextContent(/provided by this link/i)
-    // R6: neither the paylink handle nor any zk.money identity is shown.
-    expect(screen.queryByText(/h4ndle/)).toBeNull()
+    // R6: no zk.money identity is shown.
     expect(screen.queryByText(/@.*\.zk\.money/)).toBeNull()
     expect(resolveConnect).toHaveBeenCalledWith({
-      paylinkUrl: config.paylinkStorageUrl,
-      handle: "h4ndle",
-      key: "k3y",
-      hasName: false,
+      packet: PACKET,
       isRequest: false,
       network: "testnet",
     })
   })
 
-  it("strips the fragment (decryption key) from the URL after an embedded success", async () => {
+  it("strips the fragment from the URL after an embedded success", async () => {
     const replaceState = vi.spyOn(window.history, "replaceState")
     render(
       <App
         deps={deps({
           ...connectLink,
           hostname: "dev.zk.money",
-          resolveConnect: vi
-            .fn()
-            .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED }) as never,
+          resolveConnect: vi.fn().mockReturnValue({ kind: "embedded", stealthAddress: EMBEDDED }) as never,
         })}
       />,
     )
@@ -148,14 +143,14 @@ describe("App state machine (/connect packet path)", () => {
 
   it.each([
     ["named /connect (gateway mode)", { ...connectLink, hostname: "alice.dev.zk.money" }],
-    ["/request (dormant)", { pathname: "/request", hash: "#h4ndle.k3y", hostname: "dev.zk.money" }],
-  ])("strips the fragment on %s — every link-bearing mode, not just embedded success", async (_name, over) => {
+    ["/request (dormant)", { pathname: "/request", hash: `#${PACKET}`, hostname: "dev.zk.money" }],
+  ])("strips the fragment on %s — every link-bearing mode", async (_name, over) => {
     const replaceState = vi.spyOn(window.history, "replaceState")
     render(
       <App
         deps={deps({
           ...over,
-          resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }) as never,
+          resolveConnect: vi.fn().mockReturnValue({ kind: "download" }) as never,
         })}
       />,
     )
@@ -163,14 +158,14 @@ describe("App state machine (/connect packet path)", () => {
     replaceState.mockRestore()
   })
 
-  it("strips the fragment on a name-less download/used/error outcome too", async () => {
+  it("strips the fragment on a name-less download/error outcome too", async () => {
     const replaceState = vi.spyOn(window.history, "replaceState")
     render(
       <App
         deps={deps({
           ...connectLink,
           hostname: "dev.zk.money",
-          resolveConnect: vi.fn().mockResolvedValue({ kind: "error" }) as never,
+          resolveConnect: vi.fn().mockReturnValue({ kind: "error" }) as never,
         })}
       />,
     )
@@ -181,9 +176,7 @@ describe("App state machine (/connect packet path)", () => {
 
   it("an invalid (too-short) subdomain with a valid /connect link is treated name-less", async () => {
     const resolve = vi.fn()
-    const resolveConnect = vi
-      .fn()
-      .mockResolvedValue({ kind: "embedded", stealthAddress: EMBEDDED })
+    const resolveConnect = vi.fn().mockReturnValue({ kind: "embedded", stealthAddress: EMBEDDED })
     render(
       <App
         deps={deps({
@@ -196,14 +189,14 @@ describe("App state machine (/connect packet path)", () => {
     )
     await screen.findByTestId("stealth-qr")
     expect(resolve).not.toHaveBeenCalled()
-    expect(resolveConnect).toHaveBeenCalledWith(expect.objectContaining({ hasName: false }))
+    expect(resolveConnect).toHaveBeenCalledWith(expect.objectContaining({ packet: PACKET }))
   })
 
   it("retry on a connect error re-invokes resolveConnect (the stripped fragment doesn't break it)", async () => {
     const resolveConnect = vi
       .fn()
-      .mockResolvedValueOnce({ kind: "error" })
-      .mockResolvedValueOnce({ kind: "embedded", stealthAddress: EMBEDDED })
+      .mockReturnValueOnce({ kind: "error" })
+      .mockReturnValueOnce({ kind: "embedded", stealthAddress: EMBEDDED })
     render(
       <App
         deps={deps({
@@ -216,12 +209,10 @@ describe("App state machine (/connect packet path)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /try again/i }))
     expect(await screen.findByTestId("stealth-qr")).toBeInTheDocument()
     expect(resolveConnect).toHaveBeenCalledTimes(2)
-    expect(resolveConnect).toHaveBeenLastCalledWith(
-      expect.objectContaining({ handle: "h4ndle", key: "k3y" }),
-    )
+    expect(resolveConnect).toHaveBeenLastCalledWith(expect.objectContaining({ packet: PACKET }))
   })
 
-  it("named /connect -> gateway for the name WITHOUT decrypting the packet (D2)", async () => {
+  it("named /connect -> gateway for the name WITHOUT decoding the packet (D2)", async () => {
     const resolve = vi.fn().mockResolvedValue({ kind: "ok", depositAddress: DEPOSIT })
     const resolveConnect = vi.fn()
     render(
@@ -250,7 +241,7 @@ describe("App state machine (/connect packet path)", () => {
           ...connectLink,
           hostname: "dev.zk.money",
           resolve: resolve as never,
-          resolveConnect: vi.fn().mockResolvedValue({ kind: "download" }) as never,
+          resolveConnect: vi.fn().mockReturnValue({ kind: "download" }) as never,
         })}
       />,
     )
@@ -260,41 +251,27 @@ describe("App state machine (/connect packet path)", () => {
     expect(resolve).not.toHaveBeenCalled()
   })
 
-  it("name-less /connect -> used: non-retriable 'used or expired' state", async () => {
-    render(
-      <App
-        deps={deps({
-          ...connectLink,
-          hostname: "dev.zk.money",
-          resolveConnect: vi.fn().mockResolvedValue({ kind: "used" }) as never,
-        })}
-      />,
-    )
-    expect(await screen.findByText(/used or expired/i)).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: /try again/i })).toBeNull()
-  })
-
   it("name-less /connect -> error: retriable error state", async () => {
     render(
       <App
         deps={deps({
           ...connectLink,
           hostname: "dev.zk.money",
-          resolveConnect: vi.fn().mockResolvedValue({ kind: "error" }) as never,
+          resolveConnect: vi.fn().mockReturnValue({ kind: "error" }) as never,
         })}
       />,
     )
     expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument()
   })
 
-  it("/request -> graceful 'opens in the app' state without fetching or decrypting (D7 dormant)", async () => {
+  it("/request -> graceful 'opens in the app' state without decoding (D7 dormant)", async () => {
     const resolve = vi.fn()
     const resolveConnect = vi.fn()
     render(
       <App
         deps={deps({
           pathname: "/request",
-          hash: "#h4ndle.k3y",
+          hash: `#${PACKET}`,
           hostname: "alice.dev.zk.money",
           resolve: resolve as never,
           resolveConnect: resolveConnect as never,
@@ -306,13 +283,13 @@ describe("App state machine (/connect packet path)", () => {
     expect(resolveConnect).not.toHaveBeenCalled()
   })
 
-  it("a malformed connect fragment falls through to the subdomain path", async () => {
+  it("a malformed connect fragment (contains a dot) falls through to the subdomain path", async () => {
     const resolveConnect = vi.fn()
     render(
       <App
         deps={deps({
           pathname: "/connect",
-          hash: "#no-dot-fragment",
+          hash: "#has.dot",
           hostname: "alice.dev.zk.money",
           resolveConnect: resolveConnect as never,
         })}

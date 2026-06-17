@@ -29,7 +29,6 @@ export function assertChainMatchesNetwork(network: string, chainId: number): voi
 
 export interface AppConfig {
   gatewayUrl: string
-  paylinkStorageUrl: string
   baseDomain: string
   network: string
   chainId: number
@@ -49,7 +48,6 @@ export function loadConfig(env: Record<string, string | undefined>): AppConfig {
 
   return {
     gatewayUrl: required(env.VITE_GATEWAY_URL, "VITE_GATEWAY_URL"),
-    paylinkStorageUrl: required(env.VITE_PAYLINK_STORAGE_URL, "VITE_PAYLINK_STORAGE_URL"),
     baseDomain: required(env.VITE_BASE_DOMAIN, "VITE_BASE_DOMAIN"),
     network,
     chainId,

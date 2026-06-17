@@ -35,9 +35,11 @@ function buildDefaultDeps(): AppDeps {
 }
 
 /**
- * Drop the decryption key from the URL bar + session history once it has done
- * its job. The key only ever lives in the fragment (never sent to any server);
- * this keeps it out of shoulder-surfing range and browser history too.
+ * Drop the handshake packet from the URL bar + session history once it has been
+ * parsed. Under serverless v2 the fragment is a PUBLIC plaintext packet (it
+ * rides openly in the shared QR/link), so this is cosmetic tidiness — not a
+ * confidentiality measure. The packet is captured in `init`, so retry keeps
+ * working after the strip.
  */
 function stripFragment() {
   try {
@@ -51,7 +53,7 @@ type SuccessData = {
   depositAddress: `0x${string}`
   token: `0x${string}`
   chainId: number
-  /** True when the address came out of the link's encrypted packet (D8 hint). */
+  /** True when the address came out of the link's inline packet (D8 hint). */
   addressFromLink?: boolean
 }
 
@@ -59,7 +61,6 @@ type View =
   | { kind: "loading"; handle: string | null }
   | { kind: "success"; handle: string | null; data: SuccessData }
   | { kind: "not_found"; handle: string | null }
-  | { kind: "used" }
   | { kind: "download"; message: string }
   | { kind: "error"; handle: string | null; configError?: boolean }
 
@@ -74,8 +75,8 @@ type View =
  *     `/connect#…` packet. A named contact link deliberately IGNORES the
  *     packet and asks the gateway for a fresh per-visit address (plan D2 —
  *     unlinkability beats the packet's reusable embedded address).
- *   - `connect`  — a name-less `/connect#…` link: the packet is the only
- *     payable identity, so fetch + decrypt it. (A subdomain label that fails
+ *   - `connect`  — a name-less `/connect#…` link: the inline packet is the only
+ *     payable identity, so decode it offline (no server). (A subdomain label that fails
  *     validateTag also lands here — there's no resolvable name to fall back
  *     to, so it's treated name-less, per the plan's review hardening.)
  *   - `none`     — no name, no packet: not receiving.
@@ -164,46 +165,35 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
         }
       })
     } else if (mode.kind === "connect") {
-      setView({ kind: "loading", handle: null })
-
-      d.resolveConnect({
-        paylinkUrl: config.paylinkStorageUrl,
-        handle: mode.link.handle,
-        key: mode.link.key,
-        // Mode selection guarantees both of these for the connect arm (a
-        // request link became mode "request"; a valid tag became "gateway"),
-        // but derive them anyway so the invariants live in one place.
-        hasName: false,
+      // Serverless v2: decode the inline packet synchronously (no fetch, no
+      // decrypt). A named link never reaches here — it became mode "gateway" —
+      // so resolveConnect is name-less only (embedded / download / error).
+      const r = d.resolveConnect({
+        packet: mode.link.packet,
         isRequest: mode.link.isRequest,
         network: config.network,
-      }).then((r) => {
-        if (cancelled) return
-        if (r.kind === "embedded") {
-          setView({
-            kind: "success",
-            handle: null, // R6: never surface the paylink handle as an identity
-            data: {
-              depositAddress: r.stealthAddress,
-              token: config.tokenAddress,
-              chainId: config.chainId,
-              addressFromLink: true,
-            },
-          })
-        } else if (r.kind === "used") {
-          setView({ kind: "used" })
-        } else if (r.kind === "error") {
-          setView({ kind: "error", handle: null })
-        } else {
-          // "download" — a valid packet with nothing payable on the web. The
-          // only other kind, "gateway", is unreachable with hasName: false
-          // (both the classifier and resolveConnect produce it only for named
-          // links) and degrades identically if that invariant ever breaks.
-          setView({
-            kind: "download",
-            message: "This link opens in the Obsidion app. Get the app to connect privately.",
-          })
-        }
       })
+      if (r.kind === "embedded") {
+        setView({
+          kind: "success",
+          handle: null, // R6: never surface a connection identity
+          data: {
+            depositAddress: r.stealthAddress,
+            token: config.tokenAddress,
+            chainId: config.chainId,
+            addressFromLink: true,
+          },
+        })
+      } else if (r.kind === "error") {
+        setView({ kind: "error", handle: null })
+      } else {
+        // "download" — a valid packet with nothing payable on the web (no
+        // stealthAddress, or a cross-chain / unsupported version).
+        setView({
+          kind: "download",
+          message: "This link opens in the Obsidion app. Get the app to connect privately.",
+        })
+      }
     }
 
     return () => {
@@ -238,13 +228,6 @@ export function App({ deps }: { deps?: AppDeps } = {}) {
       )}
 
       {view.kind === "not_found" && <NotFound handle={view.handle} />}
-
-      {view.kind === "used" && (
-        <ErrorState
-          title="Link already used or expired"
-          message="Each payment link works once. Ask for a fresh link, or get Obsidion to receive directly."
-        />
-      )}
 
       {view.kind === "download" && (
         <section className="state">

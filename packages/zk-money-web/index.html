@@ -9,15 +9,15 @@
       `frame-ancestors` / `X-Frame-Options` are header-only — browsers ignore
       them in <meta>, so clickjacking protection lives at the edge, not here.
       This meta CSP is the dev / defense-in-depth baseline; `connect-src` is
-      widened to the gateway origin (the token + chainId now come from the
-      signed gateway response, so no separate registry fetch) and the
-      paylinkStorage origin (the /connect#handle.key blob fetch) via Vite HTML
-      env replacement (see connect-src below). The edge CSP in
-      iac/modules/spa-site needs the same two origins.
+      widened to the gateway origin (the token + chainId come from the signed
+      gateway response, so no separate registry fetch) via Vite HTML env
+      replacement (see connect-src below). Serverless v2 needs no paylinkStorage
+      origin — the /connect packet rides inline in the link and is decoded
+      offline. The edge CSP in iac/modules/spa-site needs the same gateway origin.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL% %VITE_PAYLINK_STORAGE_URL%; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' %VITE_GATEWAY_URL%; base-uri 'self'; form-action 'none'"
     />
     <title>Pay privately with zk.money</title>
     <!--

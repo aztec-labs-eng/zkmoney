@@ -10,10 +10,10 @@ import { buildErc20TransferUriWithoutAmount } from "../lib/eip681"
  * handle, or app connection (plan R10/R6).
  *
  * `handle` is absent for a name-less `/connect#…` link: the recipient has no
- * subdomain, and the paylink handle must never be surfaced as an identity.
- * `addressFromLink` marks an address read from the link's encrypted packet
- * (rather than minted by the gateway) — the hint names that property honestly;
- * the AEAD path is not weaker than the gateway path (plan D8).
+ * subdomain, and no connection identity is ever surfaced.
+ * `addressFromLink` marks an address read from the link's inline packet (rather
+ * than minted by the gateway) — the hint names that property honestly so the
+ * user can see the address came from the link they opened (plan D8).
  */
 export function ReceiveCard({
   handle,

@@ -2,30 +2,32 @@
 
 The static `{name}.zk.money` page: resolves a tag to a fresh L1 stealth deposit
 address (via the ens-gateway) and renders it as an EIP-681 QR any Ethereum
-wallet can pay. Also reads `/connect#<handle>.<key>` handshake links: the page
-fetches the encrypted connect packet from paylinkStorage by `handle`, decrypts
-it in the browser with the fragment `key` (which never leaves the URL bar), and
-— for a name-less link — renders the packet's embedded stealth address.
+wallet can pay. Also reads serverless `/connect#<base64url-cbor>` handshake
+links: the WHOLE handshake packet rides inline in the link fragment as plaintext
+base64url-CBOR, so the page decodes it offline (no server, no decryption) and —
+for a name-less link — renders the packet's embedded stealth address.
 Receive-only — no L2 address, XMTP handle, or app-connection surface.
 Standalone Vite + React SPA (zero `@obsidion/*` deps, no `api/` dir).
 
-## Connect-packet behavior (`/connect#<handle>.<key>`)
+## Connect-packet behavior (`/connect#<base64url-cbor>`)
 
 | link | packet | result |
 |------|--------|--------|
-| `{name}.zk.money/connect#…` | (not decrypted) | gateway — a fresh per-visit address for `{name}` beats the packet's reusable one for unlinkability |
+| `{name}.zk.money/connect#…` | (not decoded) | gateway — a fresh per-visit address for `{name}` beats the packet's embedded one for unlinkability |
 | `zk.money/connect#…` (name-less) | embedded `stealthAddress`, supported version | embedded address, rendered with an **"address provided by this link"** hint (it came from the packet, not the registry) |
 | `zk.money/connect#…` | valid packet, nothing payable on the web | "open in the app" state |
-| `zk.money/connect#…` | 404 (redeemed/expired) | "link already used or expired" (single-use lifecycle, non-retriable) |
-| `zk.money/connect#…` | tampered / undecryptable / malformed | fail-closed error |
-| `…/request#…` | — | **dormant**: a graceful "opens in the Obsidion app" state until the sharer side mints `/request` links (the amount + named-embedded surfaces ship with that workstream) |
+| `zk.money/connect#…` | malformed / forged / oversized | fail-closed error (retriable) |
+| `…/request#…` | — | **dormant**: a graceful "opens in the Obsidion app" state until the sharer side mints `/request` links |
 
-The decrypt is a lockstep port of the SDK's `HandshakeConnectService` scheme
-(AES-256-GCM, HKDF-SHA256), pinned by an SDK-produced golden vector — see
-`src/lib/connectCrypto.ts`. A supported packet version must match BOTH the
-format (`1.0`) and this page's `VITE_NETWORK` (a cross-chain packet degrades
-rather than soliciting payment on the wrong chain). After a successful decrypt
-the fragment (the decryption key) is stripped from the URL/history.
+The inline codec (`src/lib/handshakeInlineCodec.ts`) is a **decode-only mirror**
+of the canonical `@obsidion/front-core` codec — duplicated, not imported,
+because this SPA is intentionally `@obsidion`/`@aztec`-dependency-free. It is the
+THIRD copy (front-core ↔ `xmtp-bot` ↔ here); all three are pinned to one shared
+golden-vector fixture, so **change one, change all three**. A supported packet
+version must match BOTH the format (`1.0`) and this page's `VITE_NETWORK` (a
+cross-chain packet degrades rather than soliciting payment on the wrong chain).
+The fragment is a public plaintext packet, so stripping it from the URL after
+parse is cosmetic, not a confidentiality measure.
 
 ## Config (`.env`, build-time)
 
@@ -34,7 +36,6 @@ Copy `.env.example`. All vars are required:
 | Var | Meaning |
 |-----|---------|
 | `VITE_GATEWAY_URL` | ens-gateway base URL (e.g. `http://localhost:5030`, `https://ens.dev.zk.money`) |
-| `VITE_PAYLINK_STORAGE_URL` | paylinkStorage base URL (e.g. `http://localhost:5020`) — the connect-blob store behind `/connect#…` links |
 | `VITE_BASE_DOMAIN` | base domain; `{name}` is the label before it (`dev.zk.money`; `localhost` for local) |
 | `VITE_NETWORK` | `sandbox` (any chainId) / `testnet` (11155111) / `mainnet` (1) — asserted vs `VITE_L1_CHAIN_ID` at startup |
 | `VITE_L1_CHAIN_ID` | L1 chain id encoded in the EIP-681 URI; must equal the gateway's L1 chain |
@@ -67,12 +68,12 @@ viewing + refund), else you get the "not receiving" state.
 Connect links work the same way — share a link from the app, then open
 
 ```
-http://<tag>.localhost:5173/connect#<handle>.<key>   # named: resolves {tag} via the gateway
-http://localhost:5173/connect#<handle>.<key>         # name-less: decrypts the packet
+http://<tag>.localhost:5173/connect#<base64url-cbor>   # named: resolves {tag} via the gateway
+http://localhost:5173/connect#<base64url-cbor>         # name-less: decodes the inline packet
 ```
 
-with `VITE_PAYLINK_STORAGE_URL` pointing at a running paylinkStorage
-(`http://localhost:5020`).
+No backend is involved in the connect path — the packet is decoded entirely in
+the browser.
 
 ## App Store badge — add the official asset
 
@@ -92,12 +93,9 @@ Static hosting (dev tier `*.dev.zk.money`) is the `iac/modules/spa-site`
 Terraform module — see its README for wiring + the `build → S3 sync →
 invalidate` deploy.
 
-**Connect-path deploy gates** (not catchable by local tests):
+**Connect-path deploy gate** (not catchable by local tests):
 
-1. The edge CSP in `iac/modules/spa-site` hardcodes `connect-src 'self'
-   <gateway>` — it must also allow the paylinkStorage origin or the blob fetch
-   is blocked in-browser (the in-page meta CSP already includes both).
-2. paylinkStorage CORS: the dev Express tier is `origin: true` +
-   `credentials: true` — before any deployed tier, lock it to `*.zk.money`
-   (+ localhost) and drop `credentials` (this read path needs no cookies). The
-   prod Lambda tier currently sets no CORS header at all.
+- The edge CSP in `iac/modules/spa-site` hardcodes `connect-src 'self'
+  <gateway>` — that single gateway origin is all the connect path needs now.
+  Serverless v2 removed the paylinkStorage fetch entirely, so no paylinkStorage
+  origin (or its CORS) is required anymore.
