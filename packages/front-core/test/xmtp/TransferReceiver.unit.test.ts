@@ -113,12 +113,19 @@ class FakeTagResolver implements ITagForwardResolver {
 
 class FakeContacts implements ContactsByL2 {
   calls: string[] = []
+  registerCalls: Array<{ tag: string; l2Address: string }> = []
   impl?: (addr: string) => Promise<{ tag: string } | null>
+  registerImpl?: (args: { tag: string; l2Address: string }) => Promise<void>
 
   async findByL2Address(addr: string) {
     this.calls.push(addr)
     if (this.impl) return this.impl(addr)
     return null
+  }
+
+  registerL2?: ContactsByL2["registerL2"] = async (args) => {
+    this.registerCalls.push(args)
+    if (this.registerImpl) await this.registerImpl(args)
   }
 }
 
@@ -220,8 +227,10 @@ describe("TransferReceiver", () => {
       expect(store.addCalls).toHaveLength(1)
     })
 
-    it("falls back to the raw L2 address when no contact is known", async () => {
-      const { receiver } = buildReceiver()
+    it("falls back to the raw L2 address when no contact is known and auto-add is disabled", async () => {
+      const contacts = new FakeContacts()
+      delete contacts.registerL2
+      const { receiver } = buildReceiver({ contacts })
       const result = await receiver.processMessage(sampleInput())
 
       expect(result.status).toBe("accepted")
@@ -229,18 +238,24 @@ describe("TransferReceiver", () => {
       expect(result.transaction.from).toBe(SENDER_L2)
     })
 
-    it("regression (R13): a verified transfer with an unknown sender does NOT auto-add a contact", async () => {
-      // Pre-Unit-9 the receiver would silently write the sender into the
-      // address book via a testing-only `registerL2` hook. That hook is gone.
-      // A contacts adapter that happens to carry a stray mutator must never be
-      // invoked — the receiver is read-only on contacts now.
+    it("auto-adds a verified transfer sender when no contact is known", async () => {
       const contacts = new FakeContacts()
-      // Unknown sender: findByL2Address returns null.
       contacts.impl = async () => null
-      // Attach a spy that the OLD code would have called; it must stay untouched.
-      let autoAddCalls = 0
-      ;(contacts as unknown as { registerL2: () => Promise<void> }).registerL2 = async () => {
-        autoAddCalls += 1
+
+      const { receiver } = buildReceiver({ contacts })
+      const result = await receiver.processMessage(sampleInput())
+
+      expect(result.status).toBe("accepted")
+      if (result.status !== "accepted") throw new Error("unreachable")
+      expect(contacts.registerCalls).toEqual([{ tag: "alice", l2Address: SENDER_L2 }])
+      expect(result.transaction.from).toBe("alice")
+    })
+
+    it("falls back to the raw L2 address when auto-add fails", async () => {
+      const contacts = new FakeContacts()
+      contacts.impl = async () => null
+      contacts.registerImpl = async () => {
+        throw new Error("duplicate")
       }
 
       const { receiver } = buildReceiver({ contacts })
@@ -248,8 +263,7 @@ describe("TransferReceiver", () => {
 
       expect(result.status).toBe("accepted")
       if (result.status !== "accepted") throw new Error("unreachable")
-      // No auto-add fired; row is attributed to the raw L2 address.
-      expect(autoAddCalls).toBe(0)
+      expect(contacts.registerCalls).toEqual([{ tag: "alice", l2Address: SENDER_L2 }])
       expect(result.transaction.from).toBe(SENDER_L2)
     })
 

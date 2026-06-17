@@ -3,16 +3,13 @@ import type { IStorageAdapter } from "./adapter.js"
 
 /**
  * Address format a `Contact.address` is stored in:
- *   - `"aztec-l2"`     — a 32-byte Aztec L2 address (the real recipient).
- *   - `"ethereum-l1"`  — a 20-byte Ethereum L1 wallet address (deposit/recall).
- *   - `"xmtp-handle"`  — a provisional 20-byte Ethereum/XMTP-format handle for a
- *                        peer we know only by their XMTP address (e.g. a tag-less
- *                        QR-handshake scanner with no gateway tag yet). It is NOT
- *                        a 32-byte L2 address; payment routing that branches on
- *                        `"aztec-l2"` must not treat it as one. Pending v5
- *                        enrichment, when a real L2 address arrives.
+ *   - `"aztec-l2"`            — a 32-byte Aztec L2 address (the real recipient).
+ *   - `"ethereum-l1"`         — a 20-byte Ethereum L1 wallet address (deposit/recall).
+ *   - `"pending-handshake"`   — a 20-byte XMTP/Ethereum-format handle from a QR
+ *                               handshake before we know the peer's L2 address.
+ *                               This is handshake state, not a payment route.
  */
-export type AddressKind = "aztec-l2" | "ethereum-l1" | "xmtp-handle"
+export type AddressKind = "aztec-l2" | "ethereum-l1" | "pending-handshake"
 
 export type L1WalletContactProvenance = "deposit-attested" | "saved-recipient"
 
@@ -43,7 +40,7 @@ export interface Contact {
   address: string
   /** Missing means legacy Aztec L2 contact. */
   addressKind?: AddressKind
-  // L2-only
+  // L2-only / pending-handshake metadata
   tag?: string
   email?: string
   verified?: boolean
@@ -254,10 +251,11 @@ export class ContactStorage {
       addressKind !== undefined &&
       addressKind !== "aztec-l2" &&
       addressKind !== "ethereum-l1" &&
-      addressKind !== "xmtp-handle"
+      addressKind !== "pending-handshake"
     ) {
       return false
     }
+    if (addressKind === "pending-handshake" && v.provenance !== "qr-scan") return false
 
     if (v.avatar !== undefined && !this.isValidAvatar(v.avatar)) return false
 
@@ -394,7 +392,7 @@ export class ContactStorage {
   }
 
   /**
-   * No-op-on-duplicate L2 add. The centralized add path for callers (e.g. the
+   * No-op-on-duplicate contact add. The centralized add path for callers (e.g. the
    * QR handshake scanner/receiver) that must not throw when the contact already
    * exists. Unlike `addEntry` — which throws on any address/tag/name collision —
    * this is **idempotent and non-throwing on ANY duplicate identity**:
@@ -412,16 +410,22 @@ export class ContactStorage {
    * blob never deleted). Treating any identity collision as a no-op keeps the
    * operation idempotent and the handshake loop terminating.
    *
-   * Returns the resulting (existing or newly-added) contact. Mirrors the
-   * merge-not-throw shape of `upsertL1WalletContact`, but for L2 rows keyed by
-   * address/tag/name. The throwing `addEntry` path is unchanged for its other
-   * (user-initiated) callers.
+   * Returns the resulting (existing, upgraded, or newly-added) contact. Pending
+   * handshake rows are allowed to upgrade to real L2 rows when a later scan or
+   * connect-back brings the missing address. The throwing `addEntry` path is
+   * unchanged for its other (user-initiated) callers.
    */
   public async addOrMergeContact(entry: Contact): Promise<Contact> {
     await this.ensureLoaded()
 
-    const existing = this.entries.find((e) => collidesIdentity(e, entry))
+    const existingIndex = this.entries.findIndex((e) => collidesIdentity(e, entry))
+    const existing = existingIndex === -1 ? undefined : this.entries[existingIndex]
     if (existing) {
+      if (addressKindOf(existing) === "pending-handshake" && addressKindOf(entry) === "aztec-l2") {
+        this.entries[existingIndex] = entry
+        await this.saveToStorage()
+        return entry
+      }
       return existing
     }
 

@@ -1,4 +1,4 @@
-import { ISSUED_CONNECT_STORAGE_KEY } from "./storage-constants.js"
+import { DEFAULT_MAX_AGE_MS, ISSUED_CONNECT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
 /**
@@ -25,13 +25,6 @@ export interface IssuedConnectRecord {
   createdAt: number
 }
 
-/**
- * Default local prune horizon (7 days). Bounds how long after minting a code a
- * connect-back can still be matched — generous so an offline scanner's
- * eventually-delivered connect-back still lands.
- */
-const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
-
 type IssuedConnectMap = Record<string, IssuedConnectRecord>
 
 export class IssuedConnectStorage {
@@ -46,7 +39,10 @@ export class IssuedConnectStorage {
     this.maxAgeMs = maxAgeMs
   }
 
-  static get(storage?: IStorageAdapter, maxAgeMs: number = DEFAULT_MAX_AGE_MS): IssuedConnectStorage {
+  static get(
+    storage?: IStorageAdapter,
+    maxAgeMs: number = DEFAULT_MAX_AGE_MS,
+  ): IssuedConnectStorage {
     if (!IssuedConnectStorage.instance) {
       if (!storage) {
         throw new Error("First call to getInstance requires parameter")

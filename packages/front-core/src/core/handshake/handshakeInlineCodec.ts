@@ -10,7 +10,7 @@
  *   decodeInline(b64url) → packet            — read locally by the scanner (no fetch)
  *
  * The packet is a compact CBOR map with **integer keys** (most of the byte
- * saving) and **raw byte strings** for the address / uuid fields; absent
+ * saving) and **raw byte strings** for the address / UUID fields; absent
  * optionals are omitted. `version` is split into a format int + chain int via
  * the pinned maps below (independent of the `Network` enum's declaration order),
  * and `kind` selects the flow (only `"handshake"` today; payment-request /
@@ -64,7 +64,7 @@ export interface HandshakeInlinePacket {
   kind: HandshakeKind
   /** The sharer's XMTP handle (Ethereum-format address) — the connect-back target. */
   xmtpHandle: string
-  /** Per-share UUID (16-byte hex) the connect-back echoes back for local matching. */
+  /** Per-share UUID v4 the connect-back echoes back for local matching. */
   uuid: string
   /** Optional L1 stealth address (web-fallback deposit target). */
   stealthAddress?: string
@@ -125,6 +125,8 @@ const KNOWN_KEYS = new Set<number>([
 const EVM_SIZE = 20 // bytes — Ethereum / XMTP-format address
 const UUID_SIZE = 16 // bytes — per-share uuid
 const AZTEC_SIZE = 32 // bytes — Aztec L2 address (field element)
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 /* -------------------------------------------------------------------------- */
 /*  Errors                                                                    */
@@ -153,7 +155,7 @@ export class HandshakeEncodeError extends Error {
 /**
  * Encode a packet to a base64url(CBOR) string. Throws `HandshakeEncodeError`
  * if the packet can't be represented (unknown format/chain/kind, malformed or
- * zero address, non-hex uuid) — the mint path is the only caller and a bad
+ * zero address, malformed UUID) — the mint path is the only caller and a bad
  * mint should fail loudly, not ship a broken QR.
  */
 export function encodeInline(packet: HandshakeInlinePacket): string {
@@ -170,7 +172,7 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
   map.set(KEY_CHAIN, chainUint)
   map.set(KEY_KIND, kindUint)
   map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, HandshakeEncodeError))
-  map.set(KEY_UUID, uuidHexToBytes(packet.uuid, HandshakeEncodeError))
+  map.set(KEY_UUID, uuidToBytes(packet.uuid, HandshakeEncodeError))
   if (packet.stealthAddress !== undefined) {
     map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, HandshakeEncodeError))
   }
@@ -229,7 +231,7 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
   }
 
   const xmtpHandle = bytesToEvm(readRequired(decoded, KEY_XMTP))
-  const uuid = bytesToUuidHex(readRequired(decoded, KEY_UUID))
+  const uuid = bytesToUuid(readRequired(decoded, KEY_UUID))
 
   const packet: HandshakeInlinePacket = {
     version: `${format}:${chain}`,
@@ -342,16 +344,18 @@ function bytesToAztec(value: unknown): string {
   return a.toString()
 }
 
-function uuidHexToBytes(uuid: string, Err: ErrCtor): Uint8Array {
-  if (typeof uuid !== "string" || !/^[0-9a-fA-F]{32}$/.test(uuid)) {
-    throw new Err("Invalid uuid (expected 16-byte hex)")
+function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
+  if (typeof uuid !== "string" || !UUID_V4.test(uuid)) {
+    throw new Err("Invalid uuid (expected UUID v4)")
   }
-  return hexToBytes(`0x${uuid.toLowerCase()}`)
+  return hexToBytes(`0x${uuid.replaceAll("-", "").toLowerCase()}`)
 }
 
-function bytesToUuidHex(value: unknown): string {
-  const bytes = asBytes(value, UUID_SIZE)
-  return bytesToHex(bytes).slice(2) // drop "0x" → 32 lowercase hex chars
+function bytesToUuid(value: unknown): string {
+  const hex = bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  if (!UUID_V4.test(uuid)) throw new HandshakeDecodeError()
+  return uuid
 }
 
 /* -------------------------------------------------------------------------- */

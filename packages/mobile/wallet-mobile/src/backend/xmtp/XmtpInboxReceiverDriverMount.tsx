@@ -149,11 +149,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
       // address-keyed lookup, so we filter the entries list. L2 contacts
       // (addressKind unset or "aztec-l2") are the only ones with a `tag`.
-      //
-      // Read-only by design. The former testing-only `registerL2` auto-add
-      // (which silently wrote a contact for every verified incoming transfer)
-      // was removed (plan Unit 9 / R13). The deliberate add path is now the QR
-      // / link contact handshake via `ConnectBackReceiver` below.
+      // `registerL2` keeps the current testing/dev auto-add behavior for a
+      // verified first-time transfer sender.
       const contacts = {
         findByL2Address: async (addr: string): Promise<{ tag: string } | null> => {
           try {
@@ -168,6 +165,19 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
             return match?.tag ? { tag: match.tag } : null
           } catch {
             return null
+          }
+        },
+        registerL2: async ({ tag, l2Address }: { tag: string; l2Address: string }) => {
+          try {
+          await contactStorage.addEntry({
+            name: tag,
+            address: l2Address,
+            addressKind: "aztec-l2",
+            tag,
+            verified: true,
+          })
+          } catch {
+            // duplicate etc, no op
           }
         },
       }

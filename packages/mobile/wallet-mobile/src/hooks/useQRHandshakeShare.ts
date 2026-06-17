@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { Address } from "viem"
 import { IssuedConnectStorage } from "@obsidion/front-core"
+import { v4 as uuidv4 } from "uuid"
 import { asyncStorageAdapter } from "../platform"
 import { NETWORK } from "../config"
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { freshUuid, mintQRHandshakeShare } from "./useQRHandshakeShare.core"
+import { mintQRHandshakeShare } from "./useQRHandshakeShare.core"
 
 export {
   CONNECT_FORMAT_VERSION,
-  freshUuid,
   mintQRHandshakeShare,
   type MintQRHandshakeShareDeps,
 } from "./useQRHandshakeShare.core"
@@ -103,7 +103,7 @@ export function useQRHandshakeShare({ visible, name, l2Address }: UseQRHandshake
           ownXmtpHandle: ownXmtpHandle as Address,
           chain: NETWORK,
           l2Address,
-          uuid: freshUuid,
+          uuid: uuidv4,
           now: Date.now,
           record: (uuid) => store.recordHandshake(uuid),
         })

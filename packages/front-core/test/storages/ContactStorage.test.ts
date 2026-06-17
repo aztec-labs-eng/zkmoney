@@ -263,19 +263,47 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(entries[0]?.name).toBe("Alice")
     })
 
-    it("persists a provisional xmtp-handle contact (tag-less scanner)", async () => {
+    it("persists a pending handshake row without treating XMTP as L2", async () => {
       const { contactStorage } = setup()
       const handle = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
       const result = await contactStorage.addOrMergeContact({
-        name: handle,
+        name: "Alice",
         address: handle,
-        addressKind: "xmtp-handle",
+        addressKind: "pending-handshake",
+        tag: "alice",
         provenance: "qr-scan",
       })
-      expect(result.addressKind).toBe("xmtp-handle")
+      expect(result.addressKind).toBe("pending-handshake")
       const entries = await contactStorage.getEntries()
       expect(entries).toHaveLength(1)
-      expect(entries[0]?.addressKind).toBe("xmtp-handle")
+      expect(entries[0]?.addressKind).toBe("pending-handshake")
+      expect(entries[0]?.address).toBe(handle)
+    })
+
+    it("upgrades a pending handshake row when the real L2 contact arrives", async () => {
+      const { contactStorage } = setup()
+      const handle = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+      await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: handle,
+        addressKind: "pending-handshake",
+        tag: "alice",
+        provenance: "qr-scan",
+      })
+
+      const result = await contactStorage.addOrMergeContact({
+        name: "Alice",
+        address: ADDR_A,
+        addressKind: "aztec-l2",
+        tag: "alice",
+        provenance: "qr-scan",
+      })
+
+      expect(result.addressKind).toBe("aztec-l2")
+      expect(result.address).toBe(ADDR_A)
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]).toMatchObject({ address: ADDR_A, addressKind: "aztec-l2" })
     })
   })
 

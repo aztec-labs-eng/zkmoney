@@ -25,7 +25,7 @@ export const addContactSchema = z
   .object({
     name: z.string().min(1, "Name cannot be empty"),
     address: z.string(),
-    addressKind: z.enum(["aztec-l2", "ethereum-l1", "xmtp-handle"]).optional(),
+    addressKind: z.enum(["aztec-l2", "ethereum-l1", "pending-handshake"]).optional(),
     email: z.string().email("Invalid email format").optional(),
     verified: z.boolean().optional(),
     tag: z.string().optional(),
@@ -72,14 +72,19 @@ export const addContactSchema = z
       return
     }
 
-    // Provisional XMTP/Ethereum-format handle (tag-less QR-handshake scanner):
-    // a 20-byte Ethereum-format address, not a 32-byte Aztec L2 address.
-    if (addressKind === "xmtp-handle") {
+    if (addressKind === "pending-handshake") {
       if (!validateEthereumAddress(data.address)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["address"],
-          message: "Invalid XMTP handle address",
+          message: "Invalid pending handshake address",
+        })
+      }
+      if (data.provenance !== "qr-scan") {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["provenance"],
+          message: "Pending handshakes must come from QR scan provenance",
         })
       }
       return

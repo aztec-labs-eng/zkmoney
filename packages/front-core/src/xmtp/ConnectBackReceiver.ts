@@ -1,7 +1,6 @@
 /**
  * ConnectBackReceiver — sharer-side orchestrator for the QR / link contact
- * handshake (plan: docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md,
- * Unit 9).
+ * handshake.
  *
  * A scanner (B) who resolved the sharer's (A's) encrypted connect sends an XMTP
  * **connect-back** carrying the redeemed `uuid`. This receiver runs on the
@@ -40,6 +39,7 @@
 import type { Contact } from "../core/storages/ContactStorage.js"
 import type { IssuedConnectRecord } from "../core/storages/IssuedConnectStorage.js"
 
+// TODO: Change this to the new registry when it is live.
 /**
  * Reverse identity resolution port. The sharer maps the authenticated sender's
  * XMTP address back to a tag / L2 binding for display. Implementations wrap the
@@ -211,8 +211,8 @@ export class ConnectBackReceiver {
 /**
  * Build the contact row for the scanner. When the gateway resolved a tag we use
  * the L2 address + tag (the same shape as a verified L2 contact). When it
- * returned `null` (tag-less scanner) we fall back to an XMTP-address-keyed
- * handle-only row so the contact still lands and can be enriched later.
+ * returned `null` (tag-less scanner) we store a pending handshake row keyed by
+ * the XMTP handle so the contact can be enriched later.
  */
 function buildContact(
   senderXmtpAddress: string,
@@ -231,15 +231,11 @@ function buildContact(
   // Tag-less (404): no L2 tag yet. Key the row on the XMTP address so the add
   // is still idempotent and a later reverse-resolution can upgrade it. The
   // sender address is a 20-byte Ethereum/XMTP-format handle — NOT a 32-byte L2
-  // address — so it is stored under the provisional `"xmtp-handle"` kind, never
-  // `"aztec-l2"`. Storing it as `"aztec-l2"` would (a) make a later real-L2 add
-  // string-mismatch and create a DUPLICATE row, and (b) break payment routing
-  // that branches on `aztec-l2`. This is a provisional handle-only contact
-  // pending v5 enrichment.
+  // address — so it is stored as pending handshake state, never `"aztec-l2"`.
   return {
     name: senderXmtpAddress,
     address: senderXmtpAddress,
-    addressKind: "xmtp-handle",
+    addressKind: "pending-handshake",
     provenance: "qr-scan",
   }
 }

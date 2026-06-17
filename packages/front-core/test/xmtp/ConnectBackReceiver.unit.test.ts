@@ -130,13 +130,13 @@ describe("ConnectBackReceiver (serverless)", () => {
     expect(contacts.added).toHaveLength(1) // unchanged — no double-add
   })
 
-  it("edge: reverse-resolve returns null (404, no tag) → add handle-only, remove, accepted (NOT deferred)", async () => {
+  it("edge: reverse-resolve returns null (404, no tag) → add pending handshake, remove, accepted (NOT deferred)", async () => {
     const { receiver, contacts, issued } = build({ resolver: async () => null })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
     expect(result).toEqual({ status: "accepted", added: true })
-    // Handle-only: keyed on the XMTP address, no tag.
+    // Pending handshake: keyed on the XMTP address, no tag.
     expect(contacts.added).toHaveLength(1)
     expect(contacts.added[0]).toMatchObject({
       address: SENDER_XMTP,
@@ -146,13 +146,13 @@ describe("ConnectBackReceiver (serverless)", () => {
     expect(issued.removeCalls).toEqual([UUID])
   })
 
-  it("edge: resolver null → provisional xmtp-handle contact (NOT aztec-l2), removed, accepted", async () => {
+  it("edge: resolver null → pending handshake contact (NOT aztec-l2), removed, accepted", async () => {
     const { receiver, contacts, issued } = build({ resolver: async () => null })
 
     const result = await receiver.process({ uuid: UUID, senderXmtpAddress: SENDER_XMTP })
 
     expect(result).toEqual({ status: "accepted", added: true })
-    expect(contacts.added[0].addressKind).toBe("xmtp-handle")
+    expect(contacts.added[0].addressKind).toBe("pending-handshake")
     expect(contacts.added[0].addressKind).not.toBe("aztec-l2")
     expect(issued.removeCalls).toEqual([UUID])
   })

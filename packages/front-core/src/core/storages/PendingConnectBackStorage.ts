@@ -1,4 +1,4 @@
-import { PENDING_CONNECT_BACK_STORAGE_KEY } from "./storage-constants.js"
+import { DEFAULT_MAX_AGE_MS, PENDING_CONNECT_BACK_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
 
 /**
@@ -32,8 +32,6 @@ export interface PendingConnectBack {
   createdAt: number
 }
 
-/** Default local prune horizon (7 days) — matches the connect-back delivery window. */
-const DEFAULT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
 /** Drop an entry once this many sends have failed — a permanently-dead peer. */
 export const DEFAULT_MAX_ATTEMPTS = 10
 

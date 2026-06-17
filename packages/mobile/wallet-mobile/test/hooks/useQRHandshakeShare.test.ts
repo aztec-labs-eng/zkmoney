@@ -1,11 +1,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { decodeInline } from "@obsidion/front-core"
 import type { Address } from "viem"
-import {
-  freshUuid,
-  mintQRHandshakeShare,
-  type MintQRHandshakeShareDeps,
-} from "../../src/hooks/useQRHandshakeShare.core"
+import { mintQRHandshakeShare, type MintQRHandshakeShareDeps } from "../../src/hooks/useQRHandshakeShare.core"
 import { parseConnectLink } from "../../src/utils/qrPayload"
 
 /**
@@ -16,7 +12,7 @@ import { parseConnectLink } from "../../src/utils/qrPayload"
  */
 
 const FIXED_NOW = 1_717_000_000_000
-const FIXED_UUID = "deadbeefcafef00d0011223344556677"
+const FIXED_UUID = "deadbeef-cafe-400d-8011-223344556677"
 const XMTP = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 const L2 = "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb"
 
@@ -94,20 +90,10 @@ describe("mintQRHandshakeShare (serverless generate flow)", () => {
 
   it("edge: re-minting yields a fresh uuid per show (single-use intent)", async () => {
     let n = 0
-    const { deps, record } = makeDeps({ uuid: () => `${"00".repeat(15)}0${n++}` })
+    const { deps, record } = makeDeps({ uuid: () => `00000000-0000-4000-8000-00000000000${n++}` })
     await mintQRHandshakeShare(deps)
     await mintQRHandshakeShare(deps)
     expect(record).toHaveBeenCalledTimes(2)
     expect(record.mock.calls[0][0]).not.toBe(record.mock.calls[1][0])
-  })
-})
-
-describe("freshUuid", () => {
-  it("returns a 32-char hex string and is fresh per call", () => {
-    const a = freshUuid()
-    const b = freshUuid()
-    expect(a).toMatch(/^[0-9a-f]{32}$/)
-    expect(b).toMatch(/^[0-9a-f]{32}$/)
-    expect(a).not.toBe(b)
   })
 })

@@ -122,15 +122,12 @@ export interface ITagForwardResolver {
 /**
  * Contact-display lookup by L2 address. Implementations typically wrap
  * `ContactStorage`. Returns `null` when no contact is known for the
- * sender; the receiver falls back to the raw L2 address in `from`.
- *
- * Read-only by design. The former testing-only `registerL2` auto-add hook
- * was removed (plan Unit 9 / R13) — a verified receive no longer mutates the
- * address book. The deliberate add path is now the QR / link contact
- * handshake (`ConnectBackReceiver`).
+ * sender; if `registerL2` is supplied, the receiver may best-effort add the
+ * verified sender for display attribution.
  */
 export type ContactsByL2 = {
   findByL2Address(addr: string): Promise<{ tag: string } | null>
+  registerL2?(args: { tag: string; l2Address: string }): Promise<void>
 }
 
 /**

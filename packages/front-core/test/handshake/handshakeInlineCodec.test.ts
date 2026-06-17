@@ -19,7 +19,7 @@ const XMTP = "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed"
 const STEALTH = "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359"
 // Valid Aztec L2 address (< Fr modulus), mixed hex.
 const L2 = "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb"
-const UUID = "0123456789abcdef0123456789abcdef" // 16-byte hex
+const UUID = "01234567-89ab-4def-8123-456789abcdef"
 
 function fullPacket(): HandshakeInlinePacket {
   return {
@@ -125,6 +125,12 @@ describe("handshakeInlineCodec", () => {
       )
     })
 
+    it("rejects old 32-char hex UUIDs on encode", () => {
+      expect(() =>
+        encodeInline({ ...minimalPacket(), uuid: "0123456789abcdef0123456789abcdef" }),
+      ).toThrow(HandshakeEncodeError)
+    })
+
     it("rejects truncated / garbage base64url (no partial object)", () => {
       expect(() => decodeInline("!!!not base64url!!!")).toThrow(HandshakeDecodeError)
       expect(() => decodeInline("")).toThrow(HandshakeDecodeError)
@@ -204,6 +210,13 @@ describe("handshakeInlineCodec — tampered wire maps reject", () => {
     expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
   })
 
+  it("rejects uuid bytes that are not UUID v4", async () => {
+    const { encode } = await importCbor()
+    const m = baseMap()
+    m.set(5, hexBytes("0x0123456789abcdef0123456789abcdef"))
+    expect(() => decodeInline(toB64Url(encode(m)))).toThrow(HandshakeDecodeError)
+  })
+
   it("rejects an all-zero xmtp address (passes length, fails sentinel check)", async () => {
     const { encode } = await importCbor()
     const m = baseMap()
@@ -226,7 +239,7 @@ function baseMap(): Map<number, unknown> {
   m.set(2, 1) // chain testnet
   m.set(3, 0) // kind handshake
   m.set(4, hexBytes(XMTP)) // xmtp 20B
-  m.set(5, hexBytes(`0x${UUID}`)) // uuid 16B
+  m.set(5, hexBytes(`0x${UUID.replaceAll("-", "")}`)) // uuid 16B
   return m
 }
 

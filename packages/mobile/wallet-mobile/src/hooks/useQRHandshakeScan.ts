@@ -32,15 +32,16 @@ export {
 } from "./useQRHandshakeScan.core"
 
 /**
- * useQRHandshakeScan — the scanner-side of the QR / link contact handshake (plan:
- * docs/plans/2026-06-05-001-feat-qr-contact-handshake-plan.md, Unit 8).
+ * useQRHandshakeScan — the scanner-side of the QR / link contact handshake
  *
  * On scan we try `parseConnectLink` FIRST (inside `runQRHandshakeScan`); only a
  * non-connect payload falls back to the legacy bare-tag `openTag` add path. For a
  * handshake link we decode the inline packet locally (no network), validate its
- * version, ignore self-scans, add the sharer to contacts (provenance
- * `"qr-scan"`), kick off a fire-and-forget XMTP connect-back, and navigate to
- * the new contact's chat.
+ * version, ignore self-scans, add the sharer to contacts when an L2 address is
+ * available (provenance `"qr-scan"`), kick off a fire-and-forget XMTP
+ * connect-back, and navigate to the new contact's chat. If the packet and
+ * registry have no L2 address, we store a pending handshake row but do not
+ * navigate to a payment chat until a real L2 identity arrives.
  *
  * Blocking vs fire-and-forget:
  *   • The decode + add MUST complete before we navigate (the contact isn't
@@ -173,6 +174,11 @@ export function useQRHandshakeScan({
             pathname: "/(tabs)/payments",
             params: { openContactId: result.navigateId },
           })
+          break
+        case "handshake-pending":
+          // Successful mutual-add attempt, but we do not have a payment address
+          // yet. Keep the pending row hidden from payment routing until a real
+          // L2 identity arrives.
           break
         case "error":
           // A duplicate same-tick scan that the re-entrancy guard short-

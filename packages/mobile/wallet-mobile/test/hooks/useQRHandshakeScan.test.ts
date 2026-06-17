@@ -22,7 +22,7 @@ import {
  */
 
 const CONNECT_BACK_VERSION = 1
-const FIXED_UUID = "deadbeefcafef00d0011223344556677"
+const FIXED_UUID = "deadbeef-cafe-400d-8011-223344556677"
 const SHARER_XMTP = "0xSHARER0000000000000000000000000000000001"
 const SHARER_L2 = "0xL2SHARER"
 const PKT = "Zm9vYmFyYmF6cXV4" // an opaque base64url packet token (mock ignores it)
@@ -141,6 +141,30 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     expect(result.kind).toBe("handshake")
   })
 
+  it("registry: packet omits L2 but tag resolves → stores registry L2, not XMTP handle", async () => {
+    const verifyTag = vi.fn(async () => ({ l2Address: SHARER_L2, xmtpAddress: SHARER_XMTP }))
+    const { deps, addOrMergeContact, sendConnectBack } = makeDeps({
+      decodeInline: (() =>
+        packet({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
+      verifyTag,
+    })
+
+    const result = await runQRHandshakeScan(CONNECT_LINK, deps)
+    await flush()
+
+    expect(addOrMergeContact).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "alice",
+        tag: "alice",
+        address: SHARER_L2,
+        addressKind: "aztec-l2",
+        verified: true,
+      }),
+    )
+    expect(sendConnectBack).toHaveBeenCalledTimes(1)
+    expect(result.kind).toBe("handshake")
+  })
+
   it("registry: tag resolves but L2 address MISMATCHES → reject, no add, no connect-back", async () => {
     const verifyTag = vi.fn(async () => ({ l2Address: "0xNOTTHESHARER", xmtpAddress: SHARER_XMTP }))
     const { deps, addOrMergeContact, sendConnectBack } = makeDeps({ verifyTag })
@@ -222,7 +246,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
   })
 
   it("edge: sharer already a contact → no-op add, connect-back still sent", async () => {
-    const existing = buildScannedContact(packet(), "alice")
+    const existing = buildScannedContact(packet(), "alice")!
     const addOrMergeContact = vi.fn(async () => existing)
     const { deps, sendConnectBack } = makeDeps({
       addOrMergeContact: addOrMergeContact as unknown as QRHandshakeScanDeps["addOrMergeContact"],
@@ -414,7 +438,7 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
     })
   })
 
-  it("name-less link: display name + address fall back to the xmtp handle, no tag", async () => {
+  it("name-less link without L2: stores a pending handshake row, no tag", async () => {
     const { deps, addOrMergeContact } = makeDeps({
       decodeInline: (() =>
         packet({ l2Address: undefined })) as unknown as QRHandshakeScanDeps["decodeInline"],
@@ -427,12 +451,13 @@ describe("runQRHandshakeScan (serverless scanner flow)", () => {
       expect.objectContaining({
         name: SHARER_XMTP,
         address: SHARER_XMTP,
+        addressKind: "pending-handshake",
         provenance: "qr-scan",
       }),
     )
-    expect(result.kind).toBe("handshake")
-    if (result.kind === "handshake") {
-      expect(result.navigateId).toBe(SHARER_XMTP)
+    expect(result.kind).toBe("handshake-pending")
+    if (result.kind === "handshake-pending") {
+      expect(result.contact.addressKind).toBe("pending-handshake")
     }
   })
 })

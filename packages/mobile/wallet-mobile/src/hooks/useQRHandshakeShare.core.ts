@@ -9,10 +9,6 @@ import { buildHandshakeLink } from "../utils/qrPayload"
  * is unit-testable without dragging in the native crypto / storage / XMTP
  * import chain. This module imports the front-core inline codec (`encodeInline`)
  * plus the leaf `buildHandshakeLink` helper.
- *
- * v2 is serverless: there is no upload and no encryption. The whole handshake
- * packet is CBOR-encoded inline into the link fragment; the `uuid` is recorded
- * locally only as the connect-back matching token.
  */
 
 /** The connect format version this build mints. Coupled with the chain below. */
@@ -67,10 +63,4 @@ export async function mintQRHandshakeShare(deps: MintQRHandshakeShareDeps): Prom
   return buildHandshakeLink(deps.name, encoded)
 }
 
-/** A fresh 128-bit random UUID as hex, via the RN crypto polyfill. */
-export function freshUuid(): string {
-  const bytes = new Uint8Array(16)
-  // `crypto.getRandomValues` is installed by `src/polyfills.ts` on RN.
-  crypto.getRandomValues(bytes)
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("")
-}
+

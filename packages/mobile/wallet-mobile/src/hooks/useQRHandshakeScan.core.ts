@@ -46,6 +46,9 @@ export const ERR_TAG_MISMATCH = "Couldn't verify this code — it may be unsafe"
  *   • `handshake`    — resolved + sharer added; `navigateId` is the contact id
  *                       to open the chat for. `connectBack` was kicked off
  *                       fire-and-forget (its result does not gate this status).
+ *   • `handshake-pending` — resolved + pending handshake row stored, but no L2
+ *                       address was available from the packet or registry yet.
+ *                       `connectBack` was still kicked off fire-and-forget.
  *   • `error`        — clean failure (malformed/tampered packet, unknown
  *                       version/kind); NO partial contact, NO connect-back.
  */
@@ -53,6 +56,7 @@ export type QRHandshakeScanResult =
   | { kind: "not-a-connect"; bareTag: string | null }
   | { kind: "self-scan" }
   | { kind: "handshake"; contact: Contact; navigateId: string }
+  | { kind: "handshake-pending"; contact: Contact }
   | { kind: "error"; message: string }
 
 /** Collaborators the pure scan core needs — injected so the flow is testable. */
@@ -103,7 +107,7 @@ export interface QRHandshakeScanDeps {
 }
 
 /* -------------------------------------------------------------------------- */
-/*  Version validation (R2 / R11)                                             */
+/*  Version validation                                                        */
 /* -------------------------------------------------------------------------- */
 
 /**
@@ -137,26 +141,27 @@ function isSelfScan(payload: HandshakeInlinePacket, deps: QRHandshakeScanDeps): 
 
 /**
  * Build the `Contact` entry for a scanned sharer. The link `name` is the
- * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag in Unit
- * 7), so it doubles as the display name AND the L2 `tag` used to route
+ * sharer's tag (we mint `{name}.zk.money/connect#…` from the owner's tag
+ * , so it doubles as the display name AND the L2 `tag` used to route
  * payments / open the chat. When the link is name-less (v5 forward-compat) we
  * fall back to the handle as the display name and leave `tag` unset.
  *
- * `address` prefers the connect's `l2Address`; absent that we fall back to the
- * `xmtpHandle` so the contact still persists (an address is required by the
- * `Contact` shape). `provenance: "qr-scan"` tags how it entered the book.
+ * `address` is a real L2 address when one is known. If the packet omitted
+ * `l2Address`, the caller may pass a registry-resolved L2 address. If neither
+ * exists, the contact is stored as `pending-handshake`: its address is the XMTP
+ * handle used to finish the handshake, not a payment route.
  */
 export function buildScannedContact(
   payload: HandshakeInlinePacket,
   linkName: string | undefined,
   verified = false,
+  resolvedL2Address = payload.l2Address,
 ): Contact {
   const tag = linkName?.toLowerCase()
-  const address = payload.l2Address ?? payload.xmtpHandle
   const contact: Contact = {
     name: tag ?? payload.xmtpHandle,
-    address,
-    addressKind: "aztec-l2",
+    address: resolvedL2Address ?? payload.xmtpHandle,
+    addressKind: (resolvedL2Address ? "aztec-l2" : "pending-handshake") as Contact["addressKind"],
     provenance: "qr-scan",
     verified,
   }
@@ -285,6 +290,7 @@ export async function runQRHandshakeScan(
   // the gateway is off the handshake critical path by design. Only runs when
   // the link carries a tag AND a verifier is wired.
   let verified = false
+  let resolvedL2Address = resolved.l2Address
   if (connect.name && deps.verifyTag) {
     let record: { l2Address?: string; xmtpAddress?: string } | null = null
     try {
@@ -304,13 +310,17 @@ export async function runQRHandshakeScan(
         return { kind: "error", message: ERR_TAG_MISMATCH }
       }
       verified = match === "match"
+      resolvedL2Address ??= record.l2Address
     }
   }
 
-  // Add the sharer (blocking — the contact must exist before we navigate).
+  // Add the sharer. If no L2 address is known yet, this creates a pending row:
+  // the address is an XMTP transport handle and must not be treated as payment
+  // routing state.
+  const contactToAdd = buildScannedContact(resolved, connect.name, verified, resolvedL2Address)
   let contact: Contact
   try {
-    contact = await deps.addOrMergeContact(buildScannedContact(resolved, connect.name, verified))
+    contact = await deps.addOrMergeContact(contactToAdd)
   } catch (err) {
     // A failed add is the only thing that can leave nothing useful; surface
     // it as a generic error so no half-state navigation happens.
@@ -354,6 +364,9 @@ export async function runQRHandshakeScan(
       }
     })
 
+  if ((contact.addressKind as string | undefined) === "pending-handshake") {
+    return { kind: "handshake-pending", contact }
+  }
   return { kind: "handshake", contact, navigateId: navigateIdFor(contact) }
 }
 
