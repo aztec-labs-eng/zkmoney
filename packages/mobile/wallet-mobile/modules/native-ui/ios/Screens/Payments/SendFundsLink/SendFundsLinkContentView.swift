@@ -478,7 +478,7 @@ struct SendFundsLinkContentView: View {
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 10) {
-                Text(viewModel.paylinkUrl.isEmpty ? "claim.zk.money/..." : viewModel.paylinkUrl)
+                Text(viewModel.paylinkUrl.isEmpty ? "paylink.zk.money/..." : viewModel.paylinkUrl)
                     .font(.appBodySemibold)
                     .foregroundColor(.white)
                     .lineLimit(1)

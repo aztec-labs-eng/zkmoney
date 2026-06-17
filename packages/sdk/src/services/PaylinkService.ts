@@ -56,7 +56,10 @@ import type {
 } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
-const DOMAIN = "https://claim.zk.money"
+// Paylink claim-link domain (ULT-79). Prod default; override per environment via the
+// PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
+// backend's ALLOWED_PAYLINK_DOMAINS env pattern.
+const DOMAIN = process.env.PAYLINK_DOMAIN ?? "https://paylink.zk.money"
 
 /** Convert standard base64 to base64url (RN Buffer polyfill doesn't support "base64url" encoding) */
 function toBase64Url(b64: string): string {
@@ -735,7 +738,7 @@ export class PaylinkService extends ServiceBase {
     const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
     const keyEncoded = toBase64Url(aesKey.toString("base64"))
 
-    // Return URL: claim.zk.money/{hash}#{aesKey}
+    // Return URL: <PAYLINK_DOMAIN>/{hash}#{aesKey} (default paylink.zk.money)
     return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
   }
 

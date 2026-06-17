@@ -121,7 +121,8 @@ struct ClaimPaylinkContentView: View {
                                     trimmed = String(trimmed.dropFirst("https://".count))
                                 }
                                 // Auto-add https:// if user pastes without it
-                                if trimmed.hasPrefix("claim.zk.money") || trimmed.hasPrefix("claim.") {
+                                if trimmed.hasPrefix("paylink.zk.money") || trimmed.hasPrefix("paylink.")
+                                    || trimmed.hasPrefix("claim.zk.money") || trimmed.hasPrefix("claim.") {
                                     trimmed = "https://" + trimmed
                                 }
                                 // Update text field if we normalized
