@@ -103,6 +103,12 @@ struct HomeGetStartedView: View {
                     // Receive live in the tab bar now. Unfunded users get the
                     // "Get your first funds in" card; funded users get the
                     // transactions list.
+                    // TODO(receive-flow cleanup): the funded card's Deposit-CTA
+                    // args (onCTATap/ctaTitle/emptyTitle/emptyDescription) are dead
+                    // since showDepositOverlay is false, and a funded user with no
+                    // local history currently sees a blank list. Wire the dedicated
+                    // empty-state design (Figma 7406-7618) and drop the dead
+                    // onDepositTap chain in the cleanup pass.
                     if userHasFunded {
                         HomeTransactionsCard(
                             tabs: ["Transactions", "Pending"],

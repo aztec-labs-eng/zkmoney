@@ -76,6 +76,13 @@ registerBridgeNotificationTargets()
 // lands in one render batch without the intermediate frame that separate
 // useState calls would produce.
 
+// TODO(receive-flow cleanup): the "qr" (Home QR-display) and "story" overlays are
+// now unreachable after the redesign — nothing dispatches SHOW for them. Their
+// render branches, the qrPayload/handleQrShare/handleStoryComplete helpers, the
+// STORY_COMPLETE action, the Home Scan/Send wiring (onScanTap/onSendTap/
+// handleScanTap), and the hasUnviewedStory prop chain (down through HomeTopBar +
+// the Home bridge) are all dead. Remove in the dedicated cleanup pass. (QR-display
+// still lives in Profile; "qrScanner" + handleScannedQrPayload remain live.)
 type TopOverlay = "notifications" | "qr" | "qrScanner" | "story" | "txDetail" | null
 
 interface TopOverlayState {

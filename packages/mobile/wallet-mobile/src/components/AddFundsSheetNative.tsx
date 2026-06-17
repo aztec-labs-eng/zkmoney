@@ -8,8 +8,8 @@ import { useBottomSheet } from "../contexts/BottomSheetContext"
 /**
  * Host for the frame-2 "Receive funds" options sheet (legacy module name
  * `NativeAddFundsSheet`). Three rows:
- * - From a zk.money user → the contacts/request flow (interim: the Payments
- *   route; M4 hosts this from Home).
+ * - From a zk.money user → lands on the Contacts screen (Payments route via
+ *   `openContacts`) → contact chat → request; back-out returns to Home.
  * - From an Ethereum address → the onchain deposit flow.
  * - Via payment link → the paylink-create flow (Payments route + `openPaylink`).
  */
@@ -23,7 +23,9 @@ export function AddFundsSheetNative() {
 
   const handleSelectZkUser = useCallback(() => {
     setSheetVisible(false)
-    router.navigate("/(tabs)/payments")
+    // Land directly on the Contacts screen (frame 3); payments.tsx treats this
+    // as a receive-entry so back-out returns to Home.
+    router.navigate({ pathname: "/(tabs)/payments", params: { openContacts: "1" } })
   }, [setSheetVisible, router])
 
   const handleConnectWalletTap = useCallback(() => {

@@ -122,6 +122,10 @@ export default function PaymentsTab() {
 
   const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
   const [contactsViewVisible, setContactsViewVisible] = useState(false)
+  // True when this Contacts session was entered from the Receive sheet
+  // (`?openContacts`). Drives back-out to return to Home instead of revealing
+  // the NewPayment landing underneath. Reset when entered any other way.
+  const [receiveEntry, setReceiveEntry] = useState(false)
   const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
   const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
@@ -199,10 +203,12 @@ export default function PaymentsTab() {
     openTag?: string
     openContactId?: string
     openPaylink?: string
+    openContacts?: string
   }>()
   const openTagParam = searchParams.openTag
   const openContactIdParam = searchParams.openContactId
   const openPaylinkParam = searchParams.openPaylink
+  const openContactsParam = searchParams.openContacts
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
@@ -295,6 +301,24 @@ export default function PaymentsTab() {
     router.setParams({ openPaylink: undefined })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openPaylinkParam])
+
+  // Receive sheet → "From a zk.money user": land directly on the Contacts
+  // screen (frame 3) and mark this as a receive-entry so back-out returns to
+  // Home rather than the NewPayment landing. Navigated as
+  // `/(tabs)/payments?openContacts=1`; clear the param after handling.
+  const handledOpenContactsRef = useRef(false)
+  useEffect(() => {
+    if (!openContactsParam) {
+      handledOpenContactsRef.current = false
+      return
+    }
+    if (handledOpenContactsRef.current) return
+    handledOpenContactsRef.current = true
+    setReceiveEntry(true)
+    setContactsViewVisible(true)
+    router.setParams({ openContacts: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openContactsParam])
 
   // tx-detail → chat handoff. The activity and home tabs fire `onShowContact`
   // when the user taps the contact-identity hero in `ActivityTransactionDetailSheet`;
@@ -648,7 +672,12 @@ export default function PaymentsTab() {
         resolveStatus={inlineAddContact.lastResolved?.status}
         isSavingContact={inlineAddContact.isSaving}
         saveErrorMessage={inlineAddContact.saveError}
-        onGoToContactsTap={() => setContactsViewVisible(true)}
+        onGoToContactsTap={() => {
+          // Opened from the NewPayment landing — not a receive-entry, so back
+          // returns here, not Home.
+          setReceiveEntry(false)
+          setContactsViewVisible(true)
+        }}
         onPaymentMethodTap={(event) => {
           const id = event.nativeEvent.id
           if (id === "payment-link") {
@@ -678,7 +707,15 @@ export default function PaymentsTab() {
         pointerEvents={contactsViewVisible ? "auto" : "none"}
         visible={contactsViewVisible}
         contacts={contactsJson}
-        onBack={() => setContactsViewVisible(false)}
+        onBack={() => {
+          setContactsViewVisible(false)
+          // Receive-entry: return to Home rather than reveal the NewPayment
+          // landing that sits underneath this route.
+          if (receiveEntry) {
+            setReceiveEntry(false)
+            router.navigate("/(tabs)")
+          }
+        }}
         onContactTap={(event) => {
           setContactsViewVisible(false)
           handleContactTap(event)
@@ -715,6 +752,9 @@ export default function PaymentsTab() {
         onBack={() => {
           setContactDetailVisible(false)
           setSelectedContact(null)
+          // Receive-entry: step back to the Contacts list (frame 3), not the
+          // NewPayment landing.
+          if (receiveEntry) setContactsViewVisible(true)
         }}
         onSend={() => handleStartFlow("send")}
         onRequest={() => handleStartFlow("request")}
