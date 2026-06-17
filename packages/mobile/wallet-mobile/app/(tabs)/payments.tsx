@@ -765,6 +765,7 @@ export default function PaymentsTab() {
         onDeclineRequest={paymentRequests.decline}
         onBridgeTxTap={handleBridgeTxTap}
         onDeleteContact={handleDeleteContact}
+        onSeeAllTransactions={() => router.navigate("/activity")}
       />
 
       <NativeContactAmountFlowView

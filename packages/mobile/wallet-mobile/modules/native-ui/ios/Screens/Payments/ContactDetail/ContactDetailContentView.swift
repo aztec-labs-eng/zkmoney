@@ -17,6 +17,8 @@ struct ContactDetailContentView: View {
     var onDeclineRequest: (String) -> Void = { _ in }
     var onBridgeTxTap: (String) -> Void = { _ in }
     var onDeleteContact: () -> Void = {}
+    /// "See all N transactions" tap on the received-transfer detail (frame 14).
+    var onSeeAllTransactions: () -> Void = {}
 
     @State private var selectedMessage: ContactChatMessage? = nil
     @State private var profileSheetVisible: Bool = false
@@ -57,6 +59,8 @@ struct ContactDetailContentView: View {
                         onMessageTap: { message in
                             if viewModel.contact.isL1Address {
                                 onBridgeTxTap(message.id)
+                            } else if case .declinedRequest = message.role {
+                                // Terminal "Rejected" bubble — no detail sheet.
                             } else {
                                 selectedMessage = message
                             }
@@ -181,15 +185,23 @@ struct ContactDetailContentView: View {
         switch message.role {
         case .incomingReceive:
             ContactChatDetailSheet(
-                variant: .transfer(isSent: false),
+                variant: .receivedTransfer,
                 amount: message.amount.replacingOccurrences(of: "-", with: "+"),
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
                 onClose: { selectedMessage = nil },
-                onShowProfile: showProfile
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
             )
         case .outgoingSend:
             ContactChatDetailSheet(
@@ -239,6 +251,10 @@ struct ContactDetailContentView: View {
                 },
                 onShowProfile: showProfile
             )
+        case .declinedRequest:
+            // Terminal "Rejected" bubble — non-tappable (see onMessageTap), so
+            // no detail sheet is presented; this only satisfies exhaustiveness.
+            EmptyView()
         case .withdrawal:
             // Onchain withdrawal — reuse the outgoing transfer detail sheet.
             ContactChatDetailSheet(

@@ -377,8 +377,11 @@ export interface NativeContactTapPayload {
  * Wire shape for one contact-chat row. Roles encode both direction and status:
  *   - "received-confirmed" / "received-pending" / "received-failed" / "received-cancelled" — incoming transfer from contact
  *   - "sent-confirmed" / "sent-pending" / "sent-failed" / "sent-cancelled"                  — outgoing transfer to contact
- *   - "request-out"                              — outgoing request you created
+ *   - "request-out"                              — outgoing request you created (pending)
  *   - "request-in"                               — incoming request from contact
+ *   - "request-declined"                         — your outgoing request the contact rejected
+ *     (rendered as a strikethrough "Rejected" bubble; a fulfilled outgoing
+ *     request instead renders as "received-confirmed")
  */
 export interface NativeContactChatMessageDTO {
   id: string
@@ -399,6 +402,7 @@ export interface NativeContactChatMessageDTO {
     | "sent-cancelled"
     | "request-out"
     | "request-in"
+    | "request-declined"
 }
 
 /** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
@@ -442,6 +446,9 @@ export interface NativeContactDetailViewProps extends ViewProps {
    *  React removes the entry from `ContactStorage`, refreshes the contacts
    *  directory, and closes the chat back to the contacts list. */
   onDeleteContact?: () => void
+  /** Fires when the user taps "See all N transactions" on the received-transfer
+   *  detail sheet (frame 14). React navigates to the Activity tab. */
+  onSeeAllTransactions?: () => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────

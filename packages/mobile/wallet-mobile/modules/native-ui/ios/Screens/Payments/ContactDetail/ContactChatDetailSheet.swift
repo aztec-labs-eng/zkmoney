@@ -7,6 +7,9 @@ import SwiftUI
 struct ContactChatDetailSheet: View {
     enum Variant {
         case transfer(isSent: Bool)
+        /// Frame 14 — a received P2P transfer (distinct from the legacy
+        /// `.transfer` From/To layout, and from onchain deposits which keep it).
+        case receivedTransfer
         case outgoingRequest
         case incomingRequest
     }
@@ -15,6 +18,11 @@ struct ContactChatDetailSheet: View {
     let amount: String
     let contact: PaymentContact
     let date: String
+    /// Pre-truncated tx identifier shown on `.receivedTransfer` (frame 14).
+    /// Empty hides the Transaction ID row.
+    var transactionId: String = ""
+    /// Count for the `.receivedTransfer` "See all N transactions" footer.
+    var transactionCount: Int = 0
     var currentUserName: String = "You"
     var currentUserHandle: String = ""
     var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
@@ -26,6 +34,8 @@ struct ContactChatDetailSheet: View {
     /// Tap on the hero (avatar + name + handle). Parent dismisses this
     /// sheet and presents `ContactProfileSheet`.
     var onShowProfile: () -> Void = {}
+    /// `.receivedTransfer` "See all N transactions" footer tap.
+    var onSeeAll: () -> Void = {}
 
     var body: some View {
         switch variant {
@@ -33,6 +43,10 @@ struct ContactChatDetailSheet: View {
             // Frame 12 — distinct layout (pill + avatar + @tag + amount +
             // details card + "Cancel request"), not the From/To party-card view.
             requestDetailBody
+        case .receivedTransfer:
+            // Frame 14 — received P2P transfer (pill + amount + details card with
+            // Completed status + "See all N transactions").
+            receivedTransferBody
         default:
             legacyBody
         }
@@ -183,6 +197,125 @@ struct ContactChatDetailSheet: View {
         }
     }
 
+    // MARK: - Received transfer detail (frame 14)
+
+    private var receivedTransferBody: some View {
+        VStack(spacing: 16) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            HStack {
+                GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                }
+                Spacer()
+            }
+
+            VStack(spacing: 12) {
+                LiquidGlassPill(
+                    label: "Received",
+                    icon: "",
+                    customIcon: AnyView(
+                        ShareForwardFillIconShape()
+                            .fill(Color.white)
+                            .frame(width: 12, height: 12)
+                            .scaleEffect(x: -1, y: 1)
+                    )
+                )
+                Button(action: onShowProfile) {
+                    VStack(spacing: 12) {
+                        GradientInitialAvatar(
+                            name: contact.name,
+                            colors: contact.avatarColors,
+                            size: 80
+                        )
+                        Text(contact.displayHandle)
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.primaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Open \(contact.name)'s profile")
+
+                Text(amount)
+                    .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+                    .foregroundColor(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+            }
+
+            VStack(spacing: 20) {
+                requestDetailRow("Date", date)
+                requestDetailRow("Fees", "Free")
+                if !transactionId.isEmpty {
+                    HStack {
+                        Text("Transaction ID")
+                            .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                            .foregroundColor(AppTheme.secondaryText)
+                        Spacer()
+                        HStack(spacing: 8) {
+                            Text(transactionId)
+                                .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                                .foregroundColor(AppTheme.primaryText)
+                            ShareBoxLineIconShape()
+                                .fill(AppTheme.secondaryText)
+                                .frame(width: 16, height: 16)
+                        }
+                    }
+                }
+                Divider().background(Color.white.opacity(0.1))
+                HStack {
+                    Text("Status")
+                        .font(.scaledSen(14, weight: .regular, relativeTo: .body))
+                        .foregroundColor(AppTheme.secondaryText)
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(AppTheme.accentGreen)
+                            .frame(width: 8, height: 8)
+                        Text("Completed")
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentGreen)
+                    }
+                }
+            }
+            .padding(24)
+            .background(requestDetailCardBackground)
+
+            Button(action: onSeeAll) {
+                HStack {
+                    Text(seeAllLabel)
+                        .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                        .foregroundColor(AppTheme.primaryText)
+                    Spacer()
+                    ArrowRightShape()
+                        .fill(AppTheme.primaryText)
+                        .frame(width: 20, height: 20)
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 16)
+                .background(requestDetailCardBackground)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(AppTheme.background.ignoresSafeArea())
+        .colorScheme(.dark)
+    }
+
+    private var seeAllLabel: String {
+        transactionCount > 0
+            ? "See all \(transactionCount) transactions"
+            : "See all transactions"
+    }
+
     // MARK: - Resolved labels
 
     private var title: String {
@@ -190,6 +323,7 @@ struct ContactChatDetailSheet: View {
         case .transfer(let isSent): return isSent ? "Sent" : "Received"
         case .outgoingRequest: return "Your request"
         case .incomingRequest: return "Incoming request"
+        case .receivedTransfer: return "Received"  // unused (own body)
         }
     }
 
@@ -198,6 +332,7 @@ struct ContactChatDetailSheet: View {
         case .transfer(let isSent): return isSent ? "Sent to" : "Received from"
         case .outgoingRequest: return "You requested from"
         case .incomingRequest: return "Requested by"
+        case .receivedTransfer: return "Received from"  // unused (own body)
         }
     }
 
@@ -279,6 +414,7 @@ struct ContactChatDetailSheet: View {
         case .transfer(let isSent): return isSent ? currentUserParty : contactParty
         case .outgoingRequest: return contactParty   // contact would pay
         case .incomingRequest: return currentUserParty // current user would pay
+        case .receivedTransfer: return contactParty  // unused (own body)
         }
     }
 
@@ -287,6 +423,7 @@ struct ContactChatDetailSheet: View {
         case .transfer(let isSent): return isSent ? contactParty : currentUserParty
         case .outgoingRequest: return currentUserParty // requester receives
         case .incomingRequest: return contactParty     // contact receives
+        case .receivedTransfer: return currentUserParty  // unused (own body)
         }
     }
 
@@ -315,6 +452,8 @@ struct ContactChatDetailSheet: View {
             sign = forCurrentUser ? "+" : "-"
         case .incomingRequest:
             sign = forCurrentUser ? "-" : "+"
+        case .receivedTransfer:
+            sign = forCurrentUser ? "+" : "-"  // unused (own body)
         }
         return "\(sign)\(absAmount)"
     }
@@ -324,7 +463,7 @@ struct ContactChatDetailSheet: View {
     @ViewBuilder
     private var bottomAction: some View {
         switch variant {
-        case .transfer:
+        case .transfer, .receivedTransfer:
             EmptyView()
         case .outgoingRequest:
             DestructiveActionButton(title: "Cancel request", action: onCancelRequest)

@@ -162,14 +162,34 @@ export function buildChatMessages(
   const tag = selectedContact.tag.toLowerCase()
   for (const r of requests) {
     if (r.contactTag.toLowerCase() !== tag) continue
-    if (r.status !== "pending") continue
-    const role: NativeContactChatMessageDTO["role"] =
-      r.direction === "outgoing" ? "request-out" : "request-in"
+
+    // Map the request's lifecycle to a bubble (frames 11 + 13). Only outgoing
+    // requests (the ones the user creates) have terminal renderings today;
+    // incoming (requestee-side) requests stay pending-only until that flow ships.
+    // NOTE: terminal states are driven by the local RequestStorage status —
+    // without the deferred delivery/payment wiring nothing transitions a request
+    // out of "pending" yet, so Received/Rejected bubbles are dormant until then.
+    let role: NativeContactChatMessageDTO["role"] | null = null
+    let amount = `${r.direction === "outgoing" ? "-" : "+"}$${r.amount.toFixed(2)}`
+    if (r.status === "pending") {
+      role = r.direction === "outgoing" ? "request-out" : "request-in"
+    } else if (r.direction === "outgoing" && r.status === "fulfilled") {
+      // The contact paid the request → the user received the funds (Received ✓).
+      role = "received-confirmed"
+      amount = `+$${r.amount.toFixed(2)}`
+    } else if (r.direction === "outgoing" && r.status === "declined") {
+      // The contact rejected the request (strikethrough "Rejected" bubble).
+      role = "request-declined"
+      amount = `$${r.amount.toFixed(2)}`
+    }
+    // cancelled (and non-pending incoming) requests don't surface in the chat.
+    if (!role) continue
+
     messages.push({
       id: r.id,
       dateLabel: formatDateLabel(r.createdAt),
       timeLabel: formatTimeLabel(r.createdAt),
-      amount: `${r.direction === "outgoing" ? "-" : "+"}$${r.amount.toFixed(2)}`,
+      amount,
       role,
       _ts: r.createdAt,
     })

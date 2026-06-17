@@ -22,6 +22,8 @@ struct ContactChatBubble: View {
             outgoingRequestBubble(onCancel: onTap ?? {})
         case .incomingRequest:
             incomingRequestBubble(onView: onTap ?? {})
+        case .declinedRequest:
+            declinedRequestBubble()
         case .withdrawal(let status):
             withdrawalBubble(status: status)
         case .deposit(let status):
@@ -165,6 +167,48 @@ struct ContactChatBubble: View {
                 bubbleBackground(
                     corners: .incomingShape,
                     fill: AppTheme.accentGold.opacity(0.1)
+                )
+            )
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Declined request (left, strikethrough — frame 13)
+
+    private func declinedRequestBubble() -> some View {
+        HStack(alignment: .bottom, spacing: 4) {
+            avatar(party: .contact)
+            VStack(alignment: .leading, spacing: 8) {
+                LiquidGlassPill(
+                    label: "Rejected",
+                    icon: "",
+                    customIcon: AnyView(
+                        Image(systemName: "xmark")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundColor(AppTheme.accentPink)
+                    ),
+                    iconLeading: true,
+                    foreground: AppTheme.accentPink,
+                    fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                    labelTracking: -0.11,
+                    shadowRadius: 10.9
+                )
+                Text(message.amount)
+                    .font(.appTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+                    .strikethrough(true, color: AppTheme.primaryText)
+                    .lineLimit(1)
+                Text(message.timeLabel)
+                    .font(.appMicro)
+                    .tracking(-0.121)
+                    .foregroundColor(AppTheme.secondaryText)
+                    .padding(.horizontal, 4)
+            }
+            .padding(12)
+            .background(
+                bubbleBackground(
+                    corners: .incomingShape,
+                    fill: AppTheme.primaryText.opacity(0.1)
                 )
             )
             Spacer(minLength: 0)
