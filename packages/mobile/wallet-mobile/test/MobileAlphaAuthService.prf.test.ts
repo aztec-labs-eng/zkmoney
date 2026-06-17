@@ -123,6 +123,7 @@ vi.mock("../src/platform/passkey/PasskeyIdentityMapStore", () => ({
 // ---------------------------------------------------------------------------
 
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { PasskeyCreateError } from "../src/platform/passkey/passkeyCreateError"
 
 const MSK_HEX_A = "0x" + "11".repeat(32)
 const PRF_BYTES = new Uint8Array(32).fill(0x42)
@@ -176,10 +177,20 @@ describe("MobileAlphaAuthService — PRF-derived MSK", () => {
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     })
 
-    it("fresh account without PRF (iOS < 18): throws — no random fallback exists", async () => {
+    it("fresh account without PRF (iOS < 18): throws typed 'no-prf' (retryable) — no random fallback exists", async () => {
+      // The provider was already accepted upstream, so this is a retryable no-PRF
+      // (not a provider-switch); the typed error carries the orphan credentialId.
       const svc = new MobileAlphaAuthService()
 
-      await expect(svc.createPasskey("Account 1")).rejects.toThrow("did not return a PRF output")
+      const err = await svc.createPasskey("Account 1").then(
+        () => {
+          throw new Error("expected createPasskey to reject")
+        },
+        (e) => e,
+      )
+      expect(err).toBeInstanceOf(PasskeyCreateError)
+      expect((err as PasskeyCreateError).kind).toBe("no-prf")
+      expect((err as PasskeyCreateError).credentialId).toBe("test-credential-id")
       expect(storeMasterSecretMock).toHaveBeenCalledTimes(0)
     })
 

@@ -13,6 +13,7 @@ import { SecureKeys } from "@obsidion/react-native-keys"
 import { PasskeyAPIMobile, type GetDispatchMode } from "./PasskeyAPIMobile"
 import { PasskeyIdentityMapStore, type PasskeyIdentityEntry } from "./PasskeyIdentityMapStore"
 import { deriveMskFromPrfOutput, type PrfSlot } from "./mskPrf"
+import { PasskeyCreateError } from "./passkeyCreateError"
 
 /**
  * Mobile (iOS) implementation of AlphaAuthService.
@@ -245,9 +246,13 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       // can always be regenerated from the passkey itself at login. No PRF, no
       // account.
       if (!credential.prfOutput) {
-        throw new Error(
-          "Passkey did not return a PRF output — the wallet master key requires WebAuthn PRF (iOS 18+)",
-        )
+        // The provider was ALREADY accepted (createNewWebauthnCredential ran the
+        // slot decision / acceptance gate), so this is a retryable no-PRF, not a
+        // provider-switch — typed so the onboarding catch shows retry copy.
+        throw new PasskeyCreateError("no-prf", {
+          aaguid: credential.prfAaguid,
+          credentialId: credential.credentialId,
+        })
       }
       effectiveSecret = deriveMskFromPrfOutput(credential.prfOutput)
     }

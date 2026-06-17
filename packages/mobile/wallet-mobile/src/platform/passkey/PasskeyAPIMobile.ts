@@ -23,6 +23,7 @@ import {
   assertSecurityKeyPrfSupported,
   isSecurityKeyPrfSupported,
 } from "./prfOsFloor"
+import { PasskeyCreateError } from "./passkeyCreateError"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
@@ -286,88 +287,117 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       ? await Passkey.create(request)
       : await dispatchCreate(request, mode === "security-key" ? "security-key" : "platform")
 
-    // The wallet learns which authenticator was used by reading the class the
-    // delegate matched — NOT the input mode, NOT the client `authenticatorAttachment`.
-    // Fail closed on an absent/unknown class (R8). NOTE: this is STRICT for EVERY
-    // create (platform included), so it hard-depends on the rebuilt native patch
-    // emitting `obsidionAuthenticatorClass`. If the react-native-passkey patch is
-    // not re-resolved + rebuilt (the documented `pod install` step after the patch
-    // hash changed), EVERY create throws here — by design (an unknown class must
-    // not default to platform and mis-slot), so a missing native rebuild is an
-    // operational outage, not a logic bug.
-    const authenticatorType = detectAuthenticatorType(result.obsidionAuthenticatorClass)
+    // Everything past the minted credential is wrapped so that EVERY create-path
+    // failure surfaces as a typed `PasskeyCreateError` (the onboarding catch maps
+    // it to specific steering copy). The explicit throws below carry their precise
+    // `kind`; any other failure here — the CBOR/attestation parse helpers, the
+    // strict class detection — is an internal error reachable only after the
+    // credential minted, so the outer catch re-points it at `unexpected` carrying
+    // the orphan `result.id` + `cause`. (The OS-floor asserts above are NOT wrapped:
+    // they keep their actionable "update iOS" copy.)
+    try {
+      // The wallet learns which authenticator was used by reading the class the
+      // delegate matched — NOT the input mode, NOT the client `authenticatorAttachment`.
+      // Fail closed on an absent/unknown class (R8). NOTE: this is STRICT for EVERY
+      // create (platform included), so it hard-depends on the rebuilt native patch
+      // emitting `obsidionAuthenticatorClass`. If the react-native-passkey patch is
+      // not re-resolved + rebuilt (the documented `pod install` step after the patch
+      // hash changed), EVERY create throws here — by design (an unknown class must
+      // not default to platform and mis-slot), so a missing native rebuild is an
+      // operational outage, not a logic bug. The outer catch types it `unexpected`.
+      const authenticatorType = detectAuthenticatorType(result.obsidionAuthenticatorClass)
 
-    // Parse the attestationObject to extract the public key
-    const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
+      // Parse the attestationObject to extract the public key
+      const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
 
-    // Decide the PRF slot from the DETECTED class, with a fail-closed class/AAGUID
-    // contradiction matrix (R8). A SECURITY KEY's slot is fixed by the TYPE —
-    // Apple's security-key path contextualizes K internally → "first" — NOT by the
-    // AAGUID, which `attestation:"none"` may zero (so a ZERO AAGUID is allowed).
-    // The AAGUID, when surfaced, is a device-acceptance gate. A PLATFORM passkey's
-    // slot IS decided by its provider AAGUID, FAIL CLOSED on an unrecognized
-    // provider (an orphaned passkey is recoverable; an unreproducible wallet is not).
-    const prfAaguid = parseAaguidFromAttestation(result.response.attestationObject)
-    let prfSlot: PrfSlot
-    if (authenticatorType === "security-key") {
-      // Reject a hardware key not measured as YubiKey-5-family. A KNOWN platform
-      // provider AAGUID on a security-key class is a contradiction and is rejected
-      // by this same gate (it isn't in SECURITY_KEY_AAGUIDS).
-      if (prfAaguid !== ZERO_AAGUID && !SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
-        throw new Error(
-          `Unsupported security key (AAGUID ${prfAaguid}). Only YubiKey 5 series keys are supported today.`,
-        )
-      }
-      prfSlot = "first"
-    } else {
-      // Platform class. Guard the inverse contradiction: a security-key AAGUID on
-      // a platform-shaped response would otherwise slot "first" via pickPrfSlot.
-      if (prfAaguid !== ZERO_AAGUID && SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
-        throw new Error(
-          `Authenticator class/AAGUID contradiction: a platform credential reported a ` +
-            `security-key AAGUID (${prfAaguid}); refusing to bind an MSK.`,
-        )
-      }
-      prfSlot = pickPrfSlot(prfAaguid)
-    }
-
-    // Read the CHOSEN slot's PRF output. Some authenticators don't return PRF at
-    // registration even when supported (prf-compat's finding — its probe always
-    // chains create → get). Fall back to one assertion constrained to the new
-    // credential, FORCE-dispatched to the DETECTED authenticator (never a combined
-    // get, which could resolve a different credential) and indexing the SAME slot.
-    let prfOutput = decodePrfOutput(result.clientExtensionResults?.prf?.results?.[prfSlot])
-    if (!prfOutput) {
-      try {
-        const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-        const assertion = await this.sign(challenge, result.id, {
-          evaluateMskPrf: true,
-          mode: authenticatorType, // FORCE the detected authenticator, never combined
-        })
-        prfOutput = assertion.prfOutputs?.[prfSlot]
-      } catch (err) {
-        // Security keys usually return PRF only on the chained assertion (not at
-        // create). A swallowed failure there would mint a hardware credential the
-        // wallet can't use — surface a hard, retryable error before the caller
-        // treats the enrollment as committed.
-        if (authenticatorType === "security-key") {
-          throw new Error(
-            "Security-key PRF assertion failed after registration — retry the assertion " +
-              "(the hardware key was enrolled but produced no PRF output).",
-          )
+      // Decide the PRF slot from the DETECTED class, with a fail-closed class/AAGUID
+      // contradiction matrix (R8). A SECURITY KEY's slot is fixed by the TYPE —
+      // Apple's security-key path contextualizes K internally → "first" — NOT by the
+      // AAGUID, which `attestation:"none"` may zero (so a ZERO AAGUID is allowed).
+      // The AAGUID, when surfaced, is a device-acceptance gate. A PLATFORM passkey's
+      // slot IS decided by its provider AAGUID, FAIL CLOSED on an unrecognized
+      // provider (an orphaned passkey is recoverable; an unreproducible wallet is not).
+      const prfAaguid = parseAaguidFromAttestation(result.response.attestationObject)
+      let prfSlot: PrfSlot
+      if (authenticatorType === "security-key") {
+        // Reject a hardware key not measured as YubiKey-5-family. A KNOWN platform
+        // provider AAGUID on a security-key class is a contradiction and is rejected
+        // by this same gate (it isn't in SECURITY_KEY_AAGUIDS).
+        if (prfAaguid !== ZERO_AAGUID && !SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
+          throw new PasskeyCreateError("unsupported-security-key", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+          })
         }
-        console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+        prfSlot = "first"
+      } else {
+        // Platform class. Guard the inverse contradiction: a security-key AAGUID on
+        // a platform-shaped response would otherwise slot "first" via pickPrfSlot.
+        if (prfAaguid !== ZERO_AAGUID && SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
+          throw new PasskeyCreateError("unexpected", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+          })
+        }
+        // pickPrfSlot stays a pure lower-level function throwing its own Error; we
+        // catch it and rethrow the typed unsupported-provider error so mskPrf.ts
+        // stays UX-free.
+        try {
+          prfSlot = pickPrfSlot(prfAaguid)
+        } catch (err) {
+          throw new PasskeyCreateError("unsupported-provider", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+            cause: err,
+          })
+        }
       }
-    }
 
-    return {
-      userId: name,
-      credentialId: result.id,
-      pubkey,
-      prfOutput,
-      prfSlot,
-      prfAaguid,
-      authenticatorType,
+      // Read the CHOSEN slot's PRF output. Some authenticators don't return PRF at
+      // registration even when supported (prf-compat's finding — its probe always
+      // chains create → get). Fall back to one assertion constrained to the new
+      // credential, FORCE-dispatched to the DETECTED authenticator (never a combined
+      // get, which could resolve a different credential) and indexing the SAME slot.
+      let prfOutput = decodePrfOutput(result.clientExtensionResults?.prf?.results?.[prfSlot])
+      if (!prfOutput) {
+        try {
+          const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+          const assertion = await this.sign(challenge, result.id, {
+            evaluateMskPrf: true,
+            mode: authenticatorType, // FORCE the detected authenticator, never combined
+          })
+          prfOutput = assertion.prfOutputs?.[prfSlot]
+        } catch (err) {
+          // Security keys usually return PRF only on the chained assertion (not at
+          // create). A swallowed failure there would mint a hardware credential the
+          // wallet can't use — surface a hard, RETRYABLE error (the key WAS accepted)
+          // before the caller treats the enrollment as committed.
+          if (authenticatorType === "security-key") {
+            throw new PasskeyCreateError("no-prf", {
+              aaguid: prfAaguid,
+              credentialId: result.id,
+              cause: err,
+            })
+          }
+          console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+        }
+      }
+
+      return {
+        userId: name,
+        credentialId: result.id,
+        pubkey,
+        prfOutput,
+        prfSlot,
+        prfAaguid,
+        authenticatorType,
+      }
+    } catch (err) {
+      // Typed errors carry their precise kind — rethrow as-is. Any other failure
+      // (CBOR/attestation parse, strict class detection) is internal and reachable
+      // only after the credential minted: type it `unexpected` + keep the orphan id.
+      if (err instanceof PasskeyCreateError) throw err
+      throw new PasskeyCreateError("unexpected", { credentialId: result.id, cause: err })
     }
   }
 

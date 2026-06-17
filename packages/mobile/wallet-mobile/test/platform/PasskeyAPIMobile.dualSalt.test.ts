@@ -30,11 +30,25 @@ vi.mock("react-native-passkey", () => ({
 
 import { Platform } from "react-native"
 import { PasskeyAPIMobile } from "../../src/platform/passkey/PasskeyAPIMobile"
+import { PasskeyCreateError } from "../../src/platform/passkey/passkeyCreateError"
 
 const ZERO_AAGUID = "00000000-0000-0000-0000-000000000000"
 const GPM_AAGUID = "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4"
 const ONEPASSWORD_AAGUID = "bada5566-a7aa-401f-bd96-45619a55120d"
 const YUBIKEY_AAGUID = "cb69481e-8ff7-4039-93ec-0a2729a154a8"
+const UNKNOWN_AAGUID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
+
+/** Await a create that must reject with a typed PasskeyCreateError, returning it. */
+async function expectCreateError(p: Promise<unknown>): Promise<PasskeyCreateError> {
+  const err = await p.then(
+    () => {
+      throw new Error("expected createNewWebauthnCredential to reject")
+    },
+    (e) => e,
+  )
+  expect(err).toBeInstanceOf(PasskeyCreateError)
+  return err as PasskeyCreateError
+}
 
 // ── Minimal WebAuthn attestationObject fixture ──────────────────────────────
 // CBOR map { "authData": <bytes>, "fmt": "none", "attStmt": {} } where authData
@@ -193,30 +207,50 @@ describe("PasskeyAPIMobile — dual-salt + AAGUID slot pick (platform default)",
     expect(result.prfOutput).toEqual(PRF_SECOND) // NOT PRF_FIRST
   })
 
-  it("fails closed (throws) on a malformed attestation (AT flag unset)", async () => {
+  it("an unrecognized platform provider AAGUID → typed 'unsupported-provider' (not a bare Error)", async () => {
+    // pickPrfSlot fails closed; createNewWebauthnCredential rethrows the typed
+    // error carrying the provider AAGUID + the orphan credentialId.
+    createPlatformKeyMock.mockResolvedValue(
+      createResult({ id: "cred-unk", aaguid: UNKNOWN_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
+    )
+
+    const err = await expectCreateError(api.createNewWebauthnCredential("@alice"))
+    expect(err.kind).toBe("unsupported-provider")
+    expect(err.aaguid).toBe(UNKNOWN_AAGUID)
+    expect(err.credentialId).toBe("cred-unk")
+  })
+
+  it("fails closed on a malformed attestation (AT flag unset) → typed 'unexpected' (orphan id preserved)", async () => {
+    // The internal CBOR/attestation parse throw is reachable only after the
+    // credential minted, so it's typed `unexpected` and keeps the orphan id.
     createPlatformKeyMock.mockResolvedValue(
       createResult({ id: "cred-x", aaguid: ZERO_AAGUID, cls: "platform", prf: { first: PRF_FIRST }, flags: 0x01 }),
     )
 
-    await expect(api.createNewWebauthnCredential("@x")).rejects.toThrow(/attested credential data/i)
+    const err = await expectCreateError(api.createNewWebauthnCredential("@x"))
+    expect(err.kind).toBe("unexpected")
+    expect(err.credentialId).toBe("cred-x")
   })
 
-  it("fails closed (throws) when the native result carries NO authenticator class", async () => {
+  it("fails closed (typed 'unexpected') when the native result carries NO authenticator class", async () => {
     // Detect-from-class must never silently default to platform — that would
     // mis-slot a security key and skip the no-backup warning.
     createPlatformKeyMock.mockResolvedValue(
       createResult({ id: "cred-noclass", aaguid: ZERO_AAGUID, prf: { first: PRF_FIRST } }),
     )
 
-    await expect(api.createNewWebauthnCredential("@alice")).rejects.toThrow(/authenticator class/i)
+    const err = await expectCreateError(api.createNewWebauthnCredential("@alice"))
+    expect(err.kind).toBe("unexpected")
   })
 
-  it("platform class carrying a SECURITY-KEY AAGUID → throws (contradiction, never slot 'first')", async () => {
+  it("platform class carrying a SECURITY-KEY AAGUID → typed 'unexpected' (contradiction, never slot 'first')", async () => {
     createPlatformKeyMock.mockResolvedValue(
       createResult({ id: "cred-mix", aaguid: YUBIKEY_AAGUID, cls: "platform", prf: { first: PRF_FIRST } }),
     )
 
-    await expect(api.createNewWebauthnCredential("@alice")).rejects.toThrow(/contradiction/i)
+    const err = await expectCreateError(api.createNewWebauthnCredential("@alice"))
+    expect(err.kind).toBe("unexpected")
+    expect(err.aaguid).toBe(YUBIKEY_AAGUID)
   })
 })
 
@@ -267,14 +301,17 @@ describe("PasskeyAPIMobile — combined dispatch (iOS 26.4+) + detect-from-class
     expect(result.prfOutput).toEqual(PRF_SECOND)
   })
 
-  it("security-key class carrying a NON-YubiKey-5 AAGUID → throws (acceptance gate / R8 cross-case)", async () => {
+  it("security-key class carrying a NON-YubiKey-5 AAGUID → typed 'unsupported-security-key' (acceptance gate / R8 cross-case)", async () => {
     createMock.mockResolvedValue(
       createResult({ id: "cred-bad", aaguid: GPM_AAGUID, cls: "security-key", prf: { first: PRF_FIRST } }),
     )
 
-    await expect(api.createNewWebauthnCredential("@alice", { mode: "combined" })).rejects.toThrow(
-      /Unsupported security key/i,
+    const err = await expectCreateError(
+      api.createNewWebauthnCredential("@alice", { mode: "combined" }),
     )
+    expect(err.kind).toBe("unsupported-security-key")
+    expect(err.aaguid).toBe(GPM_AAGUID)
+    expect(err.credentialId).toBe("cred-bad")
   })
 
   it("mode:'combined' get dispatches the combined Passkey.get controller (not a forced variant)", async () => {
@@ -322,15 +359,17 @@ describe("PasskeyAPIMobile — forced dispatch (gated fallback button)", () => {
     expect(result.prfSlot).toBe("first")
   })
 
-  it("security-key with no PRF at create AND a failed chained assertion → throws a clean error (not swallowed)", async () => {
+  it("security-key with no PRF at create AND a failed chained assertion → typed 'no-prf' (retryable, not swallowed)", async () => {
     createSecurityKeyMock.mockResolvedValue(
       createResult({ id: "cred-yk", aaguid: YUBIKEY_AAGUID, cls: "security-key" }),
     )
     getSecurityKeyMock.mockRejectedValue(new Error("key removed"))
 
-    await expect(api.createNewWebauthnCredential("@alice", { mode: "security-key" })).rejects.toThrow(
-      /Security-key PRF assertion failed/i,
+    const err = await expectCreateError(
+      api.createNewWebauthnCredential("@alice", { mode: "security-key" }),
     )
+    expect(err.kind).toBe("no-prf")
+    expect(err.credentialId).toBe("cred-yk")
   })
 })
 
