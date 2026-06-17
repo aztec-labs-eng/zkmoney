@@ -15,10 +15,6 @@ export interface ResolvedConfig {
   rollupId: string
   network: string
   home: string
-  /** Paylink-storage base URL for the QR handshake connect store. Empty string =
-   * fall through to the SDK client's own default (its `PAYLINK_STORAGE_URL` env
-   * / `@obsidion/core` constant). The bot and the app must agree on this. */
-  paylinkStorageUrl: string
 }
 
 export interface ConfigOverrides {
@@ -29,7 +25,6 @@ export interface ConfigOverrides {
   rollupId?: string
   network?: string
   home?: string
-  paylinkStorageUrl?: string
 }
 
 const DEFAULTS: ResolvedConfig = {
@@ -43,7 +38,6 @@ const DEFAULTS: ResolvedConfig = {
   rollupId: "",
   network: Network.SANDBOX,
   home: defaultHome(),
-  paylinkStorageUrl: "http://localhost:5020",
 }
 
 // Per-network node URL defaults. Backends (ens-gateway, address-registry,
@@ -120,7 +114,5 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
     rollupId: overrides.rollupId ?? process.env.ROLLUP_ID ?? DEFAULTS.rollupId,
     network: parsedNetwork.data,
     home: overrides.home ?? DEFAULTS.home,
-    paylinkStorageUrl:
-      overrides.paylinkStorageUrl ?? process.env.PAYLINK_STORAGE_URL ?? DEFAULTS.paylinkStorageUrl,
   }
 }

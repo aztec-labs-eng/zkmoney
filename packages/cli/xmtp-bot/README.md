@@ -56,7 +56,6 @@ pnpm start send-bad-metadata <phone-tag> 999
 | `--xmtp-env` / `XMTP_BOT_ENV`                     | `dev` (other: `production`, `local`) |
 | `--network` / `NETWORK`                           | `sandbox` (other: `testnet`)         |
 | `--home` / `XMTP_BOT_HOME`                        | `~/.obsidion-cli`                    |
-| `--paylink-storage-url` / `PAYLINK_STORAGE_URL`   | SDK default (`@obsidion/core` constant) |
 
 When `--network testnet` is set, the Aztec node URL defaults to
 `https://rpc.testnet.aztec-labs.com` (override with `--aztec-node-url` /

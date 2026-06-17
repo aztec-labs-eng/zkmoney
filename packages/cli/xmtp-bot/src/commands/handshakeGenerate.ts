@@ -1,5 +1,3 @@
-import { randomBytes } from "node:crypto"
-
 import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadExistingIdentity } from "../identity.ts"
@@ -12,6 +10,7 @@ import {
 } from "../handshake.ts"
 import { renderQrToTerminal } from "../qr.ts"
 import type { Address } from "viem"
+import { v4 as uuidv4 } from "uuid"
 
 export interface HandshakeGenerateOptions {
   tag: string
@@ -23,16 +22,12 @@ export interface HandshakeGenerateOptions {
 }
 
 /**
- * Act as the *sharer* in the serverless QR contact handshake: build a fresh
+ * Act as the *sharer* in the QR contact handshake: build a fresh
  * inline packet, print its `…zk.money/connect#<packet>` link, render a scannable
  * QR in the terminal, and (unless `--no-wait`) listen for the scanner's XMTP
  * connect-back — exactly what the mobile generate-side does. This lets you test
  * the phone's *scanner* path (scan → add contact → connect back) with no second
- * device. There is no server, so nothing is uploaded or revoked.
- *
- * `l2Address` is read from the persisted identity (populated once the wallet has
- * bootstrapped via `register` / `balance` / etc.); when absent the packet is
- * minted handle-only and the scanner adds the bot as an XMTP-handle contact.
+ * device.
  */
 export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Promise<void> {
   const identity = await loadExistingIdentity({
@@ -49,24 +44,29 @@ export async function runHandshakeGenerate(opts: HandshakeGenerateOptions): Prom
 
   const xmtpHandle = identity.persisted.xmtpAddress as Address
   const l2Address = identity.persisted.l2Address
-  // 16-byte hex uuid — matches the mobile `freshUuid` and the codec's uuid field.
-  const uuid = randomBytes(16).toString("hex")
+  if (!l2Address) {
+    throw new Error(
+      `Identity for tag "${identity.persisted.tag}" is missing l2Address. ` +
+        `Run register before generating a handshake QR.`,
+    )
+  }
+  const uuid = uuidv4()
 
   const packet: HandshakeInlinePacket = {
     version: `${CONNECT_FORMAT_VERSION}:${opts.config.network}`,
     kind: "handshake",
     xmtpHandle,
+    l2Address,
     uuid,
     time: Date.now(),
   }
-  if (l2Address) packet.l2Address = l2Address
 
   const link = buildHandshakeLink(identity.persisted.tag, encodeInline(packet))
 
   log.info("handshake packet minted", {
     uuid,
     xmtpHandle,
-    l2Address: l2Address ?? "(none — handle-only contact)",
+    l2Address,
     inboxId: client.inboxId,
   })
 

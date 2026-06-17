@@ -73,6 +73,8 @@ const KNOWN_KEYS = new Set<number>([
 const EVM_SIZE = 20
 const UUID_SIZE = 16
 const AZTEC_SIZE = 32
+const UUID_V4 =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 export class HandshakeDecodeError extends Error {
   constructor() {
@@ -106,7 +108,7 @@ export function encodeInline(packet: HandshakeInlinePacket): string {
   map.set(KEY_CHAIN, chainUint)
   map.set(KEY_KIND, kindUint)
   map.set(KEY_XMTP, evmToBytes(packet.xmtpHandle, HandshakeEncodeError))
-  map.set(KEY_UUID, uuidHexToBytes(packet.uuid, HandshakeEncodeError))
+  map.set(KEY_UUID, uuidToBytes(packet.uuid, HandshakeEncodeError))
   if (packet.stealthAddress !== undefined) {
     map.set(KEY_STEALTH, evmToBytes(packet.stealthAddress, HandshakeEncodeError))
   }
@@ -155,7 +157,7 @@ function decodeStrict(b64url: string): HandshakeInlinePacket {
     version: `${format}:${chain}`,
     kind,
     xmtpHandle: bytesToEvm(readRequired(decoded, KEY_XMTP)),
-    uuid: bytesToUuidHex(readRequired(decoded, KEY_UUID)),
+    uuid: bytesToUuid(readRequired(decoded, KEY_UUID)),
   }
 
   const stealth = readOptional(decoded, KEY_STEALTH)
@@ -291,15 +293,18 @@ function bytesToAztec(value: unknown): string {
   return a.toString()
 }
 
-function uuidHexToBytes(uuid: string, Err: ErrCtor): Uint8Array {
-  if (typeof uuid !== "string" || !/^[0-9a-fA-F]{32}$/.test(uuid)) {
-    throw new Err("Invalid uuid (expected 16-byte hex)")
+function uuidToBytes(uuid: string, Err: ErrCtor): Uint8Array {
+  if (typeof uuid !== "string" || !UUID_V4.test(uuid)) {
+    throw new Err("Invalid uuid (expected UUID v4)")
   }
-  return hexToBytes(`0x${uuid.toLowerCase()}`)
+  return hexToBytes(`0x${uuid.replaceAll("-", "").toLowerCase()}`)
 }
 
-function bytesToUuidHex(value: unknown): string {
-  return bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
+function bytesToUuid(value: unknown): string {
+  const hex = bytesToHex(asBytes(value, UUID_SIZE)).slice(2)
+  const uuid = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  if (!UUID_V4.test(uuid)) throw new HandshakeDecodeError()
+  return uuid
 }
 
 function asBytes(value: unknown, expectedLen: number): Uint8Array {

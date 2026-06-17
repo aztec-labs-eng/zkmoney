@@ -58,7 +58,7 @@ describe("handshake inline codec (bot mirror)", () => {
     version: "1.0:sandbox",
     kind: "handshake",
     xmtpHandle: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed",
-    uuid: "0123456789abcdef0123456789abcdef",
+    uuid: "01234567-89ab-4def-8123-456789abcdef",
     l2Address: "0x0c1d2e3f405162738495a6b7c8d9eafb0c1d2e3f405162738495a6b7c8d9eafb",
     time: 1_750_000_000_000,
   }

@@ -7,18 +7,6 @@ interface PaylinkData {
 }
 
 // This is simple MVP before we commit to a DB.
-//
-// CONCURRENCY NOTE (flat-file): this store is an in-memory Map mirrored to a
-// JSON file. Node runs our handlers on a single thread, so individual store /
-// get operations do not interleave at the JS level (no torn Map state). The
-// remaining risk is purely at the *disk* layer: two near-simultaneous writes
-// both call `saveToDisk()`, and the later write wins (last-writer-wins on the
-// whole file). Because the in-memory Map is always the source of truth within a
-// process and every mutation re-serializes the full Map, a crash mid-write is
-// the only way to lose a record — and on restart we simply reload whatever last
-// landed. For a single-process dev tier this is acceptable. DO NOT rely on this
-// for a multi-process / multi-instance deployment: that needs the DB backing
-// (see README "Tier divergence").
 
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
@@ -114,10 +102,7 @@ class PaylinkStore {
     this.paylinks.clear()
     this.initialized = false
 
-    // Also remove the disk file if it exists. Use `force` so a concurrent
-    // clearAll() (parallel test workers share one process + data dir) that
-    // already removed the file doesn't trip a TOCTOU ENOENT race between the
-    // existence check and the unlink.
+    // Also remove the disk file if it exists.
     fs.rmSync(this.dataFile, { force: true })
   }
 }

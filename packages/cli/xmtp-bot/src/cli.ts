@@ -27,7 +27,6 @@ interface GlobalOpts {
   xmtpEnv?: XmtpEnv
   network?: string
   home?: string
-  paylinkStorageUrl?: string
 }
 
 async function buildConfig(
@@ -42,7 +41,6 @@ async function buildConfig(
     xmtpEnv: globals.xmtpEnv,
     network: globals.network,
     home: globals.home,
-    paylinkStorageUrl: globals.paylinkStorageUrl,
   }
   const config = resolveConfig(overrides)
   // The rollupId is only needed by commands that resolve tags via ens-gateway or
@@ -67,7 +65,6 @@ program
   .option("--xmtp-env <env>", "XMTP environment: dev | production | local")
   .option("--network <name>", "network label (e.g. sandbox, testnet)")
   .option("--home <dir>", "override XMTP_BOT_HOME identity directory")
-  .option("--paylink-storage-url <url>", "override paylink-storage URL (QR handshake connect store)")
 
 program
   .command("register")
