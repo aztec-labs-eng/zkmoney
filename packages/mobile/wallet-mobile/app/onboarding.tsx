@@ -19,6 +19,7 @@ import { generate } from "random-words"
 import { useOnboardingTagRegistration } from "../src/hooks/useOnboardingTagRegistration"
 import { useShakeOverride } from "../src/hooks/useShakeToReset"
 import { claimRandomTag, resolveAvailableTag } from "../src/onboarding/claimRandomTag"
+import { logUnknownProvider, resolveCreateError } from "../src/onboarding/resolveCreateError"
 
 type Step = "welcome" | "tutorial"
 
@@ -201,8 +202,14 @@ export default function OnboardingScreen() {
         setPhase("idle")
         return
       }
+      // A PasskeyCreateError (unsupported provider / security key / no-PRF /
+      // internal) is mapped to kind-specific steering copy; a cancelled sheet is
+      // silent (mirrors the login/recover catches); the actionable iOS-floor /
+      // deploy / tag-claim messages pass through verbatim. (See resolveCreateError.)
       const fallback = accountRef.current ? "Could not claim your tag" : "Account creation failed"
-      setErrorMessage(err instanceof Error ? err.message : fallback)
+      logUnknownProvider(err) // device-local breadcrumb for an unmapped provider AAGUID
+      const outcome = resolveCreateError(err, fallback)
+      if (outcome.kind === "message") setErrorMessage(outcome.text)
       setPhase("idle")
     } finally {
       inFlightCreateRef.current = false

@@ -124,6 +124,18 @@ vi.mock("react-native", async () => {
   }
 })
 
+// onboarding.tsx now transitively imports mskPrf (via resolveCreateError →
+// providerSteering), which loads Fr at module-eval — stub it so the suite doesn't
+// pull the real @aztec field module. Mirrors the other passkey-layer tests.
+vi.mock("@aztec/aztec.js/fields", () => {
+  class Fr {
+    static fromBufferReduce(_buf: Buffer | Uint8Array): Fr {
+      return new Fr()
+    }
+  }
+  return { Fr }
+})
+
 vi.mock("expo-router", () => ({
   useRouter: () => ({ replace: mocks.routerReplace }),
 }))
@@ -295,6 +307,7 @@ vi.mock("../../src/utils/resetApp", () => ({
 }))
 
 import OnboardingScreen from "../../app/onboarding"
+import { PasskeyCreateError } from "../../src/platform/passkey/passkeyCreateError"
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -513,6 +526,29 @@ describe("OnboardingScreen tag registration", () => {
     expect(mocks.createAccount).toHaveBeenCalledTimes(1)
     const [register] = registerCalls()
     expect(register?.body).toMatchObject({ tag: "used-tag" })
+  })
+
+  it("an unsupported passkey provider surfaces kind-specific steering copy (not a raw error)", async () => {
+    mocks.generate.mockReturnValueOnce(["honk", "goose"])
+    // createAccount rethrows the typed PasskeyCreateError from the passkey layer.
+    mocks.createAccount.mockRejectedValueOnce(
+      new PasskeyCreateError("unsupported-provider", {
+        aaguid: "d548826e-79b4-db40-a3d8-11116f7e8349", // Bitwarden
+        credentialId: "orphan-cred",
+      }),
+    )
+
+    render(<OnboardingScreen />)
+    fireEvent.click(screen.getByTestId("lets-go"))
+    fireEvent.click(screen.getByTestId("create-account"))
+
+    await waitFor(() => expect(screen.queryByTestId("welcome-error")).toBeTruthy())
+    const text = screen.getByTestId("welcome-error").textContent ?? ""
+    expect(text).toContain("Bitwarden")
+    expect(text).toContain("iCloud Keychain") // the switch-to-supported steer
+    expect(text).not.toContain("orphan-cred") // credentialId never rendered
+    expect(screen.getByTestId("welcome-phase").textContent).toBe("idle")
+    expect(screen.queryByTestId("onboarding-tutorial")).toBeNull()
   })
 
   it("on iOS 26.4+, the create flow dispatches a COMBINED create (passkey + security key in one sheet)", async () => {
