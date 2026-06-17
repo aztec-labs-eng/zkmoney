@@ -231,3 +231,114 @@ struct ConfirmationSheetDetailRow: View {
         .padding(20)
     }
 }
+
+// MARK: - Sheet surface (shared chrome for every sheet)
+
+/// The single, homogeneous bottom-sheet surface used across the app — matching
+/// the Receive-funds and onboarding sheets: a slim drag handle floating 8pt from
+/// the top, a `#212121` card with 24pt rounded corners, and a soft drop shadow.
+///
+/// Wrap a custom-overlay sheet's content in this so every sheet shares one
+/// surface. The content supplies its own internal padding; the top padding must
+/// be ≥ ~20pt so the title clears the floating handle (24pt is the standard).
+/// The handle is an overlay, so it never pushes the content down.
+///
+/// `corners` chooses how the card is clipped, matching the sheet's positioning:
+/// - `.all` (default) — all four corners rounded, for sheets that *float* above
+///   the bottom with a margin (Receive, onboarding).
+/// - `.top` — only the top corners rounded, the bottom edge square, for sheets
+///   that *dock* flush to the bottom of the screen (AddContact, AddressEntry,
+///   OnchainTransfer). This keeps the bottom edge clean against the screen edge
+///   instead of showing rounded notches over the scrim.
+///
+/// System `.sheet`-presented surfaces (which draw their own card) instead match
+/// this look via the `appSheetPresentation()` modifier (`presentationBackground(AppTheme.sheetSurface)`
+/// + `presentationCornerRadius(24)`) and render their own `SheetDragHandle`.
+struct SheetSurface<Content: View>: View {
+    enum Corners { case all, top }
+
+    var corners: Corners = .all
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        let card = content()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                Capsule()
+                    .fill(Color.white.opacity(0.3))
+                    .frame(width: 64, height: 4)
+                    .padding(.top, 8)
+            }
+            .background(AppTheme.sheetSurface)
+
+        Group {
+            switch corners {
+            case .all:
+                card.clipShape(RoundedRectangle(cornerRadius: 24))
+            case .top:
+                card.clipShape(TopRoundedRectangle(radius: 24))
+            }
+        }
+        .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
+    }
+}
+
+#Preview("Sheet surface") {
+    ZStack {
+        AppTheme.backgroundGradient.ignoresSafeArea()
+        VStack {
+            Spacer()
+            SheetSurface {
+                VStack(spacing: 16) {
+                    Text("Sheet title")
+                        .font(.scaledSen(24, weight: .bold, relativeTo: .title2))
+                        .foregroundColor(.white)
+                    Text("Shared chrome — slim handle, #212121, 24pt corners.")
+                        .font(.scaledSen(14, relativeTo: .body))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+    }
+    .colorScheme(.dark)
+}
+
+// MARK: - System .sheet presentation (matches SheetSurface)
+
+extension View {
+    /// Homogeneous styling for SwiftUI `.sheet`-presented surfaces so they match
+    /// the `SheetSurface` look: an `AppTheme.sheetSurface` background and 24pt corners, with the
+    /// system drag indicator hidden (these sheets render their own
+    /// `SheetDragHandle`). Detents and dismiss-lock are per-sheet.
+    ///
+    /// - Parameters:
+    ///   - detentHeight: fixed sheet height; `nil` → `.large`. (CGFloat rather
+    ///     than `PresentationDetent` so the signature stays available on iOS 15.)
+    ///   - interactiveDismissDisabled: lock swipe-to-dismiss (e.g. while proving).
+    @ViewBuilder
+    func appSheetPresentation(
+        detentHeight: CGFloat? = nil,
+        interactiveDismissDisabled: Bool = false
+    ) -> some View {
+        if #available(iOS 16.4, *) {
+            self
+                .presentationDetents(detentHeight.map { [.height($0)] } ?? [.large])
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.sheetSurface)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        } else if #available(iOS 16.0, *) {
+            self
+                .presentationDetents(detentHeight.map { [.height($0)] } ?? [.large])
+                .presentationDragIndicator(.hidden)
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        } else {
+            self
+                .interactiveDismissDisabled(interactiveDismissDisabled)
+        }
+    }
+}

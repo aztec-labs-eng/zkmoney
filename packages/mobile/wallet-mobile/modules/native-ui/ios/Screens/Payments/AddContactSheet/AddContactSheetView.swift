@@ -212,9 +212,7 @@ private struct AddContactSheetContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            dragHandle
-
+        SheetSurface(corners: .top) {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 24) {
                     titleBlock
@@ -222,16 +220,14 @@ private struct AddContactSheetContentView: View {
                     content
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 4)
+                // Clears the floating drag handle (SheetSurface overlays it 8pt
+                // from the top; content needs ≥ ~20pt so the title isn't crowded).
+                .padding(.top, 24)
                 .padding(.bottom, safeAreaBottom + 24)
             }
             .scrollDismissesKeyboardCompat(.immediately)
         }
-        .frame(maxWidth: .infinity)
         .frame(maxHeight: UIScreen.main.bounds.height * 0.92)
-        .background(AppTheme.background)
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
         // Tap on any empty area of the sheet dismisses the search keyboard.
         .contentShape(Rectangle())
         .onTapGesture { isSearchFocused = false }
@@ -247,16 +243,6 @@ private struct AddContactSheetContentView: View {
                 isSearchFocused = false
             }
         }
-    }
-
-    // MARK: - Drag handle
-
-    private var dragHandle: some View {
-        Capsule()
-            .fill(Color.white.opacity(0.3))
-            .frame(width: 36, height: 5)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
     }
 
     // MARK: - Title

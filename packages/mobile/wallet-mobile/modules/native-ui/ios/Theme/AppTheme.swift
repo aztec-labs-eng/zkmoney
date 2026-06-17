@@ -4,6 +4,13 @@ enum AppTheme {
     // MARK: - Colors (matching constants/theme.ts + Figma)
 
     static let background = Color(hex: "#181818")
+
+    /// The single, homogeneous bottom-sheet surface color (the Receive-sheet
+    /// look). Used by `SheetSurface`, the `appSheetPresentation()` modifier, and
+    /// the content backgrounds of system `.sheet`-presented sheets so every
+    /// sheet shares one surface. Slightly lighter than `background` (#181818).
+    static let sheetSurface = Color(hex: "#212121")
+
     static let cardGradientStart = Color(hex: "#A000FF")
     static let cardGradientEnd = Color(hex: "#0099FF")
     static let cardGradientOpacity: Double = 0.1

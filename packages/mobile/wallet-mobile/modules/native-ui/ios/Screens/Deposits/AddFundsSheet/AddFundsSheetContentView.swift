@@ -100,13 +100,8 @@ struct AddFundsSheetContentView: View {
     var onSelectPaymentLink: (() -> Void)?
 
     var body: some View {
-        VStack(spacing: 24) {
-            // Drag handle
-            Capsule()
-                .fill(Color.white.opacity(0.3))
-                .frame(width: 64, height: 4)
-                .padding(.top, 4)
-
+        SheetSurface {
+            VStack(spacing: 24) {
             // Frame-2 title: white→#DEDEDE near-horizontal gradient + 0.3
             // tracking. Kept local rather than via the shared TitleGradientText
             // (white→#CACACA, diagonal, no tracking) so the shared token stays
@@ -160,12 +155,9 @@ struct AddFundsSheetContentView: View {
                         .frame(width: 20, height: 20)
                 }
             }
+            }
+            .padding(24)
         }
-        .padding(24)
-        .frame(maxWidth: .infinity)
-        .background(Color(hex: "#212121"))
-        .clipShape(RoundedRectangle(cornerRadius: 24))
-        .shadow(color: .black.opacity(0.25), radius: 8, x: 0, y: 4)
         .accessibilityAddTraits(.isModal)
     }
 }
@@ -201,8 +193,8 @@ private struct ReceiveOptionRow<Icon: View>: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 ChevronRightIconShape()
-                    .fill(AppTheme.secondaryText)
-                    .frame(width: 16, height: 16)
+                    .fill(Color.white.opacity(0.5))
+                    .frame(width: 5, height: 8.5)
             }
             .padding(12)
             .frame(maxWidth: .infinity)

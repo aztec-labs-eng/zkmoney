@@ -1,19 +1,20 @@
 import SwiftUI
 
-/// 36×4 white capsule used as the top-of-sheet drag handle. Visual primitive
-/// only — callers add their own padding and (for interactive sheets) a
+/// 64×4 white capsule used as the top-of-sheet drag handle — the same handle
+/// `SheetSurface` overlays, so every sheet (custom-overlay or system `.sheet`)
+/// shares one handle. Visual primitive only — callers add their own padding and
+/// (for interactive sheets) a
 /// `.frame(maxWidth: .infinity).contentShape(Rectangle()).gesture(...)` chain.
 ///
-/// Use `opacity: 0.3` for sheets that are interactive (drag-to-dismiss), where
-/// a more visible handle reads as an affordance. Default `0.2` is the
-/// decorative-only treatment.
+/// Default `opacity: 0.3` matches the `SheetSurface` handle. Pass a higher value
+/// only where a more prominent affordance is wanted.
 struct SheetDragHandle: View {
-    var opacity: Double = 0.2
+    var opacity: Double = 0.3
 
     var body: some View {
         Capsule()
             .fill(Color.white.opacity(opacity))
-            .frame(width: 36, height: 4)
+            .frame(width: 64, height: 4)
     }
 }
 

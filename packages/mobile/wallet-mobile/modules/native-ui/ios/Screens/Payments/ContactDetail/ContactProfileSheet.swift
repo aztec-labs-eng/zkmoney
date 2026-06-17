@@ -54,7 +54,7 @@ struct ContactProfileSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.sheetSurface.ignoresSafeArea())
         .colorScheme(.dark)
         .sheet(isPresented: $showDeleteConfirm) {
             ContactDeleteConfirmSheet(
@@ -65,7 +65,7 @@ struct ContactProfileSheet: View {
                 },
                 onClose: { showDeleteConfirm = false }
             )
-            .modifier(ContactDeleteConfirmPresentationModifier())
+            .appSheetPresentation(detentHeight: 320)
         }
     }
 }
@@ -109,24 +109,6 @@ struct ContactDeleteConfirmSheet: View {
         .padding(.top, 8)
         .padding(.bottom, 24)
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-private struct ContactDeleteConfirmPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(320)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(320)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
     }
 }
 

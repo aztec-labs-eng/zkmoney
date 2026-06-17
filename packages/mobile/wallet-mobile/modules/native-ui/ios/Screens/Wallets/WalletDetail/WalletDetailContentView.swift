@@ -109,7 +109,7 @@ struct WalletDetailContentView: View {
                 onClose: { showDepositConfirmation = false },
                 onConfirm: submitDeposit
             )
-            .modifier(DepositConfirmationSheetPresentationModifier())
+            .appSheetPresentation(detentHeight: 565)
         }
         .onChange(of: viewModel.visible) { isVisible in
             if isVisible {
@@ -405,24 +405,6 @@ private struct DepositWalletAvatar: View {
             colors: person.avatarColors,
             size: 44
         )
-    }
-}
-
-private struct DepositConfirmationSheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(565)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(565)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
-        }
     }
 }
 

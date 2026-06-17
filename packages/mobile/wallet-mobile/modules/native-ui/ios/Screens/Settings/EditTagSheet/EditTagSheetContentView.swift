@@ -60,8 +60,8 @@ struct EditTagSheetContentView: View {
                 .padding(.bottom, 20)
         }
         .background(
-            RoundedRectangle(cornerRadius: 28, style: .continuous)
-                .fill(Color(hex: "#0F0E18"))
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(AppTheme.sheetSurface)
                 .ignoresSafeArea(edges: .bottom)
         )
     }

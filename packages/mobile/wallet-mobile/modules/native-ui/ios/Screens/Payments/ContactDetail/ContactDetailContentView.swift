@@ -113,7 +113,7 @@ struct ContactDetailContentView: View {
             }
         ) { message in
             detailSheet(for: message)
-                .modifier(SheetPresentationModifier())
+                .appSheetPresentation()
         }
         .sheet(isPresented: $profileSheetVisible) {
             ContactProfileSheet(
@@ -124,7 +124,7 @@ struct ContactDetailContentView: View {
                     onDeleteContact()
                 }
             )
-            .modifier(SheetPresentationModifier())
+            .appSheetPresentation()
         }
     }
 
@@ -281,30 +281,6 @@ struct ContactDetailContentView: View {
                 onClose: { selectedMessage = nil },
                 onShowProfile: showProfile
             )
-        }
-    }
-}
-
-/// Applies iOS 16+ presentation niceties (height detent, custom background)
-/// while staying compatible with iOS 15 — the system default sheet height is
-/// fine on older OSes.
-private struct SheetPresentationModifier: ViewModifier {
-    func body(content: Content) -> some View {
-        // System drag indicator is hidden — `ContactChatDetailSheet`
-        // renders its own `SheetDragHandle`, matching the convention used
-        // by every other sheet in the app (`ContactConfirmationSheet`,
-        // `CancelConfirmSheet`, `AddContactSheetView`, etc.).
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.large])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
         }
     }
 }

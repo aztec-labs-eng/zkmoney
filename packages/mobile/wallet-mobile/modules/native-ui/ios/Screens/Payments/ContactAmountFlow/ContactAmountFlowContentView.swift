@@ -123,10 +123,13 @@ struct ContactAmountFlowContentView: View {
                 onViewActivity: { onViewActivity() },
                 onRetryCancel: { onRetryCancel() }
             )
-            .modifier(
-                ConfirmSheetPresentationModifier(
-                    interactiveDismissDisabled: viewModel.step == "sending"
-                )
+            // 600pt detent fits the tallest variant (.sending / .failed, which
+            // add a spinner row + Cancel button or an error banner + Try-again
+            // button). Dismiss is locked during sending so a swipe-down can't
+            // tear the modal off mid-prove (the modal-stays-mounted contract).
+            .appSheetPresentation(
+                detentHeight: 600,
+                interactiveDismissDisabled: viewModel.step == "sending"
             )
         }
     }
@@ -445,42 +448,6 @@ struct ContactAmountFlowContentView: View {
     // (`ContactConfirmationSheet`) stays mounted across confirm/sending/
     // failed states and renders the proving-stage text + Cancel button +
     // failed-state CTAs inline via its `sheetState` prop.
-}
-
-/// `interactiveDismissDisabled` is set during sending so a swipe-down
-/// gesture can't tear the modal off the screen mid-prove. Without this
-/// gate, iOS's interactive swipe-to-dismiss lets the user swipe the sheet
-/// away during proving, violating the modal-stays-mounted contract.
-private struct ConfirmSheetPresentationModifier: ViewModifier {
-    let interactiveDismissDisabled: Bool
-
-    func body(content: Content) -> some View {
-        // System drag indicator is hidden — `ContactConfirmationSheet`
-        // renders its own `SheetDragHandle` with explicit top padding so
-        // we control the distance from the sheet's top edge (the system
-        // indicator sits at a fixed ~8pt offset that we can't push down).
-        //
-        // 600pt detent fits the tallest variant (`.sending` / `.failed`,
-        // which add a spinner row + Cancel button or an error banner + Try
-        // again button) without iOS having to compress content. The
-        // previous 500pt detent overflowed in those states.
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(600)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(600)])
-                .presentationDragIndicator(.hidden)
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        } else {
-            content
-                .interactiveDismissDisabled(interactiveDismissDisabled)
-        }
-    }
 }
 
 /// matches the hook's `parkedSendButtonState` shape one-for-one.

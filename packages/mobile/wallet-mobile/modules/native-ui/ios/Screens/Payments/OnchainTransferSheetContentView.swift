@@ -107,52 +107,51 @@ private struct OnchainTransferSheetContentView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear
-                .frame(height: 25)
+        SheetSurface(corners: .top) {
+            VStack(spacing: 0) {
+                // Top spacer clears the floating drag handle (overlaid 8pt from top).
+                Color.clear
+                    .frame(height: 25)
 
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    TitleGradientText(
-                        text: "Onchain transfer",
-                        font: .system(size: 32, weight: .semibold)
-                    )
-
-                    Text("Deposit or withdraw USDC to any wallet")
-                        .font(.appBody)
-                        .foregroundColor(AppTheme.secondaryText)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.vertical, 4)
-                }
-
-                VStack(spacing: 8) {
-                    Button(action: { onDepositTap?() }) {
-                        transferRow(
-                            title: "Deposit funds",
-                            description: "Deposit or withdraw USDC to any wallet",
-                            icon: DepositFundsIconShape()
+                VStack(alignment: .leading, spacing: 24) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        TitleGradientText(
+                            text: "Onchain transfer",
+                            font: .system(size: 32, weight: .semibold)
                         )
-                    }
-                    .buttonStyle(ScaleButtonStyle())
 
-                    Button(action: { onWithdrawTap?() }) {
-                        transferRow(
-                            title: "Withdraw funds",
-                            description: "Deposit or withdraw USDC to any wallet",
-                            icon: WithdrawFundsIconShape()
-                        )
+                        Text("Deposit or withdraw USDC to any wallet")
+                            .font(.appBody)
+                            .foregroundColor(AppTheme.secondaryText)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.vertical, 4)
                     }
-                    .buttonStyle(ScaleButtonStyle())
+
+                    VStack(spacing: 8) {
+                        Button(action: { onDepositTap?() }) {
+                            transferRow(
+                                title: "Deposit funds",
+                                description: "Deposit or withdraw USDC to any wallet",
+                                icon: DepositFundsIconShape()
+                            )
+                        }
+                        .buttonStyle(ScaleButtonStyle())
+
+                        Button(action: { onWithdrawTap?() }) {
+                            transferRow(
+                                title: "Withdraw funds",
+                                description: "Deposit or withdraw USDC to any wallet",
+                                icon: WithdrawFundsIconShape()
+                            )
+                        }
+                        .buttonStyle(ScaleButtonStyle())
+                    }
                 }
+                .padding(.horizontal, 24)
+                .padding(.bottom, safeAreaBottom + 24)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, safeAreaBottom + 24)
         }
-        .frame(maxWidth: .infinity)
-        .background(AppTheme.background)
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
     }
 
     private func transferRow<Icon: Shape>(

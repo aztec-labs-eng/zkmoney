@@ -598,7 +598,7 @@ struct ActivityTransactionDetailSheet: View {
                     },
                     onClose: { showCancelSheet = false }
                 )
-                .modifier(RemediationSheetPresentationModifier(height: 420))
+                .appSheetPresentation(detentHeight: 420)
             }
         }
     }
@@ -727,32 +727,6 @@ struct ActivityTransactionDetailSheet: View {
                 startRadius: 0,
                 endRadius: 480
             )
-        }
-    }
-}
-
-/// Presentation modifier for `CancelConfirmSheet`. Mirrors the
-/// `ConfirmSheetPresentationModifier` pattern from the send-screen
-/// ContactAmountFlow.
-private struct RemediationSheetPresentationModifier: ViewModifier {
-    let height: CGFloat
-
-    func body(content: Content) -> some View {
-        // System drag indicator is hidden — `CancelConfirmSheet` renders
-        // its own `SheetDragHandle` (line 48). Previously both were shown
-        // simultaneously, producing two stacked handles.
-        if #available(iOS 16.4, *) {
-            content
-                .presentationDetents([.height(height)])
-                .presentationDragIndicator(.hidden)
-                .presentationCornerRadius(24)
-                .presentationBackground(AppTheme.background)
-        } else if #available(iOS 16.0, *) {
-            content
-                .presentationDetents([.height(height)])
-                .presentationDragIndicator(.hidden)
-        } else {
-            content
         }
     }
 }

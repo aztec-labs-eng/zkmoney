@@ -55,7 +55,7 @@ struct ContactChatDetailSheet: View {
     private var legacyBody: some View {
         VStack(spacing: 24) {
             // Custom drag handle (system one is hidden via the parent's
-            // `SheetPresentationModifier`). Matches the pattern used by
+            // `appSheetPresentation()`). Matches the pattern used by
             // every other sheet in the app, including the 16pt top padding
             // that gives the handle breathing room from the sheet's edge.
             SheetDragHandle(opacity: 0.35)
@@ -85,7 +85,7 @@ struct ContactChatDetailSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.sheetSurface.ignoresSafeArea())
         .colorScheme(.dark)
     }
 
@@ -172,7 +172,7 @@ struct ContactChatDetailSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.sheetSurface.ignoresSafeArea())
         .colorScheme(.dark)
     }
 
@@ -306,7 +306,7 @@ struct ContactChatDetailSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(AppTheme.background.ignoresSafeArea())
+        .background(AppTheme.sheetSurface.ignoresSafeArea())
         .colorScheme(.dark)
     }
 
