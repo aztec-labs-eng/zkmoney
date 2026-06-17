@@ -76,7 +76,12 @@ function GlassTabBar() {
   return (
     <NativeTabBarView
       style={styles.tabBar}
-      pointerEvents="box-none"
+      // While the Receive sheet is open the bar stays visible (Receive
+      // highlighted) but must not capture taps — `none` lets a tap anywhere over
+      // the bar fall through to the sheet's scrim (zIndex 998) and dismiss it.
+      // Otherwise `box-none` so the pill is interactive and empty areas pass
+      // through to Home.
+      pointerEvents={tabBarHidden || sheetVisible ? "none" : "box-none"}
       tabs={BAR_TABS}
       activeTab={activeTab}
       isHidden={tabBarHidden}
@@ -117,12 +122,14 @@ export default function TabLayout() {
 const styles = StyleSheet.create({
   // Bottom slot the SwiftUI shell paints into; it anchors the pill to the
   // bottom-center of this frame and leaves the rest pass-through (box-none).
+  // zIndex 999 keeps the bar above the Receive sheet's scrim (zIndex 998) so it
+  // stays visible — with Receive highlighted — while the sheet is open (frame 2).
   tabBar: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
     height: 140,
-    zIndex: 50,
+    zIndex: 999,
   },
 })

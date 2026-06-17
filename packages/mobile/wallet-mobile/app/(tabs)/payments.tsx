@@ -195,9 +195,14 @@ export default function PaymentsTab() {
   // `/(tabs)/payments?openTag=<tag>`. When we see that param we resolve
   // the tag, add the contact (if new), open the chat, then clear the
   // param so re-navigating to /payments doesn't re-trigger the flow.
-  const searchParams = useLocalSearchParams<{ openTag?: string; openContactId?: string }>()
+  const searchParams = useLocalSearchParams<{
+    openTag?: string
+    openContactId?: string
+    openPaylink?: string
+  }>()
   const openTagParam = searchParams.openTag
   const openContactIdParam = searchParams.openContactId
+  const openPaylinkParam = searchParams.openPaylink
   // Guard against handling the same param twice (StrictMode double-invoke,
   // re-renders before the param clears, etc.).
   const handledOpenTagRef = useRef<string | null>(null)
@@ -274,6 +279,22 @@ export default function PaymentsTab() {
     // double-runs on every re-render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openTagParam])
+
+  // Receive sheet → "Via payment link": opens the payment-link intro sheet
+  // (then SendFundsLinkNative). Navigated here as
+  // `/(tabs)/payments?openPaylink=1`; clear the param after handling.
+  const handledOpenPaylinkRef = useRef(false)
+  useEffect(() => {
+    if (!openPaylinkParam) {
+      handledOpenPaylinkRef.current = false
+      return
+    }
+    if (handledOpenPaylinkRef.current) return
+    handledOpenPaylinkRef.current = true
+    setPaymentLinkIntroVisible(true)
+    router.setParams({ openPaylink: undefined })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openPaylinkParam])
 
   // tx-detail → chat handoff. The activity and home tabs fire `onShowContact`
   // when the user taps the contact-identity hero in `ActivityTransactionDetailSheet`;

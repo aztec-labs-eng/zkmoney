@@ -5,17 +5,11 @@ public class NativeAddFundsSheetModule: Module {
         Name("NativeAddFundsSheet")
 
         View(NativeAddFundsSheetExpoView.self) {
-            Events("onDismiss", "onConnectWalletTap", "onFaucetTap")
+            Events("onDismiss", "onSelectZkUser", "onConnectWalletTap", "onSelectPaymentLink")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.visible = visible ?? false
-                }
-            }
-
-            Prop("showFaucet") { (view, showFaucet: Bool?) in
-                DispatchQueue.main.async {
-                    view.viewModel.showFaucet = showFaucet ?? false
                 }
             }
         }

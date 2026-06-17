@@ -511,9 +511,8 @@ function HomeWithAccount() {
   }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    // M2 interim: the Home "Receive funds" card opens the existing Add-funds
-    // sheet (same destination as the Receive tab) until the dedicated
-    // Receive-options modal (frame 2) lands in M3.
+    // The Home "Receive funds" card opens the Receive-options sheet (frame 2),
+    // the same destination as the Receive tab.
     setSheetVisible(true)
   }, [setSheetVisible])
 

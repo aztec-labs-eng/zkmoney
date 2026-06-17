@@ -171,14 +171,16 @@ export interface NativeTabBarViewProps extends ViewProps {
 
 // ─── NativeAddFundsSheetView ─────────────────────────────────────────────────
 
+// Despite the legacy name, this is the frame-2 "Receive funds" options sheet.
 export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
-  /// Whether to render the "Dev faucet" row. Driven from FAUCET_URL on the
-  /// React side; the faucet URL itself never crosses into native.
-  showFaucet?: boolean
   onDismiss?: () => void
+  /// "From a zk.money user" → contacts/request flow.
+  onSelectZkUser?: () => void
+  /// "From an Ethereum address" → onchain deposit flow.
   onConnectWalletTap?: () => void
-  onFaucetTap?: () => void
+  /// "Via payment link" → paylink-create flow.
+  onSelectPaymentLink?: () => void
 }
 
 // ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
