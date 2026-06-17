@@ -154,7 +154,7 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
 2. Deploys a small per-paylink escrow contract via `PaylinkService`. The constructor takes `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a private log containing the ciphertext payload.
-3. Generates a sharable URL: `https://claim.zk.money/{contentHash}#{aesKey}`. The blob is AES-128-CBC encrypted with `SHA-256`-derived key and stored ephemerally in `paylinkStorage:5020`.
+3. Generates a sharable URL: `https://paylink.zk.money/{contentHash}#{aesKey}` (host overridable via `PAYLINK_DOMAIN`). The blob is AES-128-CBC encrypted with `SHA-256`-derived key and stored ephemerally in `paylinkStorage:5020`.
 4. **Recipient** opens the link, fetches and decrypts the payload, reconstructs the escrow contract address.
 5. Recipient calls `claim(...flavor_proof...)`. The contract verifies the flavor proof commits to the recipient's identity, nullifies the paylink note (marking it "claimed"), and transfers tokens to the recipient.
 
@@ -168,6 +168,8 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 **Refunds:** the constructor takes `from_claimable` and `until_claimable` timestamps. If the recipient never claims, the sender can claim back after `until_claimable`.
 
 **Email commitment migration:** zkJWT email claims now hash bounded strings by packing bytes into 31-byte little-endian field chunks and hashing the fixed max chunk count for each claim (`iss`: 2, `sub`/`email`: 3, `aud`: 5). Bytes at or beyond the actual JWT claim length are ignored while packing. This deliberately changes `pre_email_hash`, `sub_hash`, `email_hash`, `aud_hash`, and `h_iss`, so old email paylinks, zkJWT proof caches, registry `sub_hash` mappings, and allowlist entries must be reseeded rather than migrated in place.
+
+**OIDC key registry (`OidcKeyRegistry`, ULT-79):** the email flavor's zkJWT proof is verified against an on-chain registry of trusted Apple/Google JWKS. The zkJWT circuit emits the issuer hash `h_iss` (7th public input, packed identically to the registry's `processIssuer`), and keys are scoped per issuer behind a monotonic generation counter — validity is `jwks_allowlist[poseidon2(h_iss, gen, jwk_id)]` at the issuer's current `gen`. Rotation is one atomic `set_issuer_jwks(h_iss, [jwk_id; MAX_KEYS_PER_ISSUER=10], count)` call that bumps the generation and rewrites the whole current set; invalidating an issuer is bumping the generation with no writes (O(1)). The generation lives on-chain only and is never a proof input, so a routine re-sync that re-lists the same keys keeps already-issued proofs valid. Two roles: a hot **operator** (the backend JWK cron) rotates keys/auds; a cold **guardian** can invalidate issuers, pause claims, and rotate the operator, but cannot write keys. `PaylinkEmail` binds the registry address + zkJWT `vkey_hash` at deposit and reads them at claim. (The contract is `OidcKeyRegistry`; the backend service that maintains it keeps the deployment name `email-registry` — see §3.5.)
 
 **Claim status model:** "claimed" is *not* a stored bit. It's `nullifierExists(paylinkNullifier)` — derived from the nullifier tree. This prevents double-claim trivially.
 
@@ -294,7 +296,7 @@ A new piece of code lands in the deepest layer that fits:
 | `IdentityRegistryService`                               | zkPassport identity registration.                                                                                                                                       |
 | `TokenBridgeService`                                    | L2 side of the bridge: `claim_private`, `claim_private_stealth_direct`, withdraw.                                                                                       |
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
-| `EmailRegistryService`                                  | Email-proof contract calls.                                                                                                                                             |
+| `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                       |
 
 `HTTP-only` clients (`PaylinkStorageClient`, `EmailRegistryStoreClient`) currently live in sdk by historical accident — they are documented as pending migration to front-core.
 
@@ -371,7 +373,7 @@ Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation stat
 | ------------------ | ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `address-registry` | 8082 | Express                    | Serves `deployed-contracts.json` (read-only).                                                                                       |
 | `paylinkStorage`   | 5020 | Express + Zod              | Ephemeral in-memory paylink payload storage.                                                                                        |
-| `email-registry`   | 5010 | Express                    | Google JWK rotation (4h cron), Mailgun webhook, prices cache, admin account + sponsorFPC for JWK sync txs.                          |
+| `email-registry`   | 5010 | Express                    | `OidcKeyRegistry` maintenance — Apple+Google JWKS rotation via atomic per-issuer `set_issuer_jwks` (hourly `jwk-cron`, operator role, PasswordFPC pays sync txs), Mailgun webhook, prices cache. Deployment name kept `email-registry`; the contract it maintains is `OidcKeyRegistry`. |
 | `fees`             | 5040 | Express + @aztec/pxe + sdk | FPC deployment, fee-juice bridge, App-Attest approval issuance.                                                                     |
 | `ens-gateway`      | 5030 | Express + Postgres         | CCIP-Read resolver, tag registry, App Attest attestation verification, SweepPoller. Can run TAG_RESOLVER_ONLY (skip stealth infra). |
 | `bridge-relayer`   | 3457 | Express + Bun + Postgres   | Stealth deposit sweep (CREATE2 factory deploy + portal call), L2 claim, L1 withdraw.                                                |
