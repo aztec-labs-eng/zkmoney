@@ -51,6 +51,11 @@ pub struct VerifiedJwtClaims {
     pub iat: u64,
     /// Poseidon2 hash of the public key limbs, verified against the on-chain allowlist.
     pub jwk_id: Field,
+    /// Poseidon2 hash of the zero-padded issuer bytes (`[u8; JWT_ISS_MAX_LEN]`, hashed at arity
+    /// JWT_ISS_MAX_LEN). Exposed so the on-chain OidcKeyRegistry can scope the trusted-JWK lookup
+    /// per issuer (ULT-79). Derived from the same bytes the `iss in {Google, Apple}` assert
+    /// checks, so it is bound to the signed payload.
+    pub iss_hash: Field,
 }
 
 /// Verify a JWT (Google or Apple) and extract claims.
@@ -102,6 +107,11 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     let iss_bytes: [u8; JWT_ISS_MAX_LEN] = iss_bv.storage();
     assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "invalid iss");
 
+    // 5b. Derive iss_hash over the zero-padded issuer bytes (same array + arity as the assert
+    //     above), so the on-chain OidcKeyRegistry can scope trusted keys per issuer (ULT-79).
+    let iss_fields: [Field; JWT_ISS_MAX_LEN] = bytes_to_fields(iss_bytes);
+    let iss_hash = dep::poseidon::poseidon2::Poseidon2::hash(iss_fields, JWT_ISS_MAX_LEN);
+
     // 6. Extract email, sub, aud, iat
     let email_bv: BoundedVec<u8, EMAIL_LEN> = payload.get_claim_string_unique("email".as_bytes());
     assert(email_bv.len() > 0, "email claim is empty");
@@ -133,5 +143,5 @@ pub fn verify_jwt(jwt: JWTInput, address: AztecAddress) -> VerifiedJwtClaims {
     );
     assert(nonce_field == expected_nonce, "nonce mismatch");
 
-    VerifiedJwtClaims { email_hash, pre_email_hash, aud_hash, iat, jwk_id }
+    VerifiedJwtClaims { email_hash, pre_email_hash, aud_hash, iat, jwk_id, iss_hash }
 }
