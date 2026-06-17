@@ -363,6 +363,8 @@ ViewModels are *never* defined inside ExpoView files — that is what lets `modu
 
 Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation state lives in React, rendering is in SwiftUI.
 
+The bottom tab bar is a custom SwiftUI liquid-glass pill (`NativeTabBarView` → `TabBarContentView`/`TabBarShell`: iOS-26 `.glassEffect` with an `.ultraThinMaterial` fallback, a spring-animated sliding indicator, drag-to-scrub) hosted by a JS `expo-router` `Tabs` navigator whose default bar is suppressed (`tabBar={() => null}`) and which mounts the pill as a floating overlay. Expo's `NativeTabs` was dropped here because it can neither cancel a tab press (`canPreventDefault: false`) nor navigate to a hidden tab (it throws), both of which the design needs. The bar shows Home / Send / Receive: Home navigates, while Send and Receive are modal launchers that open a sheet over the always-mounted Home (the Receive options sheet and the Send sheet are part of the in-flight receive/request-funds flow). Activity, Profile, and Settings stay registered routes reached from the Home header (avatar → Profile, history → Activity, bell → Notifications), not from the bar.
+
 ### 3.5 Backend services
 
 | Service            | Port | Stack                      | Owns                                                                                                                                |

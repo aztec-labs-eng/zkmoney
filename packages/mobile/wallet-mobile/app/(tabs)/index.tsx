@@ -502,10 +502,13 @@ function HomeWithAccount() {
     }
   }, [pullInFlight, loadAssets])
 
+  // Avatar (top-left) opens Profile — the entry point now that Profile is no
+  // longer a tab (see (tabs)/_layout.tsx). The Story overlay is still mounted
+  // below but no longer reachable from the avatar; its entry point is revisited
+  // when the Home header is reworked for the new design (frame 1).
   const handleAvatarTap = useCallback(() => {
-    if (!topOverlay.hasUnviewedStory) return
-    dispatchTopOverlay({ type: "SHOW", overlay: "story" })
-  }, [topOverlay.hasUnviewedStory])
+    router.navigate("/profile")
+  }, [router])
 
   const handleReceiveTap = useCallback(() => {
     dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
