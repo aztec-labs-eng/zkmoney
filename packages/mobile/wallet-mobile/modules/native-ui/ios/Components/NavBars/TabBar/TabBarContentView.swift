@@ -318,6 +318,10 @@ struct TabBarContentView: View {
             ProfileSilhouetteIconShape()
                 .fill(color, style: FillStyle(eoFill: true))
                 .frame(width: 16, height: 21)
+        case "arrow.down":
+            ReceiveIconShape()
+                .fill(color)
+                .frame(width: 16, height: 16)
         default:
             Image(systemName: key)
                 .font(.appSectionHeadMedium)

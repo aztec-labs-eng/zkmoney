@@ -511,8 +511,11 @@ function HomeWithAccount() {
   }, [router])
 
   const handleReceiveTap = useCallback(() => {
-    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
-  }, [])
+    // M2 interim: the Home "Receive funds" card opens the existing Add-funds
+    // sheet (same destination as the Receive tab) until the dedicated
+    // Receive-options modal (frame 2) lands in M3.
+    setSheetVisible(true)
+  }, [setSheetVisible])
 
   const handleStubbedTap = useCallback((label: string) => {
     console.warn(`[stubbed] ${label}`)

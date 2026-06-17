@@ -12,9 +12,8 @@ import { UserProfileProvider } from "../../src/profile/useUserProfile"
 // Home. Activity / Profile / Settings stay registered routes (reached from the
 // Home header icons), they're just not drawn in the bar.
 //
-// NOTE: the "arrow.down" Receive glyph falls back to an SF Symbol in
-// TabBarContentView.tabIcon (no dedicated shape yet) — a Figma-exact
-// ReceiveIconShape is a follow-up.
+// Icon keys map to Figma-exact SwiftUI shapes in TabBarContentView.tabIcon:
+// house.fill→HomeIconShape, paperplane.fill→SendIconShape, arrow.down→ReceiveIconShape.
 const BAR_TABS: TabConfig[] = [
   { name: "index", label: "Home", icon: "house.fill" },
   { name: "send", label: "Send", icon: "paperplane.fill" },
