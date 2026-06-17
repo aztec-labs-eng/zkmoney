@@ -1,4 +1,5 @@
 import { SecurePasskeyIdentityMap } from "@obsidion/react-native-keys"
+import type { PrfSlot } from "./mskPrf"
 
 export interface PasskeyIdentityEntry {
   usertag: string
@@ -10,6 +11,27 @@ export interface PasskeyIdentityEntry {
    * this picks the right one. Absent on entries written before it existed.
    */
   pubkey?: string
+  /**
+   * Which WebAuthn PRF slot this credential's MSK derives from, decided from
+   * the provider AAGUID at create. LOAD-BEARING for recovery: GPM credentials
+   * MUST derive from `second`. Absent on pre-fix credentials (default `first`
+   * at recover, guarded by the address check).
+   */
+  prfSlot?: PrfSlot
+  /** Provider AAGUID the slot was chosen from (lets a missing slot be recomputed). */
+  prfAaguid?: string
+  /**
+   * True only for the root onboarding credential whose PRF reproduces the
+   * account MSK. Rotated signing credentials are `false` and are refused for
+   * MSK recovery.
+   */
+  isMskRoot?: boolean
+  /**
+   * Which authenticator created this credential. Drives recovery dispatch
+   * (`getSecurityKey` vs `getPlatformKey`) and the slot decision. Absent on
+   * credentials written before it existed (treated as `"platform"`).
+   */
+  authenticatorType?: "platform" | "security-key"
   updatedAt: number
 }
 
@@ -64,21 +86,41 @@ export class PasskeyIdentityMapStore {
 
   /**
    * Merge-write one credential's identity. Fields absent from the patch keep
-   * their previous value, so the address binding written at account creation
-   * survives the tag-claim upsert and vice versa.
+   * their previous value (preservation is centralized HERE, not in callers), so
+   * the slot/AAGUID written at account creation survive a later tag-claim
+   * breadcrumb upsert and vice versa. (Note: this only protects against the
+   * same-device read-modify-write race; a stale device can still clobber the
+   * whole document via iCloud last-writer-wins — the recover-time address check
+   * is the backstop for that.)
    */
   async upsert(
     credentialId: string,
-    patch: { usertag?: string; l2Address?: string; pubkey?: string },
+    patch: {
+      usertag?: string
+      l2Address?: string
+      pubkey?: string
+      prfSlot?: PrfSlot
+      prfAaguid?: string
+      isMskRoot?: boolean
+      authenticatorType?: "platform" | "security-key"
+    },
   ): Promise<void> {
     const task = this.writeQueue.then(async () => {
       const doc = await this.read()
       const previous = doc.entries[credentialId]
       const pubkey = normalizePubkeyHex(patch.pubkey) ?? previous?.pubkey
+      const prfSlot = patch.prfSlot ?? previous?.prfSlot
+      const prfAaguid = patch.prfAaguid ?? previous?.prfAaguid
+      const isMskRoot = patch.isMskRoot ?? previous?.isMskRoot
+      const authenticatorType = patch.authenticatorType ?? previous?.authenticatorType
       doc.entries[credentialId] = {
         usertag: patch.usertag ?? previous?.usertag ?? "",
         l2Address: (patch.l2Address ?? previous?.l2Address ?? "").toLowerCase(),
         ...(pubkey ? { pubkey } : {}),
+        ...(prfSlot ? { prfSlot } : {}),
+        ...(prfAaguid ? { prfAaguid } : {}),
+        ...(isMskRoot !== undefined ? { isMskRoot } : {}),
+        ...(authenticatorType ? { authenticatorType } : {}),
         updatedAt: Date.now(),
       }
       await this.backend.storePasskeyIdentityMap(JSON.stringify(doc))

@@ -39,6 +39,58 @@ describe("PasskeyIdentityMapStore", () => {
     expect(entry).toMatchObject({ usertag: "alice", l2Address: "0xabc" })
   })
 
+  it("preserves prfSlot/prfAaguid/isMskRoot when a later breadcrumb upsert omits them (R11)", async () => {
+    // This is the load-bearing case: the slot is written at account creation,
+    // and a later tag-claim breadcrumb (usertag/l2Address/pubkey, NO slot) must
+    // NOT erase it — otherwise a GPM credential silently reverts to default-first.
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("cred-1", {
+      prfSlot: "second",
+      prfAaguid: "ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4",
+      l2Address: "0xACC",
+      isMskRoot: true,
+    })
+    // Breadcrumb write with no slot fields (mirrors recordPasskeyIdentityMapping).
+    await store.upsert("cred-1", { usertag: "alice", pubkey: "0x" + "ab".repeat(64) })
+
+    const entry = await store.lookup("cred-1")
+    expect(entry?.prfSlot).toBe("second")
+    expect(entry?.prfAaguid).toBe("ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4")
+    expect(entry?.isMskRoot).toBe(true)
+    expect(entry?.usertag).toBe("alice")
+  })
+
+  it("round-trips authenticatorType and preserves it across a later partial upsert (R4/R11)", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("cred-yk", {
+      authenticatorType: "security-key",
+      prfSlot: "first",
+      l2Address: "0xACC",
+      isMskRoot: true,
+    })
+    expect((await store.lookup("cred-yk"))?.authenticatorType).toBe("security-key")
+
+    // A later breadcrumb upsert with no authenticatorType must NOT erase it —
+    // else recovery would dispatch to the platform sheet, never the key.
+    await store.upsert("cred-yk", { usertag: "alice" })
+    expect((await store.lookup("cred-yk"))?.authenticatorType).toBe("security-key")
+  })
+
+  it("records a rotated credential as isMskRoot:false and preserves the flag", async () => {
+    const backend = new FakeBackend()
+    const store = new PasskeyIdentityMapStore(backend)
+
+    await store.upsert("rotated", { isMskRoot: false, l2Address: "0xACC" })
+    expect((await store.lookup("rotated"))?.isMskRoot).toBe(false)
+
+    await store.upsert("rotated", { usertag: "alice" })
+    expect((await store.lookup("rotated"))?.isMskRoot).toBe(false)
+  })
+
   it("normalizes the pubkey (strips 0x, lowercases) and merges it like other fields", async () => {
     const backend = new FakeBackend()
     const store = new PasskeyIdentityMapStore(backend)

@@ -8,48 +8,186 @@ import type {
   PasskeyGetRequest,
   PasskeyGetResult,
 } from "react-native-passkey"
-import { MSK_PRF_SALT, decodePrfFirstOutput } from "./mskPrf"
+import {
+  MSK_PRF_SALT,
+  ZERO_AAGUID,
+  SECURITY_KEY_AAGUIDS,
+  contextualize,
+  decodePrfOutput,
+  pickPrfSlot,
+  normalizeAaguid,
+  type PrfSlot,
+} from "./mskPrf"
+import {
+  assertPlatformPrfSupported,
+  assertSecurityKeyPrfSupported,
+  isSecurityKeyPrfSupported,
+} from "./prfOsFloor"
+import { PasskeyCreateError } from "./passkeyCreateError"
 
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
 
-// WebAuthn PRF extension input evaluating the MSK salt. The salt MUST cross
-// the bridge as a Uint8Array: the iOS path JSON.stringifys the request
-// verbatim, and the Swift decoder expects the `{"0":n,...}` shape a
-// Uint8Array serializes to (a plain number[] would arrive as a JSON array
-// and fail to decode). iOS < 18 ignores the extension entirely.
-const MSK_PRF_EXTENSION = { prf: { eval: { first: MSK_PRF_SALT } } }
+/** Both PRF outputs from one dual-salt ceremony, keyed by slot (an authenticator
+ * may return only one, so both are optional in RESULTS). */
+export type PrfOutputs = { first?: Uint8Array; second?: Uint8Array }
+
+/** Which authenticator a ceremony PRODUCED, detected from the response class. */
+export type PasskeyAuthenticatorType = "platform" | "security-key"
+
+/**
+ * How a CREATE ceremony is dispatched. `mode` is an INPUT (which controller to
+ * invoke) and is deliberately distinct from the DETECTED `authenticatorType`
+ * (the OUTPUT, read back from the response class). "combined" presents both a
+ * platform passkey and a security key in one iOS sheet (iOS 26.4+; degrades to
+ * platform-only below); the two forced variants survive for the gated fallback
+ * button, the chained PRF assertion, and tests. Default is "platform" — combined
+ * create is not live until the onboarding flip (see plan 003 U3).
+ */
+export type CreateDispatchMode = "combined" | "platform" | "security-key"
+
+/**
+ * How a GET (assertion) ceremony is dispatched. Same INPUT-vs-OUTPUT split as
+ * CreateDispatchMode: "combined" is the non-forced `Passkey.get` (iOS 26.4+;
+ * degrades to platform-only below) used for fresh-discovery recovery; the forced
+ * variants are used by the account-picker recover, the ongoing per-tx signer, and
+ * the chained PRF assertion — each of which already KNOWS the credential's type.
+ */
+export type GetDispatchMode = "combined" | "platform" | "security-key"
+
+// Dispatch a create/get. The platform/security-key variants force a single
+// authenticator; `Passkey.create`/`Passkey.get` (non-forced) present the combined
+// sheet. Platform PRF is upstream in 3.4.0; the security-key PRF wiring + the
+// `obsidionAuthenticatorClass` report are the patch (packages/mobile/patches/).
+function dispatchCreate(request: PasskeyCreateRequest, type: PasskeyAuthenticatorType) {
+  return type === "security-key" ? Passkey.createSecurityKey(request) : Passkey.createPlatformKey(request)
+}
+function dispatchGet(request: PasskeyGetRequest, mode: GetDispatchMode) {
+  // "combined" only presents both authenticators on iOS 26.4+; below that it
+  // degrades to the platform-only controller (a security key is never offered).
+  if (mode === "combined" && isSecurityKeyPrfSupported()) return Passkey.get(request)
+  return mode === "security-key" ? Passkey.getSecurityKey(request) : Passkey.getPlatformKey(request)
+}
+
+/**
+ * Read the authenticator class the native delegate reported back, FAIL CLOSED.
+ * The class is set per-handler from the matched ASAuthorization*Credential
+ * subclass (U1 patch) — NOT the client-influenceable `authenticatorAttachment`.
+ * An absent/unknown value must NOT default to "platform" (that would mis-slot a
+ * security key and skip the no-backup warning) — it throws. Used at CREATE, where
+ * the slot is bound.
+ */
+function detectAuthenticatorType(obsidionAuthenticatorClass?: string): PasskeyAuthenticatorType {
+  if (obsidionAuthenticatorClass === "platform") return "platform"
+  if (obsidionAuthenticatorClass === "security-key") return "security-key"
+  throw new Error(
+    `Passkey ceremony returned no recognizable authenticator class ` +
+      `(${JSON.stringify(obsidionAuthenticatorClass)}); refusing to bind an MSK. ` +
+      `The native react-native-passkey patch must report obsidionAuthenticatorClass.`,
+  )
+}
+
+/**
+ * Lenient variant for ASSERTIONS (get): returns the detected class or `undefined`.
+ * At recover/sign time the slot comes from the PERSISTED record, not the class, so
+ * an absent class is not fatal — the caller falls back to the persisted type and
+ * fails closed at the R10 address check. (Only the no-synced-entry fresh-discovery
+ * case leans on this; a missing class there yields "platform", which fails closed.)
+ */
+function detectAuthenticatorTypeLenient(
+  obsidionAuthenticatorClass?: string,
+): PasskeyAuthenticatorType | undefined {
+  if (obsidionAuthenticatorClass === "platform") return "platform"
+  if (obsidionAuthenticatorClass === "security-key") return "security-key"
+  return undefined
+}
+
+/** Dual-salt REQUEST eval — both salts are always sent, so both are required. */
+type DualSaltEval = { first: Uint8Array; second: Uint8Array }
+
+// WebAuthn PRF extension input. We send BOTH salts in one ceremony so the MSK
+// can be bound to whichever slot a browser would reproduce (chosen by provider
+// AAGUID at create — see pickPrfSlot): `eval.first = C` (iCloud, 1Password) and
+// `eval.second = K(C)` (Google Password Manager). Both salts MUST cross the
+// bridge as Uint8Arrays: the iOS path JSON.stringifys the request verbatim, and
+// the Swift decoder expects the `{"0":n,...}` shape a Uint8Array serializes to
+// (a plain number[] would arrive as a JSON array and fail to decode). iOS < 18
+// ignores the extension entirely. `K(C)` is computed once and memoized.
+let mskPrfExtensionPromise: Promise<{ prf: { eval: DualSaltEval } }> | undefined
+function getMskPrfExtension(): Promise<{ prf: { eval: DualSaltEval } }> {
+  if (!mskPrfExtensionPromise) {
+    mskPrfExtensionPromise = contextualize(MSK_PRF_SALT).then((second) => ({
+      prf: { eval: { first: MSK_PRF_SALT, second } },
+    }))
+  }
+  return mskPrfExtensionPromise
+}
 
 // Local IWebAuthnAPI shape — the sdk's legacy services/modules/auth/interfaces.ts
 // was deleted in the alpha cleanup; keep this here until the alpha auth flow
 // needs a shared interface.
 export interface IWebAuthnAPI {
+  /**
+   * Create returns the SINGLE chosen slot's PRF output (`prfOutput`) plus the
+   * slot label (`prfSlot`) and provider `prfAaguid`. The slot is decided here
+   * from the attestation AAGUID (fail-closed on unknown providers) because an
+   * assertion carries no AAGUID; callers persist `prfSlot`/`prfAaguid`.
+   */
   createNewWebauthnCredential(
     name: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }>
+    opts?: { mode?: CreateDispatchMode; requirePlatformPrf?: boolean },
+  ): Promise<{
+    userId: string
+    credentialId: string
+    pubkey: Buffer
+    prfOutput?: Uint8Array
+    prfSlot?: PrfSlot
+    prfAaguid?: string
+    authenticatorType: PasskeyAuthenticatorType
+  }>
+  /**
+   * Assertions carry no AAGUID, so they return BOTH slots (`prfOutputs`); the
+   * caller selects by the persisted slot.
+   */
   recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }>
+    mode?: GetDispatchMode,
+  ): Promise<{
+    publicKey: string
+    id: string
+    userHandle: string
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
+  }>
   guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf?: boolean,
+    mode?: GetDispatchMode,
   ): Promise<{
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
-    prfOutput?: Uint8Array
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
   }>
   /**
    * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
-   * Optional - only needed for mobile passkey implementations.
+   * Optional - only needed for mobile passkey implementations. When
+   * `evaluateMskPrf` is set, returns BOTH PRF slots (`prfOutputs`).
    */
   sign?(
     challenge: string,
     credentialId?: string,
-    options?: { evaluateMskPrf?: boolean },
-  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }>
+    options?: { evaluateMskPrf?: boolean; mode?: GetDispatchMode },
+  ): Promise<
+    SignReturnType & {
+      userHandle: string
+      prfOutputs?: PrfOutputs
+      authenticatorType?: PasskeyAuthenticatorType
+    }
+  >
 }
 
 /**
@@ -77,11 +215,45 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
    */
   async createNewWebauthnCredential(
     name: string,
-  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer; prfOutput?: Uint8Array }> {
+    opts?: { mode?: CreateDispatchMode; requirePlatformPrf?: boolean },
+  ): Promise<{
+    userId: string
+    credentialId: string
+    pubkey: Buffer
+    prfOutput?: Uint8Array
+    prfSlot?: PrfSlot
+    prfAaguid?: string
+    authenticatorType: PasskeyAuthenticatorType
+  }> {
+    const mode: CreateDispatchMode = opts?.mode ?? "platform"
+    // "combined" presents both authenticators only on iOS 26.4+; below that it
+    // degrades to the platform-only controller (a security key is never offered).
+    const useCombined = mode === "combined" && isSecurityKeyPrfSupported()
+
+    // Gate BEFORE minting a credential. Below the floor the authenticator
+    // silently ignores PRF and returns no output — the passkey would be created
+    // with no derivable MSK and no client-side way to delete it (an orphan).
+    //  - A forced security key needs iOS 26.4 (also enforced in the patch).
+    //  - A platform create (explicit, OR combined degraded below 26.4) needs iOS
+    //    18; signing-key ROTATION passes requirePlatformPrf:false to mint a
+    //    replacement signer even below the floor (it reuses the existing MSK).
+    //  - A combined create on 26.4+ has both PRFs available → no floor assertion.
+    if (mode === "security-key") {
+      assertSecurityKeyPrfSupported()
+    } else if (!useCombined && opts?.requirePlatformPrf !== false) {
+      assertPlatformPrfSupported()
+    }
+
     const challenge = generateRandomChallenge()
 
     // Random user ID — carries no secret material.
     const userId = base64UrlEncode(crypto.getRandomValues(new Uint8Array(32)))
+
+    // Pin the attachment only for a forced ceremony; a combined create leaves it
+    // open so iOS can offer both. (The native bridge picks the controller from the
+    // dispatch, not from this field — keep it honest rather than load-bearing.)
+    const requestedAttachment =
+      mode === "security-key" ? "cross-platform" : mode === "platform" ? "platform" : undefined
 
     const request: PasskeyCreateRequest = {
       challenge,
@@ -99,44 +271,133 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         { type: "public-key", alg: -257 }, // RS256
       ],
       authenticatorSelection: {
-        authenticatorAttachment: "platform",
+        ...(requestedAttachment ? { authenticatorAttachment: requestedAttachment } : {}),
         userVerification: "required",
         residentKey: "required",
         requireResidentKey: true,
       },
-      attestation: "none", // We don't need attestation for our use case
+      attestation: "none", // self-reported AAGUID is sufficient as a provider hint (see pickPrfSlot)
       timeout: 60000,
-      // Evaluate the MSK PRF at registration so the secret can be derived
-      // from the credential itself (and regenerated at login).
-      extensions: MSK_PRF_EXTENSION,
+      // Evaluate the MSK PRF (dual-salt) at registration so the secret can be
+      // derived from the credential itself (and regenerated at login).
+      extensions: await getMskPrfExtension(),
     }
 
-    const result: PasskeyCreateResult = await Passkey.createPlatformKey(request)
+    const result: PasskeyCreateResult = useCombined
+      ? await Passkey.create(request)
+      : await dispatchCreate(request, mode === "security-key" ? "security-key" : "platform")
 
-    // Parse the attestationObject to extract the public key
-    const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
+    // Everything past the minted credential is wrapped so that EVERY create-path
+    // failure surfaces as a typed `PasskeyCreateError` (the onboarding catch maps
+    // it to specific steering copy). The explicit throws below carry their precise
+    // `kind`; any other failure here — the CBOR/attestation parse helpers, the
+    // strict class detection — is an internal error reachable only after the
+    // credential minted, so the outer catch re-points it at `unexpected` carrying
+    // the orphan `result.id` + `cause`. (The OS-floor asserts above are NOT wrapped:
+    // they keep their actionable "update iOS" copy.)
+    try {
+      // The wallet learns which authenticator was used by reading the class the
+      // delegate matched — NOT the input mode, NOT the client `authenticatorAttachment`.
+      // Fail closed on an absent/unknown class (R8). NOTE: this is STRICT for EVERY
+      // create (platform included), so it hard-depends on the rebuilt native patch
+      // emitting `obsidionAuthenticatorClass`. If the react-native-passkey patch is
+      // not re-resolved + rebuilt (the documented `pod install` step after the patch
+      // hash changed), EVERY create throws here — by design (an unknown class must
+      // not default to platform and mis-slot), so a missing native rebuild is an
+      // operational outage, not a logic bug. The outer catch types it `unexpected`.
+      const authenticatorType = detectAuthenticatorType(result.obsidionAuthenticatorClass)
 
-    // Some authenticators don't return PRF results at registration even
-    // though they support the extension (prf-compat's finding — its probe
-    // always chains create → get for this reason). Fall back to one
-    // assertion constrained to the new credential before giving up; the
-    // caller treats a still-missing output as fatal.
-    let prfOutput = decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first)
-    if (!prfOutput) {
-      try {
-        const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
-        const assertion = await this.sign(challenge, result.id, { evaluateMskPrf: true })
-        prfOutput = assertion.prfOutput
-      } catch (err) {
-        console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+      // Parse the attestationObject to extract the public key
+      const pubkey = extractPublicKeyFromAttestation(result.response.attestationObject)
+
+      // Decide the PRF slot from the DETECTED class, with a fail-closed class/AAGUID
+      // contradiction matrix (R8). A SECURITY KEY's slot is fixed by the TYPE —
+      // Apple's security-key path contextualizes K internally → "first" — NOT by the
+      // AAGUID, which `attestation:"none"` may zero (so a ZERO AAGUID is allowed).
+      // The AAGUID, when surfaced, is a device-acceptance gate. A PLATFORM passkey's
+      // slot IS decided by its provider AAGUID, FAIL CLOSED on an unrecognized
+      // provider (an orphaned passkey is recoverable; an unreproducible wallet is not).
+      const prfAaguid = parseAaguidFromAttestation(result.response.attestationObject)
+      let prfSlot: PrfSlot
+      if (authenticatorType === "security-key") {
+        // Reject a hardware key not measured as YubiKey-5-family. A KNOWN platform
+        // provider AAGUID on a security-key class is a contradiction and is rejected
+        // by this same gate (it isn't in SECURITY_KEY_AAGUIDS).
+        if (prfAaguid !== ZERO_AAGUID && !SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
+          throw new PasskeyCreateError("unsupported-security-key", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+          })
+        }
+        prfSlot = "first"
+      } else {
+        // Platform class. Guard the inverse contradiction: a security-key AAGUID on
+        // a platform-shaped response would otherwise slot "first" via pickPrfSlot.
+        if (prfAaguid !== ZERO_AAGUID && SECURITY_KEY_AAGUIDS.has(prfAaguid)) {
+          throw new PasskeyCreateError("unexpected", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+          })
+        }
+        // pickPrfSlot stays a pure lower-level function throwing its own Error; we
+        // catch it and rethrow the typed unsupported-provider error so mskPrf.ts
+        // stays UX-free.
+        try {
+          prfSlot = pickPrfSlot(prfAaguid)
+        } catch (err) {
+          throw new PasskeyCreateError("unsupported-provider", {
+            aaguid: prfAaguid,
+            credentialId: result.id,
+            cause: err,
+          })
+        }
       }
-    }
 
-    return {
-      userId: name,
-      credentialId: result.id,
-      pubkey,
-      prfOutput,
+      // Read the CHOSEN slot's PRF output. Some authenticators don't return PRF at
+      // registration even when supported (prf-compat's finding — its probe always
+      // chains create → get). Fall back to one assertion constrained to the new
+      // credential, FORCE-dispatched to the DETECTED authenticator (never a combined
+      // get, which could resolve a different credential) and indexing the SAME slot.
+      let prfOutput = decodePrfOutput(result.clientExtensionResults?.prf?.results?.[prfSlot])
+      if (!prfOutput) {
+        try {
+          const challenge = "0x" + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+          const assertion = await this.sign(challenge, result.id, {
+            evaluateMskPrf: true,
+            mode: authenticatorType, // FORCE the detected authenticator, never combined
+          })
+          prfOutput = assertion.prfOutputs?.[prfSlot]
+        } catch (err) {
+          // Security keys usually return PRF only on the chained assertion (not at
+          // create). A swallowed failure there would mint a hardware credential the
+          // wallet can't use — surface a hard, RETRYABLE error (the key WAS accepted)
+          // before the caller treats the enrollment as committed.
+          if (authenticatorType === "security-key") {
+            throw new PasskeyCreateError("no-prf", {
+              aaguid: prfAaguid,
+              credentialId: result.id,
+              cause: err,
+            })
+          }
+          console.warn("[PasskeyAPIMobile] chained PRF assertion after create failed:", err)
+        }
+      }
+
+      return {
+        userId: name,
+        credentialId: result.id,
+        pubkey,
+        prfOutput,
+        prfSlot,
+        prfAaguid,
+        authenticatorType,
+      }
+    } catch (err) {
+      // Typed errors carry their precise kind — rethrow as-is. Any other failure
+      // (CBOR/attestation parse, strict class detection) is internal and reachable
+      // only after the credential minted: type it `unexpected` + keep the orphan id.
+      if (err instanceof PasskeyCreateError) throw err
+      throw new PasskeyCreateError("unexpected", { credentialId: result.id, cause: err })
     }
   }
 
@@ -153,10 +414,30 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async recoverWebauthnCredential(
     credentialId?: string,
     expectedPublicKey?: string,
-  ): Promise<{ publicKey: string; id: string; userHandle: string; prfOutput?: Uint8Array }> {
-    // All assertions evaluate the MSK PRF; any output works (they are
-    // identical for the same credential + salt).
-    const firstPair = await this.guessPublicKeys(credentialId, true)
+    mode: GetDispatchMode = "platform",
+  ): Promise<{
+    publicKey: string
+    id: string
+    userHandle: string
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
+  }> {
+    // Floor, branched by dispatch — platform needs iOS 18, a security key needs
+    // iOS 26.4. A "combined" get on 26.4+ has both available; below 26.4 it
+    // degrades to platform-only, so the iOS-18 floor applies. (Replaces the
+    // previous unconditional platform assertion that would throw "iOS 18 required"
+    // on a security-key recover running iOS 26.4.)
+    const useCombined = mode === "combined" && isSecurityKeyPrfSupported()
+    if (mode === "security-key") {
+      assertSecurityKeyPrfSupported()
+    } else if (!useCombined) {
+      assertPlatformPrfSupported()
+    }
+
+    // All assertions evaluate the MSK PRF (dual-salt); both slots come back and
+    // are identical for the same credential + salt. The caller selects the slot
+    // by the persisted record (an assertion carries no AAGUID).
+    const firstPair = await this.guessPublicKeys(credentialId, true, mode)
     credentialId = credentialId ?? firstPair.signature.raw.id
 
     if (expectedPublicKey) {
@@ -167,7 +448,8 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
           publicKey: match,
           id: credentialId,
           userHandle: firstPair.userHandle,
-          prfOutput: firstPair.prfOutput,
+          prfOutputs: firstPair.prfOutputs,
+          authenticatorType: firstPair.authenticatorType,
         }
       }
       console.warn(
@@ -176,7 +458,7 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       )
     }
 
-    const secondPair = await this.guessPublicKeys(credentialId, true)
+    const secondPair = await this.guessPublicKeys(credentialId, true, mode)
 
     const inter = intersection(firstPair.publicKeys, secondPair.publicKeys)
 
@@ -188,7 +470,11 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       publicKey: inter[0] as string,
       id: credentialId,
       userHandle: firstPair.userHandle,
-      prfOutput: firstPair.prfOutput ?? secondPair.prfOutput,
+      prfOutputs: {
+        first: firstPair.prfOutputs?.first ?? secondPair.prfOutputs?.first,
+        second: firstPair.prfOutputs?.second ?? secondPair.prfOutputs?.second,
+      },
+      authenticatorType: firstPair.authenticatorType ?? secondPair.authenticatorType,
     }
   }
 
@@ -199,21 +485,24 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async guessPublicKeys(
     credentialId?: string,
     evaluateMskPrf = false,
+    mode: GetDispatchMode = "platform",
   ): Promise<{
     signature: SignReturnType
     publicKeys: string[]
     userHandle: string
-    prfOutput?: Uint8Array
+    prfOutputs?: PrfOutputs
+    authenticatorType?: PasskeyAuthenticatorType
   }> {
     const challenge = generateRandomChallenge()
-    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf })
+    const signature = await this.sign(challenge, credentialId, { evaluateMskPrf, mode })
     const publicKeys = await this.recoverSecp256r1PublicKeys(signature)
 
     return {
       signature,
       publicKeys,
       userHandle: signature.userHandle,
-      prfOutput: signature.prfOutput,
+      prfOutputs: signature.prfOutputs,
+      authenticatorType: signature.authenticatorType,
     }
   }
 
@@ -227,8 +516,14 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
   async sign(
     challenge: string,
     credentialId?: string,
-    options?: { evaluateMskPrf?: boolean },
-  ): Promise<SignReturnType & { userHandle: string; prfOutput?: Uint8Array }> {
+    options?: { evaluateMskPrf?: boolean; mode?: GetDispatchMode },
+  ): Promise<
+    SignReturnType & {
+      userHandle: string
+      prfOutputs?: PrfOutputs
+      authenticatorType?: PasskeyAuthenticatorType
+    }
+  > {
     // Convert hex challenge to base64url - WebAuthn expects base64url encoded challenges
     // This matches how webauthn-p256's getCredentialSignRequestOptions handles it
     const challengeBytes = hexToBytes(challenge)
@@ -240,10 +535,10 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
       userVerification: "required",
       timeout: 60000,
       allowCredentials: credentialId ? [{ type: "public-key", id: credentialId }] : undefined,
-      extensions: options?.evaluateMskPrf ? MSK_PRF_EXTENSION : undefined,
+      extensions: options?.evaluateMskPrf ? await getMskPrfExtension() : undefined,
     }
 
-    const result: PasskeyGetResult = await Passkey.getPlatformKey(request)
+    const result: PasskeyGetResult = await dispatchGet(request, options?.mode ?? "platform")
 
     // Parse the response
     const clientDataJSON = base64UrlDecode(result.response.clientDataJSON)
@@ -283,7 +578,14 @@ export class PasskeyAPIMobile implements IWebAuthnAPI {
         type: result.type || "public-key",
       } as any,
       userHandle,
-      prfOutput: decodePrfFirstOutput(result.clientExtensionResults?.prf?.results?.first),
+      prfOutputs: {
+        first: decodePrfOutput(result.clientExtensionResults?.prf?.results?.first),
+        second: decodePrfOutput(result.clientExtensionResults?.prf?.results?.second),
+      },
+      // Lenient: the class is what the delegate matched (combined get tells us which
+      // kind the user picked); absent on an unrebuilt patch → undefined, caller falls
+      // back to the persisted type and fails closed at R10.
+      authenticatorType: detectAuthenticatorTypeLenient(result.obsidionAuthenticatorClass),
     }
   }
 
@@ -480,6 +782,36 @@ function extractPublicKeyFromAttestation(attestationObjectBase64: string): Buffe
   y.copy(pubkey, 32)
 
   return pubkey
+}
+
+/**
+ * Extract the 16-byte AAGUID from a CBOR-encoded attestationObject and return
+ * it in canonical `8-4-4-4-12` form. The AAGUID identifies the credential
+ * provider and drives the PRF-slot decision (`pickPrfSlot`).
+ *
+ * Validates that attested credential data is present (the `AT` flag, bit 6 of
+ * the flags byte) and that `authData` is long enough to contain the AAGUID,
+ * throwing on a malformed attestation rather than coercing garbage — a wrong
+ * provider hint here could mis-bind the MSK.
+ *
+ * authData layout: rpIdHash(32) + flags(1) + signCount(4) = 37, then
+ * attestedCredentialData beginning with aaguid(16) at offset 37.
+ */
+function parseAaguidFromAttestation(attestationObjectBase64: string): string {
+  const attestationObject = base64UrlDecode(attestationObjectBase64)
+  const authData = extractAuthDataFromCbor(attestationObject)
+
+  const flags = authData[32]
+  const hasAttestedCredentialData = (flags & 0x40) !== 0
+  if (!hasAttestedCredentialData) {
+    throw new Error("No attested credential data (AT flag unset); cannot read AAGUID")
+  }
+  if (authData.length < 53) {
+    throw new Error(`authData too short to contain an AAGUID (got ${authData.length} bytes)`)
+  }
+
+  const aaguidBytes = authData.slice(37, 53)
+  return normalizeAaguid(bytesToHex(aaguidBytes))
 }
 
 /**

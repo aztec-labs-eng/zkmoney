@@ -627,6 +627,12 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
   savedUsertags?: string[]
   phase: OnboardingV3Phase
   errorMessage?: string
+  /**
+   * Drives the post-detect no-backup warning sheet. React sets this true when a
+   * fresh create resolves to a security key (front-core's `onSecurityKeyDetected`)
+   * BEFORE the on-chain deploy; the user's ack/decline resolves the gate.
+   */
+  showSecurityKeyWarning?: boolean
   /** Fired by "Get started" (createAccount variant) — React opens the picker (saved logins) or the explainer sheet. */
   onLetsGo?: () => void
   /** Fired by the explainer sheet's "Create account" button — starts passkey creation. */
@@ -662,6 +668,10 @@ export interface NativeOnboardingV3WelcomeViewProps extends ViewProps {
    * the iOS sheet lists every passkey registered to the app.
    */
   onShowAllPasskeys?: () => void
+  /** Fired when the user taps "I understand, continue" on the no-backup warning. */
+  onSecurityKeyWarningAck?: () => void
+  /** Fired when the user cancels/dismisses the no-backup warning (aborts the create). */
+  onSecurityKeyWarningDecline?: () => void
 }
 
 // ─── NativeOnboardingV3TutorialView ─────────────────────────────────────────
