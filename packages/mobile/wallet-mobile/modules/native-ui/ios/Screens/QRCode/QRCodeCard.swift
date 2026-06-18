@@ -6,6 +6,10 @@ import CoreImage.CIFilterBuiltins
 struct QRCodeCard: View {
     let payload: String
     var displayLabel: String? = nil
+    /// When false, render just the QR square without the link-icon + label
+    /// footer (e.g. the Receive-via-link result screen shows the link above the
+    /// QR instead). Defaults to true so existing callers are unaffected.
+    var showLabel: Bool = true
 
     private let brandGradient = AppTheme.purpleCyanGradient
 
@@ -34,19 +38,21 @@ struct QRCodeCard: View {
                     .padding(38)
                 )
 
-            HStack(spacing: 4) {
-                Image(systemName: "link")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundColor(.white)
-                Text(displayLabel ?? payload)
-                    .font(.appCaptionMedium)
-                    .tracking(-0.13)
-                    .foregroundColor(AppTheme.primaryText)
-                    .lineLimit(1)
+            if showLabel {
+                HStack(spacing: 4) {
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text(displayLabel ?? payload)
+                        .font(.appCaptionMedium)
+                        .tracking(-0.13)
+                        .foregroundColor(AppTheme.primaryText)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 18)
+                .padding(.top, 4)
+                .padding(.bottom, 6)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 4)
-            .padding(.bottom, 6)
         }
         .padding(1)
         .frame(maxWidth: 354)

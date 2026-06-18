@@ -30,6 +30,7 @@ import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/b
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ClaimPaylinkNative } from "./ClaimPaylinkNative"
 import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
+import { ReceiveMoneyLinkNative } from "./ReceiveMoneyLinkNative"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { avatarColorsForTag } from "../utils/avatarColors"
@@ -152,6 +153,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
+  const [receiveLinkVisible, setReceiveLinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
@@ -167,6 +169,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       paymentLinkIntroVisible ||
       claimPaylinkVisible ||
       receiveEthVisible ||
+      receiveLinkVisible ||
       onchainTransferVisible,
   )
 
@@ -177,6 +180,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     paymentLinkIntroVisible ||
     claimPaylinkVisible ||
     receiveEthVisible ||
+    receiveLinkVisible ||
     onchainTransferVisible ||
     addContactSheet.sheetProps.visible ||
     selectedTx !== null
@@ -713,7 +717,10 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
               // legacy Home deposit flow is left untouched (additive scope).
               setReceiveEthVisible(true)
             } else if (id === "payment-link") {
-              setPaymentLinkIntroVisible(true)
+              // Open the dedicated "Receive money via link" flow (the
+              // requester-side payment-link redesign). NOT the send-side escrow
+              // paylink intro sheet — that sheet is send-only ("Send payment").
+              setReceiveLinkVisible(true)
             }
             return
           }
@@ -833,6 +840,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         visible={receiveEthVisible}
         userTag={currentUserTag}
         onClose={() => setReceiveEthVisible(false)}
+      />
+
+      <ReceiveMoneyLinkNative
+        visible={receiveLinkVisible}
+        userTag={currentUserTag}
+        onClose={() => setReceiveLinkVisible(false)}
       />
 
       <NativeTxDetailView

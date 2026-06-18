@@ -1342,6 +1342,32 @@ export interface NativeReceiveDetailViewProps extends ViewProps {
   onClose?: () => void
 }
 
+// ─── NativeReceiveMoneyLinkView ─────────────────────────────────────────────
+
+export interface NativeReceiveMoneyLinkViewProps extends ViewProps {
+  visible: boolean
+  /** "form" (collect amount/note/expiry) | "result" (QR + share/copy). */
+  step: "form" | "result"
+  /** The user's pay-to identity, e.g. "honktheg00se.zk.money". */
+  userAddress: string
+  /** Full generated link the QR encodes (set by React after "Create link"). */
+  linkUrl: string
+  /** Truncated link for display, e.g. "honktheg00se.zk.money/(...)". */
+  linkDisplay: string
+  /** Result details: formatted amount ("$10" or "Any amount"). */
+  amountLabel: string
+  /** Result details: optional note (empty hides the row). */
+  note: string
+  /** Result details: expiry duration, e.g. "7 days". */
+  expiryLabel: string
+  onCreateLink?: (event: {
+    nativeEvent: { amount: string; note: string; expirationDays: number }
+  }) => void
+  onCopyLink?: () => void
+  onShareLink?: () => void
+  onBack?: () => void
+}
+
 // ─── NativeErrorScreenView ──────────────────────────────────────────────────
 
 export interface NativeErrorScreenViewProps extends ViewProps {
@@ -1469,6 +1495,9 @@ function resolveViews() {
       receiveDetail: requireNativeViewManager<NativeReceiveDetailViewProps>(
         "NativeReceiveDetail",
       ) as React.ComponentType<NativeReceiveDetailViewProps>,
+      receiveMoneyLink: requireNativeViewManager<NativeReceiveMoneyLinkViewProps>(
+        "NativeReceiveMoneyLink",
+      ) as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
       errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
         "NativeErrorScreen",
       ) as React.ComponentType<NativeErrorScreenViewProps>,
@@ -1523,6 +1552,7 @@ function resolveViews() {
     receiveWalletPicker: Fallback as React.ComponentType<NativeReceiveWalletPickerViewProps>,
     receiveEthAmount: Fallback as React.ComponentType<NativeReceiveEthAmountViewProps>,
     receiveDetail: Fallback as React.ComponentType<NativeReceiveDetailViewProps>,
+    receiveMoneyLink: Fallback as React.ComponentType<NativeReceiveMoneyLinkViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
@@ -1567,6 +1597,7 @@ export const NativeReceiveEthAddressView = views.receiveEthAddress
 export const NativeReceiveWalletPickerView = views.receiveWalletPicker
 export const NativeReceiveEthAmountView = views.receiveEthAmount
 export const NativeReceiveDetailView = views.receiveDetail
+export const NativeReceiveMoneyLinkView = views.receiveMoneyLink
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
