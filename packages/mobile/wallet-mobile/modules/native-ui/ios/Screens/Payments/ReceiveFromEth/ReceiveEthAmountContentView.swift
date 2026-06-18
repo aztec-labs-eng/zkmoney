@@ -13,6 +13,7 @@ struct ReceiveEthAmountContentView: View {
     var onBack: (() -> Void)?
 
     @State private var amountText: String = "0"
+    @State private var showConfirm: Bool = false
 
     // MARK: - Derived
 
@@ -71,8 +72,22 @@ struct ReceiveEthAmountContentView: View {
                 }
             }
         }
+        .floatingSheet(isPresented: $showConfirm) {
+            ReceiveConfirmSheet(
+                fromAddress: viewModel.walletAddress,
+                amountText: confirmAmountText,
+                currency: viewModel.currency,
+                networkName: viewModel.networkName,
+                onBack: { showConfirm = false },
+                onConfirm: confirmSend
+            )
+        }
         .onChange(of: viewModel.visible) { isVisible in
-            if isVisible { amountText = "0" }
+            if isVisible {
+                amountText = "0"
+            } else {
+                showConfirm = false
+            }
         }
     }
 
@@ -208,7 +223,7 @@ struct ReceiveEthAmountContentView: View {
             PrimaryGradientButton(
                 title: isAwaiting ? "Awaiting signature..." : "Send money",
                 isLoading: isAwaiting,
-                action: sendMoney
+                action: openConfirm
             )
             .opacity(amountIsValid && !isAwaiting ? 1.0 : 0.3)
             .disabled(!amountIsValid || isAwaiting)
@@ -232,8 +247,17 @@ struct ReceiveEthAmountContentView: View {
         )
     }
 
-    private func sendMoney() {
+    private var confirmAmountText: String {
+        "$\(amountText)"
+    }
+
+    private func openConfirm() {
         guard amountIsValid && !isAwaiting else { return }
+        showConfirm = true
+    }
+
+    private func confirmSend() {
+        showConfirm = false
         onSendMoney?(amountText.replacingOccurrences(of: ",", with: "."))
     }
 }
