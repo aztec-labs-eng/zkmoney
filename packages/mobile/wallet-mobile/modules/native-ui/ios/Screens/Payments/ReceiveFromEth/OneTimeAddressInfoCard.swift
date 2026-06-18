@@ -35,7 +35,7 @@ struct OneTimeAddressInfoCard: View {
 
     private func point(icon: String, title: String, body: String) -> some View {
         HStack(spacing: 12) {
-            Image(icon)
+            Image(icon, bundle: NativeUIBundle.bundle)
                 .renderingMode(.template)
                 .resizable()
                 .scaledToFit()

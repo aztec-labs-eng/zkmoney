@@ -144,13 +144,13 @@ struct ReceiveDetailSheet: View {
         VStack(spacing: 20) {
             row(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo").resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
             row(label: "Network") {
                 HStack(spacing: 6) {
-                    Image("eth-network-icon").resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
                     Text(networkName).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }

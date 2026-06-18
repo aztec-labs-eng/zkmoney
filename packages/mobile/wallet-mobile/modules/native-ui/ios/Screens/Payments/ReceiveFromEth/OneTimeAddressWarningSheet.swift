@@ -15,7 +15,7 @@ struct OneTimeAddressWarningSheet: View {
     var body: some View {
         VStack(spacing: 24) {
             VStack(spacing: 12) {
-                Image("icon-alert-line")
+                Image("icon-alert-line", bundle: NativeUIBundle.bundle)
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()

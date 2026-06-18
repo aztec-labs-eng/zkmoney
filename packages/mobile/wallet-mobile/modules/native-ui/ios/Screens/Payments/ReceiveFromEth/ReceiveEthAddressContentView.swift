@@ -44,7 +44,7 @@ struct ReceiveEthAddressContentView: View {
                     onLeading: dismissBack(animateOut: animateOut)
                 ) {
                     GlassCircleButton(action: { onHelpTap?() }, accessibilityLabel: "Help") {
-                        Image("icon-question-line")
+                        Image("icon-question-line", bundle: NativeUIBundle.bundle)
                             .renderingMode(.template)
                             .resizable()
                             .scaledToFit()
@@ -122,7 +122,7 @@ struct ReceiveEthAddressContentView: View {
 
     private var privacyCard: some View {
         HStack(spacing: 16) {
-            Image("privacy-shield-eye")
+            Image("privacy-shield-eye", bundle: NativeUIBundle.bundle)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 84, height: 84)
@@ -184,7 +184,7 @@ struct ReceiveEthAddressContentView: View {
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
                         .lineLimit(1)
-                    Image("icon-file-copy-line")
+                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
@@ -194,7 +194,7 @@ struct ReceiveEthAddressContentView: View {
             }
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo")
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
@@ -205,7 +205,7 @@ struct ReceiveEthAddressContentView: View {
             }
             detailRow(label: "Network") {
                 HStack(spacing: 6) {
-                    Image("eth-network-icon")
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle)
                         .resizable()
                         .scaledToFit()
                         .frame(width: 16, height: 16)
@@ -242,7 +242,7 @@ struct ReceiveEthAddressContentView: View {
         HStack(spacing: 12) {
             Button(action: { requestAction(.share) }) {
                 HStack(spacing: 4) {
-                    Image("icon-share-forward-2-line")
+                    Image("icon-share-forward-2-line", bundle: NativeUIBundle.bundle)
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
@@ -262,7 +262,7 @@ struct ReceiveEthAddressContentView: View {
 
             Button(action: { requestAction(.copy) }) {
                 HStack(spacing: 4) {
-                    Image("icon-file-copy-line")
+                    Image("icon-file-copy-line", bundle: NativeUIBundle.bundle)
                         .renderingMode(.template)
                         .resizable()
                         .scaledToFit()
@@ -296,7 +296,7 @@ struct ReceiveEthAddressContentView: View {
     private var connectWalletCard: some View {
         Button(action: { requestAction(.connect) }) {
             HStack(spacing: 8) {
-                Image("icon-wallet-line")
+                Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()

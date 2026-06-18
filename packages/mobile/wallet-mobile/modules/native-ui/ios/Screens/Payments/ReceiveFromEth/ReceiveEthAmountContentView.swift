@@ -101,7 +101,7 @@ struct ReceiveEthAmountContentView: View {
     // MARK: - Header badge (connected-wallet indicator)
 
     private var walletBadge: some View {
-        Image("icon-wallet-line")
+        Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
             .renderingMode(.template)
             .resizable()
             .scaledToFit()
@@ -178,7 +178,7 @@ struct ReceiveEthAmountContentView: View {
         VStack(spacing: 20) {
             detailRow(label: "Token") {
                 HStack(spacing: 6) {
-                    Image("usdc-logo").resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(viewModel.currency)
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)
@@ -186,7 +186,7 @@ struct ReceiveEthAmountContentView: View {
             }
             detailRow(label: "Network") {
                 HStack(spacing: 6) {
-                    Image("eth-network-icon").resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
                     Text(viewModel.networkName)
                         .font(.scaledSen(14, weight: .semibold))
                         .foregroundColor(AppTheme.primaryText)

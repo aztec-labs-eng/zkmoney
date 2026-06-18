@@ -39,7 +39,7 @@ struct ReceiveWalletPickerContentView: View {
                     onLeading: dismissBack(animateOut: animateOut)
                 ) {
                     GlassCircleButton(action: { onHelpTap?() }, accessibilityLabel: "Help") {
-                        Image("icon-question-line")
+                        Image("icon-question-line", bundle: NativeUIBundle.bundle)
                             .renderingMode(.template)
                             .resizable()
                             .scaledToFit()
@@ -93,7 +93,7 @@ struct ReceiveWalletPickerContentView: View {
     private func walletLogo(_ wallet: WalletItem) -> some View {
         if wallet.id == "walletconnect" {
             // Generic WalletConnect row — bundled logo (no remote image_url).
-            Image("wallet-walletconnect")
+            Image("wallet-walletconnect", bundle: NativeUIBundle.bundle)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 40, height: 40)

@@ -112,7 +112,7 @@ struct ReceiveConfirmSheet: View {
                 Text("Token").font(.scaledSen(14)).foregroundColor(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Image("usdc-logo").resizable().scaledToFit().frame(width: 16, height: 16)
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16)
                     Text(currency).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
@@ -120,7 +120,7 @@ struct ReceiveConfirmSheet: View {
                 Text("Network").font(.scaledSen(14)).foregroundColor(AppTheme.secondaryText)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
-                    Image("eth-network-icon").resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle).resizable().scaledToFit().frame(width: 16, height: 16).clipShape(Circle())
                     Text(networkName).font(.scaledSen(14, weight: .semibold)).foregroundColor(AppTheme.primaryText)
                 }
             }
