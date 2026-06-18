@@ -29,6 +29,7 @@
       "NativeConnectWalletModule",
       "NativeWalletDetailModule",
       "NativeManualTransferModule",
+      "NativeReceiveEthAddressModule",
       "NativeOnchainWithdrawModule",
       "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",

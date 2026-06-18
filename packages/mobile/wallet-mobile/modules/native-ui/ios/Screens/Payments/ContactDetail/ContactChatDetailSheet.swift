@@ -275,21 +275,23 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    /// Centered destructive "Cancel request" button. Frame 7458-4898 shows no
-    /// trailing trash icon, unlike the shared `DestructiveActionButton`.
+    /// Centered destructive "Cancel request" button. Per frame 7458-4898's
+    /// `button` instance (node 7458:5480): a fully-rounded capsule with an
+    /// accent-pink 5% fill and a white 10% hairline border — no trailing trash
+    /// icon, unlike the shared `DestructiveActionButton`.
     private var cancelRequestButton: some View {
         Button(action: onCancelRequest) {
             Text("Cancel request")
-                .font(.appCardTitle)
+                .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                 .foregroundColor(AppTheme.accentPink)
                 .frame(maxWidth: .infinity)
-                .padding(16)
+                .padding(.vertical, 16)
                 .background(
-                    RoundedRectangle(cornerRadius: 12)
-                        .fill(AppTheme.pinkSurface)
+                    Capsule()
+                        .fill(AppTheme.accentPink.opacity(0.05))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 12)
-                                .strokeBorder(AppTheme.accentPink.opacity(0.2), lineWidth: 1)
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
                         )
                 )
         }

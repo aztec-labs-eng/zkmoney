@@ -1270,6 +1270,25 @@ export interface NativeManualTransferViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeReceiveEthAddressView ────────────────────────────────────────────
+
+export interface NativeReceiveEthAddressViewProps extends ViewProps {
+  visible: boolean
+  /** Full 0x CREATE2 stealth deposit address. Empty while generating. */
+  depositAddress: string
+  /** Display ticker for the supported token, e.g. "USDC". */
+  tokenSymbol: string
+  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  networkName: string
+  /** True while a regenerate call is in flight. */
+  isGenerating: boolean
+  onCopyTap?: () => void
+  onShareTap?: () => void
+  onConnectWalletTap?: () => void
+  onHelpTap?: () => void
+  onBack?: () => void
+}
+
 // ─── NativeErrorScreenView ──────────────────────────────────────────────────
 
 export interface NativeErrorScreenViewProps extends ViewProps {
@@ -1385,6 +1404,9 @@ function resolveViews() {
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
+      receiveEthAddress: requireNativeViewManager<NativeReceiveEthAddressViewProps>(
+        "NativeReceiveEthAddress",
+      ) as React.ComponentType<NativeReceiveEthAddressViewProps>,
       errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
         "NativeErrorScreen",
       ) as React.ComponentType<NativeErrorScreenViewProps>,
@@ -1435,6 +1457,7 @@ function resolveViews() {
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
+    receiveEthAddress: Fallback as React.ComponentType<NativeReceiveEthAddressViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
@@ -1475,6 +1498,7 @@ export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeManualTransferView = views.manualTransfer
+export const NativeReceiveEthAddressView = views.receiveEthAddress
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
