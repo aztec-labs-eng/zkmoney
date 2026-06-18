@@ -25,7 +25,7 @@ struct ReceiveEthAddressContentView: View {
     private enum WarningGatedAction { case copy, share, connect }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
+        ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
                 AppTheme.backgroundGradient.ignoresSafeArea()
 
@@ -41,7 +41,7 @@ struct ReceiveEthAddressContentView: View {
 
                 ScreenNavBar(
                     title: "Receive from an\nEthereum address",
-                    onLeading: dismissBack(animateOut: animateOut)
+                    onLeading: { onBack?() }
                 ) {
                     GlassCircleButton(action: { onHelpTap?() }, accessibilityLabel: "Help") {
                         Image("icon-question-line", bundle: NativeUIBundle.bundle)
@@ -71,13 +71,6 @@ struct ReceiveEthAddressContentView: View {
                 warningVisible = false
                 pendingAction = nil
             }
-        }
-    }
-
-    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onBack?() }
         }
     }
 

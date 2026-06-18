@@ -38,7 +38,7 @@ struct ReceiveEthAmountContentView: View {
     }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
+        ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
                 AppTheme.backgroundGradient.ignoresSafeArea()
 
@@ -61,7 +61,7 @@ struct ReceiveEthAmountContentView: View {
                 ScreenNavBar(
                     title: viewModel.walletName.isEmpty ? "Connected wallet" : viewModel.walletName,
                     subtitle: viewModel.walletAddress.isEmpty ? nil : viewModel.walletAddress,
-                    onLeading: dismissBack(animateOut: animateOut),
+                    onLeading: { onBack?() },
                     trailing: { walletBadge }
                 )
                 .padding(.horizontal, 16)
@@ -88,13 +88,6 @@ struct ReceiveEthAmountContentView: View {
             } else {
                 showConfirm = false
             }
-        }
-    }
-
-    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onBack?() }
         }
     }
 

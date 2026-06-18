@@ -14,7 +14,7 @@ struct ReceiveWalletPickerContentView: View {
     var onBack: (() -> Void)?
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
+        ModalContainerView(isVisible: $viewModel.visible) { _ in
             ZStack(alignment: .top) {
                 AppTheme.backgroundGradient.ignoresSafeArea()
 
@@ -36,7 +36,7 @@ struct ReceiveWalletPickerContentView: View {
 
                 ScreenNavBar(
                     title: "Connect your\nmobile wallet",
-                    onLeading: dismissBack(animateOut: animateOut)
+                    onLeading: { onBack?() }
                 ) {
                     GlassCircleButton(action: { onHelpTap?() }, accessibilityLabel: "Help") {
                         Image("icon-question-line", bundle: NativeUIBundle.bundle)
@@ -54,13 +54,6 @@ struct ReceiveWalletPickerContentView: View {
                         .allowsHitTesting(false)
                 }
             }
-        }
-    }
-
-    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onBack?() }
         }
     }
 
