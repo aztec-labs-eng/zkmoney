@@ -1289,6 +1289,17 @@ export interface NativeReceiveEthAddressViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeReceiveWalletPickerView ──────────────────────────────────────────
+
+export interface NativeReceiveWalletPickerViewProps extends ViewProps {
+  visible: boolean
+  /** Wallets to list (Rainbow / MetaMask / Coinbase / WalletConnect). */
+  wallets: WalletItemData[]
+  onWalletTap?: (event: { nativeEvent: { id: string } }) => void
+  onHelpTap?: () => void
+  onBack?: () => void
+}
+
 // ─── NativeErrorScreenView ──────────────────────────────────────────────────
 
 export interface NativeErrorScreenViewProps extends ViewProps {
@@ -1407,6 +1418,9 @@ function resolveViews() {
       receiveEthAddress: requireNativeViewManager<NativeReceiveEthAddressViewProps>(
         "NativeReceiveEthAddress",
       ) as React.ComponentType<NativeReceiveEthAddressViewProps>,
+      receiveWalletPicker: requireNativeViewManager<NativeReceiveWalletPickerViewProps>(
+        "NativeReceiveWalletPicker",
+      ) as React.ComponentType<NativeReceiveWalletPickerViewProps>,
       errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
         "NativeErrorScreen",
       ) as React.ComponentType<NativeErrorScreenViewProps>,
@@ -1458,6 +1472,7 @@ function resolveViews() {
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
     receiveEthAddress: Fallback as React.ComponentType<NativeReceiveEthAddressViewProps>,
+    receiveWalletPicker: Fallback as React.ComponentType<NativeReceiveWalletPickerViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
     qr: Fallback as React.ComponentType<NativeQRViewProps>,
@@ -1499,6 +1514,7 @@ export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeManualTransferView = views.manualTransfer
 export const NativeReceiveEthAddressView = views.receiveEthAddress
+export const NativeReceiveWalletPickerView = views.receiveWalletPicker
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications
 export const NativeQRView = views.qr
