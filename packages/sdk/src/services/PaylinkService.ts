@@ -80,9 +80,11 @@ export type PaylinkInitParams = {
   hash: FieldLike
   // the token that is being used for the paylink, for alpha this will be constant
   token: AztecAddress
+  // Optional zk proof verifying-key hash. Email paylinks require this and bind
+  // it into the PaylinkNote; other flavours leave the note field as zero.
+  vkey_hash?: FieldLike
   // these are the timestamps that the claimer has the claim the paylink
   // within, this also defines the rules on refunds and cancelling the paylink
-  vkey_hash: Fr
   from_claimable: bigint
   until_claimable: bigint
   // There may be occassions where the is a paylink where there is not an asssoicated registry

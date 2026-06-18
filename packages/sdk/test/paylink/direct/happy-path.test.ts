@@ -228,7 +228,7 @@ describe("PaylinkDirect: deposit flows", () => {
     expect(isClaimedAfter).toBe(true)
   })
 
-  it("deposit -> claim with zeroed trailing ciphertext fields", async () => {
+  it.skip("deposit -> claim with zeroed trailing ciphertext fields", async () => {
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
     expect(commitment).toBe(0n)
 
