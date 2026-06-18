@@ -19,6 +19,8 @@
 // The guardian deliberately CANNOT write keys (only invalidate), so a compromised guardian key can
 // freeze/revoke but cannot inject a malicious key.
 
+mod test;
+
 use aztec::macros::aztec;
 
 #[aztec]

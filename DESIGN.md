@@ -408,6 +408,7 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 
 - **TypeScript/JavaScript:** Vitest across every package. Coverage available via `--coverage` (`@vitest/coverage-v8`); no enforced global threshold today beyond the user-global rule.
 - **Solidity:** Foundry / `forge test` in `packages/l1-bridge`.
+- **Noir contracts:** Aztec TXE tests (`#[test]` + `TestEnvironment`) run in-process via `aztec test`; `oidc_key_registry/src/test.nr` covers the OidcKeyRegistry state machine (operator/guardian roles, JWK/aud add+remove, generation rotation, issuer scoping, pause). Not yet wired into CI.
 - **Mobile E2E:** Maestro YAML flows (`packages/mobile/wallet-mobile/maestro/`) for iOS simulator; black-box, no source access needed. Not yet wired into CI.
 - **PreviewApp:** SwiftUI `#Preview` blocks executed via Xcode (optionally driven from Claude Code via `xcrun mcpbridge`).
 
@@ -416,7 +417,7 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 | Package                | Tests live in                                                                                                                | Notes                                                                              |
 | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `core`                 | —                                                                                                                            | Library has no runtime; checked transitively + via core-isolation guard.           |
-| `contracts`            | unit tests for `ContractService`                                                                                             | Requires `@obsidion/core` built.                                                   |
+| `contracts`            | `ContractService` unit tests (Vitest); `oidc_key_registry/src/test.nr` TXE suite (`aztec test`)                              | Vitest requires `@obsidion/core` built; TXE tests run in-process, no sandbox.       |
 | `sdk`                  | `packages/sdk/test/{alpha_account,paylink,token,email,identity,obsidion-wallet,pending,testnet,token,utils,xmtp,zkPassport}` | Sandbox + Postgres required.                                                       |
 | `front-core`           | per-class unit tests                                                                                                         | Builds sdk first transitively.                                                     |
 | `l1-bridge`            | `bridge.test.ts`, `integration.test.ts`, `stealth.test.ts` (Vitest) + `*.t.sol` (Forge)                                      | Mixed TS + Solidity.                                                               |
