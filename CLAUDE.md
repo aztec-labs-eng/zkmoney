@@ -323,10 +323,10 @@ The rules above describe the *target* layering. A handful of pieces
 pre-date the rules and haven't migrated yet — they're called out here so
 new code doesn't follow them as precedent:
 
-- **`PaylinkStorageClient`, `EmailRegistryStoreClient` in `@obsidion/sdk`**
-  — pure HTTP clients that should logically live in `@obsidion/front-core`.
-  Migrating them is a separate workstream; for now they stay in sdk
-  because their consumers also live there.
+- **`PaylinkStorageClient` in `@obsidion/sdk`**
+  — a pure HTTP client that should logically live in `@obsidion/front-core`.
+  Migrating it is a separate workstream; for now it stays in sdk
+  because its consumers also live there.
 - **`DepositAddressService` and `fees/dateUtils.ts` in
   `wallet-mobile/src/platform/`** — `DepositAddressService` is a pure
   HTTP client to the ENS gateway, and `dateUtils` is a pure-TS leaf

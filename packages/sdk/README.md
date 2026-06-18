@@ -28,8 +28,7 @@ What does NOT belong here:
 
 A few HTTP service clients still live in this package but should
 logically be in `@obsidion/front-core` under the current rules:
-`SenderDiscoveryService`, `PaylinkStorageClient`, and
-`EmailRegistryStoreClient`. They predate the layering rewrite and haven't
+`SenderDiscoveryService` and `PaylinkStorageClient`. They predate the layering rewrite and haven't
 been migrated yet — don't treat them as precedent for new code. See the
 root `CLAUDE.md` "Pending follow-ups" subsection for the broader list.
 

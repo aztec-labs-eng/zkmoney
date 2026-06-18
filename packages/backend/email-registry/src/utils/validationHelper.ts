@@ -22,17 +22,6 @@ export const bigIntStringSchema = z
 
 export const bigIntSchema = z.bigint()
 
-export const storeMappingSchema = z.object({
-  emailHash: hexString,
-  subHash: hexString,
-  networkId: bigIntStringSchema,
-})
-
-export const getEmailHashSchema = z.object({
-  emailHash: hexString,
-  networkId: bigIntStringSchema,
-})
-
 export const networkISchema = z.object({
   networkId: bigIntStringSchema,
 })
@@ -45,17 +34,6 @@ export const jwkNetworkIdSchema = z.object({
 // Validation schemas
 export const jwkIdSchema = z.object({
   jwkId: bigIntSchema,
-  networkId: bigIntStringSchema,
-})
-
-export const subHashMappingSchema = z.object({
-  emailHash: hexString,
-  subHash: hexString,
-  networkId: bigIntStringSchema,
-})
-
-export const getSubHashMappingSchema = z.object({
-  emailHash: hexString,
   networkId: bigIntStringSchema,
 })
 
@@ -148,5 +126,3 @@ export const paylinkSchema = z
       })
     }
   })
-
-export type StoreMappingInput = z.infer<typeof storeMappingSchema>

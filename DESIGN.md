@@ -298,7 +298,7 @@ A new piece of code lands in the deepest layer that fits:
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                       |
 
-`HTTP-only` clients (`PaylinkStorageClient`, `EmailRegistryStoreClient`) currently live in sdk by historical accident — they are documented as pending migration to front-core.
+`HTTP-only` clients (`PaylinkStorageClient`) currently live in sdk by historical accident — documented as pending migration to front-core.
 
 ### 3.3 front-core — persistence + non-contract logic
 

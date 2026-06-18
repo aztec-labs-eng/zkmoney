@@ -2,7 +2,6 @@ import { createContext, ReactNode, useContext, useEffect, useState } from "react
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, OidcKeyRegistryService } from "@obsidion/sdk"
-import { NetworkStorage } from "src/core"
 import { useAccountContext } from "./useAccountContext"
 import { useAztecContext } from "./useAztecContext"
 
@@ -16,10 +15,10 @@ interface PaylinkRegistryContextProps {
 const PaylinkRegistryContext = createContext<PaylinkRegistryContextProps | undefined>(undefined)
 
 /**
- * Thin provider exposing only the on-chain `EmailRegistry` surface that
- * paylink-by-email claim depends on (JWK / aud validation, address resolution
- * by email hash). The account ↔ email binding feature was removed; this
- * context is the residual paylink-registry slice that survived.
+ * Thin provider exposing the on-chain `OidcKeyRegistry` surface that
+ * paylink-by-email claim depends on (issuer-scoped JWK / aud validation). The
+ * email↔address association feature was removed (ULT-79); this context is the
+ * residual paylink-registry slice that survived.
  */
 export const PaylinkRegistryProvider = ({
   children,
@@ -42,17 +41,11 @@ export const PaylinkRegistryProvider = ({
       if (!obsidionWallet || !obsidionAccount) return
 
       try {
-        const networkId = (await NetworkStorage.get().getNetwork()).id
         const contractAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.oidcKeyRegistry,
         )
 
-        const service = new OidcKeyRegistryService(
-          obsidionWallet,
-          registryUrl,
-          networkId,
-          contractAddress || undefined,
-        )
+        const service = new OidcKeyRegistryService(obsidionWallet, contractAddress || undefined)
         setOidcKeyRegistryService(service)
       } catch (err) {
         console.log("Error initializing PaylinkRegistry email service", err)

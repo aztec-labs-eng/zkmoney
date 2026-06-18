@@ -122,7 +122,7 @@ docker compose down       # Stop postgres
 
 Clean all data:
 ```bash
-DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM sub_hash_mappings').then(() => p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
+DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" npx tsx -e "import pg from 'pg'; const p = new pg.Pool({connectionString: process.env.DATABASE_URL}); p.query('DELETE FROM jwk_ids')).then(() => p.query('DELETE FROM escrow_records')).then(() => { console.log('cleaned'); return p.end() })"
 ```
 
 ## Server Operations

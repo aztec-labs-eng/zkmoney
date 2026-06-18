@@ -141,8 +141,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     oidcKeyRegistryService = new OidcKeyRegistryService(
       // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
       wallet,
-      "",
-      "",
       oidcKeyRegistryAddress,
     )
     const jwkValid = await oidcKeyRegistryService.isValidJwk(

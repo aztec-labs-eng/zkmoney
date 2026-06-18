@@ -1,24 +1,13 @@
 import { eq, and } from "drizzle-orm"
 import { Result, ok, err } from "neverthrow"
 import { db } from "./db/index.js"
-import { jwkIds, subHashMappings } from "./db/schema.js"
+import { jwkIds } from "./db/schema.js"
 import { logger } from "./utils/logger"
-import {
-  jwkIdSchema,
-  subHashMappingSchema,
-  getSubHashMappingSchema,
-  bigIntStringSchema,
-} from "./utils/validationHelper"
+import { jwkIdSchema, bigIntStringSchema } from "./utils/validationHelper"
 
 type JwkId = {
   id: bigint
   lastUpdated: number
-}
-
-interface SubHashMapping {
-  emailHash: string
-  subHash: string
-  timestamp: number
 }
 
 // Error types for registry operations
@@ -162,181 +151,6 @@ class RegistryStore {
       return err({
         code: "DATABASE_ERROR",
         message: "Failed to get JWK IDs",
-        cause: error,
-      })
-    }
-  }
-
-  static async addSubHashMapping(
-    emailHash: string,
-    subHash: string,
-    networkId: string,
-  ): Promise<Result<void, RegistryStoreError>> {
-    // Validate inputs
-    const validationResult = subHashMappingSchema.safeParse({
-      emailHash,
-      subHash,
-      networkId,
-    })
-
-    if (!validationResult.success) {
-      return err({
-        code: "VALIDATION_ERROR",
-        message: validationResult.error.issues[0].message,
-      })
-    }
-
-    const {
-      emailHash: validatedEmailHash,
-      subHash: validatedSubHash,
-      networkId: validatedNetworkId,
-    } = validationResult.data
-
-    logger.log(`Adding subHash mapping to store for network ${validatedNetworkId.slice(0, 8)}:`, {
-      emailHash: validatedEmailHash,
-      subHash: validatedSubHash,
-    })
-
-    try {
-      // Use upsert to handle existing mappings
-      await db
-        .insert(subHashMappings)
-        .values({
-          networkId: validatedNetworkId,
-          emailHash: validatedEmailHash,
-          subHash: validatedSubHash,
-        })
-        .onConflictDoUpdate({
-          target: [subHashMappings.networkId, subHashMappings.emailHash],
-          set: {
-            subHash: validatedSubHash,
-            createdAt: new Date(),
-          },
-        })
-
-      logger.log("SubHash mapping saved to database")
-      return ok(undefined)
-    } catch (error) {
-      logger.log("Failed to add subHash mapping:", error)
-      return err({
-        code: "DATABASE_ERROR",
-        message: "Failed to add subHash mapping",
-        cause: error,
-      })
-    }
-  }
-
-  static async getSubHashMapping(
-    emailHash: string | number | bigint,
-    networkId: string,
-  ): Promise<Result<SubHashMapping | undefined, RegistryStoreError>> {
-    // Validate inputs
-    const validationResult = getSubHashMappingSchema.safeParse({
-      emailHash,
-      networkId,
-    })
-
-    if (!validationResult.success) {
-      return err({
-        code: "VALIDATION_ERROR",
-        message: validationResult.error.issues[0].message,
-      })
-    }
-
-    const { emailHash: validatedEmailHash, networkId: validatedNetworkId } = validationResult.data
-
-    logger.log(
-      `Looking up subHash mapping for emailHash on network ${validatedNetworkId.slice(0, 8)}:`,
-      validatedEmailHash,
-    )
-
-    try {
-      const results = await db
-        .select()
-        .from(subHashMappings)
-        .where(
-          and(
-            eq(subHashMappings.networkId, validatedNetworkId),
-            eq(subHashMappings.emailHash, validatedEmailHash),
-          ),
-        )
-        .limit(1)
-
-      if (results.length === 0) {
-        logger.log(
-          `No mapping found for emailHash on network ${validatedNetworkId.slice(0, 8)}:`,
-          validatedEmailHash,
-        )
-        return ok(undefined)
-      }
-
-      const mapping = results[0]
-      logger.log("Found mapping:", mapping)
-
-      return ok({
-        emailHash: mapping.emailHash,
-        subHash: mapping.subHash,
-        timestamp: mapping.createdAt.getTime(),
-      })
-    } catch (error) {
-      logger.log("Failed to get subHash mapping:", error)
-      return err({
-        code: "DATABASE_ERROR",
-        message: "Failed to get subHash mapping",
-        cause: error,
-      })
-    }
-  }
-
-  static async hasEmailHash(
-    emailHash: string | number | bigint,
-    networkId: string,
-  ): Promise<Result<boolean, RegistryStoreError>> {
-    // Validate inputs after normalization
-    const validationResult = getSubHashMappingSchema.safeParse({
-      emailHash,
-      networkId,
-    })
-
-    if (!validationResult.success) {
-      return err({
-        code: "VALIDATION_ERROR",
-        message: validationResult.error.issues[0].message,
-      })
-    }
-
-    const { emailHash: validatedEmailHash, networkId: validatedNetworkId } = validationResult.data
-
-    logger.log(
-      `Checking if emailHash exists on network ${validatedNetworkId.slice(0, 8)}:`,
-      validatedEmailHash,
-    )
-
-    try {
-      const results = await db
-        .select({ id: subHashMappings.id })
-        .from(subHashMappings)
-        .where(
-          and(
-            eq(subHashMappings.networkId, validatedNetworkId),
-            eq(subHashMappings.emailHash, validatedEmailHash),
-          ),
-        )
-        .limit(1)
-
-      const exists = results.length > 0
-      logger.log(
-        `EmailHash ${validatedEmailHash} ${
-          exists ? "exists" : "does not exist"
-        } on network ${validatedNetworkId.slice(0, 8)}`,
-      )
-
-      return ok(exists)
-    } catch (error) {
-      logger.log("Failed to check emailHash:", error)
-      return err({
-        code: "DATABASE_ERROR",
-        message: "Failed to check emailHash",
         cause: error,
       })
     }

@@ -76,16 +76,6 @@ async function createTables(): Promise<void> {
       );
       CREATE UNIQUE INDEX IF NOT EXISTS jwk_network_id_idx
         ON jwk_ids(network_id, jwk_id);
-
-      CREATE TABLE IF NOT EXISTS sub_hash_mappings (
-        id SERIAL PRIMARY KEY,
-        network_id VARCHAR(255) NOT NULL,
-        email_hash VARCHAR(66) NOT NULL,
-        sub_hash VARCHAR(66) NOT NULL,
-        created_at TIMESTAMP DEFAULT NOW() NOT NULL
-      );
-      CREATE UNIQUE INDEX IF NOT EXISTS subhash_network_email_idx
-        ON sub_hash_mappings(network_id, email_hash);
     `)
   } finally {
     await pool.end()
