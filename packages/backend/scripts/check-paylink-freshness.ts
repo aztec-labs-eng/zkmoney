@@ -3,8 +3,13 @@
  * pipeline (Noir source → compiled artifacts → core constants → address
  * registry → live oxide manifest):
  *
- *   A. Hardcoded addresses in the paylink Noir sources match the testnet
- *      slots in address-registry/deployed-contracts.json.
+ *   A. The one hardcoded address in the paylink Noir sources — TOKEN_ADDRESS
+ *      in libs/paylink_note — matches the assertedToken testnet slot in
+ *      address-registry/deployed-contracts.json. (The OIDC key registry and
+ *      the zkJWT vkey hash used to be baked globals here too, but are now
+ *      per-deposit note bindings — read from the note at claim, not embedded
+ *      in the bytecode — so they no longer move any class id and sit outside
+ *      this guard's scope.)
  *   C. Class ids recomputed from the locally built paylink artifacts match
  *      EXPECTED_PAYLINK_CLASS_IDS in @obsidion/core/constants. Artifacts
  *      under packages/contracts/src/artifacts/target/ are BUILD OUTPUTS
@@ -33,6 +38,7 @@ import { resolve } from "path"
 import { fileURLToPath, pathToFileURL } from "url"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { Fr } from "@aztec/aztec.js/fields"
 // Core constants is a leaf module (type-only @aztec imports), so importing
 // the TS source directly works under tsx without building any package —
 // required in CI, where no workspace dist/ exists after a bare install.
@@ -41,6 +47,7 @@ import {
   EXPECTED_PAYLINK_CLASS_IDS,
   Network,
   OXIDE_ENV_PROFILES,
+  ZKJWT_VKEY_HASH,
 } from "../../core/src/constants/index.js"
 
 const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
@@ -67,12 +74,11 @@ export const PAYLINK_ARTIFACTS: Array<{ dir: string; pascal: string; key: string
   { dir: "paylink_zkp_name", pascal: "PaylinkZKPName", key: "paylinkZKPName" },
 ]
 
-/** Extraction patterns mirror the patch regexes in deploy.ts
- *  (`patchAndCompilePaylinks.patchAddress`), capturing the hex literal. */
+/** Extraction pattern mirrors the patch regex in deploy.ts
+ *  (`patchAndCompilePaylinks.patchAddress`), capturing the hex literal.
+ *  TOKEN_ADDRESS is the only address still baked into a paylink artifact. */
 export const TOKEN_ADDRESS_PATTERN =
   /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*(0x[0-9a-fA-F]+)\s*,?\s*\)/
-export const EMAIL_REGISTRY_ADDRESS_PATTERN =
-  /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*(0x[0-9a-fA-F]+)\s*,?\s*\)/
 
 export class DriftError extends Error {}
 
@@ -138,10 +144,11 @@ interface Drift {
   fix: string
 }
 
-/** Check A: Noir source hardcoded addresses vs registry testnet slots. */
+/** Check A: the hardcoded TOKEN_ADDRESS in paylink_note vs the registry
+ *  assertedToken testnet slot. It is the only address still baked into a
+ *  paylink artifact, so it is the only one whose drift can move a class id. */
 export function checkSourceAddresses(args: {
   tokenSource: string
-  emailSource: string
   registry: Record<string, any>
 }): Drift[] {
   const drifts: Drift[] = []
@@ -150,15 +157,6 @@ export function checkSourceAddresses(args: {
       label: "TOKEN_ADDRESS (libs/paylink_note/src/lib.nr)",
       source: extractAddress(args.tokenSource, TOKEN_ADDRESS_PATTERN, "TOKEN_ADDRESS"),
       expected: registryAddress(args.registry, "assertedToken", "registry assertedToken.testnet"),
-    },
-    {
-      label: "EMAIL_REGISTRY_ADDRESS (paylink/paylink_email/src/main.nr)",
-      source: extractAddress(
-        args.emailSource,
-        EMAIL_REGISTRY_ADDRESS_PATTERN,
-        "EMAIL_REGISTRY_ADDRESS",
-      ),
-      expected: registryAddress(args.registry, "emailRegistry", "registry emailRegistry.testnet"),
     },
   ]
   for (const { label, source, expected } of pairs) {
@@ -219,6 +217,55 @@ export async function checkArtifactClassIds(args: {
     }
   }
   return drifts
+}
+
+/** Check D: ZKJWT_VKEY_HASH constant vs the Poseidon2 hash of the committed
+ *  zkJWT verification key. The vkey hash used to be a baked global in
+ *  paylink_email (caught by Check C via the class id); post-ULT-79 it is a
+ *  per-deposit note binding sourced from this constant, so it no longer moves
+ *  any class id. A zkJWT circuit change that regenerates the vk without
+ *  refreshing the constant strands every email-paylink deposit on a stale key
+ *  (claim fails). Both the constant and circuits/zkJWT/target/vk/vk are
+ *  committed, so — unlike Check C — this runs in a clean CI checkout.
+ *
+ *  Mirrors deploy.ts `refreshZkJwtVkeyHash`: the vk file is the raw
+ *  concatenation of 32-byte big-endian field elements (the same array bb
+ *  emits as `--output_format json`), and the hash is PLAIN Poseidon2 over
+ *  those fields — NOT poseidon2HashWithSeparator, which would prepend the
+ *  field count and produce a different value. */
+export async function checkVkeyHash(args: {
+  vkBuffer: Buffer
+  expected: string
+}): Promise<Drift[]> {
+  const { vkBuffer } = args
+  if (vkBuffer.length === 0 || vkBuffer.length % 32 !== 0) {
+    // Malformed input is its own loud failure, never a comparison input —
+    // same philosophy as assertHexAddress. A non-multiple-of-32 vk means the
+    // committed file is not a field-element array at all.
+    throw new DriftError(
+      `zkJWT vk is ${vkBuffer.length} bytes — expected a non-empty multiple of 32 ` +
+        "(concatenated 32-byte big-endian field elements). The committed vk is malformed.",
+    )
+  }
+  const expected = assertHexAddress(args.expected, "ZKJWT_VKEY_HASH")
+  const { poseidon2Hash } = await import("@aztec/foundation/crypto/poseidon")
+  const fields: Fr[] = []
+  for (let i = 0; i < vkBuffer.length; i += 32) {
+    fields.push(Fr.fromBuffer(vkBuffer.subarray(i, i + 32)))
+  }
+  const computed = (await poseidon2Hash(fields)).toString()
+  if (!sameAddress(computed, expected)) {
+    return [
+      {
+        check: "D",
+        message:
+          `ZKJWT_VKEY_HASH = ${expected} but the committed zkJWT vk hashes to ${computed} — ` +
+          "the circuit changed and the ZKJWT_VKEY_HASH constant was not refreshed",
+        fix: RECOMPILE_FIX,
+      },
+    ]
+  }
+  return []
 }
 
 /** Check B: registry assertedToken vs the live oxide manifest's `l2Token`
@@ -322,10 +369,17 @@ async function main(): Promise<void> {
     resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
     "utf-8",
   )
-  const emailSource = readFileSync(
-    resolve(repoRoot, "packages/contracts/contracts/paylink/paylink_email/src/main.nr"),
-    "utf-8",
-  )
+
+  // The zkJWT vk is committed (unlike the gitignored paylink artifacts), so a
+  // missing file is a broken checkout — a loud error, never a skip.
+  const vkPath = resolve(repoRoot, "packages/contracts/circuits/zkJWT/target/vk/vk")
+  if (!existsSync(vkPath)) {
+    throw new DriftError(
+      `zkJWT vk not found at ${vkPath} — it is committed, so a missing file is a broken ` +
+        "checkout, not a Check D skip.",
+    )
+  }
+  const vkBuffer = readFileSync(vkPath)
 
   const artifactJsonByKey: Record<string, unknown | undefined> = {}
   for (const { dir, pascal, key } of PAYLINK_ARTIFACTS) {
@@ -336,7 +390,10 @@ async function main(): Promise<void> {
     artifactJsonByKey[key] = existsSync(path) ? JSON.parse(readFileSync(path, "utf-8")) : undefined
   }
 
-  const drifts = [...checkSourceAddresses({ tokenSource, emailSource, registry })]
+  const drifts = [
+    ...checkSourceAddresses({ tokenSource, registry }),
+    ...(await checkVkeyHash({ vkBuffer, expected: ZKJWT_VKEY_HASH })),
+  ]
   if (noArtifactsBuilt(artifactJsonByKey)) {
     // Build outputs are gitignored — a clean checkout (CI) legitimately has
     // none. Loud notice, never a silent skip; Check A above and Check B in

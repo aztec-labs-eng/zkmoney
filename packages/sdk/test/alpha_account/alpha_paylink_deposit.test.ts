@@ -49,6 +49,7 @@ import {
 import { setupAssertedTokenSandbox } from "../utils/assertedTokenOxideSandbox.js"
 import { OidcKeyRegistryServer } from "../../../backend/email-registry/src/services/OidcKeyRegistryServer.js"
 import { PublicKeyRegistry } from "../../src/email/index.js"
+import { fixtureVkeyHash, loadZkJwtFixture } from "../utils/zkJwtFixtureHelpers.js"
 
 describe("Alpha Account + PaylinkEmail deposit", () => {
   let wallet: ObsidionWalletTest
@@ -118,7 +119,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     //    so the contract's hard-coded constants line up with our deployment.
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
     const artifactJsonPath = resolve(
       __dirname,
@@ -177,6 +177,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           hash: commitment,
           token: token,
           registry_address: oidcKeyRegistryAddress,
+          vkey_hash: fixtureVkeyHash(loadZkJwtFixture()),
           from_claimable: 0n,
           until_claimable: BigInt((await getChainTimestamp(wallet.node)) + 86400),
         },

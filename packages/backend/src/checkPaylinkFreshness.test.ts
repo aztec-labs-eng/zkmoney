@@ -1,40 +1,34 @@
 import { describe, expect, it } from "vitest"
+import { Fr } from "@aztec/aztec.js/fields"
 import { CONTRACT_SERVICE_VERSION } from "../../core/src/constants/index.js"
 import {
   DriftError,
-  EMAIL_REGISTRY_ADDRESS_PATTERN,
   PAYLINK_ARTIFACTS,
   TOKEN_ADDRESS_PATTERN,
   assertHexAddress,
   checkArtifactClassIds,
   checkManifestToken,
   checkSourceAddresses,
+  checkVkeyHash,
   extractAddress,
   noArtifactsBuilt,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
 
 const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
-const EMAIL = "0x0647a30e900e46490da5a6b09336edb7dd9ab129d9bd7964875798cc17843241"
-// Full-width (64-nibble) variants — assertHexAddress enforces full-width
-// addresses, so "moved" fixtures must stay well-formed to exercise the drift
-// path rather than the malformed-input path.
+// Full-width (64-nibble) variant — assertHexAddress enforces full-width
+// addresses, so the "moved" fixture must stay well-formed to exercise the
+// drift path rather than the malformed-input path.
 const TOKEN_MOVED = TOKEN.slice(0, -1) + "8"
-const EMAIL_MOVED = EMAIL.slice(0, -1) + "2"
 
 // Mirrors the committed shape of libs/paylink_note/src/lib.nr — the patcher
 // in deploy.ts writes the address on its own line with a trailing comma.
+// TOKEN_ADDRESS is the only address still baked into a paylink artifact; the
+// OIDC key registry and zkJWT vkey hash are now per-deposit note bindings.
 const tokenSource = [
   "pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(",
   `    ${TOKEN},`,
   ");",
-].join("\n")
-
-// Mirrors paylink_email/src/main.nr (nested indentation, trailing comma).
-const emailSource = [
-  "    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(",
-  `        ${EMAIL},`,
-  "    );",
 ].join("\n")
 
 // Keyed by the live constant so a CONTRACT_SERVICE_VERSION bump keeps the
@@ -43,14 +37,12 @@ const emailSource = [
 const registry = {
   [CONTRACT_SERVICE_VERSION]: {
     assertedToken: { address: { testnet: TOKEN, mainnet: "", sandbox: "" } },
-    emailRegistry: { address: { testnet: EMAIL, mainnet: "", sandbox: "" } },
   },
 }
 
 describe("extractAddress", () => {
   it("pulls the hex literal out of the real multiline from_field shape", () => {
     expect(extractAddress(tokenSource, TOKEN_ADDRESS_PATTERN, "TOKEN_ADDRESS")).toBe(TOKEN)
-    expect(extractAddress(emailSource, EMAIL_REGISTRY_ADDRESS_PATTERN, "EMAIL")).toBe(EMAIL)
   })
 
   it("fails loudly when the declaration is missing (no false pass)", () => {
@@ -95,48 +87,27 @@ describe("sameAddress / assertHexAddress", () => {
 
 describe("checkSourceAddresses (Check A)", () => {
   it("passes when source and registry agree", () => {
-    expect(checkSourceAddresses({ tokenSource, emailSource, registry })).toEqual([])
+    expect(checkSourceAddresses({ tokenSource, registry })).toEqual([])
   })
 
   it("reports drift when the registry token moved but the source did not", () => {
     const movedRegistry = structuredClone(registry)
     movedRegistry[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet = TOKEN_MOVED
-    const drifts = checkSourceAddresses({ tokenSource, emailSource, registry: movedRegistry })
+    const drifts = checkSourceAddresses({ tokenSource, registry: movedRegistry })
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("A")
     expect(drifts[0].message).toContain("TOKEN_ADDRESS")
   })
 
-  it("reports drift when the registry emailRegistry moved but the source did not", () => {
-    const movedRegistry = structuredClone(registry)
-    movedRegistry[CONTRACT_SERVICE_VERSION].emailRegistry.address.testnet = EMAIL_MOVED
-    const drifts = checkSourceAddresses({ tokenSource, emailSource, registry: movedRegistry })
-    expect(drifts).toHaveLength(1)
-    expect(drifts[0].message).toContain("EMAIL_REGISTRY_ADDRESS")
-  })
-
-  it("accumulates independent drifts when both addresses moved", () => {
-    const movedRegistry = structuredClone(registry)
-    movedRegistry[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet = TOKEN_MOVED
-    movedRegistry[CONTRACT_SERVICE_VERSION].emailRegistry.address.testnet = EMAIL_MOVED
-    expect(
-      checkSourceAddresses({ tokenSource, emailSource, registry: movedRegistry }),
-    ).toHaveLength(2)
-  })
-
-  it("fails loudly when a registry slot is empty", () => {
+  it("fails loudly when the registry slot is empty", () => {
     const emptyRegistry = structuredClone(registry)
-    emptyRegistry[CONTRACT_SERVICE_VERSION].emailRegistry.address.testnet = ""
-    expect(() =>
-      checkSourceAddresses({ tokenSource, emailSource, registry: emptyRegistry }),
-    ).toThrow(DriftError)
+    emptyRegistry[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet = ""
+    expect(() => checkSourceAddresses({ tokenSource, registry: emptyRegistry })).toThrow(DriftError)
   })
 
   it("fails loudly when the registry lacks the CONTRACT_SERVICE_VERSION key entirely", () => {
     const wrongVersion = { "9.9.9": registry[CONTRACT_SERVICE_VERSION] }
-    expect(() =>
-      checkSourceAddresses({ tokenSource, emailSource, registry: wrongVersion }),
-    ).toThrow(DriftError)
+    expect(() => checkSourceAddresses({ tokenSource, registry: wrongVersion })).toThrow(DriftError)
   })
 })
 
@@ -193,6 +164,53 @@ describe("checkArtifactClassIds (Check C)", () => {
     expect(PAYLINK_ARTIFACTS.find((p) => p.dir === "paylink_zkp_name")?.pascal).toBe(
       "PaylinkZKPName",
     )
+  })
+})
+
+describe("checkVkeyHash (Check D)", () => {
+  // Two arbitrary 32-byte big-endian fields → a 64-byte vk buffer. The real vk
+  // is 115 fields; the hashing logic is length-agnostic, so a 2-field stand-in
+  // exercises the same parse → Poseidon2 → compare path without bundling a
+  // 3680-byte fixture.
+  const vkBuffer = Buffer.concat([
+    Buffer.from("11".repeat(32), "hex"),
+    Buffer.from("22".repeat(32), "hex"),
+  ])
+
+  // Mirrors checkVkeyHash's own parse so the fixture's "fresh" constant is
+  // derived the same way deploy.ts derives ZKJWT_VKEY_HASH from the circuit vk.
+  async function hashOf(buf: Buffer): Promise<string> {
+    const { poseidon2Hash } = await import("@aztec/foundation/crypto/poseidon")
+    const fields: Fr[] = []
+    for (let i = 0; i < buf.length; i += 32) fields.push(Fr.fromBuffer(buf.subarray(i, i + 32)))
+    return (await poseidon2Hash(fields)).toString()
+  }
+
+  it("passes when the constant matches the hash of the committed vk fields", async () => {
+    expect(await checkVkeyHash({ vkBuffer, expected: await hashOf(vkBuffer) })).toEqual([])
+  })
+
+  it("reports Check D drift when the constant no longer matches the vk", async () => {
+    // A different field set (extra zero field) → a different, still-well-formed hash.
+    const staleHash = await hashOf(Buffer.concat([vkBuffer, Buffer.alloc(32)]))
+    const drifts = await checkVkeyHash({ vkBuffer, expected: staleHash })
+    expect(drifts).toHaveLength(1)
+    expect(drifts[0].check).toBe("D")
+    expect(drifts[0].message).toContain("ZKJWT_VKEY_HASH")
+    expect(drifts[0].fix).toContain("recompilePaylinks")
+  })
+
+  it("throws on a malformed vk (empty or not a 32-byte multiple), never an inequality", async () => {
+    await expect(checkVkeyHash({ vkBuffer: Buffer.alloc(0), expected: TOKEN })).rejects.toThrow(
+      DriftError,
+    )
+    await expect(checkVkeyHash({ vkBuffer: Buffer.alloc(33), expected: TOKEN })).rejects.toThrow(
+      DriftError,
+    )
+  })
+
+  it("throws when the expected constant is malformed (not 64-nibble hex)", async () => {
+    await expect(checkVkeyHash({ vkBuffer, expected: "0x1" })).rejects.toThrow(DriftError)
   })
 })
 
