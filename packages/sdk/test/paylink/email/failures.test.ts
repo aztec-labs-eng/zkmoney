@@ -142,7 +142,6 @@ describe("PaylinkEmail: failure cases", () => {
 
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
 
     // Load the freshly patched artifact from disk (bypasses vitest's cached

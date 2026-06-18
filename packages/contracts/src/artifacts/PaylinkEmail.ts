@@ -36,13 +36,13 @@ export class PaylinkEmailContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), oidc_key_registry: AztecAddressLike, vkey_hash: FieldLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<PaylinkEmailContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => PaylinkEmailContract.at(instance.address, artifact, wallet),
-        args: [amount, emailhash, from_claimable, until_claimable],
+        args: [amount, oidc_key_registry, vkey_hash, emailhash, from_claimable, until_claimable],
       },
       instantiation,
     );
@@ -80,11 +80,11 @@ export class PaylinkEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field) */
-    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field, h_iss: field) */
+    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike, h_iss: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
-    deposit: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, oidc_key_registry: struct, vkey_hash: field, emailhash: field, from_claimable: integer, until_claimable: integer) */
+    deposit: ((amount: (bigint | number), oidc_key_registry: AztecAddressLike, vkey_hash: FieldLike, emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

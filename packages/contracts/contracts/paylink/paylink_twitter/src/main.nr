@@ -18,7 +18,7 @@ pub contract PaylinkTwitter {
   };
   use poseidon::poseidon2::Poseidon2;
   use paylink_note::{
-    PaylinkNote, pack_data, unpack_data, _get_note,
+    PaylinkNote, get_note_and_unpack_data, pack_data, unpack_data, _get_note,
     execute_claim, execute_refund, transfer,
   };
   use att_verifier_lib::{verify_attestation_hashing};
@@ -55,6 +55,8 @@ pub contract PaylinkTwitter {
         hash: user_hash,
         sender_hash,
         data,
+        oidc_key_registry: AztecAddress::zero(),
+        vkey_hash: 0,
     };
 
     // Emit the note
@@ -90,11 +92,18 @@ pub contract PaylinkTwitter {
 
     assert(allowed_url_match == TWITTER_URL, "Incorrect URL to Claim Payment");
 
+    let (_, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+        self.context,
+        data_hash_field,
+        self.storage.paylink_twitter_note.get_storage_slot(),
+    );
+
     execute_claim(
         self.msg_sender(),
         self.address,
-        self.storage.paylink_twitter_note.get_storage_slot(),
-        data_hash_field,
+        from_claimable_val,
+        until_claimable_val,
+        amount,
         self.context,
     );
   }

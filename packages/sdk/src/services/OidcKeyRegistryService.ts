@@ -37,7 +37,7 @@ export class OidcKeyRegistryService extends ServiceContractBase {
     const simResult = await registry.methods
       .is_valid_jwk(Fr.fromString(issHash.toString()), Fr.fromString(jwkId.toString()))
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return simResult.result
   }
 
   /**
@@ -49,6 +49,6 @@ export class OidcKeyRegistryService extends ServiceContractBase {
     const simResult = await registry.methods
       .is_aud_allowed(Fr.fromString(audHash.toString()))
       .simulate({ from: account.getAddress() })
-    return simResult.result !== 0n
+    return simResult.result
   }
 }

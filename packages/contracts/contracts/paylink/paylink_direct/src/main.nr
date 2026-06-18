@@ -17,7 +17,7 @@ pub contract PaylinkDirect {
     };
 
     use paylink_note::{
-        PaylinkNote, pack_data,
+        PaylinkNote, get_note_and_unpack_data, pack_data,
         execute_claim, execute_refund, transfer,
     };
     use public_checks::utils::privately_check_timestamp;
@@ -50,6 +50,8 @@ pub contract PaylinkDirect {
             hash: DIRECT_HASH,
             sender_hash,
             data,
+            oidc_key_registry: AztecAddress::zero(),
+            vkey_hash: 0,
         };
 
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
@@ -65,11 +67,18 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn claim() {
+        let (_, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            DIRECT_HASH,
+            self.storage.paylink_direct_note.get_storage_slot(),
+        );
+
         execute_claim(
             self.msg_sender(),
             self.address,
-            self.storage.paylink_direct_note.get_storage_slot(),
-            DIRECT_HASH,
+            from_claimable_val,
+            until_claimable_val,
+            amount,
             self.context,
         );
     }

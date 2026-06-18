@@ -82,6 +82,7 @@ export type PaylinkInitParams = {
   token: AztecAddress
   // these are the timestamps that the claimer has the claim the paylink
   // within, this also defines the rules on refunds and cancelling the paylink
+  vkey_hash: Fr
   from_claimable: bigint
   until_claimable: bigint
   // There may be occassions where the is a paylink where there is not an asssoicated registry

@@ -175,10 +175,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       fixture,
     })
 
-    // Patch PaylinkEmail (zkJWT variant) with actual token + registry addresses and recompile.
+    // Patch PaylinkEmail with the actual sandbox token address and recompile.
+    // The OIDC registry and vkey hash are bound per deposit.
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)

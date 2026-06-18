@@ -20,7 +20,7 @@ contract PaylinkZKPName {
     };
     use poseidon::poseidon2::Poseidon2;
     use paylink_note::{
-        PaylinkNote, pack_data, unpack_data, _get_note,
+        PaylinkNote, get_note_and_unpack_data, pack_data, unpack_data, _get_note,
         execute_claim, execute_refund, transfer,
     };
 
@@ -50,6 +50,8 @@ contract PaylinkZKPName {
             hash: name_hash,
             sender_hash,
             data,
+            oidc_key_registry: AztecAddress::zero(),
+            vkey_hash: 0,
         };
 
         // Emit the note
@@ -65,11 +67,18 @@ contract PaylinkZKPName {
 
         verify_subproofs(circuitInputs);
 
+        let (_, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            circuitInputs.param_commitments[0],
+            self.storage.paylink_zkp_name_note.get_storage_slot(),
+        );
+
         execute_claim(
             self.msg_sender(),
             self.address,
-            self.storage.paylink_zkp_name_note.get_storage_slot(),
-            circuitInputs.param_commitments[0],
+            from_claimable_val,
+            until_claimable_val,
+            amount,
             self.context,
         );
     }

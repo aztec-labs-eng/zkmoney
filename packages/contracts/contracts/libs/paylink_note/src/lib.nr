@@ -1,3 +1,4 @@
+use asserted_token_contract::AssertedToken;
 use aztec::{
     context::PrivateContext,
     macros::notes::note,
@@ -9,7 +10,6 @@ use aztec::{
     },
     utils::comparison::Comparator,
 };
-use asserted_token_contract::AssertedToken;
 use poseidon::poseidon2::Poseidon2;
 use public_checks::utils::privately_check_timestamp;
 
@@ -23,12 +23,16 @@ pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
 /// - sender_hash: so the initiator can reclaim in the appropriate time range
 /// - data: packed amount and claimable timestamps
+/// - oidc_key_registry/vkey_hash: optional email-zk binding fields; non-email
+///   paylinks set these to zero.
 #[derive(Eq, Packable, Serialize, Deserialize)]
 #[note]
 pub struct PaylinkNote {
     pub hash: Field,
     pub sender_hash: Field,
     pub data: Field,
+    pub oidc_key_registry: AztecAddress,
+    pub vkey_hash: Field,
 }
 
 // =============================================
@@ -121,22 +125,28 @@ pub fn transfer(from: AztecAddress, to: AztecAddress, amount: u128, context: &mu
 pub fn execute_claim(
     sender: AztecAddress,
     contract_address: AztecAddress,
-    storage_slot: Field,
-    commitment_hash: Field,
+    from_claimable_val: u64,
+    until_claimable_val: u64,
+    amount_val: u128,
     context: &mut PrivateContext,
 ) {
-    let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
-
     // Enforce claim window: from_claimable <= now <= until_claimable
     privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
     privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
 
-    assert(note.hash == commitment_hash, "Incorrect commitment to claim");
-
     transfer(contract_address, sender, amount_val, context);
 }
 
+pub fn get_note_and_unpack_data(
+    context: &mut PrivateContext,
+    commitment_hash: Field,
+    storage_slot: Field,
+) -> (PaylinkNote, u128, u64, u64) {
+    let note = _get_note(context, storage_slot);
+    assert(note.hash == commitment_hash, "Incorrect commitment to claim");
+    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
+    (note, amount_val, from_claimable_val, until_claimable_val)
+}
 // =============================================
 // REFUND (shared across paylink flavors)
 // =============================================

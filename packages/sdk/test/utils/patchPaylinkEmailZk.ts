@@ -1,5 +1,5 @@
 /**
- * Patches PaylinkEmail hardcoded addresses for the zkJWT happy-path test,
+ * Patches PaylinkEmail's shared hardcoded token address for zkJWT tests,
  * recompiles, and provides restore.
  *
  * The branch merged the old paylink_email_zk contract into paylink_email, so
@@ -21,16 +21,8 @@ const REPO_ROOT = resolve(__dirname, "../../../../")
 const LIB_SRC = resolve(REPO_ROOT, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
 const LIB_BACKUP = LIB_SRC + ".bak"
 
-const CONTRACT_SRC = resolve(
-  REPO_ROOT,
-  "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-)
-const CONTRACT_BACKUP = CONTRACT_SRC + ".bak"
-
 interface PatchAddresses {
-  /** @deprecated PaylinkEmail now binds the OIDC registry at deposit. */
-  oidcKeyRegistryAddress?: string
-  tokenAddress?: string
+  tokenAddress: string
 }
 
 type GlobalDef = { type: "AztecAddress" | "EthAddress" | "Field"; value: string }
@@ -67,27 +59,18 @@ export async function patchAndCompilePaylinkEmailZk(
   addresses: PatchAddresses,
 ): Promise<() => void> {
   copyFileSync(LIB_SRC, LIB_BACKUP)
-  copyFileSync(CONTRACT_SRC, CONTRACT_BACKUP)
 
   const restore = () => {
     if (existsSync(LIB_BACKUP)) {
       copyFileSync(LIB_BACKUP, LIB_SRC)
       unlinkSync(LIB_BACKUP)
     }
-    if (existsSync(CONTRACT_BACKUP)) {
-      copyFileSync(CONTRACT_BACKUP, CONTRACT_SRC)
-      unlinkSync(CONTRACT_BACKUP)
-    }
   }
 
   try {
-    const libGlobals: Record<string, GlobalDef> = {}
-    if (addresses.tokenAddress) {
-      libGlobals.TOKEN_ADDRESS = { type: "AztecAddress", value: addresses.tokenAddress }
-    }
-    if (Object.keys(libGlobals).length > 0) {
-      patchFile(LIB_SRC, libGlobals)
-    }
+    patchFile(LIB_SRC, {
+      TOKEN_ADDRESS: { type: "AztecAddress", value: addresses.tokenAddress },
+    })
 
     const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[
       "update-versions"

@@ -160,7 +160,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
-      oidcKeyRegistryAddress: oidcKeyRegistryAddress.toString(),
     })
 
     const artifactJsonPath = resolve(

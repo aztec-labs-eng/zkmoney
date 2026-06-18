@@ -3,10 +3,10 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkEmail {
     use aztec::{
-        macros::{functions::{external, initializer, only_self}, storage::storage},
+        macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
         protocol::{address::AztecAddress, traits::{FromField, ToField}},
-        state_vars::{PublicImmutable, SinglePrivateImmutable, StateVariable},
+        state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
 
@@ -19,7 +19,9 @@ pub contract PaylinkEmail {
     use std::verify_proof_with_type;
 
     use oidc_key_registry::OidcKeyRegistry;
-    use paylink_note::{execute_claim, execute_refund, pack_data, PaylinkNote, transfer};
+    use paylink_note::{
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
+    };
     use poseidon::poseidon2::Poseidon2;
     use public_checks::utils::privately_check_timestamp;
 
@@ -28,12 +30,6 @@ pub contract PaylinkEmail {
         // MUST stay the first storage field so the note keeps storage slot 1
         // (PaylinkService.PAYLINK_NOTE_STORAGE_SLOT = 1n, used by isPaylinkClaimed).
         paylink_email_note: SinglePrivateImmutable<PaylinkNote, Context>,
-        // Per-paylink binding (ULT-79): the OidcKeyRegistry and zkJWT vkey this paylink trusts.
-        // Set once at deposit, read at claim. PublicImmutable so the private claim can read them,
-        // and so they fold into the contract's initializationHash (binding the escrow address to a
-        // specific registry + circuit version). Declared AFTER the note to preserve slot 1.
-        oidc_key_registry: PublicImmutable<AztecAddress, Context>,
-        vkey_hash: PublicImmutable<Field, Context>,
     }
 
     // =============================================
@@ -54,25 +50,14 @@ pub contract PaylinkEmail {
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
-        let paylink_email_note = PaylinkNote { hash: emailhash, sender_hash, data };
+        let paylink_email_note =
+            PaylinkNote { hash: emailhash, sender_hash, data, oidc_key_registry, vkey_hash };
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
             MessageDelivery.OFFCHAIN,
         );
 
-        // Persist the per-paylink registry + vkey binding. Public state can't be written directly
-        // from a private initializer, so enqueue an only-self public call (mirrors the prior
-        // EmailRegistry enqueue_self pattern).
-        self.enqueue_self._init_config(oidc_key_registry, vkey_hash);
-
         transfer(sender, self.address, amount, self.context);
-    }
-
-    #[external("public")]
-    #[only_self]
-    fn _init_config(oidc_key_registry: AztecAddress, vkey_hash: Field) {
-        self.storage.oidc_key_registry.initialize(oidc_key_registry);
-        self.storage.vkey_hash.initialize(vkey_hash);
     }
 
     // =============================================
@@ -103,32 +88,32 @@ pub contract PaylinkEmail {
         // Bind proof to caller - prevent proof transfer between addresses
         assert(caller == sender.to_field(), "caller mismatch: proof bound to different address");
 
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+            self.context,
+            pre_email_hash,
+            self.storage.paylink_email_note.get_storage_slot(),
+        );
+
         // Recursively verify the zkJWT proof against the vkey this paylink was bound to at deposit.
-        let vkey_hash = self.storage.vkey_hash.read();
         verify_proof_with_type(
             zkjwt_vkey,
             zkjwt_proof,
             [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id, h_iss],
-            vkey_hash,
+            note.vkey_hash,
             HONK_IDENTIFIER,
         );
 
-        // TODO: Check the iat is inside the allowed period.
-        // We could allow this for paylinks under a certain amount.
-        // Decide on what this period should be
-
-        // Reuse paylink claim logic (matches pre_email_hash against note)
         execute_claim(
             sender,
             self.address,
-            self.storage.paylink_email_note.get_storage_slot(),
-            pre_email_hash,
+            from_claimable_val,
+            until_claimable_val,
+            amount,
             self.context,
         );
 
         // Verify (issuer, aud, jwk) against the bound OidcKeyRegistry at its current generation.
-        let registry = self.storage.oidc_key_registry.read();
-        OidcKeyRegistry::at(registry)
+        OidcKeyRegistry::at(note.oidc_key_registry)
             .assert_valid(h_iss, aud_hash, jwk_id)
             .enqueue_view_incognito(self.context);
     }
