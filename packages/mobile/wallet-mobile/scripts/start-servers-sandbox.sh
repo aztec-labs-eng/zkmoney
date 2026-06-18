@@ -22,17 +22,13 @@ echo "Ensuring DB tables exist..."
 (cd "$BACKEND_DIR/email-registry" && \
   DATABASE_URL="postgresql://postgres:postgres@localhost:5433/email_registry" \
   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/001_create_users_and_name_bindings.sql" 2>/dev/null) || echo "  ENS gateway tables already exist"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/002_attest_keys_use_tagging_key.sql" 2>/dev/null) || echo "  ENS gateway migration 002 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/004_add_xmtp_identity.sql" 2>/dev/null) || echo "  ENS gateway migration 004 already applied"
-(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
-  "$BACKEND_DIR/ens-gateway/src/db/migrations/005_drop_stealth_tag.sql" 2>/dev/null) || echo "  ENS gateway migration 005 already applied"
+for migration in "$BACKEND_DIR"/ens-gateway/src/db/migrations/*.sql; do
+  migration_name="$(basename "$migration")"
+  (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < "$migration" 2>/dev/null) || \
+    echo "  ENS gateway migration $migration_name already applied"
+done
 (docker exec -i ens-gateway-db psql -U postgres -c "CREATE DATABASE bridge_relayer" 2>/dev/null) || echo "  bridge_relayer DB already exists"
+
 
 echo ""
 echo "Starting services..."
@@ -100,3 +96,5 @@ echo "Press Ctrl+C to stop all services"
 
 trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait
+
+

@@ -253,7 +253,7 @@ export class FeeJuiceBridgeHandler {
     // do not need this on testnet/mainnet
     if (mint && account) {
       console.log("sending empty txs to advance blocks")
-      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2)
+      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2, null)
     }
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {

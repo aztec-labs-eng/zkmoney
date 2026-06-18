@@ -550,18 +550,22 @@ interface ZkJwtVkeyHashRefreshResult {
 }
 
 /**
- * Recompile the zkJWT circuit, derive its verification key, compute
- * `Poseidon2::hash(vk, VKEY_HASH_SEP=115)`, and patch the `VKEY_HASH`
- * constant in `paylink_email/main.nr` if it has drifted.
+ * Recompile the zkJWT circuit, derive its verification key, compute the plain
+ * Poseidon2 hash of the vk fields, and write it to the `ZKJWT_VKEY_HASH`
+ * constant in `@obsidion/core/constants` — alongside refreshing the committed
+ * binary vk at `circuits/zkJWT/target/vk/vk`.
  *
- * This MUST run before any paylink_email recompile — paylink_email's
- * bytecode embeds VKEY_HASH, so a stale constant produces an artifact
- * whose class id disagrees with deployed proofs.
+ * ULT-79: the vkey hash is no longer a baked global in `paylink_email` (it is a
+ * per-deposit note binding the SDK sources from `ZKJWT_VKEY_HASH`), so this no
+ * longer touches Noir source, and recompile ordering vs `paylink_email` no
+ * longer matters for any class id. The constant and the committed vk are
+ * written from the SAME bb output, so they can never disagree — Check D in
+ * check-paylink-freshness.ts enforces exactly that pairing.
  *
- * Idempotent at the source-diff level: when the recomputed hash equals
- * the current source value, no source rewrite happens. `nargo compile`
- * still runs (artifact mtime moves) and `bb write_vk` writes a tempdir
- * which is then cleaned up.
+ * Idempotent at the file-diff level: when the recomputed hash equals the
+ * current constant, the constant file is left untouched; the binary vk is
+ * rewritten with identical bytes (no git diff). `nargo compile` still runs
+ * (artifact mtime moves) and `bb write_vk` writes a tempdir, cleaned up after.
  *
  * Throws on any failure (toolchain missing, compile failure, vk length
  * mismatch). Callers decide whether to catch (Step G best-effort) or
@@ -601,10 +605,21 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
 
   const zkJwtDir = resolve(repoRoot, "packages/contracts/circuits/zkJWT")
   const zkJwtArtifactPath = resolve(zkJwtDir, "target/zkJWT.json")
-  const paylinkEmailMainNr = resolve(
-    repoRoot,
-    "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-  )
+
+  // Atomic write (tempfile + rename), used for both the committed binary vk
+  // and the core constant.
+  const writeAtomic = (path: string, data: string | Buffer) => {
+    const tmpPath = `${path}.tmp-${process.pid}`
+    try {
+      writeFs(tmpPath, data)
+      renameSync(tmpPath, path)
+    } catch (err) {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+  }
 
   // 1. Compile zkJWT. Brillig soundness warnings on sha256/jwt_lib are pre-existing
   //    dependency warnings, not failures.
@@ -657,38 +672,47 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
     const newHashFr = await poseidon2Hash(vkFields)
     const newHash = newHashFr.toString()
 
-    // 4. Patch paylink_email/main.nr VKEY_HASH if drifted. Whitespace-tolerant regex
-    //    that preserves the original line's indentation.
-    const source = readFs(paylinkEmailMainNr, "utf-8")
-    const pattern =
-      /^([ \t]*)global[ \t]+VKEY_HASH:[ \t]*Field[ \t]*=[ \t]*0x([0-9a-fA-F]+);[ \t]*$/m
-    const match = source.match(pattern)
-    if (!match) {
-      throw new Error(
-        `refreshZkJwtVkeyHash: could not find VKEY_HASH declaration in ${paylinkEmailMainNr}. ` +
-          `Did the Noir source format change?`,
-      )
-    }
-    const oldHash = `0x${match[2]}`
-    if (oldHash === newHash) {
-      console.log(`   VKEY_HASH unchanged (${newHash}); skipping source patch.`)
-      return { oldHash, newHash, changed: false }
-    }
+    // 3b. Refresh the committed binary vk that Check D hashes. It is the raw
+    //     concatenation of the vk fields as 32-byte big-endian words (exactly
+    //     what Fr.fromBuffer reads back), reconstructed from the SAME bb output
+    //     used for the hash below — so the constant and this file derive from
+    //     one source and can never disagree post-recompile. Without it a
+    //     circuit change would refresh the constant but strand the committed
+    //     vk, turning Check D red on a correct constant.
+    const vkBinPath = resolve(zkJwtDir, "target/vk/vk")
+    mkdirSync(dirname(vkBinPath), { recursive: true })
+    writeAtomic(vkBinPath, Buffer.concat(vkFields.map((f) => f.toBuffer())))
 
-    // Atomic write: tempfile in same directory, then renameSync.
-    const newSource = source.replace(pattern, `$1global VKEY_HASH: Field = ${newHash};`)
-    const tmpPath = `${paylinkEmailMainNr}.tmp-${process.pid}`
-    try {
-      writeFs(tmpPath, newSource)
-      renameSync(tmpPath, paylinkEmailMainNr)
-    } catch (err) {
-      try {
-        unlinkSync(tmpPath)
-      } catch {}
-      throw err
+    // 4. Write ZKJWT_VKEY_HASH into the marker-bounded auto-gen section of
+    //    @obsidion/core/constants. ULT-79 moved the vkey hash out of the
+    //    paylink_email bytecode (it is now a per-deposit note binding) into
+    //    this constant, which the SDK supplies as the deposit `vkey_hash`.
+    const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
+    const currentConstants = readFs(constantsPath, "utf-8")
+    const { before, section, after } = splitAroundMarkedSection(
+      currentConstants,
+      ZKJWT_VKEY_HASH_BEGIN,
+      ZKJWT_VKEY_HASH_END,
+    )
+    const oldHash = section.match(/ZKJWT_VKEY_HASH\s*=\s*"(0x[0-9a-fA-F]+)"/)?.[1] ?? "0x0"
+    const newSection =
+      ZKJWT_VKEY_HASH_BEGIN +
+      "\n" +
+      "// AUTO-GENERATED by packages/backend/src/deploy.ts (refreshZkJwtVkeyHash). The zkJWT\n" +
+      "// circuit's verifying-key hash: plain Poseidon2 of the `bb write_vk` fields. PaylinkEmail\n" +
+      "// .deposit binds it per paylink (ULT-79); the SDK reads it to supply the deposit\n" +
+      "// `vkey_hash` arg. Kept in lockstep with circuits/zkJWT/target/vk/vk by Check D in\n" +
+      "// packages/backend/scripts/check-paylink-freshness.ts. Do NOT edit by hand.\n" +
+      `export const ZKJWT_VKEY_HASH = "${newHash}"\n` +
+      ZKJWT_VKEY_HASH_END
+    const newConstants = before + newSection + after
+    if (newConstants === currentConstants) {
+      console.log(`   ZKJWT_VKEY_HASH unchanged (${newHash}); constant rewrite skipped.`)
+    } else {
+      writeAtomic(constantsPath, newConstants)
+      console.log(`   Wrote ZKJWT_VKEY_HASH ${oldHash} → ${newHash} in core/constants`)
     }
-    console.log(`   Patched VKEY_HASH ${oldHash} → ${newHash}`)
-    return { oldHash, newHash, changed: true }
+    return { oldHash, newHash, changed: oldHash !== newHash }
   } finally {
     rmSync(vkOutDir, { recursive: true, force: true })
   }
@@ -702,12 +726,14 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
  * the normal deploy flow (Steps G + Paylink Direct).
  *
  * @param usdcAddress - Token address to patch into paylink_note lib
- * @param emailRegistryAddr - Email registry address to patch into paylink_email (optional)
  * @param contractDirs - Which paylink contract dirs to compile (e.g. ["paylink_email", "paylink_direct"])
+ *
+ * ULT-79: the OIDC key registry address is no longer baked into paylink_email
+ * (it is a runtime per-deposit arg), so TOKEN_ADDRESS in paylink_note is the
+ * only address patched here.
  */
 async function patchAndCompilePaylinks(
   usdcAddress: string | undefined,
-  emailRegistryAddr: string | undefined,
   contractDirs: string[],
 ): Promise<PaylinkCompileResult> {
   const { readFileSync: readFs, writeFileSync: writeFs } = await import("fs")
@@ -769,21 +795,7 @@ async function patchAndCompilePaylinks(
     console.warn("   ⚠️  Skipping TOKEN_ADDRESS patch — no USDC address resolved")
   }
 
-  // 2. Patch EMAIL_REGISTRY_ADDRESS in paylink_email (if address available)
-  if (emailRegistryAddr) {
-    patchAddress({
-      label: "EMAIL_REGISTRY_ADDRESS",
-      filePath: resolve(repoRoot, "packages/contracts/contracts/paylink/paylink_email/src/main.nr"),
-      pattern:
-        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*[0-9a-fA-Fx]+,?\s*\);/,
-      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(\n        ${emailRegistryAddr},\n    );`,
-      newAddress: emailRegistryAddr,
-    })
-  } else {
-    console.warn("   ⚠️  Skipping EMAIL_REGISTRY_ADDRESS patch — no emailRegistry address resolved")
-  }
-
-  // 3. Compile contracts and collect class IDs
+  // 2. Compile contracts and collect class IDs
   // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
   // Naive `replace(/_([a-z])/g, c => c.toUpperCase())` mangled `paylink_zkp_name`
   // to `paylinkZkpName`, but the source file uses `paylinkZKPName`, so the
@@ -828,6 +840,9 @@ async function patchAndCompilePaylinks(
 
 const PAYLINK_CLASS_IDS_BEGIN = "// ── BEGIN AUTO-GEN: contract class ids ──"
 const PAYLINK_CLASS_IDS_END = "// ── END AUTO-GEN: contract class ids ──"
+
+const ZKJWT_VKEY_HASH_BEGIN = "// ── BEGIN AUTO-GEN: zkjwt vkey hash ──"
+const ZKJWT_VKEY_HASH_END = "// ── END AUTO-GEN: zkjwt vkey hash ──"
 
 /**
  * Strict marker-based section splitter. Returns the substrings BEFORE the
@@ -1105,7 +1120,6 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
 
   // U9: the consolidated assertedToken slot is the single token source.
   const usdcAddress = (versionData.assertedToken as any)?.address?.[network]
-  const emailRegistryAddr = (versionData.emailRegistry as any)?.address?.[network]
 
   if (!usdcAddress) {
     throw new Error(`No assertedToken address found in registry for ${network}/${version}`)
@@ -1115,20 +1129,19 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   // oxide's live manifest (an oxide-initiated roll the file hasn't synced).
   await assertPaylinkTokenFreshAgainstManifest(network, versionData as Record<string, any>)
   console.log(`   Token (assertedToken) address: ${usdcAddress}`)
-  if (emailRegistryAddr) {
-    console.log(`   Email registry address: ${emailRegistryAddr}`)
-  }
 
-  // Three-step refresh chain. Order matters:
-  //   1. refreshZkJwtVkeyHash() — paylink_email embeds VKEY_HASH in bytecode.
-  //   2. patchAndCompilePaylinks(allFour) — patch addresses and compile.
+  // Three-step refresh chain:
+  //   1. refreshZkJwtVkeyHash() — regenerate the ZKJWT_VKEY_HASH constant +
+  //      committed vk (no longer baked into paylink_email bytecode; ordering vs
+  //      the compile no longer matters for class ids, but it keeps Check D's
+  //      constant/vk pairing fresh in the same pass).
+  //   2. patchAndCompilePaylinks(allFour) — patch TOKEN_ADDRESS and compile.
   //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
-  // Skipping step 1 produces an artifact whose class id disagrees with deployed
-  // proofs; skipping step 3 means consumers (mobile, email-registry) keep
-  // asserting against the prior snapshot.
+  // Skipping step 3 means consumers (mobile, email-registry) keep asserting
+  // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
-  const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+  const { classIds } = await patchAndCompilePaylinks(usdcAddress, allPaylinks)
   await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
@@ -2329,18 +2342,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   if (shouldBuildPaylink) {
     console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
     try {
-      // VKEY_HASH refresh MUST precede any paylink_email compile — paylink_email's
-      // bytecode embeds VKEY_HASH, so a stale value produces an artifact whose
-      // class id disagrees with deployed proofs.
+      // Refresh the ZKJWT_VKEY_HASH constant + committed vk whenever the email
+      // paylink is in scope. ULT-79: the hash is no longer baked into
+      // paylink_email bytecode, so this no longer gates the compile for class-id
+      // reasons — but the email deposit still sources its vkey_hash from this
+      // constant, so it must stay fresh.
       if (contractDirs.includes("paylink_email")) {
         await refreshZkJwtVkeyHash()
       }
 
-      const { classIds } = await patchAndCompilePaylinks(
-        usdcAddress?.toString(),
-        oidcKeyRegistryAddress?.toString(),
-        contractDirs,
-      )
+      const { classIds } = await patchAndCompilePaylinks(usdcAddress?.toString(), contractDirs)
 
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
@@ -2410,34 +2421,25 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // ─────────────────────────────────────────────────────────────
   // Post-deploy: auto-refresh paylink class ids when the token
-  // (assertedToken) or oidcKeyRegistry was redeployed. Both bake into
-  // paylink bytecode (TOKEN_ADDRESS in paylink_note lib,
-  // EMAIL_REGISTRY_ADDRESS in paylink_email/main.nr), so a redeploy of
-  // either changes every paylink class id. Skipping this leaves
-  // @obsidion/core/constants out of sync and breaks the
-  // mobile/email-registry assertions.
+  // (assertedToken) was redeployed. TOKEN_ADDRESS in paylink_note lib is the
+  // only address that bakes into paylink bytecode, so it is the only redeploy
+  // that changes the class ids. (ULT-79: the OIDC key registry address moved
+  // to a runtime per-deposit arg, so a registry redeploy no longer changes any
+  // class id and is NOT a trigger.) Skipping this leaves @obsidion/core
+  // constants out of sync and breaks the mobile/email-registry assertions.
   // ─────────────────────────────────────────────────────────────
-  const triggerNames = [
-    DEFAULT_CONTRACTS.assertedToken,
-    DEFAULT_CONTRACTS.oidcKeyRegistry,
-  ] as string[]
+  const triggerNames = [DEFAULT_CONTRACTS.assertedToken] as string[]
   const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
   if (trigger && !options.allowStalePaylinkClassIds) {
-    console.log(
-      "\n🔁 Auto-refresh: token/oidcKeyRegistry was redeployed; refreshing paylink class ids...",
-    )
+    console.log("\n🔁 Auto-refresh: token was redeployed; refreshing paylink class ids...")
     await refreshZkJwtVkeyHash()
     const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
-    await patchAndCompilePaylinks(
-      usdcAddress?.toString(),
-      oidcKeyRegistryAddress?.toString(),
-      allPaylinks,
-    )
+    await patchAndCompilePaylinks(usdcAddress?.toString(), allPaylinks)
     await refreshPaylinkClassIdSnapshot()
     console.log("   ✅ Paylink class ids refreshed in @obsidion/core/constants")
   } else if (trigger && options.allowStalePaylinkClassIds) {
     console.log(
-      "\n⚠️  USDC/emailRegistry redeployed but --allowStalePaylinkClassIds set; skipping refresh.",
+      "\n⚠️  Token redeployed but --allowStalePaylinkClassIds set; skipping refresh.",
     )
     console.log(
       "   @obsidion/core/constants is now stale — assertions in mobile + email-registry will fail.",
