@@ -32,6 +32,7 @@
       "NativeReceiveEthAddressModule",
       "NativeReceiveWalletPickerModule",
       "NativeReceiveEthAmountModule",
+      "NativeReceiveDetailModule",
       "NativeOnchainWithdrawModule",
       "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",
