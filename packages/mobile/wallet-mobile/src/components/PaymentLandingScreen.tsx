@@ -29,6 +29,7 @@ import {
 import { buildBridgeTxDetailDTO, enrichTxDetailWithContact } from "../platform/bridge"
 import { SendFundsLinkNative } from "./SendFundsLinkNative"
 import { ClaimPaylinkNative } from "./ClaimPaylinkNative"
+import { ReceiveFromEthNative } from "./ReceiveFromEthNative"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useCurrentWalletIdentity } from "../profile/useUserProfile"
 import { avatarColorsForTag } from "../utils/avatarColors"
@@ -150,6 +151,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
   const [paymentLinkIntroVisible, setPaymentLinkIntroVisible] = useState(false)
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
+  const [receiveEthVisible, setReceiveEthVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
@@ -164,6 +166,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
       sendLinkVisible ||
       paymentLinkIntroVisible ||
       claimPaylinkVisible ||
+      receiveEthVisible ||
       onchainTransferVisible,
   )
 
@@ -173,6 +176,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
     sendLinkVisible ||
     paymentLinkIntroVisible ||
     claimPaylinkVisible ||
+    receiveEthVisible ||
     onchainTransferVisible ||
     addContactSheet.sheetProps.visible ||
     selectedTx !== null
@@ -703,11 +707,11 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
           if (variant === "receive") {
             // Receive frame's "other ways to receive" cards.
             if (id === "ethereum-address") {
-              // Same destination as the old Receive sheet's "From an Ethereum
-              // address" row: the deposit flow lives on Home. Navigate there,
-              // then start it (mirrors `handleOnchainDeposit`).
-              router.navigate("/(tabs)/")
-              requestAnimationFrame(() => onDepositFlowStart())
+              // Open the dedicated Receive-from-Ethereum flow (the new Figma
+              // redesign), hosted by ReceiveFromEthNative on this page. It
+              // reuses the real WalletConnect / stealth-address backend; the
+              // legacy Home deposit flow is left untouched (additive scope).
+              setReceiveEthVisible(true)
             } else if (id === "payment-link") {
               setPaymentLinkIntroVisible(true)
             }
@@ -823,6 +827,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         visible={claimPaylinkVisible}
         onBack={() => setClaimPaylinkVisible(false)}
         onDone={() => setClaimPaylinkVisible(false)}
+      />
+
+      <ReceiveFromEthNative
+        visible={receiveEthVisible}
+        userTag={currentUserTag}
+        onClose={() => setReceiveEthVisible(false)}
       />
 
       <NativeTxDetailView
