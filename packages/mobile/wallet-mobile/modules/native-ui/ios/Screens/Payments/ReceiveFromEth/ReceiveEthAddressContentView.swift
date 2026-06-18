@@ -63,6 +63,15 @@ struct ReceiveEthAddressContentView: View {
                 OneTimeAddressWarningSheet(onGotIt: { acknowledgeWarning() })
             }
         }
+        .onChange(of: viewModel.visible) { isVisible in
+            // Re-arm the one-time-address warning for the next entry — each entry
+            // shows a fresh single-use address, so the warning must reappear.
+            if !isVisible {
+                warningAcknowledged = false
+                warningVisible = false
+                pendingAction = nil
+            }
+        }
     }
 
     private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {

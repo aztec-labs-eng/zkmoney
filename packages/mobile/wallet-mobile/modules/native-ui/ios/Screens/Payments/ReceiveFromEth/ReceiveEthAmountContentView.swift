@@ -257,6 +257,9 @@ struct ReceiveEthAmountContentView: View {
     }
 
     private func confirmSend() {
+        // Re-check the guard before firing (mirrors WalletDetail.submitDeposit) so
+        // a tap after hand-off has begun can't kick off a second send.
+        guard amountIsValid && !isAwaiting else { return }
         showConfirm = false
         onSendMoney?(amountText.replacingOccurrences(of: ",", with: "."))
     }

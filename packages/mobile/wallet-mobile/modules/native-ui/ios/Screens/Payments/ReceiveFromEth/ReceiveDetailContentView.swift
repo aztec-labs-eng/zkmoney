@@ -19,7 +19,7 @@ struct ReceiveDetailContentView: View {
                 VStack {
                     Spacer()
                     ReceiveDetailSheet(
-                        isCompleted: viewModel.status == "completed",
+                        status: viewModel.status,
                         statusRemaining: viewModel.statusRemaining,
                         amount: viewModel.amount,
                         fromAddress: viewModel.fromAddress,

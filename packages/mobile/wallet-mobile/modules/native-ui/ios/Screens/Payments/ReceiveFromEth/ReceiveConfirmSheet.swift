@@ -26,7 +26,9 @@ struct ReceiveConfirmSheet: View {
             header
 
             VStack(spacing: 16) {
-                receiveFromCard
+                if !fromAddress.isEmpty {
+                    receiveFromCard
+                }
                 detailsCard
                 tokenNetworkCard
             }

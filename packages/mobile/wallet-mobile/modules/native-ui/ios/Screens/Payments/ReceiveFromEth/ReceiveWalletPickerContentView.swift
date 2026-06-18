@@ -91,7 +91,14 @@ struct ReceiveWalletPickerContentView: View {
 
     @ViewBuilder
     private func walletLogo(_ wallet: WalletItem) -> some View {
-        if let url = wallet.imageUrl, let imageURL = URL(string: url) {
+        if wallet.id == "walletconnect" {
+            // Generic WalletConnect row — bundled logo (no remote image_url).
+            Image("wallet-walletconnect")
+                .resizable()
+                .scaledToFit()
+                .frame(width: 40, height: 40)
+                .clipShape(Circle())
+        } else if let url = wallet.imageUrl, let imageURL = URL(string: url) {
             AsyncImage(url: imageURL) { phase in
                 switch phase {
                 case .success(let image):

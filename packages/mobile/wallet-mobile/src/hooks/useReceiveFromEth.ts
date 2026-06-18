@@ -55,6 +55,11 @@ interface UseReceiveFromEthArgs {
 
 const networkName = NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)"
 
+/** Trust Wallet — excluded from this picker (Figma lists a generic Wallet Connect row instead). */
+const TRUST_WALLET_ID = "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0"
+/** Synthetic picker row that opens the generic WalletConnect modal (connect() with no wallet). */
+const WALLETCONNECT_ROW_ID = "walletconnect"
+
 function formatBalanceDisplay(balance: string | null): string {
   if (balance === null) return "—"
   const n = parseFloat(balance)
@@ -91,6 +96,15 @@ export function useReceiveFromEth({
 
   const [step, setStep] = useState<ReceiveEthStep>("address")
   const [isGenerating, setIsGenerating] = useState(false)
+  /**
+   * The one-time stealth address, held LOCALLY so display + tracking survive
+   * events that mutate the shared WC reducer's `depositAddress`: a `disconnect()`
+   * (resets it to null) or the concurrently-mounted Home deposit flow generating
+   * its own address. The send path re-asserts this address into the reducer right
+   * before `sendDeposit`/EIP-681 so funds always go to the address shown on Screen A.
+   */
+  const [stealthAddress, setStealthAddress] = useState("")
+  const stealthAddressRef = useRef("")
   /** Set when the user picks a non-WC wallet (Coinbase) — routes the send
    *  through the EIP-681 deeplink and supplies the amount-screen identity. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
@@ -123,18 +137,29 @@ export function useReceiveFromEth({
     let cancelled = false
     void (async () => {
       const wc = walletConnectRef.current
-      try {
-        // Drop any stale WC session so a leftover "connected" state doesn't
-        // skip the picker (mirrors openDepositFlow).
-        await wc.disconnect()
-      } catch (err) {
-        console.warn("[ReceiveEth] disconnect before open failed:", err)
+      // Don't tear down a live deposit tx owned by the concurrently-mounted Home
+      // deposit flow — both share one global WC reducer. Only drop the session /
+      // reset tx state when nothing is in flight.
+      const txBusy =
+        wc.txStatus === "awaiting_signature" ||
+        wc.txStatus === "pending" ||
+        wc.txStatus === "confirmed"
+      if (!txBusy) {
+        try {
+          // Drop any stale WC session so a leftover "connected" state doesn't
+          // skip the picker (mirrors openDepositFlow).
+          await wc.disconnect()
+        } catch (err) {
+          console.warn("[ReceiveEth] disconnect before open failed:", err)
+        }
+        if (cancelled) return
+        wc.resetTransaction()
       }
-      if (cancelled) return
-      wc.resetTransaction()
       setSelectedExternalWallet(null)
       setSentAmount("")
       setDetailDate("")
+      setStealthAddress("")
+      stealthAddressRef.current = ""
       setStep("address")
 
       const tag = userTagRef.current
@@ -149,6 +174,8 @@ export function useReceiveFromEth({
       try {
         const deposit = await wc.generateDepositAddress(tag)
         if (cancelled) return
+        setStealthAddress(deposit.address)
+        stealthAddressRef.current = deposit.address
         try {
           await registerAwaitingFundsDeposit({
             stealthAddress: deposit.address,
@@ -202,17 +229,23 @@ export function useReceiveFromEth({
     }
   }, [storeRecords, onDepositComplete])
 
-  // ── Active stealth address + its lifecycle record. ─────────────────────────
-  const stealthAddress = walletConnect.depositAddress?.address ?? ""
-
+  // ── Active stealth-address lifecycle record (lookup by the locally-held addr). ──
   const activeRecord = useMemo(() => {
     const addr = stealthAddress.toLowerCase()
     if (!addr) return null
     return storeRecords.find((r) => r.depositAddress.toLowerCase() === addr) ?? null
   }, [stealthAddress, storeRecords])
 
-  const detailStatus: "pending" | "completed" =
-    activeRecord?.phase === "done" ? "completed" : "pending"
+  // 'done' → completed (green); terminal failures ('failed'/'expired') → failed
+  // (red); everything else, incl. the recoverable 'stalled', stays pending (gold
+  // spinner) so a transient hiccup doesn't read as a permanent failure.
+  const detailStatus: "pending" | "completed" | "failed" = !activeRecord
+    ? "pending"
+    : activeRecord.phase === "done"
+      ? "completed"
+      : activeRecord.phase === "failed" || activeRecord.phase === "expired"
+        ? "failed"
+        : "pending"
 
   // ── Share payload (EIP-681), shared by Share + (future) QR. ────────────────
   const sharePayload = useMemo(() => {
@@ -248,22 +281,36 @@ export function useReceiveFromEth({
   }, [])
 
   // ── Screen B (picker) handler ───────────────────────────────────────────────
-  const walletsForUI: WalletItemData[] = useMemo(
-    () =>
-      WALLETS.map((w) => ({
-        id: w.id,
-        name: w.name,
-        imageUrl: w.image_url,
-        isConnected:
-          walletConnect.connectionStatus === "connected" &&
-          walletConnect.connectedWalletId === w.id,
-        isRecent: false,
-      })),
-    [walletConnect.connectionStatus, walletConnect.connectedWalletId],
-  )
+  // Figma's picker = Rainbow / MetaMask / Coinbase + a generic "Wallet Connect"
+  // row (Trust Wallet is dropped). The WC row opens the generic WalletConnect modal.
+  const walletsForUI: WalletItemData[] = useMemo(() => {
+    const named = WALLETS.filter((w) => w.id !== TRUST_WALLET_ID).map((w) => ({
+      id: w.id,
+      name: w.name,
+      imageUrl: w.image_url,
+      isConnected:
+        walletConnect.connectionStatus === "connected" &&
+        walletConnect.connectedWalletId === w.id,
+      isRecent: false,
+    }))
+    return [
+      ...named,
+      { id: WALLETCONNECT_ROW_ID, name: "Wallet Connect", isRecent: false, isConnected: false },
+    ]
+  }, [walletConnect.connectionStatus, walletConnect.connectedWalletId])
 
   const handleWalletTap = useCallback(
     async (event: { nativeEvent: { id: string } }) => {
+      // Generic "Wallet Connect" row — open the WC modal (no specific wallet).
+      if (event.nativeEvent.id === WALLETCONNECT_ROW_ID) {
+        if (walletConnect.connectionStatus === "connected") {
+          await walletConnect.disconnect()
+        }
+        setSelectedExternalWallet(null)
+        walletConnect.connect()
+        return
+      }
+
       const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
       if (!wallet) return
 
@@ -302,13 +349,32 @@ export function useReceiveFromEth({
     async (event: { nativeEvent: { amount: string } }) => {
       // Capture synchronously — the synthetic event is recycled after await.
       const amount = event.nativeEvent.amount
+      const wc = walletConnectRef.current
+      const target = stealthAddressRef.current
+      if (!target) {
+        Alert.alert("Error", "No deposit address yet. Please reopen and try again.")
+        return
+      }
       try {
+        // The shared WC reducer's `depositAddress` (which sendDeposit / EIP-681
+        // read as the recipient) can be cleared by a disconnect or overwritten
+        // by the Home deposit flow. Re-assert OUR one-time address before sending
+        // so funds always go to the address shown on Screen A.
+        if (wc.depositAddress?.address?.toLowerCase() !== target.toLowerCase()) {
+          const restored = await wc.generateDepositAddress(userTagRef.current)
+          if (restored.address.toLowerCase() !== target.toLowerCase()) {
+            // The original address was consumed (frontier moved) — follow the
+            // actual recipient so display + tracking stay consistent.
+            setStealthAddress(restored.address)
+            stealthAddressRef.current = restored.address
+          }
+        }
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase). No tx hash returns; the deposit
           // tracker polls /deposit-status by stealth address.
           await sendDepositViaEip681(amount)
         } else {
-          await walletConnect.sendDeposit(amount)
+          await wc.sendDeposit(amount)
         }
         setSentAmount(amount)
         setDetailDate(formatTodayTime())
@@ -318,7 +384,7 @@ export function useReceiveFromEth({
         Alert.alert("Transaction Error", message)
       }
     },
-    [walletConnect, selectedExternalWallet, sendDepositViaEip681],
+    [selectedExternalWallet, sendDepositViaEip681],
   )
 
   // ── Connected-wallet identity for the amount + confirm + detail screens. ────
@@ -359,7 +425,10 @@ export function useReceiveFromEth({
 
   const detailProps = {
     status: detailStatus,
-    amount: sentAmount ? `$${sentAmount}` : "$0",
+    // Prefer the gateway-confirmed on-chain amount once observed (authoritative,
+    // esp. on the EIP-681 path where the user can edit the amount in their wallet);
+    // fall back to the typed hint until the funding Transfer is seen.
+    amount: activeRecord?.amount ? `$${activeRecord.amount}` : sentAmount ? `$${sentAmount}` : "$0",
     fromAddress: connectedAddressDisplay,
     dateText: detailDate,
     estimatedTime: "~15 minutes",

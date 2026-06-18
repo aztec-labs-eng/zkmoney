@@ -11,8 +11,9 @@ import SwiftUI
 ///
 /// Content only — the host (`ReceiveDetailContentView`) draws the scrim + card.
 struct ReceiveDetailSheet: View {
-    let isCompleted: Bool
-    /// In-progress remaining-time text, e.g. "3 minutes...". Ignored when completed.
+    /// "pending" (gold spinner) | "completed" (green) | "failed" (red).
+    let status: String
+    /// In-progress remaining-time text, e.g. "3 minutes...". Shown only while pending.
     let statusRemaining: String
     /// Formatted amount, e.g. "$100".
     let amount: String
@@ -53,7 +54,9 @@ struct ReceiveDetailSheet: View {
                     .minimumScaleFactor(0.5)
             }
 
-            receiveFromCard
+            if !fromAddress.isEmpty {
+                receiveFromCard
+            }
             detailsCard
             tokenNetworkCard
         }
@@ -117,12 +120,18 @@ struct ReceiveDetailSheet: View {
     @ViewBuilder
     private var statusTrailing: some View {
         HStack(spacing: 6) {
-            if isCompleted {
+            switch status {
+            case "completed":
                 Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
                 Text("Completed")
                     .font(.scaledSen(14, weight: .semibold))
                     .foregroundColor(AppTheme.accentGreen)
-            } else {
+            case "failed":
+                Circle().fill(AppTheme.accentPink).frame(width: 8, height: 8)
+                Text("Failed")
+                    .font(.scaledSen(14, weight: .semibold))
+                    .foregroundColor(AppTheme.accentPink)
+            default:
                 RotatingSpinnerIcon(size: 8, color: AppTheme.accentGold)
                 Text(statusRemaining)
                     .font(.scaledSen(14, weight: .semibold))
@@ -178,7 +187,7 @@ struct ReceiveDetailSheet: View {
         VStack {
             Spacer()
             ReceiveDetailSheet(
-                isCompleted: false,
+                status: "pending",
                 statusRemaining: "3 minutes...",
                 amount: "$100",
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
@@ -202,7 +211,7 @@ struct ReceiveDetailSheet: View {
         VStack {
             Spacer()
             ReceiveDetailSheet(
-                isCompleted: true,
+                status: "completed",
                 statusRemaining: "",
                 amount: "$100",
                 fromAddress: "0x4a88F2(...)0E3d6A9f",
