@@ -15,6 +15,15 @@ struct ReceiveEthAddressContentView: View {
     var onHelpTap: (() -> Void)?
     var onBack: (() -> Void)?
 
+    /// First-tap gate: the first Copy/Share/Connect tap shows the one-time-address
+    /// warning sheet (frame 7458-8078); once acknowledged (per screen session) the
+    /// actions fire directly.
+    @State private var warningVisible = false
+    @State private var warningAcknowledged = false
+    @State private var pendingAction: WarningGatedAction?
+
+    private enum WarningGatedAction { case copy, share, connect }
+
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             ZStack(alignment: .top) {
@@ -50,6 +59,9 @@ struct ReceiveEthAddressContentView: View {
                         .allowsHitTesting(false)
                 }
             }
+            .floatingSheet(isPresented: $warningVisible) {
+                OneTimeAddressWarningSheet(onGotIt: { acknowledgeWarning() })
+            }
         }
     }
 
@@ -57,6 +69,34 @@ struct ReceiveEthAddressContentView: View {
         return {
             animateOut()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onBack?() }
+        }
+    }
+
+    /// Route a Copy/Share/Connect tap through the one-time-address warning the
+    /// first time; thereafter fire the action directly.
+    private func requestAction(_ action: WarningGatedAction) {
+        if warningAcknowledged {
+            runAction(action)
+        } else {
+            pendingAction = action
+            warningVisible = true
+        }
+    }
+
+    private func acknowledgeWarning() {
+        warningAcknowledged = true
+        warningVisible = false
+        if let action = pendingAction {
+            pendingAction = nil
+            runAction(action)
+        }
+    }
+
+    private func runAction(_ action: WarningGatedAction) {
+        switch action {
+        case .copy: onCopyTap?()
+        case .share: onShareTap?()
+        case .connect: onConnectWalletTap?()
         }
     }
 
@@ -191,7 +231,7 @@ struct ReceiveEthAddressContentView: View {
 
     private var buttonRow: some View {
         HStack(spacing: 12) {
-            Button(action: { onShareTap?() }) {
+            Button(action: { requestAction(.share) }) {
                 HStack(spacing: 4) {
                     Image("icon-share-forward-2-line")
                         .renderingMode(.template)
@@ -211,7 +251,7 @@ struct ReceiveEthAddressContentView: View {
             }
             .buttonStyle(ScaleButtonStyle())
 
-            Button(action: { onCopyTap?() }) {
+            Button(action: { requestAction(.copy) }) {
                 HStack(spacing: 4) {
                     Image("icon-file-copy-line")
                         .renderingMode(.template)
@@ -245,7 +285,7 @@ struct ReceiveEthAddressContentView: View {
     }
 
     private var connectWalletCard: some View {
-        Button(action: { onConnectWalletTap?() }) {
+        Button(action: { requestAction(.connect) }) {
             HStack(spacing: 8) {
                 Image("icon-wallet-line")
                     .renderingMode(.template)
