@@ -26,7 +26,8 @@ public class NativeReceiveWalletPickerModule: Module {
                         name: name,
                         imageUrl: dict["imageUrl"] as? String,
                         isConnected: dict["isConnected"] as? Bool ?? false,
-                        isRecent: dict["isRecent"] as? Bool ?? false
+                        isRecent: dict["isRecent"] as? Bool ?? false,
+                        logoName: dict["logoName"] as? String
                     )
                 }
                 DispatchQueue.main.async {

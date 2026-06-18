@@ -84,9 +84,11 @@ struct ReceiveWalletPickerContentView: View {
 
     @ViewBuilder
     private func walletLogo(_ wallet: WalletItem) -> some View {
-        if wallet.id == "walletconnect" {
-            // Generic WalletConnect row — bundled logo (no remote image_url).
-            Image("wallet-walletconnect", bundle: NativeUIBundle.bundle)
+        if let logoName = wallet.logoName {
+            // Bundled asset logo — used when the remote `imageUrl` is missing or a
+            // placeholder (Coinbase's WalletConnect-CDN entry is a solid-blue
+            // square) and for the synthetic "Wallet Connect" row.
+            Image(logoName, bundle: NativeUIBundle.bundle)
                 .resizable()
                 .scaledToFit()
                 .frame(width: 40, height: 40)
@@ -120,8 +122,8 @@ struct ReceiveWalletPickerContentView: View {
     vm.wallets = [
         WalletItem(id: "rainbow", name: "Rainbow", imageUrl: nil, isConnected: false, isRecent: true),
         WalletItem(id: "metamask", name: "MetaMask", imageUrl: nil, isConnected: false, isRecent: false),
-        WalletItem(id: "coinbase", name: "Coinbase", imageUrl: nil, isConnected: false, isRecent: true),
-        WalletItem(id: "walletconnect", name: "Wallet Connect", imageUrl: nil, isConnected: false, isRecent: false),
+        WalletItem(id: "coinbase", name: "Coinbase", imageUrl: nil, isConnected: false, isRecent: true, logoName: "wallet-coinbase"),
+        WalletItem(id: "walletconnect", name: "Wallet Connect", imageUrl: nil, isConnected: false, isRecent: false, logoName: "wallet-walletconnect"),
     ]
     return ReceiveWalletPickerContentView(
         viewModel: vm,

@@ -1212,6 +1212,10 @@ export interface WalletItemData {
   imageUrl?: string
   isConnected?: boolean
   isRecent?: boolean
+  /** Bundled asset-catalog logo name. When set, the row renders this asset
+   *  instead of fetching `imageUrl` (for wallets whose remote logo is a
+   *  placeholder, e.g. Coinbase, and the synthetic WalletConnect row). */
+  logoName?: string
 }
 
 export interface NativeConnectWalletViewProps extends ViewProps {

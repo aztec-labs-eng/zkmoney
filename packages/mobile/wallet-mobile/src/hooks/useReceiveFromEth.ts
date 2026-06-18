@@ -292,10 +292,19 @@ export function useReceiveFromEth({
         walletConnect.connectionStatus === "connected" &&
         walletConnect.connectedWalletId === w.id,
       isRecent: false,
+      // Coinbase's WalletConnect-CDN logo is a solid-blue placeholder square, so
+      // render the bundled Figma Coinbase mark instead.
+      ...(w.id === COINBASE_WALLET_ID ? { logoName: "wallet-coinbase" } : {}),
     }))
     return [
       ...named,
-      { id: WALLETCONNECT_ROW_ID, name: "Wallet Connect", isRecent: false, isConnected: false },
+      {
+        id: WALLETCONNECT_ROW_ID,
+        name: "Wallet Connect",
+        isRecent: false,
+        isConnected: false,
+        logoName: "wallet-walletconnect",
+      },
     ]
   }, [walletConnect.connectionStatus, walletConnect.connectedWalletId])
 
