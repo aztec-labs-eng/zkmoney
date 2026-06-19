@@ -730,7 +730,15 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             // full-screen `SendFundsLinkNative` modal open at the amount step.
             setPaymentLinkIntroVisible(true)
           } else if (id === "onchain-transfer") {
-            openOnchainTransferSheet()
+            // Send landing: "To an Ethereum address" goes straight to the
+            // withdraw recipient picker (Figma frame 01 → 02). The legacy
+            // Deposit/Withdraw chooser sheet (NativeOnchainTransferSheetView)
+            // is skipped — it's obsolete now that deposit lives on the Receive
+            // landing ("From an Ethereum address") and "To an Ethereum address"
+            // here is withdraw-only. WithdrawFlowNative is mounted on the Home
+            // tab, so navigate there first, then open the flow next frame.
+            router.navigate("/(tabs)/")
+            requestAnimationFrame(() => onWithdrawFlowStart())
           } else if (id === "claim-paylink") {
             setClaimPaylinkVisible(true)
           }

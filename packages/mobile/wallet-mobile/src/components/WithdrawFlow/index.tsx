@@ -17,7 +17,7 @@
  * unaware of the internal state machine.
  */
 
-import React, { forwardRef, useImperativeHandle } from "react"
+import React, { forwardRef, useEffect, useImperativeHandle } from "react"
 import { StyleSheet } from "react-native"
 
 import {
@@ -44,6 +44,15 @@ export interface WithdrawFlowNativeProps {
   recentWallets?: NativeOnchainWithdrawRecentWallet[]
   currentUserName?: string
   currentUserHandle?: string
+  /**
+   * Fires `true` whenever any withdraw surface (picker / form / wallet picker /
+   * amount-confirm-detail) is open and `false` when they all close. The Home
+   * tab (where this is mounted) feeds it into its single-writer tab-bar effect
+   * so the bottom tab bar hides over the withdraw flow — same pattern as the
+   * deposit flow. (The flow must NOT drive `setTabBarHidden` itself: a second
+   * writer races the Home effect, which would otherwise re-show the bar.)
+   */
+  onActiveChange?: (active: boolean) => void
 }
 
 export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNativeProps>(
@@ -55,10 +64,17 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       recentWallets = [],
       currentUserName = "You",
       currentUserHandle = "@",
+      onActiveChange,
     },
     ref,
   ) => {
     const integration = useWithdrawIntegration({ balance })
+
+    // Report active state up so the Home tab's single-writer effect hides the
+    // bottom tab bar while any withdraw surface is open.
+    useEffect(() => {
+      onActiveChange?.(integration.active)
+    }, [integration.active, onActiveChange])
 
     useImperativeHandle(
       ref,

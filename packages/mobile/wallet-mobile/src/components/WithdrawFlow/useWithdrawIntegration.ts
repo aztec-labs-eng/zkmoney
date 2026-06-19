@@ -23,7 +23,6 @@ import { asyncStorageAdapter } from "../../platform/adapters"
 import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContacts"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { RELAYER_URL, RELAYER_HEADERS } from "../../config"
-import { useBottomSheet } from "../../contexts/BottomSheetContext"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
 import { WALLETS } from "../../wallet/wallets"
@@ -50,6 +49,9 @@ export interface UseWithdrawIntegrationResult {
   openSendToL1: () => void
   retry: (handle: string) => void
   openExplorer: (hash: string) => void
+
+  /** Any withdraw surface is open — the Home tab uses this to hide the tab bar. */
+  active: boolean
 
   // OnchainWithdraw (picker + form) props.
   onchainWithdrawVisible: boolean
@@ -87,7 +89,6 @@ export interface UseWithdrawIntegrationResult {
 export function useWithdrawIntegration(
   options: UseWithdrawIntegrationOptions,
 ): UseWithdrawIntegrationResult {
-  const { setTabBarHidden } = useBottomSheet()
   const withdrawFlow = useWithdrawFlow()
 
   const [onchainWithdrawVisible, setOnchainWithdrawVisibleRaw] = useState(false)
@@ -116,28 +117,18 @@ export function useWithdrawIntegration(
     setPrefillProvenance("deposit-attested")
   }, [])
 
-  // Hide the tab bar whenever a full-screen withdraw surface is up.
-  const setWithdrawFundsVisible = useCallback(
-    (visible: boolean) => {
-      setWithdrawFundsVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-  const setOnchainWithdrawVisible = useCallback(
-    (visible: boolean) => {
-      setOnchainWithdrawVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-  const setWalletPickerVisible = useCallback(
-    (visible: boolean) => {
-      setWalletPickerVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
+  // The bottom tab bar is owned by the Home tab's single-writer effect
+  // (app/(tabs)/index.tsx), which hides it whenever any home-tab overlay —
+  // including this withdraw flow — is active. WithdrawFlowNative reports its
+  // `active` state up via `onActiveChange`; these wrappers just track
+  // visibility (no direct setTabBarHidden — a second writer would race the
+  // home effect, leaving the bar visible over the withdraw screens).
+  const setWithdrawFundsVisible = setWithdrawFundsVisibleRaw
+  const setOnchainWithdrawVisible = setOnchainWithdrawVisibleRaw
+  const setWalletPickerVisible = setWalletPickerVisibleRaw
+
+  // Any withdraw surface open → the Home tab hides the bar (see onActiveChange).
+  const active = onchainWithdrawVisible || walletPickerVisible || withdrawFundsVisible
 
   // ── Wallet picker list (frame 05) — mirrors useReceiveFromEth.walletsForUI ──
 
@@ -380,6 +371,8 @@ export function useWithdrawIntegration(
     openSendToL1,
     retry,
     openExplorer,
+
+    active,
 
     onchainWithdrawVisible,
     onchainStartMode,

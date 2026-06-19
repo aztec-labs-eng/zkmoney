@@ -225,6 +225,9 @@ function HomeWithAccount() {
     depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
+  // Driven by WithdrawFlowNative.onActiveChange — feeds the single-writer
+  // tab-bar effect below so the bar hides over the withdraw flow.
+  const [withdrawFlowActive, setWithdrawFlowActive] = useState(false)
 
   useEffect(() => {
     setWithdrawFlowStartForLinkedWalletHandler((params) => {
@@ -421,19 +424,29 @@ function HomeWithAccount() {
   // Single-writer tab-bar sync — hide the tab bar whenever a full-screen
   // overlay or sheet is presented over the Home dashboard. Notifications
   // is intentionally excluded: the user can still navigate elsewhere while
-  // reading their notifications. WithdrawFlow already manages its own
-  // tab-bar visibility via `useWithdrawIntegration`.
+  // reading their notifications. The withdraw flow (mounted on this tab and
+  // reached cross-tab from the Send landing) reports its visibility via
+  // `WithdrawFlowNative.onActiveChange` → `withdrawFlowActive`, so it routes
+  // through this single writer too (it must NOT call setTabBarHidden itself —
+  // a second writer would race this effect and leave the bar showing).
   useEffect(() => {
     const shouldHide =
       connectWalletVisible ||
       depositFlow.depositFlowVisible ||
+      withdrawFlowActive ||
       topOverlay.active === "qr" ||
       topOverlay.active === "qrScanner" ||
       topOverlay.active === "story" ||
       topOverlay.active === "txDetail"
     setTabBarHidden(shouldHide)
     return () => setTabBarHidden(false)
-  }, [connectWalletVisible, depositFlow.depositFlowVisible, topOverlay.active, setTabBarHidden])
+  }, [
+    connectWalletVisible,
+    depositFlow.depositFlowVisible,
+    withdrawFlowActive,
+    topOverlay.active,
+    setTabBarHidden,
+  ])
 
   const {
     notificationsJson,
@@ -902,6 +915,7 @@ function HomeWithAccount() {
         recentWallets={recentWithdrawWallets}
         currentUserName={userName}
         currentUserHandle={userHandle}
+        onActiveChange={setWithdrawFlowActive}
       />
 
       {/* V2 top-overlays */}
