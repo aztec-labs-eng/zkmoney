@@ -50,10 +50,8 @@ import {
   AZTEC_NODE_URL,
   EMAIL_REGISTRY_URL,
   L1_CHAIN_ID,
-  OXIDE_ENV_PROFILES,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
-import type { OxideEnvProfile } from "@obsidion/core/types"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -726,24 +724,18 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
 }
 
 /**
- * Patch Noir sources with the given addresses, compile all paylink contracts,
- * and update class IDs in PaylinkService.ts + email-registry constants.
+ * Compile the given paylink contracts and return their class IDs.
  *
- * This is the shared core used by both `--recompilePaylinks` (offline) and
- * the normal deploy flow (Steps G + Paylink Direct).
+ * Shared core used by both `--recompilePaylinks` (offline) and the normal
+ * deploy flow (Step G). Paylink class ids are a pure function of the Noir
+ * source — no address is baked into the bytecode (the token, OIDC key
+ * registry, and zkJWT vkey hash are all runtime per-deposit args), so this
+ * just compiles and reads back the class ids.
  *
- * @param usdcAddress - Token address to patch into paylink_note lib
  * @param contractDirs - Which paylink contract dirs to compile (e.g. ["paylink_email", "paylink_direct"])
- *
- * ULT-79: the OIDC key registry address is no longer baked into paylink_email
- * (it is a runtime per-deposit arg), so TOKEN_ADDRESS in paylink_note is the
- * only address patched here.
  */
-async function patchAndCompilePaylinks(
-  usdcAddress: string | undefined,
-  contractDirs: string[],
-): Promise<PaylinkCompileResult> {
-  const { readFileSync: readFs, writeFileSync: writeFs } = await import("fs")
+async function compilePaylinks(contractDirs: string[]): Promise<PaylinkCompileResult> {
+  const { readFileSync: readFs } = await import("fs")
   const { resolve } = await import("path")
   const { execSync } = await import("child_process")
   const { loadContractArtifact } = await import("@aztec/stdlib/abi")
@@ -751,62 +743,10 @@ async function patchAndCompilePaylinks(
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
-  // Patch a hardcoded address in a Noir source file. Fails loudly if the pattern
-  // doesn't match — a silent miss means the compiled artifact embeds a stale
-  // address and every call to the affected contract fails at runtime with
-  // "No contract instance found for address …".
-  const patchAddress = (args: {
-    label: string
-    filePath: string
-    pattern: RegExp
-    replacement: string
-    newAddress: string
-  }) => {
-    const source = readFs(args.filePath, "utf-8")
-    const globalFlags = args.pattern.flags.includes("g")
-      ? args.pattern.flags
-      : args.pattern.flags + "g"
-    const matches = [...source.matchAll(new RegExp(args.pattern, globalFlags))]
-    if (matches.length === 0) {
-      throw new Error(
-        `patchAndCompilePaylinks: could not find ${args.label} declaration in ${args.filePath}. ` +
-          `Expected pattern: ${args.pattern}. Did the Noir source format change?`,
-      )
-    }
-    // Exactly one match required: `replace` below patches only the first
-    // occurrence, so a second match (e.g. a commented-out old declaration)
-    // would leave the real global stale while the compile bakes the wrong
-    // address into every paylink artifact — undetectably, since the
-    // freshness checker reads the same first match.
-    if (matches.length > 1) {
-      throw new Error(
-        `patchAndCompilePaylinks: found ${matches.length} ${args.label} declarations in ` +
-          `${args.filePath} — expected exactly one. Remove the duplicate before recompiling.`,
-      )
-    }
-    writeFs(args.filePath, source.replace(args.pattern, args.replacement))
-    console.log(`   Patched ${args.label} → ${args.newAddress}`)
-  }
-
-  // 1. Patch TOKEN_ADDRESS in paylink_note lib (affects all paylink contracts)
-  if (usdcAddress) {
-    patchAddress({
-      label: "TOKEN_ADDRESS",
-      filePath: resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
-      pattern:
-        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\(\s*[0-9a-fA-Fx]+,?\s*\);/,
-      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(\n    ${usdcAddress},\n);`,
-      newAddress: usdcAddress,
-    })
-  } else {
-    console.warn("   ⚠️  Skipping TOKEN_ADDRESS patch — no USDC address resolved")
-  }
-
-  // 2. Compile contracts and collect class IDs
+  // Compile contracts and collect class IDs.
   // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
-  // Naive `replace(/_([a-z])/g, c => c.toUpperCase())` mangled `paylink_zkp_name`
-  // to `paylinkZkpName`, but the source file uses `paylinkZKPName`, so the
-  // regex replace at step 4 silently skipped it on every recompile.
+  // Enumerated explicitly: naive `replace(/_([a-z])/g, c => c.toUpperCase())`
+  // mangles `paylink_zkp_name` to `paylinkZkpName`, but the key is `paylinkZKPName`.
   const CONTRACT_DIR_TO_NAME: Record<string, string> = {
     paylink_email: "paylinkEmail",
     paylink_direct: "paylinkDirect",
@@ -825,7 +765,7 @@ async function patchAndCompilePaylinks(
     const contractName = CONTRACT_DIR_TO_NAME[contractDir]
     if (!contractName) {
       throw new Error(
-        `patchAndCompilePaylinks: unknown contract dir "${contractDir}". ` +
+        `compilePaylinks: unknown contract dir "${contractDir}". ` +
           `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
       )
     }
@@ -1003,13 +943,12 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
   const newSection =
     PAYLINK_CLASS_IDS_BEGIN +
     "\n" +
-    "// AUTO-GENERATED by packages/backend/src/deploy.ts (recompilePaylinks /\n" +
-    "// default-deploy auto-refresh). Do NOT add imports or runtime\n" +
-    "// computation inside this section — the regenerator rewrites it\n" +
-    "// verbatim and only inert literals survive. Edit values via\n" +
+    "// AUTO-GENERATED by packages/backend/src/deploy.ts. Do NOT add imports or\n" +
+    "// runtime computation inside this section — the regenerator rewrites it\n" +
+    "// verbatim and only inert literals survive. Refresh via\n" +
     "// `pnpm tsx packages/backend/scripts/deploy.ts --network testnet\n" +
-    "// --version <v> --recompilePaylinks` (or by redeploying USDC /\n" +
-    "// oidcKeyRegistry, which auto-triggers the same refresh).\n" +
+    "// --version <v> --recompilePaylinks` (class ids change only when the\n" +
+    "// paylink Noir source changes).\n" +
     "\n" +
     "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
     paylinkLines +
@@ -1040,115 +979,26 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
 }
 
 /**
- * Freshness guard for --recompilePaylinks: the recompile bakes the registry
- * file's token address into paylink bytecode, but oxide can roll the l2 token
- * WITHOUT any obsidion deploy (the auto-refresh at the end of deployContracts
- * only fires on obsidion-initiated redeploys). A stale local file would bake
- * the dead token and report success — a silent footgun.
- *
- * Resolution: OXIDE_ENV_REGISTRY_URL + OXIDE_VERSION env pair when both set
- * (both-or-neither; useful for validating against staging.json pre-cutover),
- * else OXIDE_ENV_PROFILES[network] from core — read DIRECTLY, not via
- * resolveOxideEnvProfile, whose addressRegistryURL === "" rule exists to keep
- * the deploy-time ADDRESS OVERLAY off; this guard deliberately consults the
- * manifest for comparison only, the file stays the single source the
- * recompile reads. No profile (sandbox / mainnet) → guard skipped, behavior
- * byte-identical to before.
- *
- * Checks the assertedToken slot — the single token contract identity
- * (the legacy USDC slot/identity was removed; "USDC" is a display symbol).
- */
-async function assertPaylinkTokenFreshAgainstManifest(
-  network: Network,
-  versionData: Record<string, any>,
-): Promise<void> {
-  const envUrl = process.env.OXIDE_ENV_REGISTRY_URL
-  const envVersion = process.env.OXIDE_VERSION
-  let profile: OxideEnvProfile | undefined
-  if (envUrl || envVersion) {
-    if (!envUrl || !envVersion) {
-      throw new Error(
-        "OXIDE_ENV_REGISTRY_URL and OXIDE_VERSION must be set together (or neither) — " +
-          "a half-configured override silently reading the wrong manifest is worse than a crash.",
-      )
-    }
-    profile = { manifestUrl: envUrl, version: envVersion }
-  } else {
-    profile = OXIDE_ENV_PROFILES[network]
-  }
-  if (!profile) return
-
-  console.log(`   🔎 Freshness guard: ${profile.manifestUrl} (version ${profile.version})`)
-  const response = await fetch(profile.manifestUrl, { signal: AbortSignal.timeout(15_000) })
-  if (!response.ok) {
-    throw new Error(
-      `oxide manifest fetch failed: HTTP ${response.status} from ${profile.manifestUrl}`,
-    )
-  }
-  const manifest = (await response.json()) as any
-  const manifestL2Token: unknown = manifest?.versions?.[profile.version]?.current?.l2Token
-  if (typeof manifestL2Token !== "string" || !/^0x[0-9a-fA-F]{64}$/.test(manifestL2Token)) {
-    throw new Error(
-      `oxide manifest at ${profile.manifestUrl} has no well-formed versions.${profile.version}.current.l2Token`,
-    )
-  }
-
-  for (const slot of ["assertedToken"] as const) {
-    const fileValue: unknown = versionData[slot]?.address?.[network]
-    if (typeof fileValue === "string" && fileValue !== "" && fileValue !== manifestL2Token) {
-      throw new Error(
-        `registry file is stale vs oxide manifest: ${slot}.address.${network} is ${fileValue} ` +
-          `but the manifest's l2Token is ${manifestL2Token}. ` +
-          `Run \`pnpm sync\` in packages/backend/address-registry first, then re-run --recompilePaylinks.`,
-      )
-    }
-  }
-}
-
-/**
- * Recompile all paylink contracts offline using addresses from the registry.
- * No wallet, PXE, or on-chain transactions needed.
+ * Recompile all paylink contracts offline. No registry, wallet, PXE, or
+ * on-chain transactions needed — class ids are a pure function of the Noir
+ * source, so a token/registry redeploy never changes them.
  */
 async function recompilePaylinksOffline(options: DeployOptions): Promise<DeploymentSummary> {
   const { network, version } = options
-  const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
 
   console.log(`\n🔄 Recompiling paylink contracts for ${network}...`)
 
-  // Read addresses from registry
-  if (!existsSync(registryPath)) {
-    throw new Error(`Registry file not found at ${registryPath}`)
-  }
-  const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
-  const versionData = registry[version]
-  if (!versionData) {
-    throw new Error(`No data for version ${version} in registry`)
-  }
-
-  // U9: the consolidated assertedToken slot is the single token source.
-  const usdcAddress = (versionData.assertedToken as any)?.address?.[network]
-
-  if (!usdcAddress) {
-    throw new Error(`No assertedToken address found in registry for ${network}/${version}`)
-  }
-
-  // Abort before any compile work if the file's token slots disagree with
-  // oxide's live manifest (an oxide-initiated roll the file hasn't synced).
-  await assertPaylinkTokenFreshAgainstManifest(network, versionData as Record<string, any>)
-  console.log(`   Token (assertedToken) address: ${usdcAddress}`)
-
-  // Three-step refresh chain:
+  // Refresh chain:
   //   1. refreshZkJwtVkeyHash() — regenerate the ZKJWT_VKEY_HASH constant +
-  //      committed vk (no longer baked into paylink_email bytecode; ordering vs
-  //      the compile no longer matters for class ids, but it keeps Check D's
-  //      constant/vk pairing fresh in the same pass).
-  //   2. patchAndCompilePaylinks(allFour) — patch TOKEN_ADDRESS and compile.
+  //      committed vk. Not baked into bytecode, but the email deposit sources
+  //      its vkey_hash from the constant, so it must stay fresh (Check D).
+  //   2. compilePaylinks(allFour) — compile and read back class ids.
   //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
   // Skipping step 3 means consumers (mobile, email-registry) keep asserting
   // against the prior class-id snapshot.
   await refreshZkJwtVkeyHash()
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
-  const { classIds } = await patchAndCompilePaylinks(usdcAddress, allPaylinks)
+  const { classIds } = await compilePaylinks(allPaylinks)
   await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
@@ -2436,10 +2286,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //    preserves prior values for paylinks not in this set.
   // ─────────────────────────────────────────────────────────────
 
-  // Paylink TOKEN_ADDRESS source: the consolidated assertedToken contract
-  // (the variable keeps its historical name; "USDC" is its display symbol).
-  const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.assertedToken)
-
   // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
   const contractDirs: string[] = ["paylink_email", "paylink_direct"].filter((dir) => {
     const contractName = dir.replace(/_([a-z])/g, (_, c: string) =>
@@ -2448,7 +2294,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     return shouldDeploy(contractName, options)
   })
 
-  const shouldBuildPaylink = contractDirs.length > 0 && (oidcKeyRegistryAddress || usdcAddress)
+  const shouldBuildPaylink = contractDirs.length > 0
 
   if (shouldBuildPaylink) {
     console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
@@ -2462,7 +2308,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         await refreshZkJwtVkeyHash()
       }
 
-      const { classIds } = await patchAndCompilePaylinks(usdcAddress?.toString(), contractDirs)
+      const { classIds } = await compilePaylinks(contractDirs)
 
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
@@ -2530,32 +2376,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log(`   Registry: ${registryPath}`)
   console.log("=".repeat(60))
 
-  // ─────────────────────────────────────────────────────────────
-  // Post-deploy: auto-refresh paylink class ids when the token
-  // (assertedToken) was redeployed. TOKEN_ADDRESS in paylink_note lib is the
-  // only address that bakes into paylink bytecode, so it is the only redeploy
-  // that changes the class ids. (ULT-79: the OIDC key registry address moved
-  // to a runtime per-deposit arg, so a registry redeploy no longer changes any
-  // class id and is NOT a trigger.) Skipping this leaves @obsidion/core
-  // constants out of sync and breaks the mobile/email-registry assertions.
-  // ─────────────────────────────────────────────────────────────
-  const triggerNames = [DEFAULT_CONTRACTS.assertedToken] as string[]
-  const trigger = results.some((r) => !r.skipped && triggerNames.includes(r.contractName as string))
-  if (trigger && !options.allowStalePaylinkClassIds) {
-    console.log("\n🔁 Auto-refresh: token was redeployed; refreshing paylink class ids...")
-    await refreshZkJwtVkeyHash()
-    const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
-    await patchAndCompilePaylinks(usdcAddress?.toString(), allPaylinks)
-    await refreshPaylinkClassIdSnapshot()
-    console.log("   ✅ Paylink class ids refreshed in @obsidion/core/constants")
-  } else if (trigger && options.allowStalePaylinkClassIds) {
-    console.log(
-      "\n⚠️  Token redeployed but --allowStalePaylinkClassIds set; skipping refresh.",
-    )
-    console.log(
-      "   @obsidion/core/constants is now stale — assertions in mobile + email-registry will fail.",
-    )
-  }
+  // No post-deploy paylink refresh: class ids are a pure function of the Noir
+  // source, so a token/registry redeploy never changes them. Class ids are
+  // refreshed only when the source itself changes, via `--recompilePaylinks`.
 
   return {
     network,

@@ -127,21 +127,14 @@ export interface DeployOptions {
   // Paylink recompilation (offline, no on-chain txs)
   // ─────────────────────────────────────────────────────────────
   /**
-   * Recompile paylink contracts with addresses from the registry for the target network,
-   * then regenerate the auto-gen class id snapshot in @obsidion/core/constants. Runs the
-   * full chain: refreshZkJwtVkeyHash → patchAndCompilePaylinks(allFour) →
-   * refreshPaylinkClassIdSnapshot. No wallet, PXE, or on-chain transactions needed.
-   * Useful when switching networks where artifacts become stale due to hardcoded addresses.
+   * Recompile paylink contracts and regenerate the auto-gen class id snapshot in
+   * @obsidion/core/constants. Runs the full chain: refreshZkJwtVkeyHash →
+   * compilePaylinks(allFour) → refreshPaylinkClassIdSnapshot. No wallet, PXE, or
+   * on-chain transactions needed. Class ids are a pure function of the Noir source,
+   * so this is only needed when the paylink contract source changes.
    */
   recompilePaylinks?: boolean
 
-  /**
-   * Skip the post-deploy auto-refresh of paylink class ids that normally fires
-   * when the token (assertedToken) or oidcKeyRegistry is redeployed. Operator override only — leaving
-   * stale class ids in @obsidion/core/constants will break paylink-email
-   * assertions in mobile + email-registry until manually regenerated.
-   */
-  allowStalePaylinkClassIds?: boolean
 }
 
 /**

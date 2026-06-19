@@ -215,7 +215,7 @@ export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
-export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
+export const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
@@ -271,13 +271,13 @@ export const SERVICE_PORTS = {
 // verbatim and only inert literals survive. Edit values via
 // `pnpm tsx packages/backend/scripts/deploy.ts --network testnet
 // --version <v> --recompilePaylinks` (or by redeploying USDC /
-// emailRegistry, which auto-triggers the same refresh).
+// oidcKeyRegistry, which auto-triggers the same refresh).
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkDirect: "0x075f8053cdec6fe819123a63e7194f29b6bbb0b097bcce35b637bd7adb19a9fe",
-  paylinkEmail: "0x1f1091c925903e012b2c674a3ee23630a61c6a3b7e08598dbb30b46176fc6a45",
-  paylinkTwitter: "0x2bfb9c73d77be36e42fdcd505ab5a6a0291ed9eed5d5724b6344b9d0d74f77d2",
-  paylinkZKPName: "0x0e26dfd86f8cb115fdb419c57fd948ab41e53225b10e9462f641574343b18ec5",
+  paylinkDirect: "0x1f127a67dfbd921823276dd270124bfa03cecd64a35a08c6b3158ef44de3b1d0",
+  paylinkEmail: "0x031135d11f05fb3fc0b859fbc5f44ab003ec45f55a8f4671096df9e48cac0416",
+  paylinkTwitter: "0x1d9ebae1106e9ac48987136710b7887992624a5c95f5ba073059c2ee04af1972",
+  paylinkZKPName: "0x04b7126fab2015cfcac877a3eef0d3a6c397c467f24eefc8d65ddcc20f11b8bc",
 }
 
 export const EXPECTED_TOKEN_CLASS_ID =

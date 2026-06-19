@@ -23,7 +23,6 @@
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
- *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when token/oidcKeyRegistry redeploy
  *   -h, --help            Show help
  *
  * Environment Variables:
@@ -74,7 +73,6 @@ const { values } = parseArgs({
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
-    allowStalePaylinkClassIds: { type: "boolean", default: false },
     dryRun: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
@@ -106,9 +104,6 @@ Options:
   --portalAddress <hex>       L1 TEEPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
-  --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
-                              normally fires when the token (assertedToken) or oidcKeyRegistry is redeployed.
-                              Operator override only — leaves @obsidion/core/constants stale.
   --dryRun                    Print the resolved deploy params and exit before any
                               network calls or contract deployments. Use to verify
                               workflow inputs before a real apply.
@@ -188,7 +183,6 @@ async function main() {
         l1ChainId: values.l1ChainId,
         registryPath: values.registryPath,
         recompilePaylinks: Boolean(values.recompilePaylinks),
-        allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
         // Secrets intentionally redacted.
         adminSecretKey: values.adminSecretKey ? "<set>" : undefined,
         adminSalt: values.adminSalt ? "<set>" : undefined,
@@ -223,7 +217,6 @@ async function main() {
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
       recompilePaylinks: Boolean(values.recompilePaylinks),
-      allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
     })
 
     // Exit with error code if there were errors

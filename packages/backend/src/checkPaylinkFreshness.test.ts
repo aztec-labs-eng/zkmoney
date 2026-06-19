@@ -4,13 +4,10 @@ import { CONTRACT_SERVICE_VERSION } from "../../core/src/constants/index.js"
 import {
   DriftError,
   PAYLINK_ARTIFACTS,
-  TOKEN_ADDRESS_PATTERN,
   assertHexAddress,
   checkArtifactClassIds,
   checkManifestToken,
-  checkSourceAddresses,
   checkVkeyHash,
-  extractAddress,
   noArtifactsBuilt,
   sameAddress,
 } from "../scripts/check-paylink-freshness.js"
@@ -21,16 +18,6 @@ const TOKEN = "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e751
 // drift path rather than the malformed-input path.
 const TOKEN_MOVED = TOKEN.slice(0, -1) + "8"
 
-// Mirrors the committed shape of libs/paylink_note/src/lib.nr — the patcher
-// in deploy.ts writes the address on its own line with a trailing comma.
-// TOKEN_ADDRESS is the only address still baked into a paylink artifact; the
-// OIDC key registry and zkJWT vkey hash are now per-deposit note bindings.
-const tokenSource = [
-  "pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(",
-  `    ${TOKEN},`,
-  ");",
-].join("\n")
-
 // Keyed by the live constant so a CONTRACT_SERVICE_VERSION bump keeps the
 // fixtures valid automatically (the lookup contract itself is pinned by the
 // version-key-miss test below).
@@ -39,28 +26,6 @@ const registry = {
     assertedToken: { address: { testnet: TOKEN, mainnet: "", sandbox: "" } },
   },
 }
-
-describe("extractAddress", () => {
-  it("pulls the hex literal out of the real multiline from_field shape", () => {
-    expect(extractAddress(tokenSource, TOKEN_ADDRESS_PATTERN, "TOKEN_ADDRESS")).toBe(TOKEN)
-  })
-
-  it("fails loudly when the declaration is missing (no false pass)", () => {
-    expect(() => extractAddress("// nothing here", TOKEN_ADDRESS_PATTERN, "TOKEN_ADDRESS")).toThrow(
-      DriftError,
-    )
-  })
-
-  it("rejects multiple declarations — a commented-out old copy must not be silently picked", () => {
-    const withCommentedDuplicate = [
-      "// pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x01,);",
-      tokenSource,
-    ].join("\n")
-    expect(() =>
-      extractAddress(withCommentedDuplicate, TOKEN_ADDRESS_PATTERN, "TOKEN_ADDRESS"),
-    ).toThrow(/expected exactly one/)
-  })
-})
 
 describe("sameAddress / assertHexAddress", () => {
   it("treats case and leading-zero padding as equal", () => {
@@ -82,32 +47,6 @@ describe("sameAddress / assertHexAddress", () => {
 
   it("sameAddress raises DriftError (not a bare SyntaxError) on invalid input", () => {
     expect(() => sameAddress("not-hex", "0x01")).toThrow(DriftError)
-  })
-})
-
-describe("checkSourceAddresses (Check A)", () => {
-  it("passes when source and registry agree", () => {
-    expect(checkSourceAddresses({ tokenSource, registry })).toEqual([])
-  })
-
-  it("reports drift when the registry token moved but the source did not", () => {
-    const movedRegistry = structuredClone(registry)
-    movedRegistry[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet = TOKEN_MOVED
-    const drifts = checkSourceAddresses({ tokenSource, registry: movedRegistry })
-    expect(drifts).toHaveLength(1)
-    expect(drifts[0].check).toBe("A")
-    expect(drifts[0].message).toContain("TOKEN_ADDRESS")
-  })
-
-  it("fails loudly when the registry slot is empty", () => {
-    const emptyRegistry = structuredClone(registry)
-    emptyRegistry[CONTRACT_SERVICE_VERSION].assertedToken.address.testnet = ""
-    expect(() => checkSourceAddresses({ tokenSource, registry: emptyRegistry })).toThrow(DriftError)
-  })
-
-  it("fails loudly when the registry lacks the CONTRACT_SERVICE_VERSION key entirely", () => {
-    const wrongVersion = { "9.9.9": registry[CONTRACT_SERVICE_VERSION] }
-    expect(() => checkSourceAddresses({ tokenSource, registry: wrongVersion })).toThrow(DriftError)
   })
 })
 
@@ -232,7 +171,7 @@ describe("checkManifestToken (Check B)", () => {
     const drifts = checkManifestToken({ manifest: moved, stream: "v4", registry })
     expect(drifts).toHaveLength(1)
     expect(drifts[0].check).toBe("B")
-    expect(drifts[0].fix).toContain("recompilePaylinks")
+    expect(drifts[0].fix).toContain("pnpm sync")
   })
 
   it("treats a malformed manifest as a loud error, not an inequality", () => {
