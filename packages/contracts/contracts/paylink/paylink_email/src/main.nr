@@ -5,7 +5,7 @@ pub contract PaylinkEmail {
     use aztec::{
         macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        protocol::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
@@ -45,19 +45,26 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
+        token_address: AztecAddress,
     ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
-        let paylink_email_note =
-            PaylinkNote { hash: emailhash, sender_hash, data, oidc_key_registry, vkey_hash };
+        let paylink_email_note = PaylinkNote {
+            hash: emailhash,
+            sender_hash,
+            data,
+            oidc_key_registry,
+            vkey_hash,
+            token_address,
+        };
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
             MessageDelivery.OFFCHAIN,
         );
 
-        transfer(sender, self.address, amount, self.context);
+        transfer(sender, self.address, amount, token_address, self.context);
     }
 
     // =============================================
@@ -108,6 +115,7 @@ pub contract PaylinkEmail {
             self.address,
             from_claimable_val,
             until_claimable_val,
+            note.token_address,
             amount,
             self.context,
         );

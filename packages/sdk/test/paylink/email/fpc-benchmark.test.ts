@@ -26,7 +26,6 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -84,7 +83,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -136,7 +134,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[DEFAULT_ACCOUNT_INDEX].secret)
 
-    // ── 3. Token from sandbox + email registry + patch+compile paylink ──
+    // ── 3. Token from sandbox + email registry ──
 
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
@@ -173,12 +171,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       emailRegistryArtifact,
       deployerAccount,
       fixture,
-    })
-
-    // Patch PaylinkEmail with the actual sandbox token address and recompile.
-    // The OIDC registry and vkey hash are bound per deposit.
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
     })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)
@@ -247,7 +239,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
     if (benchmarkResults.length > 0) {
       writeBenchmarkReport(benchmarkResults, "paylink-email-fpc-benchmark")
     }

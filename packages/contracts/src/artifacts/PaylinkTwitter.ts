@@ -36,13 +36,13 @@ export class PaylinkTwitterContract extends ContractBase {
    * @param instantiation - Optional address-affecting parameters (salt, deployer / universalDeploy, publicKeys).
    *                       Salt defaults to a random value; the deployer is locked lazily from the first send-time `from`.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), user_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), instantiation?: DeployInstantiationOptions) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), user_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike, instantiation?: DeployInstantiationOptions) {
     return DeployMethod.create<PaylinkTwitterContract>(
       wallet,
       {
         artifact,
         postDeployCtor: (instance, wallet) => PaylinkTwitterContract.at(instance.address, artifact, wallet),
-        args: [amount, user_hash, from_claimable, until_claimable],
+        args: [amount, user_hash, from_claimable, until_claimable, token_address],
       },
       instantiation,
     );
@@ -83,8 +83,8 @@ export class PaylinkTwitterContract extends ContractBase {
     /** claim(public_key_x: array, public_key_y: array, hash: array, signature: array, request_url: struct, allowed_url: struct, data_hash: array, plain_json_response_content: struct, id: field) */
     claim: ((public_key_x: (bigint | number)[], public_key_y: (bigint | number)[], hash: (bigint | number)[], signature: (bigint | number)[], request_url: (bigint | number)[], allowed_url: (bigint | number)[], data_hash: (bigint | number)[], plain_json_response_content: (bigint | number)[], id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** deposit(amount: integer, user_hash: field, from_claimable: integer, until_claimable: integer) */
-    deposit: ((amount: (bigint | number), user_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, user_hash: field, from_claimable: integer, until_claimable: integer, token_address: struct) */
+    deposit: ((amount: (bigint | number), user_hash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), token_address: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

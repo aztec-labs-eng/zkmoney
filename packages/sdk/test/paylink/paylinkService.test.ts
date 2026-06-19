@@ -638,6 +638,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         mockEmailInput.hash,
         mockEmailInput.from_claimable,
         mockEmailInput.until_claimable,
+        mockEmailInput.token,
       ])
     })
 
@@ -761,12 +762,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
         until_claimable: 1000n,
       }
       const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkTwitter, twitterInput)
-      expect(args).toHaveLength(4)
+      expect(args).toHaveLength(5)
       expect(args).toEqual([
         twitterInput.amount,
         twitterInput.hash,
         twitterInput.from_claimable,
         twitterInput.until_claimable,
+        twitterInput.token,
       ])
     })
   })

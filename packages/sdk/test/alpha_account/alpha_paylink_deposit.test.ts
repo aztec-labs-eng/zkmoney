@@ -36,7 +36,6 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { patchAndCompilePaylinkEmailZk } from "../utils/patchPaylinkEmailZk.js"
 import { TIMEOUT } from "../utils/index.js"
 import {
   setupJwtMocking,
@@ -60,7 +59,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
   let paylinkService: PaylinkService
   let token: AztecAddress
   let oidcKeyRegistryAddress: AztecAddress
-  let restorePatch: (() => void) | undefined
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
   beforeAll(async () => {
@@ -115,11 +113,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
-    // 5. Patch + compile PaylinkEmail with the real token + registry addresses
-    //    so the contract's hard-coded constants line up with our deployment.
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-    })
+    // 5. Reload the committed PaylinkEmail artifact into the contract service.
     const artifactJsonPath = resolve(
       __dirname,
       "../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
@@ -149,7 +143,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
   })
 
   it(

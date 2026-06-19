@@ -7,7 +7,7 @@
  * Prerequisites: aztec start (sandbox only)
  */
 
-import { beforeAll, afterAll, it, describe, expect } from "vitest"
+import { beforeAll, it, describe, expect } from "vitest"
 import {
   RECEIVER_ACCOUNT_INDEX,
   SENDER_ACCOUNT_INDEX,
@@ -18,7 +18,6 @@ import {
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -51,7 +50,6 @@ describe("PaylinkZKPName: failure cases", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
 
@@ -74,11 +72,6 @@ describe("PaylinkZKPName: failure cases", () => {
     token = tokenContract.address
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
-
-
-    restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
-      tokenAddress: token.toString(),
-    })
 
     const artifactJsonPath = resolve(
       __dirname,
@@ -127,10 +120,6 @@ describe("PaylinkZKPName: failure cases", () => {
     )
 
   }, 600_000)
-
-  afterAll(() => {
-    if (restorePatch) restorePatch()
-  })
 
   // =============================================
   // Claim too early (before from_claimable)
