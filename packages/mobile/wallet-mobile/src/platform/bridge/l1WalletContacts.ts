@@ -61,3 +61,43 @@ export async function upsertDepositL1WalletContact({
     console.warn("[L1WalletContacts] Failed to upsert deposit contact:", err)
   }
 }
+
+export interface UpsertSavedL1WalletContactParams {
+  address: string
+  /** User-typed "Wallet name" from the withdraw address form (frames 03/04). */
+  name?: string | null
+  lastUsedAt?: number
+}
+
+/**
+ * Persist a manually-entered withdrawal recipient (provenance "saved-recipient")
+ * so it reappears under "Recent" on the next withdrawal. The withdraw
+ * recipient-picker derives its recents from these `l1WalletContacts` + past
+ * deposits (see `recentWithdrawWallets` in app/(tabs)/index.tsx), so a named
+ * wallet saved here surfaces next time. Sibling to
+ * `upsertDepositL1WalletContact` (which writes deposit-attested entries).
+ */
+export async function upsertSavedL1WalletContact({
+  address,
+  name,
+  lastUsedAt,
+}: UpsertSavedL1WalletContactParams): Promise<void> {
+  if (!isAddress(address)) return
+
+  const displayName = name && name.trim() ? name.trim() : "External Wallet"
+
+  try {
+    const contactStorage = ContactStorage.get(asyncStorageAdapter)
+    await contactStorage.initialize()
+    await contactStorage.upsertL1WalletContact({
+      name: displayName,
+      address: address as Address,
+      provider: "manual",
+      walletName: displayName,
+      provenance: "saved-recipient",
+      lastUsedAt: lastUsedAt ?? Date.now(),
+    })
+  } catch (err) {
+    console.warn("[L1WalletContacts] Failed to upsert saved recipient:", err)
+  }
+}

@@ -213,23 +213,27 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
   tokenSymbol?: string
   etaText?: string
   /**
-   * When non-empty, the screen lands directly in `.form` mode with the
-   * address pre-populated and the amount field focused — used for the
-   * chat-bubble Withdraw entry. Empty/undefined preserves the existing
-   * `.recent` landing for the `openSendToL1` entry path.
+   * Landing mode: "recent" (the picker, frame 02 — default) or "form" (the
+   * address form, frames 03/04). "form" is used by the chat-bubble Withdraw
+   * entry (with `prefillAddress`) and the connect-mobile-wallet entry (with
+   * `prefillAlias` = the wallet name + empty `prefillAddress`).
    */
+  startMode?: "recent" | "form"
+  /** Prefill applied when landing in `.form` (`startMode === "form"`). */
   prefillAddress?: string
   prefillAlias?: string
   prefillProvenance?: NativeOnchainWithdrawProvenance
   onBack?: () => void
+  /** (address, alias/walletName, provenance) — amount is collected on the next screen. */
   onSubmit?: (event: {
     nativeEvent: {
       address: string
       alias: string
-      amount: string
       provenance: NativeOnchainWithdrawProvenance
     }
   }) => void
+  /** "Connect your mobile wallet" card tap → opens the wallet picker (frame 05). */
+  onConnectWallet?: () => void
 }
 
 // ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
@@ -242,7 +246,7 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   recipientAlias?: string
   /** "deposit-attested" (verified by a prior deposit) vs "saved-recipient" (user-pasted). */
   recipientProvenance?: "deposit-attested" | "saved-recipient"
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  step: "amount" | "confirm" | "sending" | "detail" | "success" | "failed"
   amount: string
   balance?: string
   balanceRaw?: number
@@ -252,16 +256,22 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   l1TxHash?: string
   currentUserName?: string
   currentUserHandle?: string
+  /** Seconds left in the post-Confirm 5s undo window (frame 7585-9570). */
+  cancelCountdown?: number
+  /** Sent-transfer detail status (7585-9703 pending / 7585-9891 completed). */
+  txStatus?: "pending" | "completed" | "failed"
+  /** Best-effort pending ETA text ("3 minutes...") on the detail Status row. */
+  statusRemaining?: string
   onBack?: () => void
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
   onConfirmTap?: () => void
   onDone?: () => void
   onRetry?: () => void
   /**
-   * Smoke-feedback round-1: explicit Cancel callback wired to the SwiftUI
-   * in-flow Cancel button. Fires `withdrawFlow.cancel()` directly — does
-   * NOT dismiss the modal. Distinct from `onBack` which dismisses the
-   * modal entirely (X close button).
+   * Explicit Cancel callback wired to the SwiftUI 5s-window "Cancel (Ns)" CTA
+   * AND the pending detail's "Cancel transaction" button. Fires
+   * `withdrawFlow.cancel()` directly (off-chain abort if still pre-submit,
+   * else the "view in Activity" pointer) — does NOT dismiss via `onBack`.
    */
   onRequestLocalCancel?: () => void
 }

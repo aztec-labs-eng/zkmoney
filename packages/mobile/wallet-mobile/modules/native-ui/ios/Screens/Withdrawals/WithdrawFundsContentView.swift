@@ -1,588 +1,564 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Withdraw Funds Content View
 //
-// Screen that mirrors SendFundsContact's state machine but for the
-// L2→L1 withdraw flow. Steps: amount → confirm → sending → failed.
-// The React layer treats success as a transient cleanup state and returns to
-// the chat-style transaction history once the withdrawal record is persisted.
-// The confirm screen shows a destination row with alias + always-visible hex
-// + provenance badge, an amount row, a sponsored-fee line, an ETA, and an
-// irreversibility callout. The proving pill reuses the same copy shape as
-// SendFundsContact so the existing proving-progress emitter wires in cleanly.
-
+// L2→L1 withdraw, redesigned onto the send-to-existing-user visual language
+// (Figma 7458-5366 / 7585-9149 amount · 7585-9420 confirm · 7585-9570 sending ·
+// 7585-9703 detail-pending · 7585-9891 detail-completed). The recipient is an
+// L1 address (not a contact) and the cards carry Token (USDC) + Network
+// (Ethereum ERC20) rows.
+//
+// Step machine (React-driven via useWithdrawFlow):
+//   - amount   → recipient header + glass "Send ↗" amount card + Token/Network
+//                + chips + system decimal-pad + "Send money" CTA
+//   - confirm  → bottom sheet ("Confirm details" + Send-to + details +
+//                Token/Network + "Confirm & Send")
+//   - sending  → same sheet, CTA morphs to the gradient "Cancel (Ns)" 5s undo
+//                window (overlaps proving; cancel aborts off-chain)
+//   - detail   → sent-transfer detail sheet (Sent pill + amount + Status row,
+//                pending amber spinner → green Completed); "Cancel transaction"
+//                while pending
+//   - failed   → error + Try again
+//
+// The amount card / confirm sheet / detail sheet borrow their visual treatments
+// from the contact-send sheets (ContactAmountFlowContentView /
+// ContactConfirmationSheet / ContactChatDetailSheet) — copied here rather than
+// imported so the shared contact flow can't regress.
 struct WithdrawFundsContentView: View {
     @ObservedObject var viewModel: WithdrawFundsViewModel
+    /// Amount-step back (→ dismiss) AND confirm-sheet back (→ amount). The
+    /// integration branches on `viewModel.step`.
     var onBack: (() -> Void)?
     var onAmountEntered: ((String) -> Void)?
     var onConfirmTap: (() -> Void)?
+    /// Detail/failed close + back → dismiss the flow.
     var onDone: (() -> Void)?
     var onRetry: (() -> Void)?
-    /// Smoke-feedback round-1: dedicated Cancel-during-proving callback.
-    /// Fires React's `withdrawFlow.cancel()` directly without dismissing
-    /// the modal, so the SwiftUI side stays mounted while React drives
-    /// the step back to `confirm`.
+    /// Cancel during the 5s window OR "Cancel transaction" on the pending
+    /// detail. Routes to React's withdrawFlow.cancel() (off-chain abort if
+    /// still pre-submit, else the "view in Activity" pointer).
     var onRequestLocalCancel: (() -> Void)?
 
-    @State private var amountText: String = "0"
+    @State private var amountText: String = ""
+    @FocusState private var isAmountFocused: Bool
+    /// Live downward drag of the confirm/detail overlay (swipe-to-dismiss).
+    @State private var dragOffset: CGFloat = 0
+    /// Stamped once when the sheet first appears so confirm + detail share one
+    /// "Today, HH:mm" Date. Cleared on dismiss.
+    @State private var dateLabel: String = ""
 
-    // Smoke-feedback round-2 issue B: dropped the local `@State submitInFlight`.
-    // It used to leak across re-opens of the modal (the SwiftUI view stays
-    // mounted while only `visible` toggles, so @State persists). Now
-    // `isSubmitting` is derived purely from `viewModel.step` — a stale value
-    // can't strand the Confirm button on "Submitting…" between runs.
-    // Synchronous double-tap protection lives in React's
-    // `useWithdrawFlow.submit()` (`inFlightRef` + step guard), which is the
-    // load-bearing barrier; the SwiftUI button is one render-tick behind
-    // React state but the React-side guard catches the second tap regardless.
+    private let networkDisplay = "Ethereum (ERC20)"
 
-    private var amountIsValid: Bool {
-        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
-        if value <= 0 { return false }
-        // Prevent over-withdraw at the UI layer. Real validation happens
-        // at submit time too; this is a fast gate for Continue button state.
-        if viewModel.balanceRaw > 0 && value > viewModel.balanceRaw { return false }
-        return true
+    private var amountValue: Double { Double(amountText) ?? 0 }
+    private var canSubmit: Bool { amountValue > 0 }
+
+    /// True when the typed amount exceeds the spendable balance. Gated on a
+    /// positive balance so a still-loading balance (defaults to 0) doesn't
+    /// falsely flag every amount (mirrors ContactAmountFlow.isOverspent).
+    private var isOverspent: Bool {
+        viewModel.balanceRaw > 0 && amountValue > viewModel.balanceRaw
     }
 
-    private var displayRecipient: String {
-        let a = viewModel.recipientAddress
-        guard a.count >= 10 else { return a }
-        return "\(a.prefix(6))…\(a.suffix(4))"
-    }
-
+    private var displayRecipient: String { compactAddress(viewModel.recipientAddress) }
     private var displayLabel: String {
         let alias = viewModel.recipientAlias.trimmingCharacters(in: .whitespaces)
         return alias.isEmpty ? displayRecipient : alias
     }
+    private var hasAlias: Bool {
+        !viewModel.recipientAlias.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    private var sheetVisible: Bool {
+        viewModel.step == "confirm" || viewModel.step == "sending"
+            || viewModel.step == "detail" || viewModel.step == "failed"
+    }
 
     var body: some View {
-        ModalContainerView(isVisible: $viewModel.visible) { animateOut in
-            VStack(spacing: 0) {
-                ZStack {
-                    switch viewModel.step {
-                    case "confirm", "sending":
-                        confirmView(animateOut: animateOut)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .move(edge: .leading).combined(with: .opacity)
-                            ))
-                    case "success":
-                        EmptyView()
-                    case "failed":
-                        failedView
-                            .transition(.opacity)
-                    default:
-                        amountView(animateOut: animateOut)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .leading).combined(with: .opacity),
-                                removal: .move(edge: .trailing).combined(with: .opacity)
-                            ))
+        ZStack {
+            mainContent
+
+            // Confirm / sending / detail / failed — a floating custom overlay
+            // (not a system `.sheet`: on iOS 26 a `.sheet` keeps a Liquid-Glass
+            // platter a clear background can't suppress). Drawn over a dimmed
+            // scrim; the amount screen stays visible behind it.
+            if sheetVisible {
+                Color.black.opacity(0.6 * (1 - min(dragOffset / 500, 0.6)))
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                    .onTapGesture {
+                        if viewModel.step == "confirm" { onBack?() }
                     }
+
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    sheetCard
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 12)
+                        .offset(y: dragOffset)
+                        .gesture(sheetDismissDrag)
                 }
-                .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: sheetVisible)
+        .opacity(viewModel.visible ? 1 : 0)
+        .allowsHitTesting(viewModel.visible)
+        .colorScheme(.dark)
+        .disableScrollViewTouchDelay()
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                if viewModel.step == "amount" {
+                    amountText = viewModel.amount
+                    isAmountFocused = true
+                }
+            } else {
+                isAmountFocused = false
+                amountText = ""
+                dateLabel = ""
             }
         }
         .onChange(of: viewModel.step) { newStep in
+            guard viewModel.visible else { return }
             if newStep == "amount" {
-                amountText = "0"
-            } else if newStep == "confirm" && !viewModel.amount.isEmpty {
+                // Fresh entry (initiate clears amount) or back-from-confirm
+                // (amount preserved) — restore from the hook's amount.
                 amountText = viewModel.amount
             }
-        }
-    }
-
-    // MARK: - Amount
-
-    private func amountView(animateOut: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            ScreenNavBar(title: "Withdraw", onLeading: dismissBack(animateOut: animateOut))
-                .padding(.horizontal, 16)
-
-            Spacer().frame(height: 16)
-
-            recipientHeader
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
-
-            amountCard
-                .padding(.horizontal, 24)
-
-            Spacer()
-
-            continueButton
-                .padding(.horizontal, 24)
-                .padding(.bottom, 12)
-
-            NumpadView(amountText: $amountText)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
-        }
-    }
-
-    private var recipientHeader: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 8) {
-                provenanceBadge
-                Text(displayLabel)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-            }
-            if !viewModel.recipientAlias.isEmpty {
-                Text(displayRecipient)
-                    .font(.system(size: 12, weight: .regular, design: .monospaced))
-                    .foregroundColor(AppTheme.secondaryText)
+            isAmountFocused = (newStep == "amount")
+            if (newStep == "confirm" || newStep == "detail") && dateLabel.isEmpty {
+                dateLabel = Self.formattedNow()
             }
         }
-        .frame(maxWidth: .infinity)
+        .onChange(of: sheetVisible) { shown in
+            if shown { dragOffset = 0 }
+        }
     }
 
-    private var amountCard: some View {
-        VStack(spacing: 8) {
-            Text("\(formatDisplayAmount(amountText)) \(viewModel.tokenSymbol)")
-                .font(.system(size: 48, weight: .semibold))
-                .foregroundColor(.white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-
-            HStack(spacing: 8) {
-                Text("Balance: \(viewModel.balanceDisplay)")
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
-
-                if viewModel.balanceRaw > 0 {
-                    Button(action: {
-                        // Set amount to full balance. Trim trailing zeros for display.
-                        let raw = viewModel.balanceRaw
-                        if raw == floor(raw) {
-                            amountText = String(Int(raw))
-                        } else {
-                            amountText = String(format: "%g", raw)
-                        }
-                    }) {
-                        Text("Max")
-                            .font(.appMicro)
-                            .foregroundColor(.white)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 2)
-                            .background(Capsule().fill(Color.white.opacity(0.15)))
+    /// Swipe-to-dismiss for the overlay. Only `confirm` (→ back to amount) and
+    /// `detail` (→ dismiss) are dismissible; `sending` is locked so a prove
+    /// can't be torn off, `failed` flows through its CTAs.
+    private var sheetDismissDrag: some Gesture {
+        DragGesture()
+            .onChanged { value in
+                guard viewModel.step == "confirm" || viewModel.step == "detail" else { return }
+                dragOffset = max(0, value.translation.height)
+            }
+            .onEnded { value in
+                guard viewModel.step == "confirm" || viewModel.step == "detail" else { return }
+                let dismissed = value.translation.height > 140
+                    || value.predictedEndTranslation.height > 320
+                if dismissed {
+                    if viewModel.step == "confirm" { onBack?() } else { onDone?() }
+                } else {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        dragOffset = 0
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Use full balance")
                 }
             }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-        .background(
-            LinearGradient(
-                colors: [AppTheme.cardGradientStart.opacity(0.15), AppTheme.cardGradientEnd.opacity(0.15)],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
-    private var continueButton: some View {
-        Button(action: {
-            guard amountIsValid else { return }
-            onAmountEntered?(amountText)
-        }) {
-            Text("Continue")
-                .font(.appSectionHead)
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(amountIsValid ? AppTheme.purpleCyanGradient : LinearGradient(
-                    colors: [Color.white.opacity(0.12), Color.white.opacity(0.12)],
-                    startPoint: .leading, endPoint: .trailing
-                ))
-                .clipShape(Capsule())
-        }
-        .disabled(!amountIsValid)
-        .opacity(amountIsValid ? 1.0 : 0.5)
-        .buttonStyle(ScaleButtonStyle())
-    }
+    // MARK: - Main content (amount step)
 
-    // MARK: - Confirm
-
-    private func confirmView(animateOut: @escaping () -> Void) -> some View {
-        ZStack {
-            completedFormBackground(animateOut: animateOut)
-                .opacity(0.28)
-
-            Color.black
-                .opacity(0.72)
-                .ignoresSafeArea()
-
-            VStack {
-                Spacer()
-                withdrawConfirmationSheet(animateOut: animateOut)
-            }
-            .ignoresSafeArea(edges: .bottom)
-        }
-    }
-
-    private func completedFormBackground(animateOut: @escaping () -> Void) -> some View {
-        ZStack {
+    private var mainContent: some View {
+        ZStack(alignment: .top) {
             AuroraBackground()
 
-            VStack(spacing: 0) {
-                ScreenNavBar(
-                    title: "Onchain Withdraw",
-                    onLeading: dismissBack(animateOut: animateOut),
-                    trailing: {
-                        GlassCircleButton(action: {}, accessibilityLabel: "Help") {
-                            Image(systemName: "questionmark.circle")
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(AppTheme.cyanAccent)
-                        }
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 12) {
+                    balanceMaxRow
+                    amountCard
+                    if isOverspent {
+                        Text("You don't have enough balance.")
+                            .font(.appBodySmall)
+                            .foregroundColor(AppTheme.accentPink)
+                            .frame(maxWidth: .infinity, alignment: .center)
                     }
-                )
-                .padding(.horizontal, 16)
-
-                VStack(spacing: 24) {
-                    readonlyField(label: "Network", value: "Ethereum(ERC20)", trailingSystemName: "lock.fill")
-                    readonlyAddressField
-                    readonlyAmountField
+                    tokenNetworkCard
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 44)
+                .padding(.top, 104)
+            }
+            .scrollDismissesKeyboardCompat(.immediately)
+            .contentShape(Rectangle())
+            .onTapGesture { dismissKeyboard() }
+            .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
 
-                Spacer()
+            topBar
+        }
+    }
 
-                VStack(spacing: 24) {
-                    Divider().background(Color.white.opacity(0.14))
-                    VStack(spacing: 8) {
-                        confirmationDetailRow(label: "Estimated time", value: etaDisplay)
-                        confirmationDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
-                    }
+    // MARK: - Top bar (recipient header)
+
+    private var topBar: some View {
+        ZStack {
+            recipientTitle
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 64)
+
+            HStack {
+                GlassCircleButton(
+                    action: {
+                        isAmountFocused = false
+                        onBack?()
+                    },
+                    accessibilityLabel: "Back"
+                ) {
+                    BackArrowShape()
+                        .fill(Color.white)
+                        .frame(width: 13, height: 11.25)
                 }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 104)
+                Spacer(minLength: 0)
+                recipientWalletIcon
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(alignment: .top) {
+            AuroraTopBarBackdrop(maskFadeStart: 0.5)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
+    }
+
+    private var recipientTitle: some View {
+        VStack(spacing: 2) {
+            Text(displayLabel)
+                .font(.scaledSen(18, weight: .semibold))
+                .foregroundStyle(AppTheme.titleTextGradient)
+                .lineLimit(1)
+            if hasAlias {
+                Text(displayRecipient)
+                    .font(.scaledSen(12, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
+                    .lineLimit(1)
             }
         }
     }
 
-    private var readonlyAddressField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Address")
-                .font(.appBody)
-                .foregroundColor(AppTheme.secondaryText)
+    /// 44pt purple→cyan gradient circle + a white wallet-line glyph (Figma
+    /// 7458-5366 trailing icon — generic, not the wallet's brand logo).
+    private var recipientWalletIcon: some View {
+        ZStack {
+            Circle()
+                .fill(AppTheme.purpleCyanGradient)
+                .frame(width: 44, height: 44)
+            Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                .renderingMode(.template)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 20, height: 20)
+                .foregroundColor(.white)
+        }
+        .shadow(color: .black.opacity(0.1), radius: 11.99)
+        .accessibilityHidden(true)
+    }
 
-            HStack {
-                highlightedAddress(viewModel.recipientAddress, size: 14)
-                Spacer()
-                ScanIconShape()
-                    .fill(AppTheme.primaryText)
-                    .frame(width: 18, height: 18)
+    // MARK: - Amount card + balance + Token/Network
+
+    /// `Balance: $X` (left) + `MAX` (right).
+    private var balanceMaxRow: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                Text("Balance:")
+                Text(formattedBalance)
             }
-            .withdrawReadonlyChrome()
+            .font(.scaledSen(12, weight: .medium))
+            .foregroundColor(AppTheme.secondaryText)
+
+            Spacer(minLength: 8)
+
+            Button(action: fillMax) {
+                Text("MAX")
+                    .font(.scaledSen(12, weight: .medium))
+                    .foregroundColor(AppTheme.primaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Use maximum balance")
         }
     }
 
-    private var readonlyAmountField: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private var formattedBalance: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.maximumFractionDigits =
+            viewModel.balanceRaw.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 2
+        return formatter.string(from: NSNumber(value: viewModel.balanceRaw)) ?? "$0"
+    }
+
+    private func fillMax() {
+        let bal = viewModel.balanceRaw
+        guard bal > 0 else { return }
+        amountText = bal == bal.rounded() ? String(Int(bal)) : String(bal)
+        isAmountFocused = true
+    }
+
+    /// Glass card: a "Send ↗" pill over a large signless `$amount`.
+    private var amountCard: some View {
+        VStack(spacing: 12) {
+            LiquidGlassPill(
+                label: "Send",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                ),
+                foreground: .white,
+                fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                labelTracking: -0.11,
+                shadowRadius: 10.9
+            )
+
+            amountField
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.1))
+        )
+        .shadow(color: .black.opacity(0.05), radius: 11.2)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if viewModel.step == "amount" { isAmountFocused = true }
+        }
+    }
+
+    private var amountField: some View {
+        HStack(spacing: 0) {
+            Text("$")
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
+                    .opacity(isAmountFocused ? 0 : 1)
+
+                TextField("0", text: $amountText)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.leading)
+                    .focused($isAmountFocused)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .opacity(isAmountFocused ? 1 : 0)
+                    .disabled(viewModel.step != "amount")
+            }
+        }
+        .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+        .foregroundColor(amountColor)
+        .tint(AppTheme.purpleAccent)
+        .lineLimit(1)
+    }
+
+    private var amountColor: Color {
+        if amountText.isEmpty { return AppTheme.secondaryText }
+        return isOverspent ? AppTheme.accentPink : AppTheme.primaryText
+    }
+
+    /// Token (USDC) + Network (Ethereum ERC20) rows — a separate hairline card
+    /// below the amount card (Figma 7585-9132). Reused verbatim on the confirm
+    /// + detail sheets.
+    private var tokenNetworkCard: some View {
+        VStack(spacing: 20) {
             HStack {
-                Text("Amount")
-                    .font(.appBody)
+                Text("Token")
+                    .font(.scaledSen(14, weight: .regular))
                     .foregroundColor(AppTheme.secondaryText)
                 Spacer()
-                Text("Balance: \(viewModel.balanceDisplay)")
-                    .font(.appBody)
+                HStack(spacing: 6) {
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                    Text(viewModel.tokenSymbol)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            }
+            HStack {
+                Text("Network")
+                    .font(.scaledSen(14, weight: .regular))
                     .foregroundColor(AppTheme.secondaryText)
+                Spacer()
+                HStack(spacing: 6) {
+                    Image("eth-network-icon", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                    Text(networkDisplay)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.primaryText)
+                }
+            }
+        }
+        .padding(24)
+        .background(hairlineCardBackground)
+    }
+
+    // MARK: - Bottom bar (CTA + chips)
+
+    private var bottomBar: some View {
+        VStack(spacing: 12) {
+            PrimaryGradientButton(title: "Send money", isDisabled: !canSubmit) {
+                guard canSubmit else { return }
+                // Overspend: the CTA stays an active gradient per Figma but
+                // tapping doesn't proceed — the helper above explains why.
+                guard !isOverspent else { return }
+                isAmountFocused = false
+                onAmountEntered?(amountText)
             }
 
-            HStack {
-                Text(viewModel.amount)
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                Spacer()
-                Text("Max")
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
+            AmountChipRow(values: [10, 25, 50, 250], glass: true) { value in
+                amountText = String(value)
+                DispatchQueue.main.async { isAmountFocused = true }
             }
-            .withdrawReadonlyChrome(isFocused: true)
+            .opacity(isAmountFocused ? 1 : 0)
+            .allowsHitTesting(isAmountFocused)
+            .frame(height: isAmountFocused ? nil : 0, alignment: .top)
+            .clipped()
+        }
+        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
+        .padding(.horizontal, 24)
+        .padding(.top, 12)
+        .padding(.bottom, isAmountFocused ? 16 : 12)
+        .contentShape(Rectangle())
+        .onTapGesture {}
+        .background(alignment: .bottom) {
+            TopRoundedRectangle(radius: 24)
+                .fill(AppTheme.background)
+                .opacity(isAmountFocused ? 1 : 0)
+                .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
         }
     }
 
-    private func readonlyField(
-        label: String,
-        value: String,
-        trailingSystemName: String
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label)
-                .font(.appBody)
-                .foregroundColor(AppTheme.secondaryText)
-            HStack {
-                Text(value)
-                    .font(.appCardTitleMedium)
-                    .foregroundColor(AppTheme.primaryText)
-                Spacer()
-                Image(systemName: trailingSystemName)
-                    .font(.appBody)
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-            .withdrawReadonlyChrome()
+    // MARK: - Overlay sheet (confirm / sending / detail / failed)
+
+    @ViewBuilder
+    private var sheetCard: some View {
+        switch viewModel.step {
+        case "detail":
+            detailSheet
+        case "failed":
+            failedSheet
+        default:
+            confirmSheet
         }
     }
 
-    private func withdrawConfirmationSheet(animateOut: @escaping () -> Void) -> some View {
-        VStack(spacing: 32) {
-            // the X (close) button drives the cancel
-            // surface during the `sending` step. `dismissBack` fires
-            // `onBack`, which the TS layer routes through `handleWithdrawBack`
-            // — during `sending`, that calls `withdrawFlow.cancel()` which
-            // calls `wallet.requestLocalCancel` (abort, not park). On
-            // `aborted-local`, the modal returns to `confirm` immediately
-            // with state intact while BB native drains out-of-band.
-            ConfirmationSheetHeader(title: "Withdraw confirmation") {
-                dismissBack(animateOut: animateOut)()
+    // Confirm (7585-9420) + sending (7585-9570): one card; the CTA morphs from
+    // "Confirm & Send" to the gradient "Cancel (Ns)" undo window.
+    private var confirmSheet: some View {
+        let sending = viewModel.step == "sending"
+        return VStack(spacing: 24) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            sheetHeader(title: "Confirm details", backDisabled: sending) { onBack?() }
+
+            VStack(spacing: 16) {
+                sendToCard
+                VStack(spacing: 20) {
+                    detailRow("Date", dateLabel)
+                    detailRow("Fees", "Free")
+                    detailRow("Estimated time", etaDisplay)
+                    Divider().background(Color.white.opacity(0.1))
+                    detailRow("Amount", formattedAmount, emphasized: true)
+                }
+                .padding(24)
+                .background(hairlineCardBackground)
+                tokenNetworkCard
             }
 
-            VStack(spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    ConfirmationSheetSectionLabel("From")
-                    ConfirmationSheetPartyCard(
-                        name: viewModel.currentUserName,
-                        handle: viewModel.currentUserHandle,
-                        trailingText: "-\(currencyAmount)"
-                    ) {
-                        currentUserAvatar
-                    }
-
-                    ConfirmationSheetSectionLabel("To")
-                    ConfirmationSheetPartyCard(
-                        name: displayLabel.isEmpty ? "External Wallet" : displayLabel,
-                        handle: compactAddress(viewModel.recipientAddress),
-                        trailingText: "+\(currencyAmount)",
-                        trailingSubtitle: viewModel.tokenSymbol,
-                        showsTrailingTokenIcon: true
-                    ) {
-                        WalletFallbackIcon()
-                            .frame(width: 44, height: 44)
-                    }
-                }
-
-                Divider().background(Color.white.opacity(0.14))
-
-                VStack(spacing: 8) {
-                    ConfirmationSheetDetailRow(label: "Estimated time", value: etaDisplay)
-                    ConfirmationSheetDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
-                }
-
-                confirmButton
-
-                // Smoke-feedback round-1: explicit Cancel affordance during
-                // sending. Fires `onRequestLocalCancel` directly (NOT
-                // `dismissBack`) so the modal stays mounted while React's
-                // `withdrawFlow.cancel()` aborts the prove and returns the
-                // step to `confirm` with inputs intact. The previous wiring
-                // called `dismissBack` which animated the modal out and
-                // dropped the user back to home.
-                //
-                // Visibility no longer gates on `provingStage` (the prop is
-                // removed). Cancel is reachable for the entire `sending`
-                // window from Confirm tap through txHash resolution.
-                //
-                // 2026-05-12 fix: always render the button (mirror the
-                // Confirm-button pattern at line 530) instead of inserting
-                // it conditionally. The ancestor
-                // `.animation(.spring, value: viewModel.step)` was animating
-                // the button's INSERTION over ~350-700ms, and SwiftUI's hit
-                // testing during the layout-in-flux window dropped the
-                // user's first 1-4 taps before the button settled.
-                // `.allowsHitTesting` and `.disabled` decouple tap
-                // availability from the opacity transition — taps register
-                // the moment `step` flips to "sending", before any fade-in
-                // animation. `.frame(maxHeight:)` + `.clipped()` collapse
-                // the layout slot so non-sending screens don't show an
-                // empty placeholder.
-                Button(action: {
-                    if viewModel.step != "sending" { return }
-                    onRequestLocalCancel?()
-                }) {
-                    Text("Cancel")
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 14)
-                        .background(
-                            Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
-                        )
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .opacity(viewModel.step == "sending" ? 1.0 : 0.0)
-                .disabled(viewModel.step != "sending")
-                .allowsHitTesting(viewModel.step == "sending")
-                .frame(height: viewModel.step == "sending" ? nil : 0)
-                .clipped()
-                // Opt this button out of the ancestor's
-                // `.animation(.spring, value: viewModel.step)` so the
-                // frame collapse / expand is INSTANT — otherwise the
-                // height animation 0 → intrinsic during the
-                // `confirm → sending` transition would reintroduce the
-                // tap-drop window the rest of this fix was meant to close.
-                .animation(nil, value: viewModel.step)
-                .accessibilityIdentifier("withdraw-cancel-during-sending")
+            if sending {
+                cancelWindowArea
+            } else {
+                PrimaryGradientButton(title: "Confirm & Send") { onConfirmTap?() }
             }
         }
         .padding(.horizontal, 24)
-        .padding(.top, 48)
-        .padding(.bottom, 48)
+        .padding(.bottom, 24)
         .frame(maxWidth: .infinity)
-        .background(AppTheme.background)
-        .clipShape(TopRoundedRectangle(radius: 24))
-        .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: -8)
+        .background(AppTheme.sheetSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .colorScheme(.dark)
+        .animation(.easeOut(duration: 0.2), value: viewModel.step)
+        .onAppear { if dateLabel.isEmpty { dateLabel = Self.formattedNow() } }
     }
 
-    private var currentUserAvatar: some View {
-        ZStack {
-            Circle()
-                .strokeBorder(Color.white, lineWidth: 1.7)
-                .frame(width: 44, height: 44)
-            Circle()
-                .fill(AppTheme.purpleCyanGradient)
-                .frame(width: 40, height: 40)
-            Text(String(viewModel.currentUserName.prefix(1)).uppercased())
-                .font(.appCardTitle)
-                .foregroundColor(.white)
-        }
-    }
+    // Sent-transfer detail (7585-9703 pending / 7585-9891 completed).
+    private var detailSheet: some View {
+        let status = viewModel.txStatus
+        return VStack(spacing: 16) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
 
-    private var currencyAmount: String {
-        guard let value = Double(viewModel.amount), value.isFinite else {
-            return "$\(viewModel.amount)"
-        }
-        return "$\(value.formatted(.number.precision(.fractionLength(2))))"
-    }
-
-    private var etaDisplay: String {
-        viewModel.etaText.isEmpty ? "~15 minutes" : viewModel.etaText
-    }
-
-    private func confirmationDetailRow(label: String, value: String) -> some View {
-        HStack {
-            Text(label)
-                .font(.appBody)
-                .foregroundColor(AppTheme.secondaryText)
-            Spacer()
-            Text(value)
-                .font(.appBodyMedium)
-                .foregroundColor(.white)
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var irreversibilityCallout: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.appBody)
-                .foregroundColor(Color(hex: "#F59E0B"))
-
-            Text("Once you confirm, your L2 balance is burned. Only the L1 delivery step can be retried if it fails.")
-                .font(.appCaptionMedium)
-                .foregroundColor(Color.white.opacity(0.85))
-                .lineLimit(nil)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(hex: "#F59E0B").opacity(0.10))
-        .overlay(
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color(hex: "#F59E0B").opacity(0.35), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .accessibilityLabel(
-            "Warning: once confirmed, your L2 balance is burned. Only the L1 delivery step can be retried if it fails."
-        )
-    }
-
-    private var confirmButton: some View {
-        let isSubmitting = viewModel.step == "sending"
-        return Button(action: {
-            // Synchronous same-frame guard: only fire onConfirmTap when in
-            // confirm state. The React-side `useWithdrawFlow.submit` has its
-            // own `inFlightRef` + step early-return that catches double-taps
-            // that slip through SwiftUI's render lag.
-            if viewModel.step != "confirm" { return }
-            onConfirmTap?()
-        }) {
-            HStack(spacing: 8) {
-                if isSubmitting {
-                    ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        .scaleEffect(0.8)
+            HStack {
+                GlassCircleButton(action: { onDone?() }, accessibilityLabel: "Close") {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
                 }
-                Text(isSubmitting ? "Submitting…" : "Confirm withdrawal")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(
-                Group {
-                    if isSubmitting {
-                        Color.white.opacity(0.1)
-                    } else {
-                        AppTheme.purpleCyanGradient
-                    }
-                }
-            )
-            .clipShape(Capsule())
-        }
-        .disabled(isSubmitting)
-        .opacity(isSubmitting ? 0.6 : 1.0)
-        .buttonStyle(ScaleButtonStyle())
-    }
-
-    // MARK: - Failed
-
-    private var failedView: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            ZStack {
-                Circle()
-                    .fill(Color(hex: "#EF4444"))
-                    .frame(width: 80, height: 80)
-                Image(systemName: "xmark")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(.white)
+                Spacer()
             }
 
-            VStack(spacing: 8) {
-                Text("Withdrawal failed")
-                    .font(.appTitleMedium)
+            VStack(spacing: 12) {
+                sentPill(status: status)
+                Text(formattedAmount)
+                    .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
                     .foregroundColor(.white)
-
-                if !viewModel.errorMessage.isEmpty {
-                    Text(viewModel.errorMessage)
-                        .font(.appBody)
-                        .foregroundColor(AppTheme.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.horizontal, 24)
-                }
+                    .strikethrough(status == "failed", color: .white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
             }
 
-            Spacer()
+            sendToCard
+
+            VStack(spacing: 20) {
+                detailRow("Date", dateLabel)
+                detailRow("Fees", "Free")
+                detailRow("Estimated time", etaDisplay)
+                Divider().background(Color.white.opacity(0.1))
+                statusRow(status: status)
+            }
+            .padding(24)
+            .background(hairlineCardBackground)
+
+            tokenNetworkCard
+
+            if status == "pending" {
+                destructiveCapsuleButton("Cancel transaction") { onRequestLocalCancel?() }
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.sheetSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .colorScheme(.dark)
+        .onAppear { if dateLabel.isEmpty { dateLabel = Self.formattedNow() } }
+    }
+
+    private var failedSheet: some View {
+        VStack(spacing: 20) {
+            SheetDragHandle(opacity: 0.35)
+                .padding(.top, 16)
+
+            sheetHeader(title: "Withdrawal failed", backDisabled: false) { onDone?() }
+
+            if !viewModel.errorMessage.isEmpty {
+                Text(viewModel.errorMessage)
+                    .font(.appBodySmall)
+                    .foregroundColor(AppTheme.accentPink)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10)
+                            .fill(AppTheme.pinkSurface)
+                    )
+            }
 
             VStack(spacing: 10) {
-                Button(action: { onRetry?() }) {
-                    Text("Try again")
-                        .font(.appSectionHead)
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(AppTheme.purpleCyanGradient)
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-
+                PrimaryGradientButton(title: "Try again") { onRetry?() }
                 Button(action: { onDone?() }) {
                     Text("Close")
                         .font(.appBodyMedium)
@@ -590,150 +566,283 @@ struct WithdrawFundsContentView: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.horizontal, 24)
-            .padding(.bottom, 40)
         }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.sheetSurface)
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .colorScheme(.dark)
     }
 
-    // MARK: - Shared
+    // MARK: - Sheet building blocks
 
-    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
-        return {
-            animateOut()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                onBack?()
+    /// Circular back/close chevron pinned top-left + centered title.
+    private func sheetHeader(
+        title: String,
+        backDisabled: Bool,
+        onLeading: @escaping () -> Void
+    ) -> some View {
+        ZStack {
+            Text(title)
+                .font(.appTitleSmall)
+                .tracking(0.3)
+                .foregroundColor(.white)
+                .frame(maxWidth: .infinity)
+
+            HStack {
+                GlassCircleButton(
+                    action: { if !backDisabled { onLeading() } },
+                    accessibilityLabel: "Back"
+                ) {
+                    BackArrowShape()
+                        .fill(Color.white)
+                        .frame(width: 13, height: 11.25)
+                }
+                .opacity(backDisabled ? 0.4 : 1)
+                Spacer(minLength: 0)
             }
         }
     }
 
-    private var provenanceBadge: some View {
-        let isDeposit = viewModel.recipientProvenance == "deposit-attested"
-        return HStack(spacing: 3) {
-            Image(systemName: isDeposit ? "checkmark.seal.fill" : "pin.fill")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(isDeposit ? Color(hex: "#22C55E") : Color(hex: "#F59E0B"))
-            Text(isDeposit ? "Linked" : "Saved")
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundColor(.white.opacity(0.9))
+    /// "Send to" + truncated address — purple→cyan gradient border.
+    private var sendToCard: some View {
+        HStack(spacing: 8) {
+            Text("Send to")
+                .font(.scaledSen(14, weight: .bold))
+                .foregroundColor(AppTheme.primaryText)
+            Spacer(minLength: 8)
+            Text(displayRecipient)
+                .font(.scaledSen(14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color.white.opacity(0.10)))
-        .accessibilityLabel(
-            isDeposit
-                ? "Linked wallet — previously proven by deposit"
-                : "Saved recipient — address you entered manually"
+        .padding(24)
+        .background(gradientBorderCardBackground)
+    }
+
+    /// The undo window — gradient button with a spinner + live "Cancel (Ns)"
+    /// countdown (Figma 7585-9570). Tapping it aborts the in-flight prove
+    /// off-chain via React's withdrawFlow.cancel().
+    private var cancelWindowArea: some View {
+        Button(action: { onRequestLocalCancel?() }) {
+            HStack(spacing: 12) {
+                RotatingSpinnerIcon(size: 24, color: .white)
+                Spacer(minLength: 0)
+                Text("Cancel (\(viewModel.cancelCountdown)s)")
+                    .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                    .foregroundColor(.white)
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 24, height: 24)
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(AppTheme.purpleCyanGradient)
+            .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("withdraw-cancel-window")
+        .accessibilityLabel("Cancel withdrawal, \(viewModel.cancelCountdown) seconds remaining")
+    }
+
+    private func sentPill(status: String) -> some View {
+        let pink = status == "failed"
+        return LiquidGlassPill(
+            label: "Sent",
+            icon: "",
+            customIcon: AnyView(
+                ShareForwardFillIconShape()
+                    .fill(pink ? AppTheme.accentPink : Color.white)
+                    .frame(width: 12, height: 12)
+            ),
+            foreground: pink ? AppTheme.accentPink : .white,
+            fallbackFill: pink ? AppTheme.accentPink.opacity(0.03) : Color(hex: "#FDFDFD").opacity(0.03)
         )
     }
 
-    private func confirmDetailCard<Content: View>(
-        label: String,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(label)
-                .font(.appCaptionMedium)
+    @ViewBuilder
+    private func statusRow(status: String) -> some View {
+        HStack {
+            Text("Status")
+                .font(.scaledSen(14, weight: .regular))
                 .foregroundColor(AppTheme.secondaryText)
-
-            content()
+            Spacer()
+            switch status {
+            case "completed":
+                HStack(spacing: 6) {
+                    Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
+                    Text("Completed")
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.accentGreen)
+                }
+            case "failed":
+                HStack(spacing: 6) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundColor(AppTheme.accentPink)
+                    Text("Failed")
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.accentPink)
+                }
+            default:
+                // pending — amber spinner + best-effort ETA ("3 minutes...").
+                HStack(spacing: 6) {
+                    RotatingSpinnerIcon(size: 8, color: AppTheme.accentGold)
+                    Text(viewModel.statusRemaining.isEmpty ? "Pending" : viewModel.statusRemaining)
+                        .font(.scaledSen(14, weight: .semibold))
+                        .foregroundColor(AppTheme.accentGold)
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
-        .cardContainer()
     }
-}
 
-private extension View {
-    func withdrawReadonlyChrome(isFocused: Bool = false) -> some View {
-        self
-            .padding(.horizontal, 12)
-            .padding(.vertical, 16)
-            .frame(maxWidth: .infinity)
-            .background(AppTheme.primaryText.opacity(0.05))
+    /// Centered destructive capsule (accent-pink 5% fill, white 10% hairline) —
+    /// "Cancel transaction" on the pending detail (Figma 7585-9703).
+    private func destructiveCapsuleButton(
+        _ label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(label)
+                .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
+                .foregroundColor(AppTheme.accentPink)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 16)
+                .background(
+                    Capsule()
+                        .fill(AppTheme.accentPink.opacity(0.05))
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
+                        )
+                )
+        }
+        .buttonStyle(ScaleButtonStyle())
+    }
+
+    private func detailRow(_ label: String, _ value: String, emphasized: Bool = false) -> some View {
+        HStack {
+            Text(label)
+                .font(.scaledSen(emphasized ? 16 : 14, weight: .regular))
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.scaledSen(emphasized ? 16 : 14, weight: .semibold))
+                .foregroundColor(AppTheme.primaryText)
+        }
+    }
+
+    private var hairlineCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
             .overlay(
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(
-                        isFocused ? AppTheme.secondaryText : AppTheme.secondaryText.opacity(0.15),
-                        lineWidth: 1
-                    )
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color.white.opacity(0.1), lineWidth: 1)
             )
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var gradientBorderCardBackground: some View {
+        RoundedRectangle(cornerRadius: 16)
+            .fill(Color.white.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(AppTheme.purpleCyanGradient, lineWidth: 1)
+            )
+    }
+
+    // MARK: - Helpers
+
+    private var etaDisplay: String {
+        viewModel.etaText.isEmpty ? "~15 minutes" : viewModel.etaText
+    }
+
+    private var formattedAmount: String {
+        let value = Double(viewModel.amount) ?? amountValue
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.minimumFractionDigits = value.rounded() == value ? 0 : 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? "$0"
+    }
+
+    private func dismissKeyboard() {
+        isAmountFocused = false
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil, from: nil, for: nil
+        )
+    }
+
+    private static func formattedNow() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return "Today, \(formatter.string(from: Date()))"
     }
 }
 
 // MARK: - Preview
 
-#Preview("Amount Step") {
+private func makeWithdrawVM(step: String) -> WithdrawFundsViewModel {
     let vm = WithdrawFundsViewModel()
     vm.visible = true
-    vm.step = "amount"
-    vm.recipientAddress = "0x1234567890abcdef1234567890abcdef12345678"
-    vm.recipientAlias = "Trezor"
-    vm.recipientProvenance = "deposit-attested"
-    vm.balanceDisplay = "500.00 USDC"
-    vm.balanceRaw = 500
-    vm.tokenSymbol = "USDC"
-    vm.etaText = "~15 minutes"
-    vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        WithdrawFundsContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onAmountEntered: { amt in print("amount_\(amt)") },
-            onConfirmTap: { print("confirm") },
-            onDone: { print("done") },
-            onRetry: { print("retry") }
-        )
-    }
-}
-
-#Preview("Confirm Step") {
-    let vm = WithdrawFundsViewModel()
-    vm.visible = true
-    vm.step = "confirm"
-    vm.recipientAddress = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-    vm.recipientAlias = "Cold Storage"
+    vm.step = step
+    vm.recipientAddress = "0x4a88F2C9b1E3aBcDeF0123456789C7b0E3d6A9f"
+    vm.recipientAlias = "Rainbow"
     vm.recipientProvenance = "saved-recipient"
-    vm.amount = "25"
-    vm.balanceDisplay = "500.00 USDC"
-    vm.balanceRaw = 500
+    vm.amount = "100"
+    vm.balanceDisplay = "$200"
+    vm.balanceRaw = 200
     vm.tokenSymbol = "USDC"
     vm.etaText = "~15 minutes"
-    vm.currentUserName = "Honk"
-    vm.currentUserHandle = "@honktheg00se"
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        WithdrawFundsContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onAmountEntered: { _ in },
-            onConfirmTap: { print("confirm") },
-            onDone: { print("done") },
-            onRetry: { print("retry") }
-        )
-    }
+    return vm
 }
 
-#Preview("Failed Step") {
-    let vm = WithdrawFundsViewModel()
-    vm.visible = true
-    vm.step = "failed"
-    vm.recipientAddress = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
-    vm.recipientAlias = "Cold Storage"
-    vm.amount = "25"
-    vm.errorMessage = "Network error: unable to reach the relayer. Please try again."
-    vm.tokenSymbol = "USDC"
-    return ZStack {
-        AppTheme.backgroundGradient.ignoresSafeArea()
-        WithdrawFundsContentView(
-            viewModel: vm,
-            onBack: { print("back") },
-            onAmountEntered: { _ in },
-            onConfirmTap: {},
-            onDone: { print("done") },
-            onRetry: { print("retry") }
-        )
-    }
+#Preview("Amount") {
+    WithdrawFundsContentView(
+        viewModel: makeWithdrawVM(step: "amount"),
+        onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
+        onDone: {}, onRetry: {}, onRequestLocalCancel: {}
+    )
+}
+
+#Preview("Confirm") {
+    WithdrawFundsContentView(
+        viewModel: makeWithdrawVM(step: "confirm"),
+        onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
+        onDone: {}, onRetry: {}, onRequestLocalCancel: {}
+    )
+}
+
+#Preview("Sending — Cancel window") {
+    let vm = makeWithdrawVM(step: "sending")
+    vm.cancelCountdown = 5
+    return WithdrawFundsContentView(
+        viewModel: vm,
+        onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
+        onDone: {}, onRetry: {}, onRequestLocalCancel: {}
+    )
+}
+
+#Preview("Detail — pending") {
+    let vm = makeWithdrawVM(step: "detail")
+    vm.txStatus = "pending"
+    vm.statusRemaining = "3 minutes..."
+    return WithdrawFundsContentView(
+        viewModel: vm,
+        onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
+        onDone: {}, onRetry: {}, onRequestLocalCancel: {}
+    )
+}
+
+#Preview("Detail — completed") {
+    let vm = makeWithdrawVM(step: "detail")
+    vm.txStatus = "completed"
+    return WithdrawFundsContentView(
+        viewModel: vm,
+        onBack: {}, onAmountEntered: { _ in }, onConfirmTap: {},
+        onDone: {}, onRetry: {}, onRequestLocalCancel: {}
+    )
 }

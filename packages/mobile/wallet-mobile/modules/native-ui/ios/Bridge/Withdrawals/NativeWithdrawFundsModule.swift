@@ -69,6 +69,23 @@ public class NativeWithdrawFundsModule: Module {
             Prop("currentUserHandle") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.currentUserHandle = value ?? "@" }
             }
+
+            // 5s undo window (Figma 7585-9570) — seconds remaining on the
+            // gradient "Cancel (Ns)" CTA.
+            Prop("cancelCountdown") { (view, value: Int?) in
+                DispatchQueue.main.async { view.viewModel.cancelCountdown = value ?? 0 }
+            }
+
+            // Sent-transfer detail status (Figma 7585-9703 / 7585-9891):
+            // "pending" | "completed" | "failed".
+            Prop("txStatus") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.txStatus = value ?? "pending" }
+            }
+
+            // Best-effort pending ETA text ("3 minutes...") on the detail Status row.
+            Prop("statusRemaining") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.statusRemaining = value ?? "" }
+            }
         }
     }
 }

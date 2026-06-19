@@ -1,34 +1,49 @@
 /**
  * Internal hook for <WithdrawFlowNative />. Owns every piece of state,
- * effect, and handler needed to drive the two underlying Expo views
- * (NativeAddressEntrySheetView + NativeWithdrawFundsView).
+ * effect, and handler needed to drive the underlying Expo views:
+ *   - NativeOnchainWithdrawView  — recipient picker (frame 02) + address form
+ *                                  (03/04)
+ *   - NativeReceiveWalletPickerView — reused for the "Connect your mobile
+ *                                  wallet" picker (frame 05); on the send side
+ *                                  tapping a wallet just routes to the manual
+ *                                  address form (live WalletConnect deferred)
+ *   - NativeWithdrawFundsView    — amount (08/09) → confirm (10) → sending
+ *                                  (11, 5s undo window) → detail (12/13) /
+ *                                  failed
  *
  * Kept private to the WithdrawFlow folder — the parent app surface only
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../platform/adapters"
+import { upsertSavedL1WalletContact } from "../../platform/bridge/l1WalletContacts"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { RELAYER_URL, RELAYER_HEADERS } from "../../config"
 import { useBottomSheet } from "../../contexts/BottomSheetContext"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
+import { WALLETS } from "../../wallet/wallets"
+import { COINBASE_WALLET_ID } from "../../utils/deposit/depositFlowHelpers"
+import type { WalletItemData } from "../../../modules/native-ui"
+
+// Mirror useReceiveFromEth's picker list shape (these two are local consts
+// there, not exported). Trust Wallet is dropped; a synthetic "Wallet Connect"
+// row is appended.
+const TRUST_WALLET_ID = "4622a2b2d6af1c9844944291e5e7351a6aa24cd7b23099efac1b2fd875da31a0"
+const WALLETCONNECT_ROW_ID = "walletconnect"
+
+/** Sent-transfer detail status (Figma 7585-9703 pending / 7585-9891 completed). */
+export type WithdrawTxStatus = "pending" | "completed" | "failed"
 
 export interface UseWithdrawIntegrationOptions {
   /** Current L2 balance in token units (USDC). Passed through to the amount screen. */
   balance: number
 }
 
-/**
- * Return shape — split into three conceptual groups:
- *   - `imperative` methods exposed to the parent via ref
- *   - `flow` state + view-facing handlers for rendering the two Expo views
- *   - `sheet` / view visibility booleans + title/subtitle copy for the address sheet
- */
 export interface UseWithdrawIntegrationResult {
   // Imperative API (the ref surface).
   openForLinkedWallet: (params: { address: string; alias?: string }) => void
@@ -36,34 +51,32 @@ export interface UseWithdrawIntegrationResult {
   retry: (handle: string) => void
   openExplorer: (hash: string) => void
 
-  // Address-entry sheet props.
+  // OnchainWithdraw (picker + form) props.
   onchainWithdrawVisible: boolean
-  addressSheetVisible: boolean
-  addressSheetTitle: string
-  addressSheetSubtitle: string
-  handleAddressSheetDismiss: () => void
-  handleAddressSheetSubmit: (event: { nativeEvent: { address: string; alias: string } }) => void
+  onchainStartMode: "recent" | "form"
+  prefillAddress: string
+  prefillAlias: string
+  prefillProvenance: "deposit-attested" | "saved-recipient"
   handleOnchainWithdrawBack: () => void
   handleOnchainWithdrawSubmit: (event: {
     nativeEvent: {
       address: string
       alias: string
-      amount: string
       provenance: "deposit-attested" | "saved-recipient"
     }
   }) => void
+  handleConnectWallet: () => void
 
-  // OnchainWithdraw prefill — non-empty address makes the screen land in
-  // `.form` mode with the recipient pre-populated. Driven by the chat-bubble
-  // Withdraw entry path (`openForLinkedWallet`); cleared when the screen
-  // closes so subsequent `openSendToL1` entries land in `.recent`.
-  prefillAddress: string
-  prefillAlias: string
-  prefillProvenance: "deposit-attested" | "saved-recipient"
+  // Wallet picker (frame 05, reused ReceiveWalletPicker) props.
+  walletPickerVisible: boolean
+  walletPickerItems: WalletItemData[]
+  handleWalletPickerTap: (event: { nativeEvent: { id: string } }) => void
+  handleWalletPickerBack: () => void
 
-  // Withdraw funds screen props (view spread).
+  // WithdrawFunds screen props (view spread).
   withdrawFundsVisible: boolean
   withdrawFlow: UseWithdrawFlowResult
+  txStatus: WithdrawTxStatus
   handleWithdrawBack: () => void
   handleWithdrawAmountEntered: (event: { nativeEvent: { amount: string } }) => void
   handleWithdrawConfirm: () => void
@@ -77,21 +90,25 @@ export function useWithdrawIntegration(
   const { setTabBarHidden } = useBottomSheet()
   const withdrawFlow = useWithdrawFlow()
 
-  const [addressSheetVisible, setAddressSheetVisible] = useState(false)
   const [onchainWithdrawVisible, setOnchainWithdrawVisibleRaw] = useState(false)
-  const [addressSheetTitle] = useState("Withdraw to L1")
-  const [addressSheetSubtitle] = useState("")
+  const [walletPickerVisible, setWalletPickerVisibleRaw] = useState(false)
   const [withdrawFundsVisible, setWithdrawFundsVisibleRaw] = useState(false)
 
-  // Prefill state for the OnchainWithdraw screen. Set by `openForLinkedWallet`
-  // so the screen lands in `.form` mode with the linked wallet's address
-  // already populated; cleared on every exit (back/submit) so `openSendToL1`
-  // continues to land in `.recent`.
+  // Landing mode for the OnchainWithdraw screen: "recent" (the picker, default
+  // for the "To an Ethereum address" entry) or "form" (chat-bubble entry with
+  // a prefilled address, or the connect-mobile-wallet entry with a prefilled
+  // wallet name).
+  const [onchainStartMode, setOnchainStartMode] = useState<"recent" | "form">("recent")
+
+  // Prefill applied when OnchainWithdraw lands in `.form`.
   const [prefillAddress, setPrefillAddress] = useState("")
   const [prefillAlias, setPrefillAlias] = useState("")
   const [prefillProvenance, setPrefillProvenance] = useState<
     "deposit-attested" | "saved-recipient"
   >("deposit-attested")
+
+  // Live sent-transfer detail status, fed from WithdrawalStorage (frames 12/13).
+  const [txStatus, setTxStatus] = useState<WithdrawTxStatus>("pending")
 
   const clearPrefill = useCallback(() => {
     setPrefillAddress("")
@@ -99,8 +116,7 @@ export function useWithdrawIntegration(
     setPrefillProvenance("deposit-attested")
   }, [])
 
-  // Hide the tab bar whenever the full-screen withdraw flow is up. Mirrors
-  // the pattern the parent uses for its other modal views.
+  // Hide the tab bar whenever a full-screen withdraw surface is up.
   const setWithdrawFundsVisible = useCallback(
     (visible: boolean) => {
       setWithdrawFundsVisibleRaw(visible)
@@ -108,7 +124,6 @@ export function useWithdrawIntegration(
     },
     [setTabBarHidden],
   )
-
   const setOnchainWithdrawVisible = useCallback(
     (visible: boolean) => {
       setOnchainWithdrawVisibleRaw(visible)
@@ -116,11 +131,67 @@ export function useWithdrawIntegration(
     },
     [setTabBarHidden],
   )
+  const setWalletPickerVisible = useCallback(
+    (visible: boolean) => {
+      setWalletPickerVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
-  // Bridge bootstrap + resume happens in app/_layout.tsx post-PXE-init so a
-  // cold launch straight to the Activity tab still picks up stalled work
-  // (this component mounts only inside HomeWithAccount). No hook-level
-  // resume is needed here any longer.
+  // ── Wallet picker list (frame 05) — mirrors useReceiveFromEth.walletsForUI ──
+
+  const walletPickerItems = useMemo<WalletItemData[]>(() => {
+    const named: WalletItemData[] = WALLETS.filter((w) => w.id !== TRUST_WALLET_ID).map((w) => ({
+      id: w.id,
+      name: w.name,
+      imageUrl: w.image_url,
+      isConnected: false,
+      isRecent: false,
+      // Coinbase's WalletConnect-CDN logo is a solid-blue placeholder — render
+      // the bundled Figma Coinbase mark instead.
+      ...(w.id === COINBASE_WALLET_ID ? { logoName: "wallet-coinbase" } : {}),
+    }))
+    return [
+      ...named,
+      {
+        id: WALLETCONNECT_ROW_ID,
+        name: "Wallet Connect",
+        isConnected: false,
+        isRecent: false,
+        logoName: "wallet-walletconnect",
+      },
+    ]
+  }, [])
+
+  const walletNameForId = useCallback((id: string): string => {
+    if (id === WALLETCONNECT_ROW_ID) return ""
+    return WALLETS.find((w) => w.id === id)?.name ?? ""
+  }, [])
+
+  // ── Detail status subscription (frames 12/13) ────────────────────────────
+  // While on the in-flow detail step, mirror the active WithdrawalRecord's
+  // phase onto txStatus (pending → completed/failed). The detached mining wait
+  // + WithdrawalTrackingService drive the phase forward; onListChanged fires on
+  // each transition. statusRemaining is a best-effort ETA fed from etaText at
+  // the view layer (no authoritative remaining-time source — see DESIGN §3.4).
+  useEffect(() => {
+    if (withdrawFlow.step !== "detail" || !withdrawFlow.activeKey) {
+      setTxStatus("pending")
+      return
+    }
+    const key = withdrawFlow.activeKey
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    const apply = () => {
+      const rec = store.get(key)
+      if (!rec) return
+      if (rec.phase === "done") setTxStatus("completed")
+      else if (rec.phase === "failed") setTxStatus("failed")
+      else setTxStatus("pending")
+    }
+    apply()
+    return store.onListChanged(apply)
+  }, [withdrawFlow.step, withdrawFlow.activeKey])
 
   // ── Imperative entry points ──────────────────────────────────────────────
 
@@ -130,30 +201,39 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
-      // Reset any in-flight withdraw state first so the OnchainWithdraw form
-      // starts clean. The actual `withdrawFlow.initiate(...)` call happens on
-      // submit (inside `handleOnchainWithdrawSubmit`) once the user enters an
-      // amount — the linked wallet's address travels via prefill props, not
-      // via withdrawFlow state. This keeps the OnchainWithdraw form path
-      // identical for chat-bubble vs `openSendToL1` entries.
       withdrawFlow.reset()
+      setWalletPickerVisible(false)
+      setWithdrawFundsVisible(false)
+      // Set the form-landing props (startMode + prefill) in this commit, then
+      // flip `visible` on the next frame so they reach the native VM first.
+      // OnchainWithdraw's `.onChange(visible)` reads prefillAddress/prefillAlias
+      // to apply the form prefill; flipping `visible` in the same commit risks
+      // the Expo prop-ordering race (each Prop dispatches its own
+      // main-queue async with no inter-prop ordering guarantee). Mirrors the
+      // deferral in `handleWalletPickerTap`.
+      setOnchainStartMode("form")
       setPrefillAddress(getAddress(address))
       setPrefillAlias(alias ?? "")
       setPrefillProvenance("deposit-attested")
-      setAddressSheetVisible(false)
-      setWithdrawFundsVisible(false)
-      setOnchainWithdrawVisible(true)
+      requestAnimationFrame(() => setOnchainWithdrawVisible(true))
     },
-    [setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow],
+    [setOnchainWithdrawVisible, setWalletPickerVisible, setWithdrawFundsVisible, withdrawFlow],
   )
 
   const openSendToL1 = useCallback(() => {
-    setAddressSheetVisible(false)
+    setWalletPickerVisible(false)
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
     clearPrefill()
+    setOnchainStartMode("recent")
     setOnchainWithdrawVisible(true)
-  }, [clearPrefill, setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow])
+  }, [
+    clearPrefill,
+    setOnchainWithdrawVisible,
+    setWalletPickerVisible,
+    setWithdrawFundsVisible,
+    withdrawFlow,
+  ])
 
   const retry = useCallback(async (handle: string) => {
     try {
@@ -184,36 +264,13 @@ export function useWithdrawIntegration(
     })
   }, [])
 
-  // ── Address-entry sheet handlers ─────────────────────────────────────────
-
-  const handleAddressSheetDismiss = useCallback(() => {
-    setAddressSheetVisible(false)
-  }, [])
-
-  const handleAddressSheetSubmit = useCallback(
-    (event: { nativeEvent: { address: string; alias: string } }) => {
-      const raw = event.nativeEvent.address.trim()
-      if (!isAddress(raw)) {
-        Alert.alert("Invalid address", "Enter a valid L1 address to continue.")
-        return
-      }
-      const alias = event.nativeEvent.alias.trim()
-      withdrawFlow.initiate({
-        recipient: getAddress(raw),
-        recipientAlias: alias || undefined,
-        recipientProvenance: "saved-recipient",
-        tokenSymbol: "USDC",
-      })
-      setAddressSheetVisible(false)
-      setWithdrawFundsVisible(true)
-    },
-    [withdrawFlow, setWithdrawFundsVisible],
-  )
+  // ── OnchainWithdraw (picker + form) handlers ─────────────────────────────
 
   const handleOnchainWithdrawBack = useCallback(() => {
     setOnchainWithdrawVisible(false)
     withdrawFlow.reset()
     clearPrefill()
+    setOnchainStartMode("recent")
   }, [clearPrefill, setOnchainWithdrawVisible, withdrawFlow])
 
   const handleOnchainWithdrawSubmit = useCallback(
@@ -221,7 +278,6 @@ export function useWithdrawIntegration(
       nativeEvent: {
         address: string
         alias: string
-        amount: string
         provenance: "deposit-attested" | "saved-recipient"
       }
     }) => {
@@ -230,45 +286,68 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid address", "Enter a valid L1 address to continue.")
         return
       }
-      const amount = event.nativeEvent.amount.trim()
-      const parsed = Number(amount)
-      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > options.balance) {
-        Alert.alert("Invalid amount", "Enter an amount within your available balance.")
-        return
-      }
+      const checksummed = getAddress(raw)
       const alias = event.nativeEvent.alias.trim()
       withdrawFlow.initiate({
-        recipient: getAddress(raw),
+        recipient: checksummed,
         recipientAlias: alias || undefined,
         recipientProvenance: event.nativeEvent.provenance,
         tokenSymbol: "USDC",
       })
-      withdrawFlow.goToConfirm(amount)
+      // Persist the named recipient so it appears under "Recent" next time
+      // (the recentWithdrawWallets memo reads these l1WalletContacts). Only
+      // when the user actually named it.
+      if (alias) {
+        void upsertSavedL1WalletContact({ address: checksummed, name: alias })
+      }
+      // No amount here — WithdrawFunds lands on its `amount` step (initiate set
+      // step = "amount").
       setOnchainWithdrawVisible(false)
       setWithdrawFundsVisible(true)
       clearPrefill()
     },
-    [
-      clearPrefill,
-      options.balance,
-      setOnchainWithdrawVisible,
-      setWithdrawFundsVisible,
-      withdrawFlow,
-    ],
+    [clearPrefill, setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow],
   )
+
+  const handleConnectWallet = useCallback(() => {
+    // Open the reused wallet picker over the OnchainWithdraw screen (which
+    // stays mounted in `.recent` underneath).
+    setWalletPickerVisible(true)
+  }, [setWalletPickerVisible])
+
+  const handleWalletPickerTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      // Live WalletConnect is deferred — tapping a wallet routes to the manual
+      // address form with the wallet's name pre-filled (the user pastes the
+      // address). OnchainWithdraw stays mounted underneath; flip its startMode
+      // recent → form on the next frame so the prefillAlias prop lands first
+      // (avoids a startMode/alias prop-ordering race across the bridge).
+      const name = walletNameForId(event.nativeEvent.id)
+      setPrefillAddress("")
+      setPrefillAlias(name)
+      setPrefillProvenance("saved-recipient")
+      setWalletPickerVisible(false)
+      requestAnimationFrame(() => setOnchainStartMode("form"))
+    },
+    [walletNameForId, setWalletPickerVisible],
+  )
+
+  const handleWalletPickerBack = useCallback(() => {
+    // Dismiss the picker; OnchainWithdraw remains visible underneath in `.recent`.
+    setWalletPickerVisible(false)
+  }, [setWalletPickerVisible])
 
   // ── WithdrawFunds screen handlers ────────────────────────────────────────
 
-  // when the user taps Back during `sending`, route
-  // to `withdrawFlow.cancel()` (abort, not park). The hook calls
-  // `wallet.requestLocalCancel`; on `aborted-local`, it writes CANCELLED
-  // via the cross-store router and transitions through `cleaning-up`
-  // back to the confirm step. For non-sending steps (`amount`,
-  // `confirm`, `success`, `failed`), the legacy dismiss + reset
-  // semantics apply.
   const handleWithdrawBack = useCallback(() => {
     if (withdrawFlow.step === "sending") {
+      // 5s window Cancel → abort the in-flight prove off-chain.
       withdrawFlow.cancel()
+      return
+    }
+    if (withdrawFlow.step === "confirm") {
+      // Confirm-sheet back chevron → return to the amount step.
+      withdrawFlow.goToAmount()
       return
     }
     setWithdrawFundsVisible(false)
@@ -283,18 +362,14 @@ export function useWithdrawIntegration(
   )
 
   const handleWithdrawConfirm = useCallback(() => {
-    void withdrawFlow.submit()
+    // Open the 5s undo window + kick off the burn pipeline concurrently.
+    withdrawFlow.startWithdrawWithWindow()
   }, [withdrawFlow])
 
   const handleWithdrawDone = useCallback(() => {
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
   }, [setWithdrawFundsVisible, withdrawFlow])
-
-  useEffect(() => {
-    if (withdrawFlow.step !== "success") return
-    handleWithdrawDone()
-  }, [handleWithdrawDone, withdrawFlow.step])
 
   const handleWithdrawRetry = useCallback(() => {
     void withdrawFlow.retry()
@@ -307,20 +382,22 @@ export function useWithdrawIntegration(
     openExplorer,
 
     onchainWithdrawVisible,
-    addressSheetVisible,
-    addressSheetTitle,
-    addressSheetSubtitle,
-    handleAddressSheetDismiss,
-    handleAddressSheetSubmit,
-    handleOnchainWithdrawBack,
-    handleOnchainWithdrawSubmit,
-
+    onchainStartMode,
     prefillAddress,
     prefillAlias,
     prefillProvenance,
+    handleOnchainWithdrawBack,
+    handleOnchainWithdrawSubmit,
+    handleConnectWallet,
+
+    walletPickerVisible,
+    walletPickerItems,
+    handleWalletPickerTap,
+    handleWalletPickerBack,
 
     withdrawFundsVisible,
     withdrawFlow,
+    txStatus,
     handleWithdrawBack,
     handleWithdrawAmountEntered,
     handleWithdrawConfirm,
