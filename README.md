@@ -148,7 +148,7 @@ cd packages/backend
 pnpm run:deploy:testnet --sponsoredFpcAddress <addr>
 ```
 
-Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, emailRegistry,
+Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, oidcKeyRegistry,
 identityRegistry, paylink* contracts, obsidionAccountAlpha. Addresses are committed to
 `packages/backend/address-registry/deployed-contracts.json` and served by the local
 address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).

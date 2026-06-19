@@ -77,6 +77,13 @@ dotenv.config()
 
 const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
+type SandboxNitroDeployment = Awaited<
+  ReturnType<typeof import("@obsidion/l1-bridge").deployBridgeContractsWithRealNitro>
+>
+type SandboxLocalTeeSigner = Awaited<
+  ReturnType<typeof import("../bridge-relayer/src/tee/index.js").LocalTEESignerClient.fromEnv>
+>
+
 // Network defaults. Private-API RPC URLs (Alchemy, Infura) must come from env.
 const NETWORK_DEFAULTS = {
   sandbox: {
@@ -1002,7 +1009,7 @@ async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> 
     "// verbatim and only inert literals survive. Edit values via\n" +
     "// `pnpm tsx packages/backend/scripts/deploy.ts --network testnet\n" +
     "// --version <v> --recompilePaylinks` (or by redeploying USDC /\n" +
-    "// emailRegistry, which auto-triggers the same refresh).\n" +
+    "// oidcKeyRegistry, which auto-triggers the same refresh).\n" +
     "\n" +
     "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
     paylinkLines +
@@ -1176,11 +1183,11 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
  * await deployContracts({ network: Network.SANDBOX, version: "0.6.0" })
  *
  * @example
- * // Partial testnet deployment (email registry only)
+ * // Partial testnet deployment (OIDC key registry only)
  * await deployContracts({
  *   network: Network.TESTNET,
  *   version: "0.6.0",
- *   includes: ["emailRegistry"],
+ *   includes: ["oidcKeyRegistry"],
  *   adminSecretKey: Fr.fromString("0x..."),
  * })
  */
@@ -1384,7 +1391,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // If our sponsorFPC was previously deployed (registry has it), hydrate it on
   // the wallet so downstream `getDefaultSendOptions` returns
   // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
-  // (e.g. `--includes USDC,emailRegistry`) that skip Step D would leave the
+  // (e.g. `--includes assertedToken,oidcKeyRegistry`) that skip Step D would leave the
   // wallet thinking it has no fee payer and throw on every downstream tx.
   const existingSponsorFPC = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
   if (existingSponsorFPC) {
@@ -1961,6 +1968,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   let l1PortalAddress = options.portalAddress
   let l1TokenAddress: string | undefined
   let l1FactoryAddress: string | undefined
+  let sandboxNitroDeployment: SandboxNitroDeployment | undefined
+  let sandboxTeeSigner: SandboxLocalTeeSigner | undefined
 
   // Load existing L1 addresses from local registry file (the remote ContractService
   // registry may not have L1 addresses, so read directly from the JSON file).
@@ -2007,10 +2016,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           : process.env.L1_PRIVATE_KEY
       ) as `0x${string}`
       if (!l1PrivateKey) throw new Error("L1_PRIVATE_KEY env var is required for L1 deployment")
+      const normalizedL1PrivateKey = (
+        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
+      ) as `0x${string}`
 
-      const relayerAccount = privateKeyToAccount(
-        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`,
-      )
+      const relayerAccount = privateKeyToAccount(normalizedL1PrivateKey)
       const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
       const l1Wallet = createWalletClient({
         account: relayerAccount,
@@ -2019,18 +2029,48 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       if (isSandbox) {
-        const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
+        const { deployBridgeContractsWithRealNitro, mintTestTokens } = await import(
+          "@obsidion/l1-bridge"
+        )
+        const { LocalTEESignerClient } = await import("../bridge-relayer/src/tee/index.js")
+        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
 
         const nodeInfo = await node.getNodeInfo()
         const l1Addrs = nodeInfo.l1ContractAddresses
-
-        const l1Deployment = await deployBridgeContracts(l1Wallet as any, l1Public as any, {
-          registry: l1Addrs.registryAddress.toString() as `0x${string}`,
-          rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
-          inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
-          outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+        const draftBridgeContext = {
+          l1Portal: TeeEthAddress.ZERO,
+          l1ChainId: BigInt(l1ChainId),
+          l2Bridge: AztecAddress.ZERO,
           rollupVersion: BigInt(nodeInfo.rollupVersion),
-        })
+        }
+        sandboxTeeSigner = await LocalTEESignerClient.fromEnv(draftBridgeContext)
+        console.log(`   ✅ TEE signer loaded: ${sandboxTeeSigner.ethAddress.toString()}`)
+
+        const l1Block = await l1Public.getBlock()
+        const l1Deployment = await deployBridgeContractsWithRealNitro(
+          l1Wallet as any,
+          l1Public as any,
+          {
+            registry: l1Addrs.registryAddress.toString() as `0x${string}`,
+            rollup: l1Addrs.rollupAddress.toString() as `0x${string}`,
+            inbox: l1Addrs.inboxAddress.toString() as `0x${string}`,
+            outbox: l1Addrs.outboxAddress.toString() as `0x${string}`,
+            rollupVersion: BigInt(nodeInfo.rollupVersion),
+          },
+          {
+            pubKeyX: sandboxTeeSigner.publicKey.x,
+            pubKeyY: sandboxTeeSigner.publicKey.y,
+            ethAddress: sandboxTeeSigner.ethAddress,
+            encryptionPublicKey: sandboxTeeSigner.encryptionPublicKey,
+          },
+          {
+            relayerPrivateKey: normalizedL1PrivateKey,
+            l1Chain,
+            l1RpcUrl,
+            l1ChainTimestampMillis: Number(l1Block.timestamp) * 1000,
+          },
+        )
+        sandboxNitroDeployment = l1Deployment
 
         l1PortalAddress = l1Deployment.tokenPortal
         l1TokenAddress = l1Deployment.testToken
@@ -2219,20 +2259,29 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const { privateKeyToAccount } = await import("viem/accounts")
         const { foundry } = await import("viem/chains")
         const { initializePortal } = await import("@obsidion/l1-bridge")
+        const { createExtendedL1Client } = await import("@aztec/ethereum/client")
+        const {
+          LocalTEESignerClient,
+          assertTeeSignerApproved,
+          registerTeeSigner,
+        } = await import("../bridge-relayer/src/tee/index.js")
+        const { EthAddress: TeeEthAddress } = await import("@aztec/foundation/eth-address")
 
         const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ??
           process.env.L1_PRIVATE_KEY) as `0x${string}`
 
         if (_l1Key) {
-          const relayerAccount = privateKeyToAccount(
-            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`,
-          )
+          const normalizedL1Key = (
+            _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`
+          ) as `0x${string}`
+          const relayerAccount = privateKeyToAccount(normalizedL1Key)
           const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
           const l1Wallet = createWalletClient({
             account: relayerAccount,
             chain: foundry,
             transport: http(l1RpcUrl),
           })
+          let portalLinked = false
 
           // Check if portal is already initialized before calling initialize()
           const isInitialized = await l1Public.readContract({
@@ -2278,6 +2327,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                   10,
                 )}...), skipping`,
               )
+              portalLinked = true
             } else {
               console.error(
                 `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
@@ -2306,13 +2356,74 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
                 10,
               )}...)`,
             )
+            portalLinked = true
           }
+
+          if (portalLinked) {
+            const nodeInfo = await node.getNodeInfo()
+            const bridgeAddress = AztecAddress.fromString(l2BridgeAddress)
+            const bridgeContext = {
+              l1Portal: TeeEthAddress.fromString(l1PortalAddress),
+              l1ChainId: BigInt(l1ChainId),
+              l2Bridge: bridgeAddress,
+              rollupVersion: BigInt(nodeInfo.rollupVersion),
+            }
+            const reifiedSigner = (
+              sandboxTeeSigner ?? (await LocalTEESignerClient.fromEnv(bridgeContext))
+            ).withBridgeContext(bridgeContext)
+
+            if (sandboxNitroDeployment) {
+              console.log("\n📦 Step F3: Registering sandbox TEE signer on L1 + L2...")
+
+              const bridgeArtifact = await contractService.getArtifactForContract(
+                DEFAULT_CONTRACTS.assertedToken,
+              )
+              const ownFpcAddress = wallet.getOwnSponsorFPCAddress()
+              const teeFeePaymentMethod =
+                feePaymentMethod ??
+                (ownFpcAddress
+                  ? new ObsidionFeeJuicePaymentMethod(
+                      ownFpcAddress,
+                      GasSettings.fallback({
+                        maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+                      }),
+                    )
+                  : undefined)
+
+              await registerTeeSigner({
+                signer: reifiedSigner,
+                portal: sandboxNitroDeployment.portal,
+                fixture: sandboxNitroDeployment.fixture,
+                nitroValidatorAddress: sandboxNitroDeployment.nitroValidatorAddress,
+                l2BridgeAddress: bridgeAddress,
+                bridgeArtifact,
+                wallet,
+                relayerAccount: adminAccount as any,
+                l1Client: createExtendedL1Client([l1RpcUrl], normalizedL1Key, foundry),
+                network: Network.SANDBOX,
+                feePaymentMethod: teeFeePaymentMethod,
+              })
+              console.log(`   ✅ Sandbox TEE signer registered: ${reifiedSigner.ethAddress}`)
+            } else {
+              console.log("\n📦 Step F3: Verifying existing sandbox TEE signer approval...")
+            }
+
+            await assertTeeSignerApproved({
+              node,
+              l2BridgeAddress: bridgeAddress,
+              signer: reifiedSigner,
+            })
+          }
+        } else {
+          throw new Error(
+            "L1_PRIVATE_KEY_SANDBOX or L1_PRIVATE_KEY is required to initialize the " +
+              "sandbox portal and register the TEE signer.",
+          )
         }
       } catch (initErr) {
-        console.error(
-          `   ⚠️ Portal initialization failed:`,
-          initErr instanceof Error ? initErr.message : initErr,
-        )
+        const errorMsg = initErr instanceof Error ? initErr.message : String(initErr)
+        console.error(`   ❌ Portal initialization / TEE registration failed:`, errorMsg)
+        errors.push({ contractName: "teeSignerRegistration", error: errorMsg })
       }
     }
   }
@@ -2367,7 +2478,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       // Keep @obsidion/core/constants in sync. Without this, partial deploys
-      // that compile paylinks but don't trigger the USDC/emailRegistry
+      // that compile paylinks but don't trigger the USDC/oidcKeyRegistry
       // auto-refresh hook leave the snapshot stale.
       await refreshPaylinkClassIdSnapshot()
 

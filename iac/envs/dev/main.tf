@@ -44,7 +44,7 @@ locals {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
       DEPLOYER_PRIVATE_KEY = "Aztec contract deployer key"
       # Wired into the email-registry contract at deploy time. deploy.ts:1581
-      # throws if either is unset when `emailRegistry` is in scope.
+      # throws if either is unset when `oidcKeyRegistry` is in scope.
       GOOGLE_CLIENT_ID = "Google OAuth client ID — wired into the deployed email-registry contract"
       # ADMIN_SECRET_KEY + L1_RPC_URL come from /common/.
       # EMAIL_REGISTRY_URL is read from /compose/ by the deploy workflow (same

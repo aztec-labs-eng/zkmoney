@@ -8,6 +8,8 @@
  *   GET  /sweep/:jobId        - Poll sweep job status
  *   POST /withdraw            - Queue L2→L1 withdrawal job, returns jobId
  *   GET  /withdraw/:jobId     - Poll withdrawal job status
+ *   GET  /tee-signer/status   - Sandbox-only local TEE signer metadata
+ *   POST /tee-signer/rpc      - Sandbox-only local TEE signer RPC
  *
  * Environment Variables:
  *   RELAYER_PRIVATE_KEY - Relayer L1 private key (required)
@@ -31,6 +33,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { createLogger } from "@aztec/foundation/log"
 import { foundry, sepolia } from "viem/chains"
 import type { Address, Hex } from "viem"
@@ -44,11 +47,13 @@ import type { IRelayerStore } from "./src/db/IRelayerStore.js"
 import { createHealthRouter } from "./src/routes/health.js"
 import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
+import { createTeeSignerRouter } from "./src/routes/teeSigner.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { classifyTupleChange, resolveOxideProfileOverride } from "./src/tee/manifestRoll.js"
+import { assertTeeSignerApproved } from "./src/tee/index.js"
 import type { OxideEnvTuple } from "@obsidion/core/types"
 import {
   ContractService,
@@ -135,6 +140,7 @@ export function createApp(
   sweepQueue = new JobQueue(1, store),
   withdrawQueue = new JobQueue(50, store),
   feePaymentMethod?: any,
+  options: { exposeSandboxTeeSigner?: boolean } = {},
 ): Express {
   const app: Express = express()
 
@@ -156,6 +162,9 @@ export function createApp(
   app.use(createHealthRouter({ bridgeService }))
   app.use("/sweep", createSweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod }))
   app.use("/withdraw", createWithdrawRouter({ store, bridgeService, withdrawQueue }))
+  if (options.exposeSandboxTeeSigner) {
+    app.use("/tee-signer", createTeeSignerRouter({ bridgeService }))
+  }
 
   return app
 }
@@ -344,6 +353,15 @@ async function main() {
     registry: config.addressRegistryUrl ?? "(default)",
   })
 
+  if (config.network === Network.SANDBOX && L2_BRIDGE_ADDRESS) {
+    await assertTeeSignerApproved({
+      node: createAztecNodeClient(config.aztecNodeUrl),
+      l2BridgeAddress: L2_BRIDGE_ADDRESS,
+      signer: bridgeService.getTeeSigner(),
+      logger,
+    })
+  }
+
   // ── Queue setup ────────────────────────────────────────────────────────────
 
   // Default 1 (shared EOA). Clamped [1, 20] to prevent RPC quota exhaustion.
@@ -439,8 +457,20 @@ async function main() {
 
   // ── Mount full route surface (HTTP server already listening above) ────────
   app.use(createHealthRouter({ bridgeService }))
-  app.use("/sweep", createSweepRouter({ store, bridgeService, sweepQueue, feePaymentMethod: sponsoredFeePaymentMethod, isDraining }))
+  app.use(
+    "/sweep",
+    createSweepRouter({
+      store,
+      bridgeService,
+      sweepQueue,
+      feePaymentMethod: sponsoredFeePaymentMethod,
+      isDraining,
+    }),
+  )
   app.use("/withdraw", createWithdrawRouter({ store, bridgeService, withdrawQueue, isDraining }))
+  if (config.network === Network.SANDBOX) {
+    app.use("/tee-signer", createTeeSignerRouter({ bridgeService }))
+  }
 
   ready = true
   logger.info("Relayer ready — full route surface live")
@@ -452,6 +482,10 @@ async function main() {
   logger.info("  GET  /sweep/:jobId         - Poll sweep job")
   logger.info("  POST /withdraw             - Queue L2→L1 withdrawal job")
   logger.info("  GET  /withdraw/:jobId      - Poll withdrawal job")
+  if (config.network === Network.SANDBOX) {
+    logger.info("  GET  /tee-signer/status    - Sandbox TEE signer metadata")
+    logger.info("  POST /tee-signer/rpc       - Sandbox TEE signer RPC")
+  }
 
   // ── Graceful shutdown ──────────────────────────────────────────────────────
 

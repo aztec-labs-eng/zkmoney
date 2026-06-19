@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import {
   StyleSheet,
   Alert,
@@ -30,7 +30,9 @@ import {
   EncryptedStorageAdapter,
   PendingTxStore,
   TestAlphaAuthService,
-  type UseAssetOptions,
+  createOxideTeeSignerSource,
+  createSandboxTeeSignerSource,
+  type TeeSignerSource,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -108,6 +110,28 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const [pxeError, setPxeError] = useState<string | null>(null)
   const [pxeStage, setPxeStage] = useState<string>("Initializing wallet…")
   const pxeInitRef = useRef(false)
+
+  // Pick the TEE signer source for the active network and hand it to
+  // `useAsset` (which is environment-agnostic). Sandbox has no enclave/
+  // manifest, so it proxies the bridge-relayer's local dev signer; testnet/
+  // mainnet attest the enclave from the oxide manifest tuple. Memoised to a
+  // stable reference — `useAsset`'s connect effect re-runs when it changes.
+  const teeSignerSource = useMemo<TeeSignerSource | undefined>(() => {
+    if (NETWORK === Network.SANDBOX) {
+      return RELAYER_URL
+        ? createSandboxTeeSignerSource({ relayerUrl: RELAYER_URL, headers: RELAYER_HEADERS })
+        : undefined
+    }
+    return L1_RPC_URL
+      ? createOxideTeeSignerSource({
+          l1RpcUrl: L1_RPC_URL,
+          // Narrowed cast: mobile pulls `viem@2.47.12` while front-core targets
+          // `@aztec/viem@2.38.2`. `TARGET_CHAIN` is identical at runtime; the TS
+          // mismatch is the two `Chain` types from different node_modules copies.
+          l1Chain: TARGET_CHAIN as unknown as Parameters<typeof createOxideTeeSignerSource>[0]["l1Chain"],
+        })
+      : undefined
+  }, [])
 
   useEffect(() => {
     const initPXE = async () => {
@@ -322,21 +346,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         initialTokensToLoad: ["USDC"],
         relayerUrl: RELAYER_URL,
         relayerHeaders: RELAYER_HEADERS,
-        // The enclave URL is no longer an option: useAsset reads it from the
-        // oxide manifest tuple (ContractService.getOxideClient()) together
-        // with the portal — one atomic snapshot. With l1RpcUrl + l1Chain set
-        // and a tuple available, it background-connects a TeeSigner and fans
-        // it into TokenService + PaylinkService (via AssetContext). Sandbox
-        // has no manifest profile, so the connect is skipped there.
-        l1RpcUrl: L1_RPC_URL || undefined,
-        // Narrowed cast: mobile pulls `viem@2.47.12` while front-core
-        // targets `@aztec/viem@2.38.2`. `sepolia` is identical at runtime;
-        // the TS mismatch is the two `Chain` types coming from different
-        // copies in node_modules. Cast through `unknown` rather than
-        // `any` so a hypothetical future contract change in
-        // `UseAssetOptions.l1Chain` (e.g. shape requirement) still
-        // surfaces here at compile time.
-        l1Chain: TARGET_CHAIN as unknown as UseAssetOptions["l1Chain"],
+        // The hook background-connects this signer and fans it into
+        // TokenService + PaylinkService (via AssetContext). The source
+        // encapsulates the enclave-vs-sandbox decision (see above).
+        teeSignerSource,
       }}
     >
       <XmtpInboxReceiverDriverMount asyncStorage={asyncStorageAdapter} />

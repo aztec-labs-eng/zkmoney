@@ -11,6 +11,15 @@ echo "Starting backend services for $NETWORK..."
 echo "Backend dir: $BACKEND_DIR"
 echo ""
 
+# Backend services import compiled @obsidion/sdk → @obsidion/contracts dist output.
+CONTRACTS_DIST="$BACKEND_DIR/../contracts/dist/index.js"
+SDK_DIST="$BACKEND_DIR/../sdk/dist/index.js"
+if [ ! -f "$CONTRACTS_DIST" ] || [ ! -f "$SDK_DIST" ]; then
+  echo "Building @obsidion/sdk (missing compiled contracts/sdk dist)..."
+  (cd "$BACKEND_DIR" && pnpm build:sdk)
+  echo ""
+fi
+
 # 1. Start PostgreSQL
 echo "Starting PostgreSQL..."
 (cd "$BACKEND_DIR/email-registry" && docker compose up -d 2>/dev/null) || echo "  Docker not available or already running"
@@ -96,5 +105,3 @@ echo "Press Ctrl+C to stop all services"
 
 trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait
-
-

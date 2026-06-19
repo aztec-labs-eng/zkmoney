@@ -93,11 +93,11 @@ cd packages/backend
 # Deploy everything
 pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0
 
-# Deploy only email registry
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes emailRegistry
+# Deploy only OIDC key registry
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry
 
 # Force redeploy
-pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes emailRegistry --force
+pnpm exec tsx scripts/deploy.ts --network testnet --version 0.9.0 --includes oidcKeyRegistry --force
 ```
 
 Required env vars (`packages/backend/.env`) — see `.env.example` for the full contract:
