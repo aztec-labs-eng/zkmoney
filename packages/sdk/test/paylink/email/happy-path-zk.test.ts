@@ -36,7 +36,6 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -71,7 +70,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let oidcKeyRegistryService: OidcKeyRegistryService
   let resolveSpendMetadata: SpendMetadataResolver
@@ -158,10 +156,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     expect(jwkValid).toBe(true)
     expect(audValid).toBe(true)
 
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-    })
-
     const artifactJsonPath = resolve(
       __dirname,
       "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
@@ -215,7 +209,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
   })
 
   it("deposit → claim_zk (pre-generated zkJWT proof)", async () => {

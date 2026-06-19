@@ -11,9 +11,8 @@
  * relayer/holder indices with `SENDER_ACCOUNT_INDEX = 1` so the depositor
  * starts with funds.
  *
- * Note: PaylinkDirect uses the shared paylink_note lib with hardcoded
- * TOKEN_ADDRESS. We patch the lib with the sandbox-deployed token address,
- * recompile, and use the fresh artifact.
+ * The token is passed as a runtime deposit arg via the `token` field of the
+ * paylink init params.
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
@@ -25,7 +24,6 @@ import {
   waitForPaylinkDepositMined,
   getChainTimestamp,
 } from "../../utils"
-import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService } from "../../../src"
@@ -68,7 +66,6 @@ describe("PaylinkDirect: deposit flows", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let resolveSpendMetadata: SpendMetadataResolver
 
   beforeAll(async () => {
@@ -94,12 +91,6 @@ describe("PaylinkDirect: deposit flows", () => {
     deployerAccount = sandbox.accounts[DEFAULT_ACCOUNT_INDEX]!
     senderAccount = sandbox.accounts[SENDER_ACCOUNT_INDEX]!
     recipientAccount = sandbox.accounts[RECEIVER_ACCOUNT_INDEX]!
-
-    // Patch paylink_note lib with the deployed token address and compile
-    // paylink_direct against it.
-    restorePatch = await patchAndCompilePaylink("paylink_direct", {
-      tokenAddress: token.toString(),
-    })
 
     // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
@@ -151,7 +142,6 @@ describe("PaylinkDirect: deposit flows", () => {
   }, 600_000)
 
   afterAll(() => {
-    if (restorePatch) restorePatch()
     if (benchmarkResults.length > 0) {
       writeBenchmarkReport(benchmarkResults, "paylink-direct-benchmark")
     }

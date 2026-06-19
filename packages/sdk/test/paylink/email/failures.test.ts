@@ -28,7 +28,6 @@ import {
 } from "../../utils"
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
-import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
   fixtureVkeyHash,
   registerFixtureRegistryEntries,
@@ -47,10 +46,7 @@ import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { OidcKeyRegistryServer } from "../../../../backend/email-registry/src/services/OidcKeyRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
-import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { readFileSync } from "fs"
-import { resolve } from "path"
+import { ContractArtifact } from "@aztec/stdlib/abi"
 import { shouldProfile } from "../../utils/testFlags.js"
 
 const profile = shouldProfile()
@@ -73,7 +69,6 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
@@ -140,21 +135,6 @@ describe("PaylinkEmail: failure cases", () => {
       fixture,
     })
 
-    restorePatch = await patchAndCompilePaylinkEmailZk({
-      tokenAddress: token.toString(),
-    })
-
-    // Load the freshly patched artifact from disk (bypasses vitest's cached
-    // static import).
-    const artifactJsonPath = resolve(
-      __dirname,
-      "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
-    )
-    const freshArtifact = loadContractArtifact(
-      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
-    )
-    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
-
     await wallet.setAccounts([senderAccount])
 
     paylinkService = new PaylinkService(
@@ -200,7 +180,6 @@ describe("PaylinkEmail: failure cases", () => {
 
   afterAll(() => {
     restoreFetch()
-    if (restorePatch) restorePatch()
   })
 
   // =============================================

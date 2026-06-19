@@ -24,7 +24,6 @@ import {
 import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { patchAndCompilePaylink } from "../../utils/patchPaylink"
 import { inspectTransaction } from "../../utils/txInspector.js"
 import {
   writeBenchmarkReport,
@@ -73,7 +72,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
-  let restorePatch: (() => void) | undefined
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let resolveSpendMetadata: SpendMetadataResolver
   let teeSigner: Awaited<ReturnType<typeof setupAssertedTokenSandbox>>["teeSigner"]
@@ -115,17 +113,11 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     const accountsData = await getInitialTestAccountsData()
     senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
-    // ── 3. Token from sandbox, patch+compile paylink ──
+    // ── 3. Token from sandbox ──
     const tokenContract = sandbox.tokenContract
     token = tokenContract.address
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
-
-
-    // Patch TOKEN_ADDRESS and compile PaylinkZKPName
-    restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
-      tokenAddress: token.toString(),
-    })
 
     // Load fresh artifact
     const artifactJsonPath = resolve(
@@ -187,7 +179,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   }, 600_000)
 
   afterAll(() => {
-    if (restorePatch) restorePatch()
     if (benchmarkResults.length > 0) {
       writeBenchmarkReport(benchmarkResults, "paylink-zkp-name-fpc-benchmark")
     }
