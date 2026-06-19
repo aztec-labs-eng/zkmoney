@@ -27,7 +27,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { attestation2 } from "./twitterTLSFixture"
+import { attestation2 } from "../../fixtures/twitterTLS/attestation2.json"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { AttestationFile } from "../../../src/twitter/att_verifier_parsing/src"
@@ -120,7 +120,6 @@ describe("PaylinkTwitter: failure cases", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   // =============================================
@@ -186,7 +185,6 @@ describe("PaylinkTwitter: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -222,7 +220,6 @@ describe("PaylinkTwitter: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim)
       { profile },
@@ -241,7 +238,7 @@ describe("PaylinkTwitter: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkTwitter,
@@ -254,7 +251,6 @@ describe("PaylinkTwitter: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim)
       { profile },

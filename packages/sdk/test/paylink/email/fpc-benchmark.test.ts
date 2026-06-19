@@ -141,7 +141,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
     // Deploy email registry via server (same pattern as happy-path-zk)
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new OidcKeyRegistryServer(
@@ -234,7 +233,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
@@ -420,7 +418,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
         paylinkParams.initHash,
-        paylinkParams.ciphertext,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {

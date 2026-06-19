@@ -170,7 +170,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
@@ -354,7 +353,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkTwitter,
         paylinkParams.secret,
         paylinkParams.initHash,
-        paylinkParams.ciphertext,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {

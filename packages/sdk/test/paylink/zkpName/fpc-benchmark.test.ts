@@ -31,12 +31,7 @@ import {
   profileStepsFor,
 } from "../../utils/benchmarkReporter.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  sendEmptyTxs,
-  TokenService,
-} from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, sendEmptyTxs, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -175,7 +170,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
@@ -361,7 +355,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.secret,
         paylinkParams.initHash,
-        paylinkParams.ciphertext,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {
