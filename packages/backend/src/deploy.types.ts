@@ -62,7 +62,7 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /**
    * Deploy only these contracts (default: deploy all)
-   * Supports comma-separated values: ["emailRegistry", "identityRegistry"]
+   * Supports comma-separated values: ["oidcKeyRegistry", "identityRegistry"]
    */
   includes?: DeployableContract[]
   /**
@@ -137,7 +137,7 @@ export interface DeployOptions {
 
   /**
    * Skip the post-deploy auto-refresh of paylink class ids that normally fires
-   * when the token (assertedToken) or emailRegistry is redeployed. Operator override only — leaving
+   * when the token (assertedToken) or oidcKeyRegistry is redeployed. Operator override only — leaving
    * stale class ids in @obsidion/core/constants will break paylink-email
    * assertions in mobile + email-registry until manually regenerated.
    */

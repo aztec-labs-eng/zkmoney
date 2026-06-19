@@ -3,7 +3,7 @@
  *
  * Usage:
  *   pnpm run:deploy -n sandbox --version 0.6.0
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
  *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
  *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
  *
@@ -23,7 +23,7 @@
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
- *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when token/emailRegistry redeploy
+ *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when token/oidcKeyRegistry redeploy
  *   -h, --help            Show help
  *
  * Environment Variables:
@@ -38,7 +38,7 @@
  *   pnpm run:deploy -n sandbox --version 0.6.0
  *
  *   # Deploy only email registry on testnet
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
  *
  *   # Deploy only the token contract
  *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
@@ -107,7 +107,7 @@ Options:
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
-                              normally fires when the token (assertedToken) or emailRegistry is redeployed.
+                              normally fires when the token (assertedToken) or oidcKeyRegistry is redeployed.
                               Operator override only — leaves @obsidion/core/constants stale.
   --dryRun                    Print the resolved deploy params and exit before any
                               network calls or contract deployments. Use to verify
@@ -115,7 +115,7 @@ Options:
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, oidcKeyRegistry, identityRegistry,
   obsidionAccount, assertedToken, paylinkEmail, paylinkDirect
 
 Environment Variables:
@@ -128,8 +128,8 @@ Examples:
   # Full sandbox deployment
   pnpm run:deploy -n sandbox --version 0.6.0
 
-  # Deploy only email registry on testnet
-  pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+  # Deploy only OIDC key registry on testnet
+  pnpm run:deploy -n testnet --version 0.6.0 --includes oidcKeyRegistry
 
   # Deploy only the token contract
   pnpm run:deploy -n sandbox --version 0.6.0 --tokens assertedToken
@@ -138,7 +138,7 @@ Examples:
   pnpm run:deploy -n sandbox --version 0.6.0 --excludes assertedToken
 
   # Skip paylink compile + class registration (useful when zkPassport deps drift)
-  pnpm run:deploy -n sandbox --version 0.9.0 --excludes emailRegistry,paylinkEmail,paylinkDirect
+  pnpm run:deploy -n sandbox --version 0.9.0 --excludes oidcKeyRegistry,paylinkEmail,paylinkDirect
 `)
   process.exit(0)
 }
