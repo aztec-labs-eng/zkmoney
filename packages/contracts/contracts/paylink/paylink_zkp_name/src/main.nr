@@ -13,8 +13,7 @@ contract PaylinkZKPName {
         utils::comparison::Comparator,
     };
     use paylink_note::{
-        _get_note, execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
-        transfer,
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
 

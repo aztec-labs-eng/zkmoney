@@ -12,8 +12,7 @@ pub contract PaylinkTwitter {
         utils::comparison::Comparator,
     };
     use paylink_note::{
-        _get_note, execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
-        transfer, unpack_data,
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
     use poseidon::poseidon2::Poseidon2;
     use public_checks::utils::privately_check_timestamp;
