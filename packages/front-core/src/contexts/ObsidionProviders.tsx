@@ -4,8 +4,8 @@ import {
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
-  PaylinkRegistryProvider,
   useContractServiceContext,
+  OidcKeyRegistryProvider,
 } from "./"
 import type { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
 import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
@@ -80,13 +80,11 @@ const ObsidionCoreProviderInner = ({
 export const ObsidionAppProvider = ({
   children,
   registryUrl,
-  paylinkStorageUrl,
   useAuthenticator,
   assetOptions,
 }: {
   children: ReactNode
   registryUrl: string
-  paylinkStorageUrl?: string
   useAuthenticator: UseAuthenticator
   assetOptions?: UseAssetOptions
 }) => {
@@ -96,9 +94,7 @@ export const ObsidionAppProvider = ({
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
-        <PaylinkRegistryProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
-          {children}
-        </PaylinkRegistryProvider>
+        <OidcKeyRegistryProvider registryUrl={registryUrl}>{children}</OidcKeyRegistryProvider>
       </AssetProvider>
     </AccountProvider>
   )

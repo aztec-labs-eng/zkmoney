@@ -10,7 +10,7 @@ export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
-export { PaylinkStorageClient } from "./PaylinkStorageClient.js"
+export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 export type {
   CommitmentInput,
   DirectClaimInput,

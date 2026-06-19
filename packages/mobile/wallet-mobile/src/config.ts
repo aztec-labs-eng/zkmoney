@@ -85,7 +85,6 @@ const toDeviceUrl = (url: string) =>
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
 export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
-export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? "")
 // Sandbox default is filled in HERE (not left to ContractService's
 // undefined→localhost fallback) so it goes through toDeviceUrl(): on a
 // physical device with EXPO_PUBLIC_DEV_MACHINE_IP set, "localhost" must be
@@ -157,7 +156,6 @@ export const L1_RPC_URL = toDeviceUrl(
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
-if (PAYLINK_STORAGE_URL) process.env.PAYLINK_STORAGE_URL = PAYLINK_STORAGE_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
 
 // ─── Release guards (mirrors the IS_TEST_ACCOUNT pattern above) ─────────────
@@ -217,7 +215,6 @@ if (
 if (!__DEV__) {
   const nonEnclaveOutbound: Record<string, string> = {
     EMAIL_REGISTRY_URL,
-    PAYLINK_STORAGE_URL,
     ADDRESS_REGISTRY_URL,
     ENS_GATEWAY_URL,
     RELAYER_URL,

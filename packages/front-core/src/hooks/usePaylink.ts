@@ -80,7 +80,6 @@ export const usePaylink = () => {
           tokenService,
           ContractService.getInstance(),
           paylinkRegistry.oidcKeyRegistryAddress ?? undefined,
-          paylinkRegistry.paylinkStorageUrl,
         )
 
         await new Promise((resolve) => setTimeout(resolve, 100))

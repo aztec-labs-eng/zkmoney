@@ -29,7 +29,6 @@ const {
   setTeeSignerMock: vi.fn(),
   paylinkRegistryCtx: {
     oidcKeyRegistryAddress: undefined,
-    paylinkStorageUrl: "http://paylink-storage",
   },
   assetCtx: {
     tokenService: undefined as unknown,

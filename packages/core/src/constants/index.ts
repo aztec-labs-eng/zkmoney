@@ -208,9 +208,6 @@ export const WALLET_URL = "https://app.obsidion.xyz"
 export const EMAIL_REGISTRY_URL =
   _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
 
-export const PAYLINK_STORAGE_URL =
-  _env("PAYLINK_STORAGE_URL") || "https://registry.obsidion.xyz/paylink"
-
 export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
@@ -256,7 +253,6 @@ export const OXIDE_ENV_PROFILES: Partial<Record<Network, OxideEnvProfile>> = {
 
 export const SERVICE_PORTS = {
   oidcKeyRegistry: 5010,
-  paylinkStorage: 5020,
   ensGateway: 5030,
   fees: 5040,
   senderDiscovery: 5050,

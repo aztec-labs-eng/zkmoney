@@ -18,7 +18,7 @@ import {
   useAccountContext,
   useAssetContext,
   useAztecContext,
-  usePaylinkRegistryContext,
+  useOidcKeyRegistryContext,
 } from "src/contexts"
 import { Asset, PaylinkTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -59,7 +59,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService, teeSigner, assets } = useAssetContext()
-  const { registryUrl, oidcKeyRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
+  const { registryUrl, oidcKeyRegistryAddress } = useOidcKeyRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -77,7 +77,6 @@ export const usePaylinkEmail = () => {
           tokenService,
           ContractService.getInstance(),
           oidcKeyRegistryAddress,
-          paylinkStorageUrl,
         )
 
         await new Promise((resolve) => setTimeout(resolve, 100))

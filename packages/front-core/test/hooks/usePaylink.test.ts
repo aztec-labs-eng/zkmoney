@@ -96,7 +96,6 @@ vi.mock("src/contexts/useAztecContext", () => ({
 vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
   usePaylinkRegistryContext: () => ({
     oidcKeyRegistryAddress: { _aztecAddress: true },
-    paylinkStorageUrl: "https://paylink-storage",
     registryUrl: "https://registry",
     oidcKeyRegistryService: null,
   }),
