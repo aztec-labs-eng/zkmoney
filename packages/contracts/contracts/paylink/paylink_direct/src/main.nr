@@ -50,7 +50,7 @@ pub contract PaylinkDirect {
         };
 
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
 
         transfer(sender, self.address, amount, token_address, self.context);
