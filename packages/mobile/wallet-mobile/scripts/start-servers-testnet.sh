@@ -45,14 +45,13 @@ echo ""
 echo "Starting services..."
 echo "  Address Registry    → localhost:8082"
 echo "  Email Registry     → localhost:5010 (with JWK sync)"
-echo "  Paylink Storage    → localhost:5020"
 echo "  ENS Gateway        → localhost:5030"
 echo "  Fees Service       → localhost:5040"
 echo "  Bridge Relayer     → localhost:3457"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 5040 8082 3457; do
+for port in 5010 5030 5040 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 
@@ -75,11 +74,6 @@ sleep 2
   ADDRESS_REGISTRY_URL=$ADDRESS_REGISTRY_URL \
   npx tsx app.ts) &
 PID_EMAIL=$!
-
-(cd "$BACKEND_DIR/paylinkStorage" && \
-  NETWORK=$NETWORK \
-  npx tsx app.ts) &
-PID_PAYLINK=$!
 
 (cd "$BACKEND_DIR/ens-gateway" && \
   IS_TEST_MODE=true NETWORK=$NETWORK \
@@ -107,12 +101,11 @@ echo ""
 echo "All services started ($NETWORK)"
 echo "  Address Registry PID: $PID_ADDR"
 echo "  Email Registry   PID: $PID_EMAIL"
-echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
 echo "  Fees Service     PID: $PID_FEES"
 echo "  Bridge Relayer   PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait
