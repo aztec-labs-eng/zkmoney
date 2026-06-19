@@ -293,6 +293,30 @@ export async function mintTestTokens(
   await publicClient.waitForTransactionReceipt({ hash })
 }
 
+/** Transfer MockERC20 test tokens from the wallet client's account. */
+export async function transferTestTokens(
+  walletClient: WalletClient,
+  publicClient: PublicClient,
+  tokenAddress: Address,
+  recipient: Address,
+  amount: bigint,
+): Promise<Hex> {
+  const mockERC20Artifact = loadMockERC20Artifact()
+  const token = getContract({
+    address: tokenAddress,
+    abi: mockERC20Artifact.abi,
+    client: { public: publicClient, wallet: walletClient },
+  })
+  const account = walletClient.account!
+
+  const hash = await token.write.transfer([recipient, amount], {
+    account,
+    chain: walletClient.chain!,
+  })
+  await publicClient.waitForTransactionReceipt({ hash })
+  return hash
+}
+
 export { loadArtifact }
 
 // ─────────────────────────────────────────────────────────────────────────────

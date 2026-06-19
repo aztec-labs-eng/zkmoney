@@ -3,41 +3,53 @@
 Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
 version: `v4.3.0`.
 
-The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three paylink flavors, the L1↔L2 stealth bridge, tag resolution, the trust model, the six-layer code architecture, CI, and release management.
+The full system design lives in [DESIGN.md](./DESIGN.md). Read it before making any non-trivial
+change — it covers the account model, fee-payment flows (App-Attest FPC, ZK-sponsor FPC), the three
+paylink flavors, the L1↔L2 stealth bridge, tag resolution, the trust model, the six-layer code
+architecture, CI, and release management.
 
 ## Workflow rule: keep DESIGN.md in lockstep with code
 
 Any change to:
 
-- `packages/core/**`, `packages/contracts/**`, `packages/sdk/**`, `packages/front-core/**`, `packages/proving-progress/**` (the cross-package types and contract callers documented in DESIGN.md §3.1–§3.3)
+- `packages/core/**`, `packages/contracts/**`, `packages/sdk/**`, `packages/front-core/**`,
+  `packages/proving-progress/**` (the cross-package types and contract callers documented in
+  DESIGN.md §3.1–§3.3)
 - `packages/l1-bridge/**` (Solidity portal + stealth factory + TS utils — DESIGN.md §2.4, §3.6)
 - `packages/backend/**` (the six Express/Bun services — DESIGN.md §3.5, §5)
-- `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and wrappers — DESIGN.md §3.4)
+- `packages/mobile/{wallet-mobile,aztec,noir,obsidion}/**` (the mobile workspace, JSI forks, and
+  wrappers — DESIGN.md §3.4)
 - `.github/workflows/**` (CI gates documented in DESIGN.md §4.3)
 - `scripts/**` (build/codegen/version scripts documented in DESIGN.md §5)
 
-MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant (typo fix, comment-only, test-only with no protocol impact, per-package README), explicitly note that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
+MUST be reflected in DESIGN.md in the same change. If the code change is genuinely doc-irrelevant
+(typo fix, comment-only, test-only with no protocol impact, per-package README), explicitly note
+that and skip the DESIGN.md update — but make it a deliberate decision, not an omission.
 
-The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_design.sh`) checks `git status` against the regex above and reminds you if any tracked source file changed but DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded why no update is needed.
+The project-level `Stop` hook (`.claude/settings.json` → `.claude/hooks/check_design.sh`) checks
+`git status` against the regex above and reminds you if any tracked source file changed but
+DESIGN.md didn't. Treat that reminder as blocking until you've either updated DESIGN.md or recorded
+why no update is needed.
 
 ## Style
 
-Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single long lines and the editor handles soft-wrap. Preserve that style on edits.
+Markdown in this repo (notably DESIGN.md) is NOT hard-wrapped at 80 chars — paragraphs are single
+long lines and the editor handles soft-wrap. Preserve that style on edits.
 
 ## Tech Stack
 
-| Layer                | Tech                      | Version           |
-| -------------------- | ------------------------- | ----------------- |
-| Package Manager      | pnpm                      | 9.14.4            |
-| Node.js              | required                  | >= 20.10.0        |
-| TypeScript           | strict, ES2022            | 5.7.3             |
-| Backend              | Express.js                | 4.21.2            |
-| Mobile               | React Native + Expo       | 0.81.5 / 54.0.33  |
-| L2 Contracts         | Noir (Aztec)              | —                 |
-| L1 Contracts         | Solidity (Foundry/Forge)  | —                 |
-| Testing              | Vitest                    | —                 |
-| iOS minimum          | iOS 15.1                  | Xcode 15+         |
-| Rust (mobile native) | required for JSI modules  | 1.89.0            |
+| Layer                | Tech                     | Version          |
+| -------------------- | ------------------------ | ---------------- |
+| Package Manager      | pnpm                     | 9.14.4           |
+| Node.js              | required                 | >= 20.10.0       |
+| TypeScript           | strict, ES2022           | 5.7.3            |
+| Backend              | Express.js               | 4.21.2           |
+| Mobile               | React Native + Expo      | 0.81.5 / 54.0.33 |
+| L2 Contracts         | Noir (Aztec)             | —                |
+| L1 Contracts         | Solidity (Foundry/Forge) | —                |
+| Testing              | Vitest                   | —                |
+| iOS minimum          | iOS 15.1                 | Xcode 15+        |
+| Rust (mobile native) | required for JSI modules | 1.89.0           |
 
 ## Commands
 
@@ -89,7 +101,8 @@ cd packages/backend && pnpm typecheck          # Aggregate typecheck across all 
 > Each package's build script handles cleanup and uses the correct tsc configuration.
 >
 > **TYPECHECK RULE**: Run `pnpm build` from `packages/backend` if you modified more than 3 files
-> across backend server services. This typechecks the full chain (contracts → l1-bridge → sdk → backend).
+> across backend server services. This typechecks the full chain (contracts → l1-bridge → sdk →
+> backend).
 
 ### Backend services
 
@@ -159,60 +172,47 @@ docs/
 
 ## Package Layering
 
-This monorepo enforces a strict dependency layering. Pick the right package
-for new code by what *kind* of code it is, not by who happens to import it
-first. The rules below are load-bearing — past merges that put the wrong
-thing in the wrong package cost real time to undo.
+This monorepo enforces a strict dependency layering. Pick the right package for new code by what
+_kind_ of code it is, not by who happens to import it first. The rules below are load-bearing — past
+merges that put the wrong thing in the wrong package cost real time to undo.
 
 ### The six layers
 
-Listed bottom-up; each layer may import from any layer below it, never
-from a layer above. The numbering is a strict ordering — `core` is the
-deepest, `wallet-mobile` is the shallowest, and the dependency arrows
-only point downward.
+Listed bottom-up; each layer may import from any layer below it, never from a layer above. The
+numbering is a strict ordering — `core` is the deepest, `wallet-mobile` is the shallowest, and the
+dependency arrows only point downward.
 
-**1. `@obsidion/core`** — The leaf. Shared types and constants
-(`./types` and `./constants` subpaths, no root export). Zero workspace
-dependencies; pulls `@aztec/*` only via `peerDependencies`. Imported by
-every other package in the monorepo. This is the lever that lets the
-backend typecheck without first building the contract artifacts.
-Anything tangibly free of runtime logic — pure type aliases, enums,
-numeric constants, default config values — belongs here. If it imports
-anything besides `@aztec/*` types, it does not belong in core.
+**1. `@obsidion/core`** — The leaf. Shared types and constants (`./types` and `./constants`
+subpaths, no root export). Zero workspace dependencies; pulls `@aztec/*` only via
+`peerDependencies`. Imported by every other package in the monorepo. This is the lever that lets the
+backend typecheck without first building the contract artifacts. Anything tangibly free of runtime
+logic — pure type aliases, enums, numeric constants, default config values — belongs here. If it
+imports anything besides `@aztec/*` types, it does not belong in core.
 
-**2. `@obsidion/contracts`** — Noir contract artifacts, contract
-codegen output, and the TS service layer that loads compiled artifacts
-into PXE. If it touches a `.nr` file, a generated artifact, or the
-runtime that wires those into a service base class (`ContractService`,
-`ServiceContractBase`, etc.), it lives here. Re-exports types and
-constants from `@obsidion/core` for backward compatibility. Depends on
-`core` only; never on sdk / front-core / wallet-mobile.
+**2. `@obsidion/contracts`** — Noir contract artifacts, contract codegen output, and the TS service
+layer that loads compiled artifacts into PXE. If it touches a `.nr` file, a generated artifact, or
+the runtime that wires those into a service base class (`ContractService`, `ServiceContractBase`,
+etc.), it lives here. Re-exports types and constants from `@obsidion/core` for backward
+compatibility. Depends on `core` only; never on sdk / front-core / wallet-mobile.
 
-**3. `@obsidion/sdk`** — Direct contract interaction. Anything that
-calls `contract.methods.doFunc()`, models types around on-chain values,
-drives account-contract interaction, or deploys contracts.
-**Calling an Aztec NODE (`createAztecNodeClient` + `node.getBlockNumber()`)
-IS NOT contract interaction and does NOT by itself justify sdk
-placement.** The distinction is: do you call a contract method, or do
-you query the node RPC? Only the former earns you sdk. Depends on
-contracts (and therefore core).
+**3. `@obsidion/sdk`** — Direct contract interaction. Anything that calls
+`contract.methods.doFunc()`, models types around on-chain values, drives account-contract
+interaction, or deploys contracts. **Calling an Aztec NODE (`createAztecNodeClient` +
+`node.getBlockNumber()`) IS NOT contract interaction and does NOT by itself justify sdk placement.**
+The distinction is: do you call a contract method, or do you query the node RPC? Only the former
+earns you sdk. Depends on contracts (and therefore core).
 
-**4. `@obsidion/front-core`** — Persistence (storage classes,
-`IStorageAdapter`), non-contract business logic, HTTP services
-(relayer, gateway), in-memory aggregators, pure data
-transforms, domain services that don't call contracts, and React
-contexts/hooks built on those. Anything you'd want to share with a
-hypothetical web build of the wallet belongs here. Depends on sdk for
-on-chain types and a few utility entry points; never originates a
-contract method call of its own.
+**4. `@obsidion/front-core`** — Persistence (storage classes, `IStorageAdapter`), non-contract
+business logic, HTTP services (relayer, gateway), in-memory aggregators, pure data transforms,
+domain services that don't call contracts, and React contexts/hooks built on those. Anything you'd
+want to share with a hypothetical web build of the wallet belongs here. Depends on sdk for on-chain
+types and a few utility entry points; never originates a contract method call of its own.
 
-**5. `wallet-mobile/src/`** — React Native, Expo, JSI, SwiftUI bridge
-prop builders, and any other iOS-only / native-only glue. The
-`wallet-mobile/src/platform/` subtree specifically holds the mobile
-runtime adapters (AsyncStorage, App Attest, secure keys, native fee
-providers); the rest of `src/` is React/TS app surface that composes
-front-core services with platform adapters and the SwiftUI views in
-`modules/native-ui/`. Top of the stack — nothing imports from here.
+**5. `wallet-mobile/src/`** — React Native, Expo, JSI, SwiftUI bridge prop builders, and any other
+iOS-only / native-only glue. The `wallet-mobile/src/platform/` subtree specifically holds the mobile
+runtime adapters (AsyncStorage, App Attest, secure keys, native fee providers); the rest of `src/`
+is React/TS app surface that composes front-core services with platform adapters and the SwiftUI
+views in `modules/native-ui/`. Top of the stack — nothing imports from here.
 
 ### Decision tree
 
@@ -228,114 +228,100 @@ imports react-native, expo*, @obsidion/aztec-react-native-*,
   CryptoKit, JSI bindings, or mounts SwiftUI views          → wallet-mobile
 ```
 
-If two rules match, prefer the deepest one — the shallower layers can
-import from the deeper ones, never the reverse.
+If two rules match, prefer the deepest one — the shallower layers can import from the deeper ones,
+never the reverse.
 
 ### Examples
 
 **Belongs in `core`:**
-- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY`
-  and friends — small, runtime-free constants and enums imported by
-  every other package.
-- DTO type aliases that don't carry behavior (e.g. shared shape types
-  that contracts, sdk, front-core, and wallet-mobile all need to agree
-  on).
-- Anything that, if it landed here by mistake, would force core to
-  pull a workspace dependency (`@obsidion/contracts`, anything @aztec/*
-  via dependencies instead of peerDependencies, viem, lodash, etc.) —
-  that's the signal it doesn't belong in core, it belongs one layer up.
+
+- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY` and friends — small,
+  runtime-free constants and enums imported by every other package.
+- DTO type aliases that don't carry behavior (e.g. shared shape types that contracts, sdk,
+  front-core, and wallet-mobile all need to agree on).
+- Anything that, if it landed here by mistake, would force core to pull a workspace dependency
+  (`@obsidion/contracts`, anything @aztec/\* via dependencies instead of peerDependencies, viem,
+  lodash, etc.) — that's the signal it doesn't belong in core, it belongs one layer up.
 
 **Belongs in `contracts`:**
-- The `.nr` source under `contracts/` and the codegen pipeline that
-  produces TS artifacts from it.
-- `ContractService` / `ServiceContractBase` and the artifact-loading
-  runtime that wires compiled artifacts into PXE.
-- The transformed-injectable artifact format (the `transform-artifact.js`
-  output shape and the loader on the consumer side).
-- Re-exports of `@obsidion/core` types/constants for backward compat
-  with consumers that pull them from `@obsidion/contracts`.
+
+- The `.nr` source under `contracts/` and the codegen pipeline that produces TS artifacts from it.
+- `ContractService` / `ServiceContractBase` and the artifact-loading runtime that wires compiled
+  artifacts into PXE.
+- The transformed-injectable artifact format (the `transform-artifact.js` output shape and the
+  loader on the consumer side).
+- Re-exports of `@obsidion/core` types/constants for backward compat with consumers that pull them
+  from `@obsidion/contracts`.
 
 **Belongs in `front-core`:**
-- `DepositStorage` — persists deposit records via `IStorageAdapter`. No
-  contract calls.
-- `NetworkStorage` — persists the active L2 network (sandbox / testnet /
-  mainnet). Calls `createAztecNodeClient` against the configured node to
-  validate the URL via RPC, but that's node RPC, not contract
-  interaction — it stays in front-core.
-- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches
-  storage, fires listeners. No node RPC, no contract calls.
-- `BridgeActivityFeed` — in-memory aggregator merging two stores into a
-  unified subscribe-able list. Pure orchestration over storage.
+
+- `DepositStorage` — persists deposit records via `IStorageAdapter`. No contract calls.
+- `NetworkStorage` — persists the active L2 network (sandbox / testnet / mainnet). Calls
+  `createAztecNodeClient` against the configured node to validate the URL via RPC, but that's node
+  RPC, not contract interaction — it stays in front-core.
+- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches storage, fires listeners. No
+  node RPC, no contract calls.
+- `BridgeActivityFeed` — in-memory aggregator merging two stores into a unified subscribe-able list.
+  Pure orchestration over storage.
 
 **Belongs in `sdk`:**
-- `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`
-  for tx submission. Direct contract interaction.
-- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call
-  contract methods on their respective deployed contracts. (`ContractService`
-  itself lives in `@obsidion/contracts` because it loads artifacts; sdk
-  only re-exports it.)
+
+- `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute` for tx submission.
+  Direct contract interaction.
+- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call contract methods on their
+  respective deployed contracts. (`ContractService` itself lives in `@obsidion/contracts` because it
+  loads artifacts; sdk only re-exports it.)
 - `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
 
 **Belongs in `wallet-mobile`:**
+
 - `AsyncStorageAdapter` — `IStorageAdapter` impl backed by RN
-  `@react-native-async-storage/async-storage`. The adapter interface is
-  in front-core; the mobile-specific implementation isn't.
-- `MobileContractServiceStorage` — uses `expo-secure-store`. Mobile-only
-  by import.
+  `@react-native-async-storage/async-storage`. The adapter interface is in front-core; the
+  mobile-specific implementation isn't.
+- `MobileContractServiceStorage` — uses `expo-secure-store`. Mobile-only by import.
 - `App Attest` flow — CryptoKit + JSI app-attest bindings.
-- Anything under `modules/native-ui/` — SwiftUI screens hosted via Expo
-  Modules.
+- Anything under `modules/native-ui/` — SwiftUI screens hosted via Expo Modules.
 
 ### Common gotchas
 
-1. **"Calling a node ≠ contract interaction."** A pile of code that
-   reads `node.getBlockNumber()` or hits the gateway HTTP endpoint and
-   then runs business logic is front-core, not sdk. Only contract method
-   calls justify sdk placement.
+1. **"Calling a node ≠ contract interaction."** A pile of code that reads `node.getBlockNumber()` or
+   hits the gateway HTTP endpoint and then runs business logic is front-core, not sdk. Only contract
+   method calls justify sdk placement.
 
-2. **A storage class belongs where the data lives, not where the consumer
-   lives.** All current storage classes live in front-core. Most are
-   pure-DTO persistence; `NetworkStorage` additionally calls
-   `createAztecNodeClient` to validate a node URL via RPC, which is fine
-   under gotcha #1 — node RPC is not contract interaction.
+2. **A storage class belongs where the data lives, not where the consumer lives.** All current
+   storage classes live in front-core. Most are pure-DTO persistence; `NetworkStorage` additionally
+   calls `createAztecNodeClient` to validate a node URL via RPC, which is fine under gotcha #1 —
+   node RPC is not contract interaction.
 
-3. **HTTP services are front-core.** Relayer, gateway clients, etc. are
-   pure HTTP wrappers. They don't call contracts.
-   (See "Pending follow-ups" below for SDK-side HTTP clients that
-   pre-date this rule and haven't migrated yet.)
+3. **HTTP services are front-core.** Relayer, gateway clients, etc. are pure HTTP wrappers. They
+   don't call contracts. (See "Pending follow-ups" below for SDK-side HTTP clients that pre-date
+   this rule and haven't migrated yet.)
 
-4. **A React hook is colocated with its source of truth.** A hook over
-   `front-core` storage lives in front-core. A hook over a mobile-only
-   adapter lives in `wallet-mobile/src/`.
+4. **A React hook is colocated with its source of truth.** A hook over `front-core` storage lives in
+   front-core. A hook over a mobile-only adapter lives in `wallet-mobile/src/`.
 
-5. **Tests live in the package that owns the code under test**, not in
-   the consumer. When code moves layers, its tests move with it.
+5. **Tests live in the package that owns the code under test**, not in the consumer. When code moves
+   layers, its tests move with it.
 
-6. **The `wallet-mobile` workspace is nested.** Adding a workspace dep
-   that needs `link:` requires editing `packages/mobile/wallet-mobile/package.json`,
-   not the root one. See `pnpm.overrides` in `packages/mobile/package.json`
-   for how `@aztec/*` and several `@obsidion/*` packages are remapped to
-   mobile-fork wrappers at install time.
+6. **The `wallet-mobile` workspace is nested.** Adding a workspace dep that needs `link:` requires
+   editing `packages/mobile/wallet-mobile/package.json`, not the root one. See `pnpm.overrides` in
+   `packages/mobile/package.json` for how `@aztec/*` and several `@obsidion/*` packages are remapped
+   to mobile-fork wrappers at install time.
 
 ### Pending follow-ups
 
-The rules above describe the *target* layering. A handful of pieces
-pre-date the rules and haven't migrated yet — they're called out here so
-new code doesn't follow them as precedent:
+The rules above describe the _target_ layering. A handful of pieces pre-date the rules and haven't
+migrated yet — they're called out here so new code doesn't follow them as precedent:
 
-- **`PaylinkStorageClient` in `@obsidion/sdk`**
-  — a pure HTTP client that should logically live in `@obsidion/front-core`.
-  Migrating it is a separate workstream; for now it stays in sdk
-  because its consumers also live there.
-- **`DepositAddressService` and `fees/dateUtils.ts` in
-  `wallet-mobile/src/platform/`** — `DepositAddressService` is a pure
-  HTTP client to the ENS gateway, and `dateUtils` is a pure-TS leaf
-  helper. Both could move to `@obsidion/front-core`. They're left in
-  the mobile workspace for now because their callers all live there
-  and the move would balloon scope on the next refactor.
+- **`PaylinkStorageClient` in `@obsidion/sdk`** — a pure HTTP client that should logically live in
+  `@obsidion/front-core`. Migrating it is a separate workstream; for now it stays in sdk because its
+  consumers also live there.
+- **`DepositAddressService` and `fees/dateUtils.ts` in `wallet-mobile/src/platform/`** —
+  `DepositAddressService` is a pure HTTP client to the ENS gateway, and `dateUtils` is a pure-TS
+  leaf helper. Both could move to `@obsidion/front-core`. They're left in the mobile workspace for
+  now because their callers all live there and the move would balloon scope on the next refactor.
 
-When adding new code, follow the rules — don't follow these
-exceptions.
+When adding new code, follow the rules — don't follow these exceptions.
 
 ## Mobile Architecture (packages/mobile/)
 
@@ -416,41 +402,41 @@ The UI uses **SwiftUI screens hosted via Expo Modules**, not React Native compon
 follows a 5-file pattern:
 
 1. **Module** (`ios/Bridge/Native[Name]Module.swift`) — defines props + events.
-2. **ExpoView** (`ios/Bridge/Native[Name]ExpoView.swift`) — instantiates the VM, hosts the
-   SwiftUI view in a `UIHostingController`, wires `EventDispatcher`s to closures. **Does not
-   define the ViewModel** — see #3.
-3. **ViewModel** (`ios/Screens/[Section]/[Name]/[Name]ViewModel.swift`) — `ObservableObject`
-   with `@Published` props for state pushed from React (and any pure SwiftUI helper structs the
-   screen needs, like `WalletItem`). **Must live alongside the ContentView, not inside the
-   ExpoView file**, and must NOT import `ExpoModulesCore` — colocation is what lets the
-   standalone PreviewApp (below) compile the screen for Xcode Previews.
+2. **ExpoView** (`ios/Bridge/Native[Name]ExpoView.swift`) — instantiates the VM, hosts the SwiftUI
+   view in a `UIHostingController`, wires `EventDispatcher`s to closures. **Does not define the
+   ViewModel** — see #3.
+3. **ViewModel** (`ios/Screens/[Section]/[Name]/[Name]ViewModel.swift`) — `ObservableObject` with
+   `@Published` props for state pushed from React (and any pure SwiftUI helper structs the screen
+   needs, like `WalletItem`). **Must live alongside the ContentView, not inside the ExpoView file**,
+   and must NOT import `ExpoModulesCore` — colocation is what lets the standalone PreviewApp (below)
+   compile the screen for Xcode Previews.
 4. **ContentView** (`ios/Screens/[Section]/[Name]/[Name]ContentView.swift`) — the SwiftUI view.
-   Sections with a single screen (Home, Activity, Profile, Withdrawals) collapse the inner
-   folder, so ContentView + ViewModel live directly at `ios/Screens/[Section]/`. End the file
-   with one or more `#Preview { ... }` blocks. For views taking `@Binding`s, wrap previews in
-   a private `*PreviewHost: View` helper with `@State` (examples in
-   `Components/Numpad/NumpadView.swift`, `Screens/Activity/ActivityView.swift`).
+   Sections with a single screen (Home, Activity, Profile, Withdrawals) collapse the inner folder,
+   so ContentView + ViewModel live directly at `ios/Screens/[Section]/`. End the file with one or
+   more `#Preview { ... }` blocks. For views taking `@Binding`s, wrap previews in a private
+   `*PreviewHost: View` helper with `@State` (examples in `Components/Numpad/NumpadView.swift`,
+   `Screens/Activity/ActivityView.swift`).
 5. **TS export** (`index.ts`) — `requireNativeViewManager` + TypeScript interface.
 
 Screens are layered with `StyleSheet.absoluteFill` in the tab pages (`app/(tabs)/index.tsx`),
 toggled via `visible` prop + `pointerEvents`. Navigation state is managed in React, rendering in
 SwiftUI.
 
-**Payment flow:** Home → New Payment (modal) → Contact Payment History (chat bubbles) → Send
-Amount → Confirm Send → Proving → Success → Home
+**Payment flow:** Home → New Payment (modal) → Contact Payment History (chat bubbles) → Send Amount
+→ Confirm Send → Proving → Success → Home
 
 **Test account mode:** `IS_TEST_ACCOUNT = true` in `src/config.ts` swaps WebAuthn for ECDSA K256
 signing, enabling automated UI testing without biometric prompts.
 
 ### Standalone Preview App (for iterating on SwiftUI views)
 
-`modules/native-ui/PreviewApp/` is a tiny iOS app that hosts Xcode SwiftUI Previews for every
-view under `modules/native-ui/ios/{Screens,Components,Theme,Shapes,Models}/`. It folder-
-references those sources — edits live in the same on-disk files used by the production
-`NativeUI` pod — but links **zero** React Native / Expo / JSI machinery. Previews load in
-seconds instead of the preview helper crashing in a respawn loop, which is what happens when
-previewing from `walletmobile.xcworkspace` (the preview process tries to initialize the full RN
-runtime and crashes before painting). `Bridge/` is excluded because it imports `ExpoModulesCore`.
+`modules/native-ui/PreviewApp/` is a tiny iOS app that hosts Xcode SwiftUI Previews for every view
+under `modules/native-ui/ios/{Screens,Components,Theme,Shapes,Models}/`. It folder- references those
+sources — edits live in the same on-disk files used by the production `NativeUI` pod — but links
+**zero** React Native / Expo / JSI machinery. Previews load in seconds instead of the preview helper
+crashing in a respawn loop, which is what happens when previewing from `walletmobile.xcworkspace`
+(the preview process tries to initialize the full RN runtime and crashes before painting). `Bridge/`
+is excluded because it imports `ExpoModulesCore`.
 
 Iterate on a SwiftUI view:
 
@@ -468,69 +454,67 @@ Regenerate the project after adding new `.swift` files anywhere under the vendor
 ruby generate.rb
 ```
 
-See `PreviewApp/README.md` for more, including `migrate_viewmodels.rb` — the one-shot helper
-that originally split the ViewModels out of `Bridge/*ExpoView.swift`. If you ever land a new
-screen with its VM still inside the ExpoView file, run the migration helper (or hand-split the
-VM into a sibling `*ViewModel.swift` file in the screen folder) — the convention from #3 above
-is enforced socially, not by tooling.
+See `PreviewApp/README.md` for more, including `migrate_viewmodels.rb` — the one-shot helper that
+originally split the ViewModels out of `Bridge/*ExpoView.swift`. If you ever land a new screen with
+its VM still inside the ExpoView file, run the migration helper (or hand-split the VM into a sibling
+`*ViewModel.swift` file in the screen folder) — the convention from #3 above is enforced socially,
+not by tooling.
 
 ### Rendering previews from Claude Code (Xcode MCP)
 
-If the user has registered `xcrun mcpbridge` (ships with Xcode 26+) as a Claude Code MCP
-server, you can drive Xcode directly to render a SwiftUI Preview canvas and inspect the PNG —
-useful for iterating on UI without asking the user to switch to Xcode and screenshot the
-canvas. See `PreviewApp/README.md` for the one-time `claude mcp add ...` setup.
+If the user has registered `xcrun mcpbridge` (ships with Xcode 26+) as a Claude Code MCP server, you
+can drive Xcode directly to render a SwiftUI Preview canvas and inspect the PNG — useful for
+iterating on UI without asking the user to switch to Xcode and screenshot the canvas. See
+`PreviewApp/README.md` for the one-time `claude mcp add ...` setup.
 
 Tools the bridge exposes: `XcodeListWindows`, `BuildProject`, `RenderPreview`, `XcodeRead`,
-`XcodeWrite`, `XcodeGrep`, `XcodeGlob`, `XcodeListNavigatorIssues`,
-`XcodeRefreshCodeIssuesInFile`, `RunAllTests`, `RunSomeTests`, `GetTestList`, `GetBuildLog`,
-`DocumentationSearch`, `ExecuteSnippet`, and the file-mutation pair `XcodeUpdate` / `XcodeRM` /
-`XcodeMV` / `XcodeMakeDir`. The render workflow is the most useful one:
+`XcodeWrite`, `XcodeGrep`, `XcodeGlob`, `XcodeListNavigatorIssues`, `XcodeRefreshCodeIssuesInFile`,
+`RunAllTests`, `RunSomeTests`, `GetTestList`, `GetBuildLog`, `DocumentationSearch`,
+`ExecuteSnippet`, and the file-mutation pair `XcodeUpdate` / `XcodeRM` / `XcodeMV` / `XcodeMakeDir`.
+The render workflow is the most useful one:
 
-1. `mcp__xcode__XcodeListWindows` → get the `tabIdentifier` for the open
-   `PreviewApp.xcodeproj` workspace (typically `windowtab1`).
+1. `mcp__xcode__XcodeListWindows` → get the `tabIdentifier` for the open `PreviewApp.xcodeproj`
+   workspace (typically `windowtab1`).
 2. `mcp__xcode__BuildProject` once per cold session to warm the build cache (~15-20s for the
    ~130-source preview app; subsequent `RenderPreview` calls are fast).
 3. `mcp__xcode__RenderPreview` with:
    - `tabIdentifier` from step 1
-   - `sourceFilePath` in **Xcode-organizational form**, not the on-disk path — for a vendored
-     screen that's `PreviewApp/NativeUI/Screens/<File>.swift` (note Screens collapses subfolders
-     in the Xcode tree); for files we author (PreviewAppMain.swift etc.) it's
+   - `sourceFilePath` in **Xcode-organizational form**, not the on-disk path — for a vendored screen
+     that's `PreviewApp/NativeUI/Screens/<File>.swift` (note Screens collapses subfolders in the
+     Xcode tree); for files we author (PreviewAppMain.swift etc.) it's
      `PreviewApp/Sources/<File>.swift`
-   - `previewDefinitionIndexInFile` is the zero-based index of the `#Preview` macro in the
-     file (default 0; use 1, 2, … for files with multiple named previews)
-4. The tool returns a path to a PNG under `/var/folders/.../RenderPreview_result_*.png`. Read
-   it with the built-in `Read` tool — the snapshot renders inline in the conversation.
+   - `previewDefinitionIndexInFile` is the zero-based index of the `#Preview` macro in the file
+     (default 0; use 1, 2, … for files with multiple named previews)
+4. The tool returns a path to a PNG under `/var/folders/.../RenderPreview_result_*.png`. Read it
+   with the built-in `Read` tool — the snapshot renders inline in the conversation.
 
-Xcode must be running with `PreviewApp.xcodeproj` open *before* the Claude Code session starts
-— the bridge auto-detects the running Xcode process and exits with an error if none is found.
-If multiple Xcode instances are open, set `MCP_XCODE_PID` in the environment to pin to a
-specific one.
+Xcode must be running with `PreviewApp.xcodeproj` open _before_ the Claude Code session starts — the
+bridge auto-detects the running Xcode process and exits with an error if none is found. If multiple
+Xcode instances are open, set `MCP_XCODE_PID` in the environment to pin to a specific one.
 
 ### Why packages are forked vs standalone
 
-| Package        | Fork? | Reason                                   |
-| -------------- | ----- | ---------------------------------------- |
-| foundation     | Yes   | Not injectable, sync/async mismatch      |
-| bb.js          | Yes   | Uses WASM, not injectable                |
+| Package        | Fork? | Reason                                                                              |
+| -------------- | ----- | ----------------------------------------------------------------------------------- |
+| foundation     | Yes   | Not injectable, sync/async mismatch                                                 |
+| bb.js          | Yes   | Uses WASM, not injectable                                                           |
 | pxe            | No    | Used straight from upstream npm; proving-progress emits live in injected components |
-| simulator      | Yes   | Not injectable                           |
-| prover         | No    | Implements PrivateKernelProver interface |
-| kv-store       | No    | Implements AztecAsyncKVStore interface   |
-| noir-acvm_js   | Yes   | Uses WASM                                |
-| noir-noirc_abi | Yes   | Uses WASM                                |
+| simulator      | Yes   | Not injectable                                                                      |
+| prover         | No    | Implements PrivateKernelProver interface                                            |
+| kv-store       | No    | Implements AztecAsyncKVStore interface                                              |
+| noir-acvm_js   | Yes   | Uses WASM                                                                           |
+| noir-noirc_abi | Yes   | Uses WASM                                                                           |
 
 ### pnpm.overrides (in mobile/package.json)
 
 Forces all `@aztec/*` imports to resolve to mobile forks at install time. Also overrides
 `@obsidion/front-core` → `front-core-mobile`, `@obsidion/sdk` → `sdk-mobile`, and
-`@obsidion/l1-bridge` → `l1-bridge-mobile`. `@obsidion/proving-progress` is consumed
-via `link:` directly from the root-workspace package (no env-specific deps, so a wrapper
-isn't needed). `@obsidion/core` and `@obsidion/contracts` are NOT
-overridden — they have no mobile-specific runtime and resolve through hoisting from the root
-workspace. `@obsidion/core/types` and `@obsidion/core/constants` are additionally aliased to
-source files in `metro.config.js` and `metroResolvers/index.js` so Metro doesn't fall through
-to compiled `dist/` paths.
+`@obsidion/l1-bridge` → `l1-bridge-mobile`. `@obsidion/proving-progress` is consumed via `link:`
+directly from the root-workspace package (no env-specific deps, so a wrapper isn't needed).
+`@obsidion/core` and `@obsidion/contracts` are NOT overridden — they have no mobile-specific runtime
+and resolve through hoisting from the root workspace. `@obsidion/core/types` and
+`@obsidion/core/constants` are additionally aliased to source files in `metro.config.js` and
+`metroResolvers/index.js` so Metro doesn't fall through to compiled `dist/` paths.
 
 ### Metro config key points
 
@@ -589,3 +573,44 @@ to compiled `dist/` paths.
   Copy Bundle Resources)
 - **Slow proving (>30s)** — Verify Release mode in Xcode scheme and native modules built in release
 - **PXE init fails** — Rebuild TS packages: `pnpm build:all` from wallet-mobile/
+
+## Code comments
+
+BE EXTREMELY TERSE IN COMMENTS. DO NOTE EXHAUSTIVELY COMMENT. THE CODE SHOULD GENERALLY DOCUMENT
+ITSELF. USE SIMPLE WORDS.
+
+Do not document the same idea in two different places.
+
+Use long code comments only to explain a subtle or difficult idea.
+
+Doc comments should say what the thing is for and why it exists. Skip step-by-step implementation
+walkthroughs, formula reproductions, and verbatim restatements of constants.
+
+The "describe the system, not the diff" principle applies to code comments too. A comment is read by
+someone who has never seen the prior version of the code — write it as if no prior version existed.
+
+Anti-patterns to avoid when writing or editing comments:
+
+"X used to do Y" / "the old signer hashed it as Z" / "previously this returned …" — refers to
+deleted code that a future reader cannot see. "now calls into X instead of Y" / "we switched from X
+to Y" / "rather than X, this does Y" — narrates a transition rather than the current behavior.
+(Exception: fork-divergence docs that contrast with an upstream that still exists.) "TODO: not
+necessary for now" / "for now we skip …" — "for now" hides an unsupported case behind temporal
+language. Say what is missing, not what is temporary. References to functions, types, or fields that
+no longer exist (e.g. Grumpkin signer, signTokenOperation after a rename) — every named identifier
+in a comment is a claim that it exists today. When editing code, check that the surrounding comments
+still describe what the code now does. If a comment names something that was renamed or removed, fix
+or delete the comment in the same change — stale comments are worse than missing ones.
+
+FOR EACH COMMENT, RUN THIS TEST: if the comment:
+
+only makes sense to someone who remembers the prior implementation provides no additional
+information than the immediately surrounding code includes anything that could be construed as fluff
+by a stringent reviewer THEN DELETE OR REWRITE IT.
+
+REMEMBER: BE TERSE!
+
+Style
+
+Line width: 120 characters (printWidth: 120 in .prettierrc.json). Wrap comments and code at 120,
+not 80.

@@ -11,6 +11,7 @@ import {
   isPaylinkPreDispatchAbortError,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
+import { ZKJWT_VKEY_HASH } from "@obsidion/core/constants"
 import { TxLifecycleService, TransactionStorage, NetworkStorage } from "src/core"
 import { globalEventEmitter } from "src/core/services"
 import {
@@ -101,16 +102,14 @@ export const usePaylinkEmail = () => {
     paylinkService.setTeeSigner(teeSigner)
   }, [paylinkService, teeSigner])
 
-  const matchesEmailPayment = (
-    payToEmailSecret: string,
-    obsidionAccountAddress: string,
-  ) => (tx: any) =>
-    "emailPaymentAction" in tx &&
-    tx.emailPaymentAction === "Pay To Email" &&
-    "payToEmailSecret" in tx &&
-    tx.payToEmailSecret === payToEmailSecret &&
-    "obsidionAccountAddress" in tx &&
-    tx.obsidionAccountAddress === obsidionAccountAddress
+  const matchesEmailPayment =
+    (payToEmailSecret: string, obsidionAccountAddress: string) => (tx: any) =>
+      "emailPaymentAction" in tx &&
+      tx.emailPaymentAction === "Pay To Email" &&
+      "payToEmailSecret" in tx &&
+      tx.payToEmailSecret === payToEmailSecret &&
+      "obsidionAccountAddress" in tx &&
+      tx.obsidionAccountAddress === obsidionAccountAddress
 
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
@@ -207,6 +206,10 @@ export const usePaylinkEmail = () => {
           amount: amountBigInt,
           hash: emailHash,
           token: AztecAddress.fromString(selectedAsset.address),
+          // Email paylinks bind the ZKJWT verifying-key hash into the
+          // PaylinkNote; the SDK's EmailPaylinkProcessor asserts it is present
+          // (PaylinkEmail.deposit takes vkey_hash as a deposit arg, ULT-79).
+          vkey_hash: Fr.fromString(ZKJWT_VKEY_HASH),
           from_claimable: fromClaimable,
           until_claimable: untilClaimable,
           registry_address: oidcKeyRegistryAddress,
@@ -312,8 +315,7 @@ export const usePaylinkEmail = () => {
         }
         // AbortError early-return. See usePaylink.ts for the rationale.
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) {
           return {
             success: false,
@@ -366,13 +368,7 @@ export const usePaylinkEmail = () => {
         setIsProcessing(false)
       }
     },
-    [
-      paylinkService,
-      obsidionWallet,
-      obsidionAccount,
-      oidcKeyRegistryAddress,
-      txLifecycleService,
-    ],
+    [paylinkService, obsidionWallet, obsidionAccount, oidcKeyRegistryAddress, txLifecycleService],
   )
 
   /**
@@ -487,8 +483,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -637,8 +632,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -787,8 +781,7 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
