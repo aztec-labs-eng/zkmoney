@@ -4,25 +4,19 @@ use aztec::macros::aztec;
 
 #[aztec]
 contract PaylinkZKPName {
-    use crate::types::{OuterProofInputs};
+    use crate::types::OuterProofInputs;
     use aztec::{
-        macros::{
-            functions::{external, initializer},
-            storage::storage,
-        },
+        macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        protocol::{
-            address::AztecAddress,
-            traits::ToField,
-        },
-        state_vars::{ SinglePrivateImmutable, StateVariable},
+        protocol::{address::AztecAddress, traits::ToField},
+        state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
-    use poseidon::poseidon2::Poseidon2;
     use paylink_note::{
-        PaylinkNote, get_note_and_unpack_data, pack_data, unpack_data, _get_note,
-        execute_claim, execute_refund, transfer,
+        _get_note, execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote,
+        transfer,
     };
+    use poseidon::poseidon2::Poseidon2;
 
     use crate::utils::verify_subproofs;
 
@@ -41,6 +35,7 @@ contract PaylinkZKPName {
         name_hash: Field,
         from_claimable: u64,
         until_claimable: u64,
+        token_address: AztecAddress,
     ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -52,6 +47,7 @@ contract PaylinkZKPName {
             data,
             oidc_key_registry: AztecAddress::zero(),
             vkey_hash: 0,
+            token_address,
         };
 
         // Emit the note
@@ -59,15 +55,14 @@ contract PaylinkZKPName {
             MessageDelivery.OFFCHAIN,
         );
 
-        transfer(sender, self.address, amount, self.context);
+        transfer(sender, self.address, amount, token_address, self.context);
     }
 
     #[external("private")]
     fn claim(circuitInputs: OuterProofInputs) {
-
         verify_subproofs(circuitInputs);
 
-        let (_, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
             circuitInputs.param_commitments[0],
             self.storage.paylink_zkp_name_note.get_storage_slot(),
@@ -78,6 +73,7 @@ contract PaylinkZKPName {
             self.address,
             from_claimable_val,
             until_claimable_val,
+            note.token_address,
             amount,
             self.context,
         );
@@ -87,7 +83,8 @@ contract PaylinkZKPName {
     #[external("private")]
     fn refund_post_claim() {
         let storage_slot = self.storage.paylink_zkp_name_note.get_storage_slot();
-        let (_, until_claimable_val) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (_, until_claimable_val) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
@@ -96,10 +93,10 @@ contract PaylinkZKPName {
     #[external("private")]
     fn refund_pre_claim() {
         let storage_slot = self.storage.paylink_zkp_name_note.get_storage_slot();
-        let (from_claimable_val, _) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (from_claimable_val, _) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }
-
 
 }

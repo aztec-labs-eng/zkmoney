@@ -3,25 +3,18 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract PaylinkDirect {
     use aztec::{
-        macros::{
-            functions::{external, initializer},
-            storage::storage,
-        },
+        macros::{functions::{external, initializer}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        protocol::{
-            address::AztecAddress,
-            traits::ToField,
-        },
+        protocol::{address::AztecAddress, traits::ToField},
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
 
     use paylink_note::{
-        PaylinkNote, get_note_and_unpack_data, pack_data,
-        execute_claim, execute_refund, transfer,
+        execute_claim, execute_refund, get_note_and_unpack_data, pack_data, PaylinkNote, transfer,
     };
-    use public_checks::utils::privately_check_timestamp;
     use poseidon::poseidon2::Poseidon2;
+    use public_checks::utils::privately_check_timestamp;
 
     /// Fixed commitment hash -- anyone who holds the link can claim.
     global DIRECT_HASH: Field = 0;
@@ -41,6 +34,7 @@ pub contract PaylinkDirect {
         amount: u128,
         from_claimable: u64,
         until_claimable: u64,
+        token_address: AztecAddress,
     ) {
         let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
@@ -52,13 +46,14 @@ pub contract PaylinkDirect {
             data,
             oidc_key_registry: AztecAddress::zero(),
             vkey_hash: 0,
+            token_address,
         };
 
         self.storage.paylink_direct_note.initialize(paylink_direct_note).deliver(
             MessageDelivery.OFFCHAIN,
         );
 
-        transfer(sender, self.address, amount, self.context);
+        transfer(sender, self.address, amount, token_address, self.context);
     }
 
     // =============================================
@@ -67,7 +62,7 @@ pub contract PaylinkDirect {
 
     #[external("private")]
     fn claim() {
-        let (_, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
+        let (note, amount, from_claimable_val, until_claimable_val) = get_note_and_unpack_data(
             self.context,
             DIRECT_HASH,
             self.storage.paylink_direct_note.get_storage_slot(),
@@ -78,6 +73,7 @@ pub contract PaylinkDirect {
             self.address,
             from_claimable_val,
             until_claimable_val,
+            note.token_address,
             amount,
             self.context,
         );
@@ -90,7 +86,8 @@ pub contract PaylinkDirect {
     #[external("private")]
     fn refund_post_claim() {
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (_, until_claimable_val) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (_, until_claimable_val) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
     }
@@ -98,7 +95,8 @@ pub contract PaylinkDirect {
     #[external("private")]
     fn refund_pre_claim() {
         let storage_slot = self.storage.paylink_direct_note.get_storage_slot();
-        let (from_claimable_val, _) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
+        let (from_claimable_val, _) =
+            execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }
