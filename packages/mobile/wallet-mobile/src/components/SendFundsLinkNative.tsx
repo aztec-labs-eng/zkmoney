@@ -52,11 +52,18 @@ type SendLinkStep =
 
 interface SendFundsLinkNativeProps {
   visible: boolean
+  /** Current wallet tag (bare, no `@`) — becomes the "<tag>.zk.money" pay-to address shown in the create form. */
+  userTag?: string
   onBack: () => void
   onDone: () => void
 }
 
-export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNativeProps) {
+export function SendFundsLinkNative({
+  visible,
+  userTag,
+  onBack,
+  onDone,
+}: SendFundsLinkNativeProps) {
   // First step shown is `amount`. The `intro` step previously hosted here
   // moved out into its own `NativePaymentLinkIntroSheetView` overlay on
   // the NewPayment page (presented at the payments.tsx level), so this
@@ -409,10 +416,14 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     return `${pad(date.getDate())}-${pad(date.getMonth() + 1)}-${date.getFullYear()} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
   }
 
+  // Face amount of the link for the result's Amount row (e.g. "$25.00").
+  // The ledger sign (a debit on the sender) lives in the Activity tx rows;
+  // the result screen describes the link's value, so it reads positive — see
+  // the redesign plan (send-adapted copy).
   const formatAmountDisplay = (amount: string): string => {
     const n = Number(amount)
-    if (!Number.isFinite(n)) return `-$${amount}`
-    return `-$${n.toFixed(2)}`
+    if (!Number.isFinite(n)) return `$${amount}`
+    return `$${n.toFixed(2)}`
   }
 
   const claimMethodLabel = (protectionEnabled: boolean, validationType: string): string => {
@@ -437,6 +448,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       validationValue: string,
       expirationDays: number,
       amount: string,
+      note: string,
     ): NativeSendFundsLinkSuccessDetail => {
       const { claimURL, claimURLSuffix } = splitClaimUrl(paymentLink)
       return {
@@ -445,8 +457,10 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         claimMethod: claimMethodLabel(protectionEnabled, validationType),
         claimableBy: protectionEnabled ? validationValue : "",
         amountFormatted: formatAmountDisplay(amount),
+        note,
         counterparty: senderHandle || senderName,
         createdOn: formatTimestamp(new Date()),
+        expiryDuration: `${expirationDays} days`,
         expirationStatus: `Expires in ${expirationDays} days`,
       }
     },
@@ -457,6 +471,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     async (event: {
       nativeEvent: {
         amount: string
+        note: string
         expirationDays: number
         protectionEnabled: boolean
         validationType: string
@@ -472,7 +487,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       if (inFlightAttemptRef.current !== null) {
         return
       }
-      const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
+      const { amount, note, expirationDays, protectionEnabled, validationType, validationValue } =
         event.nativeEvent
       setLinkAmount(amount)
       setErrorMessage("")
@@ -664,6 +679,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
             validationValue,
             expirationDays,
             amount,
+            note,
           ),
         )
         // clear the cancel-routing ids on success — there's no longer
@@ -1049,6 +1065,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       senderName={senderName}
       senderHandle={senderHandle}
       balance={balance}
+      userAddress={userTag ? `${userTag}.zk.money` : "zk.money"}
       successDetail={successDetail}
       onBack={handleBack}
       onSendTap={handleSendTap}

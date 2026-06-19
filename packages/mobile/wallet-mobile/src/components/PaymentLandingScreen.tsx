@@ -725,10 +725,12 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
             return
           }
           if (id === "payment-link") {
-            // Show the intro bottom-sheet over NewPayment. The user picks
-            // "Send payment" (or dismisses) from there; only then does the
-            // full-screen `SendFundsLinkNative` modal open at the amount step.
-            setPaymentLinkIntroVisible(true)
+            // Open the redesigned "Send money via link" escrow flow directly
+            // (Figma frame 01 → 02). The legacy intro bottom-sheet
+            // (NativePaymentLinkIntroSheetView) is bypassed — the new design
+            // goes straight from the card to the create form — and is left as
+            // dead code (same pattern as the withdraw entry-routing fix).
+            setSendLinkVisible(true)
           } else if (id === "onchain-transfer") {
             // Send landing: "To an Ethereum address" goes straight to the
             // withdraw recipient picker (Figma frame 01 → 02). The legacy
@@ -842,6 +844,7 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
 
       <SendFundsLinkNative
         visible={sendLinkVisible}
+        userTag={currentUserTag}
         onBack={() => setSendLinkVisible(false)}
         onDone={() => setSendLinkVisible(false)}
       />

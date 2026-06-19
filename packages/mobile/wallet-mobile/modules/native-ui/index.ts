@@ -823,9 +823,14 @@ export interface NativeSendFundsLinkSuccessDetail {
   claimURLSuffix: string
   claimMethod: string
   claimableBy: string
+  /** Face amount of the link, e.g. "$25.00" (shown in the result Amount row). */
   amountFormatted: string
+  /** Optional note; empty string hides the Note row. */
+  note: string
   counterparty: string
   createdOn: string
+  /** Short expiry duration for the details row, e.g. "7 days". */
+  expiryDuration: string
   expirationStatus: string
 }
 
@@ -860,16 +865,19 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   senderHandle?: string
   /** Sender's USD-equivalent balance, shown on the `amount` step's From card. */
   balance?: number
+  /** The user's pay-to identity, e.g. "honktheg00se.zk.money" — shown in the create form's "Your address" row. */
+  userAddress?: string
   /**
    * Populated when proving completes successfully. The `success` step renders
-   * the transaction-detail sheet using these values. Set this **before**
-   * flipping `step` to `"success"`.
+   * the result screen using these values. Set this **before** flipping `step`
+   * to `"success"`.
    */
   successDetail?: NativeSendFundsLinkSuccessDetail
   onBack?: () => void
   onSendTap?: (event: {
     nativeEvent: {
       amount: string
+      note: string
       expirationDays: number
       protectionEnabled: boolean
       validationType: string

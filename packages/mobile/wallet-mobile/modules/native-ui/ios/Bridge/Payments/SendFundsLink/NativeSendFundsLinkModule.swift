@@ -81,6 +81,12 @@ public class NativeSendFundsLinkModule: Module {
                 }
             }
 
+            Prop("userAddress") { (view, userAddress: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.userAddress = userAddress ?? ""
+                }
+            }
+
             Prop("successDetail") { (view, detail: [String: Any]?) in
                 DispatchQueue.main.async {
                     view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
