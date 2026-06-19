@@ -2,9 +2,10 @@ import SwiftUI
 import UIKit
 
 /// Send/Request unified amount-entry flow shown after tapping Send or Request
-/// on a contact's detail. Renders two stacked `TwoPartyAmountCard`s and a
-/// numpad-driven amount field. Step transitions are React-driven; this view
-/// just renders the right surface per `step`:
+/// on a contact's detail. Renders a single glass amount card (a "Send"/"Request"
+/// pill over a signless amount) and a numpad-driven amount field. Step
+/// transitions are React-driven; this view just renders the right surface per
+/// `step`:
 ///
 /// - `amount`   → cards + decimal-pad keyboard
 /// - `confirm`  → cards + ContactConfirmationSheet (mode: .confirm)
@@ -51,10 +52,6 @@ struct ContactAmountFlowContentView: View {
             #selector(UIResponder.resignFirstResponder),
             to: nil, from: nil, for: nil
         )
-    }
-
-    private var displayedAmount: String {
-        amountText.isEmpty ? "0.00" : amountText
     }
 
     private var mode: ContactConfirmationSheet.Mode {
@@ -229,14 +226,12 @@ struct ContactAmountFlowContentView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 4) {
-                    // Request (frames 7458-2881/2991): a single glass amount
-                    // card. Send keeps the two-party From/To layout (its own
-                    // redesign lands later).
+                    // Single glass amount card for both modes — Request
+                    // (frames 7458-2881/2991) and Send (frames 7458-5577/5629/5701).
                     if mode == .request {
                         requestAmountCard
                     } else {
-                        topCard
-                        bottomCard
+                        sendAmountSection
                     }
                     if viewModel.step == "failed" && !viewModel.errorMessage.isEmpty {
                         errorBanner
@@ -268,37 +263,26 @@ struct ContactAmountFlowContentView: View {
 
     // MARK: - Top bar
 
-    @ViewBuilder
     private var topBar: some View {
-        Group {
-            if mode == .request {
-                // Request (frames 7458-2881/2991): the contact header — stacked
-                // "@handle" / ".zk.money" title + trailing contact avatar — like
-                // the contact-detail screen. No "Request funds" string title.
-                TopNavBar(
-                    title: {
-                        TopNavBarStackedTitle(
-                            name: viewModel.contact.handleName,
-                            handle: viewModel.contact.handleSuffix
-                        )
-                    },
-                    leading: { backButton },
-                    trailing: {
-                        GradientInitialAvatar(
-                            name: viewModel.contact.name,
-                            colors: viewModel.contact.avatarColors,
-                            size: 40
-                        )
-                    }
+        // Both send (frames 7458-5577/5629/5701) and request (7458-2881/2991)
+        // show the contact header — stacked "@handle" / ".zk.money" title +
+        // trailing contact avatar — like the contact-detail screen.
+        TopNavBar(
+            title: {
+                TopNavBarStackedTitle(
+                    name: viewModel.contact.handleName,
+                    handle: viewModel.contact.handleSuffix
                 )
-            } else {
-                TopNavBar(
-                    title: "Send funds",
-                    leading: { backButton },
-                    trailing: { EmptyView() }
+            },
+            leading: { backButton },
+            trailing: {
+                GradientInitialAvatar(
+                    name: viewModel.contact.name,
+                    colors: viewModel.contact.avatarColors,
+                    size: 40
                 )
             }
-        }
+        )
         .background(alignment: .top) {
             AuroraTopBarBackdrop(maskFadeStart: 0.5)
                 .ignoresSafeArea(edges: .top)
@@ -315,103 +299,137 @@ struct ContactAmountFlowContentView: View {
         })
     }
 
-    // MARK: - Cards
+    // MARK: - Send amount section (frames 7458-5577/5629/5701)
 
-    private var topCard: some View {
-        let role: TwoPartyAmountChipRole = (mode == .send) ? .youSend : .send
-        return TwoPartyAmountCard(
-            role: role,
-            person: payingPerson,
-            balance: payingPerson.ringed ? viewModel.balance : nil,
-            cornerStyle: .roundedTop,
-            amount: { negativeAmountField }
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if viewModel.step == "amount" { isAmountFocused = true }
-        }
-    }
-
-    private var bottomCard: some View {
-        let role: TwoPartyAmountChipRole = (mode == .send) ? .receive : .youRequest
-        let isCurrentUserReceiving = (mode == .request) && canSubmit
-        let amountColor: Color = isCurrentUserReceiving
-            ? AppTheme.accentGreen
-            : AppTheme.primaryText
-        return TwoPartyAmountCard(
-            role: role,
-            person: receivingPerson,
-            balance: receivingPerson.ringed ? viewModel.balance : nil,
-            cornerStyle: .roundedBottom,
-            amount: {
-                Text("+$\(displayedAmount)")
-                    .font(.appDisplay)
-                    .foregroundColor(amountColor)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+    /// Send mirror of the request layout: a Balance/MAX row, a single glass
+    /// "Send ↗" card, and (when the amount exceeds the balance) a pink
+    /// "not enough balance" helper (frame 7458-5701).
+    private var sendAmountSection: some View {
+        VStack(spacing: 12) {
+            balanceMaxRow
+            sendAmountCard
+            if isOverspent {
+                Text("You don't have enough balance.")
+                    .font(.appBodySmall)
+                    .foregroundColor(AppTheme.accentPink)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
+        }
+    }
+
+    /// `Balance: $X` (left) + `MAX` (right). Mirrors the Receive-from-Eth amount
+    /// screen's balance row so the two amount surfaces read identically.
+    private var balanceMaxRow: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 2) {
+                Text("Balance:")
+                Text(formattedBalance)
+            }
+            .font(.scaledSen(12, weight: .medium))
+            .foregroundColor(AppTheme.secondaryText)
+
+            Spacer(minLength: 8)
+
+            Button(action: fillMax) {
+                Text("MAX")
+                    .font(.scaledSen(12, weight: .medium))
+                    .foregroundColor(AppTheme.primaryText)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Use maximum balance")
+        }
+    }
+
+    /// `$200` whole-dollar / `$1,234.56` with-cents, matching `TwoPartyAmountCard`.
+    private var formattedBalance: String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.maximumFractionDigits =
+            viewModel.balance.truncatingRemainder(dividingBy: 1) == 0 ? 0 : 2
+        return formatter.string(from: NSNumber(value: viewModel.balance)) ?? "$0"
+    }
+
+    /// Fill the amount with the full available balance and re-focus the numpad.
+    private func fillMax() {
+        let bal = viewModel.balance
+        guard bal > 0 else { return }
+        amountText = bal == bal.rounded() ? String(Int(bal)) : String(bal)
+        isAmountFocused = true
+    }
+
+    /// True when the typed amount exceeds the spendable balance (frame 7458-5701).
+    /// Gated on a positive balance: a still-loading balance defaults to 0, and
+    /// gating on that would falsely flag every amount with a pink "not enough
+    /// balance" message + a dead CTA. A genuinely-zero balance is left ungated
+    /// too — matching the pre-redesign send, which let the tx attempt and fail
+    /// downstream rather than blocking here.
+    private var isOverspent: Bool {
+        viewModel.balance > 0 && amountValue > viewModel.balance
+    }
+
+    /// Single glass card: a "Send" pill (un-mirrored up-right share arrow) over a
+    /// large signless amount — "$0" muted when empty, "$23" white once entered,
+    /// pink when the amount exceeds the balance.
+    private var sendAmountCard: some View {
+        VStack(spacing: 12) {
+            LiquidGlassPill(
+                label: "Send",
+                icon: "",
+                customIcon: AnyView(
+                    ShareForwardFillIconShape()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                ),
+                foreground: .white,
+                fallbackFill: Color(hex: "#FDFDFD").opacity(0.03),
+                labelTracking: -0.11,
+                shadowRadius: 10.9
+            )
+
+            sendAmountField
+        }
+        .frame(maxWidth: .infinity)
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.white.opacity(0.1))
         )
+        .shadow(color: .black.opacity(0.05), radius: 11.2)
         .contentShape(Rectangle())
         .onTapGesture {
             if viewModel.step == "amount" { isAmountFocused = true }
         }
     }
 
-    private var currentUserPerson: TwoPartyAmountPerson {
-        TwoPartyAmountPerson(
-            name: viewModel.currentUserName,
-            handle: viewModel.currentUserHandle,
-            avatarColors: viewModel.currentUserAvatarColors,
-            ringed: true
-        )
-    }
-
-    private var contactPerson: TwoPartyAmountPerson {
-        TwoPartyAmountPerson(
-            name: viewModel.contact.name,
-            handle: viewModel.contact.tag,
-            avatarColors: viewModel.contact.avatarColors
-        )
-    }
-
-    private var payingPerson: TwoPartyAmountPerson {
-        mode == .send ? currentUserPerson : contactPerson
-    }
-
-    private var receivingPerson: TwoPartyAmountPerson {
-        mode == .send ? contactPerson : currentUserPerson
-    }
-
-    private var negativeAmountField: some View {
+    /// Signless amount for the Send card. Mirrors `requestAmountField`'s
+    /// focused/unfocused overlay so the value stays painted when the numpad is
+    /// dismissed; turns pink on overspend.
+    private var sendAmountField: some View {
         HStack(spacing: 0) {
-            Text("-$")
-            ZStack(alignment: .trailing) {
-                // Always-rendered display so the amount stays readable when
-                // the decimal-pad has been dismissed via tap-outside.
-                // SwiftUI's `TextField` with `.fixedSize(horizontal: true)` +
-                // `.multilineTextAlignment(.trailing)` at this display font
-                // size occasionally fails to paint its value when unfocused;
-                // pairing it with a Text overlay sidesteps that.
-                Text(amountText.isEmpty ? "0.00" : amountText)
-                    .foregroundColor(
-                        amountText.isEmpty ? AppTheme.secondaryText : AppTheme.primaryText
-                    )
+            Text("$")
+            ZStack(alignment: .leading) {
+                Text(amountText.isEmpty ? "0" : amountText)
                     .opacity(isAmountFocused ? 0 : 1)
 
-                TextField("0.00", text: $amountText)
+                TextField("0", text: $amountText)
                     .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
+                    .multilineTextAlignment(.leading)
                     .focused($isAmountFocused)
                     .fixedSize(horizontal: true, vertical: false)
                     .opacity(isAmountFocused ? 1 : 0)
                     .disabled(viewModel.step != "amount")
             }
         }
-        .font(.appDisplay)
-        .foregroundColor(AppTheme.primaryText)
+        .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
+        .foregroundColor(sendAmountColor)
         .tint(AppTheme.purpleAccent)
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
+    }
+
+    private var sendAmountColor: Color {
+        if amountText.isEmpty { return AppTheme.secondaryText }
+        return isOverspent ? AppTheme.accentPink : AppTheme.primaryText
     }
 
     // MARK: - Request amount card (frames 7458-2881/2991)
@@ -451,9 +469,9 @@ struct ContactAmountFlowContentView: View {
     }
 
     /// Signless amount for the Request card. "$0" muted (frame 7458-2881),
-    /// "$10" white (frame 7458-2991). Mirrors `negativeAmountField`'s
-    /// focused/unfocused overlay so the value stays painted when the numpad
-    /// is dismissed.
+    /// "$10" white (frame 7458-2991). Uses the same focused/unfocused overlay
+    /// as `sendAmountField` so the value stays painted when the numpad is
+    /// dismissed.
     private var requestAmountField: some View {
         HStack(spacing: 0) {
             Text("$")
@@ -519,6 +537,10 @@ struct ContactAmountFlowContentView: View {
                         return
                     }
                     guard canSubmit else { return }
+                    // Overspend (frame 7458-5701): the CTA stays an active
+                    // gradient per Figma, but tapping doesn't proceed — the
+                    // "You don't have enough balance." helper explains why.
+                    guard !(mode == .send && isOverspent) else { return }
                     isAmountFocused = false
                     onAmountEntered(amountValue)
                 }
@@ -563,32 +585,25 @@ struct ContactAmountFlowContentView: View {
         // can fire alongside a chip Button's action; that's harmless.
         .contentShape(Rectangle())
         .onTapGesture {}
-        // Request (frames 7458-2881/2991): while the numpad is up, the CTA +
-        // chips ride a rounded-top solid panel that rises from the keyboard;
-        // when the field is unfocused the panel fades out so the CTA floats on
-        // the screen with no surface behind it. Send keeps the masked aurora
-        // backdrop (its own redesign lands later).
+        // Both modes (frames 7458-5577/5629 send, 7458-2881/2991 request):
+        // while the numpad is up, the CTA + chips ride a rounded-top solid
+        // panel that rises from the keyboard; when the field is unfocused the
+        // panel fades out so the CTA floats on the screen with no surface behind.
         .background(alignment: .bottom) {
-            Group {
-                if mode == .request {
-                    TopRoundedRectangle(radius: 24)
-                        .fill(AppTheme.background)
-                        .opacity(isAmountFocused ? 1 : 0)
-                        .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
-                } else {
-                    AuroraBottomBarBackdrop(maskFadeEnd: 0.3)
-                }
-            }
-            // `.container` only: extend under the home indicator, but
-            // never stretch down behind the raised keyboard.
-            .ignoresSafeArea(.container, edges: .bottom)
-            .allowsHitTesting(false)
+            TopRoundedRectangle(radius: 24)
+                .fill(AppTheme.background)
+                .opacity(isAmountFocused ? 1 : 0)
+                .animation(.easeInOut(duration: 0.2), value: isAmountFocused)
+                // `.container` only: extend under the home indicator, but
+                // never stretch down behind the raised keyboard.
+                .ignoresSafeArea(.container, edges: .bottom)
+                .allowsHitTesting(false)
         }
     }
 
     private var ctaTitle: String {
         if viewModel.step == "failed" { return "Try again" }
-        return mode == .send ? "Send funds" : "Request money"
+        return mode == .send ? "Send money" : "Request money"
     }
 
     // MARK: - Error banner

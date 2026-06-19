@@ -1,21 +1,35 @@
 import SwiftUI
 
 /// Slim purpose-built detail sheet for a contact-chat bubble tap. The request /
-/// transfer variants (outgoing request, received transfer, declined request)
-/// share one unified layout (frames 7458-4898 / 7458-5954 / 7579-5675); the
-/// legacy From/To party-card layout is kept for onchain deposit/withdrawal
-/// transfers and the incoming-request Accept/Decline sheet.
+/// transfer variants (outgoing request, received transfer, sent transfer,
+/// declined request) share one unified layout (frames 7458-4898 / 7458-5954 /
+/// 7458-6276·6488 / 7585-7142 / 7579-5675); the legacy From/To party-card layout
+/// is kept for onchain deposit/withdrawal transfers and the incoming-request
+/// Accept/Decline sheet.
 struct ContactChatDetailSheet: View {
     enum Variant {
         case transfer(isSent: Bool)
         /// Frame 7458-5954 — a received P2P transfer (distinct from the legacy
         /// `.transfer` From/To layout, and from onchain deposits which keep it).
         case receivedTransfer
+        /// Frames 7458-6276 (pending) / 7458-6488 (completed) / 7585-7142
+        /// (canceled) — an outgoing P2P SENT transfer, status-driven. Shares the
+        /// unified detail layout with a "Send to" card.
+        case sentTransfer(status: SentStatus)
         case outgoingRequest
         case incomingRequest
         /// Frame 7579-5675 — a declined outgoing request (strikethrough amount,
         /// red "✕ Declined" status). Shares the request-detail layout.
         case declined
+    }
+
+    /// Lifecycle of an outgoing sent transfer, for the detail sheet's pill,
+    /// Status row, amount strikethrough, and footer.
+    enum SentStatus {
+        case pending
+        case completed
+        case canceled
+        case failed
     }
 
     let variant: Variant
@@ -27,12 +41,17 @@ struct ContactChatDetailSheet: View {
     var transactionId: String = ""
     /// Count for the "See all N transactions" footer.
     var transactionCount: Int = 0
+    /// Pending-status trailing text for a sent transfer (e.g. an ETA). Empty →
+    /// "Pending".
+    var statusRemaining: String = ""
     var currentUserName: String = "You"
     var currentUserHandle: String = ""
     var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 
     var onClose: () -> Void = {}
     var onCancelRequest: () -> Void = {}
+    /// "Cancel payment" tap on a pending sent-transfer detail (frame 7458-6276).
+    var onCancelPayment: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
     /// Tap on the hero (avatar + name + handle). Parent dismisses this
@@ -43,19 +62,26 @@ struct ContactChatDetailSheet: View {
 
     var body: some View {
         switch variant {
-        case .outgoingRequest, .receivedTransfer, .declined:
-            // Frames 7458-4898 / 7458-5954 / 7579-5675 — one unified layout:
-            // pill + amount + "Request from" gradient-border card + details
-            // card (Date / Fees / Transaction ID / Status) + footer.
+        case .outgoingRequest, .receivedTransfer, .sentTransfer, .declined:
+            // Frames 7458-4898 / 7458-5954 / 7458-6276·6488 / 7585-7142 /
+            // 7579-5675 — one unified layout: pill + amount + recipient
+            // gradient-border card + details card (Date / Fees / Transaction ID
+            // / Status) + footer.
             unifiedDetailBody
         default:
             legacyBody
         }
     }
 
-    private var isDeclined: Bool {
-        if case .declined = variant { return true }
-        return false
+    /// The amount is struck through for terminal-negative states: a declined
+    /// request (frame 7579-5675) and a canceled/failed sent transfer
+    /// (frames 7585-7142).
+    private var isAmountStruckThrough: Bool {
+        switch variant {
+        case .declined: return true
+        case .sentTransfer(.canceled), .sentTransfer(.failed): return true
+        default: return false
+        }
     }
 
     private var legacyBody: some View {
@@ -120,12 +146,12 @@ struct ContactChatDetailSheet: View {
                 Text(amount)
                     .font(.scaledSen(50, weight: .semibold, relativeTo: .largeTitle))
                     .foregroundColor(.white)
-                    .strikethrough(isDeclined, color: .white)
+                    .strikethrough(isAmountStruckThrough, color: .white)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
             }
 
-            requestFromCard
+            recipientCard
 
             VStack(spacing: 20) {
                 requestDetailRow("Date", date)
@@ -139,18 +165,31 @@ struct ContactChatDetailSheet: View {
             .padding(24)
             .background(requestDetailCardBackground)
 
-            if case .outgoingRequest = variant {
-                cancelRequestButton
-                    .padding(.bottom, 24)
-            } else {
-                seeAllButton
-                    .padding(.bottom, 24)
-            }
+            unifiedFooter
         }
         .padding(.horizontal, 24)
+        .padding(.bottom, 24)
         // Hug content so the floating card (see `floatingSheet`) sizes to it.
         .frame(maxWidth: .infinity)
         .colorScheme(.dark)
+    }
+
+    /// Footer varies by variant: a destructive "Cancel" capsule for an
+    /// outgoing request or a pending sent transfer; "See all N transactions"
+    /// for completed transfers; nothing for a canceled/failed sent transfer
+    /// (frame 7585-7142).
+    @ViewBuilder
+    private var unifiedFooter: some View {
+        switch variant {
+        case .outgoingRequest:
+            destructiveCapsuleButton("Cancel request", action: onCancelRequest)
+        case .sentTransfer(.pending):
+            destructiveCapsuleButton("Cancel payment", action: onCancelPayment)
+        case .sentTransfer(.canceled), .sentTransfer(.failed):
+            EmptyView()
+        default:
+            seeAllButton
+        }
     }
 
     /// Centered pill: "Requested" (outgoing/declined) or "Received". Declined
@@ -181,6 +220,31 @@ struct ContactChatDetailSheet: View {
                 foreground: AppTheme.accentPink,
                 fallbackFill: AppTheme.accentPink.opacity(0.03)
             )
+        case .sentTransfer(let status):
+            // "Sent ↗" — white normally; pink on a canceled/failed send.
+            if status == .canceled || status == .failed {
+                LiquidGlassPill(
+                    label: "Sent",
+                    icon: "",
+                    customIcon: AnyView(
+                        ShareForwardFillIconShape()
+                            .fill(AppTheme.accentPink)
+                            .frame(width: 12, height: 12)
+                    ),
+                    foreground: AppTheme.accentPink,
+                    fallbackFill: AppTheme.accentPink.opacity(0.03)
+                )
+            } else {
+                LiquidGlassPill(
+                    label: "Sent",
+                    icon: "",
+                    customIcon: AnyView(
+                        ShareForwardFillIconShape()
+                            .fill(Color.white)
+                            .frame(width: 12, height: 12)
+                    )
+                )
+            }
         default:
             LiquidGlassPill(
                 label: "Requested",
@@ -194,11 +258,16 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    /// "Request from | @cyphergirl.zk.money" with a purple→cyan gradient border.
-    private var requestFromCard: some View {
+    /// "Send to" / "Request from" | @cyphergirl.zk.money — purple→cyan border.
+    private var recipientCardLabel: String {
+        if case .sentTransfer = variant { return "Send to" }
+        return "Request from"
+    }
+
+    private var recipientCard: some View {
         Button(action: onShowProfile) {
             HStack {
-                Text("Request from")
+                Text(recipientCardLabel)
                     .font(.scaledSen(14, weight: .bold, relativeTo: .body))
                     .foregroundColor(AppTheme.primaryText)
                 Spacer()
@@ -264,6 +333,42 @@ struct ContactChatDetailSheet: View {
                         .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
                         .foregroundColor(AppTheme.accentGreen)
                 }
+            case .sentTransfer(let status):
+                switch status {
+                case .pending:
+                    // Figma 7458-6276: amber spinner + an in-flight label.
+                    HStack(spacing: 6) {
+                        RotatingSpinnerIcon(size: 8, color: AppTheme.accentGold)
+                        Text(statusRemaining.isEmpty ? "Pending" : statusRemaining)
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentGold)
+                    }
+                case .completed:
+                    HStack(spacing: 6) {
+                        Circle().fill(AppTheme.accentGreen).frame(width: 8, height: 8)
+                        Text("Completed")
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentGreen)
+                    }
+                case .canceled:
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(AppTheme.accentPink)
+                        Text("Canceled")
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentPink)
+                    }
+                case .failed:
+                    HStack(spacing: 6) {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundColor(AppTheme.accentPink)
+                        Text("Failed")
+                            .font(.scaledSen(14, weight: .semibold, relativeTo: .body))
+                            .foregroundColor(AppTheme.accentPink)
+                    }
+                }
             default:
                 HStack(spacing: 6) {
                     Circle().fill(AppTheme.accentGold).frame(width: 8, height: 8)
@@ -275,13 +380,17 @@ struct ContactChatDetailSheet: View {
         }
     }
 
-    /// Centered destructive "Cancel request" button. Per frame 7458-4898's
-    /// `button` instance (node 7458:5480): a fully-rounded capsule with an
-    /// accent-pink 5% fill and a white 10% hairline border — no trailing trash
-    /// icon, unlike the shared `DestructiveActionButton`.
-    private var cancelRequestButton: some View {
-        Button(action: onCancelRequest) {
-            Text("Cancel request")
+    /// Centered destructive capsule button. Per frame 7458-4898's `button`
+    /// instance (node 7458:5480): a fully-rounded capsule with an accent-pink
+    /// 5% fill and a white 10% hairline border — no trailing trash icon, unlike
+    /// the shared `DestructiveActionButton`. Used for "Cancel request" and the
+    /// pending sent-transfer "Cancel payment" (frame 7458-6276).
+    private func destructiveCapsuleButton(
+        _ label: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(label)
                 .font(.scaledSen(18, weight: .semibold, relativeTo: .headline))
                 .foregroundColor(AppTheme.accentPink)
                 .frame(maxWidth: .infinity)
@@ -351,6 +460,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return "Your request"
         case .incomingRequest: return "Incoming request"
         case .receivedTransfer: return "Received"  // unused (own body)
+        case .sentTransfer: return "Sent"          // unused (own body)
         case .declined: return "Declined"          // unused (own body)
         }
     }
@@ -361,6 +471,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return "You requested from"
         case .incomingRequest: return "Requested by"
         case .receivedTransfer: return "Received from"  // unused (own body)
+        case .sentTransfer: return "Sent to"            // unused (own body)
         case .declined: return "You requested from"     // unused (own body)
         }
     }
@@ -443,6 +554,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return contactParty   // contact would pay
         case .incomingRequest: return currentUserParty // current user would pay
         case .receivedTransfer: return contactParty  // unused (own body)
+        case .sentTransfer: return currentUserParty   // unused (own body)
         case .declined: return contactParty          // unused (own body)
         }
     }
@@ -453,6 +565,7 @@ struct ContactChatDetailSheet: View {
         case .outgoingRequest: return currentUserParty // requester receives
         case .incomingRequest: return contactParty     // contact receives
         case .receivedTransfer: return currentUserParty  // unused (own body)
+        case .sentTransfer: return contactParty          // unused (own body)
         case .declined: return currentUserParty          // unused (own body)
         }
     }
@@ -484,6 +597,8 @@ struct ContactChatDetailSheet: View {
             sign = forCurrentUser ? "-" : "+"
         case .receivedTransfer:
             sign = forCurrentUser ? "+" : "-"  // unused (own body)
+        case .sentTransfer:
+            sign = forCurrentUser ? "-" : "+"  // unused (own body)
         case .declined:
             sign = forCurrentUser ? "+" : "-"  // unused (own body)
         }
@@ -495,7 +610,7 @@ struct ContactChatDetailSheet: View {
     @ViewBuilder
     private var bottomAction: some View {
         switch variant {
-        case .transfer, .receivedTransfer, .declined:
+        case .transfer, .receivedTransfer, .sentTransfer, .declined:
             EmptyView()
         case .outgoingRequest:
             DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
@@ -544,6 +659,49 @@ private let previewChatDetailContact = PaymentContact(
         currentUserHandle: "@honktheg00se",
         onClose: { print("close") },
         onSeeAll: { print("see_all") }
+    )
+}
+
+#Preview("Sent — pending") {
+    ContactChatDetailSheet(
+        variant: .sentTransfer(status: .pending),
+        amount: "$23",
+        contact: previewChatDetailContact,
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
+        statusRemaining: "3 minutes...",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") },
+        onCancelPayment: { print("cancel_payment") }
+    )
+}
+
+#Preview("Sent — completed") {
+    ContactChatDetailSheet(
+        variant: .sentTransfer(status: .completed),
+        amount: "$23",
+        contact: previewChatDetailContact,
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
+        transactionCount: 3,
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") },
+        onSeeAll: { print("see_all") }
+    )
+}
+
+#Preview("Sent — canceled") {
+    ContactChatDetailSheet(
+        variant: .sentTransfer(status: .canceled),
+        amount: "$23",
+        contact: previewChatDetailContact,
+        date: "Today, 14:32",
+        transactionId: "0x93c3...4623",
+        currentUserName: "Honk",
+        currentUserHandle: "@honktheg00se",
+        onClose: { print("close") }
     )
 }
 

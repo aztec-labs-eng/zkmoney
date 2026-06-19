@@ -13,6 +13,8 @@ struct ContactDetailContentView: View {
     var onDeposit: () -> Void = {}
     var onWithdraw: () -> Void = {}
     var onCancelRequest: (String) -> Void = { _ in }
+    /// "Cancel payment" on a pending sent-transfer detail (frame 7458-6276).
+    var onCancelPayment: (String) -> Void = { _ in }
     var onAcceptRequest: (String) -> Void = { _ in }
     var onDeclineRequest: (String) -> Void = { _ in }
     var onBridgeTxTap: (String) -> Void = { _ in }
@@ -218,17 +220,31 @@ struct ContactDetailContentView: View {
                     onSeeAllTransactions()
                 }
             )
-        case .outgoingSend:
+        case .outgoingSend(let status):
+            // Frames 7458-6276 (pending) / 7458-6488 (completed) / 7585-7142
+            // (canceled) — the status-driven sent-transfer detail.
             ContactChatDetailSheet(
-                variant: .transfer(isSent: true),
-                amount: message.amount,
+                variant: .sentTransfer(status: sentDetailStatus(status)),
+                amount: message.amount.replacingOccurrences(of: "-", with: ""),
                 contact: viewModel.contact,
                 date: dateString,
+                transactionId: message.id.count > 12
+                    ? "\(message.id.prefix(6))...\(message.id.suffix(4))"
+                    : message.id,
+                transactionCount: viewModel.messages.count,
                 currentUserName: viewModel.currentUserName,
                 currentUserHandle: viewModel.currentUserHandle,
                 currentUserAvatarColors: viewModel.currentUserAvatarColors,
                 onClose: { selectedMessage = nil },
-                onShowProfile: showProfile
+                onCancelPayment: {
+                    onCancelPayment(message.id)
+                    selectedMessage = nil
+                },
+                onShowProfile: showProfile,
+                onSeeAll: {
+                    selectedMessage = nil
+                    onSeeAllTransactions()
+                }
             )
         case .outgoingRequest:
             ContactChatDetailSheet(
@@ -317,6 +333,18 @@ struct ContactDetailContentView: View {
                 onClose: { selectedMessage = nil },
                 onShowProfile: showProfile
             )
+        }
+    }
+
+    /// Map a chat message's transfer status to the sent-detail sheet status.
+    private func sentDetailStatus(
+        _ status: ContactChatMessage.Status
+    ) -> ContactChatDetailSheet.SentStatus {
+        switch status {
+        case .pending: return .pending
+        case .confirmed: return .completed
+        case .cancelled: return .canceled
+        case .failed: return .failed
         }
     }
 }

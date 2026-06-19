@@ -80,7 +80,14 @@ struct ContactChatBubble: View {
                         .font(.appTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
                         .lineLimit(1)
-                    footer(status: status, alignment: .trailing)
+                    // Figma 12: the in-flight sent bubble reads "Sending..." with
+                    // a light spinner on the bright gradient (not a timestamp).
+                    footer(
+                        status: status,
+                        alignment: .trailing,
+                        pendingLabel: "Sending...",
+                        pendingTint: .white
+                    )
                 }
                 .padding(12)
                 .background(
@@ -350,7 +357,12 @@ struct ContactChatBubble: View {
     // MARK: - Footer (time + status)
 
     @ViewBuilder
-    private func footer(status: ContactChatMessage.Status, alignment: HorizontalAlignment) -> some View {
+    private func footer(
+        status: ContactChatMessage.Status,
+        alignment: HorizontalAlignment,
+        pendingLabel: String? = nil,
+        pendingTint: Color? = nil
+    ) -> some View {
         HStack(spacing: 8) {
             switch status {
             case .confirmed:
@@ -361,11 +373,14 @@ struct ContactChatBubble: View {
                 DoubleCheckIcon()
                     .frame(width: 14, height: 10)
             case .pending:
-                Text(message.timeLabel)
+                // `pendingLabel`/`pendingTint` let the outgoing-send bubble show
+                // "Sending..." in white on its gradient (Figma 12); other
+                // callers fall back to the timestamp in muted secondaryText.
+                Text(pendingLabel ?? message.timeLabel)
                     .font(.appMicro)
                     .tracking(-0.121)
-                    .foregroundColor(AppTheme.secondaryText)
-                RotatingSpinnerIcon()
+                    .foregroundColor(pendingTint ?? AppTheme.secondaryText)
+                RotatingSpinnerIcon(color: pendingTint ?? AppTheme.secondaryText)
                     .frame(width: 11, height: 11)
             case .failed:
                 Text("Failed")
@@ -534,6 +549,16 @@ private let previewChatContact = PaymentContact(
                         timeLabel: "11:18",
                         amount: "-$23.57",
                         role: .outgoingSend(status: .confirmed)
+                    ),
+                    contact: previewChatContact
+                )
+                ContactChatBubble(
+                    message: ContactChatMessage(
+                        id: "3b",
+                        dateLabel: "03 February",
+                        timeLabel: "Pending",
+                        amount: "-$23.00",
+                        role: .outgoingSend(status: .pending)
                     ),
                     contact: previewChatContact
                 )

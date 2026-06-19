@@ -805,6 +805,14 @@ export function PaymentLandingScreen({ variant }: PaymentLandingScreenProps) {
         onDeposit={handleContactDeposit}
         onWithdraw={handleContactWithdraw}
         onCancelRequest={paymentRequests.cancel}
+        onCancelPayment={() => {
+          // "Cancel payment" on a pending sent-transfer detail (Figma 13).
+          // Reuse the existing off-chain abort: it cancels the send while it's
+          // still proving (the realistic window right after the 5s hand-off).
+          // An already-submitted tx is remediated from the Activity tab's
+          // tx-detail (the existing on-chain replacement-cancel surface).
+          paymentFlow.cancel()
+        }}
         onAcceptRequest={handleAcceptRequest}
         onDeclineRequest={paymentRequests.decline}
         onBridgeTxTap={handleBridgeTxTap}

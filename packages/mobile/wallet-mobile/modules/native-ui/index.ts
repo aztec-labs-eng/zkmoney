@@ -437,6 +437,10 @@ export interface NativeContactDetailViewProps extends ViewProps {
   onWithdraw?: () => void
   /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
   onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps "Cancel payment" on a pending sent-transfer detail
+   *  sheet (frame 7458-6276). Carries the bubble id. React aborts the in-flight
+   *  send via the existing off-chain cancel path. */
+  onCancelPayment?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user accepts an incoming request from the bubble detail sheet. */
   onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user declines an incoming request from the bubble detail sheet. */

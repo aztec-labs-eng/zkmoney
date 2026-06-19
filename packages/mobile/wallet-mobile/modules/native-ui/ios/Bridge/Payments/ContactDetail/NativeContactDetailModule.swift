@@ -13,6 +13,7 @@ public class NativeContactDetailModule: Module {
                 "onDeposit",
                 "onWithdraw",
                 "onCancelRequest",
+                "onCancelPayment",
                 "onAcceptRequest",
                 "onDeclineRequest",
                 "onBridgeTxTap",

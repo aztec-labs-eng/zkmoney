@@ -80,12 +80,10 @@ struct NewPaymentContentView: View {
                     searchBar
                     contactsSection
                     otherPaymentMethodsSection
-                    // Receive frame shows only the two "other ways to receive"
-                    // cards — the send-only payment methods (Bank transfer, Pay
-                    // to email) don't apply.
-                    if viewModel.variant != "receive" {
-                        comingSoonSection
-                    }
+                    // Both the send ("Send money", 7304-7588) and receive
+                    // ("Receive money", 7406-7619) frames show only the two
+                    // "other ways" cards — the legacy "Coming soon" section
+                    // (Bank transfer / Pay to email) is no longer surfaced.
                 }
                 .padding(.horizontal, 24)
                 .padding(.top, 100)
@@ -96,7 +94,7 @@ struct NewPaymentContentView: View {
             .scrollDismissesKeyboardCompat(.immediately)
 
             ScreenNavBar(
-                title: viewModel.variant == "receive" ? "Receive money" : "New payment",
+                title: viewModel.variant == "receive" ? "Receive money" : "Send money",
                 // Receive (frame 7406-7619) is a tab root with a centered title
                 // and NO back chevron; Send/New-payment keeps its back affordance.
                 onLeading: (viewModel.variant != "receive" && viewModel.showBack)
@@ -158,7 +156,7 @@ struct NewPaymentContentView: View {
 
                 ZStack(alignment: .leading) {
                     if searchText.isEmpty {
-                        Text(viewModel.variant == "receive" ? "Search @tag" : "Search @tag, name or wallet")
+                        Text("Search @tag")
                             .font(.scaledSen(14, weight: .medium, relativeTo: .body))
                             .foregroundColor(AppTheme.secondaryText)
                     }
@@ -627,45 +625,43 @@ struct NewPaymentContentView: View {
         }
     }
 
+    // Send frame (7304-7588, "Send money"): "Other ways to send" — exactly two
+    // cards, each with a 48pt purple→cyan gradient icon circle (matching the
+    // receive frame's treatment). "Via payment link" routes to the send-side
+    // escrow paylink intro; "To an Ethereum address" routes to the onchain
+    // transfer (withdraw) chooser. The legacy "Claim payment link" card and the
+    // "Coming soon" section are no longer surfaced here.
     private var sendOtherMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Other payment methods")
+            Text("Other ways to send")
                 .font(.scaledSen(12, weight: .medium, relativeTo: .caption))
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
                 id: "payment-link",
+                iconGradient: true,
                 customIcon: {
                     ChainLinkIconShape()
                         .fill(Color.white)
-                        .frame(width: 20, height: 20)
+                        .frame(width: 22, height: 22)
                 },
-                title: "Payment link",
-                description: "Send or request a payment to anyone"
+                title: "Via payment link",
+                description: "Generate a shareable link. You can pay anyone, no app needed."
             )
 
             paymentMethodCard(
                 id: "onchain-transfer",
+                iconGradient: true,
                 customIcon: {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                    Image("icon-wallet-line", bundle: NativeUIBundle.bundle)
+                        .renderingMode(.template)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 44, height: 44)
-                        .clipShape(Circle())
+                        .scaledToFit()
+                        .foregroundColor(.white)
+                        .frame(width: 24, height: 24)
                 },
-                title: "Onchain transfer",
-                description: "Deposit or withdraw USDC to any wallet"
-            )
-
-            paymentMethodCard(
-                id: "claim-paylink",
-                customIcon: {
-                    DepositTrayIconShape()
-                        .fill(Color.white)
-                        .frame(width: 20, height: 20)
-                },
-                title: "Claim payment link",
-                description: "Redeem a link someone sent you"
+                title: "To an Ethereum address",
+                description: "Send to MetaMask, Coinbase, or any Ethereum wallet."
             )
         }
     }
