@@ -406,12 +406,12 @@ export const usePaylink = () => {
    * `{ queueId, operationId }` and pass them in. The hook owns
    * `kind: "paylink-claim"` internally; the writer fires BEFORE
    * `paylinkService.claimPaylink(...)` so the SDK router's internal
-   * `consumeNote` (which hits node RPCs + PXE simulation) has a row
+   * `reconstructPaylinkContract` (which hits node RPCs + PXE simulation) has a row
    * to land FAILED on if it rejects.
    *
    * `opts.isCancelled` is checked at two layers: (a) the hook's
    * pre-dispatch gate fires immediately after the writer; (b) the SDK
-   * router gates AFTER `consumeNote` and throws the MARKED
+   * router gates AFTER `reconstructPaylinkContract` and throws the MARKED
    * `makePaylinkPreDispatchAbortError` — the hook's catch routes that
    * via `isPaylinkPreDispatchAbortError` to write CANCELLED + fire
    * `onPreDispatchAbortTerminalized`. Three error classes drive the
@@ -461,7 +461,7 @@ export const usePaylink = () => {
           tokenAddress: usdcAsset?.address,
         })
 
-        // Pre-dispatch isCancelled gate (closes the pre-`consumeNote` race).
+        // Pre-dispatch isCancelled gate (closes the pre-`reconstructPaylinkContract` race).
         if (opts.isCancelled?.()) {
           await txLifecycleService.completeTransaction(
             queueId,
@@ -597,7 +597,7 @@ export const usePaylink = () => {
    * `{ queueId, operationId }`. Hook owns `kind: "paylink-refund"`
    * internally. Pre-submit writer fires BEFORE
    * `paylinkService.refundPaylink(...)` so the SDK router's internal
-   * `consumeNote` rejection lands FAILED on an existing row. Cancel
+   * `reconstructPaylinkContract` rejection lands FAILED on an existing row. Cancel
    * gate + 3-class catch mirrors `claimDirectPaylink`.
    */
   const refundPaylink = useCallback(
@@ -662,7 +662,6 @@ export const usePaylink = () => {
           paylinkType,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.ciphertext,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {

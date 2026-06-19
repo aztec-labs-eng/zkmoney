@@ -11,7 +11,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
 import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
-  CompleteAddress,
   computeContractAddressFromInstance,
   ContractInstance,
   ContractInstanceWithAddress,
@@ -22,7 +21,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
-import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
@@ -50,10 +48,7 @@ import {
   PaylinkZKPNameClaimService,
 } from "./index.js"
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
-import type {
-  SpendMetadata,
-  SpendMetadataResolver,
-} from "@oxide/oxide-client/token_operations_collector.js"
+import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
 
 // Paylink claim-link domain (ULT-79). Prod default; override per environment via the
@@ -100,7 +95,6 @@ export type PaylinkParams = {
   txHash: string
   paylinkType: string
   amount: bigint
-  ciphertext: Fr[]
   commitment?: FieldLike
 }
 
@@ -287,14 +281,11 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    const { contract: contractInstance, instance } =
-      await this.reconstructPaylinkContractAndConsumeNote(
-        paylinkType,
-        claimParams.secret,
-        claimParams.initHash,
-        claimParams.ciphertext,
-        new TxHash(Fr.fromString(claimParams.txHash)),
-      )
+    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      claimParams.secret,
+      claimParams.initHash,
+    )
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
     // `consumeNote` (node RPCs + PXE simulation) and leaf dispatch where
@@ -335,12 +326,10 @@ export class PaylinkService extends ServiceBase {
     return result
   }
 
-  public async reconstructPaylinkContractAndConsumeNote(
+  public async reconstructPaylinkContract(
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    ciphertext: Fr[],
-    txHash: TxHash,
   ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
 
@@ -350,11 +339,6 @@ export class PaylinkService extends ServiceBase {
 
     // Create ContractBase instance for consuming the note
     const contract = Contract.at(instance.address, artifact, this.wallet)
-
-    // Consume the note — required before claiming (OFFCHAIN delivery).
-    if (ciphertext.length > 0) {
-      await this.consumeNote(contract, ciphertext, txHash)
-    }
 
     return { contract, instance }
   }
@@ -374,19 +358,15 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    ciphertext: Fr[],
     txHash: TxHash,
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
-    const { contract: contractInstance, instance } =
-      await this.reconstructPaylinkContractAndConsumeNote(
-        paylinkType,
-        secret,
-        initHash,
-        ciphertext,
-        txHash,
-      )
+    const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
+      paylinkType,
+      secret,
+      initHash,
+    )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
     // refund (no per-flavor service). Same gate semantics as `claimPaylink`:
@@ -432,6 +412,12 @@ export class PaylinkService extends ServiceBase {
     // — no separate constructor path. The contract name is the paylink type
     // verbatim.
     const constructorArgs = this.getConstructorArgs(paylinkType, args)
+
+    // `args.token` has two consumers that MUST agree
+    assert(
+      args.token.equals(this.tokenService.tokenAddress),
+      `paylink token ${args.token.toString()} does not match the wallet's token ${this.tokenService.tokenAddress.toString()}`,
+    )
 
     const { instance, secret, artifact } = await this.getContractInstance(
       paylinkType,
@@ -542,29 +528,6 @@ export class PaylinkService extends ServiceBase {
     // produced before the deposit tx is actually submitted.
     const sent = await result.sentTx
 
-    // Extract the paylink ciphertext (for the shareable URL) from the send
-    // result. `sentTx` exposes aztec.js's `OffchainOutput`
-    // (`{ offchainEffects, offchainMessages }`), populated on every branch
-    // including the parked-prove fast path. `extractOffchainOutput` (inside
-    // the wallet) already filtered on `OFFCHAIN_MESSAGE_IDENTIFIER` and parsed
-    // each message's `recipient` (data[1]) + `payload` (data[2..]) for us.
-    //
-    // The paylink note is the self-delivery: recipient == contractAddress ==
-    // the paylink instance. The asserted-token's inner
-    // `transfer_private_to_private` also emits a message, but to a different
-    // recipient — so this match is order-independent. A missing message is a
-    // hard error: a paylink without a ciphertext URL would be unrecoverable
-    // (funds escrowed but link unshareable).
-    const paylinkMessage = sent.offchainMessages.find(
-      (m) => m.contractAddress.equals(instance.address) && m.recipient.equals(instance.address),
-    )
-    if (!paylinkMessage) {
-      throw new Error(
-        "PaylinkService.createPaylinkContract: paylink-deposit tx produced no paylink offchain message",
-      )
-    }
-    const extractedCiphertext = paylinkMessage.payload.slice(0, PRIVATE_LOG_CIPHERTEXT_LEN)
-
     const txHash = sent.txHash
 
     const paylinkParams: PaylinkParams = {
@@ -573,7 +536,6 @@ export class PaylinkService extends ServiceBase {
       txHash: txHash,
       paylinkType: paylinkType,
       amount: args.amount,
-      ciphertext: extractedCiphertext,
       commitment: args.hash,
     }
 
@@ -685,39 +647,6 @@ export class PaylinkService extends ServiceBase {
     return leafIndex?.data !== undefined // true = claimed, false = available
   }
 
-  public async consumeNote(
-    escrowContract: ContractBase,
-    ciphertext: Fr[],
-    txHash: TxHash,
-  ): Promise<void> {
-    const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
-    assert(indexTxEffect, "No tx effect data found")
-    this.txEffect = indexTxEffect.data
-
-    // anchor_block_timestamp is the timestamp of the block the tx landed in —
-    // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
-    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
-    assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
-    const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
-
-    // Paylink notes are always delivered to the escrow contract itself; the
-    // escrow is both the "recipient" for offchain-message scoping AND the
-    // msg.sender for the offchain_receive call.
-    const recipient = escrowContract.address
-
-    assert(escrowContract.methods.offchain_receive, "Contract has no offchain_receive")
-    await escrowContract.methods.offchain_receive!([
-      {
-        ciphertext,
-        recipient,
-        // eslint-disable-next-line camelcase
-        tx_hash: txHash.hash,
-        // eslint-disable-next-line camelcase
-        anchor_block_timestamp: anchorBlockTimestamp,
-      },
-    ]).simulate({ from: recipient })
-  }
-
   /**
    * Generate a payment link with encryption and backend storage
    * @param params - Paylink parameters to encode
@@ -807,7 +736,6 @@ export class PaylinkService extends ServiceBase {
         txHash: data.txHash,
         paylinkType: data.paylinkType,
         amount: data.amount.toString(),
-        ciphertext: data.ciphertext.map((fr) => fr.toString()),
         commitmentHash: data.commitment?.toString(),
       }),
     )
@@ -850,9 +778,6 @@ export class PaylinkService extends ServiceBase {
       txHash: data.txHash,
       paylinkType: data.paylinkType,
       amount: BigInt(data.amount),
-      ciphertext: data.ciphertext
-        ? data.ciphertext.map((frStr: string) => Fr.fromString(frStr))
-        : [],
       commitment: data.commitmentHash ? Fr.fromString(data.commitmentHash) : undefined,
     }
   }
