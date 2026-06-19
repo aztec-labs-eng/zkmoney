@@ -90,7 +90,6 @@ describe("PaylinkZKPName: failure cases", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
 
@@ -114,7 +113,6 @@ describe("PaylinkZKPName: failure cases", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )

@@ -94,7 +94,6 @@ describe("PaylinkZKPName: happy path", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
 
@@ -119,7 +118,6 @@ describe("PaylinkZKPName: happy path", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )

@@ -136,7 +136,6 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       tokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
   }, TIMEOUT)

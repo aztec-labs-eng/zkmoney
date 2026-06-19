@@ -132,7 +132,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
 
@@ -166,7 +165,6 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )

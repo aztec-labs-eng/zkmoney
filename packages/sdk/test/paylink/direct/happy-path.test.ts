@@ -110,7 +110,6 @@ describe("PaylinkDirect: deposit flows", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       sandbox.teeSigner,
     )
 
@@ -135,7 +134,6 @@ describe("PaylinkDirect: deposit flows", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       sandbox.teeSigner,
     )

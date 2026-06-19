@@ -173,7 +173,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       tokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
 
@@ -202,7 +201,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       receiverTokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
   }, 600_000)

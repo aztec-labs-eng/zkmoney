@@ -92,7 +92,6 @@ describe("PaylinkTwitter: failure cases", () => {
       tokenService,
       contractService,
       undefined,
-      undefined,
       teeSigner,
     )
 
@@ -116,7 +115,6 @@ describe("PaylinkTwitter: failure cases", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
       undefined,
       teeSigner,
     )

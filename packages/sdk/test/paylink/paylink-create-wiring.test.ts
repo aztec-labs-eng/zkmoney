@@ -44,16 +44,6 @@ vi.mock("@aztec/aztec.js/contracts", async (importActual) => {
   }
 })
 
-// PaylinkService constructs a PaylinkStorageClient in its ctor.
-vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
-  PaylinkStorageClient: vi.fn().mockImplementation(() => ({
-    storePaylink: vi.fn().mockResolvedValue(undefined),
-    fetchPaylink: vi.fn().mockResolvedValue(""),
-    setBaseUrl: vi.fn(),
-    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
-  })),
-}))
-
 import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
 
@@ -77,7 +67,6 @@ function makeService() {
     sender,
     tokenService,
     {} as any,
-    undefined,
     undefined,
     teeSignerStub,
   )

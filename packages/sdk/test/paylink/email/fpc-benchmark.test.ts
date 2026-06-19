@@ -190,7 +190,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       tokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
 
@@ -230,7 +229,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       receiverTokenService,
       contractService,
       oidcKeyRegistryAddress,
-      undefined,
       teeSigner,
     )
   }, 600_000)
