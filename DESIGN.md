@@ -40,7 +40,7 @@ The wallet is "mobile-first": packaging treats the iOS app as the primary runtim
 | `@obsidion/front-core`           | Storage adapters, HTTP service clients, in-memory aggregators, React hooks. No contract calls of its own.                                                    |
 | `@obsidion/proving-progress`     | Standalone `EventEmitter` consumed by SDK + mobile UI to drive proving-stage UI.                                                                             |
 | `packages/l1-bridge`             | Solidity contracts (`StealthDepositFactory`, `StealthDeposit`, `ObsidionTokenPortal`, `EnrollmentPortal`, `ObsidionStealthResolver`) + TS utils.             |
-| `packages/backend/*`             | Six Express services (address-registry, paylinkStorage, email-registry, fees, ens-gateway, bridge-relayer).                                                  |
+| `packages/backend/*`             | Five Express services (address-registry, email-registry, fees, ens-gateway, bridge-relayer).                                                  |
 | `packages/mobile/wallet-mobile`  | Nested pnpm workspace. React Native + Expo + SwiftUI native screens + JSI Rust prover/simulator + on-device SQLite PXE store.                                |
 | `packages/mobile/{aztec,noir}/*` | Forks of `@aztec/{foundation,bb.js,noir-acvm_js,noir-noirc_abi,simulator}` that replace WASM with JSI Rust.                                                  |
 
@@ -154,8 +154,8 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 1. **Sender** computes a flavor-specific commitment to the recipient identity.
 2. Deploys a small per-paylink escrow contract via `PaylinkService`. The constructor takes `(amount, commitment_hash, token, [registry,] from_claimable, until_claimable)` and emits a private log containing the ciphertext payload.
-3. Generates a sharable URL: `https://paylink.zk.money/{contentHash}#{aesKey}` (host overridable via `PAYLINK_DOMAIN`). The blob is AES-128-CBC encrypted with `SHA-256`-derived key and stored ephemerally in `paylinkStorage:5020`.
-4. **Recipient** opens the link, fetches and decrypts the payload, reconstructs the escrow contract address.
+3. Generates a self-contained sharable URL: `https://paylink.zk.money/#<base64url-cbor>` (host overridable via `PAYLINK_DOMAIN`). The minimal reconstruction payload — `{secret, initHash, txHash, paylinkType, amount, commitment?}` — rides inline in the URL fragment as plaintext CBOR (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). There is no server and no encryption: the link is a bearer secret, so an encryption layer protected nothing. The fragment is never sent to a host, keeping the payload out of request logs and `Referer` headers.
+4. **Recipient** opens the link, decodes the fragment locally (no network call), and reconstructs the escrow contract address. Claimable balance, token, and claim window are read from the on-chain note.
 5. Recipient calls `claim(...flavor_proof...)`. The contract verifies the flavor proof commits to the recipient's identity, nullifies the paylink note (marking it "claimed"), and transfers tokens to the recipient.
 
 | Flavor                      | Identity → commitment                                                          | Claim proof                                          | Registry contract?       |
@@ -173,7 +173,7 @@ A paylink lets a sender escrow tokens against an off-chain identity claim. All t
 
 **Claim status model:** "claimed" is *not* a stored bit. It's `nullifierExists(paylinkNullifier)` — derived from the nullifier tree. This prevents double-claim trivially.
 
-**What `paylinkStorage` knows:** the existence and timing of links, plus the AES-encrypted payload (which it cannot decrypt without the URL fragment).
+**No backend:** paylinks are fully serverless — the payload lives only in the link, nothing is stored off-device. The decoder fails closed on malformed/oversized fragments (hard ≤512-byte cap before CBOR decode). A leaked link is recoverable by the sender via the on-chain `refund_pre_claim` / `refund_post_claim` path.
 
 **Pending follow-ups** documented in `docs/paylink/`:
 
@@ -248,7 +248,6 @@ This path is *not* private from the gateway operator — it directly maps `@alic
 | Operator                  | Honest-but-curious learns                                      | If malicious, can                                                     | Cannot                                                                          |
 | ------------------------- | -------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | ens-gateway               | L2 address, viewing key node, spending pubkey, deposit cadence | Censor / serve wrong stealth address → user notices (no funds arrive) | Move funds (`recipientHash` and L2 contract binding prevent it).                |
-| paylinkStorage            | Existence of links                                             | Refuse to serve                                                       | Decrypt payload (AES key lives in URL fragment).                                |
 | email/OIDC registry       | Email proof events, allowed issuers/clients/keys               | Censor JWK/AUD refresh → email paylinks become unclaimable            | Forge JWTs (Google/Apple sign them).                                            |
 | bridge-relayer            | Deposit/withdraw patterns                                      | Delay, censor, front-run                                              | Steal: any tampered hash fails consume on L2; users can self-serve sweep/claim. |
 | fees (App-Attest backend) | Device approval requests                                       | Forge approvals up to 20/day on-chain cap                             | Drain FPC beyond contract limits; bypass nullifier replay.                      |
@@ -297,8 +296,6 @@ A new piece of code lands in the deepest layer that fits:
 | `TokenBridgeService`                                    | L2 side of the bridge: `claim_private`, `claim_private_stealth_direct`, withdraw.                                                                                       |
 | `ClientFeeService`                                      | Quotes + wires `AppAttestFeePaymentMethod` / `ZKAppAttestFeePaymentMethod`.                                                                                             |
 | `OidcKeyRegistryService`                                | `OidcKeyRegistry` JWKS/aud checks — issuer-scoped `is_valid_jwk(h_iss, jwk_id)`, `is_aud_allowed` (pre-validate cached zkJWT proofs before reuse).                       |
-
-`HTTP-only` clients (`PaylinkStorageClient`) currently live in sdk by historical accident — documented as pending migration to front-core.
 
 ### 3.3 front-core — persistence + non-contract logic
 
@@ -372,7 +369,6 @@ Screens are layered with `StyleSheet.absoluteFill` in tab pages; navigation stat
 | Service            | Port | Stack                      | Owns                                                                                                                                |
 | ------------------ | ---- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `address-registry` | 8082 | Express                    | Serves `deployed-contracts.json` (read-only).                                                                                       |
-| `paylinkStorage`   | 5020 | Express + Zod              | Ephemeral in-memory paylink payload storage.                                                                                        |
 | `email-registry`   | 5010 | Express                    | `OidcKeyRegistry` maintenance — Apple+Google JWKS rotation via atomic per-issuer `set_issuer_jwks` (hourly `jwk-cron`, operator role, PasswordFPC pays sync txs), Mailgun webhook, prices cache. Deployment name kept `email-registry`; the contract it maintains is `OidcKeyRegistry`. |
 | `fees`             | 5040 | Express + @aztec/pxe + sdk | FPC deployment, fee-juice bridge, App-Attest approval issuance.                                                                     |
 | `ens-gateway`      | 5030 | Express + Postgres         | CCIP-Read resolver, tag registry, App Attest attestation verification, SweepPoller. Can run TAG_RESOLVER_ONLY (skip stealth infra). |
@@ -396,7 +392,7 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 
 **Send tokens** — SwiftUI Confirm Send → RN bridge → `usePaymentFlow` hook in `wallet-mobile/src` → `TokenService.sendToken` (sdk) → `ObsidionAccountEntrypoint.createTxExecutionRequest` (sdk) → `authProvider.getSignature` (front-core + mobile platform adapter) → `proveTxWithProgress` (sdk) emits via `provingProgress` → `node.sendTx` → `PendingTxStore` (front-core) → `TxLifecycleService` (front-core) polls → `TransactionStorage` updates → `globalEventEmitter` → Activity tab re-renders.
 
-**Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink` (sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `PaylinkStorageClient.put` (sdk for now) → returns URL.
+**Create paylink** — Create-Paylink SwiftUI → `useCreatePaylink` → `PaylinkService.createPaylink` (sdk) builds + deploys escrow contract → `paylinkEmail.methods.constructor` → `generatePaymentLink` encodes the reconstruction payload inline via `encodePaylinkInline` (sdk) → returns the self-contained URL (no server).
 
 **L1 stealth deposit** — "Add Funds" SwiftUI → `DepositAddressService.getStealthAddress` → ens-gateway `POST /deposit-address` → `DepositStorage.add` (front-core) → user sends ERC-20 → ens-gateway `SweepPoller` detects balance → bridge-relayer `POST /sweep-stealth` → `StealthDepositFactory.deploy` (L1) → `ObsidionTokenPortal.depositToAztec` (L1) → L1→L2 message → `bridge.claim_private_stealth_direct` (L2) → `WithdrawalTrackingService` patches `DepositStorage` → `BridgeActivityFeed` re-emits → SwiftUI Activity feed updates.
 
@@ -421,7 +417,7 @@ Deployed via Forge scripts; addresses surface in `deployed-contracts.json` under
 | `sdk`                  | `packages/sdk/test/{alpha_account,paylink,token,email,identity,obsidion-wallet,pending,testnet,token,utils,xmtp,zkPassport}` | Sandbox + Postgres required.                                                       |
 | `front-core`           | per-class unit tests                                                                                                         | Builds sdk first transitively.                                                     |
 | `l1-bridge`            | `bridge.test.ts`, `integration.test.ts`, `stealth.test.ts` (Vitest) + `*.t.sol` (Forge)                                      | Mixed TS + Solidity.                                                               |
-| `backend/*`            | per-service `vitest.config.ts`                                                                                               | `paylinkStorage`, `fees`, `ens-gateway`, `email-registry`, `bridge-relayer`.       |
+| `backend/*`            | per-service `vitest.config.ts`                                                                                               | `fees`, `ens-gateway`, `email-registry`, `bridge-relayer`.       |
 | `proving-progress`     | minimal unit tests                                                                                                           | EventEmitter only.                                                                 |
 | `mobile/wallet-mobile` | Vitest unit + Maestro YAML                                                                                                   | E2E flows: `onboarding.yaml`, `faucet.yaml`, `send-token.yaml`, `browse-all.yaml`. |
 
@@ -436,7 +432,7 @@ The SDK tests are the heaviest suite: each subdir requires a sandbox on `localho
 | `ci-app-attest-vk-drift.yml` | PR on app-attest-circuit / VK / artifact paths | Regenerates the circuit + VK and runs `git diff --exit-code` on `packages/core/src/constants/index.ts` and `packages/contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json`. Catches the "fresh VK against stale bytecode" class of silent on-chain reverts in the FPC's recursive verifier. 30-min timeout because `Barretenberg.new({}).getVerificationKey` has wedged before.                                                 |
 | `ci-paylink-freshness.yml`   | PR on paylink / paylink_note / zkJWT / registry / core-constants paths; daily schedule; dispatch | Static drift guard over the paylink recompile pipeline (no compile in CI). PR job runs **Check A** (`TOKEN_ADDRESS` in `paylink_note` == registry `assertedToken` testnet slot — the only address still baked into a paylink artifact; the OIDC registry address moved to a runtime-injected per-deposit arg and is not guarded here), **Check D** (`ZKJWT_VKEY_HASH` == plain-Poseidon2 hash of the committed zkJWT vk at `circuits/zkJWT/target/vk/vk` — the class-id-independent successor to the old baked-`VKEY_HASH` coverage, now that the vkey hash is a per-deposit note binding sourced from this constant), and **Check C** (class ids recomputed from locally built artifacts == `EXPECTED_PAYLINK_CLASS_IDS`; self-skips on the clean CI checkout since artifacts are gitignored). Scheduled job runs **Check B** (registry `assertedToken` == live oxide manifest `l2Token`; never blocks PRs). Remedy for A/C/D drift: `--recompilePaylinks`.                                                 |
 | `ci-bb-rn.yml`               | bb-rn.js / foundation paths                    | macos-15. Asserts all 8 crypto fixture categories committed and version-coherent with `@aztec/bb.js`; resolves `BARRETENBERG_VERSION` from `Nargo.toml`; builds bb-rn.js TS + Rust slice for sim-arm64; boots iPhone simulator dynamically; runs `bbrntester.app`; scrapes `[BBRN_TESTER]` markers via os_log + console-pty; waits up to 25min for `ALL_TESTS_DONE`. This is the **cross-impl crypto parity gate** between TS/WASM and iOS Rust. |
-| `ci-backend.yml`             | push, PR                                       | Matrix; currently `paylinkStorage` only (others commented).                                                                                                                                                                                                                                                                                                                                                                                      |
+| `ci-backend.yml`             | push, PR                                       | Matrix; currently `address-registry` only (others commented).                                                                                                                                                                                                                                                                                                                                                                                      |
 | `ci-postgres.yml`            | push, PR                                       | Two jobs: `ens-gateway` (starts Anvil, runs vitest) and `email-registry` (vitest).                                                                                                                                                                                                                                                                                                                                                               |
 | `ci-sandbox.yml`             | push, PR                                       | Sequential: `build-contracts` (cached) → `contracts-unit` → `sdk-tests` (with sandbox + Postgres; sub-tests: alpha_account, email registries, identity, token, paylink variants) → `fees` → `bridge-relayer` → `front-core`.                                                                                                                                                                                                                     |
 | `ci-mobile.yml`              | push, PR                                       | Builds `@obsidion/core`, runs Vitest in `wallet-mobile`.                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -532,7 +528,7 @@ pnpm update-versions && pnpm install && pnpm build-contracts
 
 ### 5.6 Local end-to-end
 
-`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` brings up all six backends pointed at testnet for in-emulator development. The sandbox path is `aztec start --local-network`; readiness is verified with a `node_getNodeInfo` JSON-RPC call to `localhost:8080`.
+`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh` brings up all five backends pointed at testnet for in-emulator development. The sandbox path is `aztec start --local-network`; readiness is verified with a `node_getNodeInfo` JSON-RPC call to `localhost:8080`.
 
 `scripts/nuke-and-rebuild.sh` is the documented escape hatch when the build chain (core → contracts → l1-bridge → sdk → backend) drifts out of sync.
 

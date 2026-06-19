@@ -110,7 +110,6 @@ Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
 cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
-cd packages/backend/paylinkStorage && pnpm start    # Paylink storage (localhost:5020)
 cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
 cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
 cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
@@ -150,7 +149,6 @@ packages/
     bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
-    paylinkStorage/  — Paylink storage (Zod validation)
     ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
@@ -313,9 +311,6 @@ never the reverse.
 The rules above describe the _target_ layering. A handful of pieces pre-date the rules and haven't
 migrated yet — they're called out here so new code doesn't follow them as precedent:
 
-- **`PaylinkStorageClient` in `@obsidion/sdk`** — a pure HTTP client that should logically live in
-  `@obsidion/front-core`. Migrating it is a separate workstream; for now it stays in sdk because its
-  consumers also live there.
 - **`DepositAddressService` and `fees/dateUtils.ts` in `wallet-mobile/src/platform/`** —
   `DepositAddressService` is a pure HTTP client to the ENS gateway, and `dateUtils` is a pure-TS
   leaf helper. Both could move to `@obsidion/front-core`. They're left in the mobile workspace for

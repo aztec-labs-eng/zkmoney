@@ -50,8 +50,6 @@ build_one() {
   printf "    %s (%s)\n" "$OUT_DIR/$name.zip" "$(du -h "$OUT_DIR/$name.zip" | cut -f1)"
 }
 
-build_one paylink-get      packages/backend/paylinkStorage/src/lambda/get.ts
-build_one paylink-store    packages/backend/paylinkStorage/src/lambda/store.ts
 build_one mailgun-deliver  packages/backend/email-registry/src/lambda/mailgun-deliver.ts
 
 echo

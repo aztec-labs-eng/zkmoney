@@ -36,19 +36,6 @@ NETWORK=testnet DATABASE_URL="postgresql://postgres:postgres@localhost:5433/emai
 | `ADMIN_SECRET_KEY` | *(from `../.env`)* | Required for JWK sync cron (testnet only) |
 | `AZTEC_NODE_URL` | Auto per network | Aztec node RPC |
 
-### Paylink Storage (port 5020)
-
-Stores encrypted paylink data for claim URLs.
-
-```bash
-cd packages/backend/paylinkStorage
-pnpm start
-```
-
-| Env Var | Default | Description |
-|---------|---------|-------------|
-| `PORT` | `5020` | Server port |
-
 ### ENS Gateway / Tag Resolver (port 5030)
 
 Resolves tags (e.g. `alice.zk.money`) to L2 addresses.

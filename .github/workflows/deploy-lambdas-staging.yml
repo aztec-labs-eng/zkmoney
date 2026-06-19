@@ -1,17 +1,16 @@
-# Deploy Lambda handlers (staging) — bundle paylink + mailgun handlers
-# into deployable zips, push via `aws lambda update-function-code`, wait
-# for the function to leave `InProgress`.
+# Deploy Lambda handlers (staging) — bundle the mailgun handler into a
+# deployable zip, push via `aws lambda update-function-code`, wait for the
+# function to leave `InProgress`.
 #
 # Distinct from deploy-backend-staging.yml because Lambdas have an
 # independent change cadence and a different build tool (esbuild, not
 # docker). Functions are TF-managed; this workflow only updates the
 # code, not the configuration.
 #
-# First-bring-up flow: paylink + mailgun functions are created by
-# `terraform apply` pointing at iac/scripts/lambda-stub.zip, which
-# returns a wrong response shape (see iac/envs/staging/README.md). Run
-# this workflow immediately after the first apply to overwrite the stub
-# with a real handler.
+# First-bring-up flow: the mailgun function is created by `terraform apply`
+# pointing at iac/scripts/lambda-stub.zip, which returns a wrong response
+# shape (see iac/envs/staging/README.md). Run this workflow immediately
+# after the first apply to overwrite the stub with a real handler.
 
 name: Deploy Lambdas (staging)
 

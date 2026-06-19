@@ -50,9 +50,11 @@ function fromBase64Url(b64url: string): string {
 
 function fieldLikeToFr(v: FieldLike): Fr {
   if (v instanceof Fr) return v
-  if (typeof v === "bigint" || typeof v === "number") return new Fr(BigInt(v))
-  if (typeof v === "string") return v.startsWith("0x") ? Fr.fromString(v) : new Fr(BigInt(v))
-  return Fr.fromBuffer(Buffer.from(v as Uint8Array))
+  // FieldLike's union doesn't enumerate every runtime shape; guard on `unknown`.
+  const u = v as unknown
+  if (typeof u === "bigint" || typeof u === "number") return new Fr(BigInt(u))
+  if (typeof u === "string") return u.startsWith("0x") ? Fr.fromString(u) : new Fr(BigInt(u))
+  return Fr.fromBuffer(Buffer.from(u as Uint8Array))
 }
 
 function amountToBytes(amount: bigint): Buffer {
