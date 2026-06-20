@@ -82,8 +82,8 @@ vi.mock("src/contexts/useAssetContext", () => ({
   useAssetContext: () => assetCtx,
 }))
 
-vi.mock("src/contexts/usePaylinkRegistryContext", () => ({
-  usePaylinkRegistryContext: () => paylinkRegistryCtx,
+vi.mock("src/contexts/useOidcKeyRegistryContext", () => ({
+  useOidcKeyRegistryContext: () => paylinkRegistryCtx,
 }))
 
 import { usePaylink } from "../../src/hooks/usePaylink"
