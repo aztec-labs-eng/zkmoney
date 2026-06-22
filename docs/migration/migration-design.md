@@ -87,14 +87,22 @@ Refunds don't aggregate the way a withdrawal burn does, so proof count scales wi
 - `frozen_notes_refund` spends **≤10 notes/proof**. The cap is fixed because Noir circuits are fixed-arity (compile-time array sizes): the circuit always processes a `[note; 10]` array and pads unused slots. 10 balances batching (fewer proofs and L1 txs) against circuit size (slower client-side proving, especially on mobile) and public-input calldata + on-chain verify gas, which must stay under the per-tx gas ceiling. The constant lives in both the portal ([`TEEPortal.sol:60`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/l1-contracts/src/oxide/TEEPortal.sol#L60)) and the circuit ([`frozen_notes_refund/src/main.nr:35`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/noir-projects/frozen_notes_refund/src/main.nr#L35)) and must stay in sync. The portal enforces `1 ≤ count ≤ 10` and records each spent nullifier ([`:502-506`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/l1-contracts/src/oxide/TEEPortal.sol#L502-L506), [`:521-522`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/l1-contracts/src/oxide/TEEPortal.sol#L521-L522)), preventing double-refund across batches. More than 10 notes ⇒ multiple proofs.
 - Deposit refunds are **one deposit per proof** ([`TEEPortal.sol:69`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/l1-contracts/src/oxide/TEEPortal.sol#L69)). More than 5 unclaimed/unprocessed deposits ⇒ ≥5 sequential Noir proofs.
 
+**Measured (oxide team).** The circuits are small, so per-proof proving and on-chain verify are cheap — the cost driver is proof *count* (fragmentation), not per-proof size:
+
+| Circuit | gate count | dyadic | L1 refund-tx gas |
+|---|---|---|---|
+| `frozen_notes_refund` (≤10 notes) | 116,264 | 2¹⁷ | ~1.77–1.79M |
+| `frozen_deposit_refund` (1 deposit) | 53,744 | 2¹⁶ | ~1.69M |
+| `unprocessed_deposit_refund` (1 deposit) | 47,226 | 2¹⁶ | ~1.76M |
+
+≤2¹⁷ dyadic means a small SRS subset and modest prover memory, so on-device (mobile) proving is feasible — proof *count*, not per-proof size, is the lever. At ~1.7–1.8M gas per refund, multicall batching fits roughly a dozen refunds in one L1 tx under the block gas limit.
+
 Mitigations:
 
 - **Note consolidation (defrag) — candidate, not committed.** Keeping each user's active note count low before freeze would shrink the frozen-notes refund toward a single proof. Several forms are possible (an in-circuit tweak to the spend loop's halt condition so transfers drain extra notes into the change note; or a client-side gate that appends a self-transfer when fragmentation is high), each with cost and tx-shape-privacy tradeoffs still being weighed. Treat as an optimization to evaluate, not part of the baseline plan.
 - **Stop new inbound deposits ahead of freeze** — the resolver stops issuing/advertising new SIPA addresses for migrating users, bounding the deposit-refund count (deposits can't be batched in a circuit). Soft, team-side (the team runs the resolver); an already-known address can still receive.
-- **Multicall the frozen portal** — the relayer batches refund submissions into one L1 tx to cut tx count. Bounded by the per-tx gas limit, since each refund verifies a Honk proof on-chain.
+- **Multicall the frozen portal** — the relayer batches refund submissions into one L1 tx to cut tx count. Bounded by the per-tx gas limit: at ~1.7–1.8M gas/refund, roughly a dozen fit under the block gas limit.
 - **Batch the replayed intents** post-migration (§7) into fewer v5 txs ⇒ fewer passkey prompts, bounded by per-tx call/note limits.
-
-Open: measure each refund circuit's gate count and the on-chain refund-tx gas — sizes proof time, multicall batching, and tip/subsidy.
 
 ## 7. Pre-freeze intent capture
 
@@ -128,8 +136,7 @@ A frozen portal stays refundable forever (one-shot snapshot, never expires). So:
 
 ## 11. Open items
 
-- **Measure** each refund circuit's gate count and the refund-tx on-chain gas (sizes proof time, multicall batching, subsidy).
-- **Multicall** feasibility/limits on the frozen portal.
+- **Multicall** batch size on the frozen portal — at ~1.7–1.8M gas/refund, how many fit under one L1 tx / the block gas limit.
 - **Minimize** total refund-proof generation time (keep-app-open UX).
 - **Freeze-new-deposits** mechanism (resolver stops advertising) and its timing.
 - **Note consolidation (defrag)** — evaluate whether to implement at all; if so, pick the in-circuit vs client-gated form and measure tx cost vs. saved migration proofs.
