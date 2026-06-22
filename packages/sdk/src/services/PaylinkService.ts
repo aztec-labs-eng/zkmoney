@@ -18,7 +18,7 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deriveKeys } from "@aztec/stdlib/keys"
+import { deriveKeys, type PublicKey } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase } from "@aztec/aztec.js/contracts"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
@@ -46,6 +46,11 @@ import {
 import { assertNotCancelled } from "../obsidion/cancel/abort.js"
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import type { TeeSigner } from "@oxide/oxide-lib/types.js"
+import {
+  registerPaylinkContractWithKeys,
+  reconstructPaylinkPublicKeys,
+  type PaylinkKeyMaterial,
+} from "./paylink/paylinkKeys.js"
 
 // Paylink claim-link domain (ULT-79). Prod default; override per environment via the
 // PAYLINK_DOMAIN env var (e.g. https://paylink.staging.zk.money for staging), mirroring the
@@ -69,6 +74,7 @@ export type PaylinkInitParams = {
   // There may be occassions where the is a paylink where there is not an asssoicated registry
   // contract that is needed to verify some of the data in the proof provided by the claimer.
   registry_address?: AztecAddress
+  paylinkKeys?: PaylinkKeyMaterial
 }
 
 // These should match the contract name type
@@ -80,6 +86,10 @@ export type PaylinkParams = {
   paylinkType: string
   amount: bigint
   commitment?: FieldLike
+  // The only public key a paylink can't derive from `secret`: present when the
+  // tagging key comes from a separate tagging secret. The recipient rebuilds the
+  // rest of the PublicKeys from `secret`.
+  taggingPublicKey?: PublicKey
 }
 
 export class PaylinkService extends ServiceBase {
@@ -113,6 +123,7 @@ export class PaylinkService extends ServiceBase {
   private buildClaimSubmitContext(args: {
     paylinkSecret: Fr
     paylinkInstance: ContractInstanceWithAddress
+    paylinkKeys?: PaylinkKeyMaterial
     depositTxHash: TxHash
     feePaymentMethod?: FeePaymentMethod
   }): ClaimSubmitContext {
@@ -121,6 +132,7 @@ export class PaylinkService extends ServiceBase {
       teeSigner: this.getTeeSigner(),
       paylinkSecret: args.paylinkSecret,
       paylinkInstance: args.paylinkInstance,
+      paylinkKeys: args.paylinkKeys,
       depositTxHash: args.depositTxHash,
       feePaymentMethod: args.feePaymentMethod,
     }
@@ -262,10 +274,17 @@ export class PaylinkService extends ServiceBase {
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
+    // The link carries only the tagging public key; rebuild the full PublicKeys
+    // from `secret` so address computation and spend metadata match the deposit.
+    const publicKeys = claimParams.taggingPublicKey
+      ? await reconstructPaylinkPublicKeys(claimParams.secret, claimParams.taggingPublicKey)
+      : undefined
+    const paylinkKeys = publicKeys ? { secretKey: claimParams.secret, publicKeys } : undefined
     const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
       paylinkType,
       claimParams.secret,
       claimParams.initHash,
+      publicKeys,
     )
 
     // Pre-leaf cancel gate. Closes the seconds-long window between
@@ -292,6 +311,7 @@ export class PaylinkService extends ServiceBase {
     const submitContext = this.buildClaimSubmitContext({
       paylinkSecret: claimParams.secret,
       paylinkInstance: instance,
+      paylinkKeys,
       depositTxHash: new TxHash(Fr.fromString(claimParams.txHash)),
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -311,12 +331,13 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
+    publicKeys?: PaylinkKeyMaterial["publicKeys"],
   ): Promise<{ contract: ContractBase; instance: ContractInstanceWithAddress }> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
 
     // Register the contract (constant for all types) — keep the instance so the
     // caller can derive `CompleteAddress` for the paylink spend-metadata resolver.
-    const instance = await this.registerPaylinkContract(secret, initHash, artifact)
+    const instance = await this.registerPaylinkContract(secret, initHash, artifact, publicKeys)
 
     // Create ContractBase instance for consuming the note
     const contract = Contract.at(instance.address, artifact, this.wallet)
@@ -339,14 +360,23 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
+    taggingPublicKey: PublicKey,
     txHash: TxHash,
     gracePeriod: boolean,
     options?: MethodOptions,
   ) {
+    // Separate-tagging-secret links carry only the tagging public key; rebuild
+    // the full PublicKeys from `secret` so the reconstructed contract address
+    // matches the deposit's. Omitting it reconstructs the default-keys address,
+    // where the contract's note does not live, so the refund can't consume it.
+    const publicKeys = await reconstructPaylinkPublicKeys(secret, taggingPublicKey)
+    const paylinkKeys = { secretKey: secret, publicKeys }
+
     const { contract: contractInstance, instance } = await this.reconstructPaylinkContract(
       paylinkType,
       secret,
       initHash,
+      publicKeys,
     )
 
     // Pre-leaf cancel gate. PaylinkService is both router AND leaf for
@@ -362,6 +392,7 @@ export class PaylinkService extends ServiceBase {
     const submitContext = this.buildClaimSubmitContext({
       paylinkSecret: secret,
       paylinkInstance: instance,
+      paylinkKeys,
       depositTxHash: txHash,
       feePaymentMethod: options?.sendOptions?.fee?.paymentMethod,
     })
@@ -404,10 +435,20 @@ export class PaylinkService extends ServiceBase {
       paylinkType,
       constructorArgs,
       "deposit",
+      args.paylinkKeys,
     )
 
     // register the contract
-    await this.wallet.registerContract(instance, artifact, secret)
+    if (args.paylinkKeys) {
+      await registerPaylinkContractWithKeys({
+        wallet: this.wallet,
+        instance,
+        artifact,
+        keyMaterial: args.paylinkKeys,
+      })
+    } else {
+      await this.wallet.registerContract(instance, artifact, secret)
+    }
 
     // create the auth witness for the token transfer inside deposit. Paylink's
     // `deposit` initializer calls `AssertedToken::transfer_private_to_private(
@@ -518,6 +559,9 @@ export class PaylinkService extends ServiceBase {
       paylinkType: paylinkType,
       amount: args.amount,
       commitment: args.hash,
+      ...(args.paylinkKeys
+        ? { taggingPublicKey: args.paylinkKeys.publicKeys.masterTaggingPublicKey }
+        : {}),
     }
 
     return paylinkParams
@@ -530,15 +574,16 @@ export class PaylinkService extends ServiceBase {
     escrowtype: ContractName,
     constructorArgs: unknown[],
     initializerName?: string,
+    paylinkKeys?: PaylinkKeyMaterial,
   ) {
-    const secret = Fr.random()
+    const secret = paylinkKeys?.secretKey ?? Fr.random()
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
 
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs,
       salt: new Fr(0n),
-      publicKeys: (await deriveKeys(secret)).publicKeys,
+      publicKeys: paylinkKeys?.publicKeys ?? (await deriveKeys(secret)).publicKeys,
       ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
@@ -558,16 +603,19 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
+    taggingPublicKey?: PublicKey,
   ): Promise<AztecAddress> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const classID = (await getContractClassFromArtifact(artifact)).id
-    const publicKeys = (await deriveKeys(contractSecret)).publicKeys
+    const contractPublicKeys = taggingPublicKey
+      ? await reconstructPaylinkPublicKeys(contractSecret, taggingPublicKey)
+      : (await deriveKeys(contractSecret)).publicKeys
 
     const preInstance: ContractInstance = {
       currentContractClassId: classID,
       originalContractClassId: classID,
       initializationHash: initHash,
-      publicKeys,
+      publicKeys: contractPublicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
       version: 1,
@@ -609,8 +657,14 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
+    taggingPublicKey?: PublicKey,
   ): Promise<boolean> {
-    const contractAddress = await this.getContractAddress(paylinkType, initHash, contractSecret)
+    const contractAddress = await this.getContractAddress(
+      paylinkType,
+      initHash,
+      contractSecret,
+      taggingPublicKey,
+    )
 
     // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
     // Uses @zkpassport/poseidon2 which matches noir stdlib's Poseidon2::hash
@@ -659,15 +713,16 @@ export class PaylinkService extends ServiceBase {
     secret: Fr,
     initHash: Fr,
     artifact: ContractArtifact,
+    publicKeys?: PaylinkKeyMaterial["publicKeys"],
   ): Promise<ContractInstanceWithAddress> {
-    const publicKeys = (await deriveKeys(secret)).publicKeys
+    const contractPublicKeys = publicKeys ?? (await deriveKeys(secret)).publicKeys
     const classID = (await getContractClassFromArtifact(artifact)).id
 
     const preInstance: ContractInstance = {
       currentContractClassId: classID,
       originalContractClassId: classID,
       initializationHash: initHash,
-      publicKeys: publicKeys,
+      publicKeys: contractPublicKeys,
       salt: new Fr(0n),
       deployer: AztecAddress.ZERO,
       version: 1,
@@ -676,7 +731,16 @@ export class PaylinkService extends ServiceBase {
 
     const instance: ContractInstanceWithAddress = { ...preInstance, address }
 
-    await this.wallet.registerContract(instance, artifact, secret)
+    if (publicKeys) {
+      await registerPaylinkContractWithKeys({
+        wallet: this.wallet,
+        instance,
+        artifact,
+        keyMaterial: { secretKey: secret, publicKeys },
+      })
+    } else {
+      await this.wallet.registerContract(instance, artifact, secret)
+    }
 
     return instance
   }

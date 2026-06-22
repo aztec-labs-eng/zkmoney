@@ -78,9 +78,11 @@ the escrow, authorizes the funding transfer, and submits the deposit.
 The reconstruction payload rides inline in the URL fragment — there is no backend.
 
 - **Plaintext CBOR, no encryption** — the fragment is an integer-keyed CBOR map of
-  `{secret, initHash, txHash, paylinkType, amount, commitment?}`, base64url-encoded
+  `{secret, initHash, txHash, paylinkType, amount, commitment?, taggingPublicKey?}`, base64url-encoded
   (`packages/sdk/src/services/paylink/paylinkInlineCodec.ts`). The link is a bearer secret, so an
-  encryption layer added no protection.
+  encryption layer added no protection. `taggingPublicKey` is included only when the paylink's
+  tagging key is derived from a separate tagging secret; it carries just the master tagging public
+  key, since the other master public keys are reconstructed from `secret`.
 - **Fragment-only** — the payload sits in the URL **fragment** (`#…`), which is never sent to a
   host, keeping it out of request logs and `Referer` headers.
 - **Fail-closed decode** — a hard ≤512-byte cap is enforced before CBOR decode; malformed,
