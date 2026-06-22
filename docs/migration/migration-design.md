@@ -49,7 +49,7 @@ The user self-derives the SIPA without involving a resolver:
 - `recovery_address = to_address(v5_pubkey + message_secret·G)`.
 - SIPA create2 address from `(recipient_hash, recovery_address, v5_rollup_version, v5_deposit_pool, v5_subsidy_manager)`.
 
-The three non-secret inputs come from the v5 deposit-pool config. Because the SIPA is self-generated, third-party relayers don't know to sweep it — **our migration server is the sweeper** (deploy + `sweep` → v5 inbox).
+The three non-secret inputs come from the v5 deposit-pool config. The SIPA is self-generated, so the app passes its parameters to the v5 relayer, which deploys it and sweeps the funds into the v5 inbox. No bespoke migration server — the v5 relayer handles the sweep.
 
 **Why SIPA over a plain L1 EOA:** privacy (`recipient_hash` hides the v5 L2 identity), gasless (the sweep is relayer-funded via tip/subsidy), counterfactual (no pre-deploy). Residual leak: an L1 observer sees `v4 portal → SIPA: ≈X` then `SIPA → v5 inbox: ≈X`; amount+timing correlation across migrants is not hidden (§11).
 
@@ -63,7 +63,7 @@ On freeze, the app prompts a reload, which boots the v5 stack. Then, within one 
 4. **Generate refund proofs** in-app (bundle size is no longer a constraint): UltraHonk/bn254 via `@aztec/bb.js` ([`refund-proof/src/index.ts`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/yarn-project/refund-proof/src/index.ts)); the TEE co-signs each as the second factor (the enclave co-signs, it does not prove). Proof count is the cost driver — §6.
 5. **Hand off to the relayer** with `recipient` = the user's v5 SIPA. The relayer submits the refund bundles to the frozen portal, which pays the SIPA, then **sweeps** the SIPA into the v5 inbox once the refund release is L1-final.
 6. **Balance appears** on v5 via **lazy claiming** — a bridged deposit's L1→L2 message is consumed inline on the recipient's next spend rather than via a dedicated claim tx, so the swept SIPA deposit is spendable (and shows in balance) without an extra transaction ([`unclaimed.nr`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/noir-projects/asserted_token_contract/src/unclaimed.nr)). ~5-10 min, assuming a prompt sweep and accepted reorg risk; gating the sweep on full L1 finality pushes it out (§8).
-7. The registry tag update is **not** required here (§9).
+7. Recovering funds needs no registry tag update; updating the tag to v5 is a **required follow-up for users with a registered name** (§9).
 
 The UI encourages keeping the app open while proofs generate; minimizing total proof time is an open item (§11).
 
@@ -74,9 +74,9 @@ The user surface is ≈ one **Migrate** button + a progress screen + a couple of
 - **Sweep + lazy-claim balance**: ~10 min, **user free to leave** (pure network).
 
 Design priorities:
-1. **Phased anti-panic progress** during proving — legible stages ("scanning → securing note 3/12 → submitting"), not a blank spinner. A blank long wait on a money migration makes users force-close, which breaks the flow (proving needs foreground). Progress UI is trust infrastructure.
+1. **Phased anti-panic progress** during proving — friendly, legible stages ("preparing → securing your funds (3 of 12) → finishing"), not a blank spinner and never internal jargon like "note" or "proof". A blank long wait on a money migration makes users force-close, which breaks the flow (proving needs foreground). Progress UI is trust infrastructure.
 2. **Resumability (the biggest hidden lift)** — app closed mid-proof, dead phone, or relayer hiccup must resume from the last completed proof on reopen, not restart. Refunds are idempotent (each nullifier/claim is spendable once; `withdrawalId` is deduped), so re-entry is safe; the durable state machine that drives it is the bulk of the engineering and is invisible.
-3. **Bookends** — pre-freeze interstitial (§7); post-migration batched replay of saved intents + optional tag update (§9); and a one-line note when an in-flight withdrawal lands at the original L1 address rather than v5, so it doesn't read as lost funds.
+3. **Bookends** — pre-freeze interstitial (§7); post-migration batched replay of saved intents + tag update (§9, required for users with a registered name); and a one-line note when an in-flight withdrawal lands at the original L1 address rather than v5, so it doesn't read as lost funds.
 
 The user's "mostly background" intuition is right; the trap is building a one-shot popup instead of a resumable flow.
 
@@ -95,11 +95,10 @@ Refunds don't aggregate the way a withdrawal burn does, so proof count scales wi
 | `frozen_deposit_refund` (1 deposit) | 53,744 | 2¹⁶ | ~1.69M |
 | `unprocessed_deposit_refund` (1 deposit) | 47,226 | 2¹⁶ | ~1.76M |
 
-≤2¹⁷ dyadic means a small SRS subset and modest prover memory, so on-device (mobile) proving is feasible — proof *count*, not per-proof size, is the lever. At ~1.7–1.8M gas per refund, multicall batching fits roughly a dozen refunds in one L1 tx under the block gas limit.
+≤2¹⁷ dyadic means a small SRS subset and modest prover memory, so on-device (mobile) proving is feasible and cheap per proof. Because each proof is cheap, a fragmented wallet just costs a few more cheap proofs — tolerable, so no special note-consolidation is warranted. At ~1.7–1.8M gas per refund, multicall batching fits roughly a dozen refunds in one L1 tx under the block gas limit.
 
 Mitigations:
 
-- **Note consolidation (defrag) — candidate, not committed.** Keeping each user's active note count low before freeze would shrink the frozen-notes refund toward a single proof. Several forms are possible (an in-circuit tweak to the spend loop's halt condition so transfers drain extra notes into the change note; or a client-side gate that appends a self-transfer when fragmentation is high), each with cost and tx-shape-privacy tradeoffs still being weighed. Treat as an optimization to evaluate, not part of the baseline plan.
 - **Stop new inbound deposits ahead of freeze** — the resolver stops issuing/advertising new SIPA addresses for migrating users, bounding the deposit-refund count (deposits can't be batched in a circuit). Soft, team-side (the team runs the resolver); an already-known address can still receive.
 - **Multicall the frozen portal** — the relayer batches refund submissions into one L1 tx to cut tx count. Bounded by the per-tx gas limit: at ~1.7–1.8M gas/refund, roughly a dozen fit under the block gas limit.
 - **Batch the replayed intents** post-migration (§7) into fewer v5 txs ⇒ fewer passkey prompts, bounded by per-tx call/note limits.
@@ -126,7 +125,7 @@ The Registry entry holds a single `(l2Address, rollupVersion)` tuple ([`Registry
 
 Migrating the name means `updateUserL2Address(v5_addr, v5)` **and** pointing at a resolver whose deposit pool is v5 (`updateUserResolver` if the old one is v4-only), so the guard passes. Both are authorized by the **user's own passkey** — a WebAuthn/R1 assertion verified in `_verifyOperationAuthorizedByUser` ([`:453-483`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/oxide-infra/shared-l1/src/registry/Registry.sol#L453-L483)), single-use per `(userIdentifier, nonce)` with old→new values bound into the challenge ([`:486-510`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/oxide-infra/shared-l1/src/registry/Registry.sol#L486-L510)). The check is signature-based, not `msg.sender` ⇒ **delegatable** (passkey signs, relayer submits, gasless). `userIdentifier`/`nameHash` are stable, so the **name survives** — only the pointer moves. No domain-owner involvement for address updates (that gate applies only to name-hash changes, [`:202-203`](https://github.com/aztec-labs-eng/oxide/blob/03e52457dc7beb5f72bc3428ee3365f95507da4a/oxide-infra/shared-l1/src/registry/Registry.sol#L202-L203)).
 
-Done as the final, optional step once the v5 account is usable — needed only to *receive* from others. The L2 side of the resolver (the Publisher contract that broadcasts SIPA notes) is stateless fire-and-forget; the authoritative registry state is on L1, so migrating the tag is purely an L1 Registry update.
+Done once the v5 account is usable, and **required for any user with a registered name**: until the tag points at v5, senders resolve to the frozen v4 address and their payment fails — which reads to them as the recipient's account being broken. (Not needed to recover the user's *own* funds — those route to the self-derived SIPA regardless — only to keep receiving.) The L2 side of the resolver (the Publisher contract that broadcasts SIPA notes) is stateless fire-and-forget; the authoritative registry state is on L1, so migrating the tag is purely an L1 Registry update.
 
 ## 10. Stragglers & version scope
 
@@ -139,7 +138,6 @@ A frozen portal stays refundable forever (one-shot snapshot, never expires). So:
 - **Multicall** batch size on the frozen portal — at ~1.7–1.8M gas/refund, how many fit under one L1 tx / the block gas limit.
 - **Minimize** total refund-proof generation time (keep-app-open UX).
 - **Freeze-new-deposits** mechanism (resolver stops advertising) and its timing.
-- **Note consolidation (defrag)** — evaluate whether to implement at all; if so, pick the in-circuit vs client-gated form and measure tx cost vs. saved migration proofs.
 - **Tip/subsidy funding** for refund submission + SIPA sweep, so the user nets the full amount.
 - **Amount-correlation privacy** at the SIPA hop — accept vs bucket/jitter.
 - **Freeze runbook** — who sends the freeze tx and exactly when (operational; low-stakes since refunds never expire).
@@ -153,7 +151,7 @@ A frozen portal stays refundable forever (one-shot snapshot, never expires). So:
 4. **User reloads → v5:** derive v5 account → discover funds against the frozen v4 archive → generate refund proofs (TEE co-signs) → relayer submits (recipient = v5 SIPA) → sweep to v5 inbox.
 5. **~5-10 min later:** balance appears on v5 as lazily-claimed deposits.
 6. **Replay** the saved intents as batched v5 txs.
-7. **Optional:** update the L1 registry tag → v5 (passkey-signed, delegated) so others can pay the v5 address.
+7. **Required (named users):** update the L1 registry tag → v5 (passkey-signed, delegated) so others can still pay you; otherwise senders resolve to the dead v4 address.
 8. **Stragglers / v6-skippers:** recover later via the same flow or `refund.zk.money` — the frozen portal never stops being refundable.
 
 ## Key source references (Oxide repo)
