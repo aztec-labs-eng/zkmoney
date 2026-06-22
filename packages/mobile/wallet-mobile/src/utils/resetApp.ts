@@ -1,6 +1,10 @@
 import { Alert, DevSettings } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { SecureKeys, SecureGrumpkinKey } from "@obsidion/react-native-keys"
+import {
+  SecureKeys,
+  SecureGrumpkinKey,
+  SecurePasskeyIdentityMap,
+} from "@obsidion/react-native-keys"
 import * as Updates from "expo-updates"
 
 /**
@@ -35,6 +39,12 @@ export function resetApp() {
           try {
             await SecureGrumpkinKey.deleteGrumpkinKey()
           } catch {}
+          // Uncomment if you want to wipe the passkey identity map
+          // when resetting the app
+          // Warning: DO NOT include these lines in a release build
+          // try {
+          //   await SecurePasskeyIdentityMap.deletePasskeyIdentityMap()
+          // } catch {}
           // Wipe PXE SQLite databases by deleting files directly
           // (opening a second connection while PXE is alive causes SIGABRT)
           try {

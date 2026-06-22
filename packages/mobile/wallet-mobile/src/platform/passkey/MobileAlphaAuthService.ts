@@ -4,16 +4,24 @@ import {
   AlphaAuthProvider,
   WebAuthnAlphaAuthProvider,
   WebAuthnSignResult,
+  RecoverPasskeyResult,
+  RecoveryMetadata,
+  CommitSecretInput,
 } from "@obsidion/sdk"
 import { AccountStorage, DOMAIN_SEPARATORS, deriveKeyFromSecret } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
-import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
+import { PasskeyAPIMobile, type GetDispatchMode } from "./PasskeyAPIMobile"
+import { PasskeyIdentityMapStore, type PasskeyIdentityEntry } from "./PasskeyIdentityMapStore"
+import { deriveMskFromPrfOutput, type PrfSlot } from "./mskPrf"
+import { PasskeyCreateError } from "./passkeyCreateError"
 
 /**
  * Mobile (iOS) implementation of AlphaAuthService.
  *
  * - Passkey operations via react-native-passkey (PasskeyAPIMobile)
- * - MSK stored in iOS Keychain via SecureKeys
+ * - MSK derived from the passkey's WebAuthn PRF output (fixed salt — see
+ *   mskPrf.ts); the iOS Keychain slot (SecureKeys) only caches the derived
+ *   value locally and is reseeded from the PRF on every login
  * - Credential metadata (credentialId, pubkey) in AccountStorage
  *
  * Singleton: boot ordering was previously circular — `PXEInitializer`
@@ -71,25 +79,15 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   // getSecretKey, adapted for writes rather than loads.
   private clearGeneration = 0
 
-  // Constant-time byte comparison for the cached-MSK match in createPasskey.
-  // RN has no Node `crypto.timingSafeEqual`; XOR-fold runs in fixed time
-  // relative to input length. Used only for ~32-byte keys.
-  private static bytesEqualConstantTime(a: Uint8Array, b: Uint8Array): boolean {
-    if (a.length !== b.length) return false
-    let diff = 0
-    for (let i = 0; i < a.length; i++) {
-      diff |= a[i] ^ b[i]
-    }
-    return diff === 0
-  }
-
   // Caller invariant: do NOT call createPasskey while getSecretKey is in
-  // flight. The two are meant to run serially. Production callers
-  // (useAccount.createAccount, useAccount.recoverSigningKey) honor this:
-  // `await authService.getSecretKey()` is fully settled before
-  // `authService.createPasskey(...)` is invoked. If a future caller violates
-  // this invariant, add `await this.inFlightMSK` at the top of
-  // createPasskey before inspecting cachedMSK.
+  // flight. The two are meant to run serially. This matters doubly now that
+  // rotation is detected via the cached MSK: a rotation caller
+  // (useAccount.recoverSigningKey) MUST have a settled, successful
+  // `await authService.getSecretKey()` before invoking createPasskey —
+  // a cold cache is treated as a fresh account and mints a new PRF-derived
+  // MSK. If a future caller violates this invariant, add
+  // `await this.inFlightMSK` at the top of createPasskey before inspecting
+  // cachedMSK.
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider
@@ -98,7 +96,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     if (!webauthnData) return undefined
 
     const pubkey = Buffer.from(webauthnData.pubkey, "hex")
-    const signFn = this.createSignFn(webauthnData.credentialId)
+    const signFn = this.createSignFn(webauthnData.credentialId, webauthnData.authenticatorType)
     this.cachedProvider = new WebAuthnAlphaAuthProvider(
       pubkey.subarray(0, 32),
       pubkey.subarray(32, 64),
@@ -198,100 +196,247 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   }
 
   async createPasskey(
-    secretKey: string,
     accountName: string,
     updateStatus?: (status: string) => void,
+    opts?: { mode?: "combined" | "platform" | "security-key" },
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
     pubkey: string
+    secretKey: Fr
+    prfSlot?: PrfSlot
+    prfAaguid?: string
+    authenticatorType?: "platform" | "security-key"
   }> {
-    const generation = this.clearGeneration
-    const incomingBytes = new Uint8Array(Fr.fromString(secretKey).toBuffer())
-    let wroteMasterSecret = false
-
-    if (this.cachedMSK) {
-      // MSK already cached. Either same key (silent no-op) or wrong key (throw).
-      if (!MobileAlphaAuthService.bytesEqualConstantTime(this.cachedMSK, incomingBytes)) {
-        throw new Error("createPasskey called with a different MSK than the one cached")
-      }
-      // Same key — skip the store (avoids SecItemDelete+failed-SecItemAdd
-      // atomicity gap) and skip the seed (cachedMSK already matches).
-    } else {
-      // Cold cache. Write to Keychain. DO NOT seed cachedMSK yet — defer
-      // until after passkey creation succeeds so a failure rolls back cleanly.
-      updateStatus?.("Securing your master key...")
-      await SecureKeys.storeMasterSecret(secretKey)
-      wroteMasterSecret = true
-    }
+    // Snapshot before any await: rotation (recoverSigningKey) re-keys the
+    // signing credential of the EXISTING account, so the MSK must not change
+    // and the new credential's PRF output is ignored. Rotation callers warm
+    // the cache first (see the caller-invariant note above) — a cold cache
+    // always means a fresh account.
+    const existingMSK = this.cachedMSK
+    // INPUT dispatch mode (which authenticator to offer): "combined" presents both
+    // on iOS 26.4+ ("Let's go"), "security-key" forces the YubiKey (fallback
+    // button), "platform" forces iCloud/etc. The OUTPUT authenticator type is read
+    // back from the credential below, never from this input.
+    const mode = opts?.mode ?? "platform"
 
     updateStatus?.("Creating passkey...")
-    let credential
-    try {
-      credential = await this.passkeyAPI.createNewWebauthnCredential(secretKey, accountName)
-    } catch (err) {
-      // Roll back only if WE wrote the Keychain item. Use the explicit
-      // boolean — a concurrent clear() during the await above can null
-      // cachedMSK and would falsely make us think we wrote when we didn't.
-      if (wroteMasterSecret) {
-        await SecureKeys.deleteMasterSecret().catch(() => {})
+    // Rotation (existingMSK warm) reuses the MSK and ignores the new
+    // credential's PRF, so it is exempt from the iOS-18 platform-PRF floor; a
+    // fresh root create requires PRF and is gated before the passkey is minted.
+    // (Rotation is platform-only; a security-key root always requires PRF and is
+    // gated at the iOS 26.4 floor inside createNewWebauthnCredential.)
+    const credential = await this.passkeyAPI.createNewWebauthnCredential(accountName, {
+      mode,
+      requirePlatformPrf: !existingMSK,
+    })
+
+    // The authenticator type is what the ceremony actually PRODUCED (detected from
+    // the credential class), not the requested mode.
+    const authenticatorType = credential.authenticatorType
+
+    let effectiveSecret: Fr
+    if (existingMSK) {
+      // Rotation: keep the existing MSK; the new credential only replaces the
+      // signer. Its PRF output (and slot) are intentionally ignored.
+      effectiveSecret = Fr.fromBuffer(Buffer.from(existingMSK))
+    } else {
+      // Fresh account: the MSK IS the credential's PRF output for the chosen
+      // slot (reduced into the field) — never a locally minted random — so it
+      // can always be regenerated from the passkey itself at login. No PRF, no
+      // account.
+      if (!credential.prfOutput) {
+        // The provider was ALREADY accepted (createNewWebauthnCredential ran the
+        // slot decision / acceptance gate), so this is a retryable no-PRF, not a
+        // provider-switch — typed so the onboarding catch shows retry copy.
+        throw new PasskeyCreateError("no-prf", {
+          aaguid: credential.prfAaguid,
+          credentialId: credential.credentialId,
+        })
       }
-      throw err
+      effectiveSecret = deriveMskFromPrfOutput(credential.prfOutput)
     }
 
     const pubkeyBuf: Buffer = credential.pubkey as Buffer
-    const signFn = this.createSignFn(credential.credentialId)
+    const signFn = this.createSignFn(credential.credentialId, authenticatorType)
     const authProvider = new WebAuthnAlphaAuthProvider(
       pubkeyBuf.subarray(0, 32),
       pubkeyBuf.subarray(32, 64),
       signFn,
     )
 
-    // Seed cache only after the full flow succeeded. Generation guard
-    // protects against a logout that fired during one of the awaits.
-    if (this.clearGeneration === generation) {
-      if (!this.cachedMSK) {
-        this.cachedMSK = incomingBytes
-        this.cachedDerivedKeys.clear()
-      }
-      this.cachedProvider = authProvider
-    }
-
+    // Deliberately does NOT persist the MSK or seed caches here. The caller
+    // records the recovery metadata (REQUIRED) and then calls commitSecret once
+    // the account address is known — see the AlphaAuthService contract. An
+    // orphaned passkey (caller aborts before commit) is recoverable by logging
+    // in; an account committed without a recovery record is not.
     return {
       authProvider,
       credentialId: credential.credentialId,
       pubkey: pubkeyBuf.toString("hex"),
+      secretKey: effectiveSecret,
+      prfSlot: credential.prfSlot,
+      prfAaguid: credential.prfAaguid,
+      authenticatorType,
     }
   }
 
-  async recoverPasskey(): Promise<{
-    authProvider: AlphaAuthProvider
-    secretKey: Fr
-    credentialId: string
-    pubkey: string
-  }> {
-    const credential = await this.passkeyAPI.recoverWebauthnCredential()
+  /**
+   * Persist the recovery breadcrumb in the iCloud-synced identity map. REQUIRED
+   * at create (NOT swallowed) — a failure propagates so the caller aborts
+   * onboarding rather than completing an account that has no recovery record
+   * (which would be unrecoverable on a fresh device).
+   */
+  async recordRecoveryMetadata(meta: RecoveryMetadata): Promise<void> {
+    await PasskeyIdentityMapStore.get().upsert(meta.credentialId, {
+      l2Address: meta.l2Address,
+      pubkey: meta.pubkey,
+      prfSlot: meta.prfSlot,
+      prfAaguid: meta.prfAaguid,
+      isMskRoot: meta.isMskRoot,
+      authenticatorType: meta.authenticatorType,
+    })
+  }
+
+  /**
+   * Commit a verified MSK: reseed the iOS Keychain and seed the MSK + provider
+   * caches. The ONLY place the secret is persisted and caches are mutated. The
+   * generation guard drops the write if a logout fired during the Keychain
+   * round-trip.
+   */
+  async commitSecret({ secretKey, authProvider }: CommitSecretInput): Promise<void> {
+    const generation = this.clearGeneration
+    await SecureKeys.storeMasterSecret(secretKey.toString())
+    if (this.clearGeneration === generation) {
+      this.cachedDerivedKeys.clear()
+      this.cachedMSK = new Uint8Array(secretKey.toBuffer())
+      this.cachedProvider = authProvider
+    }
+  }
+
+  async recoverPasskey(credentialId?: string): Promise<RecoverPasskeyResult> {
+    // Recovery splits by whether a credentialId is known:
+    //  - PICKER (credentialId present): pre-resolve the authenticator type + the
+    //    stored pubkey from the synced entry BEFORE the assertion, so the get is
+    //    FORCE-dispatched to the right authenticator with allowCredentials (account
+    //    binding + single-prompt login). The dispatch must be chosen up front; the
+    //    post-assertion resolved-id lookup (below) is too late.
+    //  - DISCOVERY (no credentialId): present a COMBINED sheet and read the type
+    //    back from the resolved credential's class. iOS resolves either kind.
+    // Best-effort: a missing entry just falls back to two-assertion recovery.
+    let expectedPubkey: string | undefined
+    let inputEntry: PasskeyIdentityEntry | null = null
+    let mode: GetDispatchMode
+    if (credentialId) {
+      try {
+        inputEntry = await PasskeyIdentityMapStore.get().lookup(credentialId)
+        expectedPubkey = inputEntry?.pubkey
+      } catch {
+        // tolerated — recovery works without it
+      }
+      mode = inputEntry?.authenticatorType ?? "platform"
+    } else {
+      mode = "combined"
+    }
+
+    const credential = await this.passkeyAPI.recoverWebauthnCredential(
+      credentialId,
+      expectedPubkey,
+      mode,
+    )
+    // The slot/address are read by the RESOLVED credentialId — the input arg is
+    // undefined in the discovery flow, and a wrong-slot default there would
+    // strand funds.
+    const resolvedId = credential.id
+
+    // Tolerant read: a missing/unreadable record yields no expectedAddress, so
+    // the caller fails closed at the R10 address check rather than committing a
+    // wrong key — never a throw here for a transient map read failure.
+    let entry: PasskeyIdentityEntry | null = null
+    try {
+      entry = await PasskeyIdentityMapStore.get().lookup(resolvedId)
+    } catch {
+      // tolerated
+    }
+    // PICKER ANCHOR: when a credentialId was supplied (account-picker), the
+    // pre-assertion `inputEntry` (looked up by that credentialId) is the
+    // authoritative anchor. The forced allowCredentials dispatch makes resolvedId
+    // === credentialId, so the post-assertion lookup should match — but if it
+    // transiently fails (the read above tolerates errors) or the id normalizes
+    // differently, fall back to inputEntry so a PICKER recovery NEVER loses its
+    // expectedAddress and slips into the no-anchor security-key commit. For
+    // fresh-discovery (no credentialId) inputEntry is null, so this is just `entry`.
+    const anchorEntry = entry ?? inputEntry
+
+    if (anchorEntry?.isMskRoot === false) {
+      // A rotated signing credential's PRF does not reproduce the account MSK.
+      throw new Error(
+        "This passkey was a rotated signing credential, not the wallet's root. " +
+          "Recover with the original onboarding passkey.",
+      )
+    }
+
+    // Class-match guard: when the synced record names an authenticator type AND the
+    // ceremony reported one (combined get / forced get), they MUST agree — a mismatch
+    // means the wrong key (or a native/class plumbing bug) and must not commit.
+    const detected = credential.authenticatorType
+    if (anchorEntry?.authenticatorType && detected && detected !== anchorEntry.authenticatorType) {
+      throw new Error(
+        "Recovered credential class does not match the persisted authenticator type — " +
+          "refusing to commit (wrong key?).",
+      )
+    }
+    // Authoritative type: the persisted record (written at create), else the detected
+    // class (fresh discovery with no synced entry), else platform. Drives the ongoing
+    // signer dispatch and the no-anchor commit guard in useAccount.
+    const authenticatorType = anchorEntry?.authenticatorType ?? detected ?? "platform"
+
     const pubHex = credential.publicKey.startsWith("0x")
       ? credential.publicKey.slice(2)
       : credential.publicKey
     const pubkeyBuf = Buffer.from(pubHex, "hex")
 
-    const signFn = this.createSignFn(credential.id)
+    const signFn = this.createSignFn(resolvedId, authenticatorType)
     const authProvider = new WebAuthnAlphaAuthProvider(
       pubkeyBuf.subarray(0, 32),
       pubkeyBuf.subarray(32, 64),
       signFn,
     )
-    this.cachedProvider = authProvider
 
-    const secretKey = await this.getSecretKey()
-    if (!secretKey) throw new Error("Master secret key not found in keychain")
+    // Build BOTH candidate MSKs (an assertion has no AAGUID, so the caller
+    // selects by the persisted slot + an address check). A malformed slot is
+    // treated as absent — deriveMskFromPrfOutput throws on non-32-byte input.
+    const deriveSafe = (out?: Uint8Array): Fr | undefined => {
+      if (!out) return undefined
+      try {
+        return deriveMskFromPrfOutput(out)
+      } catch {
+        return undefined
+      }
+    }
+    const candidates = {
+      first: deriveSafe(credential.prfOutputs?.first),
+      second: deriveSafe(credential.prfOutputs?.second),
+    }
+    if (!candidates.first && !candidates.second) {
+      throw new Error(
+        "Passkey did not return a PRF output — cannot regenerate the wallet master key (iOS 18+ required)",
+      )
+    }
 
+    // Deliberately NO Keychain reseed and NO cache mutation here. The caller
+    // derives each candidate's account address, verifies it against
+    // expectedAddress, and only then calls commitSecret.
     return {
       authProvider,
-      secretKey,
-      credentialId: credential.id,
+      credentialId: resolvedId,
       pubkey: pubkeyBuf.toString("hex"),
+      candidates,
+      preferredSlot: anchorEntry?.prfSlot ?? "first",
+      hasPersistedSlot: !!anchorEntry?.prfSlot,
+      candidateSource: "webauthn",
+      expectedAddress: anchorEntry?.l2Address,
+      authenticatorType,
     }
   }
 
@@ -316,10 +461,20 @@ export class MobileAlphaAuthService implements AlphaAuthService {
    *
    * PasskeyAPIMobile returns hex strings; the alpha provider needs raw bytes.
    */
-  private createSignFn(credentialId: string): (challenge: Buffer) => Promise<WebAuthnSignResult> {
+  private createSignFn(
+    credentialId: string,
+    authenticatorType: "platform" | "security-key" = "platform",
+  ): (challenge: Buffer) => Promise<WebAuthnSignResult> {
     return async (challenge: Buffer): Promise<WebAuthnSignResult> => {
       const challengeHex = "0x" + Buffer.from(challenge).toString("hex")
-      const result = await this.passkeyAPI.sign(challengeHex, credentialId)
+      // A security-key account must sign via getSecurityKey, not the platform
+      // sheet. The type is captured per-credential (the in-memory type at
+      // create/recover, or local WebAuthnData on the restart path) so it
+      // survives an app restart. The ongoing signer always FORCES the account's
+      // authenticator (never a combined sheet).
+      const result = await this.passkeyAPI.sign(challengeHex, credentialId, {
+        mode: authenticatorType,
+      })
 
       const stripHex = (s: string) => (s.startsWith("0x") ? s.slice(2) : s)
 

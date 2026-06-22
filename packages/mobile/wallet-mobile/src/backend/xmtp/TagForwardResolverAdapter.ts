@@ -39,9 +39,10 @@ export class TagForwardResolverAdapter implements ITagForwardResolver {
     // 1. Local-first: known contact lookup.
     try {
       const contact = await this.contactStorage.findByTag(tag)
-      if (contact?.address) {
-        // ContactStorage's `address` is the L2 address for L2-kind contacts.
-        // L1-kind contacts do not carry a `tag`, so a hit here is L2.
+      if (contact?.address && (contact.addressKind ?? "aztec-l2") === "aztec-l2") {
+        // ContactStorage's `address` is the L2 address only for L2-kind contacts.
+        // Pending handshake rows may have a tag but their address is an XMTP
+        // handle, so they must fall through to the authoritative resolver.
         return { l2Address: contact.address }
       }
     } catch {

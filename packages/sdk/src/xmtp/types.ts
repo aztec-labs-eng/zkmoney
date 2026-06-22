@@ -64,6 +64,46 @@ export const AztecSendTransferContentSchema = z.object({
 export type AztecSendTransferContent = z.infer<typeof AztecSendTransferContentSchema>
 
 /**
+ * Maximum accepted length of a connect-back `uuid` string, in characters.
+ * A canonical UUID is 36 chars; we allow a generous bound so the handshake
+ * can carry a longer opaque token if its format changes, while still keeping
+ * the field bounded (no unbounded strings on the wire).
+ */
+export const CONNECT_BACK_UUID_MAX_LEN = 128
+
+/**
+ * Connect-back content carried by the custom XMTP content type
+ * `obsidion.xyz/connect-back:1.0`.
+ *
+ * Emitted by the *scanner* of a QR / link handshake immediately after they
+ * resolve the sharer's encrypted blob and add the sharer as a contact. It
+ * carries the redeemed `uuid` back to the sharer over XMTP so the sharer can
+ * match it against their local issued-blob store, auto-add the scanner, and
+ * delete the blob (single-use). The blob is self-contained — this payload
+ * carries no identity, only the opaque redeemed UUID.
+ *
+ * Payload encoding: UTF-8 JSON (mirrors `AztecSendTransferContentSchema`).
+ */
+export const ConnectBackContentSchema = z.object({
+  /**
+   * Payload schema version. Bounded small integer; lets the receiver reject
+   * or branch on a wire version it doesn't understand. The content-type id
+   * also carries a version, but an in-payload version keeps the two
+   * decoupled if the schema evolves within a single content-type version.
+   */
+  version: z.number().int().min(1).max(255),
+
+  /**
+   * Opaque redeemed handshake UUID. Matched verbatim against the sharer's
+   * local issued-blob store. Bounded length so the payload stays small and
+   * an unbounded string can't be smuggled onto the wire.
+   */
+  uuid: z.string().min(1).max(CONNECT_BACK_UUID_MAX_LEN),
+})
+
+export type ConnectBackContent = z.infer<typeof ConnectBackContentSchema>
+
+/**
  * Error thrown by the codec when a payload cannot be decoded.
  * Wraps the underlying JSON / schema error with a typed surface so callers
  * can filter these out of logs without touching msgpack / Zod internals.

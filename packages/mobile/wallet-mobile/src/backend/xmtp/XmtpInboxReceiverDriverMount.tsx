@@ -20,23 +20,29 @@ import { useEffect, useRef } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 
 import {
+  ConnectBackReceiver,
   ContactStorage,
+  IssuedConnectStorage,
+  PendingConnectBackStorage,
   TagService,
   TransactionStorage,
   TransferReceiver,
+  flushPendingConnectBacks,
   useAccountContext,
   useAssetContext,
   useAztecContext,
+  type Contact,
   type IStorageAdapter,
   type PendingHintNodeLike,
   type PendingHintTxReceiptLike,
   type TransactionStoreWrites,
+  type XmtpReverseResolver,
 } from "@obsidion/front-core"
-
 import { ENS_GATEWAY_URL } from "../../config"
 import { registerReceiveCatchUp } from "../receiveCatchUp"
 import { getOrCreateHintStore } from "../transactions/sharedHintStore"
 import { hydrateCurrentWalletIdentity } from "../../profile/currentWalletIdentity"
+import { EnsGatewayXmtpClient } from "./EnsGatewayXmtpClient"
 import { TagForwardResolverAdapter } from "./TagForwardResolverAdapter"
 import { TokenServiceVerifierAdapter } from "./TokenServiceVerifierAdapter"
 import { XmtpClientManager } from "./XmtpClientManager"
@@ -143,20 +149,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
       // Inline ContactsByL2 adapter: ContactStorage doesn't expose an
       // address-keyed lookup, so we filter the entries list. L2 contacts
       // (addressKind unset or "aztec-l2") are the only ones with a `tag`.
-      //
-      // ⚠️⚠️⚠️ TESTING-ONLY ⚠️⚠️⚠️
-      //   `registerL2` below is enabled here purely so `xmtp-bot
-      //   send-payment` end-to-end tests produce tag-attributed rows /
-      //   notifications instead of raw "0x… → truncated address" ones.
-      //   See the big block in
-      //   `packages/front-core/src/xmtp/TransferReceiver.ts` step 10 and
-      //   the TODO note on `ContactsByL2.registerL2` in
-      //   `packages/front-core/src/xmtp/receiverTypes.ts`.
-      //
-      // TODO(testing-only — replace with proper sender-recognition flow):
-      //   Remove the `registerL2` field from this adapter and let
-      //   `ContactsByL2` go back to a pure read-only lookup once the real
-      //   unknown-sender UX ships (accept/reject bucket, naming, etc.).
+      // `registerL2` keeps the current testing/dev auto-add behavior for a
+      // verified first-time transfer sender.
       const contacts = {
         findByL2Address: async (addr: string): Promise<{ tag: string } | null> => {
           try {
@@ -173,23 +167,17 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
             return null
           }
         },
-        registerL2: async (args: { tag: string; l2Address: string }): Promise<void> => {
-          // Best-effort. Re-check via getEntries first because the
-          // receiver already did a findByL2Address miss; a race or a
-          // duplicate-by-tag/name throw should be swallowed (the receiver
-          // logs + falls back to the raw L2 address).
+        registerL2: async ({ tag, l2Address }: { tag: string; l2Address: string }) => {
           try {
-            await contactStorage.addEntry({
-              name: args.tag,
-              address: args.l2Address,
-              addressKind: "aztec-l2",
-              tag: args.tag,
-              verified: true,
-            })
+          await contactStorage.addEntry({
+            name: tag,
+            address: l2Address,
+            addressKind: "aztec-l2",
+            tag,
+            verified: true,
+          })
           } catch {
-            // Duplicate (address, tag, or name) — fine, contact already
-            // exists in some form; the next receive will pick it up via
-            // findByL2Address.
+            // duplicate etc, no op
           }
         },
       }
@@ -244,6 +232,44 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         receiverLogger,
       )
 
+      // ── Connect-back (QR / link handshake) receiver ───────────────────────
+      // Sharer side: a scanner's connect-back echoes the redeemed UUID back.
+      // We look it up in the local issued-connect ledger, reverse-resolve the
+      // sender for display, add them as a `qr-scan` contact, then remove the
+      // local uuid (single-use). Serverless — there is no blob to revoke. All
+      // collaborators injected so front-core stays free of the mobile gateway client.
+      const issuedConnectStorage = IssuedConnectStorage.get(asyncStorage)
+      const ensXmtpClient = new EnsGatewayXmtpClient(ENS_GATEWAY_URL)
+      const ownXmtpAddress = manager.getState().xmtpAddress ?? null
+
+      // Reverse-resolver adapter: maps `resolveByXmtpAddress(addr, rollupAddress)`
+      // onto the front-core `XmtpReverseResolver` port. Use the live Aztec
+      // context value, not the optional EXPO_PUBLIC_ROLLUP_ID env var, because
+      // sandbox builds often leave that env var empty while the node context has
+      // already fetched the real rollup contract address.
+      const reverseResolver: XmtpReverseResolver = {
+        resolveByXmtp: async (addr: string) => {
+          const record = await ensXmtpClient.resolveByXmtpAddress(addr, rollupAddress)
+          if (!record) return null
+          return { tag: record.tag, l2: record.l2Address }
+        },
+      }
+
+      // Contacts adapter for the connect-back add path — the no-op-on-dup
+      // `addOrMergeContact`. (No `allowConsent` hook: the driver only processes
+      // already-consented conversations, so the sender's DM is consented by the
+      // time the connect-back is dispatched.)
+      const connectBackContacts = {
+        addOrMergeContact: (entry: Contact) => contactStorage.addOrMergeContact(entry),
+      }
+
+      const connectBackReceiver = new ConnectBackReceiver(
+        issuedConnectStorage,
+        reverseResolver,
+        connectBackContacts,
+        receiverLogger,
+      )
+
       const currentAccount = async (): Promise<CurrentAccountInfo | null> => {
         const account = obsidionAccountRef.current
         const rollupId = rollupAddressRef.current
@@ -262,6 +288,8 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         const driver = XmtpInboxReceiverDriver.getOrCreate({
           xmtp: manager,
           receiver,
+          connectBackReceiver,
+          ownXmtpAddress,
           currentAccount,
           asyncStorage,
           hintStore,
@@ -273,7 +301,21 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         })
 
         await driver.start()
+        void driver.startStream()
         console.log("[XmtpDriverMount] driver started")
+
+        // Drain the connect-back retry outbox now that XMTP is ready — an
+        // offline scan may have queued a connect-back whose send failed — and
+        // again on each foreground transition below. Idempotent on the sharer's
+        // side, so resending a since-delivered entry is a harmless no-op.
+        const flushOutbox = (): void => {
+          void flushPendingConnectBacks(
+            PendingConnectBackStorage.get(asyncStorage),
+            { sendConnectBack: (peer, content) => manager.sendConnectBack(peer, content) },
+            { log: (m, ...a) => console.warn(m, ...a) },
+          ).catch((err) => console.warn("[XmtpDriverMount] connect-back flush failed", err))
+        }
+        flushOutbox()
 
         // The effect may have torn down while we awaited `driver.start()`;
         // bail before registering so a stopped driver's closure never leaks
@@ -288,11 +330,17 @@ export function XmtpInboxReceiverDriverMount({ asyncStorage }: Props): null {
         // gesture a no-op. order 0: runs before the hint poller in a pass.
         unregisterCatchUp = registerReceiveCatchUp(() => driver.pollNow(), 0)
 
-        // Pause polling while backgrounded; resume on foreground. Ignore
-        // `inactive` (Control Center, call banners — transient).
+        // Pause polling + stream while backgrounded; resume on foreground. Ignore
+        // `inactive` (Control Center, call banners — transient). driver.stop() also
+        // tears down the stream + any reconnect timer.
         appStateSub = AppState.addEventListener("change", (status: AppStateStatus) => {
-          if (status === "background") driver.stop()
-          else if (status === "active") void driver.start()
+          if (status === "background") {
+            driver.stop()
+          } else if (status === "active") {
+            void driver.start()
+            void driver.startStream()
+            flushOutbox()
+          }
         })
       } catch (err) {
         // Reset so the next subscribe-fire (or remount) retries cleanly.

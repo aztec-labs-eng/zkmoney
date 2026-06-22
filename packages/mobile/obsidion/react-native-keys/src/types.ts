@@ -43,6 +43,23 @@ export interface ISecureKeysGrumpkinAPI {
 }
 
 /**
+ * Interface for the synced passkey identity map.
+ *
+ * One JSON string mapping passkey credentialIds to the usertag and L2 address
+ * claimed with that passkey. Stored in the iOS Keychain with
+ * kSecAttrSynchronizable (iCloud Keychain) and no biometric gate, so it
+ * survives reinstall and syncs across devices on the same Apple account.
+ */
+export interface ISecureKeysPasskeyIdentityMapAPI {
+  /** Store the full identity-map JSON document (overwrites the existing item) */
+  storePasskeyIdentityMap(json: string): Promise<void>
+  /** Load the identity-map JSON document, or null if none exists */
+  loadPasskeyIdentityMap(): Promise<string | null>
+  /** Delete the identity-map item (debugging / account-deletion only) */
+  deletePasskeyIdentityMap(): Promise<boolean>
+}
+
+/**
  * Interface for the Secure Keys module (signing + MSK operations)
  * @deprecated - Use ISecureKeysMSKAPI instead. Signing key operations are no longer used;
  * the mobile wallet now uses passkeys via react-native-passkey for signing.

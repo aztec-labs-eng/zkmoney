@@ -33,7 +33,7 @@ import { getHardcodedArtifact } from "../../src/services/utils.js"
 const EXPECTED_CLASS_ID =
   "0x2b1e3ed343e0a5604d41e9c63c38c1a0b995cb1747890f350de7c275a7b58ca5"
 
-const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
+const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 const TESTNET_ASSERTED_TOKEN_ADDRESS =
   "0x0c633683d7c5fa6559f0f57839ddc2976dc9d0fa5ffa2329a9a9905f820e7517"
 

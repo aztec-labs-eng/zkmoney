@@ -9,7 +9,9 @@
  *     rendering policy live upstream — the consuming screen owns the PXE
  *     context needed for verification)
  *   - Provide `sendTransfer` helpers bound to the DM
- *   - Poll for new messages on a light interval (streaming comes in Unit 7+)
+ *   - Refresh the open conversation on a light interval so the chat view stays
+ *     current. This is the per-DM *view* refresh, separate from the app-wide
+ *     receive-path ingestion (XmtpInboxReceiverDriver, which is stream-fed).
  *
  * Degrades silently when the registry can't resolve, the client isn't
  * ready yet, or the peer isn't reachable over XMTP. The hook never throws
@@ -20,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import { CodecDecodeError, type AztecSendTransferContent } from "@obsidion/sdk"
 
-import { normalizeTag, useAztecContext, type TransferReceiver } from "@obsidion/front-core"
+import { normalizeTag, useAztecContext } from "@obsidion/front-core"
 import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
@@ -33,31 +35,6 @@ const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
 const AZTEC_SEND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-send-transfer:2.0"
 
 const REFRESH_INTERVAL_MS = 5_000
-
-/**
- * Per-hook-mount limit on calls into the TransferReceiver verifier. Bounds
- * the worst case where an attacker DMs a flood of valid-looking
- * `AztecSendTransfer` messages — each verifier call simulates an
- * `offchain_receive` on the local PXE, which is CPU/battery-expensive.
- * After K invocations the wiring short-circuits subsequent incoming
- * messages and marks them as `flushed` for the lifetime of this mount.
- */
-const RECEIVER_VERIFIER_CAP = 50
-
-/**
- * Soft-retry budget for `deferred("verifier-rejected-transient")`. The
- * receiver returns this when the verifier returns `false`; the wiring
- * re-attempts on the next poll. After M consecutive transient defers for
- * the same message id, the wiring synthesizes
- * `rejected("verifier-rejected-final")` and flushes the message.
- */
-const RECEIVER_SOFT_RETRY_BUDGET = 2
-
-/**
- * Overall per-message defer budget (any DeferReason). Bounds re-attempts
- * for verifier throws, no-account states, tag-resolver outages, etc.
- */
-const RECEIVER_DEFER_BUDGET = 5
 
 export type XmtpRawMessage =
   | {
@@ -105,17 +82,6 @@ export interface UseXmtpConversationParams {
    * and no forward resolve is attempted.
    */
   peerXmtpAddress?: string
-  /**
-   * Optional receive-pipeline wiring. When both `transferReceiver` and
-   * `currentAccount` are supplied, every incoming `AztecSendTransfer`
-   * message that arrives via `refresh()` is run through the receiver to
-   * verify the on-chain transfer and ingest a `direction:"in"` record into
-   * the local transaction store. When either is missing, incoming messages
-   * still appear in `state.messages` but no store side-effect runs —
-   * preserving the hook's pre-existing display-only behavior.
-   */
-  transferReceiver?: TransferReceiver
-  currentAccount?: { tag: string; l2Address: string; rollupId: string }
 }
 
 export function useXmtpConversation(
@@ -132,38 +98,6 @@ export function useXmtpConversation(
   })
   const dmRef = useRef<Dm<any> | null>(null)
   const peerXmtpAddressRef = useRef<string | undefined>(undefined)
-
-  // Receive-pipeline wiring state. Kept in refs so the polling closure in
-  // `refresh()` reads the latest values without retriggering the
-  // open-DM / interval effects.
-  const transferReceiverRef = useRef<TransferReceiver | undefined>(normalized.transferReceiver)
-  const currentAccountRef = useRef(normalized.currentAccount)
-  useEffect(() => {
-    transferReceiverRef.current = normalized.transferReceiver
-    currentAccountRef.current = normalized.currentAccount
-  }, [normalized.transferReceiver, normalized.currentAccount])
-
-  // Per-mount state for the receiver dispatch loop:
-  //   inflight       — messages currently being processed; suppresses
-  //                    re-entrancy when the next poll arrives before the
-  //                    verifier completes for a long PXE call.
-  //   deferCounts    — total deferred attempts per message id; bounded by
-  //                    RECEIVER_DEFER_BUDGET.
-  //   transientCounts — `verifier-rejected-transient` counter per message
-  //                    id; bounded by RECEIVER_SOFT_RETRY_BUDGET before the
-  //                    wiring synthesizes a final rejection.
-  //   flushed        — terminal: rejected / accepted / duplicate / budget
-  //                    exhausted. Subsequent poll observations are
-  //                    short-circuited so we never re-pay PXE for these.
-  //   verifierInvocations — running count of verifier calls (any outcome).
-  //                    Hits RECEIVER_VERIFIER_CAP → synthetic
-  //                    `rejected("rate-limited")` for all subsequent
-  //                    messages this mount.
-  const inflightRef = useRef<Set<string>>(new Set())
-  const deferCountsRef = useRef<Map<string, number>>(new Map())
-  const transientCountsRef = useRef<Map<string, number>>(new Map())
-  const flushedRef = useRef<Set<string>>(new Set())
-  const verifierInvocationsRef = useRef<number>(0)
 
   // Track XMTP manager readiness so the open-DM effect waits for a warm
   // client. Without this, opening a chat before XmtpClientManager.bootstrap
@@ -254,102 +188,6 @@ export function useXmtpConversation(
     }
   }, [normalizedTag, directAddress, rollupAddress])
 
-  /**
-   * Run any incoming payment-metadata messages through the receiver
-   * pipeline. Outgoing messages, duplicates we've already processed, and
-   * messages past the per-mount verifier cap are skipped.
-   *
-   * Each message is awaited independently inside `Promise.all` so the
-   * caller can `void` the whole batch without blocking the next poll's
-   * `refresh()`.
-   */
-  const dispatchIncomingTransfers = useCallback(
-    async (raws: XmtpRawMessage[], peerAddress: string) => {
-      const receiver = transferReceiverRef.current
-      const currentAccount = currentAccountRef.current
-      if (!receiver || !currentAccount) return
-
-      await Promise.all(
-        raws
-          .filter(
-            (r): r is XmtpRawMessage & { kind: "payment-metadata" } =>
-              r.kind === "payment-metadata" && r.direction === "incoming",
-          )
-          .filter((r) => !flushedRef.current.has(r.messageId))
-          .filter((r) => !inflightRef.current.has(r.messageId))
-          .map(async (r) => {
-            // K-cap defends against PXE-simulation DoS via XMTP spam.
-            // We check BEFORE marking inflight so a flood can't drain the
-            // ref into a half-state.
-            if (verifierInvocationsRef.current >= RECEIVER_VERIFIER_CAP) {
-              flushedRef.current.add(r.messageId)
-              console.warn("[useXmtpConversation] receiver cap reached", {
-                messageId: r.messageId,
-                cap: RECEIVER_VERIFIER_CAP,
-              })
-              return
-            }
-
-            inflightRef.current.add(r.messageId)
-            verifierInvocationsRef.current += 1
-            try {
-              const result = await receiver.processMessage({
-                content: r.content,
-                peerAddress,
-                xmtpMessageId: r.messageId,
-                receivedAtMs: r.timestamp,
-                currentAccount,
-              })
-
-              if (
-                result.status === "accepted" ||
-                result.status === "duplicate" ||
-                result.status === "rejected"
-              ) {
-                // Terminal — never re-attempt this message.
-                flushedRef.current.add(r.messageId)
-                transientCountsRef.current.delete(r.messageId)
-                deferCountsRef.current.delete(r.messageId)
-                return
-              }
-
-              // Deferred. Decide whether to keep retrying or escalate to a
-              // synthetic final rejection.
-              const deferCount = (deferCountsRef.current.get(r.messageId) ?? 0) + 1
-              deferCountsRef.current.set(r.messageId, deferCount)
-
-              if (result.reason === "verifier-rejected-transient") {
-                const transientCount = (transientCountsRef.current.get(r.messageId) ?? 0) + 1
-                transientCountsRef.current.set(r.messageId, transientCount)
-                if (transientCount > RECEIVER_SOFT_RETRY_BUDGET) {
-                  // The wiring owns this synthesis — the receiver itself
-                  // is stateless and only ever returns the transient form.
-                  flushedRef.current.add(r.messageId)
-                  console.warn("[useXmtpConversation] verifier-rejected-final", {
-                    messageId: r.messageId,
-                    transientCount,
-                  })
-                  return
-                }
-              }
-
-              if (deferCount > RECEIVER_DEFER_BUDGET) {
-                flushedRef.current.add(r.messageId)
-                console.warn("[useXmtpConversation] defer budget exhausted", {
-                  messageId: r.messageId,
-                  reason: result.reason,
-                  deferCount,
-                })
-              }
-            } finally {
-              inflightRef.current.delete(r.messageId)
-            }
-          }),
-      )
-    },
-    [],
-  )
-
   const refresh = useCallback(async () => {
     const dm = dmRef.current
     if (!dm) {
@@ -372,19 +210,10 @@ export function useXmtpConversation(
         contentTypeIds: decoded.map((m) => m.contentTypeId),
       })
       setState((s) => ({ ...s, messages: raws }))
-      // Dispatch incoming payment-metadata messages into the receiver
-      // pipeline. Fire-and-forget — the receiver's internal store mutex
-      // serializes writes; its dedup-by-txHash defends against re-entry
-      // across polls. We intentionally do NOT await this so the next
-      // poll's refresh isn't blocked by a slow verifier.
-      const peerAddress = peerXmtpAddressRef.current
-      if (peerAddress) {
-        void dispatchIncomingTransfers(raws, peerAddress)
-      }
     } catch (err) {
       console.warn("[useXmtpConversation] refresh failed:", err)
     }
-  }, [dispatchIncomingTransfers])
+  }, [])
 
   // Open the DM whenever the peer identifier changes OR the XMTP manager
   // transitions to ready.
@@ -394,7 +223,9 @@ export function useXmtpConversation(
     void openDm().then(() => void refresh())
   }, [managerReady, normalizedTag, directAddress, openDm, refresh])
 
-  // Polling loop — cheap placeholder until Unit 7+ wires real streaming.
+  // Chat-view refresh loop: re-read the open DM on a light interval so the
+  // visible conversation stays current. Independent of the receive-path
+  // streaming driver, which ingests transfers app-wide.
   useEffect(() => {
     if (state.status !== "ready") return
     const interval = setInterval(() => void refresh(), REFRESH_INTERVAL_MS)

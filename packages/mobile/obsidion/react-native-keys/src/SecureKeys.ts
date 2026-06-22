@@ -1,5 +1,9 @@
 import { NativeModules } from "react-native"
-import type { ISecureKeysGrumpkinAPI, ISecureKeysMSKAPI } from "./types.js"
+import type {
+  ISecureKeysGrumpkinAPI,
+  ISecureKeysMSKAPI,
+  ISecureKeysPasskeyIdentityMapAPI,
+} from "./types.js"
 
 // Platform.OS triggers PlatformConstants TurboModule which isn't registered in bridgeless mode.
 // Hardcode since this is an iOS-only app.
@@ -64,6 +68,10 @@ const jsi = (globalThis as any).__secureKeys as
       loadGrumpkinKey(): Promise<string | null>
       grumpkinKeyExists(): Promise<boolean>
       deleteGrumpkinKey(): Promise<boolean>
+      // Passkey identity map operations (active)
+      storePasskeyIdentityMap(json: string): Promise<void>
+      loadPasskeyIdentityMap(): Promise<string | null>
+      deletePasskeyIdentityMap(): Promise<boolean>
     }
   | undefined
 
@@ -295,6 +303,42 @@ export const SecureGrumpkinKey: ISecureKeysGrumpkinAPI = {
 
     const secureKeys = ensureJSI()
     return secureKeys.deleteGrumpkinKey()
+  },
+}
+
+/**
+ * Synced passkey identity map storage API.
+ *
+ * Stored in iOS Keychain with kSecAttrSynchronizable + AfterFirstUnlock and
+ * NO biometric flags — reads never trigger FaceID, and the item syncs via
+ * iCloud Keychain (survives reinstall / new device on the same Apple account).
+ */
+export const SecurePasskeyIdentityMap: ISecureKeysPasskeyIdentityMapAPI = {
+  async storePasskeyIdentityMap(json: string): Promise<void> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecurePasskeyIdentityMap is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    await secureKeys.storePasskeyIdentityMap(json)
+  },
+
+  async loadPasskeyIdentityMap(): Promise<string | null> {
+    if (Platform.OS !== "ios") {
+      throw new Error("SecurePasskeyIdentityMap is only available on iOS")
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.loadPasskeyIdentityMap()
+  },
+
+  async deletePasskeyIdentityMap(): Promise<boolean> {
+    if (Platform.OS !== "ios") {
+      return false
+    }
+
+    const secureKeys = ensureJSI()
+    return secureKeys.deletePasskeyIdentityMap()
   },
 }
 

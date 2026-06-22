@@ -3,6 +3,9 @@ import {
   AlphaAuthProvider,
   AlphaAuthService,
   EcdsaK256AlphaAuthProvider,
+  RecoverPasskeyResult,
+  RecoveryMetadata,
+  CommitSecretInput,
 } from "@obsidion/sdk"
 import type { IStorageAdapter } from "../storages/adapter"
 import { DOMAIN_SEPARATORS } from "../storages/derived-key-domains"
@@ -193,39 +196,59 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async createPasskey(
-    secretKey: string,
     _accountName: string,
     updateStatus?: (status: string) => void,
   ): Promise<{
     authProvider: AlphaAuthProvider
     credentialId: string
     pubkey: string
+    secretKey: Fr
   }> {
     updateStatus?.("Generating test key...")
+
+    // Reuse the vault MSK when present (signing-key-rotation parity with the
+    // production service: the MSK must never change for an existing account).
+    // Otherwise mint a random MSK — TEST-ONLY: the production WebAuthn
+    // service derives the MSK from the passkey's PRF output, but this class
+    // has no credential to derive from.
+    let secretKey = await this.getSecretKey()
+    if (!secretKey) {
+      const mskBytes = new Uint8Array(32)
+      globalThis.crypto.getRandomValues(mskBytes)
+      secretKey = Fr.fromBufferReduce(Buffer.from(mskBytes))
+      // Deliberately NOT vaulted here — commitSecret is the only MSK
+      // persistence point. Mirroring MobileAlphaAuthService means a caller that
+      // forgets commitSecret fails in test too, instead of masking the bug.
+    }
 
     // Generate random 32-byte K256 private key
     const k256Bytes = new Uint8Array(32)
     globalThis.crypto.getRandomValues(k256Bytes)
     const k256Key = Buffer.from(k256Bytes)
 
-    // K256 stays in plain AsyncStorage; MSK goes through the injected vault.
+    // K256 (the signing credential) is written now — the analog of minting the
+    // passkey on device. The MSK and provider cache are deferred to commitSecret.
     await this.storage.setItem(TEST_K256_KEY, k256Key.toString("hex"))
-    await this.vault.store(secretKey)
 
     const authProvider = new EcdsaK256AlphaAuthProvider(k256Key)
     const [pubX, pubY] = await authProvider.getPubkeys()
     const pubkey = Buffer.concat([pubX, pubY]).toString("hex")
 
-    this.cachedProvider = authProvider
-    return { authProvider, credentialId: "test-ecdsa-k256", pubkey }
+    return { authProvider, credentialId: "test-ecdsa-k256", pubkey, secretKey }
   }
 
-  async recoverPasskey(): Promise<{
-    authProvider: AlphaAuthProvider
-    secretKey: Fr
-    credentialId: string
-    pubkey: string
-  }> {
+  /** Test mode has no iCloud-synced identity map; nothing to record. */
+  async recordRecoveryMetadata(_meta: RecoveryMetadata): Promise<void> {}
+
+  /** Persist the MSK to the vault and seed the caches (test-mode commit point). */
+  async commitSecret({ secretKey, authProvider }: CommitSecretInput): Promise<void> {
+    await this.vault.store(secretKey.toString())
+    this.cachedDerivedKeys.clear()
+    this.cachedMSK = new Uint8Array(secretKey.toBuffer())
+    this.cachedProvider = authProvider
+  }
+
+  async recoverPasskey(): Promise<RecoverPasskeyResult> {
     // F1 (Codex Stage 4 MUST-FIX): validate raw storage + vault presence
     // BEFORE constructing any AlphaAuthProvider. Calling getAuthProvider()
     // first would cache an EcdsaK256AlphaAuthProvider on `this`; if the
@@ -262,7 +285,19 @@ export class TestAlphaAuthService implements AlphaAuthService {
     const secretKey = Fr.fromHexString(mskHex)
     const [pubX, pubY] = await authProvider.getPubkeys()
     const pubkey = Buffer.concat([pubX, pubY]).toString("hex")
-    return { authProvider, secretKey, credentialId: "test-ecdsa-k256", pubkey }
+    // candidateSource "test": a single minted MSK with no provider ambiguity —
+    // the orchestrator commits it directly, no address check (there is no
+    // synced address to verify against in test mode).
+    return {
+      authProvider,
+      credentialId: "test-ecdsa-k256",
+      pubkey,
+      candidates: { first: secretKey },
+      preferredSlot: "first",
+      hasPersistedSlot: true,
+      candidateSource: "test",
+      expectedAddress: undefined,
+    }
   }
 
   /**

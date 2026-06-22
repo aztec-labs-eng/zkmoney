@@ -113,31 +113,11 @@ export interface ITagForwardResolver {
 /**
  * Contact-display lookup by L2 address. Implementations typically wrap
  * `ContactStorage`. Returns `null` when no contact is known for the
- * sender; the receiver falls back to the raw L2 address in `from`.
- *
- * ⚠️ TESTING-ONLY: `registerL2` is a temporary hook that auto-adds the
- *   sender of every verified incoming transfer as an L2 contact. Marked
- *   optional so unit tests and production wirings that want the v1
- *   "read-only display lookup" semantics can omit it entirely. The mobile
- *   wiring sets it today purely to make `xmtp-bot send-payment` produce
- *   tag-attributed rows / notifications instead of raw-L2-address ones —
- *   a real UX flow (consent, naming, conflict handling) needs to land
- *   before this is anything other than a dev shortcut.
- *
- * TODO(testing): replace this auto-registration with the proper
- *   sender-recognition product flow. See chat thread that landed this:
- *   user-facing decision is still open (always vs. on-tap-accept vs.
- *   pending bucket). Delete this hook + `registerL2` calls in
- *   `TransferReceiver` once the real flow ships.
+ * sender; if `registerL2` is supplied, the receiver may best-effort add the
+ * verified sender for display attribution.
  */
 export type ContactsByL2 = {
   findByL2Address(addr: string): Promise<{ tag: string } | null>
-  /**
-   * ⚠️ TESTING-ONLY. See type-level comment above. Implementations should
-   * be no-throw on duplicates — the receiver calls this every time it
-   * sees an unknown-by-L2 sender, and a race where two near-simultaneous
-   * receives both observe "unknown" must not blow up the receive write.
-   */
   registerL2?(args: { tag: string; l2Address: string }): Promise<void>
 }
 

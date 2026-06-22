@@ -98,17 +98,32 @@ describe("TestAlphaAuthService — MasterKeyVault wiring", () => {
     )
   })
 
-  it("createPasskey writes K256 to storage and MSK to the vault — no cross-contamination", async () => {
+  it("createPasskey writes K256 but defers the MSK to commitSecret; no cross-contamination", async () => {
     const { service, storage, vault } = freshService()
-    await service.createPasskey(MSK_HEX, "Alice")
+    const created = await service.createPasskey("Alice")
 
     const k256 = await storage.getItem(TEST_K256_KEY)
     expect(k256).not.toBeNull()
     expect(k256).toMatch(/^[0-9a-f]{64}$/)
 
-    expect(vault.raw()).toBe(MSK_HEX)
+    // createPasskey mints + returns the MSK but does NOT vault it — commitSecret
+    // is the only persistence point (mirrors MobileAlphaAuthService).
+    expect(vault.raw()).toBeUndefined()
+
+    await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
+    expect(vault.raw()).toBe(created.secretKey.toString())
     // MSK is NOT in the K256 storage slot.
     expect(await storage.getItem("test_master_secret_key")).toBeNull()
+  })
+
+  it("createPasskey reuses an existing vault MSK (rotation parity)", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+
+    const created = await service.createPasskey("Alice")
+
+    expect(created.secretKey.toString()).toBe(MSK_HEX)
+    expect(vault.raw()).toBe(MSK_HEX)
   })
 
   it("getSecretKey returns the MSK that was stored via the vault", async () => {
@@ -191,12 +206,17 @@ describe("TestAlphaAuthService — MasterKeyVault wiring", () => {
     const vault = new InMemoryVault()
 
     const a = new TestAlphaAuthService(storage, vault)
-    await a.createPasskey(MSK_HEX, "Alice")
+    const created = await a.createPasskey("Alice")
+    // commitSecret is the persistence point (mirrors the onboarding flow).
+    await a.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
 
     const b = new TestAlphaAuthService(storage, vault)
-    expect((await b.getSecretKey())!.toString()).toBe(MSK_HEX)
+    expect((await b.getSecretKey())!.toString()).toBe(created.secretKey.toString())
     const recovered = await b.recoverPasskey()
-    expect(recovered.secretKey.toString()).toBe(MSK_HEX)
+    // New contract: recover returns candidates + a "test" source (single minted
+    // candidate, committed without an address check by the orchestrator).
+    expect(recovered.candidateSource).toBe("test")
+    expect(recovered.candidates.first!.toString()).toBe(created.secretKey.toString())
     expect(recovered.credentialId).toBe("test-ecdsa-k256")
   })
 })
@@ -567,10 +587,11 @@ describe("TestAlphaAuthService.recoverPasskey — partial-state recovery", () =>
 
   it("succeeds end-to-end after createPasskey", async () => {
     const { service } = freshService()
-    await service.createPasskey(MSK_HEX, "Alice")
+    const created = await service.createPasskey("Alice")
+    await service.commitSecret({ secretKey: created.secretKey, authProvider: created.authProvider })
 
     const recovered = await service.recoverPasskey()
-    expect(recovered.secretKey.toString()).toBe(MSK_HEX)
+    expect(recovered.candidates.first!.toString()).toBe(created.secretKey.toString())
     expect(recovered.credentialId).toBe("test-ecdsa-k256")
     expect(recovered.pubkey).toMatch(/^[0-9a-f]{128}$/)
   })
