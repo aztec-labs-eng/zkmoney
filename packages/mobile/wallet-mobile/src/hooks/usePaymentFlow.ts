@@ -17,6 +17,8 @@ import {
   nextOperationId,
   SubmittedPendingRecordPersistError,
   isPaylinkPreDispatchAbortError,
+  makeAbortError,
+  readTimingBenchFlag,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -37,6 +39,45 @@ import { peekBroadcastQueue } from "../backend/transactions/sharedBroadcastQueue
 // (post-submit + post-persist), so the modal can dismiss to home; the activity
 // row already exists and tracks mining via the polling loop.
 export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
+
+// ─── Lazy-start simulation (confirmation-modal prepare) ─────────────────────
+//
+// When the confirmation modal mounts (flowStep === "confirm"), we speculatively
+// start the send pipeline (sync + sim + TEE finalize) via wallet.sendTx's
+// `confirmGate`, so that work overlaps the user's dwell time on the modal. NO
+// passkey / proving / submit runs until the user taps Confirm (which resolves
+// the gate). Dismiss/TTL/background reject the gate — a pure off-chain teardown
+// (release the anchor pin, discard the speculative sim, cancel the synth row).
+// See docs/plans/2026-06-22-001-feat-lazy-start-simulation-plan.md.
+
+/** Max time a speculative prepare holds the anchor pin while the confirm modal
+ * is open. Past this, teardownPrepare("ttl") releases it; a later Confirm starts
+ * a fresh (warm) send. Within the 30–60s band the requester specified. */
+const LAZY_PREPARE_TTL_MS = 45_000
+
+const LAZY_TIMING_BENCH = readTimingBenchFlag()
+
+type LazyPreparePhase = "speculative" | "confirmed"
+
+interface Deferred<T> {
+  promise: Promise<T>
+  resolve: (value: T) => void
+  reject: (reason: unknown) => void
+}
+
+function makeDeferred<T = void>(): Deferred<T> {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, resolve, reject }
+}
+
+function sendFingerprint(tag: string, amount: string, tokenAddress: string): string {
+  return `${tag}|${amount}|${tokenAddress}`
+}
 export type FlowMode = "send" | "request"
 
 /**
@@ -139,7 +180,13 @@ interface UsePaymentFlowArgs {
     token: TokenSDK,
     recipient: string,
     amount: string,
-    opts?: { operationId?: string; isCancelled?: () => boolean },
+    opts?: {
+      operationId?: string
+      isCancelled?: () => boolean
+      // Lazy-start: gate the speculative leg + run it status-silent.
+      confirmGate?: Promise<unknown>
+      silent?: boolean
+    },
   ) => Promise<
     | {
         txHash: Promise<string>
@@ -293,6 +340,68 @@ export function usePaymentFlow({
   // just-minted synth row before the wallet is dispatched. Mirrors the
   // `inFlightAttemptRef` pattern in `SendFundsLinkNative.handleSendTap`.
   const confirmInFlightAttemptRef = useRef<symbol | null>(null)
+
+  // ─── Lazy-start prepare ──────────────────────────────────────────────────
+  //
+  // The speculative send (`startSend`) begins at confirmation-modal mount (sync
+  // + sim + TEE finalize running behind the wallet's `confirmGate`).
+  // `handleConfirmSend` (Confirm tap) resolves the gate; teardownPrepare
+  // (dismiss / TTL / background / blur / unmount / input-change) rejects it while
+  // still `phase === "speculative"`. Single-flight: one live gate at a time,
+  // keyed by input fingerprint.
+  const prepareGateRef = useRef<Deferred<void> | null>(null)
+  const preparePhaseRef = useRef<LazyPreparePhase | null>(null)
+  const prepareFingerprintRef = useRef<string | null>(null)
+  const prepareTtlTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // True only while `startSend` is blocked on `await gate.promise` (post-prep,
+  // pre-sign). Partitions row-cancellation ownership: pre-prep teardown is
+  // handled by startSend's resume-checks; post-prep teardown is owned by
+  // teardownPrepare. Prevents a double synth-row terminal write.
+  const prepareAwaitingGateRef = useRef<boolean>(false)
+
+  // Off-chain teardown of a speculative prepare (the confirmation modal's
+  // X/dismiss, TTL, background/blur, unmount, or input-change). Gated to
+  // `phase === "speculative"` so it NEVER cancels a send the user already
+  // confirmed. Rejects the gate (→ wallet.sendTx prelude-abort → releases the
+  // anchor pin) and, only once `startSend` is blocked on the gate (post-prep),
+  // cancels the speculative synth row. Pre-prep cancellation is owned by
+  // `startSend`'s own resume-checks, so the awaiting-gate guard prevents a
+  // double synth-row terminal write.
+  const teardownPrepare = useCallback((reason: string) => {
+    if (preparePhaseRef.current !== "speculative") return
+    preparePhaseRef.current = null
+    prepareFingerprintRef.current = null
+    if (prepareTtlTimerRef.current) {
+      clearTimeout(prepareTtlTimerRef.current)
+      prepareTtlTimerRef.current = null
+    }
+    // Invalidate the in-flight prep attempt so its resume-checks bail.
+    confirmInFlightAttemptRef.current = null
+    // Post-prep only: own the synth-row cancellation (pre-prep is the
+    // resume-checks' job — see startSend).
+    if (prepareAwaitingGateRef.current) {
+      const ctx = confirmContextRef.current
+      if (ctx) {
+        TxLifecycleService.getInstance().completeTransaction(
+          ctx.queueId,
+          QueueStatus.CANCELLED,
+          undefined,
+          "Cancelled by user before submit",
+        )
+      }
+      confirmContextRef.current = null
+    }
+    // Reject the gate: startSend's `await gate.promise` throws AbortError, and
+    // the wallet's pre-sign gate rejects, releasing the anchor pin via its
+    // finally.
+    prepareGateRef.current?.reject(makeAbortError())
+    prepareGateRef.current = null
+    prepareAwaitingGateRef.current = false
+    confirmInFlightRef.current = false
+    if (LAZY_TIMING_BENCH) {
+      console.log(`[LazySim] teardownPrepare reason=${reason}`)
+    }
+  }, [])
 
   // shared cancel state machine + double-tap latch +
   // immediate-dismiss contract. Hook owns synchronous-before-async ordering,
@@ -479,8 +588,19 @@ export function usePaymentFlow({
   }, [])
 
   const onCancelConfirm = useCallback(() => {
+    // Lazy-start: the confirmation modal has no Cancel button — its X/dismiss is
+    // the off-chain-cancel affordance for the speculative phase. If a send is
+    // still speculative, tear it down (reject gate → release pin → cancel the
+    // synth row). If the user already confirmed (brief window before the UI
+    // flips to "sending"), route to the post-confirm cancel path, not a bare
+    // navigation that would orphan a real in-flight send.
+    if (preparePhaseRef.current === "confirmed") {
+      cancel()
+      return
+    }
+    teardownPrepare("dismiss")
     setFlowStep("amount")
-  }, [])
+  }, [cancel, teardownPrepare])
 
   const onRetry = useCallback(() => {
     setFlowStep("confirm")
@@ -502,7 +622,7 @@ export function usePaymentFlow({
   //   → distinct UX with copy "Submitted; tracking failed — View in Activity".
   // - Generic non-AbortError → flowStep = "failed" with the error message.
 
-  const handleConfirmSend = useCallback(async () => {
+  const startSend = useCallback(async (gate: Deferred<void>) => {
     // synchronous double-tap guard. Set BEFORE any state updates or awaits
     // so a second tap within the same React tick sees `true` and bails.
     //
@@ -533,7 +653,8 @@ export function usePaymentFlow({
     const attemptId = Symbol("send-confirm")
     confirmInFlightAttemptRef.current = attemptId
 
-    setFlowStep("sending")
+    // Lazy-start: the UI flips to "sending" on Confirm (handleConfirmSend), not
+    // here — startSend begins speculatively at confirm-modal mount.
     setFlowError("")
 
     // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
@@ -679,12 +800,32 @@ export function usePaymentFlow({
       const result = await sendToken(tokenSDK, recipientAddress, enteredAmount, {
         operationId,
         isCancelled: () => confirmInFlightAttemptRef.current !== attemptId,
+        // Lazy-start: run the speculative leg behind the confirm gate and keep
+        // it status-silent until the user confirms (R9).
+        confirmGate: gate.promise,
+        silent: true,
       })
 
       if (!result) {
         // useTokenAction now throws on failure rather than returning undefined,
         // so this branch is defensive only. Treat as a generic FAILED.
         throw new Error("Send returned no result")
+      }
+
+      // Lazy-start: a pre-confirm sim/finalize failure rejects the handle's
+      // promises now; pre-handle the long-lived `txPromise` so it does not
+      // surface as an unhandled rejection while we wait for the user to confirm.
+      // (`txHash` / `sentTx` are already pre-handled by `createAsyncTransaction`.)
+      result.txPromise.catch(() => {})
+      // Block until the user confirms (handleConfirmSend resolves the gate) —
+      // R8: don't surface any sim/prove outcome before Confirm. On dismiss/TTL
+      // the gate rejects (AbortError) → the outer catch's AbortError branch
+      // cleans up. For an eager (non-speculative) send the gate is pre-resolved.
+      prepareAwaitingGateRef.current = true
+      try {
+        await gate.promise
+      } finally {
+        prepareAwaitingGateRef.current = false
       }
 
       const txHash = await result.txHash
@@ -775,6 +916,11 @@ export function usePaymentFlow({
       onSendComplete()
       confirmInFlightRef.current = false
       confirmContextRef.current = null
+      // Lazy-start: clear prepare state on the success terminal so a later
+      // confirm screen doesn't read a stale "confirmed" phase.
+      preparePhaseRef.current = null
+      prepareGateRef.current = null
+      prepareAwaitingGateRef.current = false
 
       // ─── Detached: mining wait + race-aware SUCCESS gate ────────────────
       //
@@ -784,6 +930,12 @@ export function usePaymentFlow({
       void (async () => {
         try {
           await result.txPromise
+
+          // Lazy-start: SEND runs the service leg `silent`, so ServiceBase's
+          // wait-phase Mining-complete emit is suppressed and the wallet
+          // (NO_WAIT) only emitted Mining START. Clear the proving UI's Mining
+          // stage here so the toast doesn't stay stuck on "Mining".
+          provingProgress.emitStageComplete(ProvingStage.Mining, operationId)
 
           // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
           // while this send was in flight, skip the eager terminal write
@@ -803,6 +955,10 @@ export function usePaymentFlow({
           }
           refreshTransactions()
         } catch (error: unknown) {
+          // Lazy-start: `silent` suppresses ServiceBase's failure-path
+          // emitReset; clear the proving UI here (matches the non-silent path)
+          // so a post-confirm mining failure doesn't leave the toast stuck.
+          provingProgress.emitReset()
           // Race-driven drop: cancel/speedup race won; original tx dropped.
           // TxLifecycleService owns the terminal write for that race; skip
           // the FAILED writeback so we don't race the lifecycle terminal.
@@ -887,6 +1043,11 @@ export function usePaymentFlow({
         "Send transaction setup/submit error:",
         error instanceof Error ? error.message : error,
       )
+      // [LazySim debug] full stack to locate the origin of a failure (bench-gated;
+      // TEMPORARY — remove before merge once the smoke-test is complete).
+      if (LAZY_TIMING_BENCH) {
+        console.error("[LazySim] send error stack:", error instanceof Error ? error.stack : error)
+      }
       provingProgress.emitReset()
       if (queueId) {
         txLifecycleService.completeTransaction(
@@ -914,6 +1075,91 @@ export function usePaymentFlow({
     // `wallet?.node` is read inside the early-broadcast branch.
     wallet,
     transferBroadcaster,
+  ])
+
+  // ─── Confirm tap ─────────────────────────────────────────────────────────
+  //
+  // If a speculative prepare is live, just open its gate (the send is already
+  // mid-flight from modal mount — sim/finalize overlapped the user's dwell).
+  // Otherwise (TTL expired, never started) run a fresh eager send with a
+  // pre-resolved gate.
+  const handleConfirmSend = useCallback(() => {
+    const gate = prepareGateRef.current
+    if (gate && preparePhaseRef.current === "speculative") {
+      // Disarm teardown BEFORE opening the gate so no dismiss/unmount in the
+      // same tick can cancel the now-confirmed send.
+      preparePhaseRef.current = "confirmed"
+      if (prepareTtlTimerRef.current) {
+        clearTimeout(prepareTtlTimerRef.current)
+        prepareTtlTimerRef.current = null
+      }
+      setFlowStep("sending")
+      setFlowError("")
+      if (LAZY_TIMING_BENCH) console.log("[LazySim] confirm (gate opened)")
+      gate.resolve()
+      return
+    }
+    // Eager fallback: no live speculative prepare. Match startSend's drain guard
+    // BEFORE flipping the UI, so a Confirm tapped while a prior send is draining
+    // is a no-op (stays on "confirm") rather than a stuck "sending".
+    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+    const eager = makeDeferred<void>()
+    eager.resolve()
+    preparePhaseRef.current = "confirmed"
+    prepareGateRef.current = eager
+    setFlowStep("sending")
+    setFlowError("")
+    if (LAZY_TIMING_BENCH) console.log("[LazySim] confirm (eager — no speculative prepare)")
+    void startSend(eager)
+  }, [startSend])
+
+  // ─── Speculative prepare on confirm-modal mount ──────────────────────────
+  //
+  // Kicks off the send pipeline (sync + sim + TEE finalize) behind the confirm
+  // gate the moment the confirmation screen mounts, overlapping it with the
+  // user's dwell time. Single-flight by input fingerprint. Cleanup tears down
+  // the speculative prepare on leaving "confirm" (dismiss → "amount"; or
+  // confirm → "sending", where teardown no-ops because phase is "confirmed")
+  // and on unmount.
+  useEffect(() => {
+    if (flowMode !== "send" || flowStep !== "confirm") return
+    if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) return
+    // Don't speculate while a prior send is still in flight / draining — mirrors
+    // startSend's own double-tap/drain guard. Without this, the effect could set
+    // a "speculative" gate that startSend then refuses to start, hanging the
+    // Confirm tap that later resolves that dead gate.
+    if (confirmInFlightRef.current || confirmContextRef.current !== null) return
+    const fp = sendFingerprint(flowContact.tag, enteredAmount, usdcAsset.address)
+    // Already preparing this exact input → no-op (covers re-render churn and
+    // React StrictMode's effect re-run after its cleanup tore the prior down).
+    if (preparePhaseRef.current === "speculative" && prepareFingerprintRef.current === fp) {
+      return
+    }
+    // A live speculative prepare for a stale input → tear it down first.
+    if (preparePhaseRef.current === "speculative") {
+      teardownPrepare("input-change")
+    }
+    const gate = makeDeferred<void>()
+    prepareGateRef.current = gate
+    preparePhaseRef.current = "speculative"
+    prepareFingerprintRef.current = fp
+    if (prepareTtlTimerRef.current) clearTimeout(prepareTtlTimerRef.current)
+    prepareTtlTimerRef.current = setTimeout(() => teardownPrepare("ttl"), LAZY_PREPARE_TTL_MS)
+    if (LAZY_TIMING_BENCH) console.log(`[LazySim] prepare start fp=${fp}`)
+    void startSend(gate)
+    return () => {
+      teardownPrepare("left-confirm")
+    }
+  }, [
+    flowMode,
+    flowStep,
+    usdcAsset,
+    obsidionAccount,
+    tokenService,
+    flowContact,
+    enteredAmount,
+    startSend,
+    teardownPrepare,
   ])
 
   const handleConfirmRequest = useCallback(async () => {
@@ -1035,6 +1281,10 @@ export function usePaymentFlow({
     if (!wallet) return
     const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
       if (next === "background") {
+        // Lazy-start: release the anchor pin held by a speculative prepare when
+        // the app backgrounds (iOS suspends JS — don't hold the pin + a stalled
+        // sim across a long background). No-op once the send is confirmed.
+        teardownPrepare("background")
         if (wallet.parkedProveStatus() !== "none") {
           backgroundedAtRef.current = Date.now()
         }
@@ -1069,7 +1319,7 @@ export function usePaymentFlow({
     return () => {
       subscription.remove()
     }
-  }, [wallet])
+  }, [wallet, teardownPrepare])
 
   // Belt-and-suspenders: full unmount discards (covers genuine pop-to-home).
   useEffect(() => {

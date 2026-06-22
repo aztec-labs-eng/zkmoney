@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TokenService, TokenTransactionResult } from "@obsidion/sdk"
 import { useAccountContext } from "src/contexts"
@@ -52,7 +52,12 @@ export const useTokenAction = (tokenService: TokenService | null) => {
    * and `AbortError`), which broke the in-flow modal's failure-discriminator
    * and Cancel paths.
    */
-  const sendToken = async (
+  // Memoized: `usePaymentFlow` passes this into a lazy-start prepare effect via
+  // `startSend`'s deps. An unstable identity (recreated every render) would make
+  // that effect re-run and `teardownPrepare` self-abort the live confirm gate
+  // before the user confirms. Stable across renders unless the service/account
+  // changes.
+  const sendToken = useCallback(async (
     token: Token,
     to: string,
     amount: string,
@@ -69,6 +74,22 @@ export const useTokenAction = (tokenService: TokenService | null) => {
        * terminalize.
        */
       isCancelled?: () => boolean
+      /**
+       * Lazy-start simulation gate (forwarded to `TokenService.sendToken` →
+       * `wallet.sendTx`). When the caller (`usePaymentFlow`) starts the send
+       * speculatively at confirmation-modal mount, the wallet runs sync + sim +
+       * TEE finalize, then blocks on this promise before signing/prove/submit.
+       * Resolve on confirm; reject (AbortError) on dismiss/TTL. Undefined =
+       * eager (current) behavior.
+       */
+      confirmGate?: Promise<unknown>
+      /**
+       * Lazy-start: run the service leg `silent` so the speculative pre-confirm
+       * phase does not emit PROVING/FAILED status into the activity row. The
+       * post-confirm UI is driven by the wallet-boundary proving-progress + the
+       * synth-row bridge instead. Undefined/false = current behavior.
+       */
+      silent?: boolean
     },
   ): Promise<TokenTransactionResult> => {
     if (!tokenService) {
@@ -114,6 +135,10 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       const txHandle = await tokenService.sendToken(AztecAddress.fromString(to), amount, {
         ...(opts?.operationId !== undefined ? { operationId: opts.operationId } : {}),
         ...(opts?.isCancelled !== undefined ? { isCancelled: opts.isCancelled } : {}),
+        // Lazy-start: forward the confirm gate + silent flag so the speculative
+        // pre-confirm leg blocks signing/prove/submit and stays status-silent.
+        ...(opts?.confirmGate !== undefined ? { confirmGate: opts.confirmGate } : {}),
+        ...(opts?.silent !== undefined ? { silent: opts.silent } : {}),
         resolveSpendMetadata,
       })
 
@@ -125,7 +150,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [tokenService, obsidionAccount])
 
   return {
     sendTxHash,

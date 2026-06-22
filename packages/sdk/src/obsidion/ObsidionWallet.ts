@@ -1017,6 +1017,22 @@ export class ObsidionWallet extends BaseWallet {
        * `BuildTeeOperationSendOpts` → `sendAndWait` → here.
        */
       finalize?: PayloadFinalizer
+      /**
+       * Lazy-start simulation gate. When supplied (the UI starts `sendTx`
+       * speculatively at confirmation-modal mount), `sendTx` runs sync +
+       * pre-simulation + staged TEE finalize + gas estimation + (zero-witness)
+       * authwit capture — work that hits the node and uses the TEE signer but
+       * produces NO passkey/user-account signature, NO proving scope, and NO
+       * submit — then BLOCKS on this promise before any of those gated
+       * operations (i.e. before `tryParkedFastPath`). Resolve to proceed into
+       * `buildSendRequest` (passkey) → prove → submit; reject with an
+       * AbortError (`makeAbortError`) to abort cleanly pre-sign — the rejection
+       * rethrows as a prelude AbortError (`provingScopeEntered === false`, so
+       * the outer catch emits no terminal state) and the `finally` releases the
+       * anchor pin. Undefined for every existing caller — fully behavior-neutral
+       * on that path (the gate block is skipped).
+       */
+      confirmGate?: Promise<unknown>
     },
   ): Promise<SendReturn<W>> {
     // Dedicated time-perf benchmark flag (docs/plans/2026-06-03-001). Read
@@ -1117,6 +1133,16 @@ export class ObsidionWallet extends BaseWallet {
       // Position is otherwise unchanged: nothing user-visible happens
       // between here and the old emit site.
       provingProgress.emitReset()
+
+      // [LazySim debug] confirm whether the gate threaded UI→SDK and whether
+      // it's truthy here (absence of the later "gate reached" log + this telling
+      // us confirmGate=false ⇒ threading drop; confirmGate=true but no "gate
+      // reached" ⇒ a pre-gate throw in sim/finalize).
+      if (timingBench) {
+        this.log.info(
+          `[LazySim] sendTx entry op=${opId} confirmGate=${opts.confirmGate !== undefined}`,
+        )
+      }
 
       // Always compute fee options first — both the parked-fast-path and the
       // normal path need them (the fast-path uses them only to compute the
@@ -1283,6 +1309,50 @@ export class ObsidionWallet extends BaseWallet {
         teardownGasLimits: opts.fee?.gasSettings?.teardownGasLimits ?? estimated.teardownGasLimits,
       })
       feeOptions = { ...feeOptions, gasSettings: accurateGasSettings }
+
+      // ─── Confirm gate (lazy-start simulation) ──────────────────────────
+      // Everything above this point has NO passkey/user-account signature, NO
+      // proving scope, and NO node submit — though it DOES hit the node
+      // (pre-sim, fee options) and DOES use the TEE signer (staged finalize),
+      // and builds zero-witness inner authwits (no passkey; see
+      // ObsidionAccount.createAuthWit). When the UI started this send
+      // speculatively at confirmation-modal mount, block here until the user
+      // confirms. The gate rejects (AbortError) on dismiss/TTL/teardown; that
+      // rethrows as a prelude AbortError (provingScopeEntered === false → no
+      // terminal emit at the outer catch) and the finally releases the anchor
+      // pin. Nothing below — parked fast path (entrypoint-signs + can submit),
+      // buildSendRequest (passkey), prove, aztecNode.sendTx — runs until the
+      // gate resolves. Absent for every existing caller → block skipped,
+      // behavior unchanged.
+      if (opts.confirmGate) {
+        const t_gate = timingBench ? benchNow() : 0
+        if (timingBench) {
+          this.log.info(
+            `[LazySim] gate reached op=${opId} preConfirmMs=${Math.round(
+              entrySyncMs + simulationMs,
+            )} (sync+sim; awaiting user confirm before sign/prove/submit)`,
+          )
+        }
+        try {
+          await opts.confirmGate
+        } catch (gateErr) {
+          if (timingBench) {
+            this.log.info(
+              `[LazySim] gate rejected op=${opId} gateWaitMs=${Math.round(
+                benchNow() - t_gate,
+              )} reason=${(gateErr as Error)?.name ?? "unknown"}`,
+            )
+          }
+          throw gateErr
+        }
+        if (timingBench) {
+          this.log.info(
+            `[LazySim] gate resolved op=${opId} gateWaitMs=${Math.round(
+              benchNow() - t_gate,
+            )} — proceeding to sign/prove/submit`,
+          )
+        }
+      }
 
       // ─── (1) Parked-prove fast path ─────────────────────────────────────
       const parkedFastPath = await this.tryParkedFastPath(effectivePayload, feeOptions, opts)
