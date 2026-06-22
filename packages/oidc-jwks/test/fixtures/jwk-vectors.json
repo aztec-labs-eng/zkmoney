@@ -1,0 +1,35 @@
+{
+  "_comment": "Cross-process golden vector. `keys` carries fixed (n,e) base64url inputs; `expected` is the PINNED output that BOTH this leaf and the SDK's deriveJwkId (Unit 2 parity test) must reproduce. To (re)generate the pinned values after first install, run `pnpm tsx test/generate-vectors.ts` from packages/oidc-jwks (it derives jwkIds + fingerprint and rewrites this file). The pinned values below MUST be filled before this fixture is treated as authoritative — see GENERATE_PENDING. Moduli are deterministic 2048-bit test values (top bit set, odd), NOT live provider keys.",
+  "GENERATE_PENDING": true,
+  "keys": [
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "alg": "RS256",
+      "kid": "vector-a",
+      "n": "t1TEKoo9FhG44AH-J3zOVey1_MKgVJg9-V8PZ4wJ4-1z0TzPjIWrFsewwmea02udc51vixKBpIAx4TqaSABqP8IIzr5oPGj6AMh6VP1gOpSE2fKaognkLyZEX49s1N3mbxu9QkKyOOm-U3BOIDjir73zt_9sYBUCHuJK4vExPoN97YD8jDSHvGLy6TvNPF7UVrH-0Y2XfRAfIKBRlI987jxCSMH-qRBpV_L-alhBGTNkOa1HX4HAXzUVgrixDZTFYu8wrI7-4buMMBzr22w0j8hyx-3wQn95Bj7rLy25qMyP40Sc3PuDuKFgnLxR5nFrF5Cpmb_RLyX3hElotHNUpw",
+      "e": "AQAB"
+    },
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "alg": "RS256",
+      "kid": "vector-b",
+      "n": "j2URb0kLsIp7dzLRaPM6gQv5cQCi3U_PoqcD7MRM3GmpsplOEb27uyVpB6xNWtpkuOmHYuwgXUK0qhJTwzqyktJ0C8OmS70r3DDLf7dZEHprZe7wo55uUp0LiCk0GesdrI0kMDfuOmwi42id_xdsHg0WAYMltS9nz7lo0Z86EU9HJl3c-zdR0ZBA_ZoJBH-PJ1ky6pdu5ruQy__GpwlQ4xwXPwGcPra6UtBUaIEYP3CyrVxE0SDCFiH5OYqKE42ZdlgeNVfRryPl301mfqxGF11cwehz2PMXgH0vUWVHuC8vGttuWWOzbdDTmYygCb9c_Wa0Hnf7KmQe2L8Ca_i1XQ",
+      "e": "AQAB"
+    },
+    {
+      "kty": "RSA",
+      "use": "sig",
+      "alg": "RS256",
+      "kid": "vector-a-duplicate-different-kid",
+      "n": "t1TEKoo9FhG44AH-J3zOVey1_MKgVJg9-V8PZ4wJ4-1z0TzPjIWrFsewwmea02udc51vixKBpIAx4TqaSABqP8IIzr5oPGj6AMh6VP1gOpSE2fKaognkLyZEX49s1N3mbxu9QkKyOOm-U3BOIDjir73zt_9sYBUCHuJK4vExPoN97YD8jDSHvGLy6TvNPF7UVrH-0Y2XfRAfIKBRlI987jxCSMH-qRBpV_L-alhBGTNkOa1HX4HAXzUVgrixDZTFYu8wrI7-4buMMBzr22w0j8hyx-3wQn95Bj7rLy25qMyP40Sc3PuDuKFgnLxR5nFrF5Cpmb_RLyX3hElotHNUpw",
+      "e": "AQAB"
+    }
+  ],
+  "expected": {
+    "_note": "PINNED after generation. jwkIds is the deduped, sorted lowercase-hex set derived from `keys` (vector-a and its duplicate-kid collapse to one id; vector-b is distinct, so 2 ids). fingerprint = SHA-256 hex over that sorted set joined by newlines.",
+    "jwkIds": null,
+    "fingerprint": null
+  }
+}

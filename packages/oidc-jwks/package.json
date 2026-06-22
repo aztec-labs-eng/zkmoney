@@ -1,0 +1,30 @@
+{
+  "name": "@obsidion/oidc-jwks",
+  "version": "1.0.0",
+  "author": "porco",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -b",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@zkpassport/poseidon2": "0.6.2",
+    "ox": "^0.6.9",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.83",
+    "typescript": "5.7.3",
+    "vitest": "^2.1.5"
+  }
+}

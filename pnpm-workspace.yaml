@@ -1,5 +1,6 @@
 packages:
   - packages/core
+  - packages/oidc-jwks
   - packages/contracts
   - packages/proving-progress
   - packages/sdk
