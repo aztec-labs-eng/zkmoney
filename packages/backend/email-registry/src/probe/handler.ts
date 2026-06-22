@@ -137,9 +137,12 @@ async function probeIssuer(nk: string, issuer: string): Promise<boolean> {
 
   // Bump the consecutive-absence counter for each candidate removal. The
   // returned map is the post-bump state we evaluate the threshold against.
+  // Capture one clock for this run so the firstAbsentAt written by bumpAbsence
+  // and the min-elapsed gate below use the same instant.
+  const now = Date.now()
   let absenceMap = absenceResult.value
   if (candidateRemovals.length > 0) {
-    const bumped = await bumpAbsence(nk, issuer, candidateRemovals)
+    const bumped = await bumpAbsence(nk, issuer, candidateRemovals, now)
     if (bumped.isErr()) {
       emitMetric("probe.failure", { issuer, error: bumped.error.message })
       return false
@@ -149,7 +152,6 @@ async function probeIssuer(nk: string, issuer: string): Promise<boolean> {
 
   // 4. Confirmed removals: candidate removals past BOTH the consecutive-probe
   // count AND the min-elapsed grace.
-  const now = Date.now()
   const minProbes = removalMinProbes()
   const minElapsed = removalMinElapsedMs()
   const confirmedRemovals = new Set(

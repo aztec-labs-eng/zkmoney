@@ -110,6 +110,14 @@ async function main() {
     process.exit(0)
   }
 
+  // NETWORK_KEY keys the DynamoDB rows + lock and MUST match the probe's value
+  // (the probe throws if unset). Fail closed in any non-sandbox run so a
+  // misconfigured tier can't silently key by a different value than the probe.
+  if (!process.env.NETWORK_KEY) {
+    logger.error("NETWORK_KEY is required for the JWK cron (must match the probe) — refusing to start")
+    process.exit(1)
+  }
+
   // Pull ADMIN_SECRET_KEY from AWS Secrets Manager when running as a deployed
   // worker. No-op when OBSIDION_SECRETS_SOURCE is unset / "env" (local dev).
   if (process.env.OBSIDION_TIER) {
