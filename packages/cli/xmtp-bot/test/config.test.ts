@@ -107,7 +107,7 @@ describe("resolveConfig", () => {
   test("network=testnet defaults aztecNodeUrl to the public testnet RPC", () => {
     const cfg = resolveConfig({ network: "testnet" })
     expect(cfg.network).toBe("testnet")
-    expect(cfg.aztecNodeUrl).toBe("https://rpc.testnet.aztec-labs.com")
+    expect(cfg.aztecNodeUrl).toBe("https://v4.testnet.rpc.aztec-labs.com")
   })
 
   test("explicit aztecNodeUrl override beats the network-derived default", () => {

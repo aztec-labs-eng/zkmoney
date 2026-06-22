@@ -215,7 +215,7 @@ export const GOOGLE_CLIENT_ID =
   _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
-export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
+export const TESTNET_NODE_URL = "https://v4.testnet.rpc.aztec-labs.com"
 
 export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 

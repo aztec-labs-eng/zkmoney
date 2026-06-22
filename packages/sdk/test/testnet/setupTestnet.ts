@@ -10,7 +10,7 @@
  *
  * Default behavior:
  *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`
- *     (https://rpc.testnet.aztec-labs.com).
+ *     (https://v4.testnet.rpc.aztec-labs.com).
  *   - Generates a fresh K256 signing key + secret key per process via
  *     `Fr.random()` — no operator setup.
  *   - Resolves Obsidion's `sponsorFPC` via the local address-registry

@@ -60,7 +60,7 @@ pnpm start send-bad-metadata <phone-tag> 999
 The CLI auto-loads `.env` files from the repo root, `packages/wallet-web/`, `packages/mobile/wallet-mobile/`, and the current working directory. Frontend-public names are accepted as fallbacks too: `EXPO_PUBLIC_ENS_GATEWAY_URL` / `VITE_ENS_GATEWAY_URL`, `EXPO_PUBLIC_ADDRESS_REGISTRY_URL` / `VITE_ADDRESS_REGISTRY_URL`, and `EXPO_PUBLIC_AZTEC_NODE_URL` / `VITE_AZTEC_NODE_URL`. Explicit flags and unprefixed env vars still take precedence.
 
 When `--network testnet` is set, the Aztec node URL defaults to
-`https://rpc.testnet.aztec-labs.com` (override with `--aztec-node-url` /
+`https://v4.testnet.rpc.aztec-labs.com` (override with `--aztec-node-url` /
 `AZTEC_NODE_URL` if you run a private node). Backend URLs come from the env fallbacks above; without them, the CLI falls back to local development services.
 
 ## Testnet quickstart
