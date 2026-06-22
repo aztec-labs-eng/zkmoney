@@ -270,6 +270,7 @@ export const usePaylinkEmail = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
+          taggingSecret: paylinkParams.taggingSecret?.toString(),
         })
 
         // Generate encrypted payment link
@@ -738,10 +739,16 @@ export const usePaylinkEmail = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        // must have the tagging secret to refund
+        if (!paylinkParams.taggingSecret) {
+          return { success: false, error: "Tagging secret not found" }
+        }
+
         const result = await paylinkService.refundPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams.secret,
           paylinkParams.initHash,
+          paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {
@@ -749,9 +756,6 @@ export const usePaylinkEmail = () => {
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,
           },
-          // Separate-tagging-secret links need this to reconstruct the deposit's
-          // address; undefined for default-key links (falls back to deriveKeys).
-          paylinkParams.taggingPublicKey,
         )
 
         const txHash = (await result.txHash).toString()

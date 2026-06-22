@@ -77,7 +77,7 @@ export interface PreparedPaylinkClaimSubmit {
  * recipient's PXE.
  *
  * The nullified note belongs to the paylink contract; the spend-metadata
- * resolver is derived from `submitContext.paylinkSecret` +
+ * resolver is derived from `submitContext.paylinkKeys` +
  * `submitContext.paylinkInstance` + `submitContext.depositTxHash`.
  *
  * Each leaf service (email / direct / twitter / zkpName) builds its own
@@ -115,7 +115,6 @@ export async function preparePaylinkClaimSubmit(args: {
   // overrides the nullification effect's `creationTxHash` (which can be
   // `TxHash.zero()` if the paylink contract hasn't synced its own note).
   const resolveSpendMetadata = makePaylinkSpendMetadataResolver(
-    submitContext.paylinkSecret,
     submitContext.paylinkInstance,
     submitContext.depositTxHash,
     submitContext.paylinkKeys,

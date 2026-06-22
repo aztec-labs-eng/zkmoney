@@ -14,7 +14,6 @@ export { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.j
 export {
   buildPaylinkCompleteAddress,
   derivePaylinkKeys,
-  derivePaylinkSpendKeys,
   derivePaylinkTaggingSecretKey,
   reconstructPaylinkPublicKeys,
   registerPaylinkContractWithKeys,

@@ -22,7 +22,7 @@ const KEY_INIT_HASH = 4
 const KEY_TX_HASH = 5
 const KEY_AMOUNT = 6
 const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
-const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — present only when it's derived from a separate secret, not from `secret`
+const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — the one key not derived from `secret`
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -98,7 +98,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     const c = fieldLikeToFr(params.commitment)
     if (!c.isZero()) m.set(KEY_COMMITMENT, c.toBuffer())
   }
-  if (params.taggingPublicKey) m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
+  m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
 
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
@@ -140,17 +140,14 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       commitment = Fr.fromBuffer(Buffer.from(commitmentBytes))
     }
 
-    let taggingPublicKey: Point | undefined
     const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
-    if (taggingPublicKeyBytes !== undefined) {
-      if (
-        !(taggingPublicKeyBytes instanceof Uint8Array) ||
-        taggingPublicKeyBytes.length !== TAGGING_PUBLIC_KEY_BYTES
-      ) {
-        throw new Error("taggingPublicKey")
-      }
-      taggingPublicKey = Point.fromBuffer(Buffer.from(taggingPublicKeyBytes))
+    if (
+      !(taggingPublicKeyBytes instanceof Uint8Array) ||
+      taggingPublicKeyBytes.length !== TAGGING_PUBLIC_KEY_BYTES
+    ) {
+      throw new Error("taggingPublicKey")
     }
+    const taggingPublicKey = Point.fromBuffer(Buffer.from(taggingPublicKeyBytes))
 
     return {
       secret,

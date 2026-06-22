@@ -272,6 +272,7 @@ export const usePaylink = () => {
         await txLifecycleService.patchPaylinkSynthRow(queueId, {
           payToEmailSecret: paylinkParams.secret.toString(),
           partialAddress: paylinkParams.initHash.toString(),
+          taggingSecret: paylinkParams.taggingSecret?.toString(),
         })
 
         const paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -644,8 +645,9 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
-        if (!paylinkParams.taggingPublicKey) {
-          return { success: false, error: "Tagging public key not found" }
+        // must have the tagging secret to refund
+        if (!paylinkParams.taggingSecret) {
+          return { success: false, error: "Tagging secret not found" }
         }
 
         const paylinkType = paylinkParams.paylinkType as ContractName
@@ -658,7 +660,7 @@ export const usePaylink = () => {
           paylinkType,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.taggingPublicKey,
+          paylinkParams.taggingSecret,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {

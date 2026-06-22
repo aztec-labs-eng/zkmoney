@@ -150,18 +150,21 @@ import {
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 
-// PaylinkParams stub. Real shape requires Fr instances + ciphertext + a
+// PaylinkParams stub. Real shape requires Fr instances + a
 // fake-hex txHash; the SDK is mocked so only field presence matters.
 const fakeFr = () => Fr.random()
 const stubPaylinkParams = () => ({
   secret: fakeFr(),
   initHash: fakeFr(),
+  taggingPublicKey: fakeFr(),
+  // Truthy stub so the refund hooks' `if (!taggingSecret)` guard passes; the
+  // mocked SDK refundPaylink never reads its value.
+  taggingSecret: fakeFr(),
   // BN254-safe hex (small value, well under field modulus) so Fr.fromString
   // inside refundPaylink doesn't reject in the mocked SDK path.
   txHash: "0x" + "01".repeat(32),
   paylinkType: "paylinkDirect",
   amount: 5_000_000n, // 5 USDC at 6 decimals
-  ciphertext: [] as Fr[],
 })
 
 const renderUsePaylink = () => {
@@ -184,9 +187,9 @@ const renderUsePaylinkEmail = () => {
   return { result: result as { current: ReturnType<typeof usePaylinkEmail> }, unmount }
 }
 
-const waitForServiceReady = async (
-  result: { current: { paylinkService: unknown } },
-): Promise<void> => {
+const waitForServiceReady = async (result: {
+  current: { paylinkService: unknown }
+}): Promise<void> => {
   await waitFor(() => expect(result.current.paylinkService).not.toBeNull(), { timeout: 2000 })
 }
 
@@ -434,8 +437,7 @@ describe("usePaylink.refundPaylink", () => {
         flavor: "direct",
       }),
     )
-    // options is the 6th positional arg; refundPaylink now takes a trailing taggingPublicKey
-    const refundOpts = paylinkServiceRefund.mock.calls[0]?.[5]
+    const refundOpts = paylinkServiceRefund.mock.calls[0]?.at(-1)
     expect(refundOpts).toMatchObject({
       operationId: "rop-1",
       kind: "paylink-refund",
@@ -914,8 +916,7 @@ describe("usePaylinkEmail.refundPayment", () => {
         flavor: "email",
       }),
     )
-    // options is the 6th positional arg; refundPaylink now takes a trailing taggingPublicKey
-    const refundOpts = paylinkServiceRefund.mock.calls[0]?.[5]
+    const refundOpts = paylinkServiceRefund.mock.calls[0]?.at(-1)
     expect(refundOpts).toMatchObject({ operationId: "erop-1", kind: "paylink-refund" })
     expect(patchTxHashForQueue).toHaveBeenCalledWith("erq-1", "0xtxER")
     expect(recordTransaction).not.toHaveBeenCalled()

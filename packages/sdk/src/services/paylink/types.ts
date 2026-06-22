@@ -79,9 +79,8 @@ export interface ClaimPaymentTeeContext {
 export interface ClaimSubmitContext {
   tokenService: TokenService
   teeSigner: TeeSigner
-  paylinkSecret: Fr
   paylinkInstance: ContractInstanceWithAddress
-  paylinkKeys?: PaylinkKeyMaterial
+  paylinkKeys: PaylinkKeyMaterial
   depositTxHash: TxHash
   feePaymentMethod?: FeePaymentMethod
 }

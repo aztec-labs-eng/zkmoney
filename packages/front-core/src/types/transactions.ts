@@ -106,6 +106,8 @@ export type PaylinkTransaction = BaseTransaction & {
   payToEmailSecret?: string
   obsidionAccountAddress?: string
   partialAddress?: string
+  // Tagging secret, creator only for refunds and escape door.
+  taggingSecret?: string
   tokenAddress?: string
   paylink?: string
   isRefunded?: boolean

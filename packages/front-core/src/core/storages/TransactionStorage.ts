@@ -731,6 +731,7 @@ export class TransactionStorage {
       paylink?: string
       partialAddress?: string
       tokenAddress?: string
+      taggingSecret?: string
     },
   ): Promise<boolean> {
     return this.updateTransaction(
@@ -741,6 +742,7 @@ export class TransactionStorage {
         if (fields.paylink !== undefined) ptx.paylink = fields.paylink
         if (fields.partialAddress !== undefined) ptx.partialAddress = fields.partialAddress
         if (fields.tokenAddress !== undefined) ptx.tokenAddress = fields.tokenAddress
+        if (fields.taggingSecret !== undefined) ptx.taggingSecret = fields.taggingSecret
       },
     )
   }

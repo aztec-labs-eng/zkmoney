@@ -107,18 +107,6 @@ export function derivePaylinkTaggingSecretKey(taggingSecret: Fr): GrumpkinScalar
   return sha512ToGrumpkinScalar([taggingSecret, DomainSeparator.TSK_M])
 }
 
-export function derivePaylinkSpendKeys(keyMaterial: PaylinkKeyMaterial): {
-  masterNullifierHidingKey: GrumpkinScalar
-  masterTaggingSecretKey: GrumpkinScalar
-} {
-  return {
-    masterNullifierHidingKey: deriveMasterNullifierHidingKey(keyMaterial.secretKey),
-    masterTaggingSecretKey: derivePaylinkTaggingSecretKey(
-      keyMaterial.taggingSecret ?? keyMaterial.secretKey,
-    ),
-  }
-}
-
 export async function buildPaylinkCompleteAddress(
   instance: ContractInstanceWithAddress,
   publicKeys: PublicKeys,
