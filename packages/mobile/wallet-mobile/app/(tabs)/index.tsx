@@ -751,7 +751,7 @@ function HomeWithAccount() {
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
-  // Showing the receive QR mints a FRESH single-use encrypted-connect handshake
+  // Showing the receive QR mints a FRESH single-use handshake
   // link (`{tag}.zk.money/connect#<handle>.<key>`) via `useQRHandshakeShare`: it
   // uploads ciphertext to paylinkStorage, records the deletion key locally,
   // and returns the link once the upload completes. Until then we show a
