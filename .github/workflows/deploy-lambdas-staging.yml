@@ -19,7 +19,7 @@ on:
     inputs:
       # No `ref` input: builds the branch the workflow was dispatched on.
       lambdas:
-        description: "Comma-separated lambda names to roll (empty = all). Valid: mailgun-deliver"
+        description: "Comma-separated lambda names to roll (empty = all). Valid: mailgun-deliver, jwk-probe"
         required: false
         type: string
 
@@ -48,7 +48,8 @@ jobs:
         run: |
           set -euo pipefail
           ALL=$(jq -nc '[
-            {"name":"mailgun-deliver", "entry":"packages/backend/email-registry/src/lambda/mailgun-deliver.ts"}
+            {"name":"mailgun-deliver", "entry":"packages/backend/email-registry/src/lambda/mailgun-deliver.ts"},
+            {"name":"jwk-probe", "entry":"packages/backend/email-registry/src/probe/handler.ts"}
           ]')
           if [ -z "${REQUESTED:-}" ]; then
             echo "matrix=$ALL" >> "$GITHUB_OUTPUT"
@@ -59,7 +60,7 @@ jobs:
             [.[] | select(.name as $n | $asked | index($n))]
           ')
           if [ "$(echo "$FILTERED" | jq 'length')" = "0" ]; then
-            echo "::error::No matching lambdas in '$REQUESTED'. Valid: mailgun-deliver"
+            echo "::error::No matching lambdas in '$REQUESTED'. Valid: mailgun-deliver, jwk-probe"
             exit 1
           fi
           echo "matrix=$FILTERED" >> "$GITHUB_OUTPUT"
@@ -89,8 +90,16 @@ jobs:
       - name: Install deps (no scripts)
         run: pnpm install --frozen-lockfile --ignore-scripts
 
+      # jwk-probe imports @obsidion/oidc-jwks + @obsidion/core/constants, whose
+      # `exports` resolve to dist/. esbuild can't bundle them from source, so
+      # build those leaves first. mailgun-deliver pulls no workspace package
+      # that needs a build, so this step is a no-op for it.
+      - name: Build leaf deps (jwk-probe)
+        if: matrix.lambda.name == 'jwk-probe'
+        run: pnpm --filter @obsidion/core --filter @obsidion/oidc-jwks build
+
       - name: Build zip
-        run: bash iac/scripts/build-lambdas.sh
+        run: bash iac/scripts/build-lambdas.sh ${{ matrix.lambda.name }}
 
       - name: Upload zip
         uses: actions/upload-artifact@v4

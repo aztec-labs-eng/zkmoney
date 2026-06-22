@@ -610,3 +610,19 @@ output "jwk_probe_state_table_name" {
   description = "DynamoDB table holding per-issuer absence counters. Set as JWK_PROBE_STATE_TABLE in the dev compose env."
   value       = module.jwk_probe_state.name
 }
+
+# ─── OIDC oracle probe — dev tier (no scheduled Lambda) ──────────────────────
+# The dev tier has NO ECS cluster: both the commit task and (by extension) the
+# probe run as docker-compose containers on the single dev-host VM. A scheduled
+# probe Lambda would have no `ecs:RunTask` target here, so we deliberately DO
+# NOT deploy one in dev (staging is the real probe target — see
+# iac/envs/staging/main.tf module.email_registry_jwk_probe).
+#
+# Dev exercises the probe LOGIC via the compose path: the same SDK-free handler
+# (packages/backend/email-registry/src/probe/handler.ts) runs on the dev host
+# under the dev-host instance role, which already holds RW on both DynamoDB
+# tables (aws_iam_role_policy.jwk_cron_ddb above). The probe-state RW + committed
+# read it needs are a subset of that grant, and triggering a "commit" in dev is
+# a local compose action, not ecs:RunTask — so no extra IAM, no Lambda, no
+# EventBridge rule is required for the dev tier. NETWORK_KEY + table names reach
+# the compose containers via .env.dev (the `compose` secret bundle above).

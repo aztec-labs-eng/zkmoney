@@ -125,3 +125,8 @@ variable "paylink_store_lambda_zip_path" {
   description = "Path to the pre-built paylink-store Lambda zip. Stub-zip-friendly for first bring-up."
   type        = string
 }
+
+variable "jwk_probe_lambda_zip_path" {
+  description = "Path to the pre-built OIDC oracle probe (jwk-probe) Lambda zip, bundled by iac/scripts/build-lambdas.sh. Stub-zip-friendly for first bring-up; deploy-lambdas-staging.yml rolls real code via update-function-code."
+  type        = string
+}

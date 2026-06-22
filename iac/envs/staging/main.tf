@@ -684,8 +684,11 @@ module "email_registry_jwk_cron" {
   track_deployed_image = true
   command              = ["node", "--import", "tsx", "jwk-cron.ts"]
 
-  # Hourly on the hour, UTC. Matches the prior in-container `cron.schedule("0 * * * *")`.
-  schedule_expression = "cron(0 * * * ? *)"
+  # Daily safety-net (03:00 UTC). The probe Lambda (every 5 min) is the primary
+  # trigger; this run is the non-optional backstop that recovers from a stale
+  # committed store the probe can't detect and emits the operator-key-age metric
+  # (Unit 7). ONE_SHOT below makes the task exit after one pass.
+  schedule_expression = "cron(0 3 * * ? *)"
 
   env = {
     NETWORK                 = "testnet"
@@ -764,6 +767,188 @@ resource "aws_iam_role_policy" "email_registry_jwk_cron_ddb" {
   name   = "jwk-ddb"
   role   = module.email_registry_jwk_cron.task_role_name
   policy = data.aws_iam_policy_document.email_registry_jwk_cron_ddb.json
+}
+
+# ── OIDC oracle probe (SDK-free Lambda, every 5 min) ─────────────────────────
+# Cheap fetch/compare half of the oracle (Phase 2). Discovers + fetches JWKS,
+# updates absence counters, and triggers the heavy commit task (ecs:RunTask)
+# ONLY when intended ≠ committed. Holds NO signing secret — runtime_secret_arns
+# is empty, so the lambda-function module skips the SSM/KMS IAM block entirely
+# (R14). Bundled by iac/scripts/build-lambdas.sh (jwk-probe), rolled by
+# deploy-lambdas-staging.yml.
+
+locals {
+  # Family ARN (revision-stripped) of the commit task def, with ":*" so any
+  # registered revision is a valid RunTask target. Mirrors the cron module's
+  # own internal family-ARN derivation.
+  jwk_commit_task_def_family_arn = "${replace(module.email_registry_jwk_cron.task_definition_arn, "/:\\d+$/", "")}:*"
+}
+
+module "email_registry_jwk_probe" {
+  source = "../../modules/lambda-function"
+
+  name = "${local.name_prefix}-jwk-probe"
+
+  zip_path        = var.jwk_probe_lambda_zip_path
+  zip_source_hash = filebase64sha256(var.jwk_probe_lambda_zip_path)
+  handler         = "index.handler"
+  runtime         = "nodejs22.x"
+  memory_mb       = 256
+  timeout_seconds = 30
+
+  # Empty ⇒ the module skips ALL SSM/KMS IAM. The probe holds no signing
+  # secret; this is how R14's "probe holds no operator key" is enforced.
+  runtime_secret_arns = []
+
+  env = {
+    # AWS_REGION omitted — Lambda reserved key, injected by the runtime.
+    NETWORK = "testnet"
+    # Identical to the commit task's NETWORK_KEY so both address the same
+    # DynamoDB rows + commit lock.
+    NETWORK_KEY           = "${local.env}-testnet"
+    JWK_COMMITTED_TABLE   = module.email_registry_jwk_committed.name
+    JWK_PROBE_STATE_TABLE = module.email_registry_jwk_probe_state.name
+    # Removal-grace knobs (R15). Defaults match the handler; set explicitly so
+    # they're tunable without a code change.
+    REMOVAL_MIN_PROBES     = "3"
+    REMOVAL_MIN_ELAPSED_MS = "900000"
+    # Commit-task RunTask target. The probe sends the bare task def (no
+    # overrides — see the override-Deny below); the task reads its own secrets
+    # + NETWORK_KEY from its definition.
+    COMMIT_CLUSTER         = module.core.ecs_cluster_arn
+    COMMIT_TASK_DEFINITION = module.email_registry_jwk_cron.task_definition_family
+    COMMIT_SUBNETS         = join(",", module.core.private_subnet_ids)
+    COMMIT_SECURITY_GROUPS = module.core.ecs_tasks_security_group_id
+  }
+
+  # A 5-min loop fans out at most one invocation at a time; the commit lock
+  # absorbs any overlap. Cap concurrency so a retry storm can't pile up.
+  reserved_concurrency = 2
+}
+
+# Probe IAM (least privilege, R14):
+#   - probe-state table: full RW (absence counters)
+#   - committed table:   READ-ONLY (the committer is the sole writer)
+#   - ecs:RunTask + iam:PassRole on the commit task def only
+# Plus a hard Deny on any override-bearing RunTask (anti-escalation).
+data "aws_iam_policy_document" "email_registry_jwk_probe" {
+  # probe-state: read + write (bump/reset/clear absence counters).
+  statement {
+    sid = "ProbeStateRW"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:Query",
+    ]
+    resources = [module.email_registry_jwk_probe_state.arn]
+  }
+
+  # committed: read-only. The probe diffs against this baseline but never
+  # writes it (only the committer does, after on-chain confirm).
+  statement {
+    sid = "CommittedRead"
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:Query",
+    ]
+    resources = [module.email_registry_jwk_committed.arn]
+  }
+
+  # Trigger the commit task. Scoped to the one task-def family AND pinned to the
+  # commit cluster via the ecs:cluster condition key — the probe can launch this
+  # one task def, in this one cluster, and nothing else.
+  statement {
+    sid       = "RunCommitTask"
+    actions   = ["ecs:RunTask"]
+    resources = [local.jwk_commit_task_def_family_arn]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [module.core.ecs_cluster_arn]
+    }
+  }
+
+  # PassRole on the commit task's execution + task roles (RunTask launches the
+  # task under these identities). Constrained to ECS so it can't be passed
+  # elsewhere.
+  statement {
+    sid     = "PassCommitTaskRoles"
+    actions = ["iam:PassRole"]
+    resources = [
+      module.core.ecs_task_execution_role_arn,
+      module.email_registry_jwk_cron.task_role_arn,
+    ]
+    condition {
+      test     = "StringEquals"
+      variable = "iam:PassedToService"
+      values   = ["ecs-tasks.amazonaws.com"]
+    }
+  }
+
+  # Anti-escalation Deny (Key Technical Decision: ecs:RunTask override-Deny).
+  # The threat: a RunTask carrying `containerOverrides.environment` could inject
+  # ADMIN_SECRET_KEY / FPC_PASSWORD (or swap the command/role) and read secrets
+  # R14 bars the probe from — a documented ecs:RunTask escalation path
+  # (iterasec.com/blog/privilege-escalation-in-aws-ecs).
+  #
+  # AWS exposes NO IAM condition key for RunTask container/command/environment
+  # overrides (verified against the service-authorization reference: RunTask's
+  # only condition keys are ecs:cluster, ecs:capacity-provider,
+  # ecs:enable-ebs-volumes, ecs:enable-execute-command, and the aws:*Tag keys —
+  # there is no ecs:container-overrides / ecs:overrides key). So overrides
+  # cannot be denied key-precisely. Per the plan's fallback, the override threat
+  # is instead boxed in by what IS expressible:
+  #   1. The Allow above is resource-scoped to the SINGLE commit task-def family
+  #      and pinned to the commit cluster (ecs:cluster) — the probe can launch
+  #      only this one task, nowhere else.
+  #   2. This Deny hard-stops RunTask in any OTHER cluster, so even a future
+  #      widening of the Allow can't let the probe launch tasks elsewhere.
+  #   3. The probe code (src/probe/triggerCommit.ts) sends NO `overrides` — the
+  #      task reads its own secrets + NETWORK_KEY from its definition. That is
+  #      the actual override guarantee; this IAM block is its reviewable fence.
+  # If AWS ships an override condition key, tighten this to deny it directly.
+  statement {
+    sid       = "DenyRunTaskOutsideCommitCluster"
+    effect    = "Deny"
+    actions   = ["ecs:RunTask"]
+    resources = ["*"]
+    condition {
+      test     = "ArnNotEquals"
+      variable = "ecs:cluster"
+      values   = [module.core.ecs_cluster_arn]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "email_registry_jwk_probe" {
+  name   = "jwk-probe"
+  role   = module.email_registry_jwk_probe.role_name
+  policy = data.aws_iam_policy_document.email_registry_jwk_probe.json
+}
+
+# 5-min schedule via an EventBridge (CloudWatch Events) rule. Lighter than
+# EventBridge Scheduler for a Lambda target — a resource-based lambda
+# permission replaces the scheduler IAM role the cron module needs for its ECS
+# target. Effective rotation latency ≈ this interval (R10).
+resource "aws_cloudwatch_event_rule" "jwk_probe" {
+  name                = "${local.name_prefix}-jwk-probe"
+  description         = "Fire the OIDC oracle probe Lambda every 5 minutes."
+  schedule_expression = "rate(5 minutes)"
+}
+
+resource "aws_cloudwatch_event_target" "jwk_probe" {
+  rule      = aws_cloudwatch_event_rule.jwk_probe.name
+  target_id = "jwk-probe"
+  arn       = module.email_registry_jwk_probe.function_arn
+}
+
+resource "aws_lambda_permission" "jwk_probe_events" {
+  statement_id  = "AllowEventBridgeInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = module.email_registry_jwk_probe.function_name
+  principal     = "events.amazonaws.com"
+  source_arn    = aws_cloudwatch_event_rule.jwk_probe.arn
 }
 
 # ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
@@ -1418,6 +1603,16 @@ output "jwk_committed_table_name" {
 output "jwk_probe_state_table_name" {
   description = "DynamoDB table holding per-issuer absence counters. Wired into the cron via JWK_PROBE_STATE_TABLE."
   value       = module.email_registry_jwk_probe_state.name
+}
+
+output "jwk_probe_log_group" {
+  description = "CloudWatch log group for the OIDC oracle probe Lambda. Unit 7 attaches metric-filters to the OIDC_PROBE_METRIC log lines (probe.heartbeat / commit.unconverged / probe.anomaly / probe.failure) here."
+  value       = module.email_registry_jwk_probe.log_group_name
+}
+
+output "jwk_probe_function_name" {
+  description = "OIDC oracle probe Lambda function name. deploy-lambdas-staging.yml rolls code into it; the EventBridge rule jwk-probe fires it every 5 minutes."
+  value       = module.email_registry_jwk_probe.function_name
 }
 
 output "mailgun_queue_url" {

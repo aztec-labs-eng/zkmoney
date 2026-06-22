@@ -11,8 +11,10 @@ does not live in this directory.
 ## Status
 
 Partial. Address-registry S3+CloudFront, secret shells, ECS cluster, RDS, ALB, and SQS are wired in
-`main.tf`. `email-registry-jwk-cron` runs `node-cron` in-container rather than as an EventBridge
-Scheduled Task — functional, future-shape is a proper EventBridge cron.
+`main.tf`. `email-registry-jwk-cron` is an EventBridge-fired one-shot ECS task: it now runs daily as
+a safety-net (`cron(0 3 * * ? *)`), with an SDK-free probe Lambda (`obsidion-staging-jwk-probe`,
+EventBridge `rate(5 minutes)`) as the primary trigger — the probe fetches/compares JWKS and fires
+the commit task via `ecs:RunTask` only on a real change.
 
 ## What this manages today
 
@@ -26,12 +28,9 @@ Scheduled Task — functional, future-shape is a proper EventBridge cron.
 
 ## What this will manage (planned)
 
-VPC, RDS Postgres, ECS cluster + services, ALB, and SQS queues are now wired in `main.tf`. Still
-pending:
-
-- `eventbridge-cron/` — would replace the in-process `node-cron` driving `email-registry-jwk-cron`
-  with an EventBridge Scheduled Tasks rule that fires a one-shot ECS task. Deferred for now; the
-  worker-with-cron pattern is functional and the scheduler swap is mechanical.
+VPC, RDS Postgres, ECS cluster + services, ALB, SQS queues, the OIDC oracle stores + probe Lambda,
+and the JWK commit task are now wired in `main.tf`. Nothing material pending here for the oracle;
+CloudWatch alarms over the probe's `OIDC_PROBE_METRIC` log lines land in a later unit.
 
 ## Apply
 
@@ -86,3 +85,10 @@ shape. The paylink Lambdas are wired to API Gateway HTTP API v2 (`payload_format
 which expects `{ statusCode, body, headers }`. **Until real Lambda zips are built and deployed,
 every call to the paylink API returns a malformed response.** The stack applies cleanly, but
 `GET /paylink/{hash}` and `POST /paylink/store` are non-functional.
+
+`jwk_probe_lambda_zip_path` defaults to the same stub. The probe Lambda is created by
+`terraform apply`, then `deploy-lambdas-staging.yml` (lambda `jwk-probe`) bundles
+`packages/backend/email-registry/src/probe/handler.ts` via `iac/scripts/build-lambdas.sh` and rolls
+the real code with `update-function-code`. Until that runs the EventBridge rule fires the stub
+(a harmless no-op), so the commit task is never triggered by the probe — the daily safety-net cron
+still keeps the on-chain set fresh.
