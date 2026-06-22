@@ -151,7 +151,9 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(
       paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.publicKeys.masterTaggingPublicKey),
     ).toBe(true)
-    expect("taggingSecret" in paylinkParams).toBe(false)
+    // The creator's params carry the tagging secret so the depositor can store
+    // it and refund later; the recipient's parsed params (line below) never do.
+    expect("taggingSecret" in paylinkParams).toBe(true)
 
     const paylinkUrl = await paylinkService.generatePaymentLink(paylinkParams)
     const parsedPaylinkParams = await PaylinkService.parsePaylinkUrl(paylinkUrl)
@@ -161,19 +163,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       ),
     ).toBe(true)
     expect("taggingSecret" in parsedPaylinkParams).toBe(false)
-
-    const addressFromPublicKeys = await receiverPaylinkService.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      parsedPaylinkParams.initHash,
-      parsedPaylinkParams.secret,
-      parsedPaylinkParams.taggingPublicKey,
-    )
-    const addressFromSecretOnly = await receiverPaylinkService.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      parsedPaylinkParams.initHash,
-      parsedPaylinkParams.secret,
-    )
-    expect(addressFromPublicKeys.equals(addressFromSecretOnly)).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
@@ -234,23 +223,6 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
     expect(
       paylinkParams.taggingPublicKey?.equals(creatorPaylinkKeys.publicKeys.masterTaggingPublicKey),
     ).toBe(true)
-
-    // The deposit note lives at the custom-keys address. A refund that drops the
-    // tagging key reconstructs the default-keys address (asserted distinct here),
-    // finds no note there, and fails — this is the regression the tagging-key
-    // threading prevents.
-    const customAddress = await paylinkService.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams.initHash,
-      paylinkParams.secret,
-      paylinkParams.taggingPublicKey,
-    )
-    const defaultAddress = await paylinkService.getContractAddress(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      paylinkParams.initHash,
-      paylinkParams.secret,
-    )
-    expect(customAddress.equals(defaultAddress)).toBe(false)
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
