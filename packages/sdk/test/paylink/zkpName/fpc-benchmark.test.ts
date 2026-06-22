@@ -243,6 +243,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimed).toBe(false)
 
@@ -291,6 +292,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimedAfter).toBe(true)
     })
@@ -353,6 +355,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.secret,
         paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {

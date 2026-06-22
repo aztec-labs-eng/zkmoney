@@ -2,11 +2,11 @@
  * Unit tests for the PaylinkService cancel-orchestrator gates.
  *
  * - `claimPaylink` router: `isCancelled` returning `true` AFTER
- *   `reconstructPaylinkContractAndConsumeNote` and BEFORE leaf dispatch
+ *   `reconstructPaylinkContract` and BEFORE leaf dispatch
  *   throws the MARKED `makePaylinkPreDispatchAbortError`, and the
  *   per-flavor leaf's `claimPayment` is NOT invoked.
  *
- * - `refundPaylink`: same gate AFTER consumeNote and BEFORE sendAndWait,
+ * - `refundPaylink`: same gate AFTER reconstruct and BEFORE sendAndWait,
  *   plus the leaf-spread test (`kind: "paylink-refund"` lands on the
  *   merged `sendOptions`).
  *
@@ -23,6 +23,23 @@ import { PaylinkService } from "../../src/services/PaylinkService.js"
 import { assertNotCancelled, isPaylinkPreDispatchAbortError } from "../../src/obsidion/cancel/abort.js"
 import { prepareDepositSubmit } from "../../src/services/paylink/paylinkDepositSubmit.js"
 import { DEFAULT_CONTRACTS } from "@obsidion/contracts"
+
+// Stub the claim/refund submit helper so the refund gate tests reach
+// `sendAndWait` without driving real fee resolution / TEE prep. `importOriginal`
+// preserves `buildOperationCall`, which `prepareDepositSubmit` (the deposit gate
+// test below) still imports from this module.
+vi.mock("../../src/services/paylink/paylinkClaimSubmit.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../src/services/paylink/paylinkClaimSubmit.js")>()
+  return {
+    ...actual,
+    preparePaylinkClaimSubmit: vi.fn(async () => ({
+      initFn: async () => ({ interaction: {}, sendOpts: {} }),
+      buildResult: (x: unknown) => x,
+      sendOptions: {},
+    })),
+  }
+})
 
 function makeStubWallet(): any {
   return {
@@ -82,16 +99,15 @@ function makeService(): {
     teeSignerStub,
   )
   const contractInstance = makeStubContractInstance()
-  // U5 changed reconstructPaylinkContractAndConsumeNote to return
-  // `{ contract, instance }` so claimPaylink can derive the spend-metadata
-  // resolver from the instance. Mirror the new shape; instance fields are
-  // not consumed by these tests but the destructure in the production code
-  // requires the property to exist.
+  // `reconstructPaylinkContract` returns `{ contract, instance }` so the router
+  // can derive the spend-metadata resolver from the instance. Mirror that shape;
+  // instance fields aren't consumed by these tests but the destructure in the
+  // production code requires the property to exist.
   const reconstructSpy = vi.fn(async () => ({
     contract: contractInstance,
     instance: {} as any,
   }))
-  ;(service as any).reconstructPaylinkContractAndConsumeNote = reconstructSpy
+  ;(service as any).reconstructPaylinkContract = reconstructSpy
   const prepareSpy = vi.fn(async (_t: unknown, _p: unknown) => ({}))
   ;(service as any).prepareClaimInputs = prepareSpy
   return { service, reconstructSpy, prepareSpy, contractInstance }
@@ -208,7 +224,7 @@ describe("PaylinkService.refundPaylink — isCancelled gate + kind spread", () =
       DEFAULT_CONTRACTS.paylinkDirect,
       Fr.fromString("0x1"),
       Fr.fromString("0x2"),
-      [Fr.fromString("0xaa")],
+      Fr.fromString("0x4"), // taggingSecret
       new TxHash(Fr.fromString("0x3")),
       true, // gracePeriod
     ] as const

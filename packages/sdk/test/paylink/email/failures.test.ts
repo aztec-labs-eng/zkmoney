@@ -320,6 +320,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(true)
 
@@ -367,6 +368,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period
       { profile },
@@ -403,6 +405,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim)
       { profile },
@@ -435,6 +438,7 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim)
       { profile },

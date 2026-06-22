@@ -179,6 +179,7 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimed).toBe(false)
 
@@ -212,6 +213,7 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.initHash,
       paylinkParams.secret,
+      paylinkParams.taggingPublicKey,
     )
     expect(isClaimedAfter).toBe(true)
   })
@@ -251,6 +253,7 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -307,6 +310,7 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.secret,
       paylinkParams.initHash,
+      paylinkParams.taggingSecret!,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

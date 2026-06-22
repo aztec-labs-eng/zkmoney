@@ -303,6 +303,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimed).toBe(false)
 
@@ -350,6 +351,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.initHash,
         paylinkParams.secret,
+        paylinkParams.taggingPublicKey,
       )
       expect(isClaimedAfter).toBe(true)
     })
@@ -416,6 +418,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
         paylinkParams.initHash,
+        paylinkParams.taggingSecret!,
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {

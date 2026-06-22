@@ -254,8 +254,8 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
 
     await waitForPaylinkDepositMined(node, paylinkParams)
 
-    if (!paylinkParams.taggingPublicKey) {
-      throw new Error("Tagging public key not found")
+    if (!paylinkParams.taggingSecret) {
+      throw new Error("Tagging secret not found")
     }
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
@@ -263,7 +263,7 @@ describe("PaylinkDirect: custom tagging-secret derivation", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.taggingPublicKey,
+      paylinkParams.taggingSecret,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       undefined,
