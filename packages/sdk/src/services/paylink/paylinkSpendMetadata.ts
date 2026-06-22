@@ -3,6 +3,11 @@ import { TxHash } from "@aztec/stdlib/tx"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import type { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { deriveKeys } from "@aztec/stdlib/keys"
+import {
+  buildPaylinkCompleteAddress,
+  derivePaylinkSpendKeys,
+  type PaylinkKeyMaterial,
+} from "./paylinkKeys.js"
 import type {
   SpendMetadata,
   SpendMetadataResolver,
@@ -32,6 +37,7 @@ export function makePaylinkSpendMetadataResolver(
   paylinkSecret: Fr,
   paylinkInstance: ContractInstanceWithAddress,
   depositTxHash: TxHash,
+  paylinkKeys?: PaylinkKeyMaterial,
 ): SpendMetadataResolver {
   return async (nullified) => {
     // The only nullified note during claim/refund is the paylink-contract-owned
@@ -47,21 +53,38 @@ export function makePaylinkSpendMetadataResolver(
       paylinkSecret,
       paylinkInstance,
       creationTxHash: depositTxHash,
+      paylinkKeys,
     })
   }
 }
 
 /**
  * Mirror of `buildSpendMetadata` from `@oxide/oxide-client` but for a
- * paylink-contract-owned note instead of a Schnorr account. The paylink
- * contract's `CompleteAddress` is recovered from its `ContractInstance` and
- * `secret`; the nullifier secret comes from `deriveKeys(secret)`.
+ * paylink-contract-owned note instead of a Schnorr account. Custom-key links
+ * recover the address from public keys while the live TEE spend authorizes
+ * through the nullifier-hiding key.
  */
 async function buildPaylinkSpendMetadata(input: {
   paylinkSecret: Fr
   paylinkInstance: ContractInstanceWithAddress
   creationTxHash: TxHash
+  paylinkKeys?: PaylinkKeyMaterial
 }): Promise<SpendMetadata> {
+  if (input.paylinkKeys) {
+    const keys = derivePaylinkSpendKeys(input.paylinkKeys)
+    const ownerAddressPreimage = await buildPaylinkCompleteAddress(
+      input.paylinkInstance,
+      input.paylinkKeys.publicKeys,
+    )
+
+    return {
+      creationTxHash: input.creationTxHash,
+      ownerAddressPreimage,
+      masterNullifierHidingKey: keys.masterNullifierHidingKey,
+      masterTaggingSecretKey: keys.masterTaggingSecretKey,
+    }
+  }
+
   const keys = await deriveKeys(input.paylinkSecret)
   const ownerAddressPreimage = await CompleteAddress.fromSecretKeyAndInstance(
     input.paylinkSecret,
@@ -75,4 +98,3 @@ async function buildPaylinkSpendMetadata(input: {
     masterTaggingSecretKey: keys.masterTaggingSecretKey,
   }
 }
-
