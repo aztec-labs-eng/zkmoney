@@ -2,23 +2,41 @@
 // Singleton; initial sync at boot then hourly. Network-bound (Aztec) — no win to multi-replica.
 
 import cron from "node-cron"
+import { randomUUID } from "node:crypto"
 import { Network } from "@obsidion/core/constants"
 import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
+import * as commitLock from "./src/stores/commitLock.js"
+import type { JwkSyncResult } from "./src/services/JWKSyncService.js"
 import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" })
 
-async function runOnce(syncFn: () => Promise<{ added: unknown[]; removed: unknown[] }>) {
+// DynamoDB row/lock key (NETWORK_KEY env), identical on the probe + commit task.
+// Distinct from the block-hash networkId, which keys only the Postgres mirror.
+const NETWORK_KEY = process.env.NETWORK_KEY ?? NETWORK
+
+// Lock TTL must exceed Fargate boot + PXE init + a full commit; the renew
+// heartbeat keeps a long run alive (commitLock.ts contract).
+const LOCK_TTL_SECONDS = Number(process.env.JWK_COMMIT_LOCK_TTL_SECONDS ?? 900)
+const LOCK_RENEW_INTERVAL_MS = Math.floor((LOCK_TTL_SECONDS * 1000) / 3)
+
+async function runOnce(syncFn: () => Promise<JwkSyncResult>) {
   try {
     const result = await syncFn()
     logger.log("JWK sync complete:", {
       added: result.added.length,
       removed: result.removed.length,
+      alerts: result.alerts,
     })
+    // Surface per-issuer anomalies so the alert path can fire (Phase 1: log only;
+    // Phase 3 wires these to CloudWatch).
+    if (result.alerts.length > 0) {
+      logger.error("JWK sync raised alerts:", result.alerts)
+    }
     return true
   } catch (err) {
     logger.error("JWK sync failed:", err)
@@ -55,6 +73,35 @@ async function main() {
   if (!adminSecretKey) {
     logger.error("ADMIN_SECRET_KEY is required for the JWK cron — refusing to start")
     process.exit(1)
+  }
+
+  // R9 concurrency guard: acquire the per-network DynamoDB lock before booting the
+  // SDK. The loser of a race exits cleanly (0) — a held lock is not a failure.
+  const ownerId = randomUUID()
+  const acquired = await commitLock.acquire(NETWORK_KEY, ownerId, LOCK_TTL_SECONDS)
+  if (acquired.isErr()) {
+    logger.error(`Commit lock store unreachable (${acquired.error.message}) — refusing to start`)
+    process.exit(1)
+  }
+  if (!acquired.value) {
+    logger.log(`Commit lock held for ${NETWORK_KEY} — another committer is running. Exiting.`)
+    process.exit(0)
+  }
+  logger.log(`Commit lock acquired for ${NETWORK_KEY} (owner ${ownerId})`)
+
+  // Renew heartbeat so a long commit (Fargate boot + PXE init + tx) isn't
+  // reclaimed mid-flight. Stopped + lock released by releaseLock() before exit.
+  const renewTimer = setInterval(() => {
+    void commitLock.renew(NETWORK_KEY, ownerId, LOCK_TTL_SECONDS).then((res) => {
+      if (res.isErr()) logger.error("Commit lock renew errored:", res.error)
+      else if (!res.value) logger.warn("Commit lock lost during run (reclaimed by another owner)")
+    })
+  }, LOCK_RENEW_INTERVAL_MS)
+
+  const releaseLock = async () => {
+    clearInterval(renewTimer)
+    const released = await commitLock.release(NETWORK_KEY, ownerId)
+    if (released.isErr()) logger.error("Commit lock release errored:", released.error)
   }
 
   // Heavy Aztec deps loaded lazily so the process boots fast in environments
@@ -136,7 +183,7 @@ async function main() {
     contractService,
   )
 
-  const jwkSyncService = new JWKSyncService(emailRegistryServer)
+  const jwkSyncService = new JWKSyncService(emailRegistryServer, NETWORK_KEY)
   // Build the fee override per run so the PasswordFPC's embedded max_fee tracks current fees.
   // The override carries `from` explicitly — getSendOptions returns it verbatim (no default merge).
   const sync = async () => {
@@ -162,6 +209,7 @@ async function main() {
   // they pile up. Long-lived node-cron mode remains for docker-compose dev.
   if (process.env.ONE_SHOT === "true") {
     logger.log(`ONE_SHOT=true — exiting after single sync (${ok ? "success" : "failure"})`)
+    await releaseLock()
     process.exit(ok ? 0 : 1)
   }
 
@@ -171,8 +219,9 @@ async function main() {
   })
   logger.log("JWK sync cron scheduled (every hour)")
 
-  const shutdown = () => {
+  const shutdown = async () => {
     logger.log("Shutting down JWK cron")
+    await releaseLock()
     process.exit(0)
   }
   process.on("SIGINT", shutdown)

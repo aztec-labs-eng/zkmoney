@@ -23,7 +23,8 @@ async function main(): Promise<void> {
     networkId,
   )
 
-  const jwkSyncService = new JWKSyncService(emailRegistry)
+  const networkKey = process.env.NETWORK_KEY ?? networkId
+  const jwkSyncService = new JWKSyncService(emailRegistry, networkKey)
 
   try {
     console.log("Updating JWK IDs from Google public keys...")

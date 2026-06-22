@@ -7,7 +7,6 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   OidcKeyRegistryContract,
-  PublicKeyRegistry,
   ServiceContractBase,
   processAud,
   processIssuer,
@@ -94,22 +93,6 @@ export class OidcKeyRegistryServer extends ServiceContractBase {
 
   public async setAppleJwks(jwkIds: bigint[], options?: SendInteractionOptions) {
     await this.setIssuerJwks(APPLE_OIDC_ISSUER, jwkIds, options)
-  }
-
-  public async syncProviderJwksToContract(options?: SendInteractionOptions) {
-    const pkr = new PublicKeyRegistry()
-    const [googleKeys, appleKeys] = await Promise.all([
-      pkr.getGooglePublicKeys(),
-      pkr.getApplePublicKeys(),
-    ])
-    await this.setGoogleJwks(
-      googleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-      options,
-    )
-    await this.setAppleJwks(
-      appleKeys.filter((key) => key.jwk_id != null).map((key) => BigInt(key.jwk_id!)),
-      options,
-    )
   }
 
   /** @deprecated OIDC JWK rotation is issuer-scoped; prefer setIssuerJwks. */

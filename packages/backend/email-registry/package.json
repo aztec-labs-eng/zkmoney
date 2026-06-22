@@ -42,6 +42,7 @@
     "@aztec/stdlib": "v4.3.0",
     "@zkpassport/poseidon2": "0.6.2",
     "@obsidion/core": "workspace:*",
+    "@obsidion/oidc-jwks": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
