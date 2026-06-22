@@ -186,6 +186,22 @@ export async function loadOrCreateIdentity(opts: LoadOrCreateOptions): Promise<I
   return { identityFilePath, dbPath, persisted, secretFr, xmtpSigner, dbEncryptionKey }
 }
 
+export async function loadExistingIdentity(
+  opts: Omit<LoadOrCreateOptions, "fresh">,
+): Promise<Identity> {
+  ensureDir(opts.home)
+  const { identityFilePath } = paths(opts.home, opts.tag)
+
+  if (!existsSync(identityFilePath)) {
+    throw new Error(
+      `No existing identity for tag "${opts.tag}" at ${identityFilePath}. ` +
+        `Run register first so the gateway and QR handshake use the same XMTP identity.`,
+    )
+  }
+
+  return loadOrCreateIdentity({ ...opts, fresh: false })
+}
+
 export function updatePersistedIdentity(
   identity: Identity,
   patch: Partial<Pick<PersistedIdentity, "l2Address" | "lastRegistered">>,
