@@ -21,12 +21,7 @@ import { setupAssertedTokenSandbox } from "../../utils/assertedTokenOxideSandbox
 import type { SpendMetadataResolver } from "@oxide/oxide-client/token_operations_collector.js"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  sendEmptyTxs,
-  TokenService,
-} from "../../../src"
+import { ContractService, DEFAULT_CONTRACTS, sendEmptyTxs, TokenService } from "../../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -128,7 +123,6 @@ describe("PaylinkZKPName: happy path", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   // =============================================
@@ -220,7 +214,6 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -262,7 +255,6 @@ describe("PaylinkZKPName: happy path", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

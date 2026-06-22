@@ -743,7 +743,6 @@ export const usePaylinkEmail = () => {
           DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams.secret,
           paylinkParams.initHash,
-          paylinkParams.ciphertext,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {

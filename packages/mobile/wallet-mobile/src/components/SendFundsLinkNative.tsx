@@ -395,7 +395,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   })
 
   // synchronous predicate threaded into the refund hook's `isCancelled`
-  // opts. A Back / Cancel tap during the pre-`consumeNote` await flips this
+  // opts. A Back / Cancel tap during the pre-`reconstructPaylinkContract` await flips this
   // to true so both the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate observe the cancellation request.
   const refundIsCancelled = useCallback(() => refundCancelRequestedRef.current, [])
@@ -841,7 +841,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       // hasn't opened). The hook owns `kind: "paylink-refund"` internally;
       // we forward the cancel predicate + the pre-dispatch terminalize
       // callback so an in-flow Cancel during the SDK pre-leaf
-      // (`consumeNote`) window is observed at all three layers.
+      // (`reconstructPaylinkContract`) window is observed at all three layers.
       if (paylinkParams.paylinkType === "paylinkDirect") {
         const result = await refundDirectPaylink(ids, paylinkParams, true, {
           isCancelled: refundIsCancelled,

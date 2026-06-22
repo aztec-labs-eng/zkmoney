@@ -51,7 +51,7 @@ contract PaylinkZKPName {
 
         // Emit the note
         self.storage.paylink_zkp_name_note.initialize(paylink_zkp_name_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

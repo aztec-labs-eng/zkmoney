@@ -118,7 +118,6 @@ describe("PaylinkZKPName: failure cases", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   // =============================================
@@ -183,7 +182,6 @@ describe("PaylinkZKPName: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -219,7 +217,6 @@ describe("PaylinkZKPName: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -238,7 +235,7 @@ describe("PaylinkZKPName: failure cases", () => {
         amount: 1000000n,
         hash: commitment,
         token: token,
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -251,7 +248,6 @@ describe("PaylinkZKPName: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkZKPName,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

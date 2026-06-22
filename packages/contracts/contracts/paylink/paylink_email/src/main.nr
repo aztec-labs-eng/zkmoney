@@ -61,7 +61,7 @@ pub contract PaylinkEmail {
         };
 
         self.storage.paylink_email_note.initialize(paylink_email_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

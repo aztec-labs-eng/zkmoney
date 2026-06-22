@@ -218,69 +218,6 @@ describe("PaylinkDirect: deposit flows", () => {
     expect(isClaimedAfter).toBe(true)
   })
 
-  it.skip("deposit -> claim with zeroed trailing ciphertext fields", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect)
-    expect(commitment).toBe(0n)
-
-    const paylinkParams = await paylinkService.createPaylinkContract(
-      {
-        amount: 1000000n,
-        hash: commitment,
-        token: token,
-        from_claimable: 0n,
-        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
-      },
-      DEFAULT_CONTRACTS.paylinkDirect,
-      { profile, resolveSpendMetadata },
-    )
-
-    await waitForPaylinkDepositMined(node, paylinkParams)
-
-    expect(paylinkParams.ciphertext.length).toBeGreaterThanOrEqual(3)
-    // We can strip some of the ciphertext here that is no needed, so if we ever do an offchain message,
-    // we do not need to broadcast is. Currently 5 fields is all we can strip.
-    // still ~160 byte reduction of data to transmit.
-    // On the receiver side, we will need to pad back to 15 fields as this is what the plumbing in
-    // the pxe expects. But this is ezpz.
-    const zeroTrailingPaylinkParams = {
-      ...paylinkParams,
-      ciphertext: paylinkParams.ciphertext.map((field, index, ciphertext) =>
-        index >= ciphertext.length - 5 ? Fr.ZERO : field,
-      ),
-    }
-    console.log("zeroTrailingPaylinkParams.ciphertext", zeroTrailingPaylinkParams.ciphertext)
-
-    expect(zeroTrailingPaylinkParams.ciphertext).toHaveLength(paylinkParams.ciphertext.length)
-
-    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      zeroTrailingPaylinkParams.initHash,
-      zeroTrailingPaylinkParams.secret,
-    )
-    expect(isClaimed).toBe(false)
-
-    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
-
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      zeroTrailingPaylinkParams,
-      {} as any,
-      { profile },
-    )
-    await claimResult.txHash
-    await claimResult.txPromise
-
-    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
-    expect(balanceAfter).toBeGreaterThan(balanceBefore)
-
-    const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(
-      DEFAULT_CONTRACTS.paylinkDirect,
-      zeroTrailingPaylinkParams.initHash,
-      zeroTrailingPaylinkParams.secret,
-    )
-    expect(isClaimedAfter).toBe(true)
-  })
-
   // =============================================
   // deposit -> refund pre-claim (now < from_claimable)
   // =============================================
@@ -316,7 +253,6 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -373,7 +309,6 @@ describe("PaylinkDirect: deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkDirect,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

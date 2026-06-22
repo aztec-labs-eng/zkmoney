@@ -126,7 +126,6 @@ describe("PaylinkTwitter: happy path", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   // =============================================
@@ -215,7 +214,6 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true,
       { profile },
@@ -257,7 +255,6 @@ describe("PaylinkTwitter: happy path", () => {
       DEFAULT_CONTRACTS.paylinkTwitter,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false,
       { profile },

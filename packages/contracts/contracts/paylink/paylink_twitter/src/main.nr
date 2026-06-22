@@ -52,7 +52,7 @@ pub contract PaylinkTwitter {
 
         // Emit the note
         self.storage.paylink_twitter_note.initialize(paylink_twitter_note).deliver(
-            MessageDelivery.OFFCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
 
         transfer(sender, self.address, amount, token_address, self.context);

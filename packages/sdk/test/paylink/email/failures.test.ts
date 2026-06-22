@@ -104,7 +104,6 @@ describe("PaylinkEmail: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.assertedToken)
     tokenInstance = (await node.getContract(token)) as ContractInstanceWithAddress
 
-
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new OidcKeyRegistryServer(
       // @ts-ignore
@@ -175,7 +174,6 @@ describe("PaylinkEmail: failure cases", () => {
       undefined,
       teeSigner,
     )
-
   }, 600_000)
 
   afterAll(() => {
@@ -200,7 +198,7 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -371,7 +369,6 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period
       { profile },
@@ -408,7 +405,6 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim)
       { profile },
@@ -428,7 +424,7 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: oidcKeyRegistryAddress,
         vkey_hash: fixtureVkeyHash(fixture),
-        from_claimable: BigInt((await getChainTimestamp(node))),
+        from_claimable: BigInt(await getChainTimestamp(node)),
         until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -441,7 +437,6 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim)
       { profile },

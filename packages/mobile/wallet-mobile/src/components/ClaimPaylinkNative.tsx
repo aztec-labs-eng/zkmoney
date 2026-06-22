@@ -63,7 +63,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // this ref so the resuming closure bails before the SDK is touched.
   const inFlightAttemptRef = useRef<symbol | null>(null)
   // synchronous predicate read by the hooks' `isCancelled` callback. A
-  // Back tap during the post-`startTrackingTx` / pre-`consumeNote` window
+  // Back tap during the post-`startTrackingTx` / pre-`reconstructPaylinkContract` window
   // flips this to true so the hook's pre-dispatch gate AND the SDK-layer
   // `isCancelled` gate both fire.
   const cancelRequestedRef = useRef<boolean>(false)
@@ -335,7 +335,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // draining the aborted prove. Mirrors SendFundsLinkNative.tsx:201-224.
   //
   // Critical edge case: when the cancel happened during the SDK pre-
-  // dispatch window (consumeNote phase), `withProvingScope` never opened,
+  // dispatch window (reconstructPaylinkContract phase), `withProvingScope` never opened,
   // so `getCurrentOperationContext()` is already `undefined` — releasing
   // here would clear refs before the hook's catch terminalizes the row.
   // The `awaitingPreDispatchAbortRef` flag (set by `handleBack`'s ids-
@@ -367,7 +367,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   }, [step])
 
   // synchronous predicate threaded into the hooks' `isCancelled` opts.
-  // A Back tap during the pre-`consumeNote` await flips this to true so
+  // A Back tap during the pre-`reconstructPaylinkContract` await flips this to true so
   // both the hook's pre-dispatch gate AND the SDK-layer `isCancelled`
   // gate observe the cancellation request.
   const isCancelled = useCallback(() => cancelRequestedRef.current, [])
@@ -375,7 +375,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // hook callback fired after the SDK pre-dispatch abort path
   // terminalizes the synth row. Synchronously releases the React state
   // (the operation-context-change release effect won't fire here because
-  // `withProvingScope` never opened in the consumeNote window).
+  // `withProvingScope` never opened in the reconstructPaylinkContract window).
   const onPreDispatchAbortTerminalized = useCallback(() => {
     awaitingPreDispatchAbortRef.current = false
     claimIdsRef.current = null
