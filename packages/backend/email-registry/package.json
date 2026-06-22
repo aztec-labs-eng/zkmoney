@@ -37,6 +37,7 @@
     "@aws-sdk/client-dynamodb": "^3.658.0",
     "@aws-sdk/client-ecs": "^3.658.0",
     "@aws-sdk/client-sqs": "^3.658.0",
+    "@aws-sdk/client-ssm": "^3.658.0",
     "@aws-sdk/lib-dynamodb": "^3.658.0",
     "@aztec/aztec.js": "v4.3.0",
     "@aztec/stdlib": "v4.3.0",

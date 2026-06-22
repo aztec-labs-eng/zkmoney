@@ -35,4 +35,12 @@ paylink_get_lambda_zip_path   = "../../scripts/lambda-stub.zip"
 paylink_store_lambda_zip_path = "../../scripts/lambda-stub.zip"
 jwk_probe_lambda_zip_path     = "../../scripts/lambda-stub.zip"
 
+# OIDC oracle alerting (Unit 7). PRECONDITION: set jwk_alert_endpoint to a real
+# target the team owns BEFORE relying on these alarms — an empty value leaves
+# the SNS topic with no subscriber, so nothing pages. Email targets need the
+# recipient to click the AWS confirmation link; https targets are Slack/PagerDuty
+# incoming webhooks. Operator-key-age alarm fires above jwk_operator_key_max_age_days.
+# jwk_alert_endpoint            = "oncall@obsidion.xyz"
+# jwk_operator_key_max_age_days = 90
+
 # oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"

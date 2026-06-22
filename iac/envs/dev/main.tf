@@ -626,3 +626,11 @@ output "jwk_probe_state_table_name" {
 # a local compose action, not ecs:RunTask — so no extra IAM, no Lambda, no
 # EventBridge rule is required for the dev tier. NETWORK_KEY + table names reach
 # the compose containers via .env.dev (the `compose` secret bundle above).
+#
+# OIDC oracle alerting (Unit 7) targets STAGING only — see
+# iac/envs/staging/main.tf (SNS topic + the four aws_cloudwatch_metric_alarm
+# resources). Dev has no scheduled probe Lambda to emit a heartbeat and no ECS
+# RunTask path, so the probe-liveness / commit-convergence alarms have nothing
+# to watch here; the operator-key-age + commit-failure signals are emitted by
+# the compose cron's structured log lines but are inspected locally rather than
+# alarmed. No dev SNS topic / metric filters / alarms are provisioned.

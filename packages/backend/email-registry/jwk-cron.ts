@@ -3,8 +3,13 @@
 
 import cron from "node-cron"
 import { randomUUID } from "node:crypto"
+import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm"
 import { Network } from "@obsidion/core/constants"
-import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
+import {
+  loadSecretsIntoEnv,
+  commonPathPrefix,
+  type SecretsEnvironment,
+} from "../src/secrets/index.js"
 import { retryWithBackoff } from "../src/retry.js"
 import { assertFpcPassword } from "../src/secrets/assertFpcPassword.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
@@ -19,6 +24,55 @@ dotenv.config({ path: "../.env" })
 // Distinct from the block-hash networkId, which keys only the Postgres mirror.
 const NETWORK_KEY = process.env.NETWORK_KEY ?? NETWORK
 
+// Structured metric log lines (mirrors the probe's OIDC_PROBE_METRIC). No
+// CloudWatch SDK dep — the IaC metric-filters (Unit 7) match these tokens.
+// Shape: `OIDC_COMMIT_METRIC {json}`. The token prefix means the line is NOT
+// pure JSON, so the metric filters match on quoted substrings of the compact
+// (no-space) JSON, not `$.field` selectors.
+// Metric names:
+//  - operator.key_age_days : age of the ADMIN_SECRET_KEY SSM param (alarm > 90)
+//  - commit.ok             : a sync pass succeeded
+//  - commit.failed         : a sync pass failed (alarm on count >= 1)
+const METRIC_TOKEN = "OIDC_COMMIT_METRIC"
+
+function emitMetric(metric: string, fields: Record<string, unknown> = {}): void {
+  const json = JSON.stringify({ metric, networkKey: NETWORK_KEY, ...fields })
+  // For value-bearing metrics, append the numeric value as a trailing
+  // space-delimited token. The token prefix breaks `$.field` JSON selectors, so
+  // a space-delimited filter pattern (`[token, json, value]`) is how the alarm
+  // extracts the gauge — the JSON stays for humans/grep.
+  const trailing = typeof fields.value === "number" ? ` ${fields.value}` : ""
+  logger.log(`${METRIC_TOKEN} ${json}${trailing}`)
+}
+
+// Emit the operator-key-age signal from the ADMIN_SECRET_KEY SSM parameter's
+// LastModifiedDate — NEVER the key bytes. Value is an age in days; no key
+// material in the line. AWS-only: skipped locally where the key comes from env,
+// not SSM. The daily safety-net run guarantees this fires at least once a day.
+async function emitOperatorKeyAge() {
+  if (process.env.OBSIDION_SECRETS_SOURCE !== "aws") return
+
+  const tier = process.env.OBSIDION_TIER as SecretsEnvironment | undefined
+  if (!tier) return
+
+  // Same path the secrets loader builds: ADMIN_SECRET_KEY lives in `common`.
+  const name = `${commonPathPrefix(tier)}ADMIN_SECRET_KEY`
+  try {
+    const client = new SSMClient({ region: process.env.AWS_REGION ?? "us-east-1" })
+    // No WithDecryption — metadata only, never the value.
+    const res = await client.send(new GetParameterCommand({ Name: name }))
+    const lastModified = res.Parameter?.LastModifiedDate
+    if (!lastModified) {
+      logger.warn("operator-key-age: SSM param has no LastModifiedDate — skipping metric")
+      return
+    }
+    const ageDays = Math.floor((Date.now() - lastModified.getTime()) / 86_400_000)
+    emitMetric("operator.key_age_days", { value: ageDays })
+  } catch (err) {
+    logger.warn("operator-key-age: failed to read SSM param metadata —", err)
+  }
+}
+
 // Lock TTL must exceed Fargate boot + PXE init + a full commit; the renew
 // heartbeat keeps a long run alive (commitLock.ts contract).
 const LOCK_TTL_SECONDS = Number(process.env.JWK_COMMIT_LOCK_TTL_SECONDS ?? 900)
@@ -32,14 +86,14 @@ async function runOnce(syncFn: () => Promise<JwkSyncResult>) {
       removed: result.removed.length,
       alerts: result.alerts,
     })
-    // Surface per-issuer anomalies so the alert path can fire (Phase 1: log only;
-    // Phase 3 wires these to CloudWatch).
     if (result.alerts.length > 0) {
       logger.error("JWK sync raised alerts:", result.alerts)
     }
+    emitMetric("commit.ok", { added: result.added.length, removed: result.removed.length })
     return true
   } catch (err) {
     logger.error("JWK sync failed:", err)
+    emitMetric("commit.failed", { error: err instanceof Error ? err.message : String(err) })
     return false
   }
 }
@@ -201,6 +255,7 @@ async function main() {
   }
 
   logger.log("Running initial JWK sync...")
+  await emitOperatorKeyAge()
   const ok = await runOnce(sync)
 
   // ONE_SHOT contract (iac/modules/eventbridge-cron-task): EventBridge
@@ -215,6 +270,7 @@ async function main() {
 
   cron.schedule("0 * * * *", async () => {
     logger.log("Running scheduled JWK sync...")
+    await emitOperatorKeyAge()
     await runOnce(sync)
   })
   logger.log("JWK sync cron scheduled (every hour)")

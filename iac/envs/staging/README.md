@@ -29,8 +29,12 @@ the commit task via `ecs:RunTask` only on a real change.
 ## What this will manage (planned)
 
 VPC, RDS Postgres, ECS cluster + services, ALB, SQS queues, the OIDC oracle stores + probe Lambda,
-and the JWK commit task are now wired in `main.tf`. Nothing material pending here for the oracle;
-CloudWatch alarms over the probe's `OIDC_PROBE_METRIC` log lines land in a later unit.
+and the JWK commit task are now wired in `main.tf`. CloudWatch alarms over the oracle's
+`OIDC_PROBE_METRIC` / `OIDC_COMMIT_METRIC` log lines are also wired (SNS topic
+`obsidion-staging-jwk-oracle-alerts` + four alarms: probe-liveness, commit-convergence,
+commit-failure, operator-key-age). **Precondition:** set `jwk_alert_endpoint` to a real target
+(an inbox or a Slack/PagerDuty webhook) — an unsubscribed topic pages no one. Nothing material
+pending here for the oracle.
 
 ## Apply
 

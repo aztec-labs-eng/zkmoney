@@ -130,3 +130,30 @@ variable "jwk_probe_lambda_zip_path" {
   description = "Path to the pre-built OIDC oracle probe (jwk-probe) Lambda zip, bundled by iac/scripts/build-lambdas.sh. Stub-zip-friendly for first bring-up; deploy-lambdas-staging.yml rolls real code via update-function-code."
   type        = string
 }
+
+# ─── OIDC oracle alerting (Unit 7) ───────────────────────────────────────────
+
+variable "jwk_alert_endpoint" {
+  description = <<-EOT
+    SNS subscription target for the OIDC oracle alarms (a dead probe, a
+    never-converging committer, a commit failure, a stale operator key).
+
+    PRECONDITION: this MUST be set to a real notification target before the
+    alarms notify anyone — an empty value subscribes nothing and the alarms
+    page into the void. Pick ONE the team owns:
+      - protocol "email":  an inbox, e.g. "oncall@obsidion.xyz" (AWS sends a
+        confirmation link the recipient must click before delivery starts).
+      - protocol "https":  a Slack/PagerDuty incoming-webhook URL.
+    The protocol is inferred from the value (https:// ⇒ "https", else "email").
+    Leave empty ("") to provision the topic + alarms without a subscriber —
+    useful for a first `terraform apply` before the target is decided.
+  EOT
+  type        = string
+  default     = ""
+}
+
+variable "jwk_operator_key_max_age_days" {
+  description = "Operator-key-age alarm threshold (days). The commit task emits operator.key_age_days from the ADMIN_SECRET_KEY SSM parameter's LastModifiedDate; the alarm fires when it exceeds this. Default 90."
+  type        = number
+  default     = 90
+}

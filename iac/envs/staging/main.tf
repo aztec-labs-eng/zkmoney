@@ -951,6 +951,217 @@ resource "aws_lambda_permission" "jwk_probe_events" {
   source_arn    = aws_cloudwatch_event_rule.jwk_probe.arn
 }
 
+# ── OIDC oracle alerting — SNS topic + CloudWatch alarms (Unit 7) ────────────
+# The repo's FIRST alarm primitives. Pattern established inline here (next to the
+# probe/cron modules, mirroring the inline aws_apigatewayv2_* style); small
+# enough to extract into a shared module if more alarms land.
+#
+# Signals are LOG LINES (no CloudWatch SDK in the backend): the probe emits
+# `OIDC_PROBE_METRIC {"metric":"…"}` lines (jwk_probe_log_group) and the commit
+# task emits `OIDC_COMMIT_METRIC {"metric":"…"}` lines (the cron log group). Each
+# metric filter parses one token into a custom CloudWatch metric an alarm reads.
+#
+# The token PREFIX means the line is not pure JSON, so `{ $.metric = … }` JSON
+# selectors do NOT match. The emitters write compact (no-space) JSON, so the
+# count filters match the exact quoted substring `"metric":"<name>"`. The
+# value-bearing operator-key-age line carries the gauge as a trailing
+# space-delimited token, extracted via a `[token, json, value]` pattern.
+#
+# Four failure modes are covered (R11):
+#   probe-liveness     — the probe Lambda never runs (no heartbeat → missing data)
+#   commit-convergence — a divergence the committer never resolves (dead/never-
+#                        starting committer; on-chain tx count stays zero)
+#   commit-failure     — a commit pass errors out
+#   operator-key-age   — the ADMIN_SECRET_KEY is stale (> threshold days)
+
+locals {
+  jwk_metric_namespace = "Obsidion/OidcOracle"
+}
+
+# ONE SNS topic, all alarms point at it. The subscription TARGET (an inbox vs a
+# Slack/PagerDuty webhook) is a PRECONDITION the team MUST set via
+# jwk_alert_endpoint before this notifies anyone — an unsubscribed topic pages
+# nobody. We provision the topic unconditionally so alarms have a valid action
+# even pre-subscription; the subscription is created only when the var is set.
+resource "aws_sns_topic" "jwk_oracle_alerts" {
+  name = "${local.name_prefix}-jwk-oracle-alerts"
+}
+
+resource "aws_sns_topic_subscription" "jwk_oracle_alerts" {
+  count     = var.jwk_alert_endpoint == "" ? 0 : 1
+  topic_arn = aws_sns_topic.jwk_oracle_alerts.arn
+  # https:// ⇒ a webhook (Slack/PagerDuty); anything else ⇒ an email inbox
+  # (recipient must click the AWS confirmation link before delivery starts).
+  protocol  = startswith(var.jwk_alert_endpoint, "https://") ? "https" : "email"
+  endpoint  = var.jwk_alert_endpoint
+}
+
+# probe-liveness ──────────────────────────────────────────────────────────────
+# Count probe.heartbeat lines (one per non-sandbox probe run). The alarm treats
+# MISSING data as breaching, so a Lambda that never runs (emits nothing) alarms.
+resource "aws_cloudwatch_log_metric_filter" "jwk_probe_heartbeat" {
+  name           = "${local.name_prefix}-jwk-probe-heartbeat"
+  log_group_name = module.email_registry_jwk_probe.log_group_name
+  # Quoted-substring match against the compact JSON (not a $.metric selector —
+  # the line is `OIDC_PROBE_METRIC {json}`, not pure JSON).
+  pattern = "\"\\\"metric\\\":\\\"probe.heartbeat\\\"\""
+
+  metric_transformation {
+    name          = "ProbeHeartbeat"
+    namespace     = local.jwk_metric_namespace
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "jwk_probe_liveness" {
+  alarm_name        = "${local.name_prefix}-jwk-probe-liveness"
+  alarm_description = "OIDC oracle probe Lambda emitted no heartbeat — it is not running. Check the EventBridge rule ${aws_cloudwatch_event_rule.jwk_probe.name} and the Lambda's logs."
+
+  namespace   = local.jwk_metric_namespace
+  metric_name = aws_cloudwatch_log_metric_filter.jwk_probe_heartbeat.metric_transformation[0].name
+  statistic   = "Sum"
+  # Probe fires every 5 min; require 3 empty windows (~15 min) before paging so a
+  # single skipped run doesn't.
+  period             = 300
+  evaluation_periods = 3
+  threshold          = 1
+  comparison_operator = "LessThanThreshold"
+  # A never-running probe produces NO datapoints — missing must read as breaching.
+  treat_missing_data = "breaching"
+
+  alarm_actions = [aws_sns_topic.jwk_oracle_alerts.arn]
+  ok_actions    = [aws_sns_topic.jwk_oracle_alerts.arn]
+}
+
+# commit-convergence ──────────────────────────────────────────────────────────
+# Count commit.unconverged lines (probe fired a trigger / divergence persists).
+# A healthy converged system emits none. Alarm when it persists across K probe
+# windows — catches a committer that never starts (C3) or never writes the
+# fingerprint (E1), even though the on-chain tx count is zero.
+resource "aws_cloudwatch_log_metric_filter" "jwk_commit_unconverged" {
+  name           = "${local.name_prefix}-jwk-commit-unconverged"
+  log_group_name = module.email_registry_jwk_probe.log_group_name
+  pattern        = "\"\\\"metric\\\":\\\"commit.unconverged\\\"\""
+
+  metric_transformation {
+    name          = "CommitUnconverged"
+    namespace     = local.jwk_metric_namespace
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "jwk_commit_convergence" {
+  alarm_name        = "${local.name_prefix}-jwk-commit-convergence"
+  alarm_description = "OIDC oracle divergence (intended != committed) has persisted across multiple probe windows — the commit task is not converging. Check the ${module.email_registry_jwk_cron.log_group_name} log group and recent ECS RunTask launches."
+
+  namespace   = local.jwk_metric_namespace
+  metric_name = aws_cloudwatch_log_metric_filter.jwk_commit_unconverged.metric_transformation[0].name
+  statistic   = "Sum"
+  # K = 6 probe windows (~30 min) of sustained divergence. One transient
+  # unconverged probe (a commit in flight) is normal; sustained is not.
+  period             = 300
+  evaluation_periods = 6
+  threshold          = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  # No divergence ⇒ no datapoints ⇒ healthy.
+  treat_missing_data = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.jwk_oracle_alerts.arn]
+  ok_actions    = [aws_sns_topic.jwk_oracle_alerts.arn]
+}
+
+# commit-failure ──────────────────────────────────────────────────────────────
+# Two filters feed ONE metric so the alarm catches both the structured signal
+# (OIDC_COMMIT_METRIC commit.failed) and the cron's legacy free-text
+# "JWK sync failed" line — belt-and-braces in case a failure short-circuits
+# before the structured emit.
+resource "aws_cloudwatch_log_metric_filter" "jwk_commit_failed_metric" {
+  name           = "${local.name_prefix}-jwk-commit-failed-metric"
+  log_group_name = module.email_registry_jwk_cron.log_group_name
+  pattern        = "\"\\\"metric\\\":\\\"commit.failed\\\"\""
+
+  metric_transformation {
+    name          = "CommitFailed"
+    namespace     = local.jwk_metric_namespace
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_log_metric_filter" "jwk_commit_failed_text" {
+  name           = "${local.name_prefix}-jwk-commit-failed-text"
+  log_group_name = module.email_registry_jwk_cron.log_group_name
+  # Unstructured fallback: the cron's existing "JWK sync failed" error line.
+  pattern = "\"JWK sync failed\""
+
+  metric_transformation {
+    name          = "CommitFailed"
+    namespace     = local.jwk_metric_namespace
+    value         = "1"
+    default_value = "0"
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "jwk_commit_failure" {
+  alarm_name        = "${local.name_prefix}-jwk-commit-failure"
+  alarm_description = "An OIDC oracle commit pass failed (commit.failed / 'JWK sync failed'). Inspect the ${module.email_registry_jwk_cron.log_group_name} log group."
+
+  namespace          = local.jwk_metric_namespace
+  metric_name        = "CommitFailed"
+  statistic          = "Sum"
+  period             = 300
+  evaluation_periods = 1
+  threshold          = 1
+  comparison_operator = "GreaterThanOrEqualToThreshold"
+  treat_missing_data  = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.jwk_oracle_alerts.arn]
+  ok_actions    = [aws_sns_topic.jwk_oracle_alerts.arn]
+}
+
+# operator-key-age ────────────────────────────────────────────────────────────
+# Extract the `value` (age in days) from the commit task's operator.key_age_days
+# line. The daily safety-net run guarantees emission, so a stale key surfaces
+# within a day of crossing the threshold.
+resource "aws_cloudwatch_log_metric_filter" "jwk_operator_key_age" {
+  name           = "${local.name_prefix}-jwk-operator-key-age"
+  log_group_name = module.email_registry_jwk_cron.log_group_name
+  # Space-delimited: `OIDC_COMMIT_METRIC {json} <N>` → 3 fields. The JSON body is
+  # one field (compact, no internal spaces); $value is the trailing age token.
+  # The body glob pins this to the operator.key_age_days line.
+  pattern = "[token = \"OIDC_COMMIT_METRIC\", body = \"*operator.key_age_days*\", value]"
+
+  metric_transformation {
+    name      = "OperatorKeyAgeDays"
+    namespace = local.jwk_metric_namespace
+    value     = "$value"
+    # No default_value: only publish on a real emit so a quiet day leaves the
+    # last reading rather than reporting a false 0.
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "jwk_operator_key_age" {
+  alarm_name        = "${local.name_prefix}-jwk-operator-key-age"
+  alarm_description = "ADMIN_SECRET_KEY (OIDC oracle operator key) is older than ${var.jwk_operator_key_max_age_days} days. Rotate it (the metric reads the SSM parameter's LastModifiedDate, never the key)."
+
+  namespace   = local.jwk_metric_namespace
+  metric_name = aws_cloudwatch_log_metric_filter.jwk_operator_key_age.metric_transformation[0].name
+  statistic   = "Maximum"
+  # Emitted once per daily safety-net run; a 1-day window with one datapoint.
+  period             = 86400
+  evaluation_periods = 1
+  threshold          = var.jwk_operator_key_max_age_days
+  comparison_operator = "GreaterThanThreshold"
+  # A missing daily emit is a committer-liveness problem the convergence/failure
+  # alarms catch — don't double-page from here.
+  treat_missing_data = "notBreaching"
+
+  alarm_actions = [aws_sns_topic.jwk_oracle_alerts.arn]
+  ok_actions    = [aws_sns_topic.jwk_oracle_alerts.arn]
+}
+
 # ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
 # The email-registry HTTP handler enqueues `{paylinkId, recipientEmail, …}`
 # to this FIFO queue (message_group_id = paylinkId for ordering, content
@@ -1613,6 +1824,21 @@ output "jwk_probe_log_group" {
 output "jwk_probe_function_name" {
   description = "OIDC oracle probe Lambda function name. deploy-lambdas-staging.yml rolls code into it; the EventBridge rule jwk-probe fires it every 5 minutes."
   value       = module.email_registry_jwk_probe.function_name
+}
+
+output "jwk_oracle_alerts_topic_arn" {
+  description = "SNS topic all OIDC oracle alarms publish to. Subscribe a target via jwk_alert_endpoint — an unsubscribed topic pages no one."
+  value       = aws_sns_topic.jwk_oracle_alerts.arn
+}
+
+output "jwk_oracle_alarm_names" {
+  description = "OIDC oracle CloudWatch alarm names (probe-liveness, commit-convergence, commit-failure, operator-key-age). Use for fault-injection verification + dashboards."
+  value = [
+    aws_cloudwatch_metric_alarm.jwk_probe_liveness.alarm_name,
+    aws_cloudwatch_metric_alarm.jwk_commit_convergence.alarm_name,
+    aws_cloudwatch_metric_alarm.jwk_commit_failure.alarm_name,
+    aws_cloudwatch_metric_alarm.jwk_operator_key_age.alarm_name,
+  ]
 }
 
 output "mailgun_queue_url" {
