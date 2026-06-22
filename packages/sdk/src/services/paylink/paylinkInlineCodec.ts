@@ -8,6 +8,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Buffer } from "buffer"
 import type { PaylinkParams } from "../PaylinkService.js"
+import { Point } from "@aztec/foundation/curves/grumpkin"
 
 // Bump when the packet layout changes. Decode rejects any other value, so a bump bricks
 // older links (acceptable under the hard-cut, no-back-compat posture).
@@ -21,6 +22,7 @@ const KEY_INIT_HASH = 4
 const KEY_TX_HASH = 5
 const KEY_AMOUNT = 6
 const KEY_COMMITMENT = 7 // omitted when absent / zero (direct paylinks)
+const KEY_TAGGING_PUBLIC_KEY = 8 // the master tagging public key — present only when it's derived from a separate secret, not from `secret`
 
 // Pinned paylink-type <-> int map, independent of any TS enum declaration order. The strings
 // are the `ContractName` values from `DEFAULT_CONTRACTS`.
@@ -32,9 +34,10 @@ const TYPE_TO_INT: Record<string, number> = {
 }
 const INT_TO_TYPE = ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"]
 
-const MAX_FRAGMENT_BYTES = 512 // generous over the ~135-byte expected payload; DoS guard before decode
+const MAX_FRAGMENT_BYTES = 512 // DoS guard before decode; custom-key payloads stay below this.
 const FIELD_BYTES = 32
 const AMOUNT_BYTES = 16 // u128
+const TAGGING_PUBLIC_KEY_BYTES = FIELD_BYTES * 2 // a single Grumpkin point (x, y)
 
 /** Standard base64 -> base64url (RN Buffer polyfill lacks "base64url"). */
 function toBase64Url(b64: string): string {
@@ -95,6 +98,7 @@ export function encodePaylinkInline(params: PaylinkParams): string {
     const c = fieldLikeToFr(params.commitment)
     if (!c.isZero()) m.set(KEY_COMMITMENT, c.toBuffer())
   }
+  if (params.taggingPublicKey) m.set(KEY_TAGGING_PUBLIC_KEY, params.taggingPublicKey.toBuffer())
 
   const cbor = cborEncode(m)
   return toBase64Url(Buffer.from(cbor).toString("base64"))
@@ -136,6 +140,18 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       commitment = Fr.fromBuffer(Buffer.from(commitmentBytes))
     }
 
+    let taggingPublicKey: Point | undefined
+    const taggingPublicKeyBytes = m.get(KEY_TAGGING_PUBLIC_KEY)
+    if (taggingPublicKeyBytes !== undefined) {
+      if (
+        !(taggingPublicKeyBytes instanceof Uint8Array) ||
+        taggingPublicKeyBytes.length !== TAGGING_PUBLIC_KEY_BYTES
+      ) {
+        throw new Error("taggingPublicKey")
+      }
+      taggingPublicKey = Point.fromBuffer(Buffer.from(taggingPublicKeyBytes))
+    }
+
     return {
       secret,
       initHash,
@@ -143,6 +159,7 @@ export function decodePaylinkInline(fragment: string): PaylinkParams {
       paylinkType,
       amount: bytesToAmount(amountBytes),
       commitment,
+      taggingPublicKey,
     }
   } catch {
     throw new Error("Invalid paylink link")

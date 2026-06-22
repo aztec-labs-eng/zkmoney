@@ -4,6 +4,7 @@ import { Buffer } from "buffer"
 import { Fr } from "@aztec/aztec.js/fields"
 import { encodePaylinkInline, decodePaylinkInline } from "./paylinkInlineCodec.js"
 import type { PaylinkParams } from "../PaylinkService.js"
+import { derivePaylinkKeys } from "./paylinkKeys.js"
 
 // pnpm test src/services/paylink/paylinkInlineCodec.test.ts
 
@@ -13,7 +14,8 @@ const fromBase64Url = (u: string) => {
   while (s.length % 4) s += "="
   return s
 }
-const encMap = (m: Map<number, unknown>) => toBase64Url(Buffer.from(cborEncode(m)).toString("base64"))
+const encMap = (m: Map<number, unknown>) =>
+  toBase64Url(Buffer.from(cborEncode(m)).toString("base64"))
 
 function makeParams(overrides: Partial<PaylinkParams> = {}): PaylinkParams {
   return {
@@ -34,6 +36,11 @@ function expectRoundTrip(params: PaylinkParams) {
   expect(Fr.fromString(decoded.txHash).toString()).toBe(Fr.fromString(params.txHash).toString())
   expect(decoded.paylinkType).toBe(params.paylinkType)
   expect(decoded.amount).toBe(params.amount)
+  if (params.taggingPublicKey) {
+    expect(decoded.taggingPublicKey?.equals(params.taggingPublicKey)).toBe(true)
+  } else {
+    expect(decoded.taggingPublicKey).toBeUndefined()
+  }
   return decoded
 }
 
@@ -58,21 +65,37 @@ describe("paylinkInlineCodec", () => {
   })
 
   it("omits commitment when absent or zero (direct)", () => {
-    expect(decodePaylinkInline(encodePaylinkInline(makeParams({ commitment: undefined }))).commitment).toBeUndefined()
-    expect(decodePaylinkInline(encodePaylinkInline(makeParams({ commitment: Fr.ZERO }))).commitment).toBeUndefined()
+    expect(
+      decodePaylinkInline(encodePaylinkInline(makeParams({ commitment: undefined }))).commitment,
+    ).toBeUndefined()
+    expect(
+      decodePaylinkInline(encodePaylinkInline(makeParams({ commitment: Fr.ZERO }))).commitment,
+    ).toBeUndefined()
   })
 
   it("keeps the payload only in the fragment and QR-friendly in size", () => {
-    const fragment = encodePaylinkInline(makeParams({ paylinkType: "paylinkEmail", commitment: Fr.random() }))
+    const fragment = encodePaylinkInline(
+      makeParams({ paylinkType: "paylinkEmail", commitment: Fr.random() }),
+    )
     expect(fragment).not.toMatch(/[+/=]/) // base64url, no padding
     expect(fragment.length).toBeLessThan(260) // worst case (identity flavor + commitment)
   })
 
+  it("round-trips the optional tagging public key for custom paylink derivation", async () => {
+    const taggingPublicKey = (await derivePaylinkKeys()).publicKeys.masterTaggingPublicKey
+    const fragment = encodePaylinkInline(makeParams({ taggingPublicKey }))
+    expect(fragment).not.toMatch(/[+/=]/)
+    // One Grumpkin point (64 bytes), not the full 256-byte PublicKeys struct.
+    expect(fragment.length).toBeLessThan(300)
+    expectRoundTrip(makeParams({ taggingPublicKey }))
+  })
+
   it("decodes paylinkType via the pinned int map", () => {
     // Map values, not TS enum order: 0->direct, 1->email, 2->twitter, 3->zkpName
-    expect(decodePaylinkInline(encodePaylinkInline(makeParams({ paylinkType: "paylinkTwitter" }))).paylinkType).toBe(
-      "paylinkTwitter",
-    )
+    expect(
+      decodePaylinkInline(encodePaylinkInline(makeParams({ paylinkType: "paylinkTwitter" })))
+        .paylinkType,
+    ).toBe("paylinkTwitter")
   })
 
   describe("fails closed", () => {
@@ -94,9 +117,9 @@ describe("paylinkInlineCodec", () => {
 
     it("rejects malformed base64url / non-CBOR bytes", () => {
       expect(() => decodePaylinkInline("!!!not base64!!!")).toThrow("Invalid paylink link")
-      expect(() => decodePaylinkInline(toBase64Url(Buffer.from([0x01, 0x02, 0x03]).toString("base64")))).toThrow(
-        "Invalid paylink link",
-      )
+      expect(() =>
+        decodePaylinkInline(toBase64Url(Buffer.from([0x01, 0x02, 0x03]).toString("base64"))),
+      ).toThrow("Invalid paylink link")
     })
 
     it("rejects an unknown format version", () => {
