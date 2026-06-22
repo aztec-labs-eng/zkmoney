@@ -434,7 +434,8 @@ describe("usePaylink.refundPaylink", () => {
         flavor: "direct",
       }),
     )
-    const refundOpts = paylinkServiceRefund.mock.calls[0]?.at(-1)
+    // options is the 6th positional arg; refundPaylink now takes a trailing taggingPublicKey
+    const refundOpts = paylinkServiceRefund.mock.calls[0]?.[5]
     expect(refundOpts).toMatchObject({
       operationId: "rop-1",
       kind: "paylink-refund",
@@ -913,7 +914,8 @@ describe("usePaylinkEmail.refundPayment", () => {
         flavor: "email",
       }),
     )
-    const refundOpts = paylinkServiceRefund.mock.calls[0]?.at(-1)
+    // options is the 6th positional arg; refundPaylink now takes a trailing taggingPublicKey
+    const refundOpts = paylinkServiceRefund.mock.calls[0]?.[5]
     expect(refundOpts).toMatchObject({ operationId: "erop-1", kind: "paylink-refund" })
     expect(patchTxHashForQueue).toHaveBeenCalledWith("erq-1", "0xtxER")
     expect(recordTransaction).not.toHaveBeenCalled()

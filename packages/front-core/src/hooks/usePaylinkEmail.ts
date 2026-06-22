@@ -749,6 +749,9 @@ export const usePaylinkEmail = () => {
             kind: "paylink-refund",
             isCancelled: opts.isCancelled,
           },
+          // Separate-tagging-secret links need this to reconstruct the deposit's
+          // address; undefined for default-key links (falls back to deriveKeys).
+          paylinkParams.taggingPublicKey,
         )
 
         const txHash = (await result.txHash).toString()

@@ -107,16 +107,14 @@ export const usePaylink = () => {
     paylinkService.setTeeSigner(teeSigner)
   }, [paylinkService, teeSigner])
 
-  const matchesEmailPayment = (
-    payToEmailSecret: string,
-    obsidionAccountAddress: string,
-  ) => (tx: any) =>
-    "emailPaymentAction" in tx &&
-    tx.emailPaymentAction === "Pay To Email" &&
-    "payToEmailSecret" in tx &&
-    tx.payToEmailSecret === payToEmailSecret &&
-    "obsidionAccountAddress" in tx &&
-    tx.obsidionAccountAddress === obsidionAccountAddress
+  const matchesEmailPayment =
+    (payToEmailSecret: string, obsidionAccountAddress: string) => (tx: any) =>
+      "emailPaymentAction" in tx &&
+      tx.emailPaymentAction === "Pay To Email" &&
+      "payToEmailSecret" in tx &&
+      tx.payToEmailSecret === payToEmailSecret &&
+      "obsidionAccountAddress" in tx &&
+      tx.obsidionAccountAddress === obsidionAccountAddress
 
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
@@ -201,10 +199,7 @@ export const usePaylink = () => {
       setCurrentQueueId(queueId)
 
       try {
-        const hash = await paylinkService.computeCommitmentHash(
-          DEFAULT_CONTRACTS.paylinkDirect,
-          "",
-        )
+        const hash = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkDirect, "")
 
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
         const fromClaimable = nowSeconds
@@ -330,8 +325,7 @@ export const usePaylink = () => {
         // `completeTransaction(FAILED)` here would clobber the CANCELLED
         // status with FAILED.
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort) {
           return {
             success: false,
@@ -533,8 +527,7 @@ export const usePaylink = () => {
         // lib, network adapter throwing generic "AbortError") falls through
         // to the genuine-failure path instead of being silently swallowed.
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
@@ -651,6 +644,10 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
 
+        if (!paylinkParams.taggingPublicKey) {
+          return { success: false, error: "Tagging public key not found" }
+        }
+
         const paylinkType = paylinkParams.paylinkType as ContractName
         // `refundPaylink` currently does not take a `resolveSpendMetadata`
         // option — the SDK's refund path nullifies the paylink-owned note
@@ -661,6 +658,7 @@ export const usePaylink = () => {
           paylinkType,
           paylinkParams.secret,
           paylinkParams.initHash,
+          paylinkParams.taggingPublicKey,
           new TxHash(Fr.fromString(paylinkParams.txHash)),
           gracePeriod,
           {
@@ -698,8 +696,7 @@ export const usePaylink = () => {
           return { success: false, error: "AbortError", queueId }
         }
         const isAbort =
-          error instanceof Error &&
-          (error.name === "AbortError" || error.message === "AbortError")
+          error instanceof Error && (error.name === "AbortError" || error.message === "AbortError")
         if (isAbort && opts.isCancelled?.()) {
           return { success: false, error: "AbortError", queueId }
         }
