@@ -151,6 +151,7 @@ packages/
     address-registry/ — Contract deployer registry
     ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
   proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
+  oidc-jwks/         — Aztec-free leaf (ox/zod/@zkpassport/poseidon2 only): OIDC discovery + JWKS fetch + deriveJwkId + per-issuer fingerprint. Bundled by the SDK-free JWK probe Lambda; the SDK does NOT depend on it.
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool

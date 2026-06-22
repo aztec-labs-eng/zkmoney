@@ -309,11 +309,16 @@ node iac/scripts/kms-eoa-address.mjs \
 
 ### Seed initial state
 
-- **JWK rotation.** `email-registry-jwk-cron` (in-container `node-cron` on
-  staging) pushes the current Google JWK set into the EmailRegistry contract on
-  a schedule. The first fire publishes the initial set; if paylink claims fail
-  with "JWK not found," check the cron task's CloudWatch logs
-  (`output email_registry_jwk_cron_log_group`).
+- **JWK rotation.** The OIDC oracle keeps `OidcKeyRegistry` current with a
+  change-gated probe/commit split. The `obsidion-staging-jwk-probe` Lambda
+  (EventBridge `rate(5 minutes)`) discovers + fetches the Google **and**
+  Apple JWKS and fires `email-registry-jwk-cron` (a one-shot ECS commit
+  task, PasswordFPC-paid) via `ecs:RunTask` only when a key set changed;
+  the commit task also runs daily as a safety net. The first commit
+  publishes the initial sets; if paylink claims fail with "JWK not found,"
+  check the probe Lambda logs and the commit task's CloudWatch logs
+  (`output email_registry_jwk_cron_log_group`), and confirm the
+  probe-liveness / commit-convergence alarms are not firing.
 - **Mailgun DNS.** If you populated `/obsidion/staging/mailgun-deliver/*`
   (either `seed-staging-secrets.sh --copy-mailgun-from-dev` or by hand),
   confirm SPF/DKIM/MX for the sending domain are live and Mailgun reports the
