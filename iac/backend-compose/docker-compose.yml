@@ -108,6 +108,11 @@ services:
       OBSIDION_TIER: ${OBSIDION_TIER:-}
       AWS_REGION: ${AWS_REGION:-eu-west-2}
       ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-}
+      # OIDC key oracle DynamoDB stores (committed set + fingerprint + commit lock,
+      # and per-issuer absence counters). NETWORK_KEY keys every row + the lock.
+      NETWORK_KEY: ${NETWORK_KEY:-}
+      JWK_COMMITTED_TABLE: ${JWK_COMMITTED_TABLE:-}
+      JWK_PROBE_STATE_TABLE: ${JWK_PROBE_STATE_TABLE:-}
     depends_on:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }

@@ -39,6 +39,12 @@ locals {
       # Public address-registry URL — points at the dedicated S3+CloudFront below.
       # ContractService.fetchAddressesForRegistry() resolves /latest.json → /<version>.json.
       ADDRESS_REGISTRY_URL = "Public address-registry URL for the dev tier (e.g. https://addresses.dev.zk.money/addresses/latest.json)"
+      # OIDC key oracle DynamoDB tables (see the jwk_committed / jwk_probe_state
+      # modules below) + the row/lock key. NETWORK_KEY must stay identical to the
+      # probe's once Phase 2 lands. Wired into the compose JWK cron via .env.dev.
+      NETWORK_KEY           = "Row + commit-lock key for the OIDC oracle DynamoDB stores (e.g. dev-testnet)"
+      JWK_COMMITTED_TABLE   = "DynamoDB committed-set table name (output jwk_committed_table_name)"
+      JWK_PROBE_STATE_TABLE = "DynamoDB probe-state table name (output jwk_probe_state_table_name)"
     }
     deploy = {
       L1_PRIVATE_KEY       = "L1 EOA private key the deploy script funds gas from"
@@ -536,4 +542,71 @@ output "address_registry_distribution_id" {
 output "address_registry_distribution_domain" {
   description = "Public CDN domain for the dev registry (e.g. dxxxxx.cloudfront.net). The `addresses.<dev_zone>` alias points here."
   value       = module.address_registry.distribution_domain
+}
+
+# ─── OIDC key oracle stores (DynamoDB) ───────────────────────────────────────
+# Two IAM-separated tables (R14), per-env name_prefix so dev never shares rows /
+# the commit lock with staging. The JWK cron runs as a docker-compose container
+# on the dev host, so it reaches DynamoDB via the dev-host instance role (below)
+# and reads the table names + NETWORK_KEY from compose env (materialized into
+# .env.dev from the `compose` secret bundle).
+#
+# committed = post-confirm mirror of the on-chain set + fingerprint + the commit
+# lock item (TTL purges a crashed holder's lock). probe-state = per-issuer
+# absence counters. In Phase 1 the commit task reads/writes both.
+
+module "jwk_committed" {
+  source = "../../modules/dynamodb-kv-table"
+
+  name          = "obsidion-dev-jwk-committed"
+  partition_key = "pk"
+  # Commit lock item carries an epoch-seconds `ttl`; TTL GCs a crashed holder's lock.
+  ttl_attribute = "ttl"
+
+  point_in_time_recovery = false
+  deletion_protection    = false
+}
+
+module "jwk_probe_state" {
+  source = "../../modules/dynamodb-kv-table"
+
+  name          = "obsidion-dev-jwk-probe-state"
+  partition_key = "pk"
+
+  point_in_time_recovery = false
+  deletion_protection    = false
+}
+
+# Dev host's instance role gets RW on both tables — the compose-hosted JWK cron
+# runs under this role. Phase 1: the commit task writes probe-state too.
+data "aws_iam_policy_document" "jwk_cron_ddb" {
+  statement {
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
+    ]
+    resources = [
+      module.jwk_committed.arn,
+      module.jwk_probe_state.arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "jwk_cron_ddb" {
+  name   = "obsidion-dev-host-jwk-ddb"
+  role   = module.dev_host.iam_role_name
+  policy = data.aws_iam_policy_document.jwk_cron_ddb.json
+}
+
+output "jwk_committed_table_name" {
+  description = "DynamoDB table holding the committed jwk_id set + fingerprint + commit lock. Set as JWK_COMMITTED_TABLE in the dev compose env."
+  value       = module.jwk_committed.name
+}
+
+output "jwk_probe_state_table_name" {
+  description = "DynamoDB table holding per-issuer absence counters. Set as JWK_PROBE_STATE_TABLE in the dev compose env."
+  value       = module.jwk_probe_state.name
 }

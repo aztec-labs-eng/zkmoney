@@ -694,6 +694,11 @@ module "email_registry_jwk_cron" {
     AWS_REGION              = var.aws_region
     ADDRESS_REGISTRY_URL    = "https://${module.address_registry.distribution_domain}/addresses/latest.json"
     ONE_SHOT                = "true"
+    # Shared with the probe (Phase 2): keys every DynamoDB row + the commit lock.
+    # Identical on both so they address the same items. NOT getBlock(1).hash().
+    NETWORK_KEY           = "${local.env}-testnet"
+    JWK_COMMITTED_TABLE   = module.email_registry_jwk_committed.name
+    JWK_PROBE_STATE_TABLE = module.email_registry_jwk_probe_state.name
   }
 
   # Reads the email-registry bundle for DATABASE_URL (shared EmailRegistry DB).
@@ -704,6 +709,61 @@ module "email_registry_jwk_cron" {
   ecs_cluster_arn             = module.core.ecs_cluster_arn
   ecs_task_execution_role_arn = module.core.ecs_task_execution_role_arn
   ecs_tasks_security_group_id = module.core.ecs_tasks_security_group_id
+}
+
+# ── OIDC key oracle stores (DynamoDB) ────────────────────────────────────────
+# Two IAM-separated tables (R14). committed = the post-confirm mirror of the
+# on-chain set + fingerprint + the commit lock item (TTL purges a crashed
+# holder's lock). probe-state = per-issuer absence counters driving remove-safe.
+# In Phase 1 the commit task is the sole reader/writer of both; the probe (Phase
+# 2) gains read on committed + RW on probe-state.
+
+module "email_registry_jwk_committed" {
+  source = "../../modules/dynamodb-kv-table"
+
+  name          = "${local.name_prefix}-jwk-committed"
+  partition_key = "pk"
+  # The commit lock item carries a `ttl` (epoch-seconds); enabling TTL lets
+  # DynamoDB garbage-collect a crashed holder's stale lock.
+  ttl_attribute = "ttl"
+
+  point_in_time_recovery = false
+  deletion_protection    = false
+}
+
+module "email_registry_jwk_probe_state" {
+  source = "../../modules/dynamodb-kv-table"
+
+  name          = "${local.name_prefix}-jwk-probe-state"
+  partition_key = "pk"
+
+  point_in_time_recovery = false
+  deletion_protection    = false
+}
+
+# Commit task gets RW on BOTH tables — in Phase 1 it also writes probe-state
+# (R14's probe-only-writes-probe-state is a Phase-2 invariant). Scoped to the
+# two table ARNs via the cron module's existing task_role_name output.
+data "aws_iam_policy_document" "email_registry_jwk_cron_ddb" {
+  statement {
+    actions = [
+      "dynamodb:GetItem",
+      "dynamodb:PutItem",
+      "dynamodb:UpdateItem",
+      "dynamodb:DeleteItem",
+      "dynamodb:Query",
+    ]
+    resources = [
+      module.email_registry_jwk_committed.arn,
+      module.email_registry_jwk_probe_state.arn,
+    ]
+  }
+}
+
+resource "aws_iam_role_policy" "email_registry_jwk_cron_ddb" {
+  name   = "jwk-ddb"
+  role   = module.email_registry_jwk_cron.task_role_name
+  policy = data.aws_iam_policy_document.email_registry_jwk_cron_ddb.json
 }
 
 # ── Mailgun delivery (HTTP to SQS FIFO to Lambda to Mailgun) ───────────────
@@ -1348,6 +1408,16 @@ output "bridge_relayer_l1_eoa_key_arn" {
 output "email_registry_jwk_cron_log_group" {
   description = "CloudWatch log group for the JWK cron worker."
   value       = module.email_registry_jwk_cron.log_group_name
+}
+
+output "jwk_committed_table_name" {
+  description = "DynamoDB table holding the committed jwk_id set + fingerprint + commit lock. Wired into the cron via JWK_COMMITTED_TABLE."
+  value       = module.email_registry_jwk_committed.name
+}
+
+output "jwk_probe_state_table_name" {
+  description = "DynamoDB table holding per-issuer absence counters. Wired into the cron via JWK_PROBE_STATE_TABLE."
+  value       = module.email_registry_jwk_probe_state.name
 }
 
 output "mailgun_queue_url" {

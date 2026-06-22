@@ -27,6 +27,11 @@ output "iam_role_arn" {
   value       = aws_iam_role.this.arn
 }
 
+output "iam_role_name" {
+  description = "Name of the host's instance role. Attach extra inline policies (e.g. DynamoDB access for compose services) to this role from the env layer."
+  value       = aws_iam_role.this.name
+}
+
 output "data_volume_id" {
   description = "EBS volume ID for the persistent data volume (mounted at /mnt/data, used as Docker's data-root). Survives instance replacement; back up via EBS snapshot before any destructive operation."
   value       = aws_ebs_volume.data.id
