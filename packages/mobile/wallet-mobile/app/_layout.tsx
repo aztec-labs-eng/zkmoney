@@ -20,6 +20,7 @@ import {
   useAccountContext,
   useAztecContext,
   useStorageContext,
+  AccountStorage,
   DepositStorage,
   DepositTrackingService,
   ActivityFeed,
@@ -176,6 +177,37 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           const authService = IS_TEST_ACCOUNT
             ? TestAlphaAuthService.get(asyncStorageAdapter, new TestModeAsyncStorageMasterKeyVault())
             : MobileAlphaAuthService.get()
+
+          // Surface the Face ID unlock prompt at the START of the loading
+          // screen instead of near its end. Reading the MSK from the iOS
+          // Keychain is what triggers Face ID (the slot's `.biometryAny`
+          // access control)
+          //
+          // Correctness: `MobileAlphaAuthService.get()` is the SAME singleton
+          // `useAuthenticator` later hands to `useAccount`, and
+          // `getSecretKey()` caches the MSK for the process + de-dups
+          // in-flight reads — so the later `useAccount` read (and any
+          // encrypted-store consumer that races us) collapses onto this one
+          // Keychain round-trip and never re-prompts. We call the singleton
+          // DIRECTLY (never via the `useAuthenticator` React hook) to keep
+          // the FIX-CRIT1 boot-deadlock guard above intact. Gated on
+          // `hasAccount()` so a fresh-install / onboarding device (no stored
+          // account, hence no MSK) never prompts. On Face ID cancel
+          // `getSecretKey()` resolves `undefined` (it does not throw) and
+          // leaves the cache cold, so the existing `useAccount` retry path
+          // re-prompts exactly as before — no behavior regression. The
+          // warm-up is best-effort: any failure just falls back to the lazy
+          // read and must never block or fail boot.
+          void (async () => {
+            try {
+              if (await AccountStorage.get(asyncStorageAdapter).hasAccount()) {
+                await authService.getSecretKey()
+              }
+            } catch (err) {
+              console.warn("[_layout.tsx] MSK biometric warm-up skipped:", err)
+            }
+          })()
+
           const cryptoProvider = new MskDerivedCryptoProvider(authService)
           const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
           const pendingTxStore = PendingTxStore.get(encryptedAdapter)
@@ -283,7 +315,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             await AsyncStorage.clear()
             try {
               await SecureKeys.deleteMasterSecret()
-            } catch {}
+            } catch { }
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
             for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
@@ -292,7 +324,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
                 try {
                   const path = `${dbDir}/${dbName}${suffix}`
                   if (await RNFS.exists(path)) await RNFS.unlink(path)
-                } catch {}
+                } catch { }
               }
             }
             DevSettings.reload()
@@ -468,112 +500,112 @@ function TxLifecycleBoot() {
     // (driven by the get(opts) call below) for both modes.
     let cancelled = false
     let raceTerminalUnsub: (() => void) | undefined
-    ;(async () => {
-      try {
-        const pendingTxStore = PendingTxStore.get()
-        const raceStorage = TxRaceStorage.get()
+      ; (async () => {
+        try {
+          const pendingTxStore = PendingTxStore.get()
+          const raceStorage = TxRaceStorage.get()
 
-        // 3. Construct the lifecycle service. `get(...)` attaches
-        //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent
-        //    wallet write fires the listener. Records that landed before
-        //    are caught by `resumeAll()` in step 4.
-        //
-        // The `node` argument: `TxLifecycleService.NodeLike` accepts
-        // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
-        // takes a `TxHash`. We adapt the call shape here — the lifecycle
-        // service only ever passes hash strings extracted from records.
-        //
-        // Note: TxLifecycleService is a singleton; on a wallet identity
-        // change the second `.get(...)` call returns the existing instance
-        // and ignores the new opts (its `node` closure captures the first
-        // wallet). The race-terminal subscriber below re-registers fresh
-        // on every effect run so handlers never close over a stale wallet,
-        // even though the lifecycle service's polling loop does. Mid-session
-        // wallet swap is a rare path; the documented mitigation is the
-        // re-registration pattern here, not full singleton reset.
-        const lifecycle = TxLifecycleService.get({
-          pendingTxStore,
-          raceStorage,
-          node: {
-            getTxReceipt: async (txHash: string) =>
-              obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
-                typeof obsidionWallet.node.getTxReceipt
-              >[0]),
-          },
-        })
-        lifecycleRef.current = lifecycle
-
-        // 4. Walk both storages once to catch boot-race writes.
-        await lifecycle.resumeAll()
-
-        if (cancelled) return
-
-        // 5. Race-terminal subscriber for withdraw rows. Boot-only
-        //    registration site: a component-mount registration would (a)
-        //    miss the activity-tab cold-launch case where WithdrawFlow page
-        //    isn't mounted, and (b) double-fire branches if both boot and
-        //    the component register subscribers concurrently. Single
-        //    registration site = boot. Re-registers on `obsidionWallet`
-        //    change so handlers never reference a stale wallet identity.
-        const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
-        const tracker = WithdrawalTrackingService.get({
-          store: withdrawalStorage,
-          relayerUrl: RELAYER_URL,
-          relayerHeaders: RELAYER_HEADERS,
-        })
-
-        // Do NOT gate subscriber registration on
-        // the storage load succeeding. A transient `load()` rejection used
-        // to leave the entire session without a race-terminal handler.
-        // Register the subscriber FIRST so events fire reliably; the
-        // handler's `getByL2TxHash` lookup will fail with a clean console
-        // warn if the index isn't built yet (storage load typically retries
-        // on next read), and a separate-best-effort load runs in parallel.
-        if (cancelled) return
-
-        raceTerminalUnsub = lifecycle.subscribe((event) => {
-          if (event.type !== "race-terminal") return
-          void handleWithdrawRaceTerminal(event, {
-            storage: withdrawalStorage,
-            tracker,
-          }).catch((err) => {
-            console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+          // 3. Construct the lifecycle service. `get(...)` attaches
+          //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent
+          //    wallet write fires the listener. Records that landed before
+          //    are caught by `resumeAll()` in step 4.
+          //
+          // The `node` argument: `TxLifecycleService.NodeLike` accepts
+          // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
+          // takes a `TxHash`. We adapt the call shape here — the lifecycle
+          // service only ever passes hash strings extracted from records.
+          //
+          // Note: TxLifecycleService is a singleton; on a wallet identity
+          // change the second `.get(...)` call returns the existing instance
+          // and ignores the new opts (its `node` closure captures the first
+          // wallet). The race-terminal subscriber below re-registers fresh
+          // on every effect run so handlers never close over a stale wallet,
+          // even though the lifecycle service's polling loop does. Mid-session
+          // wallet swap is a rare path; the documented mitigation is the
+          // re-registration pattern here, not full singleton reset.
+          const lifecycle = TxLifecycleService.get({
+            pendingTxStore,
+            raceStorage,
+            node: {
+              getTxReceipt: async (txHash: string) =>
+                obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
+                  typeof obsidionWallet.node.getTxReceipt
+                >[0]),
+            },
           })
-        })
+          lifecycleRef.current = lifecycle
 
-        // Best-effort load to build the l2TxHash secondary index. A failure
-        // here is non-blocking — the subscriber is already wired and the
-        // next `getByL2TxHash` read inside the handler will return null
-        // on a missing index, which the handler gracefully no-ops.
-        //
-        // After load, replay any already-terminal
-        // race records persisted from a prior session through the handler.
-        // The polling loop only emits race-terminal events on FRESH
-        // terminalizations; a record that terminalized in a prior session
-        // (and whose writeback didn't land before the app died) needs an
-        // explicit replay or it stays stuck. The handler is idempotent
-        // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
-        // so replay is safe.
-        withdrawalStorage
-          .load()
-          .then(async () => {
-            if (cancelled) return
-            const terminalRaces = raceStorage
-              .list()
-              .filter((r) => r.terminalState !== undefined)
-            await replayTerminalRaceRecords(
-              terminalRaces,
-              { storage: withdrawalStorage, tracker },
-              () => cancelled,
-            )
+          // 4. Walk both storages once to catch boot-race writes.
+          await lifecycle.resumeAll()
+
+          if (cancelled) return
+
+          // 5. Race-terminal subscriber for withdraw rows. Boot-only
+          //    registration site: a component-mount registration would (a)
+          //    miss the activity-tab cold-launch case where WithdrawFlow page
+          //    isn't mounted, and (b) double-fire branches if both boot and
+          //    the component register subscribers concurrently. Single
+          //    registration site = boot. Re-registers on `obsidionWallet`
+          //    change so handlers never reference a stale wallet identity.
+          const withdrawalStorage = WithdrawalStorage.get(asyncStorageAdapter)
+          const tracker = WithdrawalTrackingService.get({
+            store: withdrawalStorage,
+            relayerUrl: RELAYER_URL,
+            relayerHeaders: RELAYER_HEADERS,
           })
-          .catch((err) => {
-            console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
+
+          // Do NOT gate subscriber registration on
+          // the storage load succeeding. A transient `load()` rejection used
+          // to leave the entire session without a race-terminal handler.
+          // Register the subscriber FIRST so events fire reliably; the
+          // handler's `getByL2TxHash` lookup will fail with a clean console
+          // warn if the index isn't built yet (storage load typically retries
+          // on next read), and a separate-best-effort load runs in parallel.
+          if (cancelled) return
+
+          raceTerminalUnsub = lifecycle.subscribe((event) => {
+            if (event.type !== "race-terminal") return
+            void handleWithdrawRaceTerminal(event, {
+              storage: withdrawalStorage,
+              tracker,
+            }).catch((err) => {
+              console.warn("[_layout.tsx] handleWithdrawRaceTerminal threw:", err)
+            })
           })
-      } catch (err) {
-        console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
-      }
-    })()
+
+          // Best-effort load to build the l2TxHash secondary index. A failure
+          // here is non-blocking — the subscriber is already wired and the
+          // next `getByL2TxHash` read inside the handler will return null
+          // on a missing index, which the handler gracefully no-ops.
+          //
+          // After load, replay any already-terminal
+          // race records persisted from a prior session through the handler.
+          // The polling loop only emits race-terminal events on FRESH
+          // terminalizations; a record that terminalized in a prior session
+          // (and whose writeback didn't land before the app died) needs an
+          // explicit replay or it stays stuck. The handler is idempotent
+          // (cancelByLocalId/tracker.submit/patch all guard against re-fire),
+          // so replay is safe.
+          withdrawalStorage
+            .load()
+            .then(async () => {
+              if (cancelled) return
+              const terminalRaces = raceStorage
+                .list()
+                .filter((r) => r.terminalState !== undefined)
+              await replayTerminalRaceRecords(
+                terminalRaces,
+                { storage: withdrawalStorage, tracker },
+                () => cancelled,
+              )
+            })
+            .catch((err) => {
+              console.warn("[_layout.tsx] WithdrawalStorage.load() failed:", err)
+            })
+        } catch (err) {
+          console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
+        }
+      })()
 
     return () => {
       cancelled = true
