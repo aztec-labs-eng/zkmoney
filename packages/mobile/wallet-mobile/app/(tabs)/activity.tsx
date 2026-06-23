@@ -899,6 +899,7 @@ function TxDetailWithRemediation(props: {
    */
   onCopyLink?: () => void
   onShareLink?: () => void
+  onRefund?: () => void
   /**
    * Forwarded from the consumer. Fires when the user taps the
    * contact-identity hero on a contact-bearing tx-detail. Only
@@ -916,6 +917,7 @@ function TxDetailWithRemediation(props: {
     onOpenExplorer,
     onCopyLink,
     onShareLink,
+    onRefund,
     onShowContact,
   } = props
   const txLifecycleService = TxLifecycleService.getInstance()
@@ -1097,6 +1099,7 @@ function TxDetailWithRemediation(props: {
       onOpenExplorer={onOpenExplorer}
       onCopyLink={onCopyLink}
       onShareLink={onShareLink}
+      onRefund={onRefund}
       onShowContact={onShowContact}
     />
   )
@@ -1808,6 +1811,7 @@ export default function ActivityTab() {
           onOpenExplorer={handleOpenExplorer}
           onCopyLink={handlePaylinkCopy}
           onShareLink={handlePaylinkShare}
+          onRefund={handleRefundFromActivity}
           onShowContact={handleTxDetailShowContact}
           // read the live detailedStatus + real txHash from the most
           // recent merge so the cancel router sees the up-to-date stage
