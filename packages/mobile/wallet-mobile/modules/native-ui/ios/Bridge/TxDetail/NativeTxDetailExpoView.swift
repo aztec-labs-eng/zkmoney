@@ -38,6 +38,11 @@ struct NativePaylinkInfoDTO: Decodable {
     let claimableBy: String
     let createdOn: String
     let expirationStatus: String
+    /// Creator-side refund eligibility (synchronous cheap-field check on the
+    /// React side). Drives the enabled/disabled "Reclaim funds" CTA.
+    var refundEligible: Bool? = nil
+    var refundLabel: String? = nil
+    var refundDisabledReason: String? = nil
 }
 
 struct NativeTxDetailDTO: Decodable {
@@ -140,6 +145,7 @@ struct NativeTxDetailContentView: View {
     var onOpenExplorer: (String) -> Void
     var onCopyLink: () -> Void = {}
     var onShareLink: () -> Void = {}
+    var onRefund: () -> Void = {}
     var onShowContact: () -> Void = {}
 
     var body: some View {
@@ -149,6 +155,7 @@ struct NativeTxDetailContentView: View {
                 onClose: onClose,
                 onCopyLink: onCopyLink,
                 onShareLink: onShareLink,
+                onCancelReclaim: onRefund,
                 onRequestRowCancel: onRequestRowCancel,
                 onOpenExplorer: onOpenExplorer,
                 onShowContact: onShowContact
@@ -168,6 +175,7 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onOpenExplorer = EventDispatcher()
     let onCopyLink = EventDispatcher()
     let onShareLink = EventDispatcher()
+    let onRefund = EventDispatcher()
     let onShowContact = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -180,6 +188,7 @@ public final class NativeTxDetailExpoView: ExpoView {
                 onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) },
                 onCopyLink: { [weak self] in self?.onCopyLink() },
                 onShareLink: { [weak self] in self?.onShareLink() },
+                onRefund: { [weak self] in self?.onRefund() },
                 onShowContact: { [weak self] in self?.onShowContact() }
             )
             let hc = UIHostingController(rootView: contentView)
@@ -274,7 +283,10 @@ public final class NativeTxDetailExpoView: ExpoView {
                 claimMethod: p.claimMethod,
                 claimableBy: p.claimableBy,
                 createdAt: p.createdOn,
-                expirationStatus: p.expirationStatus
+                expirationStatus: p.expirationStatus,
+                refundEligible: p.refundEligible ?? false,
+                refundLabel: p.refundLabel,
+                refundDisabledReason: p.refundDisabledReason
             )
         }
 

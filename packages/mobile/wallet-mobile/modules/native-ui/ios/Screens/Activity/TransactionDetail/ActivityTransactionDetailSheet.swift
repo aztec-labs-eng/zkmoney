@@ -563,6 +563,7 @@ struct ActivityTransactionDetailSheet: View {
     /// remediation buttons / spinner / terminal pill. Used to gate the
     /// ScrollView's bottom inset.
     private var hasBottomAreaContent: Bool {
+        if hasPaylinkRefundContent { return true }
         if case .none = resolvedBottomAction {
             return detail.remediation != nil
         }
@@ -672,8 +673,42 @@ struct ActivityTransactionDetailSheet: View {
         )
     }
 
+    /// Creator-side refund affordance for a paylink-create row shown in
+    /// activity history. Eligibility is computed React-side from cheap row
+    /// fields and carried on `detail.paylink`. Distinct from the in-session
+    /// `.cancelReclaim` bottom action (the success-sheet "Cancel & reclaim
+    /// funds" right after create): here the row is terminal and the CTA reads
+    /// "Reclaim funds" for both the grace and expired windows.
+    @ViewBuilder
+    private var paylinkRefundView: some View {
+        if let p = detail.paylink {
+            if p.refundEligible {
+                DestructiveActionButton(
+                    title: p.refundLabel ?? "Reclaim funds",
+                    icon: "arrow.uturn.left.circle.fill",
+                    identifier: "tx-detail-reclaim-funds",
+                    action: onCancelReclaim
+                )
+            } else if let reason = p.refundDisabledReason {
+                Text(reason)
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .accessibilityIdentifier("tx-detail-reclaim-disabled")
+            }
+        }
+    }
+
+    /// True when the paylink-refund affordance renders any bottom-area content.
+    private var hasPaylinkRefundContent: Bool {
+        guard let p = detail.paylink else { return false }
+        return p.refundEligible || p.refundDisabledReason != nil
+    }
+
     @ViewBuilder
     private var bottomActionView: some View {
+        paylinkRefundView
         switch resolvedBottomAction {
         case .cancelReclaim:
             DestructiveActionButton(title: "Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
@@ -811,7 +846,7 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
             amount: "$50.00",
             createdOn: "25-02-2026 20:54:26",
             transactionId: "0x8f…a3b1",
-            state: .awaitingClaim,
+            state: .completed,
             steps: [],
             paylink: ActivityTxPaylinkInfo(
                 claimURL: "claim.zk.money/TqJhPA29zWKU5",
@@ -819,13 +854,44 @@ private struct RemediationSheetPresentationModifier: ViewModifier {
                 claimMethod: "X handle",
                 claimableBy: "@michaelliot",
                 createdAt: "25-02-2026 20:54:26",
-                expirationStatus: "Expires in 3 days · 16 Feb, 16:42"
+                expirationStatus: "Expired · 16 Feb, 16:42",
+                refundEligible: true,
+                refundLabel: "Reclaim funds"
             )
         ),
         onClose: { print("close") },
         onCopyLink: { print("copy") },
         onShareLink: { print("share") },
-        onCancelReclaim: { print("cancel_reclaim") }
+        onCancelReclaim: { print("reclaim") }
+    )
+}
+
+#Preview("Paylink Refund Disabled (claimed)") {
+    ActivityTransactionDetailSheet(
+        detail: ActivityTxDetail(
+            id: "tx-4",
+            kind: .paylink,
+            counterparty: "Alice",
+            amount: "$50.00",
+            createdOn: "25-02-2026 20:54:26",
+            transactionId: "0x8f…a3b1",
+            state: .completed,
+            steps: [],
+            paylink: ActivityTxPaylinkInfo(
+                claimURL: "claim.zk.money/TqJhPA29zWKU5",
+                claimURLSuffix: "(...)",
+                claimMethod: "X handle",
+                claimableBy: "@michaelliot",
+                createdAt: "25-02-2026 20:54:26",
+                expirationStatus: "Claimed",
+                refundEligible: false,
+                refundDisabledReason: "Already claimed"
+            )
+        ),
+        onClose: { print("close") },
+        onCopyLink: { print("copy") },
+        onShareLink: { print("share") },
+        onCancelReclaim: { print("reclaim") }
     )
 }
 

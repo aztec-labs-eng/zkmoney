@@ -86,6 +86,12 @@ public class NativeSendFundsLinkModule: Module {
                     view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
                 }
             }
+
+            Prop("showTestExpiryOption") { (view, show: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showTestExpiryOption = show ?? false
+                }
+            }
         }
     }
 }

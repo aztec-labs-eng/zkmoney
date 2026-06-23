@@ -173,6 +173,7 @@ struct SendFundsLinkContentView: View {
                 senderName: viewModel.senderName,
                 senderHandle: viewModel.senderHandle,
                 balance: viewModel.balance,
+                showTestExpiryOption: viewModel.showTestExpiryOption,
                 onBack: { onBack?() },
                 onHelp: {},
                 onLinkCreated: { draft in

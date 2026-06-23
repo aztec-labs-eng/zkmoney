@@ -10,6 +10,9 @@ struct PaymentLinkAmountView: View {
     var senderHandle: String
     var senderAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     var balance: Double = 0
+    /// Dev-only: offer the short-window `.testShort` expiry option. Set from
+    /// `__DEV__` at the RN layer; false (and absent) in release.
+    var showTestExpiryOption: Bool = false
 
     var onBack: () -> Void = {}
     var onHelp: () -> Void = {}
@@ -225,7 +228,8 @@ struct PaymentLinkAmountView: View {
     private var expirationSection: some View {
         ExpirationDurationPicker(
             selection: $expirationOption,
-            isExpanded: $isExpirationExpanded
+            isExpanded: $isExpirationExpanded,
+            showTestExpiryOption: showTestExpiryOption
         )
     }
 
@@ -468,6 +472,13 @@ private struct BindingField: View {
 struct ExpirationDurationPicker: View {
     @Binding var selection: PaymentLinkExpiration
     @Binding var isExpanded: Bool
+    /// Dev-only: include `.testShort` in the option list. False in release.
+    var showTestExpiryOption: Bool = false
+
+    /// Day options always; `.testShort` only when the dev flag is set.
+    private var options: [PaymentLinkExpiration] {
+        PaymentLinkExpiration.allCases.filter { $0 != .testShort || showTestExpiryOption }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -504,7 +515,7 @@ struct ExpirationDurationPicker: View {
 
     private var expandedList: some View {
         VStack(spacing: 0) {
-            ForEach(PaymentLinkExpiration.allCases, id: \.self) { option in
+            ForEach(options, id: \.self) { option in
                 Button(action: {
                     selection = option
                     withAnimation(.easeInOut(duration: 0.2)) { isExpanded = false }

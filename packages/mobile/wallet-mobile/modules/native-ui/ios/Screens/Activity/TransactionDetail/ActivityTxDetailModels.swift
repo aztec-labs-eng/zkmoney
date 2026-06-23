@@ -89,6 +89,12 @@ struct ActivityTxPaylinkInfo {
     let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected
     let createdAt: String      // e.g. "25-02-2026 20:54:26"
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
+    /// Creator-side refund eligibility. When true the detail sheet shows an
+    /// enabled "Reclaim funds" CTA; when false it shows a disabled CTA with
+    /// `refundDisabledReason`.
+    var refundEligible: Bool = false
+    var refundLabel: String? = nil
+    var refundDisabledReason: String? = nil
 }
 
 /// Compact row model for a cancel-leg sibling under the original tx.
